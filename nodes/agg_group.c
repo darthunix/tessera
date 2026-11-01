@@ -71,16 +71,16 @@ note_memory(TessAggState *state)
 
 /*
  * A first index for capacity groups at most, and at most for as many as
- * fill a quarter of hash_mem with buckets: an estimate too large would take
- * the memory the groups need; the index grows as they come. The table has
- * twice the groups' buckets, 4 bytes each, rounded up to a power of two:
- * the most buckets a quarter holds is a power of two, and half as many
- * groups fill it.
+ * fill a quarter of the node's memory with buckets: an estimate too large
+ * would take the memory the groups need; the index grows as they come.
+ * The table has twice the groups' buckets, 4 bytes each, rounded up to a
+ * power of two: the most buckets a quarter holds is a power of two, and
+ * half as many groups fill it.
  */
 uint64
-first_capacity(uint64 capacity)
+first_capacity(const TessAggState *state, uint64 capacity)
 {
-	uint64		buckets = pg_prevpower2_64(Max(tess_hash_memory_limit() / 16, 1));
+	uint64		buckets = pg_prevpower2_64(Max(state->memory_limit / 16, 1));
 
 	return Max(Min(capacity, buckets / 2), AGG_INITIAL_GROUPS);
 }
@@ -102,7 +102,7 @@ static void
 create_table_for(TessAggState *state, uint64 groups)
 {
 	Size		payload_size = state->payload_size;
-	uint64		capacity = first_capacity(groups);
+	uint64		capacity = first_capacity(state, groups);
 	Size		size;
 
 	MemoryContextReset(state->table_context);
@@ -146,7 +146,7 @@ add_chunk(TessAggState *state)
 {
 	int			chunk = state->table.nchunks;
 	Size		len = chunk == 0 ? TABLE_FIRST_CHUNK :
-		table_chunk_len(state->kernels, tess_hash_memory_limit(), &state->status);
+		table_chunk_len(state->kernels, state->memory_limit, &state->status);
 	void	   *base;
 
 	agg_reserve_chunks(state, chunk + 1);
@@ -770,7 +770,7 @@ static void
 distinct_read_back(TessAggState *state)
 {
 	bool		crowded = groups_memory(state) >
-		(Size) (tess_hash_memory_limit() / 8 * AGG_SPILL_FILL);
+		(Size) (state->memory_limit / 8 * AGG_SPILL_FILL);
 
 	reserve_rows(state, AGG_GROUP_ROWS);
 	for (int index = 0; index < state->nvalues; index++)
@@ -993,7 +993,7 @@ floor_rescan(TessAggState *state)
 static void
 floor_first(TessAggState *state, uint64 groups)
 {
-	Size		limit = tess_hash_memory_limit();
+	Size		limit = state->memory_limit;
 	double		rows = Max(state->child->plan->plan_rows, (double) state->floor_rows);
 	uint64		keys = (uint64) Min((double) groups * rows / Max(state->floor_rows, 1),
 									(double) PG_INT64_MAX);
@@ -1054,7 +1054,7 @@ floor_watch(TessAggState *state)
 	}
 	/* The groups' records, not the index the planner's estimate sized. */
 	check(state, state->kernels->table_stats(&state->table, &stats, &state->status));
-	if (stats.records * state->record_size < tess_hash_memory_limit() / AGG_FLOOR_SHARE)
+	if (stats.records * state->record_size < state->memory_limit / AGG_FLOOR_SHARE)
 		return;
 	if (stats.records * AGG_FLOOR_BAR < state->floor_rows)
 	{
@@ -1174,7 +1174,7 @@ floor_first_batch(TessAggState *state, TessBatch *batch)
 	 * A sample past hash_mem gives the floor up: the grouping of today from
 	 * the first row, once the batch is done (agg_group_drain).
 	 */
-	if (groups_memory(state) > tess_hash_memory_limit() / 8 * AGG_SPILL_FILL)
+	if (groups_memory(state) > state->memory_limit / 8 * AGG_SPILL_FILL)
 		state->floor_give_up = true;
 }
 
