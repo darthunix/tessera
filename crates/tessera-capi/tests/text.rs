@@ -30,6 +30,7 @@ use tessera_capi::c::{
     tess_text_regexp_write, tess_text_regexp_write_from, tess_text_sort_words,
     tess_text_starts_with,
 };
+use tessera_kernels::varlena;
 use tessera_testing::{property, words};
 
 mod support;
@@ -58,7 +59,7 @@ impl Strings {
 
     fn short_bytes(&mut self, text: &[u8]) -> u64 {
         assert!(text.len() < 127, "a 1-byte header holds up to 126 bytes");
-        let mut bytes = vec![(((text.len() + 1) << 1) | 1) as u8];
+        let mut bytes = vec![varlena::short_header(text.len() + 1)];
         bytes.extend_from_slice(text);
         self.add(&bytes)
     }
@@ -69,14 +70,14 @@ impl Strings {
     }
 
     fn long_bytes(&mut self, text: &[u8]) -> u64 {
-        let mut bytes = (((text.len() + 4) as u32) << 2).to_le_bytes().to_vec();
+        let mut bytes = varlena::long_header(text.len() + 4).to_vec();
         bytes.extend_from_slice(text);
         self.add(&bytes)
     }
 
     /// A header of a compressed value: never read in place.
     fn compressed(&mut self) -> u64 {
-        self.add(&(((12_u32) << 2) | 0b10).to_le_bytes())
+        self.add(&varlena::compressed_header(12))
     }
 }
 
