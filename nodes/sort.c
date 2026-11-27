@@ -702,6 +702,7 @@ sort_begin(CustomScanState *css, EState *estate, int eflags)
 	if (state->kernels == NULL)
 		elog(ERROR, "TessSort needs the kernels module");
 
+	state->keep_rows = (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD)) != 0;
 	/* The child is read forward once, as the core's sort reads its own. */
 	state->child = ExecInitNode(linitial(cscan->custom_plans), estate,
 								eflags & ~(EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD |
@@ -1257,21 +1258,28 @@ sort_end(CustomScanState *css)
 	tess_rows_free(state->rows);
 }
 
-/* Rescan the child and forget the rows, to read and sort them anew. */
+/* Forget the rows and the runs on disk, to read and sort them anew. */
 static void
-reread_child(TessSortState *state)
+forget_rows(TessSortState *state)
 {
 	tess_output_clear(state->output);
 	state->published = false;
 	state->current = -1;
-	ExecReScan(state->child);
-	tess_input_rescan(state->input);
 	tess_rows_reset(state->rows);
 	sort_free_external(state);
 	memset(state->key_nulls, 0, sizeof(state->key_nulls));
 	state->sorted = false;
 	state->count = 0;
 	state->heap_len = 0;
+}
+
+/* Rescan the child and forget the rows, to read and sort them anew. */
+static void
+reread_child(TessSortState *state)
+{
+	ExecReScan(state->child);
+	tess_input_rescan(state->input);
+	forget_rows(state);
 }
 
 /*
@@ -1289,6 +1297,16 @@ sort_rescan(CustomScanState *css)
 	state->published = false;
 	state->current = -1;
 	state->bound = -1;
+	/* The core passes changed parameters to outer and inner plans only. */
+	if (css->ss.ps.chgParam != NULL)
+		UpdateChangedParamSet(state->child, css->ss.ps.chgParam);
+	/* A squelch let the rows go and stopped the child. */
+	if (state->released)
+	{
+		state->released = false;
+		reread_child(state);
+		return;
+	}
 	if (css->ss.ps.chgParam == NULL && state->sorted)
 	{
 		/* The runs stay on disk: the last merge starts again. */
@@ -1296,9 +1314,6 @@ sort_rescan(CustomScanState *css)
 			sort_restart_merge(state);
 		return;
 	}
-	/* The core passes changed parameters to outer and inner plans only. */
-	if (css->ss.ps.chgParam != NULL)
-		UpdateChangedParamSet(state->child, css->ss.ps.chgParam);
 	if (!state->sorted && state->child->chgParam == NULL)
 		return;
 	reread_child(state);
@@ -1317,6 +1332,12 @@ static void
 sort_counters(TessSortState *state, uint64 *values)
 {
 	Size		limit = state->memory_limit;
+
+	if (state->released)
+	{
+		memcpy(values, state->released_counters, sizeof(state->released_counters));
+		return;
+	}
 
 	memset(values, 0, sizeof(uint64) * SORT_NCOUNTERS);
 	values[SORT_BATCHES] = state->counters.batches;
@@ -1416,6 +1437,41 @@ sort_explain(CustomScanState *css, List *ancestors, ExplainState *es)
  */
 TESS_NODE_STATS_CALLBACKS(sort, TessSortState, SORT_NCOUNTERS, sort_counters)
 
+#if TESS_MPP
+/*
+ * On a core of the Greenplum family the parent reads no more rows until a
+ * rescan. As the family's sort does, a sort its parent may scan again
+ * keeps its rows, and its child too, which it may read on after the
+ * rescan. Any other lets the rows, the runs on disk and the arrays of
+ * its abbreviated keys go, squelches the child, and reads it again after
+ * a rescan (sort_rescan).
+ */
+static void
+sort_squelch(CustomScanState *css)
+{
+	TessSortState *state = (TessSortState *) css;
+
+	if (state->keep_rows)
+		return;
+	if (!state->released)
+	{
+		sort_counters(state, state->released_counters);
+		forget_rows(state);
+		/* The abbreviated column's arrays, which abbrev_capacity takes again. */
+		if (state->abbrev_values != NULL)
+		{
+			pfree(state->abbrev_values);
+			pfree(state->abbrev_isnull);
+		}
+		state->abbrev_values = NULL;
+		state->abbrev_isnull = NULL;
+		state->abbrev_capacity = 0;
+		state->released = true;
+	}
+	tess_squelch_children(css);
+}
+#endif
+
 static const CustomExecMethods sort_exec_methods = {
 	.CustomName = "TessSort",
 	.BeginCustomScan = sort_begin,
@@ -1424,6 +1480,9 @@ static const CustomExecMethods sort_exec_methods = {
 	.ReScanCustomScan = sort_rescan,
 	TESS_NODE_STATS_METHODS(sort),
 	.ExplainCustomScan = sort_explain,
+#if TESS_MPP
+	.SquelchCustomScan = sort_squelch,
+#endif
 };
 
 static Node *

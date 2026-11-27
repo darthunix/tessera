@@ -1220,6 +1220,27 @@ agg_explain(CustomScanState *css, List *ancestors, ExplainState *es)
  */
 TESS_NODE_STATS_CALLBACKS(agg, TessAggState, AGG_NCOUNTERS, agg_counters)
 
+#if TESS_MPP
+/*
+ * On a core of the Greenplum family the parent reads no more rows until a
+ * rescan, which builds the table of groups again from the rescanned
+ * children (agg_rescan): the table goes now, with the partitions and the
+ * pairs on disk, and the children are squelched.
+ */
+static void
+agg_squelch(CustomScanState *css)
+{
+	TessAggState *state = (TessAggState *) css;
+
+	agg_spill_free(state);
+	rows_spill_free(state);
+	free_pairs(state);
+	if (state->table_context != NULL)
+		agg_drop_table(state);
+	tess_squelch_children(css);
+}
+#endif
+
 static const CustomExecMethods agg_exec_methods = {
 	.CustomName = "TessAgg",
 	.BeginCustomScan = agg_begin,
@@ -1228,6 +1249,9 @@ static const CustomExecMethods agg_exec_methods = {
 	.ReScanCustomScan = agg_rescan,
 	.ExplainCustomScan = agg_explain,
 	TESS_NODE_STATS_METHODS(agg),
+#if TESS_MPP
+	.SquelchCustomScan = agg_squelch,
+#endif
 };
 
 static Node *

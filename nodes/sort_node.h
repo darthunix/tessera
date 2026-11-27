@@ -227,6 +227,15 @@ typedef struct TessSortState
 	int			capacity;
 	/* The records in order, once sorted. */
 	bool		sorted;
+	/*
+	 * A parent may scan the sort again (EXEC_FLAG_REWIND or BACKWARD): a
+	 * squelch keeps the rows. Otherwise a squelch lets them go (released),
+	 * EXPLAIN shows the counters of the sort they had (released_counters),
+	 * and a rescan reads the child again (sort_squelch).
+	 */
+	bool		keep_rows;
+	bool		released;
+	uint64		released_counters[SORT_NCOUNTERS];
 	uint32	   *refs;
 	uint64		count;
 	/*

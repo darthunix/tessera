@@ -1,9 +1,10 @@
-/* The limits of memory of the Tessera nodes. */
+/* The limits of memory of the Tessera nodes, and its release on a squelch. */
 #ifndef TESSERA_NODES_MEMORY_LIMIT_H
 #define TESSERA_NODES_MEMORY_LIMIT_H
 
 #include "postgres.h"
 
+#include "executor/executor.h"
 #include "executor/nodeHash.h"
 #include "miscadmin.h"
 #include "nodes/execnodes.h"
@@ -83,6 +84,26 @@ tess_planned_memory_limit(PlannerInfo *root)
 	return tess_hash_memory_limit();
 #endif
 }
+
+#if TESS_MPP
+/*
+ * On a core of the Greenplum family, a squelch tells a node that its
+ * parent reads no more rows from it until a rescan. A node that releases
+ * its memory then has a squelch callback, which must squelch each of its
+ * children as the core squelches those of a node without one, so that the
+ * senders of a Motion below stop waiting for this reader.
+ */
+static inline void
+tess_squelch_children(CustomScanState *css)
+{
+	ListCell   *lc;
+
+	ExecSquelchNode(outerPlanState(css));
+	ExecSquelchNode(innerPlanState(css));
+	foreach(lc, css->custom_ps)
+		ExecSquelchNode((PlanState *) lfirst(lc));
+}
+#endif
 
 /* work_mem in bytes, at most what one table may take: a sort's memory. */
 static inline Size

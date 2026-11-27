@@ -93,6 +93,27 @@ new_index(TessAggState *state, uint64 capacity, Size *size)
 	return MemoryContextAllocExtended(state->table_context, *size, MCXT_ALLOC_HUGE);
 }
 
+/*
+ * Let the table of groups go, with the buffers of a batch in its memory.
+ * create_table starts a new table from here, and a squelch lets the table
+ * go here (agg_squelch).
+ */
+void
+agg_drop_table(TessAggState *state)
+{
+	MemoryContextReset(state->table_context);
+	state->capacity = 0;
+	state->chunk_bases = NULL;
+	state->chunk_lens = NULL;
+	state->chunk_slots = 0;
+	state->table.index = NULL;
+	state->table.index_len = 0;
+	state->table.chunks = NULL;
+	state->table.chunk_lens = NULL;
+	state->table.nchunks = 0;
+	state->table_bytes = 0;
+}
+
 /* An empty table of groups, its index sized for the planner's estimate. */
 static void
 create_table(TessAggState *state)
@@ -101,8 +122,7 @@ create_table(TessAggState *state)
 	uint64		capacity = first_capacity(state, state->groups_estimate);
 	Size		size;
 
-	MemoryContextReset(state->table_context);
-	state->capacity = 0;
+	agg_drop_table(state);
 	state->chunk_slots = 16;
 	state->chunk_bases = MemoryContextAlloc(state->table_context,
 											sizeof(void *) * state->chunk_slots);

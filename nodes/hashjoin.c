@@ -323,9 +323,13 @@ clear_lookup_table(TessHashJoinState *state)
 	}
 }
 
-/* An empty table with no index yet, for a build that appends first. */
-static void
-create_table(TessHashJoinState *state)
+/*
+ * Let the table go: its chunks, index and filter, the copies of inner
+ * values and the marks. create_table starts a new table from here, and a
+ * squelch lets the table go here (join_squelch).
+ */
+void
+join_drop_table(TessHashJoinState *state)
 {
 	join_take_back_bloom(state);
 	if (state->lookup_key >= 0)
@@ -345,6 +349,13 @@ create_table(TessHashJoinState *state)
 	state->table.index_len = 0;
 	state->table.nchunks = 0;
 	state->table_bytes = 0;
+}
+
+/* An empty table with no index yet, for a build that appends first. */
+static void
+create_table(TessHashJoinState *state)
+{
+	join_drop_table(state);
 	/* work_mem may have changed since the last build: a cursor's FETCH. */
 	state->chunk_len = 0;
 	join_reserve_chunks(state, 1);

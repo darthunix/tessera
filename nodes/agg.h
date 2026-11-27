@@ -377,6 +377,7 @@ extern uint64 first_capacity(const TessAggState *state, uint64 capacity);
 extern void *new_index(TessAggState *state, uint64 capacity, Size *size);
 extern void regrow_table(TessAggState *state, uint64 groups);
 extern void agg_reserve_chunks(TessAggState *state, int nchunks);
+extern void agg_drop_table(TessAggState *state);
 
 /*
  * The spill (agg_spill.c): the groups' partitions past hash_mem and their
