@@ -957,6 +957,11 @@ typedef struct TessHashJoinState
 	/* A parent may scan the join again (EXEC_FLAG_REWIND): no squelch at its end. */
 	bool		expect_rescan;
 	/*
+	 * A squelch stopped the inner side, and let the table go: a rescan
+	 * reads that side again (join_squelch).
+	 */
+	bool		inner_squelched;
+	/*
 	 * The memory the node fills before it sends rows to disk, every one of
 	 * its decisions of memory taken by it (tess_node_memory_limit).
 	 */
@@ -1039,6 +1044,7 @@ extern void join_reserve_rows(TessHashJoinState *state, int nrows);
 extern void join_reserve_values(TessHashJoinState *state, int nchunks);
 extern void join_reset_prune_keys(TessHashJoinState *state);
 extern void join_reset_values(TessHashJoinState *state);
+extern void join_drop_table(TessHashJoinState *state);
 extern void join_share_prune_keys(TessHashJoinState *state);
 extern void join_shared_count(TessHashJoinState *state, int64 delta);
 extern bool join_shared_on_disk(TessHashJoinState *state, uint32 partition);
