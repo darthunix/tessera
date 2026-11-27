@@ -426,10 +426,12 @@ murmurhash64(uint64 data)
  * The patches a fork needs for custom scans to have children of their
  * own: walkers, mutators, squelch and the slice table visit custom_plans
  * and custom_ps. Without them a plan under a Tessera node loses its
- * Motions.
+ * Motions. Their flag CUSTOMPATH_GP_CHILD_ROWS_ONLY tells that they are
+ * there, and with them the squelch callback of the methods
+ * (CustomExecMethods.SquelchCustomScan), which came in the same patch.
  */
 #include "nodes/extensible.h"
-#ifndef CUSTOMSCAN_GP_CHILDREN
+#ifndef CUSTOMPATH_GP_CHILD_ROWS_ONLY
 #error "this fork lacks the custom scan patches Tessera needs"
 #endif
 
