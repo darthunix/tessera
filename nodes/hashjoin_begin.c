@@ -376,16 +376,18 @@ join_rescan(CustomScanState *css)
 	if (state->parallel.shared != NULL)
 		join_leave_shared(state, false);
 	/*
-	 * A table that spilled is no longer whole: the inner child is read
-	 * again, rescanned here when no parameter of it changed.
+	 * A table that spilled is no longer whole, and one a squelch let go is
+	 * gone: the inner child is read again, rescanned here when no
+	 * parameter of it changed.
 	 */
-	if (state->spill != NULL)
+	if (state->spill != NULL || state->inner_squelched)
 	{
 		join_spill_free(state);
 		if (state->inner->chgParam == NULL)
 			ExecReScan(state->inner);
 		tess_input_rescan(state->inner_input);
 		state->built = false;
+		state->inner_squelched = false;
 	}
 	else if (state->inner->chgParam != NULL || state->parallel.shared != NULL)
 	{
@@ -766,6 +768,35 @@ join_create_state(CustomScan *cscan)
 	return (Node *) state;
 }
 
+#if TESS_MPP
+/*
+ * On a core of the Greenplum family the parent reads no more rows until a
+ * rescan: the table goes now, with its partitions on disk, as the family's
+ * hash join lets its own go, and a rescan builds it again from the inner
+ * side, read again (join_rescan). The join squelches itself so at its end
+ * too (join_exec). In the lookup mode, where each outer batch builds a
+ * table, the small table of the last batch stays. A table shared with
+ * workers stays, and the rescan builds it anew.
+ */
+static void
+join_squelch(CustomScanState *css)
+{
+	TessHashJoinState *state = (TessHashJoinState *) css;
+
+	if (state->parallel.shared == NULL)
+	{
+		if (state->lookup_key < 0)
+		{
+			join_spill_free(state);
+			join_drop_table(state);
+		}
+		state->built = false;
+		state->inner_squelched = true;
+	}
+	tess_squelch_children(css);
+}
+#endif
+
 static const CustomExecMethods join_exec_methods = {
 	.CustomName = "TessHashJoin",
 	.BeginCustomScan = join_begin,
@@ -778,6 +809,9 @@ static const CustomExecMethods join_exec_methods = {
 	.ReInitializeDSMCustomScan = join_reinitialize_dsm,
 	.InitializeWorkerCustomScan = join_initialize_worker,
 	.ShutdownCustomScan = join_shutdown,
+#if TESS_MPP
+	.SquelchCustomScan = join_squelch,
+#endif
 };
 
 const CustomScanMethods tess_hash_join_scan_methods = {
