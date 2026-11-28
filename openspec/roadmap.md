@@ -66,7 +66,12 @@ The same day, after profiles of ClickBench's queries furthest behind
 pg_duckdb, he placed five entries after it in this order:
 `parquet-page-headers` (done), `agg-date-min-max` (done),
 `parquet-batch-arrays` (done), `parquet-integer-columns` (done),
-`agg-sum-plus-constant` (done):
+`agg-sum-plus-constant` (done). On 2026-11-28 he took
+`like-substring-search` (done) out of turn, named `tpch-q9-plan` the
+next, and placed after it the page index and the Bloom filters of
+Parquet files, `parquet-page-index` and `parquet-bloom-filters`, which
+the files of other writers carry; and he set the ClickBench entry's
+goal: Tessera no slower than pg_duckdb, faster at best. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -333,6 +338,53 @@ the shuffle of SSSE3 chosen while running. From the close of
 - **Capabilities:** parquet-fdw
 - **Size:** a count and a few dozen lines.
 
+### parquet-page-index
+
+Pages of a Parquet file skipped by its page index.
+
+- **What:** Where a file carries a page index, read it: the column
+  index, each page's least and greatest value and its count of `NULL`
+  rows, and the offset index, each page's place and first row. The
+  source then skips, inside a group of rows it reads, the pages that the
+  clauses it checks rule out, as it skips groups by the footer's
+  statistics today, and reads a window's pages straight from their
+  places. `EXPLAIN (ANALYZE)` counts the pages skipped.
+- **Why:** The maintainer placed it in the near order on 2026-11-28:
+  the files of other writers carry the index, and a group of rows is
+  coarse. On a file sorted or clustered by a column, a clause on it
+  rules out most pages of the groups whose range it overlaps.
+- **Known:** The `parquet` crate reads both indexes; the reader's own
+  windows and selections must take them. ClickBench's `hits.parquet`
+  has no page index: the measurement needs a file that has one, such as
+  `hits` sorted by `CounterID` and written with it, for the queries
+  that filter on `CounterID` (Q37 to Q43).
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw
+- **Size:** an OpenSpec change: behavior seen in `EXPLAIN`, and a
+  measurement plan.
+
+### parquet-bloom-filters
+
+Groups of rows of a Parquet file skipped by its Bloom filters.
+
+- **What:** Where a file carries a Bloom filter of a column chunk, the
+  source tests it for each `=` and `IN` clause on that column it checks,
+  and skips the group of rows when no value of the clause can be in the
+  chunk. `EXPLAIN (ANALYZE)` counts the groups skipped so.
+- **Why:** The maintainer placed it in the near order on 2026-11-28.
+  The least and the greatest value of a column of many distinct values,
+  such as `UserID` or `URL`, seldom rule a group out; its Bloom filter
+  can.
+- **Known:** Parquet's filter is a split block Bloom filter over
+  xxHash64 of the value's plain encoding, so a clause's constant is
+  hashed in the column's physical form; a false positive only reads a
+  group. The `parquet` crate reads the filters. Writers write them for
+  the columns they are told to; `hits.parquet` has none, so the
+  measurement needs a file that has them.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw
+- **Size:** an OpenSpec change, smaller than `parquet-page-index`.
+
 ### clickbench-entry
 
 Tessera's entry of ClickBench over its Parquet files.
@@ -346,10 +398,16 @@ Tessera's entry of ClickBench over its Parquet files.
   pg_duckdb, pg_mooncake, pg_ducklake and pgpro_tam in ClickBench.
 - **Known:** Tessera has no packages of PostgreSQL's distributions, so
   the scripts build it. The decision of `parquet-fdw`'s measurement
-  plan: a Parquet entry when the 43 queries' hot geometric mean is
+  plan was a Parquet entry when the 43 queries' hot geometric mean is
   within twice pg_duckdb's on the same machine, otherwise the Parquet
   times only beside the heap result on a machine that holds the table in
-  memory. The machine, c6a.4xlarge, and who runs it are open. Two
+  memory. On 2026-11-28 the maintainer set a higher goal: the geometric
+  mean no slower than pg_duckdb's on the same machine, below it at best.
+  By the counts of the reports up to that day, Tessera ran some 1.5
+  times pg_duckdb's cycles over 39 queries, the groupings 2 to 4 times
+  (Q12, Q11, Q3, Q36, Q15, Q8, Q19, Q13); a full count, cycles and
+  times, comes first. The machine, c6a.4xlarge, and who runs it are
+  open. Two
   stages of that plan were left to this entry when the change closed:
   the times of the 18 queries that filter on a string and of the 15
   that group by one, Tessera on against Tessera off and pg_duckdb; every
