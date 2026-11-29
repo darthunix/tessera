@@ -2879,16 +2879,16 @@ becomes an entry, joins one, or is dropped.
   groups in the core, in about 6 ms. Suggested: a test that shows
   whether the path is made with `COUNT(DISTINCT)` and with how many
   disabled nodes, then leave it or fix it by what it shows.
-- **The clause pass builds a reader of every row anew each window**
-  (`parquet-forward-gaps`). The source's pass over its clauses reads a
-  later clause's column only in the windows where the earlier clauses
-  left a row, through a reader of every row of the group, so each such
-  window comes after a gap that holds selected rows: the reader is built
-  anew, its dictionary page and the page under the window decompressed
-  again. Under `EXPLAIN ANALYZE`, Q23's three clauses alone take 13.9 s
-  with Tessera, each alone 2.8, 2.6 and 0.7 s; a probe that reads every
-  clause column in each window takes them to 6.2 s and Q23 from 15.4 s
-  to 7.5, pg_duckdb's whole query 7.3 s
+- **The clause pass builds a reader of every row anew after skipped
+  windows** (`parquet-forward-gaps`). The source's pass over its clauses
+  reads a later clause's column only in the windows where the earlier
+  clauses left a row, through a reader of every row of the group, so a
+  window after windows it skipped comes after a gap that holds selected
+  rows: the reader is built anew, its dictionary page and the page under
+  the window decompressed again. Under `EXPLAIN ANALYZE`, Q23's three
+  clauses alone take 13.9 s with Tessera, each alone 2.8, 2.6 and 0.7 s;
+  a probe that reads every clause column in each window takes them to
+  6.2 s and Q23 from 15.4 s to 7.5, pg_duckdb's whole query 7.3 s
   (`docs/benchmarks/2026-11-29-parquet-forward-gaps/diagnosis`).
   Suggested: a change that weighs reading every clause column in each
   window against a pass a clause at a time over the group, whose later
