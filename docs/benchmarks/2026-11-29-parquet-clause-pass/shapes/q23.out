@@ -1,4 +1,3 @@
-SET
-col1 | groups1 | every1 | left1 | runs1 | col2 | groups2 | every2 | left2 | runs2
-Q23 url after 1 | 218 | 0 | 37368 | 57788 | Q23 searchphrase after 2 | 218 | 0 | 37368 | 57788
+col1 | groups1 | left1 | runs1 | group_rows1 | window_rows1 | every_c1 | every_e1 | col2 | groups2 | left2 | runs2 | group_rows2 | window_rows2 | every_c2 | every_e2
+Q23 url after 1 | 218 | 37368 | 57788 | 94918457 | 16470809 | 0 | 0 | Q23 searchphrase after 2 | 218 | 37368 | 57788 | 94918457 | 16470809 | 0 | 0
 (1 row)

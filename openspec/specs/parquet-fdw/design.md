@@ -616,12 +616,20 @@ decompressed whole, whatever the clauses before it leave. Nor is every
 later column read through a reader for its selection: a selection dense
 and in short runs is then made into selectors and skipped a run at a
 time, which costs more than reading its windows whole. Nor does the
-crate choose between a mask and selectors for the pass's readers: a mask
-decodes a long skip inside a batch's span, the pages under it too, and
-the choice would need a parameter of the reader's C entry. The pass is
-kept out of the function of the second pass, which it would otherwise be
-inlined into: its loops of counted bits change that function's registers
-on the path of every batch.
+crate choose between a mask and selectors for the pass's readers, a way
+weighed and not counted: a mask decodes a long skip inside a batch's
+span, the pages under it too, and the choice would need a parameter of
+the reader's C entry. Nor is a column's dictionary page kept across the
+readers built anew after gaps: it saves the dictionary and not the page
+under each window, and holds a page of each column across its windows.
+
+Each column's reader of the pass lives in a memory context of its own, a
+child of the group's, deleted when its column is checked, so that the
+pass holds one reader's pages at a time, and an error frees the reader
+with the group's context. The pass is kept out of the function of the
+second pass, which it would otherwise be inlined into: there its loops
+of counted bits made that function save six more registers on the path
+of every batch, a cost no count showed apart.
 
 The second pass publishes batches of up to 64 selected rows, each from
 one window. A batch keeps each row's place in its window, or only the

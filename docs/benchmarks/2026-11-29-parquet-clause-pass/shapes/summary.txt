@@ -1,0 +1,34 @@
+# Each later clause column: groups with a row left, rows left, runs,
+# the groups' rows and the windows' rows a run, and the groups each rule
+# sends to a reader of every row (way C by the group, way E by the
+# windows); counted by DuckDB, the SQL beside each .out file
+
+column                             groups  rows left      runs  group/run window/run   C   E
+Q22 searchphrase after 1              217      15911     28007     3366.3      232.4   0   1
+Q23 url after 1                       218      37368     57788     1642.5      285.0   0   0
+Q23 searchphrase after 2              218      37368     57788     1642.5      285.0   0   0
+Q37 counterid after 1                 226   99997497       226   442466.8   442466.8   0   0
+Q37 url after 2                         3     738172         6   234466.3   123191.7   0   0
+Q37 isrefresh after 3                   3     738150        40    35169.9    18478.8   0   0
+Q37 dontcounthits after 4               3     722666     26000       54.1       28.4   0   3
+Q38 eventdate after 1                 226   85087080  21675060        4.6        4.6 166 167
+Q38 counterid after 2                 226   85087080  21675060        4.6        4.6 166 167
+Q38 isrefresh after 3                   3     722008     30728       45.8       24.1   1   3
+Q38 dontcounthits after 4               3     706605     55772       25.2       13.3   2   3
+Q39 counterid after 1                 226   99997497       226   442466.8   442466.8   0   0
+Q39 isrefresh after 2                   3     738172         6   234466.3   123191.7   0   0
+Q39 islink after 3                      3     722688     25970       54.2       28.5   0   3
+Q39 isdownload after 4                  3      49972     76262       18.4        9.7   2   3
+Q40 counterid after 1                 226   99997497       226   442466.8   442466.8   0   0
+Q40 isrefresh after 2                   3     738172         6   234466.3   123191.7   0   0
+Q41 counterid after 1                 226   99997497       226   442466.8   442466.8   0   0
+Q41 isrefresh after 2                   3     738172         6   234466.3   123191.7   0   0
+Q41 traficsourceid after 3              3     722688     25970       54.2       28.5   0   3
+Q41 refererhash after 4                 3     542981    199616        7.0        3.7   3   3
+Q42 counterid after 1                 226   99997497       226   442466.8   442466.8   0   0
+Q42 isrefresh after 2                   3     738172         6   234466.3   123191.7   0   0
+Q42 dontcounthits after 3               3     722688     25970       54.2       28.5   0   3
+Q42 urlhash after 4                     3     671519    100575       14.0        7.3   3   3
+Q43 counterid after 1                  60   12621831       483    58085.6    26515.5   0   0
+Q43 isrefresh after 2                   3     738172         6   234466.3   123191.7   0   0
+Q43 dontcounthits after 3               3     722688     25970       54.2       28.5   0   3
