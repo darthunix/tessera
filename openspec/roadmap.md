@@ -81,7 +81,9 @@ Snappy's decompression went into `parquet-page-index` as a note. The
 same day, after a full count of ClickBench at equal memory, he placed
 `agg-q23-grouping` and `agg-dictionary-memory` after them, and took
 the first out of turn; its cause was the Parquet reader, not the
-grouping, and it was done as `parquet-forward-gaps`. The queue:
+grouping, and it was done as `parquet-forward-gaps`; and he took that
+change's finding of the clause pass next, done as
+`parquet-clause-pass`. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -619,9 +621,11 @@ Tessera's entry of ClickBench over its Parquet files.
   Q30, Q8, Q36, Q15, Q6, Q26 and Q27; Q29 past the timeout of 60 s.
   After `parquet-forward-gaps`, counted in
   `docs/benchmarks/2026-11-29-parquet-forward-gaps`, Q23 takes 2.01
-  times pg_duckdb's cycles, Q22 1.27 and Q24 0.53, which would put that
-  geometric mean near 1.34. The machine, c6a.4xlarge, and who runs it
-  are open. Two stages of that
+  times pg_duckdb's cycles, Q22 1.27 and Q24 0.53; after
+  `parquet-clause-pass`, counted in
+  `docs/benchmarks/2026-11-29-parquet-clause-pass`, Q23 0.73 and Q22
+  0.82, which would put that geometric mean near 1.30. The machine,
+  c6a.4xlarge, and who runs it are open. Two stages of that
   plan were left to this entry when the change closed:
   the times of the 18 queries that filter on a string and of the 15
   that group by one, Tessera on against Tessera off and pg_duckdb; every
@@ -2906,20 +2910,30 @@ becomes an entry, joins one, or is dropped.
   groups in the core, in about 6 ms. Suggested: a test that shows
   whether the path is made with `COUNT(DISTINCT)` and with how many
   disabled nodes, then leave it or fix it by what it shows.
-- **The clause pass builds a reader of every row anew after skipped
-  windows** (`parquet-forward-gaps`). The source's pass over its clauses
-  reads a later clause's column only in the windows where the earlier
-  clauses left a row, through a reader of every row of the group, so a
-  window after windows it skipped comes after a gap that holds selected
-  rows: the reader is built anew, its dictionary page and the page under
-  the window decompressed again. Under `EXPLAIN ANALYZE`, Q23's three
-  clauses alone take 13.9 s with Tessera, each alone 2.8, 2.6 and 0.7 s;
-  a probe that reads every clause column in each window takes them to
-  6.2 s and Q23 from 15.4 s to 7.5, pg_duckdb's whole query 7.3 s
-  (`docs/benchmarks/2026-11-29-parquet-forward-gaps/diagnosis`).
-  Suggested: a change that weighs reading every clause column in each
-  window against a pass a clause at a time over the group, whose later
-  readers take the rows the earlier clauses left.
+- **Q39 a little over the base after the clause pass**
+  (`parquet-clause-pass`). With the clauses checked a column at a time,
+  ClickBench's Q39 takes 1.062, 1.026 and 1.030 of the base's cycles in
+  three pairs, its instructions 0.7 to 1.2 per cent over, some 4
+  million cycles of 0.143 billion; Q37, Q38 and Q40 to Q43 are within 2
+  per cent (`docs/benchmarks/2026-11-29-parquet-clause-pass`). Its
+  later columns read as the base read them but two: `CounterID` over
+  every row, and `IsRefresh` over the block `CounterID = 62` leaves,
+  each through a reader for its selection. Suggested: count those two
+  readers' work against the base's on Q39 alone.
+- **A later column of short runs rebuilds its reader after each gap**
+  (`parquet-clause-pass`). The pass reads a later clause column whose
+  windows with a row left hold fewer than 32 rows for each run of its
+  selection through a reader of every row, as the window-major pass
+  read every column, so a selection gathered in some windows and in
+  short runs inside them builds that reader anew after each gap of
+  empty windows, no better than before the change. No query counted has
+  that shape. Suggested: count one before changing it.
+- **No test shows which reader a later column took**
+  (`parquet-clause-pass`). Both readers give the same rows, so the
+  suites, which compare rows with heap tables, pass whichever reader the
+  rule chooses; the rule and its count of runs are checked by the
+  counts alone. Suggested: a counter of the readers of every row the
+  pass makes, under an injection point the test module reads.
 - **A gap with selected rows still drops what was read ahead**
   (`parquet-forward-gaps`). Where a consumer above the source passes
   over windows that hold selected rows, as a clause the core checks,

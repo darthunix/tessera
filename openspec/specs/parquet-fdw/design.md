@@ -606,13 +606,22 @@ group's selection is whole before its first batch is published, and a
 group of no selected row is passed over.
 
 Refused: the clauses checked window by window, each column through a
-reader of every row, a window where no row is left stopping its
-clauses. A later column then skips windows that hold selected rows, as
-every row is selected for its reader, so each window after skipped ones
-builds the reader anew and decompresses the column's dictionary page and
-the page under the window again. Nor is every clause column read in each
-window: no reader is built anew, but every later column is decoded and
-decompressed whole, whatever the clauses before it leave.
+reader of every row, a window where no row is left stopping its clauses.
+A later column then skips windows that hold selected rows, as every row
+is selected for its reader, so each window after skipped ones builds the
+reader anew and decompresses the column's dictionary page and the page
+under the window again. Nor is every clause column read in each window:
+no reader is built anew, but every later column is decoded and
+decompressed whole, whatever the clauses before it leave. Nor is every
+later column read through a reader for its selection: a selection dense
+and in short runs is then made into selectors and skipped a run at a
+time, which costs more than reading its windows whole. Nor does the
+crate choose between a mask and selectors for the pass's readers: a mask
+decodes a long skip inside a batch's span, the pages under it too, and
+the choice would need a parameter of the reader's C entry. The pass is
+kept out of the function of the second pass, which it would otherwise be
+inlined into: its loops of counted bits change that function's registers
+on the path of every batch.
 
 The second pass publishes batches of up to 64 selected rows, each from
 one window. A batch keeps each row's place in its window, or only the
