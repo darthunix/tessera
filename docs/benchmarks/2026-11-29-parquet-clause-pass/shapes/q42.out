@@ -1,0 +1,4 @@
+SET
+col1 | groups1 | every1 | left1 | runs1 | col2 | groups2 | every2 | left2 | runs2 | col3 | groups3 | every3 | left3 | runs3 | col4 | groups4 | every4 | left4 | runs4
+Q42 counterid after 1 | 226 | 0 | 99997497 | 226 | Q42 isrefresh after 2 | 3 | 0 | 738172 | 6 | Q42 dontcounthits after 3 | 3 | 0 | 722688 | 25970 | Q42 urlhash after 4 | 3 | 3 | 671519 | 100575
+(1 row)

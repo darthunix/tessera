@@ -1,0 +1,4 @@
+SET
+col1 | groups1 | every1 | left1 | runs1 | col2 | groups2 | every2 | left2 | runs2 | col3 | groups3 | every3 | left3 | runs3 | col4 | groups4 | every4 | left4 | runs4
+Q38 eventdate after 1 | 226 | 166 | 85087080 | 21675060 | Q38 counterid after 2 | 226 | 166 | 85087080 | 21675060 | Q38 isrefresh after 3 | 3 | 1 | 722008 | 30728 | Q38 dontcounthits after 4 | 3 | 2 | 706605 | 55772
+(1 row)

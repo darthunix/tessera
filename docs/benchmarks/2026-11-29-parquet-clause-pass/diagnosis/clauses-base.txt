@@ -1,0 +1,23 @@
+SET search_path = fdw;
+SET
+SET tessera.enable = on;
+SET
+SET max_parallel_workers_per_gather = 0;
+SET
+SET work_mem = '2GB';
+SET
+EXPLAIN (ANALYZE, BUFFERS OFF, COSTS OFF) SELECT count(*) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '';
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13922.268..13922.269 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=148.661..13922.002 rows=7128.00 loops=1)
+         Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 219
+         Row Groups Skipped: 7
+         Values Decoded: 0
+ Planning Time: 497.115 ms
+ Execution Time: 13922.600 ms
+(10 rows)
+

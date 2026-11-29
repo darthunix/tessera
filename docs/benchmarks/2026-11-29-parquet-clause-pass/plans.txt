@@ -1,0 +1,135 @@
+@@ Q23: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: searchphrase
+                    ->  Sort
+                          Sort Key: searchphrase, userid
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+@@ Q22: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: searchphrase
+                    ->  Sort
+                          Sort Key: searchphrase
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((url ~~ '%google%'::text) AND (searchphrase <> ''::text))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+@@ Q37: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: url
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (url <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+@@ Q38: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: title
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (title <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+@@ Q39: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: url
+                    ->  Sort
+                          Sort Key: url
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (islink <> 0) AND (counterid = 62) AND (isrefresh = 0) AND (isdownload = 0))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+@@ Q40: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: traficsourceid, searchengineid, advengineid, CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END, url
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+@@ Q41: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: urlhash, eventdate
+                    ->  Sort
+                          Sort Key: urlhash, eventdate
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (traficsourceid = ANY ('{-1,6}'::integer[])) AND (counterid = 62) AND (isrefresh = 0) AND (refererhash = '3594120000172545465'::bigint))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+@@ Q42: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: windowclientwidth, windowclientheight
+                    ->  Sort
+                          Sort Key: windowclientwidth, windowclientheight
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0) AND (urlhash = '2868770270353813622'::bigint))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+@@ Q43: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (date_trunc('minute'::text, eventtime))
+        ->  Custom Scan (TessAgg)
+              Group Key: date_trunc('minute'::text, eventtime)
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-14'::date) AND (eventdate <= '2013-07-15'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+@@ Q1: 1 plan(s) over the base and every way
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+@@ Q21: 1 plan(s) over the base and every way
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Source Exact: (url ~~ '%google%'::text)
+        Parquet Files: 1
+        Row Groups: 226
+
+@@ Q24: 1 plan(s) over the base and every way
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: eventtime
+        ->  Custom Scan (TessParquetScan) on hits
+              Source Exact: (url ~~ '%google%'::text)
+              Parquet Files: 1
+              Row Groups: 226

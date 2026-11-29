@@ -1,0 +1,4 @@
+SET
+col1 | groups1 | every1 | left1 | runs1 | col2 | groups2 | every2 | left2 | runs2
+Q23 url after 1 | 218 | 0 | 37368 | 57788 | Q23 searchphrase after 2 | 218 | 0 | 37368 | 57788
+(1 row)
