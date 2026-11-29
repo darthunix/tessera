@@ -593,8 +593,8 @@ read for every row. Each column after it is read through a reader made
 for the rows the columns before it left, and is asked only for the
 windows that hold such a row: past the windows that hold none the reader
 goes on, and a page under no such row is passed without decompressing
-it. A later column whose rows left run fewer than 32 rows on average,
-selected and passed over, over the windows that hold such a row, is read
+it. A later column whose windows that hold a row left have fewer than 32
+rows for each run of the group's rows left and passed over is read
 through a reader of every row for the same windows instead: the parquet
 crate would make and skip such a selection a run at a time, which costs
 more than decoding the window's every row. Its reader is built anew
