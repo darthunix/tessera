@@ -280,9 +280,9 @@ parquet_scan_reader(ParquetScan *scan, int c)
 
 /*
  * A reader of column c of the group read, for the rows of selection, a
- * bit a row of the group, which it copies, freed with cxt: the reader of
- * a column of the pass over the clauses the source checks, for the rows
- * the clauses before it left, before the group's selection is known.
+ * bit a row of the group, which it copies, or for every row where it is
+ * NULL, freed with cxt: the reader of a column of the pass over the
+ * clauses the source checks, before the group's selection is known.
  */
 TessParquetReader *
 parquet_scan_pass_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *selection)

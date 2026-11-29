@@ -1504,8 +1504,10 @@ RESET plan_cache_mode;
 -- window of a group of 904 rows; rows left across a word of 64 rows, two
 -- clauses on a later column whose first clears the first row of a
 -- window's array, and a first group its footer keeps whose rows that k
--- leaves b clears. Every clause the source checks, each result that of a
--- heap table of the same rows.
+-- leaves b clears; later columns whose rows left run short, read through
+-- a reader of every row, without windows passed over and with them.
+-- Every clause the source checks, each result that of a heap table of
+-- the same rows.
 SELECT parquet_test_write(:'dir' || '/several_columns.parquet', json_build_object(
     'group_rows', 5000, 'page_rows', 300, 'dictionary', true,
     'compression', 'snappy', 'columns', json_build_array(
@@ -1542,7 +1544,9 @@ FROM unnest(ARRAY[
     'k < 40 AND s = ''nothing'' AND b < 10000',
     'k >= 2400 AND s LIKE ''v1%'' AND b >= 5000',
     'b >= 5000 AND t LIKE ''row 1%''',
-    'k < 70 AND s <> ''x'' AND s <> ''v1'' AND b > 2600 AND b < 12000']) c;
+    'k < 70 AND s <> ''x'' AND s <> ''v1'' AND b > 2600 AND b < 12000',
+    's <> ''x'' AND b < 10000',
+    'k < 1000 AND s <> ''x'' AND b <> 2501 AND t LIKE ''row%''']) c;
 SELECT count(*) AS counted FROM t_pass WHERE k < 40 AND k <> 7 AND s <> 'x' AND b < 10000;
 -- The clauses on strings, over a file whose strings go through
 -- dictionaries and one whose strings are plain: a text column marked as

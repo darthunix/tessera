@@ -1267,12 +1267,42 @@ clear_failed(uint64 *out, const uint64 *held, const uint64 *passed, int words)
 }
 
 /*
+ * The runs of a group's selection of rows rows, those selected and those
+ * passed over: one more than the places where a row's bit differs from
+ * the one before it.
+ */
+static uint64
+selection_runs(const uint64 *selection, uint64 rows)
+{
+	uint64		changes = 0;
+	uint64		carry = selection[0] & 1;
+
+	if (rows == 0)
+		return 0;
+	for (uint64 w = 0; w * 64 < rows; w++)
+	{
+		uint64		x = selection[w];
+		uint64		t = x ^ ((x << 1) | carry);
+
+		if (rows - w * 64 < 64)
+			t &= (UINT64CONST(1) << (rows - w * 64)) - 1;
+		changes += pg_popcount64(t);
+		carry = x >> 63;
+	}
+	return changes + 1;
+}
+
+/*
  * The first pass over the group read: the columns of the clauses a column
  * at a time, the clauses of a column checked on the stored values of one
  * read of it, no value made. The first column is read for every row; each
  * later one through a reader for the rows the columns before it left,
  * asked only for the windows that hold such a row, which goes on past
- * the windows that hold none and passes their pages undecompressed. The
+ * the windows that hold none and passes their pages undecompressed. A
+ * later column whose rows left run fewer than 32 rows on average,
+ * selected and passed over, the parquet crate's own threshold for a mask,
+ * is read through a reader of every row for the same windows instead:
+ * the crate would make and skip such a selection a run at a time. The
  * pass ends at a column that leaves no row. False when no row of the
  * group passes.
  */
@@ -1297,7 +1327,9 @@ select_rows(ParquetNode *node)
 		MemoryContext pass = AllocSetContextCreate(scan->group_cxt,
 												   "TessParquetScan clauses",
 												   ALLOCSET_SMALL_SIZES);
-		TessParquetReader *reader = parquet_scan_pass_reader(scan, c, pass, selection);
+		bool		every = first > 0 && rows < selection_runs(selection, rows) * 32;
+		TessParquetReader *reader = parquet_scan_pass_reader(scan, c, pass,
+															 every ? NULL : selection);
 
 		/* The clauses of the column, next to each other in their order. */
 		for (last = first + 1;
@@ -1319,7 +1351,8 @@ select_rows(ParquetNode *node)
 			CHECK_FOR_INTERRUPTS();
 			for (int w = 0; w < words; w++)
 			{
-				asked[w] = out[w];
+				asked[w] = every ? (w + 1 < words || len % 64 == 0 ? ~UINT64CONST(0) :
+									(UINT64CONST(1) << (len % 64)) - 1) : out[w];
 				selected += pg_popcount64(out[w]);
 			}
 			if (selected == 0)
@@ -1329,7 +1362,7 @@ select_rows(ParquetNode *node)
 								   &status))
 				parquet_raise(&status);
 			/* A forward read holds every row of the window the reader selects. */
-			if (count != selected)
+			if (count != (every ? len : selected))
 				ereport(ERROR,
 						(errcode(ERRCODE_DATA_CORRUPTED),
 						 errmsg("Parquet column holds fewer rows than its group")));

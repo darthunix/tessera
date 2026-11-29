@@ -122,6 +122,24 @@ a later column of the clauses, counted in that order:
   under no selected row, which gives up this design's second goal for
   such a column.
 
+- **Way C: by the selection's runs**, tried after way A broke the third
+  hypothesis on Q38, Q39 and Q41 to Q43, 7 to 32 per cent more cycles,
+  as many more instructions. A profile of Q41 put the growth in the
+  making of the readers' selectors (`selectors` and the crate's
+  `RowSelection::from`, 4.8 per cent of the base's samples, 6.8 of the
+  end's) and in skipping rows (`RleDecoder::skip`, 1.2 and 2.4): after
+  `IsRefresh = 0` and `TraficSourceID IN (-1, 6)` the selection is dense
+  and in short runs, which a reader for it makes and skips a run at a
+  time. A later column whose selection's runs, selected and skipped,
+  average fewer than 32 rows, the crate's own threshold for a mask, is
+  read as the window-major pass read it: through a reader of every row,
+  for the windows that hold a selected row, where a gap of empty windows
+  builds the reader anew; a column whose runs are longer is read through
+  a reader for its selection. Hypothesis: Q37 to Q43 within 2 per cent
+  of the base, Q23 and Q22 as under way A. It changes no C entry, and
+  keeps no selectors where a mask would be chosen, which is why it is
+  tried before way B.
+
 Way A is kept unless its counts break the hypotheses below on a query
 whose later columns take a dense and scattered selection, Q37 to Q43;
 way B is counted then, on a branch of its own, with the pages it
