@@ -13,15 +13,16 @@ reader of every row built anew after the windows it skipped.
   `dfb01abd`, the one kept. The design of the change names each way and
   the cause each was tried for, written down before it was tried.
 - **Method**: `cargo clickbench run --mode on --counters --workers 0
-  --work-mem 2GB --queries <n>`, pg_pmu's cycles and instructions of
-  the backend and the seconds of each reading, Tessera serial with 4 GB
-  of hash tables ([count.sh](count.sh)). One worktree switched to each
-  side before its runs, each run building and installing the release
+  --work-mem 2GB --queries <n>`, pg_pmu's cycles and instructions of the
+  backend and the seconds of each reading, Tessera serial with 4 GB of
+  hash tables ([count.sh](count.sh)). One worktree switched to each side
+  before its runs, each run building and installing the release
   libraries ([machine.txt](machine.txt)); twelve queries on the base,
   then on the way, then again on each: two pairs a query, and a third
   for Q39, Q41, Q42 and Q43 under way E, made by
-  [count-3.sh](count-3.sh) after the two. Five readings a run after one
-  that warms up.
+  [count-3.sh](count-3.sh) after the two, kept as it ran: its opening
+  comment is `count.sh`'s, though it makes one pair of four queries.
+  Five readings a run after one that warms up.
 - **PostgreSQL** 19rc2, built without assertions, at `-O2`, with
   pg_pmu; `hits.parquet`, 100 M rows; the server's settings, the same
   in every run, in [pg_settings.txt](pg_settings.txt), each session's in
@@ -57,8 +58,9 @@ Way E, end over base, the medians of each run's readings
   same. Q1, `COUNT(*)` with no clause, which runs no pass at all, 0.995
   and 0.952, the second past its spreads of 3.6 and 3.3, its
   instructions 2.5 per cent under, as under way D, and 1.3 under and
-  over under ways A and C: the machine code of `next_batch`, which
-  every batch takes, changes with the pass beside it.
+  over under ways A and C. Its code is the base's; that the machine code
+  of `next_batch` beside the pass moves it is likely, the listings of
+  ways C and D differing, but not shown.
 
 Of the twelve queries in the first two pairs, controls among them, two
 or three take fewer cycles, five to seven the same within 2 per cent,
@@ -74,14 +76,17 @@ Q23's clauses alone, `count(*)` under them, take 13.9 s on the base and
 [clauses-end.txt](diagnosis/clauses-end.txt)).
 
 The design's hypotheses, judged on the two pairs it planned: Q23 takes
-at most 0.5 of its cycles, as foreseen; Q22 fewer, as foreseen; no
-query 2 per cent over in both pairs, broken by Q39 and Q42, by 2.6 to
-6.2 per cent, their instructions within 1.2 per cent. More cycles for
-the same instructions call, by `docs/measuring.md`, for the loop's
-address to be checked; it was not. The design kept way B for a way
-that breaks a hypothesis. The maintainer took way D with its excess,
-then asked for way E; way B was not counted after it, and is his to
-ask for. A finding of the roadmap keeps the two queries.
+at most 0.5 of its cycles, as foreseen; Q22 fewer, as foreseen; no query
+2 per cent over in both pairs, broken by Q39 and Q42, by 2.6 to 6.2 per
+cent, their instructions within 1.2 per cent; and the controls within
+their spreads, broken by Q1 and Q24 in the second pair. A third pair
+stood for the repeats `docs/measuring.md` asks of cycles that move
+without the instructions; the address of the loop's head, which it asks
+after them, and a build at `-falign-functions=64`, were not counted. The
+design kept way B for a way that breaks a hypothesis. The maintainer
+took way D with its excess, then asked for way E; way B was not counted
+after it, and is his to ask for. A finding of the roadmap keeps the two
+queries.
 
 Against pg_duckdb's cycles in the full count of the same day
 (`docs/benchmarks/2026-11-29-clickbench-equal-memory`), Q23 takes 0.73
@@ -96,7 +101,7 @@ Each way's table is its `cycles-<way>.txt`:
 - **Way A**, the pass a column at a time, every later column through a
   reader for its selection: Q23 0.359, Q22 0.641, but Q38, Q39 and Q41
   to Q43 6.5 to 32 per cent over, their instructions 4.3 to 25.5 per
-  cent, Q41 1.31. A profile of Q41
+  cent, Q41 1.305 and 1.320. A profile of Q41
   ([q41-base-top.txt](diagnosis/q41-base-top.txt),
   [q41-end-top.txt](diagnosis/q41-end-top.txt), made by
   [q41-loop.sql](diagnosis/q41-loop.sql)) put the growth in
