@@ -343,10 +343,11 @@ the shuffle of SSSE3 chosen while running. From the close of
 Pages of a Parquet file skipped by its page index.
 
 - **What:** Where a file carries a page index, read it: the column
-  index, each page's least and greatest value and its count of `NULL`
-  rows, and the offset index, each page's place and first row. The
-  source then skips, inside a group of rows it reads, the pages that the
-  clauses it checks rule out, as it skips groups by the footer's
+  index, a lower and an upper bound of each page's values, which need
+  not be values of the page, and, where the writer gave them, its count
+  of `NULL` rows; and the offset index, each page's place and first row.
+  The source then skips, inside a group of rows it reads, the pages that
+  the clauses it checks rule out, as it skips groups by the footer's
   statistics today, and reads a window's pages straight from their
   places. `EXPLAIN (ANALYZE)` counts the pages skipped.
 - **Why:** The maintainer placed it in the near order on 2026-11-28:
@@ -376,11 +377,12 @@ Groups of rows of a Parquet file skipped by its Bloom filters.
   such as `UserID` or `URL`, seldom rule a group out; its Bloom filter
   can.
 - **Known:** Parquet's filter is a split block Bloom filter over
-  xxHash64 of the value's plain encoding, so a clause's constant is
-  hashed in the column's physical form; a false positive only reads a
-  group. The `parquet` crate reads the filters. Writers write them for
-  the columns they are told to; `hits.parquet` has none, so the
-  measurement needs a file that has them.
+  xxHash64 of the value's plain encoding, a string's bytes without the
+  four bytes of its length, so a clause's constant is hashed in the
+  column's physical form; a false positive only reads a group. The
+  `parquet` crate reads the filters. Writers write them for the columns
+  they are told to; `hits.parquet` has none, so the measurement needs a
+  file that has them.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
 - **Size:** an OpenSpec change, smaller than `parquet-page-index`.
@@ -404,8 +406,8 @@ Tessera's entry of ClickBench over its Parquet files.
   memory. On 2026-11-28 the maintainer set a higher goal: the geometric
   mean no slower than pg_duckdb's on the same machine, below it at best.
   By the counts of the reports up to that day, Tessera ran some 1.5
-  times pg_duckdb's cycles over 39 queries, the groupings 2 to 4 times
-  (Q12, Q11, Q3, Q36, Q15, Q8, Q19, Q13); a full count, cycles and
+  times pg_duckdb's cycles over 39 queries, the aggregations 2 to 4
+  times (Q12, Q11, Q3, Q36, Q15, Q8, Q19, Q13); a full count, cycles and
   times, comes first. The machine, c6a.4xlarge, and who runs it are
   open. Two
   stages of that plan were left to this entry when the change closed:
