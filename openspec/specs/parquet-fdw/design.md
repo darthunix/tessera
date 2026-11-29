@@ -361,6 +361,11 @@ Refused:
 - **A reader for each column and window.** Each reader starts at the
   chunk's start: over a scan in full it would decode the dictionary and
   decompress the page under each window's start once a window.
+- **Arrays as long as a window's selected rows.** A forward read would
+  read no further than its window, so that a reader built anew after a
+  gap would read no row twice; but each such reader still decodes the
+  dictionary and decompresses the page under the window's start again,
+  and a dense selection would be read in arrays of a few rows.
 
 ### Pages and Snappy
 

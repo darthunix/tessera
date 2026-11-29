@@ -79,7 +79,9 @@ pg_duckdb, he placed their findings after them, in this order:
 `numeric-keys-by-digits` and `parquet-typed-columns`; the time of
 Snappy's decompression went into `parquet-page-index` as a note. The
 same day, after a full count of ClickBench at equal memory, he placed
-`agg-q23-grouping` and `agg-dictionary-memory` after them. The queue:
+`agg-q23-grouping` and `agg-dictionary-memory` after them, and took
+the first out of turn; its cause was the Parquet reader, not the
+grouping, and it was done as `parquet-forward-gaps`. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -538,27 +540,6 @@ values.
 - **Capabilities:** a new one, beside string-bytes; parquet-fdw
 - **Size:** large.
 
-### agg-q23-grouping
-
-ClickBench's Q23 grouped by TessAgg.
-
-- **What:** Find why TessAgg does not take the grouping of ClickBench's
-  Q23, `SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT
-  UserID)` by `SearchPhrase`, over the rows two `LIKE` clauses pass, and
-  take it: a gate of `min` of a string beside a grouped
-  `COUNT(DISTINCT)`, or the costs that prefer the core's sorted plan.
-- **Why:** The full count of 2026-11-29 at equal memory: Q23 takes
-  6.39 times pg_duckdb's cycles, 224 billion, the most of any query;
-  its plan is the core's `Sort` and `GroupAggregate` over Tessera's
-  scan.
-- **Known:** TessAgg takes a grouping with `max` of a string and a
-  `COUNT(DISTINCT)` in `test/sql/agg.sql`, so the gate is one of this
-  query's own; `min` and `max` of a string read their values as `Datum`
-  (`bytes-form-consumers`).
-- **Depends on:** nothing.
-- **Capabilities:** aggregate
-- **Size:** small to find; the change depends on the cause.
-
 ### agg-dictionary-memory
 
 The memory of TessAgg's key dictionaries shown, and weighed.
@@ -608,8 +589,12 @@ Tessera's entry of ClickBench over its Parquet files.
   pg_duckdb's DuckDB has, one process each
   (`docs/benchmarks/2026-11-29-clickbench-equal-memory`): 1.41 times
   pg_duckdb's cycles over 42 queries; past 2 times Q23, Q12, Q11, Q3,
-  Q30, Q8, Q36, Q15, Q6, Q26 and Q27; Q29 past the timeout of 60 s. The
-  machine, c6a.4xlarge, and who runs it are open. Two stages of that
+  Q30, Q8, Q36, Q15, Q6, Q26 and Q27; Q29 past the timeout of 60 s.
+  After `parquet-forward-gaps`, counted in
+  `docs/benchmarks/2026-11-29-parquet-forward-gaps`, Q23 takes 2.01
+  times pg_duckdb's cycles, Q22 1.27 and Q24 0.53, which would put that
+  geometric mean near 1.34. The machine, c6a.4xlarge, and who runs it
+  are open. Two stages of that
   plan were left to this entry when the change closed:
   the times of the 18 queries that filter on a string and of the 15
   that group by one, Tessera on against Tessera off and pg_duckdb; every
@@ -2882,6 +2867,27 @@ of S3R on 2026-11-25.
 Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
+
+- **TessAgg loses a tie of costs on a small estimate**
+  (`parquet-forward-gaps`). Where the input's cost is most of a
+  grouping's, as a scan whose clauses the planner estimates to pass 867
+  rows, TessAgg's path costs within the planner's fuzz of 1 per cent of
+  the core's sorted one and loses by the core's sort order of its
+  groups; with a `COUNT(DISTINCT)` and such an estimate it offers no
+  path. ClickBench's Q23 so groups in the core, in 5 ms. Suggested: a
+  test that names which gate refuses the path with `COUNT(DISTINCT)`,
+  then leave it or fix it by what it shows.
+- **Q23's clauses alone** (`parquet-forward-gaps`). Q23's three
+  clauses, read over every row with `count(*)` in place of its outputs,
+  take 13.9 s with Tessera, the whole query 15.3 s, pg_duckdb's whole
+  query 7.3 s. Suggested: a profile of the clauses' pass of the source.
+- **A gap with selected rows still drops what was read ahead**
+  (`parquet-forward-gaps`). Where a consumer above the source passes
+  over windows that hold selected rows, as a clause the core checks,
+  the forward reader is built anew past them and reads again the rows
+  it read ahead, up to 1024 selected rows. Suggested: count it on a
+  query with a selective clause the source does not take before
+  changing it.
 
 - **A grouping key of `REGEXP_REPLACE` computed row by row** (the full
   count of ClickBench of 2026-11-29). Q29 groups by
