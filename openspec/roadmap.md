@@ -2916,15 +2916,18 @@ becomes an entry, joins one, or is dropped.
   three pairs, its instructions 0.7 to 1.2 per cent over, 3.8 to 8.9
   million cycles of 0.143 billion, and Q42 1.032, 1.047 and 1.019, its
   instructions within 1.8 per cent; Q37, Q38 and Q40 are within 2 per
-  cent in both pairs, Q41 and Q43 in one and in a third
+  cent in both pairs, Q41 in one and in a third, Q43 in one and under
+  the base in a third
   (`docs/benchmarks/2026-11-29-parquet-clause-pass`). Their later
   columns after `IsRefresh` are read as the base read them; `CounterID`
   over every row and `IsRefresh` over the block `CounterID = 62` leaves
-  are read through readers for their selections. The loop's address,
-  which more cycles for the same instructions call to be checked, was
-  not. Suggested: count those two readers' work against the base's on
-  Q39 alone, and the loop's address; or count way B of the change, the
-  crate's choice of a mask, which it weighed and did not count.
+  are read through readers for their selections. The address of the
+  loop's head and a build at `-falign-functions=64`, which
+  `docs/measuring.md` asks after repeats of cycles that move without the
+  instructions, were not counted. Suggested: count those two readers'
+  work against the base's on Q39 alone, and the loop's address; or count
+  way B of the change, the crate's choice of a mask, which it weighed
+  and did not count.
 - **A later column of short runs rebuilds its reader after each gap**
   (`parquet-clause-pass`). The pass reads a later clause column whose
   windows with a row left hold fewer than 32 rows for each run of its
