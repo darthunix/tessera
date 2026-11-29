@@ -19,7 +19,7 @@ const ROWS: usize = 6_000;
 
 thread_local! {
     /// The streams `whole` decompressed on this thread.
-    pub(super) static DECOMPRESSED: Cell<usize> = const { Cell::new(0) };
+    pub(crate) static DECOMPRESSED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// A file of strings, through a dictionary that grows past its limit and

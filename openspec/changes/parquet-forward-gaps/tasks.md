@@ -6,7 +6,7 @@
 
 ## 2. The reader
 
-- [ ] 2.1 The forward reader goes on past a gap with no selected row;
+- [x] 2.1 The forward reader goes on past a gap with no selected row;
       the module's documentation and the design of `parquet-fdw` say
       what a gap is; the tests of the design's "The count of
       decompressions in a test", the first failing on the base. Check:

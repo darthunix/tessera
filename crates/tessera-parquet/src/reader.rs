@@ -6,8 +6,10 @@
 //! that each page is decompressed and the dictionary decoded once a group;
 //! its arrays hold a fixed count of selected rows, so it may read into the
 //! next window, and it keeps what it read past the window for the next
-//! ask. A window after a gap, past windows no one asked for, builds the
-//! forward reader anew from the window, which skips the pages of the gap.
+//! ask. A window after a gap, past windows no one asked for that hold
+//! selected rows, builds the forward reader anew from the window, which
+//! skips the pages of the gap; past windows that hold no selected row the
+//! forward reader goes on, as it has no row of them to read.
 //! An ask behind it builds a reader of its own for the rows asked, and
 //! leaves the forward one as it was.
 
@@ -289,7 +291,8 @@ impl ColumnReader {
     ///
     /// Where the window starts where the last forward window ended or
     /// after it, or is the first asked, the forward reader gives every
-    /// selected row of the window, built anew from the window after a gap;
+    /// selected row of the window, built anew from the window after a gap
+    /// that holds selected rows;
     /// otherwise, for a window behind it, a reader of its own gives the
     /// rows `rows` asks, a mask over the window's rows that the selection
     /// holds. The file is checked unchanged after a read that reached it,
@@ -365,9 +368,18 @@ impl ColumnReader {
     }
 
     fn forward_read(&mut self, start: usize, end: usize, count: usize) -> Result<ArrayRef> {
-        // After a gap the reader starts again at the window: reading the
-        // gap's rows to drop them would decode what no one asked for.
-        if self.forward.as_ref().is_some_and(|f| f.next != start) {
+        // After a gap that holds selected rows the reader starts again at
+        // the window: reading the gap's rows to drop them would decode what
+        // no one asked for. Past rows with none selected it goes on, as
+        // they are no rows of its own; built anew, it would read again the
+        // rows it read past its last window, decompressing their pages
+        // once more a window.
+        let gap_selected = |f: &Forward| match start.checked_sub(f.next) {
+            Some(0) => false,
+            Some(len) => count_of(&bits(&self.selection, f.next, len)) > 0,
+            None => true,
+        };
+        if self.forward.as_ref().is_some_and(gap_selected) {
             self.forward = None;
         }
         if self.forward.is_none() {

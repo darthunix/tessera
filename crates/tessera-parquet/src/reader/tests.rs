@@ -889,6 +889,105 @@ fn windows_forward_hold_the_pages_of_their_own_reads() {
     }
 }
 
+/// Windows asked only where they hold a selected row, each past windows
+/// that hold none, are read by one forward reader: each page that holds a
+/// selected row is decompressed once a group, not again for every window
+/// asked after it, as a reader built anew past each window would.
+#[test]
+fn windows_past_windows_without_selected_rows_decompress_each_page_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.parquet");
+    let rows = 6000;
+    let strings: Vec<Option<Vec<u8>>> = (0..rows)
+        .map(|i| Some(format!("a value of row {i:0>20}").into_bytes()))
+        .collect();
+    let options = Options {
+        page_rows: Some(50),
+        compression: parquet::basic::Compression::SNAPPY,
+        ..Options::new(rows, false)
+    };
+    testing::write_with(
+        &path,
+        &[Column::new("s", testing::Values::Bytes(strings.clone()))],
+        options,
+    )
+    .unwrap();
+    let file = ParquetFile::open(&path).unwrap();
+    let column = map_column(&file, &request("s", oid::BYTEA)).unwrap();
+    // A row in every 300, each in a page of 50 rows of its own: 20 pages
+    // of the 120 hold a selected row.
+    let chosen: Vec<usize> = (7..rows).step_by(300).collect();
+    let mut mask = vec![0u64; mask_words(rows)];
+    for &row in &chosen {
+        mask[row / 64] |= 1 << (row % 64);
+    }
+    let selection: Arc<[u64]> = mask.into();
+    let mut reader = ColumnReader::new(&file, &column, 0, Arc::clone(&selection), 1024).unwrap();
+    crate::pages::tests::DECOMPRESSED.with(|n| n.set(0));
+    let mut got = Vec::new();
+    for start in (0..rows).step_by(64) {
+        let len = 64.min(rows - start);
+        let asked = bits(&selection, start, len);
+        if count_of(&asked) == 0 {
+            continue;
+        }
+        let window = reader.read(start, len, &asked).unwrap();
+        assert_eq!(window.rows, asked);
+        got.extend(strings_of(&reader, &window).unwrap());
+    }
+    let expected: Vec<_> = chosen.iter().map(|&r| strings[r].clone()).collect();
+    assert_eq!(got, expected);
+    let decompressed = crate::pages::tests::DECOMPRESSED.with(std::cell::Cell::get);
+    assert!(
+        decompressed <= chosen.len(),
+        "{decompressed} pages decompressed for {}",
+        chosen.len()
+    );
+}
+
+/// A forward read past windows with no selected row in arrays of a few
+/// rows: a window forward, the same window again behind it, then forward
+/// past gaps with none, taking the rows read ahead and then a new array,
+/// and a window past the last selected row. Each gives its rows, and the
+/// pages decompressed are those of the selected rows and of the read
+/// behind.
+#[test]
+fn a_forward_read_goes_on_past_gaps_behind_reads_and_the_last_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let rows = 3000;
+    let values: Vec<i32> = (0..rows as i32).collect();
+    let file = write_ints_by(dir.path(), &values, 50, parquet::basic::Compression::SNAPPY);
+    let column = map_column(&file, &request("a", oid::INT4)).unwrap();
+    // Seven pages of 50 rows hold the selected rows.
+    let chosen = [10, 20, 400, 410, 800, 1300, 1700, 2100, 2500];
+    let mut mask = vec![0u64; mask_words(rows)];
+    for &row in &chosen {
+        mask[row / 64] |= 1 << (row % 64);
+    }
+    let selection: Arc<[u64]> = mask.into();
+    let mut reader = ColumnReader::new(&file, &column, 0, Arc::clone(&selection), 4).unwrap();
+    let expect = |row: usize| (row % 7 != 3).then_some(i64::from(values[row]) as u64);
+    let check = |reader: &mut ColumnReader, start: usize| {
+        let sel = bits(&selection, start, 64);
+        let got = reader.read(start, 64, &sel).unwrap();
+        assert_eq!(got.rows, sel, "window at {start}");
+        let made = datums(reader, &got).unwrap();
+        let held = rows_of(&sel, 64);
+        assert_eq!(made.len(), held.len(), "window at {start}");
+        for (value, row) in made.iter().zip(&held) {
+            assert_eq!(*value, expect(start + row), "window at {start}");
+        }
+    };
+    crate::pages::tests::DECOMPRESSED.with(|n| n.set(0));
+    check(&mut reader, 0);
+    check(&mut reader, 0);
+    for start in [384, 768, 1280, 1664, 2048, 2496, 2880] {
+        check(&mut reader, start);
+    }
+    let decompressed = crate::pages::tests::DECOMPRESSED.with(std::cell::Cell::get);
+    assert!(decompressed <= 8, "{decompressed} pages decompressed");
+}
+
 /// A chunk of strings whose writer fell back from its dictionary to plain
 /// pages is read as an array of views, so that no array of its plain
 /// pages gets a dictionary of its own and no value is copied: NULLs and
