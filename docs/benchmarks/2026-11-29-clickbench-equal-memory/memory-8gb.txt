@@ -1,0 +1,89 @@
+SET
+SET
+SET
+SET
+SET
+==== Q19
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg) (actual rows=56384822.00 loops=1)
+               Group Key: userid, EXTRACT(minute FROM eventtime), searchphrase
+               Memory Usage: 3608641 kB
+               ->  Custom Scan (TessParquetScan) on hits (actual rows=99997497.00 loops=1)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 199994994
+ Planning Time: 6.879 ms
+ Execution Time: 10139.363 ms
+(16 rows)
+
+==== Q33
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg) (actual rows=99997493.00 loops=1)
+               Group Key: watchid, clientip
+               Memory Usage: 13550657 kB
+               ->  Custom Scan (TessParquetScan) on hits (actual rows=99997497.00 loops=1)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 399989988
+ Planning Time: 0.363 ms
+ Execution Time: 13242.173 ms
+(16 rows)
+
+==== Q34
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg) (actual rows=18342019.00 loops=1)
+               Group Key: url
+               Memory Usage: 1048641 kB
+               ->  Custom Scan (TessParquetScan) on hits (actual rows=99997497.00 loops=1)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 0
+ Planning Time: 0.305 ms
+ Execution Time: 11150.808 ms
+(16 rows)
+
+==== Q35
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg) (actual rows=18342019.00 loops=1)
+               Group Key: url
+               Memory Usage: 1048641 kB
+               ->  Custom Scan (TessParquetScan) on hits (actual rows=99997497.00 loops=1)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 0
+ Planning Time: 0.192 ms
+ Execution Time: 11364.390 ms
+(16 rows)
+
