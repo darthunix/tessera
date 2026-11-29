@@ -1,0 +1,52 @@
+Now drawing from 'AC Power'
+base 1 Q23 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-zeaUcq rc=0
+never quiet:  99.8 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged
+base 1 Q22 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-kHscbC rc=0
+never quiet: 100.0 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged
+base 1 Q24 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-SsRDYt rc=0
+base 1 Q37 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-HHMHjc rc=0
+base 1 Q38 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-fvCx3G rc=0
+base 1 Q39 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-1nV8D7 rc=0
+base 1 Q40 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-0OPyk8 rc=0
+base 1 Q41 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-9Mm0Z7 rc=0
+base 1 Q42 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-P2eZW5 rc=0
+base 1 Q43 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-6u4GHc rc=0
+base 1 Q1 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-oK4gRO rc=0
+base 1 Q21 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-BUriDf rc=0
+end 1 Q23 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-U04FA0 rc=0
+end 1 Q22 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-l6UkZZ rc=0
+end 1 Q24 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-5FW4GP rc=0
+end 1 Q37 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-Gx6rNd rc=0
+end 1 Q38 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-UoVUPv rc=0
+end 1 Q39 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-TYb6Ru rc=0
+end 1 Q40 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-Qw5mr2 rc=0
+end 1 Q41 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-OnJA8k rc=0
+end 1 Q42 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-mL8cOQ rc=0
+end 1 Q43 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-ZPFbU7 rc=0
+end 1 Q1 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-RbTUyx rc=0
+end 1 Q21 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-EVnX6c rc=0
+base 2 Q23 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-XOm1ot rc=0
+base 2 Q22 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-MTkTRK rc=0
+base 2 Q24 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-Nx45Mf rc=0
+base 2 Q37 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-G9lwk5 rc=0
+base 2 Q38 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-x9Tfbx rc=0
+base 2 Q39 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-9a0JKY rc=0
+base 2 Q40 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-6M0tjq rc=0
+base 2 Q41 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-3U5I1R rc=0
+base 2 Q42 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-RJtKfN rc=0
+base 2 Q43 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-rqWZ4Y rc=0
+base 2 Q1 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-qNsBnZ rc=0
+base 2 Q21 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-6v381H rc=0
+end 2 Q23 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-t5hhTX rc=0
+end 2 Q22 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-48M2dp rc=0
+end 2 Q24 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-mIuYmm rc=0
+end 2 Q37 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-KwdZPP rc=0
+end 2 Q38 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-gt57K2 rc=0
+end 2 Q39 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-NLC4br rc=0
+end 2 Q40 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-0cQgJ7 rc=0
+end 2 Q41 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-K7EZZD rc=0
+end 2 Q42 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-cFOC6k rc=0
+end 2 Q43 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-0xKDfB rc=0
+end 2 Q1 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-ba2puv rc=0
+end 2 Q21 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-WvnPaj rc=0
+done

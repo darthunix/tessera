@@ -14,7 +14,7 @@
 
 ## 3. The count
 
-- [ ] 3.1 Count as the design's measurement plan says, against 1.1.
+- [x] 3.1 Count as the design's measurement plan says, against 1.1.
       Keep the report under `docs/benchmarks/`. Check:
       `.github/scripts/check-specs.sh`
 
