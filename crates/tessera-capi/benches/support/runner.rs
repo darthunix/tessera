@@ -2,8 +2,10 @@
 //!
 //! Every operation is calibrated by cycles, warmed up at the chosen call
 //! count, and then measured in [`BLOCKS`] blocks of that many calls. A
-//! calibration whose cycles read zero is repeated as a block is, and a run
-//! stops when they stay zero. Raw
+//! call that alone takes a block's cycles, such as a sort of millions of
+//! items, is calibrated by that one call. A calibration whose cycles read
+//! zero is repeated as a block is, and a run stops when they stay zero.
+//! Raw
 //! per-block readings go to a JSONL file together with the CPU each block
 //! started and ended on; statistics and limits belong to tessera-bench. A
 //! block whose counters read zero is a failed counter read, not a
@@ -109,6 +111,25 @@ impl Runner {
         })
     }
 
+    /// Whether the operations of group `id` run, so that its inputs must
+    /// be made: always in a check, which checks them, never in a listing,
+    /// and in a measurement when `--only` keeps one of them. A group that
+    /// is not made still registers its operations, whose closures then
+    /// never run.
+    fn makes(&self, id: &str) -> bool {
+        match self.mode {
+            Mode::Check => true,
+            Mode::List => false,
+            Mode::Measure { .. } => self.only.as_ref().is_none_or(|only| {
+                only.iter().any(|op| {
+                    op.strip_prefix(id)
+                        .and_then(|rest| rest.strip_prefix('/'))
+                        .is_some_and(|name| !name.contains('/'))
+                })
+            }),
+        }
+    }
+
     pub fn group(&mut self, id: impl Into<String>) -> Group<'_> {
         Group {
             runner: self,
@@ -133,22 +154,18 @@ impl Runner {
                 Ok(())
             }
             Mode::Measure { counters, output } => {
-                // A calibration that read zero is a failed read as well: taken
-                // for a call of one cycle, it would choose the most calls.
-                let calibration_calls = whole_turns(CALIBRATION_CALLS, period);
-                let mut calibration = run(counters, calibration_calls)?;
-                for _ in 0..MAX_RETRIES {
-                    if calibration.cycles != 0 {
-                        break;
-                    }
-                    calibration = run(counters, calibration_calls)?;
-                }
-                ensure!(
-                    calibration.cycles != 0,
-                    "{id}: the counters read zero cycles for {calibration_calls} calls"
-                );
-                let per_call = calibration.cycles.div_ceil(calibration_calls).max(1);
-                let iters = whole_turns((TARGET_CYCLES / per_call).clamp(1, MAX_CALLS), period);
+                // One turn first: a call that alone fills a block would take
+                // hours over the calls of a calibration.
+                let turn = whole_turns(1, period);
+                let first = calibrate(id, counters, run, turn)?;
+                let iters = if first.cycles >= TARGET_CYCLES {
+                    turn
+                } else {
+                    let calls = whole_turns(CALIBRATION_CALLS, period);
+                    let calibration = calibrate(id, counters, run, calls)?;
+                    let per_call = calibration.cycles.div_ceil(calls).max(1);
+                    whole_turns((TARGET_CYCLES / per_call).clamp(1, MAX_CALLS), period)
+                };
                 run(counters, iters)?;
                 let mut record = Record {
                     id,
@@ -185,6 +202,29 @@ impl Runner {
     }
 }
 
+/// The counts of `calls` calls, read again while their cycles read zero: a
+/// calibration that read zero is a failed read as well, and taken for a
+/// call of one cycle, it would choose the most calls.
+fn calibrate(
+    id: &str,
+    counters: &Counters,
+    run: &mut dyn FnMut(&Counters, u64) -> Result<Reading>,
+    calls: u64,
+) -> Result<Reading> {
+    let mut reading = run(counters, calls)?;
+    for _ in 0..MAX_RETRIES {
+        if reading.cycles != 0 {
+            break;
+        }
+        reading = run(counters, calls)?;
+    }
+    ensure!(
+        reading.cycles != 0,
+        "{id}: the counters read zero cycles for {calls} calls"
+    );
+    Ok(reading)
+}
+
 /// `calls` rounded up to whole turns of a ring of `period` inputs, so that
 /// every input is taken as often.
 pub fn whole_turns(calls: u64, period: u64) -> u64 {
@@ -192,6 +232,12 @@ pub fn whole_turns(calls: u64, period: u64) -> u64 {
 }
 
 impl Group<'_> {
+    /// Whether the group's inputs must be made ([`Runner::makes`]): a case
+    /// whose inputs take seconds or gigabytes makes them only then.
+    pub fn makes(&self) -> bool {
+        self.runner.makes(&self.id)
+    }
+
     /// Measure `f` called repeatedly; its result is kept alive by `black_box`.
     pub fn op<R>(&mut self, name: &str, f: impl FnMut() -> R) -> Result<()> {
         self.op_ring(name, 1, f)

@@ -56,6 +56,27 @@ The benchmark programs:
   laid out with no check. The packing of records allocates three small
   vectors a call, which its counts include and which make its
   instructions differ a little from block to block.
+- [sort](sort.rs) sorts items of 1, 2, 4 and 17 words, as `tess_sort`
+  does, 1 thousand, 1 million and 16 million of them in random order,
+  sorted, reversed, with keys of 16 values and in Musser's order against
+  a median of three; and 25 million of 1, 2 and 4 words in random order,
+  the sort of a `work_mem` of 1 GB, against `sort_unstable` over the
+  same items. Each call sorts a fresh copy of its case's items, made
+  outside the counters. It writes the items of a sort's table of 25
+  million records too, as `tess_sort_items` does, against a plain loop
+  over the keys' columns.
+- [table_passes](table_passes.rs) makes the passes over a whole hash
+  table that one call does today: the regrowth of its index, the
+  clearing of a key, a join's Bloom filter, the build of a shared one,
+  each call over a filter cleared outside the counters, and the walk of
+  the marks of a RIGHT or FULL join when every record is marked, over
+  tables of 1, 4 and 16 million records and of 2 GiB, against plain
+  loops over a chained table.
+
+These two take minutes and gigabytes for their largest cases, and a run
+of tessera-bench takes them only when `--bench` names them. A case of
+theirs makes its inputs only when it is measured or checked, so a
+listing of their operations is quick.
 
 Neither measures SQL latency or requires PostgreSQL. They measure PMU
 counters, not time: retired instructions, core cycles, mispredicted branches
@@ -253,7 +274,9 @@ Each filter invocation starts with a fresh selection mask.
 
 The [runner](support/runner.rs) calibrates the number of calls per block so
 that a block takes about 20 million cycles, warms up with one block, and
-then counts ten blocks. A calibration that reads zero cycles is a failed
+then counts ten blocks. A call that alone takes 20 million cycles, such
+as a sort of millions of items, is calibrated by that one call, and a
+block is then one call. A calibration that reads zero cycles is a failed
 read, repeated up to three times, and the run stops if it stays zero:
 taken for a call of one cycle, it would choose ten million calls a block.
 Over a ring, the calibration and every block are whole turns of it, so that
