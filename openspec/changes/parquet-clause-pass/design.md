@@ -31,11 +31,12 @@ writes a bit for each row the window holds, in their order. Both stay.
 **Goals:**
 
 - Each page of a column of the clauses whose rows left run long, 32
-  rows or more on average, is decompressed at most once a group, and a
-  page that holds no such row is not decompressed. A column whose rows
-  left run shorter is read as the window-major pass read it (way C): a
-  reader of every row, built anew after each gap of empty windows, which
-  decompresses the pages of every window it reads.
+  rows or more on average over the windows that hold such a row, is
+  decompressed at most once a group, and a page that holds no such row
+  is not decompressed. A column whose rows left run shorter is read as
+  the window-major pass read it (ways C and E): a reader of every row,
+  built anew after each gap of empty windows, which decompresses the
+  pages of every window it reads.
 - The group's selection is the rows it is now.
 
 **Non-Goals:**
@@ -156,7 +157,8 @@ a later column of the clauses, in the order they were tried:
 - **Way E: the runs over the windows read**, tried after way D's count
   left Q37 to Q43 2 to 10 per cent over the base, Q41 7 and 9. The
   selections' shapes, counted by DuckDB over the file's row numbers,
-  put it in the columns after `IsRefresh = 0` in the three groups those
+  put the rest in the columns after `IsRefresh = 0` in the three groups
+  those
   queries read: some 722 000 rows left in some 26 000 runs, 28 rows a
   run inside the block of `CounterID = 62`, but 50 over the whole
   group, whose long skip past the block way C's rule averages in. Way E
@@ -167,17 +169,20 @@ a later column of the clauses, in the order they were tried:
 
 Way A was to be kept unless its counts broke the hypotheses below on a
 query whose later columns take a dense and scattered selection, Q37 to
-Q43, and way B counted then; they broke them, and way C, which the
-profile pointed to, comes before way B. Way B would be counted, on a
-branch of its own, with the pages it decompresses and the memory it
-holds beside its cycles, only if way C breaks a hypothesis too.
+Q43, and way B counted then. They broke them, and each count after
+pointed to a cause of its own, which ways C, D and E took in turn, each
+written down before it was tried: way C the selectors of short runs,
+way D the registers of `next_batch`, way E the average over the whole
+group. Way B, which keeps the selectors' making and changes a C entry,
+was not counted; it stays a way should way E break a hypothesis.
 
-Way C has a cost of its own: a column read through a reader of every
-row builds it anew after each gap of windows with no selected row, as
-the window-major pass did, so a selection gathered in some windows and
-in short runs inside them is read no better than before. The rule
-averages the runs over the whole group, so such a column takes it, and
-a group of fewer than 32 rows always does.
+Ways C and E have a cost of their own: a column read through a reader
+of every row builds it anew after each gap of windows with no selected
+row, as the window-major pass did, so a selection gathered in some
+windows and in short runs inside them is read no better than before.
+The rule averages the runs over the windows that hold a selected row,
+so such a column takes it, and a group of fewer than 32 rows always
+does.
 
 ## Measurement plan
 

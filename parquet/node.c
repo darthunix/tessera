@@ -1328,10 +1328,10 @@ selection_window_rows(const uint64 *selection, uint64 rows)
  * selected and passed over, over the windows it reads, the parquet
  * crate's own threshold for a mask, is read through a reader of every
  * row for the same windows instead: the crate would make and skip such
- * a selection a run at a time. The
- * pass ends at a column that leaves no row. False when no row of the
- * group passes. Out of line: it runs once a group, and inlined into
- * next_batch its loops change the registers of every batch's path.
+ * a selection a run at a time. The pass ends at a column that leaves no
+ * row. False when no row of the group passes. Out of line: it runs once
+ * a group, and inlined into next_batch its loops change the registers of
+ * every batch's path.
  */
 static pg_noinline bool
 select_rows(ParquetNode *node)

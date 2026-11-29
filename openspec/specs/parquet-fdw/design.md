@@ -594,16 +594,16 @@ for the rows the columns before it left, and is asked only for the
 windows that hold such a row: past the windows that hold none the reader
 goes on, and a page under no such row is passed without decompressing
 it. A later column whose rows left run fewer than 32 rows on average,
-selected and passed over, is read through a reader of every row for the
-same windows instead: the parquet crate would make and skip such a
-selection a run at a time, which costs more than decoding the window's
-every row. Its reader is built anew after a gap of windows with no row
-left. The threshold is the crate's own for reading a selection by a
-mask. A test gives a bit for each row the window holds, in their order,
-which the node puts back at its row's place in the window. The pass ends
-at a column that leaves no row. The group's selection is whole before
-its first batch is published, and a group of no selected row is passed
-over.
+selected and passed over, over the windows that hold such a row, is read
+through a reader of every row for the same windows instead: the parquet
+crate would make and skip such a selection a run at a time, which costs
+more than decoding the window's every row. Its reader is built anew
+after a gap of windows with no row left. The threshold is the crate's
+own for reading a selection by a mask. A test gives a bit for each row
+the window holds, in their order, which the node puts back at its row's
+place in the window. The pass ends at a column that leaves no row. The
+group's selection is whole before its first batch is published, and a
+group of no selected row is passed over.
 
 Refused: the clauses checked window by window, each column through a
 reader of every row, a window where no row is left stopping its
