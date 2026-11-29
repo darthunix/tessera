@@ -20,11 +20,17 @@
       word of 64 rows, and a group that its footer keeps and a later
       column leaves no row in. Check: `make rust-check`; the suites
 
+- [x] 2.3 Way C of the design, after way A broke the third
+      hypothesis: a later column of short runs read through a reader of
+      every row, for the windows that hold a selected row. Check: `make
+      rust-check`; the suites
+
 ## 3. The count
 
-- [ ] 3.1 Count way A as the design's measurement plan says, against
-      1.1, and way B only if way A breaks a hypothesis. Keep the report
-      under `docs/benchmarks/`. Check: `.github/scripts/check-specs.sh`
+- [ ] 3.1 Count ways A and C as the design's measurement plan says,
+      against the base, and way B only if way C breaks a hypothesis.
+      Keep the report under `docs/benchmarks/`. Check:
+      `.github/scripts/check-specs.sh`
 
 ## 4. The close
 
