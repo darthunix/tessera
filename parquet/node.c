@@ -1304,9 +1304,10 @@ selection_runs(const uint64 *selection, uint64 rows)
  * is read through a reader of every row for the same windows instead:
  * the crate would make and skip such a selection a run at a time. The
  * pass ends at a column that leaves no row. False when no row of the
- * group passes.
+ * group passes. Out of line: it runs once a group, and inlined into
+ * next_batch its loops change the registers of every batch's path.
  */
-static bool
+static pg_noinline bool
 select_rows(ParquetNode *node)
 {
 	ParquetScan *scan = node->scan;
