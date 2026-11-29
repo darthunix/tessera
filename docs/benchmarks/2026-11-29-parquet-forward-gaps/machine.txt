@@ -1,0 +1,16 @@
+# The machine (sysctl)
+hw.model Mac17,9
+cpu Apple M5 Pro
+hw.ncpu 18
+hw.memsize 68719476736
+macOS 26.7.3
+
+# PostgreSQL's configure: no --enable-cassert, no --enable-debug
+ '--prefix=tessera-duckdb/target/pg19' '--with-icu' '--without-llvm' 'PKG_CONFIG_PATH=/opt/homebrew/opt/icu4c@78/lib/pkgconfig'
+
+# Tessera: each run built and installed the release libraries
+logs with 'building the release libraries and installing them': 48 of 48
+
+# Power: pmset at the start, and run.json's power each run
+Now drawing from 'AC Power'
+  48 AC_Power

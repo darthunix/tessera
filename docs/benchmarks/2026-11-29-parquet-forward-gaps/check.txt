@@ -1,0 +1,14 @@
+tessera-clickbench check, off,on w0 (1 file), modes off,on, timeout 300 s
+Q1    off 5.20 s reference  on 0.04 s same  1 rows
+Q21   off 15.78 s reference  on 2.46 s same  1 rows
+Q22   off 18.13 s reference  on 4.71 s same  10 rows
+Q23   off 30.04 s reference  on 15.36 s same  10 rows
+Q24   off 87.03 s reference  on 3.65 s same  10 rows
+Q37   off 11.82 s reference  on 0.10 s same  10 rows
+Q38   off 16.69 s reference  on 0.08 s same  10 rows
+Q39   off 11.42 s reference  on 0.03 s same (cut rows contained)  10 rows
+Q40   off 17.18 s reference  on 0.20 s same (cut rows contained)  10 rows
+Q41   off 7.54 s reference  on 0.03 s same (cut rows contained)  10 rows
+Q42   off 6.85 s reference  on 0.03 s same (cut rows contained)  10 rows
+Q43   off 6.36 s reference  on 0.02 s same  10 rows
+results: tessera-cb-prof/target/bench-runs/clickbench-Dp7H68

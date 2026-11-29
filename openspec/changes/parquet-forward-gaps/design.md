@@ -100,6 +100,11 @@ ahead into a new array, then a window past the last selected row.
   as controls.
 - **Machine**: checked quiet before each run, no process past 60 per
   cent of a core; on mains.
+- **Answers**: after the counts, `cargo clickbench check` of the same
+  queries on the end, Tessera on against Tessera off, `--work-mem 2GB
+  --workers 0`.
+- **Times**: the seconds of the same readings beside the cycles, so that
+  a query called faster is faster in time too.
 - **Hypotheses**:
   - Q23 takes fewer than half its cycles, near the cycles of its
     clauses alone.
