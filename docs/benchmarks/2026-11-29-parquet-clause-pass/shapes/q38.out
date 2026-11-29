@@ -1,4 +1,3 @@
-SET
-col1 | groups1 | every1 | left1 | runs1 | col2 | groups2 | every2 | left2 | runs2 | col3 | groups3 | every3 | left3 | runs3 | col4 | groups4 | every4 | left4 | runs4
-Q38 eventdate after 1 | 226 | 166 | 85087080 | 21675060 | Q38 counterid after 2 | 226 | 166 | 85087080 | 21675060 | Q38 isrefresh after 3 | 3 | 1 | 722008 | 30728 | Q38 dontcounthits after 4 | 3 | 2 | 706605 | 55772
+col1 | groups1 | left1 | runs1 | group_rows1 | window_rows1 | every_c1 | every_e1 | col2 | groups2 | left2 | runs2 | group_rows2 | window_rows2 | every_c2 | every_e2 | col3 | groups3 | left3 | runs3 | group_rows3 | window_rows3 | every_c3 | every_e3 | col4 | groups4 | left4 | runs4 | group_rows4 | window_rows4 | every_c4 | every_e4
+Q38 eventdate after 1 | 226 | 85087080 | 21675060 | 99997497 | 98882361 | 166 | 167 | Q38 counterid after 2 | 226 | 85087080 | 21675060 | 99997497 | 98882361 | 166 | 167 | Q38 isrefresh after 3 | 3 | 722008 | 30728 | 1406798 | 739150 | 1 | 3 | Q38 dontcounthits after 4 | 3 | 706605 | 55772 | 1406798 | 739150 | 2 | 3
 (1 row)

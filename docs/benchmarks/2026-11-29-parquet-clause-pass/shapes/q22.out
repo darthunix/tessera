@@ -1,4 +1,3 @@
-SET
-col1 | groups1 | every1 | left1 | runs1
-Q22 searchphrase after 1 | 217 | 0 | 15911 | 28007
+col1 | groups1 | left1 | runs1 | group_rows1 | window_rows1 | every_c1 | every_e1
+Q22 searchphrase after 1 | 217 | 15911 | 28007 | 94279481 | 6507524 | 0 | 1
 (1 row)
