@@ -25,7 +25,9 @@ pg_duckdb.
   under Miri left aside, as the maintainer ruled for Miri: six checks
   10 s apart up to Q8 on Tessera ([chain-1.sh](chain-1.sh)), two after
   ([chain-2.sh](chain-2.sh)); every run passed it, as
-  [runs.txt](runs.txt) holds no line of a run that did not.
+  [runs.txt](runs.txt) holds no line of a run that did not. The scripts
+  are kept as they ran: their opening comments, a quiet minute with
+  Codex not left aside, are older than their code.
 - **Machine**: Apple M5 Pro, 18 cores, 64 GB, on mains for every run
   ([machine.txt](machine.txt)), run at the maintainer's request.
 
