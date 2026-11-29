@@ -50,3 +50,9 @@ end 2 Q43 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-0xKDfB rc=0
 end 2 Q1 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-ba2puv rc=0
 end 2 Q21 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-WvnPaj rc=0
 done
+Now drawing from 'AC Power'
+base 3 Q22 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-HHUchX rc=0
+base 3 Q24 2856c1b3 -> tessera-cb-prof/target/bench-runs/clickbench-NgBEY2 rc=0
+end 3 Q22 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-BFXOmy rc=0
+end 3 Q24 9849196d -> tessera-cb-prof/target/bench-runs/clickbench-BG2xQX rc=0
+done

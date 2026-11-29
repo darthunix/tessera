@@ -1,0 +1,41 @@
+# macOS sample of the backend running Q23 on the base (main cd2911d4's code),
+# 10 s, a sample a millisecond: the heaviest call chain, then the frames on
+# top of the stack with their samples
+
+      +                                                                   7630 ExecSort
+      +                                                                     7630 ExecProcNodeInstr
+      +                                                                       5503 node_exec
+      +                                                                       ! 5503 tess_batch_target_columns
+      +                                                                       !   5503 batch_column
+      +                                                                       !     5503 tess_parquet_read
+      +                                                                       !       5479 <tessera_parquet::reader::ColumnReader>::read
+      +                                                                       !       : 5478 <parquet::arrow::arrow_reader::ParquetRecordBatchReader as core::iter::traits::iterator::Iterator>::next
+      +                                                                       !       : | 5478 <parquet::arrow::array_reader::struct_array::StructArrayReader as parquet::arrow::array_reader::ArrayReader>::skip_records
+      +                                                                       !       : |   5340 parquet::arrow::array_reader::skip_records::<parquet::arrow::buffer::view_buffer::ViewBuffer, parquet::arrow::array_reader::byte_view_array::ByteViewArrayColumnValueDecoder>
+      +                                                                       !       : |   + 4646 <parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::arrow::array_reader::byte_view_array::ByteViewArrayColumnValueDecoder>>::skip_records
+      +                                                                       !       : |   + ! 4646 <parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::arrow::array_reader::byte_view_array::ByteViewArrayColumnValueDecoder>>::read_new_page
+      +                                                                       !       : |   + !   4419 <tessera_parquet::pages::Snappy as parquet::column::page::PageReader>::get_next_page
+      +                                                                       !       : |   + !   : 4292 tessera_parquet::pages::whole
+      +                                                                       !       : |   + !   : | 4290 tessera_parquet::snappy::decompress
+
+Sort by top of stack, same collapsed (when >= 5):
+        tessera_parquet::snappy::decompress        6028
+        pread        722
+        <parquet::arrow::array_reader::byte_view_array::ByteViewArrayColumnValueDecoder as parquet::column::reader::decoder::ColumnValueDecoder>::skip_values        237
+        madvise        225
+        memchr::memmem::searcher::searcher_kind_neon        90
+        arrow_array::builder::generic_bytes_view_builder::make_view        59
+        <tessera_parquet::clause::StringTest>::passes        43
+        tessera_parquet::reader::selectors        29
+        _platform_memmove        28
+        <tessera_parquet::clause::ClauseTest>::apply        24
+        <parquet::arrow::array_reader::byte_view_array::ByteViewArrayDecoderPlain>::read        21
+        <parquet::util::bit_util::BitReader>::get_vlq_int        14
+        _platform_memset        12
+        mach_absolute_time        12
+        <parquet::encodings::rle::RleDecoder>::skip        11
+        __bzero        8
+        <parquet::encodings::rle::RleDecoder>::reload        7
+        <parquet::util::bit_util::BitReader>::get_aligned::<u64>        5
+        _xzm_free        5
+

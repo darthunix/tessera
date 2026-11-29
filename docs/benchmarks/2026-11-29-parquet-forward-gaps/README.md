@@ -27,8 +27,9 @@ again the rows it had read ahead.
   more than 60 per cent of a core, two checks 10 s apart, for 20
   minutes at most. Before the base's first runs of Q22 and Q24 it did
   not pass, Spotlight's `spotlightknowledged` taking a core
-  ([runs.txt](runs.txt)); those runs agree with the base's second ones,
-  which passed it, within 0.7 per cent, and give the same ratios.
+  ([runs.txt](runs.txt)), and the runs went on. Q22 and Q24 took a
+  third pair, each run of it made only past a passed check
+  ([count-3.sh](count-3.sh)).
 
 ## Result
 
@@ -40,15 +41,27 @@ The medians of each run's readings, end over base, in both pairs
   '%.google.%' AND SearchPhrase <> ''`: cycles 0.315, 223.1 billion to
   70.3; instructions 0.331; 48.9 s to 15.3.
 - Q22, `SearchPhrase, MIN(URL), COUNT(*)` over `URL LIKE '%google%' AND
-  SearchPhrase <> ''`: cycles 0.696 and 0.695; 6.73 s to 4.68.
+  SearchPhrase <> ''`: cycles 0.696, 0.695 and, in the third pair,
+  0.692; 6.73 s to 4.68.
 - Q24, `SELECT *` over `URL LIKE '%google%'`, sorted by `EventTime`, 10
-  rows: cycles 0.491; 7.29 s to 3.58.
+  rows: cycles 0.491, 0.491 and 0.489; 7.29 s to 3.58.
 - Q37 to Q43, filters on `CounterID` and dates with output columns:
   cycles 0.983 to 1.022, no query past 1.02 in both pairs; their
   instructions within 0.8 per cent.
 - The controls, which read no output column after a selection: Q21
   0.999 and 0.997; Q1 1.031 and 1.012, its instructions the same, the
   base's first run spread over 13.7 per cent.
+
+Of the twelve queries, three take fewer cycles, Q23, Q22 and Q24, nine
+the same within their spreads, and none more; the median change of
+cycles over the twelve is -0.39 per cent in the first pair and -0.46
+in the second.
+
+The design's hypotheses hold. Q23 takes fewer than half its cycles.
+It takes 15.4 s under `EXPLAIN ANALYZE` on the end, its clauses alone
+13.9 s ([diagnosis](#diagnosis)): near its clauses, as foreseen. No
+query takes 2 per cent more cycles in both pairs, and the controls stay
+within their spreads.
 
 Every query keeps its plan on both sides ([plans.txt](plans.txt)), and
 gives the answers of Tessera off on the end ([check.txt](check.txt),
@@ -60,3 +73,25 @@ Against pg_duckdb's cycles in the full count of the same day
 6.39 times to 2.01, Q22 from 1.83 to 1.27, and Q24 from 1.08 to 0.53.
 Those three ratios carried into that count move its geometric mean over
 42 queries from 1.41 to about 1.34, an estimate, not a new full count.
+
+## Diagnosis
+
+The files under [diagnosis](diagnosis), each with the SQL that made it:
+
+- [q23-base.txt](diagnosis/q23-base.txt): `EXPLAIN (ANALYZE, VERBOSE)`
+  of Q23 on the base's code, as `main` at `324dd5d3` built it, whose
+  code the base keeps unchanged: 52.4 s, all in the scan, which passes
+  7 128 rows where the planner estimates 867; the core's sort and
+  grouping above it take 5 ms.
+- [q23-base-profile.txt](diagnosis/q23-base-profile.txt): a profile
+  of that backend, macOS `sample`, 10 s: the decompression of Snappy on
+  top of 6 028 samples of 7 580, most of it under the reads of the
+  output columns.
+- [q23-end.txt](diagnosis/q23-end.txt) and
+  [clauses-end.txt](diagnosis/clauses-end.txt): Q23 on the end, 15.4 s,
+  and its clauses alone with `count(*)`, 13.9 s.
+- [tie.txt](diagnosis/tie.txt): `EXPLAIN` of Q23's grouping with parts
+  of its aggregates, with the core's sort on and off, on the end, whose
+  planner is the base's. Without `COUNT(DISTINCT)` TessAgg's path costs
+  less than the core's sorted one by less than 1 per cent and loses with
+  the sort on; with it, TessAgg offers no path on that estimate.
