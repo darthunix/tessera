@@ -24,11 +24,17 @@
       hypothesis: a later column of short runs read through a reader of
       every row, for the windows that hold a selected row. Check: `make
       rust-check`; the suites
+- [x] 2.4 Way D, after way C's count: the pass kept out of line, so
+      that `next_batch`'s machine code is the base's. Check: its
+      disassembly against the base's; the suites
+- [x] 2.5 Way E, after way D's count and the selections' shapes: the
+      runs set against the rows of the windows read. Check: the suites
 
 ## 3. The count
 
-- [ ] 3.1 Count ways A and C as the design's measurement plan says,
-      against the base, and way B only if way C breaks a hypothesis.
+- [ ] 3.1 Count ways A, C, D and E as the design's measurement plan
+      says, against the base, and way B only if way E breaks a
+      hypothesis.
       Keep the report under `docs/benchmarks/`. Check:
       `.github/scripts/check-specs.sh`
 
