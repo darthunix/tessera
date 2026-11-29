@@ -60,8 +60,9 @@ SELECT count(*) FROM t_million WHERE i > 999998;
 SELECT parquet_test_windows() BETWEEN 1 AND 976 AS stopped_within_the_pass;
 SELECT parquet_test_cancel_after(:'parquet_module', NULL);
 -- Under clauses on two columns, the first passing every row, the cancel
--- comes in the pass over the second column's windows; serial, so that
--- this backend reads them.
+-- comes in the pass over the second column's windows, the first's 977
+-- read; serial, so that this backend reads them. Without the cancel, the
+-- second column read for every row, its last window of 576 rows too.
 \set million_two :abs_builddir '/results/parquet_files/million_two.parquet'
 SELECT parquet_test_write(:'million_two', '{"group_rows": 1000000, "columns": [
     {"name": "a", "type": "int64", "range": 1000000},
@@ -75,6 +76,7 @@ SELECT count(*) FROM t_million_two WHERE a >= 0 AND b > 999998;
 \set VERBOSITY default
 SELECT parquet_test_windows() BETWEEN 1000 AND 1953 AS stopped_within_the_second_column;
 SELECT parquet_test_cancel_after(:'parquet_module', NULL);
+SELECT count(*) AS counted FROM t_million_two WHERE a >= 0 AND b > 999998;
 RESET max_parallel_workers_per_gather;
 -- Without the cancel, every window.
 SELECT sum(i) = 999999::numeric * 1000000 / 2 AS every_row FROM t_million;

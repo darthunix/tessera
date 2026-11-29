@@ -138,6 +138,9 @@ is wanted; several wait for a measured case. `greengage-port` and
   forecast
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
+- `parquet-scan-readers`: the boundary between the Parquet node's pass
+  over its clauses and the scan's making of readers, which the pass a
+  column at a time crossed beside the forecast
 - `snappy-on-x86`: the decoder of Snappy counted on Linux x86-64, and
   the shuffle of SSSE3 chosen while running
 - `parquet-pages-cost`: what the reader's own pages cost a query of
@@ -278,6 +281,30 @@ forecast of `parquet-fdw`'s contract.
   the reader's arrays: the forecast said "not the clauses", but the
   clauses read the strings of the reader's arrays, so a new type of
   array reaches them. The forecast now names them.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw
+- **Size:** small.
+
+### parquet-scan-readers
+
+The boundary between the Parquet node's pass over its clauses and the
+scan's making of readers. Opened by the change `parquet-clause-pass`,
+which changed it beside the forecast of `parquet-fdw`'s contract.
+
+- **What:** Find whether the boundary between `parquet/node.c` and the
+  scan's readers in `parquet/scan.c` has worn: the scan made the node's
+  readers for the group's selection or for every row, and now makes the
+  pass's reader of a column for any selection the node gives, in a
+  context the node gives (`parquet_scan_pass_reader`). Simplify it
+  where it has, before the next change of the pass adds to it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed.
+- **Known:** The forecast named the reader's windows and the node's
+  pass over the clauses, "not ... the wrapper", and `parquet/scan.c`
+  serves the wrapper's rows too. The new entry takes the place of the
+  reader of every row, so the pass keeps one entry into the scan. The
+  forecast now names the scan's making of a reader for a selection.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
 - **Size:** small.

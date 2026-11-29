@@ -126,8 +126,9 @@ SELECT parquet_test_cancel_after(:'parquet_module', NULL);
 (1 row)
 
 -- Under clauses on two columns, the first passing every row, the cancel
--- comes in the pass over the second column's windows; serial, so that
--- this backend reads them.
+-- comes in the pass over the second column's windows, the first's 977
+-- read; serial, so that this backend reads them. Without the cancel, the
+-- second column read for every row, its last window of 576 rows too.
 \set million_two :abs_builddir '/results/parquet_files/million_two.parquet'
 SELECT parquet_test_write(:'million_two', '{"group_rows": 1000000, "columns": [
     {"name": "a", "type": "int64", "range": 1000000},
@@ -169,6 +170,12 @@ SELECT parquet_test_cancel_after(:'parquet_module', NULL);
  parquet_test_cancel_after 
 ---------------------------
  
+(1 row)
+
+SELECT count(*) AS counted FROM t_million_two WHERE a >= 0 AND b > 999998;
+ counted 
+---------
+       1
 (1 row)
 
 RESET max_parallel_workers_per_gather;
