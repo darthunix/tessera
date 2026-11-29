@@ -143,8 +143,9 @@ the case the part was built for.
             │ take a group (in parallel, from a shared counter)      │
             │ the footer rules it out? skip it                       │
             │   statistics first, then dictionaries                  │
-            │ pass 1: the clauses' columns, every row, window by     │
-            │   window, checked on stored values → the selection     │
+            │ pass 1: the clauses' columns, a column at a time, the  │
+            │   first every row, each after it for the rows left,    │
+            │   checked on stored values → the selection             │
             │ pass 2: batches of up to 64 selected rows of a window  │
             │   a column asked: its window read for the selection,   │
             │   values made for the rows asked, kept for the batch   │
@@ -579,17 +580,32 @@ wrapper's scan then reads it.
 
 The node finds a clause's shape again when it begins, from its plan's
 expressions, and fails as a fault of the plan if it cannot. It orders
-the clauses by their column, so that a window reads each column once.
+the clauses by their column, so that the pass reads each column once.
 
 ### Two passes over a group
 
 The node reads a group in two passes. The first reads the columns of
-the clauses it checks, forward over every row of the group, window by
-window. On each window it applies each clause's test to the stored
-values, a bit a row, and drops the values; a window that no row passes
-stops its clauses early. The group's selection is whole before its
-first batch is published, and a group of no selected row is passed
-over.
+the clauses it checks a column at a time, each forward over the group
+window by window, and applies the column's clauses to the stored
+values of each window it reads, a bit a row, dropping the values. The
+first column is read for every row. Each column after it is read
+through a reader made for the rows the columns before it left, and is
+asked only for the windows that hold such a row: past the windows that
+hold none the reader goes on, and a page under no such row is passed
+without decompressing it. A test gives a bit for each row the window
+holds, in their order, which the node puts back at its row's place in
+the window. The pass ends at a column that leaves no row. The group's
+selection is whole before its first batch is published, and a group of
+no selected row is passed over.
+
+Refused: the clauses checked window by window, each column through a
+reader of every row, a window where no row is left stopping its
+clauses. A later column then skips windows that hold selected rows, as
+every row is selected for its reader, so each window after skipped ones
+builds the reader anew and decompresses the column's dictionary page and
+the page under the window again. Nor is every clause column read in each
+window: no reader is built anew, but every later column is decoded and
+decompressed whole, whatever the clauses before it leave.
 
 The second pass publishes batches of up to 64 selected rows, each from
 one window. A batch keeps each row's place in its window, or only the

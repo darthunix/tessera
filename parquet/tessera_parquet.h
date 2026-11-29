@@ -141,8 +141,9 @@ extern void parquet_scan_end(ParquetScan *scan);
 extern bool parquet_scan_next_group(ParquetScan *scan);
 extern uint64 parquet_scan_group_rows(const ParquetScan *scan);
 extern TessParquetReader *parquet_scan_reader(ParquetScan *scan, int c);
-extern TessParquetReader *parquet_scan_every_row_reader(ParquetScan *scan, int c,
-														MemoryContext cxt);
+extern TessParquetReader *parquet_scan_pass_reader(ParquetScan *scan, int c,
+												   MemoryContext cxt,
+												   uint64 *selection);
 extern void parquet_scan_select(ParquetScan *scan, uint64 *selection);
 extern Size parquet_scan_estimate(const ParquetScan *scan, int nworkers);
 extern void parquet_scan_share(ParquetScan *scan, void *coordinate,
