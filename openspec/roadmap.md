@@ -79,7 +79,7 @@ pg_duckdb, he placed their findings after them, in this order:
 `numeric-keys-by-digits` and `parquet-typed-columns`; the time of
 Snappy's decompression went into `parquet-page-index` as a note. The
 same day, after a full count of ClickBench at equal memory, he placed
-`agg-q23-grouping` and `agg-spill-by-memory` after them. The queue:
+`agg-q23-grouping` and `agg-dictionary-memory` after them. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -559,27 +559,32 @@ ClickBench's Q23 grouped by TessAgg.
 - **Capabilities:** aggregate
 - **Size:** small to find; the change depends on the cause.
 
-### agg-spill-by-memory
+### agg-dictionary-memory
 
-A grouping that spills only when its memory runs out.
+The memory of TessAgg's key dictionaries shown, and weighed.
 
-- **What:** Find what makes TessAgg spill ClickBench's Q19, Q34 and
-  Q35 at a `hash_mem` of 4 GB, though without a spill they need 3.44,
-  1.00 and 1.00 GB: an estimate of the groups that partitions the table
-  from the start, or memory its counter does not show, such as the key
-  dictionary's strings. Spill only past the memory the table really
-  takes, and show all of it.
+- **What:** `EXPLAIN (ANALYZE)` of TessAgg shows in `Memory Usage` the
+  whole of the memory its decision to spill counts, the keys'
+  dictionaries with the table and the states. Then find whether
+  ClickBench's Q19, Q34 and Q35, each with a string key, spill at a
+  `hash_mem` of 4 GB for their dictionaries, and if so, keep a
+  dictionary's strings in less memory, or spill them with their groups.
 - **Why:** The full count of 2026-11-29 at equal memory: Q34 and Q35,
-  grouped by `URL`, write 2.12 GB each with 0.59 GB shown in memory,
-  and take 1.54 and 1.53 times pg_duckdb's cycles; without the spill
-  Q34 takes 11.2 s against 12.4, Q35 11.4 against 12.6. Q19 writes 1.20
-  GB with 2.50 GB shown, 10.1 s against 12.4 without it.
-- **Known:** Q33 needs 12.9 GB without a spill and spills by right;
-  its record narrows with `agg-int-sums-in-words`. The sizes are
-  `EXPLAIN (ANALYZE)`'s, in PostgreSQL's units of 1024.
+  grouped by `URL`, write 2.12 GB each with 0.59 GB shown, and take
+  1.54 and 1.53 times pg_duckdb's cycles; without a spill they show
+  1.00 GB, and Q34 takes 11.2 s against 12.4, Q35 11.4 against 12.6.
+  Q19, by `UserID`, a minute and `SearchPhrase`, writes 1.20 GB with
+  2.50 GB shown, 3.44 GB without a spill, 10.1 s against 12.4. What the
+  dictionaries take is not shown, so whether the spills are right is
+  not known.
+- **Known:** The peak `Memory Usage` reports leaves the dictionaries
+  out (`note_memory_alive` in `nodes/agg_group.c`), and the spill
+  counts them (`groups_memory` there). Q33 shows 12.9 GB without a
+  spill, past its 4 GB; its record narrows with
+  `agg-int-sums-in-words`. The sizes are in PostgreSQL's units of 1024.
 - **Depends on:** nothing.
-- **Capabilities:** aggregate, hash-table
-- **Size:** small to find.
+- **Capabilities:** aggregate
+- **Size:** small to show; the rest depends on what it shows.
 
 ### clickbench-entry
 
@@ -2880,8 +2885,9 @@ becomes an entry, joins one, or is dropped.
 
 - **A grouping key of `REGEXP_REPLACE` computed row by row** (the full
   count of ClickBench of 2026-11-29). Q29 groups by
-  `REGEXP_REPLACE(Referer, ...)`, the core's function a row over 100 M
-  rows, and passes the timeout of 60 s with Tessera; pg_duckdb takes
+  `REGEXP_REPLACE(Referer, ...)`, the core's function, called for each
+  row with a `Referer` that is not empty, and passes the timeout of 60 s
+  with Tessera; pg_duckdb takes
   156.5 billion cycles. Suggested: a batch function of regular
   expressions, or leave the query to the core's function.
 - **LIKE's searchers made anew each call** (a finding of the change
