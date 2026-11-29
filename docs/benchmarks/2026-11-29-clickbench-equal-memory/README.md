@@ -1,15 +1,17 @@
 # ClickBench against pg_duckdb at equal memory, 2026-11-29
 
-Every query of ClickBench over `hits.parquet`, Tessera against pg_duckdb,
-each given the same memory, counted by pg_pmu: where Tessera stands
-against the goal of the entry `clickbench-entry`, no slower than
+Every query of ClickBench over `hits.parquet`, Tessera against
+pg_duckdb, each given the same memory, counted by pg_pmu: where Tessera
+stands against the goal of the entry `clickbench-entry`, no slower than
 pg_duckdb.
 
 - **Tessera**: `main` 324dd5d3 ([source.txt](source.txt)), release,
   serial (`--workers 0`), `work_mem` 2 GB: with `hash_mem_multiplier`
   2, 4 GB for its hash tables.
 - **pg_duckdb** 1.2.0 in the same server, one thread of DuckDB, its
-  `duckdb.max_memory` of 4 GB.
+  `duckdb.max_memory` of 4 GB ([pg_settings.txt](pg_settings.txt), the
+  same for every run; the settings of each session in
+  [meta.txt](meta.txt)).
 - **PostgreSQL** 19rc2, release, with pg_pmu; `hits.parquet`, 100 M
   rows, in the page cache.
 - **Method**: `cargo clickbench run --mode <on|duckdb> --counters
@@ -24,7 +26,9 @@ pg_duckdb.
 ## Result
 
 Billions of cycles, Tessera's over pg_duckdb's; lower is better
-([cycles.txt](cycles.txt), with the seconds and the runs' ids):
+([cycles.txt](cycles.txt), with the seconds and the runs' ids; every
+reading in [times.csv](times.csv), every plan in
+[plans.txt](plans.txt)):
 
 - Tessera faster: Q43 0.30, Q21 0.39, Q39 0.41, Q41 0.42, Q42 0.47,
   Q4 0.61, Q20 0.68, Q1 0.75, Q38 0.93.
@@ -52,10 +56,20 @@ cycles by their geometric mean, 859 billion against 448 in all.
 - **Q29's key is computed by the core row by row.** Its key,
   `REGEXP_REPLACE(Referer, ...)`, is the core's function a row over 100
   M rows.
-- **Spills at 4 GB** ([memory.txt](memory.txt)): Q19, Q33, Q34 and Q35
-  write 1.2 to 2.2 GB. Q34 and Q35 write 2.2 GB while `EXPLAIN` shows
-  0.6 GB of memory, and need 1.05 GB with 16 GB: what decides the spill
-  there is to be found. Q33 needs 13.5 GB for some 100 M groups,
-  some 135 bytes a group. Without a spill, at 8 GB, Q19 takes 10.1 s
-  against 12.4, Q33 13.2 against 13.4, Q34 and Q35 11.2 and 11.4
-  against 12.4 and 12.6; pg_duckdb's take 8.3, 7.1, 7.8 and 8.1.
+- **Spills at 4 GB of hash tables.** `EXPLAIN (ANALYZE)` of the four
+  heaviest groupings at a `work_mem` of 2 GB, as counted
+  ([memory-2gb.txt](memory-2gb.txt)), and of 8 GB, 16 GB of hash tables
+  ([memory-8gb.txt](memory-8gb.txt)); the sizes in PostgreSQL's units,
+  a kB of 1024 bytes:
+  - Q19, grouped by `UserID`, a minute and `SearchPhrase` with
+    `COUNT(*)` alone: 2.50 GB in memory and 1.20 GB written; 3.44 GB
+    without a spill.
+  - Q33, grouped by `WatchID` and `ClientIP` over 100 M rows: 3.50 GB
+    and 1.14 GB written; 12.92 GB without a spill.
+  - Q34 and Q35, grouped by `URL`: 0.59 GB and 2.12 GB written each;
+    1.00 GB without a spill.
+
+  Q19, Q34 and Q35 spill though they need less than their 4 GB: what
+  decides the spill there is to be found. Without a spill, Q19 takes
+  10.1 s against 12.4, Q33 13.2 against 13.4, Q34 11.2 against 12.4 and
+  Q35 11.4 against 12.6; pg_duckdb's take 8.3, 7.1, 7.8 and 8.1.

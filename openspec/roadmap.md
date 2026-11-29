@@ -465,8 +465,9 @@ Sums and averages of `smallint` and `integer` in 64-bit words.
   `AVG(ResolutionWidth)` of two `smallint` columns, takes 3.9 times
   pg_duckdb's time; the profile of 2026-11-29 puts 18 per cent in the
   decimal sum (`sum_terms`). The sum state is five words a group: Q33,
-  `AVG(ResolutionWidth)` among its aggregates, needs 13.5 GB for some
-  100 M groups.
+  grouped by `WatchID` and `ClientIP` over 100 M rows with
+  `AVG(ResolutionWidth)` among its aggregates, needs 12.9 GB of memory
+  without a spill.
 - **Known:** Below 2^32 rows a 64-bit sum holds every sum of `integer`
   values; the folded states of `agg-folded-arguments` keep such words
   and promise their results for groups of fewer rows, with no other
@@ -562,18 +563,20 @@ ClickBench's Q23 grouped by TessAgg.
 
 A grouping that spills only when its memory runs out.
 
-- **What:** Find what makes TessAgg spill ClickBench's Q34 and Q35,
-  grouped by `URL`, at a `hash_mem` of 4 GB, while `EXPLAIN (ANALYZE)`
-  shows 0.6 GB of its memory and the grouping needs 1.05 GB without a
-  spill: an estimate of the groups that partitions the table from the
-  start, or memory its counter does not show, such as the key
+- **What:** Find what makes TessAgg spill ClickBench's Q19, Q34 and
+  Q35 at a `hash_mem` of 4 GB, though without a spill they need 3.44,
+  1.00 and 1.00 GB: an estimate of the groups that partitions the table
+  from the start, or memory its counter does not show, such as the key
   dictionary's strings. Spill only past the memory the table really
   takes, and show all of it.
-- **Why:** The full count of 2026-11-29 at equal memory: Q34 and Q35
-  write 2.2 GB each and take 1.53 times pg_duckdb's cycles; without the
-  spill, 11.2 s against 12.4.
-- **Known:** Q19 and Q33 spill too at 4 GB, for they need 3.6 and 13.5
-  GB; their records narrow with `agg-int-sums-in-words`.
+- **Why:** The full count of 2026-11-29 at equal memory: Q34 and Q35,
+  grouped by `URL`, write 2.12 GB each with 0.59 GB shown in memory,
+  and take 1.54 and 1.53 times pg_duckdb's cycles; without the spill
+  Q34 takes 11.2 s against 12.4, Q35 11.4 against 12.6. Q19 writes 1.20
+  GB with 2.50 GB shown, 10.1 s against 12.4 without it.
+- **Known:** Q33 needs 12.9 GB without a spill and spills by right;
+  its record narrows with `agg-int-sums-in-words`. The sizes are
+  `EXPLAIN (ANALYZE)`'s, in PostgreSQL's units of 1024.
 - **Depends on:** nothing.
 - **Capabilities:** aggregate, hash-table
 - **Size:** small to find.
