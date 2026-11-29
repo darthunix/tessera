@@ -1,0 +1,7 @@
+SET
+col1 | groups1 | every1 | left1 | runs1 | col2 | groups2 | every2 | left2 | runs2 | col3 | groups3 | every3 | left3 | runs3
+Q43 counterid after 1 | 60 | 0 | 12621831 | 483 | Q43 isrefresh after 2 | 3 | 0 | 738172 | 6 | Q43 dontcounthits after 3 | 3 | 0 | 722688 | 25970
+(1 row)
+real 1.98
+user 0.00
+sys 0.00

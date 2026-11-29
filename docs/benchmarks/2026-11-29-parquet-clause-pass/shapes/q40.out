@@ -1,0 +1,4 @@
+SET
+col1 | groups1 | every1 | left1 | runs1 | col2 | groups2 | every2 | left2 | runs2
+Q40 counterid after 1 | 226 | 0 | 99997497 | 226 | Q40 isrefresh after 2 | 3 | 0 | 738172 | 6
+(1 row)

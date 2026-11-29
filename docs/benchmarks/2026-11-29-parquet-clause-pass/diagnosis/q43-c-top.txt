@@ -1,0 +1,104 @@
+relhash::table::writer::resolve_rows::<relhash::table::region::RawRegion, tessera_capi::c::table::TableKeys, 1, 2, 1>        611
+datum_arrow::bounds::fold::<u16, <datum_arrow::bounds::Test>::apply::{closure#7}>        455
+<deduplicated_symbol>        401
+next_batch        400
+tessera_parquet::snappy::decompress        350
+tessera_capi::c::status::guard::<tessera_capi::c::calendar::tess_timestamp_trunc::{closure#0}>        265
+batch_column        264
+tessera_kernels::accumulate::count_rows        237
+datum_arrow::bounds::fold::<i16, <datum_arrow::bounds::Test>::apply::{closure#3}>        234
+datum_arrow::bounds::fold::<i32, <datum_arrow::bounds::Test>::apply::{closure#4}>        205
+_platform_memset        163
+<parquet::encodings::rle::RleDecoder>::get_batch_with_dict::<i32>        159
+_xzm_free        147
+tessera_parquet::reader::selectors        143
+<datum_arrow::read::ReadPlan>::read_plain        125
+<parquet::encodings::rle::RleDecoder>::get_batch_with_dict::<i64>        111
+<tessera_capi::c::table::TableKeys as relhash::table::keys::KeySource>::word        85
+_platform_memmove        80
+expr_column        73
+__bzero        57
+pread        51
+<parquet::arrow::arrow_reader::selection::RowSelection as core::convert::From<alloc::vec::Vec<parquet::arrow::arrow_reader::selection::RowSelector>>>::from        49
+<parquet::encodings::rle::RleDecoder>::skip        48
+<parquet::arrow::arrow_reader::ParquetRecordBatchReader as core::iter::traits::iterator::Iterator>::next        40
+tess_parquet_values        36
+<parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>>::skip_records        34
+<parquet::arrow::record_reader::GenericRecordReader<alloc::vec::Vec<i64>, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>>::read_records        32
+_xzm_xzone_malloc        30
+all_held        30
+tessera_capi::c::status::guard::<tessera_capi::c::spill_group::tess_group_step::{closure#0}>        28
+tessera_capi::c::status::guard::<tessera_capi::c::int::tess_int8_hash::{closure#0}>        28
+<parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>>::read_records        28
+<deduplicated_symbol>        27
+tessera_capi::c::status::guard::<tessera_capi::c::table::tess_table_find_or_insert::{closure#0}>        27
+<arrow_data::data::ArrayDataBuilder>::build        26
+tessera_kernels::simd::hash64::hash_lanes        26
+_malloc_zone_malloc        26
+<core::iter::adapters::map::Map<core::slice::iter::Iter<parquet::file::metadata::RowGroupMetaData>, tessera_parquet::column::view_of::{closure#3}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<parquet::file::metadata::RowGroupMetaData>, tessera_parquet::column::view_of::{closure#3}>, core::result::Result<core::convert::Infallible, tessera_parquet::error::Error>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<parquet::file::metadata::RowGroupMetaData, core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>, core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>>>        25
+<relhash::table::header::Header>::load::<relhash::table::region::RawRegion>        23
+<relhash::table::Table>::attach        22
+<tessera_parquet::reader::ColumnReader>::read        21
+<parquet::util::bit_util::BitReader>::get_vlq_int        21
+_xzm_xzone_malloc_tiny        21
+DYLD-STUB$$memcpy        20
+tessera_kernels::int::hash::hash::<i64, tessera_capi::column::ints::DatumIntColumn<i64>>        20
+group_batch        20
+tessera_parquet::reader::input_of        19
+expr_column        19
+tessera_capi::c::status::guard::<tessera_capi::c::table::tess_table_accumulate::{closure#0}>        18
+<relspill::group::Group>::step        18
+<parquet::arrow::array_reader::struct_array::StructArrayReader as parquet::arrow::array_reader::ArrayReader>::read_records        18
+_free        15
+kevent        15
+DYLD-STUB$$free        14
+madvise        14
+projection_get_datum_column        13
+MemoryContextReset        12
+<arrow_data::data::ArrayData>::new_null        12
+<datum_arrow::read::ReadPlan>::read        12
+<parquet::arrow::array_reader::primitive_array::PrimitiveArrayReader<parquet::data_type::Int64Type> as parquet::arrow::array_reader::ArrayReader>::read_records        12
+<deduplicated_symbol>        11
+DYLD-STUB$$bzero        11
+<arrow_array::array::primitive_array::PrimitiveArray<arrow_array::types::Int32Type>>::unary::<parquet::arrow::array_reader::primitive_array::coerce_i32::{closure#3}, arrow_array::types::Int16Type>        11
+parquet::arrow::array_reader::skip_records::<alloc::vec::Vec<i64>, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>        11
+<relhash::table::TableMut>::attach_mut        11
+agg_spill_check        11
+<arrow_array::array::primitive_array::PrimitiveArray<arrow_array::types::Int32Type>>::unary::<parquet::arrow::array_reader::primitive_array::coerce_i32::{closure#2}, arrow_array::types::UInt16Type>        10
+<parquet::encodings::rle::RleDecoder>::reload        10
+downcase_identifier        10
+trunc_evaluate        10
+__rustc::__rust_no_alloc_shim_is_unstable_v2        9
+tessera_capi::c::args::hash_outputs        9
+tessera_capi::c::table::chunks_of        9
+<parquet::arrow::array_reader::struct_array::StructArrayReader as parquet::arrow::array_reader::ArrayReader>::skip_records        9
+mach_absolute_time        9
+<arrow_schema::datatype::DataType as core::clone::Clone>::clone        8
+projection_get_datum_column        8
+tess_input_next        8
+<arrow_buffer::buffer::immutable::Buffer>::slice_with_length        7
+<parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int32Type>>>::skip_records        7
+__open        7
+bind_selection        7
+core::ptr::drop_glue::<arrow_schema::datatype::DataType>        6
+core::ptr::drop_glue::<arrow_schema::datatype::DataType>        6
+__rustc::__rdl_alloc        6
+<parquet::arrow::record_reader::GenericRecordReader<alloc::vec::Vec<i32>, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int32Type>>>::read_records        6
+<tessera_parquet::clause::ClauseTest>::apply        6
+<parquet::arrow::arrow_reader::read_plan::ReadPlanBuilder>::build        6
+tessera_capi::c::table::table_keys        6
+<parquet::encodings::decoding::DictDecoder<parquet::data_type::Int64Type> as parquet::encodings::decoding::Decoder<parquet::data_type::Int64Type>>::get        6
+<alloc::vec::Vec<u64> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u64, core::iter::adapters::map::Map<core::ops::range::Range<usize>, tessera_parquet::reader::bits::{closure#1}>>>::from_iter        6
+parquet_scan_group_rows        6
+tess_group_step        6
+tess_output_release        6
+tess_parquet_read        6
+AllocSetAlloc        5
+DYLD-STUB$$_platform_bzero        5
+<parquet::util::bit_util::BitReader>::get_aligned::<u64>        5
+arrow_select::concat::concat_primitives::<arrow_array::types::Int64Type>        5
+<arrow_array::builder::primitive_builder::PrimitiveBuilder<arrow_array::types::Int64Type>>::finish        5
+<parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int32Type>>>::read_records        5
+parquet::util::bit_pack::unpack8        5
+<parquet::arrow::array_reader::struct_array::StructArrayReader as parquet::arrow::array_reader::ArrayReader>::consume_batch        5
+

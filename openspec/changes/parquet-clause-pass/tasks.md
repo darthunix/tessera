@@ -32,7 +32,7 @@
 
 ## 3. The count
 
-- [ ] 3.1 Count ways A, C, D and E as the design's measurement plan
+- [x] 3.1 Count ways A, C, D and E as the design's measurement plan
       says, against the base, and way B only if way E breaks a
       hypothesis.
       Keep the report under `docs/benchmarks/`. Check:

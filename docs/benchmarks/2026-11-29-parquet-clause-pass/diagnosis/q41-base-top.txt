@@ -1,0 +1,120 @@
+        tessera_parquet::snappy::decompress  (in tessera_parquet.dylib)        332
+        datum_arrow::bounds::fold::<u16, <datum_arrow::bounds::Test>::apply::{closure#7}>  (in tessera_parquet.dylib)        324
+        tessera_parquet::reader::selectors  (in tessera_parquet.dylib)        239
+        radix_sort_recursive  (in postgres)        235
+        ExecInterpExpr  (in postgres)        234
+        <deduplicated_symbol>  (in tessera_parquet.dylib)        187
+        datum_arrow::bounds::fold::<i32, <datum_arrow::bounds::Test>::apply::{closure#4}>  (in tessera_parquet.dylib)        165
+        <parquet::encodings::rle::RleDecoder>::get_batch_with_dict::<i32>  (in tessera_parquet.dylib)        133
+        _platform_memmove  (in libsystem_platform.dylib)        133
+        _platform_memset  (in libsystem_platform.dylib)        125
+        datum_arrow::bounds::fold::<i16, <datum_arrow::bounds::Test>::apply::{closure#3}>  (in tessera_parquet.dylib)        122
+        datum_arrow::bounds::fold::<i64, <datum_arrow::bounds::Test>::apply::{closure#5}>  (in tessera_parquet.dylib)        111
+        _xzm_free  (in libsystem_malloc.dylib)        107
+        pread  (in libsystem_kernel.dylib)        105
+        <parquet::arrow::arrow_reader::selection::RowSelection as core::convert::From<alloc::vec::Vec<parquet::arrow::arrow_reader::selection::RowSelector>>>::from  (in tessera_parquet.dylib)        83
+        heap_compute_data_size_ext  (in postgres)        82
+        heap_form_minimal_tuple  (in postgres)        79
+        tts_minimal_getsomeattrs  (in postgres)        72
+        tessera_parquet::clause::fold::<i16, <tessera_parquet::clause::ClauseTest>::apply::{closure#2}>  (in tessera_parquet.dylib)        71
+        ExecAgg  (in postgres)        69
+        heap_getattr  (in postgres)        69
+        <parquet::arrow::arrow_reader::ParquetRecordBatchReader as core::iter::traits::iterator::Iterator>::next  (in tessera_parquet.dylib)        61
+        <parquet::encodings::rle::RleDecoder>::skip  (in tessera_parquet.dylib)        58
+        batch_column  (in tessera_parquet.dylib)        57
+        __bzero  (in libsystem_platform.dylib)        53
+        <parquet::arrow::array_reader::struct_array::StructArrayReader as parquet::arrow::array_reader::ArrayReader>::read_records  (in tessera_parquet.dylib)        52
+        fill_val  (in postgres)        48
+        <parquet::encodings::rle::RleDecoder>::get_batch_with_dict::<i64>  (in tessera_parquet.dylib)        46
+        <parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int32Type>>>::read_records  (in tessera_parquet.dylib)        45
+        node_exec  (in tessera_parquet.dylib)        44
+        <parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>>::read_records  (in tessera_parquet.dylib)        43
+        next_batch  (in tessera_parquet.dylib)        42
+        qsort_tuple  (in postgres)        39
+        <parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>>::skip_records  (in tessera_parquet.dylib)        38
+        <parquet::arrow::array_reader::struct_array::StructArrayReader as parquet::arrow::array_reader::ArrayReader>::skip_records  (in tessera_parquet.dylib)        38
+        <parquet::column::reader::GenericColumnReader<parquet::column::reader::decoder::RepetitionLevelDecoderImpl, parquet::arrow::record_reader::definition_levels::DefinitionLevelBufferDecoder, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int32Type>>>::skip_records  (in tessera_parquet.dylib)        37
+        <parquet::arrow::record_reader::GenericRecordReader<alloc::vec::Vec<i32>, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int32Type>>>::read_records  (in tessera_parquet.dylib)        36
+        madvise  (in libsystem_kernel.dylib)        36
+        <deduplicated_symbol>  (in libsystem_malloc.dylib)        32
+        <arrow_data::data::ArrayData>::new_null  (in tessera_parquet.dylib)        32
+        tessera_kernels::sort::top_candidates::<tessera_capi::c::table::TableKeys>  (in tessera_kernels.dylib)        31
+        tuplesort_puttuple_common  (in postgres)        31
+        <parquet::arrow::record_reader::GenericRecordReader<alloc::vec::Vec<i64>, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>>::read_records  (in tessera_parquet.dylib)        30
+        _xzm_xzone_malloc  (in libsystem_malloc.dylib)        29
+        finalize_aggregates  (in postgres)        29
+        tuplesort_gettuple_common  (in postgres)        28
+        <core::iter::adapters::map::Map<core::slice::iter::Iter<parquet::file::metadata::RowGroupMetaData>, tessera_parquet::column::view_of::{closure#3}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<parquet::file::metadata::RowGroupMetaData>, tessera_parquet::column::view_of::{closure#3}>, core::result::Result<core::convert::Infallible, tessera_parquet::error::Error>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<parquet::file::metadata::RowGroupMetaData, core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>, core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<parquet::file::metadata::RowGroupMetaData>>>  (in tessera_parquet.dylib)        27
+        tess_builder_append_slot  (in tessera_nodes.dylib)        27
+        parquet::arrow::array_reader::skip_records::<alloc::vec::Vec<i32>, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int32Type>>  (in tessera_parquet.dylib)        25
+        comparetup_heap  (in postgres)        25
+        <tessera_parquet::reader::ColumnReader>::read  (in tessera_parquet.dylib)        24
+        ExecSort  (in postgres)        23
+        mach_absolute_time  (in libsystem_kernel.dylib)        23
+        MemoryContextReset  (in postgres)        22
+        ExecStoreMinimalTuple  (in postgres)        20
+        _malloc_zone_malloc  (in libsystem_malloc.dylib)        20
+        heap_deform_tuple  (in postgres)        19
+        <datum_arrow::read::ReadPlan>::read_plain  (in tessera_parquet.dylib)        18
+        <parquet::arrow::array_reader::primitive_array::PrimitiveArrayReader<parquet::data_type::Int32Type> as parquet::arrow::array_reader::ArrayReader>::read_records  (in tessera_parquet.dylib)        18
+        comparetup_heap_tiebreak  (in postgres)        18
+        palloc0  (in postgres)        18
+        _free  (in libsystem_malloc.dylib)        17
+        tuplesort_gettupleslot  (in postgres)        17
+        OUTLINED_FUNCTION_12  (in postgres)        15
+        parquet::arrow::array_reader::skip_records::<alloc::vec::Vec<i64>, parquet::column::reader::decoder::ColumnValueDecoderImpl<parquet::data_type::Int64Type>>  (in tessera_parquet.dylib)        15
+        <parquet::util::bit_util::BitReader>::get_vlq_int  (in tessera_parquet.dylib)        15
+        <alloc::vec::Vec<u64> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u64, core::iter::adapters::map::Map<core::ops::range::Range<usize>, tessera_parquet::reader::bits::{closure#1}>>>::from_iter  (in tessera_parquet.dylib)        15
+        __open  (in libsystem_kernel.dylib)        15
+        ExecForceStoreHeapTuple  (in postgres)        14
+        ExecInterpExpr.cold.2  (in postgres)        14
+        parquet::util::bit_pack::unpack32::unpack::<18>  (in tessera_parquet.dylib)        14
+        _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib)        14
+        <arrow_array::array::primitive_array::PrimitiveArray<arrow_array::types::Int32Type>>::unary::<parquet::arrow::array_reader::primitive_array::coerce_i32::{closure#3}, arrow_array::types::Int16Type>  (in tessera_parquet.dylib)        13
+        <parquet::encodings::decoding::PlainDecoder<parquet::data_type::Int64Type> as parquet::encodings::decoding::Decoder<parquet::data_type::Int64Type>>::get  (in tessera_parquet.dylib)        13
+        <parquet::encodings::rle::RleDecoder>::reload  (in tessera_parquet.dylib)        12
+        parquet::arrow::array_reader::primitive_array::coerce_i32  (in tessera_parquet.dylib)        12
+        tuplesort_puttupleslot  (in postgres)        12
+        <tessera_parquet::clause::ClauseTest>::apply  (in tessera_parquet.dylib)        11
+        <parquet::arrow::array_reader::primitive_array::PrimitiveArrayReader<parquet::data_type::Int64Type> as parquet::arrow::array_reader::ArrayReader>::read_records  (in tessera_parquet.dylib)        11
+        pack_exec  (in tessera_nodes.dylib)        11
+        fetch_input_tuple  (in postgres)        10
+        tuplesort_sort_memtuples  (in postgres)        10
+        <arrow_data::data::ArrayDataBuilder>::build  (in tessera_parquet.dylib)        9
+        <arrow_schema::datatype::DataType as core::clone::Clone>::clone  (in tessera_parquet.dylib)        9
+        pfree  (in postgres)        9
+        tess_parquet_values  (in tessera_parquet.dylib)        9
+        tts_virtual_clear  (in postgres)        9
+        ReScanExprContext  (in postgres)        8
+        <arrow_array::array::primitive_array::PrimitiveArray<arrow_array::types::Int32Type>>::unary::<parquet::arrow::array_reader::primitive_array::coerce_i32::{closure#2}, arrow_array::types::UInt16Type>  (in tessera_parquet.dylib)        8
+        <arrow_array::array::primitive_array::PrimitiveArray<arrow_array::types::Date64Type> as arrow_array::array::Array>::len  (in tessera_parquet.dylib)        8
+        kevent  (in libsystem_kernel.dylib)        8
+        tts_minimal_materialize  (in postgres)        8
+        DYLD-STUB$$free  (in tessera_parquet.dylib)        7
+        <parquet::util::bit_util::BitReader>::get_aligned::<u64>  (in tessera_parquet.dylib)        7
+        <alloc::sync::Arc<dyn arrow_array::array::Array>>::drop_slow  (in tessera_parquet.dylib)        7
+        tessera_parquet::reader::input_of  (in tessera_parquet.dylib)        7
+        <arrow_array::array::primitive_array::PrimitiveArray<arrow_array::types::UInt16Type> as arrow_array::array::Array>::len  (in tessera_parquet.dylib)        7
+        <tessera_capi::c::table::TableKeys as relhash::table::keys::KeySource>::word  (in tessera_kernels.dylib)        7
+        int8inc  (in postgres)        7
+        AllocSetAlloc  (in postgres)        6
+        DYLD-STUB$$malloc  (in tessera_parquet.dylib)        6
+        DYLD-STUB$$memcpy  (in tessera_parquet.dylib)        6
+        <parquet::arrow::arrow_reader::read_plan::ReadPlanBuilder>::build  (in tessera_parquet.dylib)        6
+        <parquet::encodings::decoding::PlainDecoder<parquet::data_type::Int64Type> as parquet::encodings::decoding::Decoder<parquet::data_type::Int64Type>>::skip  (in tessera_parquet.dylib)        6
+        <parquet::arrow::array_reader::struct_array::StructArrayReader as parquet::arrow::array_reader::ArrayReader>::consume_batch  (in tessera_parquet.dylib)        6
+        AllocSetFree  (in postgres)        5
+        BumpAlloc  (in postgres)        5
+        DYLD-STUB$$memcpy  (in postgres)        5
+        ExecStoreVirtualTuple  (in postgres)        5
+        tessera_kernels::sort::heap_push::<2>  (in tessera_kernels.dylib)        5
+        __rustc::__rust_no_alloc_shim_is_unstable_v2  (in tessera_parquet.dylib)        5
+        <arrow_buffer::buffer::immutable::Buffer>::slice_with_length  (in tessera_parquet.dylib)        5
+        <alloc::raw_vec::RawVec<alloc::sync::Arc<dyn arrow_array::array::Array>>>::grow_one  (in tessera_parquet.dylib)        5
+        bytes::bytes::shared_drop  (in tessera_parquet.dylib)        5
+        arrow_array::array::make_array  (in tessera_parquet.dylib)        5
+        parquet::arrow::array_reader::primitive_array::coerce_array  (in tessera_parquet.dylib)        5
+        <parquet::arrow::array_reader::primitive_array::PrimitiveArrayReader<parquet::data_type::Int32Type> as parquet::arrow::array_reader::ArrayReader>::consume_batch  (in tessera_parquet.dylib)        5
+        initialize_aggregate  (in postgres)        5
+        palloc  (in postgres)        5
+
