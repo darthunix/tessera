@@ -66,9 +66,17 @@ where the reader goes on; a page under no selected row is passed
 without decompressing it, by the crate's skip of a selector that covers
 it.
 
-Each column's reader lives in a memory context of its own, deleted when
-its column is checked, so that the pass holds one reader's pages at a
-time where it held every clause column's.
+Each column's reader lives in a memory context of its own, a child of
+the group's, deleted when its column is checked, so that the pass holds
+one reader's pages at a time where it held every clause column's. A
+reader reads arrays of 1024 selected rows, so over a sparse selection
+one read may take the rows of the rest of the group and hold the pages
+they lie in, at most the column's chunk of the group, as the readers of
+the output columns do.
+
+The check of an interrupt stays in each column's loop over its windows,
+and the injection point `tessera-parquet-window` after each window read,
+so that a query is cancelled within any column's pass.
 
 A forward read holds every selected row of its window; the count of
 rows it gives is checked against the selection's rows of the window, as
@@ -107,11 +115,17 @@ a later column of the clauses, counted in that order:
 - **Way B: the crate's own choice**: a mask where the selection's runs
   are shorter than 32 rows on average, selectors otherwise. It needs a
   reader made without the trailing skip that forces selectors, a
-  parameter of the reader's making.
+  parameter of the reader's making that only the pass's readers take,
+  so a change of a C entry and of the page reader's construction. A
+  mask decodes every row of a batch's span, a long skip inside it too,
+  so where short runs come before a long gap it decompresses pages
+  under no selected row, which gives up this design's second goal for
+  such a column.
 
 Way A is kept unless its counts break the hypotheses below on a query
 whose later columns take a dense and scattered selection, Q37 to Q43;
-way B is counted then, on a branch of its own.
+way B is counted then, on a branch of its own, with the pages it
+decompresses and the memory it holds beside its cycles.
 
 ## Measurement plan
 
@@ -128,17 +142,24 @@ way B is counted then, on a branch of its own.
   again on each: two pairs a query, each run's medians over all its
   readings.
 - **Queries**: Q23 and Q22, whose later clause columns are read past
-  skipped windows; Q37 to Q43, whose later clauses, `DontCountHits = 0`,
-  `IsRefresh = 0` and `URL <> ''`, take dense selections; Q1, Q21 and
-  Q24, whose one clause or none the pass reads as now, as controls.
-  Five readings a run.
+  skipped windows; Q37 to Q43, whose later clause columns read the rows
+  that `CounterID`, `EventDate` and the other clauses before them
+  leave; Q1, Q21 and Q24, whose one clause or none the pass reads as
+  now, as controls. Five readings a run; each run is one query, within
+  the five minutes of `docs/measuring.md`.
+- **Shapes**: for each clause column of Q22, Q23 and Q37 to Q43, the
+  rows the columns before it leave and the count of their runs,
+  counted by DuckDB over the file's row numbers, so that a hypothesis
+  on dense or sparse selections rests on a known shape.
 - **Machine**: a run is made only after a check that no process but
   this agent's and Codex's takes more than 60 per cent of a core, two
   checks 10 s apart, within 20 minutes; on mains.
 - **Answers**: after the counts, `cargo clickbench check` of the same
   queries on the end, Tessera on against Tessera off.
 - **Hypotheses**:
-  - Q23 takes at most 0.65 of its cycles, near the probe's 7.5 s.
+  - Q23 takes at most 0.5 of its cycles, as the probe that reads every
+    clause column in each window took 0.49 of its time: the pass must
+    not lose to the way it refuses.
   - Q22 takes fewer cycles.
   - No query takes 2 per cent more cycles than its base in both pairs;
     the controls stay within their spread.

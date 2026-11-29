@@ -14,8 +14,11 @@
 - [ ] 2.2 The first pass a column at a time, as the design says: the
       readers of the later columns for the selection left, each in a
       context of its own, the tests' bits put back in the window's
-      places; the design of `parquet-fdw` says so. Check: `make
-      rust-check`; the suites
+      places; the design of `parquet-fdw` and its contract's forecast
+      say so. The suite gains two clauses on a later column whose first
+      clears a row early in a window's array, survivors that cross a
+      word of 64 rows, and a group that its footer keeps and a later
+      column leaves no row in. Check: `make rust-check`; the suites
 
 ## 3. The count
 
