@@ -982,9 +982,10 @@ place in the code where a test module can act.
   after it. The test module writes every file
   the suite reads, so that no binary file is kept in the tree, and
   rewrites footers as older writers wrote them.
-- `test/sql/parquet_cancel.sql`: a cancel within a group, and a file
-  replaced between a parallel plan's leader and a worker, through
-  injection points.
+- `test/sql/parquet_cancel.sql`: a cancel within a group, a file
+  replaced between a parallel plan's leader and a worker, and the
+  readers of every row the pass over the clauses makes for later
+  columns, through injection points.
 - `test/installed/Makefile`: the module built from copies against the
   installed headers and runtime library.
 - `crates/tessera-parquet/src/*/tests.rs`: unit and property tests over

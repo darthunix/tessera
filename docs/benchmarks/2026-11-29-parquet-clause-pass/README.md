@@ -84,9 +84,8 @@ stood for the repeats `docs/measuring.md` asks of cycles that move
 without the instructions; the address of the loop's head, which it asks
 after them, and a build at `-falign-functions=64`, were not counted. The
 design kept way B for a way that breaks a hypothesis. The maintainer
-took way D with its excess, then asked for way E; way B was not counted
-after it, and is his to ask for. A finding of the roadmap keeps the two
-queries.
+took way D with its excess, then asked for way E; after it he took the
+excess of Q39 and Q42 and left way B uncounted.
 
 Against pg_duckdb's cycles in the full count of the same day
 (`docs/benchmarks/2026-11-29-clickbench-equal-memory`), Q23 takes 0.73

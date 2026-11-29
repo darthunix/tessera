@@ -2910,24 +2910,6 @@ becomes an entry, joins one, or is dropped.
   groups in the core, in about 6 ms. Suggested: a test that shows
   whether the path is made with `COUNT(DISTINCT)` and with how many
   disabled nodes, then leave it or fix it by what it shows.
-- **Q39 and Q42 a little over the base after the clause pass**
-  (`parquet-clause-pass`). With the clauses checked a column at a time,
-  ClickBench's Q39 takes 1.062, 1.026 and 1.030 of the base's cycles in
-  three pairs, its instructions 0.7 to 1.2 per cent over, 3.8 to 8.9
-  million cycles of 0.143 billion, and Q42 1.032, 1.047 and 1.019, its
-  instructions within 1.8 per cent; Q37, Q38 and Q40 are within 2 per
-  cent in both pairs, Q41 in one and in a third, Q43 in one and under
-  the base in a third
-  (`docs/benchmarks/2026-11-29-parquet-clause-pass`). Their later
-  columns after `IsRefresh` are read as the base read them; `CounterID`
-  over every row and `IsRefresh` over the block `CounterID = 62` leaves
-  are read through readers for their selections. The address of the
-  loop's head and a build at `-falign-functions=64`, which
-  `docs/measuring.md` asks after repeats of cycles that move without the
-  instructions, were not counted. Suggested: count those two readers'
-  work against the base's on Q39 alone, and the loop's address; or count
-  way B of the change, the crate's choice of a mask, which it weighed
-  and did not count.
 - **A later column of short runs rebuilds its reader after each gap**
   (`parquet-clause-pass`). The pass reads a later clause column whose
   windows with a row left hold fewer than 32 rows for each run of its
@@ -2936,12 +2918,6 @@ becomes an entry, joins one, or is dropped.
   short runs inside them builds that reader anew after each gap of
   empty windows, no better than before the change. No query counted has
   that shape. Suggested: count one before changing it.
-- **No test shows which reader a later column took**
-  (`parquet-clause-pass`). Both readers give the same rows, so the
-  suites, which compare rows with heap tables, pass whichever reader the
-  rule chooses; the rule and its count of runs are checked by the
-  counts alone. Suggested: a counter of the readers of every row the
-  pass makes, under an injection point the test module reads.
 - **A gap with selected rows still drops what was read ahead**
   (`parquet-forward-gaps`). Where a consumer above the source passes
   over windows that hold selected rows, as a clause the core checks,
