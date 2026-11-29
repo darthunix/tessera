@@ -78,7 +78,8 @@ pg_duckdb, he placed their findings after them, in this order:
 `agg-int-sums-in-words`, `string-key-hash`, `utf8-check-simd`,
 `numeric-keys-by-digits` and `parquet-typed-columns`; the time of
 Snappy's decompression went into `parquet-page-index` as a note. The
-queue:
+same day, after a full count of ClickBench at equal memory, he placed
+`agg-q23-grouping` and `agg-spill-by-memory` after them. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -463,7 +464,9 @@ Sums and averages of `smallint` and `integer` in 64-bit words.
 - **Why:** ClickBench's Q3, `SUM(AdvEngineID)` and
   `AVG(ResolutionWidth)` of two `smallint` columns, takes 3.9 times
   pg_duckdb's time; the profile of 2026-11-29 puts 18 per cent in the
-  decimal sum (`sum_terms`).
+  decimal sum (`sum_terms`). The sum state is five words a group: Q33,
+  `AVG(ResolutionWidth)` among its aggregates, needs 13.5 GB for some
+  100 M groups.
 - **Known:** Below 2^32 rows a 64-bit sum holds every sum of `integer`
   values; the folded states of `agg-folded-arguments` keep such words
   and promise their results for groups of fewer rows, with no other
@@ -534,6 +537,47 @@ values.
 - **Capabilities:** a new one, beside string-bytes; parquet-fdw
 - **Size:** large.
 
+### agg-q23-grouping
+
+ClickBench's Q23 grouped by TessAgg.
+
+- **What:** Find why TessAgg does not take the grouping of ClickBench's
+  Q23, `SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT
+  UserID)` by `SearchPhrase`, over the rows two `LIKE` clauses pass, and
+  take it: a gate of `min` of a string beside a grouped
+  `COUNT(DISTINCT)`, or the costs that prefer the core's sorted plan.
+- **Why:** The full count of 2026-11-29 at equal memory: Q23 takes
+  6.39 times pg_duckdb's cycles, 224 billion, the most of any query;
+  its plan is the core's `Sort` and `GroupAggregate` over Tessera's
+  scan.
+- **Known:** TessAgg takes a grouping with `max` of a string and a
+  `COUNT(DISTINCT)` in `test/sql/agg.sql`, so the gate is one of this
+  query's own; `min` and `max` of a string read their values as `Datum`
+  (`bytes-form-consumers`).
+- **Depends on:** nothing.
+- **Capabilities:** aggregate
+- **Size:** small to find; the change depends on the cause.
+
+### agg-spill-by-memory
+
+A grouping that spills only when its memory runs out.
+
+- **What:** Find what makes TessAgg spill ClickBench's Q34 and Q35,
+  grouped by `URL`, at a `hash_mem` of 4 GB, while `EXPLAIN (ANALYZE)`
+  shows 0.6 GB of its memory and the grouping needs 1.05 GB without a
+  spill: an estimate of the groups that partitions the table from the
+  start, or memory its counter does not show, such as the key
+  dictionary's strings. Spill only past the memory the table really
+  takes, and show all of it.
+- **Why:** The full count of 2026-11-29 at equal memory: Q34 and Q35
+  write 2.2 GB each and take 1.53 times pg_duckdb's cycles; without the
+  spill, 11.2 s against 12.4.
+- **Known:** Q19 and Q33 spill too at 4 GB, for they need 3.6 and 13.5
+  GB; their records narrow with `agg-int-sums-in-words`.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate, hash-table
+- **Size:** small to find.
+
 ### clickbench-entry
 
 Tessera's entry of ClickBench over its Parquet files.
@@ -552,12 +596,13 @@ Tessera's entry of ClickBench over its Parquet files.
   times only beside the heap result on a machine that holds the table in
   memory. On 2026-11-28 the maintainer set a higher goal: the geometric
   mean no slower than pg_duckdb's on the same machine, below it at best.
-  By the counts of the reports up to that day, Tessera ran some 1.5
-  times pg_duckdb's cycles over 39 queries, the aggregations 2 to 4
-  times (Q12, Q11, Q3, Q36, Q15, Q8, Q19, Q13); a full count, cycles and
-  times, comes first. The machine, c6a.4xlarge, and who runs it are
-  open. Two
-  stages of that plan were left to this entry when the change closed:
+  A full count of 2026-11-29, Tessera given the 4 GB of hash tables
+  pg_duckdb's DuckDB has, one process each
+  (`docs/benchmarks/2026-11-29-clickbench-equal-memory`): 1.41 times
+  pg_duckdb's cycles over 42 queries; past 2 times Q23, Q12, Q11, Q3,
+  Q30, Q8, Q36, Q15, Q6, Q26 and Q27; Q29 past the timeout of 60 s. The
+  machine, c6a.4xlarge, and who runs it are open. Two stages of that
+  plan were left to this entry when the change closed:
   the times of the 18 queries that filter on a string and of the 15
   that group by one, Tessera on against Tessera off and pg_duckdb; every
   query has been counted by instructions since
@@ -2830,6 +2875,12 @@ Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
 
+- **A grouping key of `REGEXP_REPLACE` computed row by row** (the full
+  count of ClickBench of 2026-11-29). Q29 groups by
+  `REGEXP_REPLACE(Referer, ...)`, the core's function a row over 100 M
+  rows, and passes the timeout of 60 s with Tessera; pg_duckdb takes
+  156.5 billion cycles. Suggested: a batch function of regular
+  expressions, or leave the query to the core's function.
 - **LIKE's searchers made anew each call** (a finding of the change
   `like-substring-search`, task 4.1). `tess_text_like` parses its
   pattern and makes the `memmem` searchers of its inner pieces once a

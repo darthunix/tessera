@@ -1,0 +1,40 @@
+# The heaviest groupings by EXPLAIN (ANALYZE, TIMING OFF), Tessera on, no workers
+
+## work_mem 2GB (hash_mem 4GB), as the count
+==== Q13
+               Memory Usage: 301121 kB
+ Execution Time: 3714.381 ms
+==== Q19
+               Memory Usage: 2621505 kB
+               Batches: 32
+               Disk Usage: 1253120 kB
+ Execution Time: 12405.843 ms
+==== Q33
+               Memory Usage: 3670081 kB
+               Batches: 32
+               Disk Usage: 1195049 kB
+ Execution Time: 13395.045 ms
+==== Q34
+               Memory Usage: 619585 kB
+               Batches: 32
+               Disk Usage: 2227178 kB
+ Execution Time: 12398.255 ms
+==== Q35
+               Memory Usage: 619585 kB
+               Batches: 32
+               Disk Usage: 2227178 kB
+ Execution Time: 12632.696 ms
+
+## work_mem 8GB (hash_mem 16GB)
+==== Q19
+               Memory Usage: 3608641 kB
+ Execution Time: 10139.363 ms
+==== Q33
+               Memory Usage: 13550657 kB
+ Execution Time: 13242.173 ms
+==== Q34
+               Memory Usage: 1048641 kB
+ Execution Time: 11150.808 ms
+==== Q35
+               Memory Usage: 1048641 kB
+ Execution Time: 11364.390 ms
