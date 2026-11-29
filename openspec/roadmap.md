@@ -71,7 +71,13 @@ pg_duckdb, he placed five entries after it in this order:
 next, and placed after it the page index and the Bloom filters of
 Parquet files, `parquet-page-index` and `parquet-bloom-filters`, which
 the files of other writers carry; and he set the ClickBench entry's
-goal: Tessera no slower than pg_duckdb, faster at best. The queue:
+goal: Tessera no slower than pg_duckdb, faster at best. On 2026-11-29,
+after profiles of the eight ClickBench queries furthest behind
+pg_duckdb, he placed their findings after them, in this order:
+`parquet-dictionary-clauses`, `agg-derived-keys`, `agg-int-sums-in-words`,
+`string-key-hash`, `utf8-check-simd`, `numeric-keys-by-digits` and
+`parquet-typed-columns`; the pages the reader decompresses with no row
+selected went into `parquet-page-index`. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -358,7 +364,12 @@ Pages of a Parquet file skipped by its page index.
   windows and selections must take them. ClickBench's `hits.parquet`
   has no page index: the measurement needs a file that has one, such as
   `hits` sorted by `CounterID` and written with it, for the queries
-  that filter on `CounterID` (Q37 to Q43).
+  that filter on `CounterID` (Q37 to Q43). The profiles of 2026-11-29
+  put 10 to 16 per cent of Q11 to Q15 in the decompression of Snappy,
+  as fast as DuckDB's; Q11 and Q12 read `UserID` for 5.5 per cent of
+  the rows. Whether the reader decompresses a page none of whose rows a
+  selection asks is to be checked first: such a page needs only its
+  header's count of rows to be passed.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
 - **Size:** an OpenSpec change: behavior seen in `EXPLAIN`, and a
@@ -386,6 +397,131 @@ Groups of rows of a Parquet file skipped by its Bloom filters.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
 - **Size:** an OpenSpec change, smaller than `parquet-page-index`.
+
+### parquet-dictionary-clauses
+
+A clause on a Parquet column read through its dictionary, checked once
+a value of the dictionary.
+
+- **What:** The source checks a clause it takes on a column chunk read
+  through its dictionary on each value of the dictionary once, and
+  makes a window's selection from the runs of the indexes, a run of an
+  index that fails skipped whole, without decoding a value a row. It
+  makes the selection its reader skips by in a form of its own, without
+  the `parquet` crate's `RowSelection` of a selector a run.
+- **Why:** The profiles of ClickBench of 2026-11-29: Q8, `AdvEngineID
+  <> 0`, spends 20 per cent in the test of each value
+  (`datum_arrow::bounds::fold`), 15 in the selectors and some 15 in
+  decoding and skipping the runs; Q11 and Q12, `MobilePhoneModel <>
+  ''`, some 35 per cent in the same steps. Q8 runs in 3.6 times
+  pg_duckdb's time, Q11 and Q12 in 4.1 and 4.2.
+- **Known:** The skipping of groups already checks a clause on a
+  chunk's dictionary; the selection of a window's rows checks the
+  stored values one by one. A chunk that falls back to plain pages
+  keeps the check by value.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw
+- **Size:** an OpenSpec change, with a measurement plan.
+
+### agg-derived-keys
+
+Grouping keys that are functions of other keys, computed once a group.
+
+- **What:** Where a grouping key is an immutable function of the other
+  keys alone, such as `ClientIP - 1` beside `ClientIP`, TessAgg leaves
+  it out of the table's keys and computes it for each group it gives,
+  from the group's other keys.
+- **Why:** ClickBench's Q36 groups by `ClientIP` and three keys made of
+  it, and takes 3.0 times pg_duckdb's time; DuckDB's plan groups by
+  `ClientIP` alone. The profile of 2026-11-29 puts 24 per cent in the
+  table's insertion of four keys, 16 in packing and unpacking the
+  groups that spill and 9 in merging them.
+- **Known:** The function's result must be the core's for each group,
+  `NULL` and errors among them: a key that can fail stays a key, as
+  the error must come at the row.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate
+- **Size:** an OpenSpec change of the planner and the node.
+
+### agg-int-sums-in-words
+
+Sums and averages of `smallint` and `integer` in 64-bit words.
+
+- **What:** TessAgg keeps the sum of `sum` and `avg` of `smallint` and
+  `integer` as a word of the group's record beside its count, as the
+  states folded from shared expressions keep `sum(e)` and `count(e)`,
+  and makes the `bigint` or `numeric` result once a group, in place of
+  the 128-bit sum state of decimals.
+- **Why:** ClickBench's Q3, `SUM(AdvEngineID)` and
+  `AVG(ResolutionWidth)` of two `smallint` columns, takes 3.9 times
+  pg_duckdb's time; the profile of 2026-11-29 puts 18 per cent in the
+  decimal sum (`sum_terms`).
+- **Known:** Below 2^32 rows a 64-bit sum holds every sum of `integer`
+  values; the change of `agg-folded-arguments` promises its results for
+  such groups and keeps the 128-bit sum where a count may pass them.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate
+- **Size:** an OpenSpec change, smaller than one of a new form.
+
+### string-key-hash
+
+String keys hashed by a faster function over a batch.
+
+- **What:** The key dictionary of TessAgg, and the join's string keys,
+  hash a batch of strings' bytes in the Rust kernels by a faster
+  function than the core's `hash_bytes`, called row by row from C.
+- **Why:** The profiles of 2026-11-29 put some 17 per cent of
+  ClickBench's Q13, Q15 and Q19 in `hash_bytes` and the dictionary's
+  lookups (`keydict_numbers`); they take 2.1 to 2.5 times pg_duckdb's
+  time.
+- **Known:** Candidates: `FxHasher` of the crate `rustc-hash`, `foldhash`
+  and xxh3, by the measurement and by the balance of the hashes over a
+  table's buckets and a spill's partitions, whose bits a split takes in
+  turn; a fixed seed, as every process of a parallel plan and every
+  level of a spill must agree. The bytes form and the `Datum` form of a
+  key must keep one hash.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate, hash-table
+- **Size:** an OpenSpec change, with a measurement plan.
+
+### utf8-check-simd
+
+The check of UTF-8 of a Parquet string column by vector instructions.
+
+- **What:** The source checks the UTF-8 of a string's bytes, where its
+  column's rule asks, by a vector check such as the crate `simdutf8`'s,
+  in place of `core::str::from_utf8` for the values with a byte at or
+  above 0x80.
+- **Why:** The profiles of 2026-11-29 put 12 to 14 per cent of
+  ClickBench's Q13 and Q15 in `from_utf8`, over `SearchPhrase`, rich in
+  Cyrillic.
+- **Known:** The maintainer's decision of 2026-11-29: the crate is
+  taken if the measurement shows the gain. The check keeps its one
+  owner, the column's read plan, and its errors, `22021`.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw, string-bytes
+- **Size:** small.
+
+### parquet-typed-columns
+
+Number columns of the Parquet source in a typed form beside `Datum`
+values.
+
+- **What:** A batch offers a number column in a form of its own, an
+  array of the column's machine values and its `NULL` flags, beside its
+  `Datum` values, as the bytes form offers a string; the Parquet source
+  gives it from its windows without a value made a row, and the kernels
+  of aggregates, comparisons and arithmetic read it.
+- **Why:** ClickBench's Q3 spends 21 per cent in making the `Datum`
+  values of two `smallint` columns (`batch_column`, 200 million values)
+  and 7 in reading them (profile of 2026-11-29); every query that reads
+  numbers pays the same.
+- **Known:** The bytes form, the capability `string-bytes`, is the
+  pattern: an optional operation of the batch, a consumer that asks it
+  first. A change of the C API.
+- **Depends on:** nothing.
+- **Capabilities:** a new one, beside string-bytes; parquet-fdw
+- **Size:** large.
 
 ### clickbench-entry
 
@@ -584,7 +720,9 @@ dictionary and in the join.
 - **Why:** A profile of `any_numeric` (500 000 rows by 1000 numeric
   values, serial, 2026-11-02) puts 1710 of 5074 samples in the
   dictionary: `hash_numeric`, `cmp_numerics`, `cmp_var_common`, the
-  unpacking and their fmgr frames.
+  unpacking and their fmgr frames. ClickBench's Q19 groups by
+  `EXTRACT(minute FROM EventTime)`, a `numeric` since PostgreSQL 14:
+  some 7 per cent of its profile of 2026-11-29 is the same functions.
 - **Known:** `1.0` and `1.00` must stay one number and keep their own
   forms in the output. A hash of the value as a coefficient and a scale
   would split them; one through float would be wrong.
