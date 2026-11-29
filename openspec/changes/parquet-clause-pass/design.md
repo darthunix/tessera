@@ -153,6 +153,18 @@ a later column of the clauses, in the order they were tried:
   it is kept out of line. Hypothesis: `next_batch`'s machine code as
   the base's, and Q37 to Q43 within 2 per cent of the base.
 
+- **Way E: the runs over the windows read**, tried after way D's count
+  left Q37 to Q43 2 to 10 per cent over the base, Q41 7 and 9. The
+  selections' shapes, counted by DuckDB over the file's row numbers,
+  put it in the columns after `IsRefresh = 0` in the three groups those
+  queries read: some 722 000 rows left in some 26 000 runs, 28 rows a
+  run inside the block of `CounterID = 62`, but 50 over the whole
+  group, whose long skip past the block way C's rule averages in. Way E
+  sets the runs against the rows of the windows that hold a row left,
+  the windows the column reads, in place of the group's. Hypothesis:
+  Q37 to Q43 within 2 per cent of the base; Q22 and Q23, whose later
+  columns have some 500 rows of such windows a run, as under way D.
+
 Way A was to be kept unless its counts broke the hypotheses below on a
 query whose later columns take a dense and scattered selection, Q37 to
 Q43, and way B counted then; they broke them, and way C, which the

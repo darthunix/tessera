@@ -1293,6 +1293,31 @@ selection_runs(const uint64 *selection, uint64 rows)
 }
 
 /*
+ * The rows of the windows of a group of rows rows that hold a row of its
+ * selection: the rows a column of the first pass reads.
+ */
+static uint64
+selection_window_rows(const uint64 *selection, uint64 rows)
+{
+	uint64		live = 0;
+
+	for (uint64 window = 0; window < rows; window += PARQUET_WINDOW_ROWS)
+	{
+		uint64		len = Min((uint64) PARQUET_WINDOW_ROWS, rows - window);
+
+		for (uint64 w = window / 64; w < (window + len + 63) / 64; w++)
+		{
+			if (selection[w] != 0)
+			{
+				live += len;
+				break;
+			}
+		}
+	}
+	return live;
+}
+
+/*
  * The first pass over the group read: the columns of the clauses a column
  * at a time, the clauses of a column checked on the stored values of one
  * read of it, no value made. The first column is read for every row; each
@@ -1300,9 +1325,10 @@ selection_runs(const uint64 *selection, uint64 rows)
  * asked only for the windows that hold such a row, which goes on past
  * the windows that hold none and passes their pages undecompressed. A
  * later column whose rows left run fewer than 32 rows on average,
- * selected and passed over, the parquet crate's own threshold for a mask,
- * is read through a reader of every row for the same windows instead:
- * the crate would make and skip such a selection a run at a time. The
+ * selected and passed over, over the windows it reads, the parquet
+ * crate's own threshold for a mask, is read through a reader of every
+ * row for the same windows instead: the crate would make and skip such
+ * a selection a run at a time. The
  * pass ends at a column that leaves no row. False when no row of the
  * group passes. Out of line: it runs once a group, and inlined into
  * next_batch its loops change the registers of every batch's path.
@@ -1328,7 +1354,8 @@ select_rows(ParquetNode *node)
 		MemoryContext pass = AllocSetContextCreate(scan->group_cxt,
 												   "TessParquetScan clauses",
 												   ALLOCSET_SMALL_SIZES);
-		bool		every = first > 0 && rows < selection_runs(selection, rows) * 32;
+		bool		every = first > 0 &&
+			selection_window_rows(selection, rows) < selection_runs(selection, rows) * 32;
 		TessParquetReader *reader = parquet_scan_pass_reader(scan, c, pass,
 															 every ? NULL : selection);
 
