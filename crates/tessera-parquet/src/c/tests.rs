@@ -898,6 +898,68 @@ fn comparisons_by_the_header_s_kinds() {
     );
 }
 
+/// A clause tested on a window that holds some of its rows, as the pass
+/// over the clauses reads a later column through a reader for the rows
+/// the columns before it left: a bit for each row held, in their order,
+/// `NULL` failing, and every word after them clear, whatever was there.
+#[test]
+fn a_clause_tested_on_a_window_of_some_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    let values: Vec<Option<i32>> = (0..200).map(|i| (i != 130).then_some(i)).collect();
+    testing::write(
+        &path,
+        &[Column::new("a", Values::Int32(values))],
+        200,
+        false,
+    )
+    .unwrap();
+    let file = open(&path);
+    let col = column(file, "a", oid::INT4, -1).unwrap();
+    // Rows 3, 64, 65, 130 (NULL) and 199 of the window of 200.
+    let mut selection = vec![0u64; mask_words(200)];
+    for row in [3usize, 64, 65, 130, 199] {
+        selection[row / 64] |= 1 << (row % 64);
+    }
+    let mut r = ptr::null_mut();
+    let mut st = status();
+    assert!(unsafe {
+        tess_parquet_reader(
+            file,
+            col,
+            0,
+            selection.as_ptr(),
+            selection.len(),
+            64,
+            &mut r,
+            &mut st,
+        )
+    });
+    assert_eq!(read(r, 200, &selection), 5);
+    let mut out = ptr::null_mut();
+    assert!(unsafe {
+        tess_parquet_test(
+            col,
+            5,
+            [65i64].as_ptr(),
+            [false].as_ptr(),
+            1,
+            &mut out,
+            &mut st,
+        )
+    });
+    let mut passed = [u64::MAX; 4];
+    assert!(unsafe { tess_parquet_window_test(r, out, passed.as_mut_ptr(), 4, &mut st) });
+    // a >= 65: rows 65 and 199 pass, the third and fifth held.
+    assert_eq!(passed, [0b10100, 0, 0, 0]);
+    unsafe {
+        tess_parquet_test_free(out);
+        tess_parquet_reader_free(r);
+        tess_parquet_column_free(col);
+        tess_parquet_file_free(file);
+    }
+}
+
 #[test]
 fn a_clause_tested_on_the_window_read() {
     let dir = tempfile::tempdir().unwrap();
