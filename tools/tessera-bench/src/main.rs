@@ -51,17 +51,22 @@ const BENCHES: [&str; 15] = [
     "spill",
 ];
 
+/// The benchmarks a run takes only when `--bench` names them: a case of
+/// theirs takes up to minutes and gigabytes, past a full run's hundred
+/// seconds.
+const LONG: [&str; 2] = ["sort", "table_passes"];
+
 #[derive(Parser, Debug)]
 #[command(
     about = "Compare compatible Rust revisions by PMU counters (before/after per case, repeated).",
-    after_help = "REF is a Git revision or WORKTREE. Defaults to both full benchmarks.\nFilters are substrings of operation ids; any match keeps an operation, and every\nselected case must keep its reference and a library path.\nEach case runs before/after --repeats times, interleaved; instructions come from any\nprocess, cycles from the minimum over all of them.\nBenchmark processes run through `sudo -n`: run `sudo -v` first, or allow the\nbenchmark executables without a password in sudoers (see benches/README.md).\nExit: 0 PASS, 1 regression (instructions, or cycles on long single-mode operations),\n2 UNSTABLE or invalid/incomplete run.\n--disasm measures nothing and needs no root: it compares the machine code of Tessera's\nfunctions in the benchmark programs, both sides built with one codegen unit, or with\n--module that of a C module; --function adds a function's place in a 64-byte line;\n--target builds the programs for another target, such as aarch64-apple-darwin;\nexit 0 the same, 1 different, 2 invalid run."
+    after_help = "REF is a Git revision or WORKTREE. Defaults to every benchmark but sort and table_passes,\nwhich run only when --bench names them.\nFilters are substrings of operation ids; any match keeps an operation, and every\nselected case must keep its reference and a library path.\nEach case runs before/after --repeats times, interleaved; instructions come from any\nprocess, cycles from the minimum over all of them.\nBenchmark processes run through `sudo -n`: run `sudo -v` first, or allow the\nbenchmark executables without a password in sudoers (see benches/README.md).\nExit: 0 PASS, 1 regression (instructions, or cycles on long single-mode operations),\n2 UNSTABLE or invalid/incomplete run.\n--disasm measures nothing and needs no root: it compares the machine code of Tessera's\nfunctions in the benchmark programs, both sides built with one codegen unit, or with\n--module that of a C module; --function adds a function's place in a 64-byte line;\n--target builds the programs for another target, such as aarch64-apple-darwin;\nexit 0 the same, 1 different, 2 invalid run."
 )]
 struct Options {
     #[arg(long, value_name = "REF")]
     base: String,
     #[arg(long, value_name = "REF", default_value = "WORKTREE")]
     candidate: String,
-    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(BENCHES))]
+    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(BENCHES.into_iter().chain(LONG)))]
     bench: Option<String>,
     #[arg(long, value_name = "SUBSTRING")]
     filter: Vec<String>,
@@ -789,8 +794,13 @@ mod tests {
                 name.expect("a bench target has a name").trim_matches('"')
             })
             .collect();
-        assert_eq!(targets, BENCHES.into_iter().collect::<BTreeSet<_>>());
-        assert_eq!(targets.len(), BENCHES.len(), "each benchmark once");
+        let named: BTreeSet<_> = BENCHES.into_iter().chain(LONG).collect();
+        assert_eq!(targets, named);
+        assert_eq!(
+            named.len(),
+            BENCHES.len() + LONG.len(),
+            "each benchmark once"
+        );
     }
 
     #[test]
@@ -801,6 +811,12 @@ mod tests {
         assert!(options.bench.is_none());
         assert!(options.filter.is_empty());
         assert_eq!(options.repeats.get(), 3);
+        assert!(
+            !selected(&options).contains(&"sort"),
+            "a full run leaves the long ones"
+        );
+        let sort = Options::try_parse_from(["tessera-bench", "--base", "HEAD", "--bench", "sort"]);
+        assert_eq!(selected(&sort.unwrap()), ["sort"]);
         assert!(
             Options::try_parse_from(["tessera-bench", "--base", "HEAD", "--repeats", "0"]).is_err()
         );

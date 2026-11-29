@@ -53,7 +53,7 @@ The words used below:
 
 ## 2. The list of entry points and the turns of the loops in C
 
-- [ ] 2.1 `tessera-bench` cases of the calls of P1 to P6 and of A9, at
+- [x] 2.1 `tessera-bench` cases of the calls of P1 to P6 and of A9, at
       the base, before any change of an entry point: the waits of plan
       item 1 at the reference size; `tess_sort` over 1 thousand, 1
       million and 16 million items of 1, 2, 4 and 17 words in every

@@ -84,3 +84,11 @@ harness = false
 [[bench]]
 name = "spill"
 harness = false
+
+[[bench]]
+name = "sort"
+harness = false
+
+[[bench]]
+name = "table_passes"
+harness = false

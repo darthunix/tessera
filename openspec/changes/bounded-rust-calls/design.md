@@ -51,9 +51,11 @@ A reading, on 2026-11-28, of every C entry point of the Rust libraries
 and of every loop of `nodes/`, `runtime/`, `parquet/` and
 `crates/tessera-parquet` gives the map below. Each region is **cut**,
 into a call in pieces or a loop with a turn, or **accepted** for one
-reason of a closed list. The waits are estimates from the algorithms;
-the first item of the measurement plan replaces them with numbers
-before any code. The contract keeps the map whole as the code changes.
+reason of a closed list. The waits of P1 to P6 and A9 are counts of
+the first item of the measurement plan, made before any change: the
+cycles of one call at the reference size, the least of ten calls, and
+their time at the 4 GHz of the threshold. The contract keeps the map
+whole as the code changes.
 
 **Calls into Rust that become calls in pieces.**
 
@@ -64,28 +66,35 @@ before any code. The contract keeps the map whole as the code changes.
   (`nodes/sort.c`) and for each run an external sort spills
   (`nodes/sort_external.c`), and directly through the kernels' table
   for the last sort of a top-N heap (`nodes/sort.c`). Bound: the rows
-  that fit `work_mem`, about 25 million at the reference. A comment of
-  the kernel gives 24 ms for 2 million items, so the wait reaches
-  seconds.
+  that fit `work_mem`, about 25 million at the reference. Wait: 1.3,
+  1.6 and 2.8 billion cycles, 0.3 to 0.7 s, for 25 million items of 1,
+  2 and 4 words in random order. Wider items wait longer: 7.9 billion
+  cycles, 2 s, for 16 million items of 17 words with few distinct
+  keys.
 - **P2. `tess_sort_items`** (`order::items`): an item for every record,
   just before P1, with the same bound. It walks the table through
   `TableMut::scan` of `relhash`, which crosses chunks and skips empty
   ones inside one call, so the crate gains a scan that stops at the end
-  of a chunk.
+  of a chunk. Wait: 0.20, 0.20 and 0.43 billion cycles, 50 to 110 ms,
+  for the items of 1, 2 and 4 words of 25 million records.
 - **P3. `tess_table_clear_key`** (`clear_key` of `relhash`): 0 written
   into one key of every record, when a sort gives up its abbreviated
-  keys (`runtime/rows.c`, for `nodes/sort.c`).
+  keys (`runtime/rows.c`, for `nodes/sort.c`). Wait: 114 million
+  cycles, 28 ms, over a table of 2 GB.
 - **P4. `tess_table_regrow`** (`regrow` of `relhash`): the new index
   zeroed, then every record of every chunk linked again by its keys
   (`nodes/agg_group.c`, `nodes/agg_keydict.c`).
   Bound: every group in memory, up to `hash_mem`. The core checks after
-  each chunk here; Tessera does not.
+  each chunk here; Tessera does not. Wait: 5.8 billion cycles, 1.5 s,
+  over a table of 2 GB.
 - **P5. `tess_table_bloom`** (`bloom::fill`): a join's filter zeroed
-  and the hash of every record added (`nodes/hashjoin.c`).
+  and the hash of every record added (`nodes/hashjoin.c`). Wait: 0.97
+  billion cycles, 0.24 s, over a table of 2 GB.
 - **P6. `tess_table_try_build_bloom`** (`bloom::try_build`): the
   participant that claims a shared join's filter adds the hash of every
   record of the shared table and publishes it (`nodes/hashjoin.c`).
   Bound: the shared table, up to `hash_mem` times the participants.
+  Wait: 1.37 billion cycles, 0.34 s, over a table of 2 GB.
 
 **Loops in C that gain a turn.**
 
@@ -275,7 +284,9 @@ before any code. The contract keeps the map whole as the code changes.
 - **A9. One mark bit for each record of a table**
   (`tess_table_next_unmarked`): one call can skip the marks of every
   record, a word for 64 records and a read for each chunk; its caller
-  checks at every call.
+  checks at every call. Over a table of 2 GB whose every record is
+  marked, a call waits 4.3 million cycles, 6.3 at the most of ten,
+  1 to 1.6 ms: under a sixth of the threshold.
 - **A10. A few words for each partition of a level of a spill**, at
   most 65,536 partitions (`MAX_PARTITIONS` of `relhash`): the eviction
   and the start of a shared spill's words (`tess_table_spill_evict`,
@@ -286,10 +297,9 @@ before any code. The contract keeps the map whole as the code changes.
   every line, 65,536 partitions stay under 10 million cycles, a quarter
   of the threshold, and they need no measurement.
 
-If the measurement finds A9 long, it becomes a cut region: a call in
-pieces, a fixed count of chunks a piece, and its accepted bound leaves
-the spec. The rule settles it without the
-maintainer, and the pull request of that step says so.
+The threshold settled A9 by its count: had it been long, it would
+have become a cut region, a call in pieces with a fixed count of
+chunks a piece.
 
 ## Goals / Non-Goals
 
