@@ -57,11 +57,12 @@ the same within their spreads, and none more; the median change of
 cycles over the twelve is -0.39 per cent in the first pair and -0.46
 in the second.
 
-The design's hypotheses hold. Q23 takes fewer than half its cycles.
-It takes 15.4 s under `EXPLAIN ANALYZE` on the end, its clauses alone
-13.9 s ([diagnosis](#diagnosis)): near its clauses, as foreseen. No
-query takes 2 per cent more cycles in both pairs, and the controls stay
-within their spreads.
+The design's hypotheses, judged: Q23 takes fewer than half its cycles.
+Whether it comes near its clauses alone is judged by time, not by
+cycles, as the clauses alone were timed and not counted: 15.4 s under
+`EXPLAIN ANALYZE` on the end, its clauses alone 13.9 s
+([diagnosis](#diagnosis)). No query takes 2 per cent more cycles in
+both pairs, and the controls stay within their spreads.
 
 Every query keeps its plan on both sides ([plans.txt](plans.txt)), and
 gives the answers of Tessera off on the end ([check.txt](check.txt),
@@ -82,11 +83,11 @@ The files under [diagnosis](diagnosis), each with the SQL that made it:
   of Q23 on the base's code, as `main` at `324dd5d3` built it, whose
   code the base keeps unchanged: 52.4 s, all in the scan, which passes
   7 128 rows where the planner estimates 867; the core's sort and
-  grouping above it take 5 ms.
+  grouping above it take about 6 ms.
 - [q23-base-profile.txt](diagnosis/q23-base-profile.txt): a profile
   of that backend, macOS `sample`, 10 s: the decompression of Snappy on
-  top of 6 028 samples of 7 580, most of it under the reads of the
-  output columns.
+  top of the stack in 6 028 samples of the 7 630 of the executor's
+  chain, most of it under the reads of the output columns.
 - [q23-end.txt](diagnosis/q23-end.txt) and
   [clauses-end.txt](diagnosis/clauses-end.txt): Q23 on the end, 15.4 s,
   and its clauses alone with `count(*)`, 13.9 s.
@@ -94,4 +95,6 @@ The files under [diagnosis](diagnosis), each with the SQL that made it:
   of its aggregates, with the core's sort on and off, on the end, whose
   planner is the base's. Without `COUNT(DISTINCT)` TessAgg's path costs
   less than the core's sorted one by less than 1 per cent and loses with
-  the sort on; with it, TessAgg offers no path on that estimate.
+  the sort on; with it, TessAgg is not chosen even with the sort off,
+  where its path may carry the disabled sort of the core's path it
+  stands in for: which it is, these plans do not show.

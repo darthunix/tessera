@@ -2873,10 +2873,12 @@ becomes an entry, joins one, or is dropped.
   grouping's, as a scan whose clauses the planner estimates to pass 867
   rows, TessAgg's path costs within the planner's fuzz of 1 per cent of
   the core's sorted one and loses by the core's sort order of its
-  groups; with a `COUNT(DISTINCT)` and such an estimate it offers no
-  path. ClickBench's Q23 so groups in the core, in 5 ms. Suggested: a
-  test that names which gate refuses the path with `COUNT(DISTINCT)`,
-  then leave it or fix it by what it shows.
+  groups; with a `COUNT(DISTINCT)` and such an estimate it is not
+  chosen even with the core's sort disabled, where its path may carry
+  the disabled sort of the path it stands in for. ClickBench's Q23 so
+  groups in the core, in about 6 ms. Suggested: a test that shows
+  whether the path is made with `COUNT(DISTINCT)` and with how many
+  disabled nodes, then leave it or fix it by what it shows.
 - **Q23's clauses alone** (`parquet-forward-gaps`). Q23's three
   clauses, read over every row with `count(*)` in place of its outputs,
   take 13.9 s with Tessera, the whole query 15.3 s, pg_duckdb's whole
