@@ -30,9 +30,12 @@ writes a bit for each row the window holds, in their order. Both stay.
 
 **Goals:**
 
-- Each page of a column of the clauses is decompressed at most once a
-  group, and a page that holds no row the clauses before it left is not
-  decompressed.
+- Each page of a column of the clauses whose rows left run long, 32
+  rows or more on average, is decompressed at most once a group, and a
+  page that holds no such row is not decompressed. A column whose rows
+  left run shorter is read as the window-major pass read it (way C): a
+  reader of every row, built anew after each gap of empty windows, which
+  decompresses the pages of every window it reads.
 - The group's selection is the rows it is now.
 
 **Non-Goals:**
@@ -139,6 +142,16 @@ a later column of the clauses, in the order they were tried:
   of the base, Q23 and Q22 as under way A. It changes no C entry, and
   keeps no selectors where a mask would be chosen, which is why it is
   tried before way B.
+
+- **Way D: the pass out of line**, tried after way C's count left Q37
+  to Q43 2 to 12 per cent over the base, Q41 from 31 to 9 and 12. A
+  profile of Q43 doubled the share of `next_batch`, the second pass,
+  from 3.4 to 6.8 per cent, though its work is the base's: the compiler
+  inlines `select_rows` into it, and its loops of counted bits make
+  `next_batch` save six more registers and allocate its registers
+  anew, on the path of every batch. `select_rows` runs once a group, so
+  it is kept out of line. Hypothesis: `next_batch`'s machine code as
+  the base's, and Q37 to Q43 within 2 per cent of the base.
 
 Way A was to be kept unless its counts broke the hypotheses below on a
 query whose later columns take a dense and scattered selection, Q37 to
