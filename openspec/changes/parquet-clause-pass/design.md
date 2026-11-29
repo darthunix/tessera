@@ -1,0 +1,157 @@
+## Context
+
+The first pass over a group, `select_rows` of `parquet/node.c`, reads
+the columns of the clauses the source checks and makes the group's
+selection, a bit a row; the second pass reads the columns the scan
+outputs for that selection. The first pass now goes a window at a time:
+
+```
+ for each window of the group:
+     for each column of the clauses, in the order of the columns:
+         stop if no row of the window is left
+         read the window from the column's reader of every row
+         check the column's clauses on its values
+```
+
+A column's reader reads forward and keeps its arrays, the dictionary
+page and the page under its window. A window asked past windows it was
+not asked for is read after a gap; where the gap holds selected rows,
+the reader is built anew from the window, as it cannot skip rows of its
+selection without decoding them. A reader of every row has every row
+of a gap selected, so each window of a later column asked past skipped
+windows builds its reader anew and decompresses the dictionary page and
+the page under the window again.
+
+The reader's `tess_parquet_read` gives every selected row of a window
+read forward, and its mask over the window; `tess_parquet_window_test`
+writes a bit for each row the window holds, in their order. Both stay.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Each page of a column of the clauses is decompressed at most once a
+  group, and a page that holds no row the clauses before it left is not
+  decompressed.
+- The group's selection is the rows it is now.
+
+**Non-Goals:**
+
+- The order of the clauses: they stay in the order of their columns,
+  not of their selectivity.
+- The second pass and the readers of the output columns.
+- A gap with selected rows past a consumer above the scan.
+
+## Decisions
+
+### A column at a time over the group
+
+```
+ selection = every row of the group
+ for each column of the clauses, in the order of the columns:
+     stop if the selection holds no row
+     the first column: a reader of every row, every window read
+     a later one: a reader for the selection, the windows it holds read
+     check the column's clauses on each window read, the selection's
+       rows of the window that fail them cleared
+```
+
+A later column's reader is made for the selection as the columns before
+it left it: a copy, which the reader keeps. The selection changes as
+that column is checked, but only at the rows the reader read, so the
+reader's copy and the selection agree on every window still to come.
+The reader is asked only for the windows that hold a selected row: a
+window past windows that hold none follows a gap with no selected row,
+where the reader goes on; a page under no selected row is passed
+without decompressing it, by the crate's skip of a selector that covers
+it.
+
+Each column's reader lives in a memory context of its own, deleted when
+its column is checked, so that the pass holds one reader's pages at a
+time where it held every clause column's.
+
+A forward read holds every selected row of its window; the count of
+rows it gives is checked against the selection's rows of the window, as
+the reads of the output columns are checked, and a read that holds
+fewer is a damaged file.
+
+Refused:
+
+- **Every clause column read in each window** (the probe). It keeps the
+  window-major pass and builds no reader anew, but decodes and
+  decompresses every later column whole, whatever the clauses before it
+  leave.
+- **A dictionary page kept across the readers built anew.** It saves the
+  dictionary and not the page under each window, and holds a page of
+  each column across its windows.
+
+### The tests' bits put back in the window's places
+
+`tess_parquet_window_test` writes a bit for each row the window holds,
+in their order. For a window of a reader of every row these are the
+window's rows; for a later column's window they are the selected rows
+of the window. The node puts each bit back at its row's place in the
+window by the mask the read gave, so that the C entries keep their
+contracts.
+
+### How a later column's reader reads its selection
+
+The crate reads a selection either by selectors, a run of rows read or
+skipped at a time, which can skip a whole page, or by a mask, which
+decodes every row of a batch's span and keeps the selected ones. The
+readers of the output columns are made to take selectors. Two ways for
+a later column of the clauses, counted in that order:
+
+- **Way A: selectors**, as the readers of the output columns. No change
+  of the reader.
+- **Way B: the crate's own choice**: a mask where the selection's runs
+  are shorter than 32 rows on average, selectors otherwise. It needs a
+  reader made without the trailing skip that forces selectors, a
+  parameter of the reader's making.
+
+Way A is kept unless its counts break the hypotheses below on a query
+whose later columns take a dense and scattered selection, Q37 to Q43;
+way B is counted then, on a branch of its own.
+
+## Measurement plan
+
+- **Counts**: pg_pmu, cycles deciding, instructions beside, and the
+  seconds of the same readings, of ClickBench's queries over
+  `hits.parquet`, 100 million rows, on PostgreSQL 19 release with
+  pg_pmu: `cargo clickbench run --mode on --counters --workers 0
+  --work-mem 2GB`, Tessera serial.
+- **Sides**: the base is the proposal's commit, the code of `main`; the
+  end is the commit of the pass. One worktree switched to each side by
+  `git switch` before its runs, the runs ending if it fails; each run
+  builds and installs the release libraries.
+- **Order**: the set of queries on the base, then on the end, then
+  again on each: two pairs a query, each run's medians over all its
+  readings.
+- **Queries**: Q23 and Q22, whose later clause columns are read past
+  skipped windows; Q37 to Q43, whose later clauses, `DontCountHits = 0`,
+  `IsRefresh = 0` and `URL <> ''`, take dense selections; Q1, Q21 and
+  Q24, whose one clause or none the pass reads as now, as controls.
+  Five readings a run.
+- **Machine**: a run is made only after a check that no process but
+  this agent's and Codex's takes more than 60 per cent of a core, two
+  checks 10 s apart, within 20 minutes; on mains.
+- **Answers**: after the counts, `cargo clickbench check` of the same
+  queries on the end, Tessera on against Tessera off.
+- **Hypotheses**:
+  - Q23 takes at most 0.65 of its cycles, near the probe's 7.5 s.
+  - Q22 takes fewer cycles.
+  - No query takes 2 per cent more cycles than its base in both pairs;
+    the controls stay within their spread.
+- **Report**: `docs/benchmarks/2026-11-29-parquet-clause-pass`, with
+  every reading, the plans, the settings and the sources' hashes, and
+  `EXPLAIN ANALYZE` of Q23's clauses alone on both sides.
+
+## Risks / Trade-offs
+
+- [A selection of many short runs makes the crate skip rows a run at a
+  time, which over strings walks each value's length] → Q37 to Q43
+  count it; way B reads such a selection by a mask.
+- [The first column is read whole, as now, whatever its selectivity]
+  → the order of the columns is not this change's.
+- [A copy of the selection a later column] → a word for 64 rows, 55 kB
+  for a group of 442 467 rows.
