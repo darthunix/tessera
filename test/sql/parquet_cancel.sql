@@ -59,6 +59,23 @@ SELECT count(*) FROM t_million WHERE i > 999998;
 \set VERBOSITY default
 SELECT parquet_test_windows() BETWEEN 1 AND 976 AS stopped_within_the_pass;
 SELECT parquet_test_cancel_after(:'parquet_module', NULL);
+-- Under clauses on two columns, the first passing every row, the cancel
+-- comes in the pass over the second column's windows; serial, so that
+-- this backend reads them.
+\set million_two :abs_builddir '/results/parquet_files/million_two.parquet'
+SELECT parquet_test_write(:'million_two', '{"group_rows": 1000000, "columns": [
+    {"name": "a", "type": "int64", "range": 1000000},
+    {"name": "b", "type": "int64", "range": 1000000}]}');
+CREATE FOREIGN TABLE t_million_two (a bigint, b bigint) SERVER pq OPTIONS (files :'million_two');
+SET max_parallel_workers_per_gather = 0;
+EXPLAIN (COSTS OFF) SELECT count(*) FROM t_million_two WHERE a >= 0 AND b > 999998;
+SELECT parquet_test_cancel_after(:'parquet_module', 1000);
+\set VERBOSITY sqlstate
+SELECT count(*) FROM t_million_two WHERE a >= 0 AND b > 999998;
+\set VERBOSITY default
+SELECT parquet_test_windows() BETWEEN 1000 AND 1953 AS stopped_within_the_second_column;
+SELECT parquet_test_cancel_after(:'parquet_module', NULL);
+RESET max_parallel_workers_per_gather;
 -- Without the cancel, every window.
 SELECT sum(i) = 999999::numeric * 1000000 / 2 AS every_row FROM t_million;
 
@@ -83,6 +100,11 @@ SELECT parquet_test_windows() AS windows_read;
 SELECT parquet_test_cancel_after(:'parquet_module', 1000000);
 SELECT sum(b) = 3071 * 3072 / 2 - (1024 + 2047) * 1024 / 2 AS passed_rows FROM t_gap WHERE a <> 0;
 SELECT parquet_test_windows() AS windows_read_under_the_source;
+-- Clauses on both columns: the pass reads a's three windows and b's two,
+-- not b's middle one, which a leaves no row in.
+SELECT parquet_test_cancel_after(:'parquet_module', 1000000);
+SELECT count(*) = 2048 AS passed_rows FROM t_gap WHERE a <> 0 AND b >= 0;
+SELECT parquet_test_windows() AS windows_read_under_two_clauses;
 SELECT parquet_test_cancel_after(:'parquet_module', NULL);
 
 -- spec: parquet-fdw/A file replaced between participants
@@ -204,7 +226,7 @@ SELECT count(*) FROM parquet_test_bytes('SELECT s FROM t_held_dict', 64, 0, 1, f
 SELECT parquet_test_point(:'parquet_module', 'tessera-parquet-bytes', false);
 SELECT parquet_test_holds() - :holds AS left_after_the_error;
 
-DROP FOREIGN TABLE t_million, t_eight, t_gap, t_held_plain, t_held_dict;
+DROP FOREIGN TABLE t_million, t_million_two, t_eight, t_gap, t_held_plain, t_held_dict;
 DROP TABLE h_held;
 DROP SERVER pq;
 DROP FUNCTION parquet_test_injection(), parquet_test_write(text, text),

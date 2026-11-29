@@ -1494,6 +1494,52 @@ EXECUTE listed(NULL);
 DEALLOCATE below;
 DEALLOCATE listed;
 RESET plan_cache_mode;
+
+-- Clauses on several columns, checked a column at a time over a group:
+-- groups of 5 000 rows, windows of 1 024, pages of 300; the first
+-- column's clauses leave rows in some windows only, the second clause on
+-- the same column clears one of them, the clause on s keeps most of the
+-- rest and the one on b leaves no row in the third group; a clause on b
+-- first leaves no row in the first group; NULLs in each column; the last
+-- window of a group of 904 rows. Every clause the source checks, each
+-- result that of a heap table of the same rows.
+SELECT parquet_test_write(:'dir' || '/several_columns.parquet', json_build_object(
+    'group_rows', 5000, 'page_rows', 300, 'dictionary', true,
+    'compression', 'snappy', 'columns', json_build_array(
+      json_build_object('name', 'k', 'type', 'int32', 'values',
+        (SELECT json_agg(CASE WHEN i % 97 = 0 THEN NULL ELSE i % 2500 END ORDER BY i)
+         FROM generate_series(0, 14999) i)),
+      json_build_object('name', 's', 'type', 'bytes', 'logical', 'string', 'values',
+        (SELECT json_agg(CASE WHEN i % 89 = 0 THEN NULL WHEN i % 3 = 0 THEN 'x'
+                              ELSE 'v' || i % 50 END ORDER BY i)
+         FROM generate_series(0, 14999) i)),
+      json_build_object('name', 'b', 'type', 'int32', 'values',
+        (SELECT json_agg(CASE WHEN i % 83 = 0 THEN NULL ELSE i END ORDER BY i)
+         FROM generate_series(0, 14999) i)),
+      json_build_object('name', 't', 'type', 'bytes', 'logical', 'string', 'values',
+        (SELECT json_agg('row ' || i ORDER BY i) FROM generate_series(0, 14999) i))))::text);
+\set pass :dir '/several_columns.parquet'
+CREATE FOREIGN TABLE t_pass (k integer, s text, b integer, t text)
+    SERVER pq OPTIONS (files :'pass');
+CREATE TABLE h_pass AS
+SELECT CASE WHEN i % 97 = 0 THEN NULL ELSE i % 2500 END AS k,
+       CASE WHEN i % 89 = 0 THEN NULL WHEN i % 3 = 0 THEN 'x' ELSE 'v' || i % 50 END AS s,
+       CASE WHEN i % 83 = 0 THEN NULL ELSE i END AS b,
+       'row ' || i AS t
+FROM generate_series(0, 14999) i;
+SELECT c AS clauses,
+       checked_by(format('SELECT * FROM t_pass WHERE %s', c)) AS checked_by,
+       differ(format('SELECT * FROM t_pass WHERE %s', c),
+              format('SELECT * FROM h_pass WHERE %s', c)) AS rows_differ,
+       rows_of(format('SELECT * FROM h_pass WHERE %s', c)) AS heap_rows
+FROM unnest(ARRAY[
+    'k < 40 AND s <> ''x''',
+    'k < 40 AND k <> 7 AND s <> ''x'' AND b < 10000',
+    'k < 40 AND s IS NOT NULL AND b IS NULL',
+    'k < 40 AND s = ''nothing'' AND b < 10000',
+    'k >= 2400 AND s LIKE ''v1%'' AND b >= 5000',
+    'b >= 5000 AND t LIKE ''row 1%''']) c;
+SELECT count(*) AS counted FROM t_pass WHERE k < 40 AND k <> 7 AND s <> 'x' AND b < 10000;
 -- The clauses on strings, over a file whose strings go through
 -- dictionaries and one whose strings are plain: a text column marked as
 -- a string, a varchar one over unmarked bytes, the examples of the spec
@@ -2090,11 +2136,11 @@ DROP FOREIGN TABLE t_files, t_owned, t_plain, t_none, t_gzip, t_types, t_drop, t
     t_one_more, t_clauses, t_far_seconds, t_mixed, t_eight_groups, t_dated_groups, t_odd_values,
     t_headed_groups, t_fallen_back, t_unsaid, t_unsigned_old, t_unsigned_old_ordered,
     t_unsigned_unordered, t_uncounted, t_strings, t_string_groups, t_empty_groups, t_leaves,
-    t_leaves_bytes;
+    t_leaves_bytes, t_pass;
 DROP TABLE h_files, h_clickbench, h_mappings, h_windows, h_wide, h_keys, h_asks, h_analyzed,
     h_clauses, h_outer, h_mixed, h_eight_groups, h_dated_groups, h_odd_values, h_fallen_back,
     h_unsigned, h_uncounted, h_strings, h_string_groups, h_empty_groups, h_leaves,
-    leaves_queries;
+    leaves_queries, h_pass;
 DROP COLLATION parquet_ci;
 DROP FUNCTION parquet_test_write(text, text), parquet_test_rewrite(text, bool, bool, bool, int, int),
     parquet_test_head_dictionaries(text), parquet_test_replace(text, text, text),

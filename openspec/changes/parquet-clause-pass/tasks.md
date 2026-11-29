@@ -6,7 +6,7 @@
 
 ## 2. The pass
 
-- [ ] 2.1 A case of `test/sql/parquet.sql`: clauses on several columns
+- [x] 2.1 A case of `test/sql/parquet.sql`: clauses on several columns
       over groups of several windows, the first leaving rows in some
       windows only, a later one on the same column as an earlier, a
       group where a later column leaves no row, `NULL`s; against the
