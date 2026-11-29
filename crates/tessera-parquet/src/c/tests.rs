@@ -952,6 +952,22 @@ fn a_clause_tested_on_a_window_of_some_rows() {
     assert!(unsafe { tess_parquet_window_test(r, out, passed.as_mut_ptr(), 4, &mut st) });
     // a >= 65: rows 65 and 199 pass, the third and fifth held.
     assert_eq!(passed, [0b10100, 0, 0, 0]);
+    unsafe { tess_parquet_test_free(out) };
+    // a >= 0: every row held but the NULL, the fourth.
+    assert!(unsafe {
+        tess_parquet_test(
+            col,
+            5,
+            [0i64].as_ptr(),
+            [false].as_ptr(),
+            1,
+            &mut out,
+            &mut st,
+        )
+    });
+    let mut passed = [u64::MAX; 4];
+    assert!(unsafe { tess_parquet_window_test(r, out, passed.as_mut_ptr(), 4, &mut st) });
+    assert_eq!(passed, [0b10111, 0, 0, 0]);
     unsafe {
         tess_parquet_test_free(out);
         tess_parquet_reader_free(r);
