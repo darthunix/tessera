@@ -1,0 +1,44 @@
+SET
+SET
+SET
+SET
+==== Q23 analyze
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=1074209.08..1074209.10 rows=10 width=88) (actual time=52411.869..52411.870 rows=10.00 loops=1)
+   Output: searchphrase, (min(url)), (min(title)), (count(*)), (count(DISTINCT userid))
+   Input Batches: 1
+   Input Rows: 10
+   Output Rows: 10
+   ->  Custom Scan (TessSort)  (cost=1074209.08..1074211.04 rows=785 width=88) (actual time=52411.857..52411.857 rows=10.00 loops=1)
+         Output: searchphrase, (min(url)), (min(title)), (count(*)), (count(DISTINCT userid))
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         Input Batches: 58
+         Input Rows: 3673
+         ->  Custom Scan (TessPack)  (cost=1074171.26..1074196.82 rows=785 width=88) (actual time=52409.784..52410.873 rows=3673.00 loops=1)
+               Output: searchphrase, (min(url)), (min(title)), (count(*)), (count(DISTINCT userid))
+               Batch Size: 64
+               Rows Kept As: copies
+               Batches: 58
+               ->  GroupAggregate  (cost=1074171.26..1074192.11 rows=785 width=88) (actual time=52409.758..52410.705 rows=3673.00 loops=1)
+                     Output: searchphrase, min(url), min(title), count(*), count(DISTINCT userid)
+                     Group Key: hits.searchphrase
+                     ->  Sort  (cost=1074171.26..1074173.42 rows=867 width=205) (actual time=52409.746..52409.862 rows=7128.00 loops=1)
+                           Output: searchphrase, url, title, userid
+                           Sort Key: hits.searchphrase, hits.userid
+                           Sort Method: quicksort  Memory: 2481kB
+                           ->  Custom Scan (TessParquetScan) on fdw.hits  (cost=0.00..1074128.95 rows=867 width=205) (actual time=173.984..52404.756 rows=7128.00 loops=1)
+                                 Output: searchphrase, url, title, userid
+                                 Source Exact: ((hits.title ~~ '%Google%'::text) AND (hits.url !~~ '%.google.%'::text) AND (hits.searchphrase <> ''::text))
+                                 Parquet Files: 1
+                                 Row Groups: 226
+                                 Parquet File Paths: tessera-duckdb/target/clickbench-one/hits.parquet
+                                 Row Groups Read: 219
+                                 Row Groups Skipped: 7
+                                 Values Decoded: 28512
+ Planning Time: 7.751 ms
+ Execution Time: 52412.133 ms
+(35 rows)
+

@@ -1,13 +1,17 @@
 # Medians of each run's readings: cycles and instructions in billions, seconds;
-# end over base in each pair; the spread of a run's cycles in per cent
+# end over base in each pair; the spread of a run's cycles in per cent.
+# Q22 and Q24 have a third pair: the base's first runs of them did not pass
+# the check of a quiet machine.
 
 query pair  base cyc   end cyc  ratio  base ins   end ins  ratio  base s   end s  spread b/e
 Q23      1   223.141    70.328  0.315   760.540   251.957  0.331  48.935  15.294  0.4/0.0
 Q23      2   223.098    70.346  0.315   760.595   251.988  0.331  48.645  15.337  0.1/0.1
 Q22      1    30.937    21.517  0.696   115.775    83.467  0.721   6.728   4.679  0.0/0.4
 Q22      2    31.100    21.600  0.695   115.768    83.467  0.721   6.774   4.700  0.1/0.1
+Q22      3    31.119    21.542  0.692   115.778    83.476  0.721   6.769   4.692  0.3/0.3
 Q24      1    33.539    16.465  0.491   125.874    65.619  0.521   7.294   3.581  0.2/0.1
 Q24      2    33.773    16.585  0.491   125.872    65.630  0.521   7.358   3.614  0.1/0.1
+Q24      3    33.750    16.500  0.489   125.865    65.612  0.521   7.345   3.600  0.2/0.3
 Q37      1     0.452     0.451  0.998     1.485     1.484  1.000   0.098   0.098  1.9/1.1
 Q37      2     0.456     0.454  0.995     1.488     1.485  0.998   0.099   0.099  13.6/0.5
 Q38      1     0.348     0.347  0.997     1.444     1.445  1.001   0.076   0.075  1.8/1.1
@@ -26,3 +30,5 @@ Q1       1     0.152     0.156  1.031     1.115     1.115  1.000   0.033   0.034
 Q1       2     0.151     0.152  1.012     1.115     1.115  1.000   0.033   0.033  2.3/5.8
 Q21      1    11.253    11.245  0.999    47.528    47.528  1.000   2.447   2.446  0.1/0.1
 Q21      2    11.264    11.230  0.997    47.524    47.528  1.000   2.449   2.442  0.1/0.4
+# pair 1: median change of cycles over the 12 queries -0.39 %
+# pair 2: median change of cycles over the 12 queries -0.46 %

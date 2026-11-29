@@ -365,7 +365,8 @@ Refused:
   read no further than its window, so that a reader built anew after a
   gap would read no row twice; but each such reader still decodes the
   dictionary and decompresses the page under the window's start again,
-  and a dense selection would be read in arrays of a few rows.
+  and a reader built at a window of few selected rows would read the
+  dense windows after it in arrays of as few rows.
 
 ### Pages and Snappy
 

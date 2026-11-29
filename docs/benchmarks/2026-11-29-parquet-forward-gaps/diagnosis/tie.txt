@@ -1,0 +1,175 @@
+SET search_path = fdw;
+SET
+SET tessera.enable = on;
+SET
+SET max_parallel_workers_per_gather = 0;
+SET
+SET work_mem = '2GB';
+SET
+SET enable_sort = on;
+SET
+==== K sort on: SearchPhrase, COUNT(*)
+EXPLAIN SELECT SearchPhrase, COUNT(*) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=1041197.72..1041212.07 rows=785 width=16)
+   Group Key: searchphrase
+   ->  Sort  (cost=1041197.72..1041199.88 rows=867 width=8)
+         Sort Key: searchphrase
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1041155.41 rows=867 width=8)
+               Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+               Parquet Files: 1
+               Row Groups: 226
+(8 rows)
+
+SET enable_sort = off;
+SET
+==== K sort off: SearchPhrase, COUNT(*)
+EXPLAIN SELECT SearchPhrase, COUNT(*) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=1041157.90..1041165.75 rows=785 width=16)
+   Group Key: searchphrase
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1041155.41 rows=867 width=8)
+         Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+         Parquet Files: 1
+         Row Groups: 226
+(6 rows)
+
+SET enable_sort = on;
+SET
+==== L sort on: SearchPhrase, MIN(URL), COUNT(*)
+EXPLAIN SELECT SearchPhrase, MIN(URL), COUNT(*) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=1041197.72..1041214.24 rows=785 width=48)
+   Group Key: searchphrase
+   ->  Sort  (cost=1041197.72..1041199.88 rows=867 width=101)
+         Sort Key: searchphrase
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1041155.41 rows=867 width=101)
+               Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+               Parquet Files: 1
+               Row Groups: 226
+(8 rows)
+
+SET enable_sort = off;
+SET
+==== L sort off: SearchPhrase, MIN(URL), COUNT(*)
+EXPLAIN SELECT SearchPhrase, MIN(URL), COUNT(*) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=1041161.69..1041169.54 rows=785 width=48)
+   Group Key: searchphrase
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1041155.41 rows=867 width=101)
+         Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+         Parquet Files: 1
+         Row Groups: 226
+(6 rows)
+
+SET enable_sort = on;
+SET
+==== M sort on: SearchPhrase, COUNT(DISTINCT UserID)
+EXPLAIN SELECT SearchPhrase, COUNT(DISTINCT UserID) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=1074171.26..1074185.61 rows=785 width=16)
+   Group Key: searchphrase
+   ->  Sort  (cost=1074171.26..1074173.42 rows=867 width=16)
+         Sort Key: searchphrase, userid
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1074128.95 rows=867 width=16)
+               Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+               Parquet Files: 1
+               Row Groups: 226
+(8 rows)
+
+SET enable_sort = off;
+SET
+==== M sort off: SearchPhrase, COUNT(DISTINCT UserID)
+EXPLAIN SELECT SearchPhrase, COUNT(DISTINCT UserID) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=1074171.26..1074185.61 rows=785 width=16)
+   Group Key: searchphrase
+   ->  Sort  (cost=1074171.26..1074173.42 rows=867 width=16)
+         Disabled: true
+         Sort Key: searchphrase, userid
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1074128.95 rows=867 width=16)
+               Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+               Parquet Files: 1
+               Row Groups: 226
+(9 rows)
+
+SET enable_sort = on;
+SET
+==== N sort on: SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT UserID)
+EXPLAIN SELECT SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT UserID) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=1074171.26..1074192.11 rows=785 width=88)
+   Group Key: searchphrase
+   ->  Sort  (cost=1074171.26..1074173.42 rows=867 width=205)
+         Sort Key: searchphrase, userid
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1074128.95 rows=867 width=205)
+               Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+               Parquet Files: 1
+               Row Groups: 226
+(8 rows)
+
+SET enable_sort = off;
+SET
+==== N sort off: SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT UserID)
+EXPLAIN SELECT SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT UserID) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase;
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=1074171.26..1074192.11 rows=785 width=88)
+   Group Key: searchphrase
+   ->  Sort  (cost=1074171.26..1074173.42 rows=867 width=205)
+         Disabled: true
+         Sort Key: searchphrase, userid
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1074128.95 rows=867 width=205)
+               Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+               Parquet Files: 1
+               Row Groups: 226
+(9 rows)
+
+SET enable_sort = off;
+SET
+==== P sort off, no LIKE: SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT UserID)
+EXPLAIN SELECT SearchPhrase, MIN(URL), MIN(Title), COUNT(*), COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase;
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=1050445.23..1050488.12 rows=4289 width=88)
+   Disabled: true
+   Group Key: searchphrase
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..889729.24 rows=13119673 width=205)
+         Source Exact: (searchphrase <> ''::text)
+         Parquet Files: 1
+         Row Groups: 226
+(7 rows)
+
+==== Q sort off, no LIKE: SearchPhrase, MIN(URL), COUNT(DISTINCT UserID)
+EXPLAIN SELECT SearchPhrase, MIN(URL), COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase;
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=679829.07..679871.96 rows=4289 width=48)
+   Disabled: true
+   Group Key: searchphrase
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..584711.44 rows=13119673 width=109)
+         Source Exact: (searchphrase <> ''::text)
+         Parquet Files: 1
+         Row Groups: 226
+(7 rows)
+
+==== R sort off, no LIKE: SearchPhrase, COUNT(DISTINCT UserID)
+EXPLAIN SELECT SearchPhrase, COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase;
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=290429.71..290472.60 rows=4289 width=16)
+   Disabled: true
+   Group Key: searchphrase
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..252710.65 rows=13119673 width=16)
+         Source Exact: (searchphrase <> ''::text)
+         Parquet Files: 1
+         Row Groups: 226
+(7 rows)
+
