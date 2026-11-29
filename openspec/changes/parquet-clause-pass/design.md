@@ -64,7 +64,8 @@ The reader is asked only for the windows that hold a selected row: a
 window past windows that hold none follows a gap with no selected row,
 where the reader goes on; a page under no selected row is passed
 without decompressing it, by the crate's skip of a selector that covers
-it.
+it. A later column of short runs is read otherwise, as way C below
+says.
 
 Each column's reader lives in a memory context of its own, a child of
 the group's, deleted when its column is checked, so that the pass holds
@@ -107,8 +108,8 @@ contracts.
 The crate reads a selection either by selectors, a run of rows read or
 skipped at a time, which can skip a whole page, or by a mask, which
 decodes every row of a batch's span and keeps the selected ones. The
-readers of the output columns are made to take selectors. Two ways for
-a later column of the clauses, counted in that order:
+readers of the output columns are made to take selectors. The ways for
+a later column of the clauses, in the order they were tried:
 
 - **Way A: selectors**, as the readers of the output columns. No change
   of the reader.
@@ -121,7 +122,6 @@ a later column of the clauses, counted in that order:
   so where short runs come before a long gap it decompresses pages
   under no selected row, which gives up this design's second goal for
   such a column.
-
 - **Way C: by the selection's runs**, tried after way A broke the third
   hypothesis on Q38, Q39 and Q41 to Q43, 7 to 32 per cent more cycles,
   as many more instructions. A profile of Q41 put the growth in the
@@ -140,10 +140,19 @@ a later column of the clauses, counted in that order:
   keeps no selectors where a mask would be chosen, which is why it is
   tried before way B.
 
-Way A is kept unless its counts break the hypotheses below on a query
-whose later columns take a dense and scattered selection, Q37 to Q43;
-way B is counted then, on a branch of its own, with the pages it
-decompresses and the memory it holds beside its cycles.
+Way A was to be kept unless its counts broke the hypotheses below on a
+query whose later columns take a dense and scattered selection, Q37 to
+Q43, and way B counted then; they broke them, and way C, which the
+profile pointed to, comes before way B. Way B would be counted, on a
+branch of its own, with the pages it decompresses and the memory it
+holds beside its cycles, only if way C breaks a hypothesis too.
+
+Way C has a cost of its own: a column read through a reader of every
+row builds it anew after each gap of windows with no selected row, as
+the window-major pass did, so a selection gathered in some windows and
+in short runs inside them is read no better than before. The rule
+averages the runs over the whole group, so such a column takes it, and
+a group of fewer than 32 rows always does.
 
 ## Measurement plan
 
@@ -189,7 +198,8 @@ decompresses and the memory it holds beside its cycles.
 
 - [A selection of many short runs makes the crate skip rows a run at a
   time, which over strings walks each value's length] → Q37 to Q43
-  count it; way B reads such a selection by a mask.
+  count it; way C reads such a selection as the window-major pass did,
+  way B by a mask.
 - [The first column is read whole, as now, whatever its selectivity]
   → the order of the columns is not this change's.
 - [A copy of the selection a later column] → a word for 64 rows, 55 kB
