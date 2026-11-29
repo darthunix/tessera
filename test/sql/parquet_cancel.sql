@@ -162,6 +162,8 @@ CREATE FUNCTION parquet_test_holds() RETURNS bigint
     AS :'parquet_test', 'tessera_parquet_test_holds' LANGUAGE C STRICT;
 CREATE FUNCTION parquet_test_point(text, text, bool) RETURNS void
     AS :'parquet_test', 'tessera_parquet_test_point' LANGUAGE C STRICT;
+CREATE FUNCTION parquet_test_every_row() RETURNS int
+    AS :'parquet_test', 'tessera_parquet_test_every_row' LANGUAGE C STRICT;
 \set held :abs_builddir '/results/parquet_files/held_'
 SELECT parquet_test_write(:'held' || f || '.parquet', json_build_object(
     'dictionary', f = 'dict', 'columns', json_build_array(
@@ -228,13 +230,61 @@ SELECT count(*) FROM parquet_test_bytes('SELECT s FROM t_held_dict', 64, 0, 1, f
 SELECT parquet_test_point(:'parquet_module', 'tessera-parquet-bytes', false);
 SELECT parquet_test_holds() - :holds AS left_after_the_error;
 
-DROP FOREIGN TABLE t_million, t_million_two, t_eight, t_gap, t_held_plain, t_held_dict;
+-- Which reader the pass over the clauses takes for a later column,
+-- counted at the point where it makes one of every row: three groups of
+-- 5 000 rows in windows of 1 024. Under k < 40 the rows left lie in two
+-- windows a group, 2 048 rows: s's in 4 runs, b's in 55 and 54 after
+-- s <> 'x', under 2 048 / 32, so both take readers for their selections.
+-- Under k < 60 b's rows left run 81 and 82 times in the same windows,
+-- past 2 048 / 32 though not past the group's 5 000 / 32, so b takes a
+-- reader of every row in the two groups its footer keeps, as the rule
+-- sets the runs against the windows read. s <> 'x' leaves two rows in
+-- three, runs of a row or two, so b takes one in each of those groups;
+-- under k < 1000 and s <> 'x', b and t take one in each of the three
+-- groups, s not.
+\set pass :abs_builddir '/results/parquet_files/pass_readers.parquet'
+SELECT parquet_test_write(:'pass', json_build_object(
+    'group_rows', 5000, 'page_rows', 300, 'dictionary', true,
+    'compression', 'snappy', 'columns', json_build_array(
+      json_build_object('name', 'k', 'type', 'int32', 'values',
+        (SELECT json_agg(i % 2500 ORDER BY i) FROM generate_series(0, 14999) i)),
+      json_build_object('name', 's', 'type', 'bytes', 'logical', 'string', 'values',
+        (SELECT json_agg(CASE WHEN i % 3 = 0 THEN 'x' ELSE 'v' || i % 50 END ORDER BY i)
+         FROM generate_series(0, 14999) i)),
+      json_build_object('name', 'b', 'type', 'int32', 'values',
+        (SELECT json_agg(i ORDER BY i) FROM generate_series(0, 14999) i)),
+      json_build_object('name', 't', 'type', 'bytes', 'logical', 'string', 'values',
+        (SELECT json_agg('row ' || i ORDER BY i) FROM generate_series(0, 14999) i))))::text);
+CREATE FOREIGN TABLE t_pass_readers (k integer, s text, b integer, t text)
+    SERVER pq OPTIONS (files :'pass');
+CREATE FUNCTION readers_of(module text, clauses text, OUT counted bigint, OUT every_row int)
+LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM parquet_test_point(module, 'tessera-parquet-every-row', true);
+    EXECUTE format('SELECT count(*) FROM t_pass_readers WHERE %s', clauses) INTO counted;
+    every_row := parquet_test_every_row();
+    PERFORM parquet_test_point(module, 'tessera-parquet-every-row', false);
+END $$;
+SET max_parallel_workers_per_gather = 0;
+SELECT c AS clauses, r.counted, r.every_row AS every_row_readers
+FROM unnest(ARRAY[
+    'k < 40 AND s <> ''x'' AND b < 10000',
+    'k < 60 AND s <> ''x'' AND b < 10000',
+    's <> ''x'' AND b < 10000',
+    'k < 1000 AND s <> ''x'' AND b <> 2501 AND t LIKE ''row%''']) WITH ORDINALITY AS u(c, o),
+     LATERAL readers_of(:'parquet_module', c) r
+ORDER BY o;
+RESET max_parallel_workers_per_gather;
+DROP FUNCTION readers_of(text, text);
+
+DROP FOREIGN TABLE t_million, t_million_two, t_eight, t_gap, t_held_plain, t_held_dict,
+    t_pass_readers;
 DROP TABLE h_held;
 DROP SERVER pq;
 DROP FUNCTION parquet_test_injection(), parquet_test_write(text, text),
     parquet_test_cancel_after(text, int), parquet_test_windows(),
     parquet_test_replace_in_worker(text, bool),
     parquet_test_bytes(text, int, int, bigint, bool, bool, bool), parquet_test_holds(),
-    parquet_test_point(text, text, bool);
+    parquet_test_point(text, text, bool), parquet_test_every_row();
 DROP EXTENSION tessera_parquet;
 DROP EXTENSION tessera;

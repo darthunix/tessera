@@ -1359,6 +1359,9 @@ select_rows(ParquetNode *node)
 		TessParquetReader *reader = parquet_scan_pass_reader(scan, c, pass,
 															 every ? NULL : selection);
 
+		if (every)
+			INJECTION_POINT("tessera-parquet-every-row", NULL);
+
 		/* The clauses of the column, next to each other in their order. */
 		for (last = first + 1;
 			 last < node->nclauses && node->clauses[node->clause_order[last]].column == c;

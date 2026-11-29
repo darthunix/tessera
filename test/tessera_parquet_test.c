@@ -62,6 +62,7 @@ PG_FUNCTION_INFO_V1(tessera_parquet_test_asks);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_bytes);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_holds);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_point);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_every_row);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace_in_worker);
 
 extern PGDLLEXPORT void tessera_parquet_test_replace_open(const char *name,
@@ -71,6 +72,9 @@ extern PGDLLEXPORT void tessera_parquet_test_again(const char *name, const void 
 												   void *arg);
 extern PGDLLEXPORT void tessera_parquet_test_fail_bytes(const char *name,
 														const void *private_data, void *arg);
+extern PGDLLEXPORT void tessera_parquet_test_count_every_row(const char *name,
+															 const void *private_data,
+															 void *arg);
 
 /* The time of modification of a stat, to the nanosecond. */
 #ifdef __APPLE__
@@ -781,12 +785,32 @@ tessera_parquet_test_fail_bytes(const char *name, const void *private_data, void
 				(errmsg("an error injected after a reference to a window was taken")));
 }
 
+/* The readers of every row the pass over the clauses made for a later column. */
+static int	every_row_seen;
+
+/* The callback of "tessera-parquet-every-row": one more for this backend. */
+void
+tessera_parquet_test_count_every_row(const char *name, const void *private_data, void *arg)
+{
+	if (*(const int *) private_data == MyProcPid)
+		every_row_seen++;
+}
+
+/* parquet_test_every_row(): the readers of every row counted since the point was set. */
+Datum
+tessera_parquet_test_every_row(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(every_row_seen);
+}
+
 /*
  * parquet_test_point(module text, point text, on bool): from now on, or
  * no longer, this backend's Parquet scans read the batch's window again
- * at each ask ("tessera-parquet-again"), or fail once a batch's bytes hold
- * a reference ("tessera-parquet-bytes"). The callback is loaded from
- * `module`, this module's file without its suffix.
+ * at each ask ("tessera-parquet-again"), fail once a batch's bytes hold a
+ * reference ("tessera-parquet-bytes"), or count the readers of every row
+ * the pass over the clauses makes for a later column, from 0
+ * ("tessera-parquet-every-row"). The callback is loaded from `module`,
+ * this module's file without its suffix.
  */
 Datum
 tessera_parquet_test_point(PG_FUNCTION_ARGS)
@@ -800,6 +824,11 @@ tessera_parquet_test_point(PG_FUNCTION_ARGS)
 		callback = "tessera_parquet_test_again";
 	else if (strcmp(point, "tessera-parquet-bytes") == 0)
 		callback = "tessera_parquet_test_fail_bytes";
+	else if (strcmp(point, "tessera-parquet-every-row") == 0)
+	{
+		callback = "tessera_parquet_test_count_every_row";
+		every_row_seen = 0;
+	}
 	else
 		elog(ERROR, "no callback of the injection point \"%s\"", point);
 	InjectionPointDetach(point);
