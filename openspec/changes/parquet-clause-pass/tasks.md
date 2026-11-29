@@ -11,7 +11,7 @@
       windows only, a later one on the same column as an earlier, a
       group where a later column leaves no row, `NULL`s; against the
       same query over a heap table. Check: the suite on the base
-- [ ] 2.2 The first pass a column at a time, as the design says: the
+- [x] 2.2 The first pass a column at a time, as the design says: the
       readers of the later columns for the selection left, each in a
       context of its own, the tests' bits put back in the window's
       places; the design of `parquet-fdw` and its contract's forecast

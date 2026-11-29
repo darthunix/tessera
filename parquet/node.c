@@ -1246,76 +1246,114 @@ group_ruled_out(ParquetNode *node)
 }
 
 /*
- * The first pass over the group read: the columns of the clauses, every
- * row, window by window, each read once a window, the clauses checked on
- * the stored values into the group's selection, no value made. False when
- * no row of the group passes.
+ * Clears in out, a window's rows, those that held holds whose bit in
+ * passed is clear: passed holds a bit for each row held holds, in their
+ * order, as a window's test writes it.
+ */
+static void
+clear_failed(uint64 *out, const uint64 *held, const uint64 *passed, int words)
+{
+	size_t		j = 0;
+
+	for (int w = 0; w < words; w++)
+	{
+		for (uint64 bits = held[w]; bits != 0; bits &= bits - 1)
+		{
+			if (((passed[j / 64] >> (j % 64)) & 1) == 0)
+				out[w] &= ~(UINT64CONST(1) << pg_rightmost_one_pos64(bits));
+			j++;
+		}
+	}
+}
+
+/*
+ * The first pass over the group read: the columns of the clauses a column
+ * at a time, the clauses of a column checked on the stored values of one
+ * read of it, no value made. The first column is read for every row; each
+ * later one through a reader for the rows the columns before it left,
+ * asked only for the windows that hold such a row, which goes on past
+ * the windows that hold none and passes their pages undecompressed. The
+ * pass ends at a column that leaves no row. False when no row of the
+ * group passes.
  */
 static bool
 select_rows(ParquetNode *node)
 {
 	ParquetScan *scan = node->scan;
 	uint64		rows = parquet_scan_group_rows(scan);
-	MemoryContext pass = AllocSetContextCreate(scan->group_cxt, "TessParquetScan clauses",
-											   ALLOCSET_SMALL_SIZES);
-	TessParquetReader **readers = MemoryContextAllocZero(pass, sizeof(TessParquetReader *) *
-														 scan->ncolumns);
-	uint64	   *selection = MemoryContextAllocZero(scan->group_cxt,
-												   sizeof(uint64) * Max((rows + 63) / 64, 1));
+	size_t		nwords = (size_t) Max((rows + 63) / 64, 1);
+	uint64	   *selection = MemoryContextAllocZero(scan->group_cxt, sizeof(uint64) * nwords);
 	TessParquetStatus status;
-	bool		any = false;
+	bool		any = rows > 0;
 
 	make_tests(node);
-	for (uint64 window = 0; window < rows; window += PARQUET_WINDOW_ROWS)
+	for (uint64 w = 0; w < rows / 64; w++)
+		selection[w] = ~UINT64CONST(0);
+	if (rows % 64 != 0)
+		selection[rows / 64] = (UINT64CONST(1) << (rows % 64)) - 1;
+	for (int first = 0, last; first < node->nclauses && any; first = last)
 	{
-		size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS, rows - window);
-		int			words = (int) ((len + 63) / 64);
-		uint64		passed[WINDOW_WORDS];
-		uint64		held[WINDOW_WORDS];
-		uint64		every[WINDOW_WORDS];
-		uint64	   *out = selection + window / 64;
-		int			read = -1;
+		int			c = node->clauses[node->clause_order[first]].column;
+		MemoryContext pass = AllocSetContextCreate(scan->group_cxt,
+												   "TessParquetScan clauses",
+												   ALLOCSET_SMALL_SIZES);
+		TessParquetReader *reader = parquet_scan_pass_reader(scan, c, pass, selection);
 
-		CHECK_FOR_INTERRUPTS();
-		for (int w = 0; w < words; w++)
-			every[w] = w + 1 < words || len % 64 == 0 ? ~UINT64CONST(0) :
-				(UINT64CONST(1) << (len % 64)) - 1;
-		memcpy(out, every, sizeof(uint64) * words);
-		for (int i = 0; i < node->nclauses; i++)
+		/* The clauses of the column, next to each other in their order. */
+		for (last = first + 1;
+			 last < node->nclauses && node->clauses[node->clause_order[last]].column == c;
+			 last++)
+			;
+		any = false;
+		for (uint64 window = 0; window < rows; window += PARQUET_WINDOW_ROWS)
 		{
-			NodeClause *clause = &node->clauses[node->clause_order[i]];
-			int			c = clause->column;
-			uint64		left = 0;
+			size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS, rows - window);
+			int			words = (int) ((len + 63) / 64);
+			uint64		asked[WINDOW_WORDS];
+			uint64		held[WINDOW_WORDS];
+			uint64		passed[WINDOW_WORDS];
+			uint64	   *out = selection + window / 64;
+			size_t		selected = 0;
 			size_t		count;
 
+			CHECK_FOR_INTERRUPTS();
 			for (int w = 0; w < words; w++)
-				left |= out[w];
-			if (left == 0)
-				break;
-			if (read != c)
 			{
-				if (readers[c] == NULL)
-					readers[c] = parquet_scan_every_row_reader(scan, c, pass);
-				memset(held, 0, sizeof(held));
-				if (!tess_parquet_read(readers[c], window, len, every, words, held, words,
-									   &count, &status))
-					parquet_raise(&status);
-				if (count != len)
-					ereport(ERROR,
-							(errcode(ERRCODE_DATA_CORRUPTED),
-							 errmsg("Parquet column holds fewer rows than its group")));
-				read = c;
-				INJECTION_POINT("tessera-parquet-window", NULL);
+				asked[w] = out[w];
+				selected += pg_popcount64(out[w]);
 			}
-			if (!tess_parquet_window_test(readers[c], clause->test, passed, words, &status))
+			if (selected == 0)
+				continue;
+			memset(held, 0, sizeof(held));
+			if (!tess_parquet_read(reader, window, len, asked, words, held, words, &count,
+								   &status))
 				parquet_raise(&status);
-			for (int w = 0; w < words; w++)
-				out[w] &= passed[w];
+			/* A forward read holds every row of the window the reader selects. */
+			if (count != selected)
+				ereport(ERROR,
+						(errcode(ERRCODE_DATA_CORRUPTED),
+						 errmsg("Parquet column holds fewer rows than its group")));
+			INJECTION_POINT("tessera-parquet-window", NULL);
+			for (int k = first; k < last; k++)
+			{
+				NodeClause *clause = &node->clauses[node->clause_order[k]];
+
+				if (!tess_parquet_window_test(reader, clause->test, passed, words, &status))
+					parquet_raise(&status);
+				/* A window of every row: the bits are the window's own. */
+				if (count == len)
+				{
+					for (int w = 0; w < words; w++)
+						out[w] &= passed[w];
+				}
+				else
+					clear_failed(out, held, passed, words);
+			}
+			for (int w = 0; w < words && !any; w++)
+				any = out[w] != 0;
 		}
-		for (int w = 0; w < words; w++)
-			any |= out[w] != 0;
+		MemoryContextDelete(pass);
 	}
-	MemoryContextDelete(pass);
 	parquet_scan_select(scan, selection);
 	return any;
 }

@@ -119,9 +119,10 @@ by its count of files and owned by the module for the backend's life.
   batch; not the reader, the windows, the clauses or the wrapper.
 - **When a column's reader is built anew, and what the pass over the
   clauses reads.** Such as a forward reader kept over a gap, or the
-  clauses checked a clause at a time over a group: the reader's windows
-  and the node's pass over the clauses; not the page reader, the making
-  of values or the wrapper.
+  clauses checked a clause at a time over a group: the reader's windows,
+  the node's pass over the clauses and the scan's making of a reader for
+  a selection; not the page reader, the making of values or the
+  wrapper.
 - **The reader's work for a call of a window's values.** Such as the
   memory a call of the C entries reuses: those entries and the
   reader's handle; not the node, the windows' reading or the clauses.
