@@ -74,10 +74,11 @@ the files of other writers carry; and he set the ClickBench entry's
 goal: Tessera no slower than pg_duckdb, faster at best. On 2026-11-29,
 after profiles of the eight ClickBench queries furthest behind
 pg_duckdb, he placed their findings after them, in this order:
-`parquet-dictionary-clauses`, `agg-derived-keys`, `agg-int-sums-in-words`,
-`string-key-hash`, `utf8-check-simd`, `numeric-keys-by-digits` and
-`parquet-typed-columns`; the pages the reader decompresses with no row
-selected went into `parquet-page-index`. The queue:
+`parquet-dictionary-clauses`, `agg-derived-keys`,
+`agg-int-sums-in-words`, `string-key-hash`, `utf8-check-simd`,
+`numeric-keys-by-digits` and `parquet-typed-columns`; the time of
+Snappy's decompression went into `parquet-page-index` as a note. The
+queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -147,8 +148,6 @@ is wanted; several wait for a measured case. `greengage-port` and
   own, behind `runtime/spill.c` alone
 - `spill-block-kinds`: one map of a block's codes in the C API, and an
   enum of kinds that grows
-- `numeric-keys-by-digits`: numeric keys hashed and compared by their
-  digits
 - `lookup-key-splitting`: A batch's keys split where their rows outgrow
   hash_mem
 - `lookup-heap-pages`: The heap's pages in the index lookup's cost
@@ -367,9 +366,9 @@ Pages of a Parquet file skipped by its page index.
   that filter on `CounterID` (Q37 to Q43). The profiles of 2026-11-29
   put 10 to 16 per cent of Q11 to Q15 in the decompression of Snappy,
   as fast as DuckDB's; Q11 and Q12 read `UserID` for 5.5 per cent of
-  the rows. Whether the reader decompresses a page none of whose rows a
-  selection asks is to be checked first: such a page needs only its
-  header's count of rows to be passed.
+  the rows. The reader already passes a page none of whose rows is
+  selected without decompressing it, so a page index can save that
+  time only where the rows that pass a clause cluster in pages.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
 - **Size:** an OpenSpec change: behavior seen in `EXPLAIN`, and a
@@ -403,10 +402,11 @@ Groups of rows of a Parquet file skipped by its Bloom filters.
 A clause on a Parquet column read through its dictionary, checked once
 a value of the dictionary.
 
-- **What:** The source checks a clause it takes on a column chunk read
-  through its dictionary on each value of the dictionary once, and
-  makes a window's selection from the runs of the indexes, a run of an
-  index that fails skipped whole, without decoding a value a row. It
+- **What:** The source checks a clause it takes on a number column
+  read through its dictionary on each value of the dictionary once, as
+  it already does for a string column, and, for either, makes a
+  window's selection from the runs of the encoded indexes, a run of an
+  index that fails skipped whole, without decoding an index a row. It
   makes the selection its reader skips by in a form of its own, without
   the `parquet` crate's `RowSelection` of a selector a run.
 - **Why:** The profiles of ClickBench of 2026-11-29: Q8, `AdvEngineID
@@ -416,9 +416,12 @@ a value of the dictionary.
   ''`, some 35 per cent in the same steps. Q8 runs in 3.6 times
   pg_duckdb's time, Q11 and Q12 in 4.1 and 4.2.
 - **Known:** The skipping of groups already checks a clause on a
-  chunk's dictionary; the selection of a window's rows checks the
-  stored values one by one. A chunk that falls back to plain pages
-  keeps the check by value.
+  chunk's dictionary, and the selection of a window's rows checks the
+  values of a string column's dictionary once and keeps the answers
+  across its windows (`crates/tessera-parquet/src/clause.rs`); a number
+  column's values are checked one by one, and every column's indexes
+  are decoded a row. A chunk that falls back to plain pages keeps the
+  check by value.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
 - **Size:** an OpenSpec change, with a measurement plan.
@@ -437,8 +440,12 @@ Grouping keys that are functions of other keys, computed once a group.
   table's insertion of four keys, 16 in packing and unpacking the
   groups that spill and 9 in merging them.
 - **Known:** The function's result must be the core's for each group,
-  `NULL` and errors among them: a key that can fail stays a key, as
-  the error must come at the row.
+  `NULL` among them. A key that can fail, as `ClientIP - 1` of an
+  `integer` can, fails for a group's value exactly where it fails for
+  each of the group's rows: computed once a group, it raises the
+  core's error at the end of the input rather than at the row, as the
+  check of errors of folded arguments does, unless the planner proves
+  from the types that it cannot fail.
 - **Depends on:** nothing.
 - **Capabilities:** aggregate
 - **Size:** an OpenSpec change of the planner and the node.
@@ -447,18 +454,20 @@ Grouping keys that are functions of other keys, computed once a group.
 
 Sums and averages of `smallint` and `integer` in 64-bit words.
 
-- **What:** TessAgg keeps the sum of `sum` and `avg` of `smallint` and
-  `integer` as a word of the group's record beside its count, as the
-  states folded from shared expressions keep `sum(e)` and `count(e)`,
-  and makes the `bigint` or `numeric` result once a group, in place of
-  the 128-bit sum state of decimals.
+- **What:** TessAgg keeps the sum of `sum` of `smallint`, and of `avg`
+  of `smallint` and `integer`, as a word of the group's record beside
+  its count, as the states folded from shared expressions keep
+  `sum(e)` and `count(e)` and as `sum` of `integer` already keeps its
+  sum, and makes the `bigint` or `numeric` result once a group, in
+  place of the 128-bit sum state of decimals.
 - **Why:** ClickBench's Q3, `SUM(AdvEngineID)` and
   `AVG(ResolutionWidth)` of two `smallint` columns, takes 3.9 times
   pg_duckdb's time; the profile of 2026-11-29 puts 18 per cent in the
   decimal sum (`sum_terms`).
 - **Known:** Below 2^32 rows a 64-bit sum holds every sum of `integer`
-  values; the change of `agg-folded-arguments` promises its results for
-  such groups and keeps the 128-bit sum where a count may pass them.
+  values; the folded states of `agg-folded-arguments` keep such words
+  and promise their results for groups of fewer rows, with no other
+  sum past them.
 - **Depends on:** nothing.
 - **Capabilities:** aggregate
 - **Size:** an OpenSpec change, smaller than one of a new form.
@@ -467,19 +476,21 @@ Sums and averages of `smallint` and `integer` in 64-bit words.
 
 String keys hashed by a faster function over a batch.
 
-- **What:** The key dictionary of TessAgg, and the join's string keys,
-  hash a batch of strings' bytes in the Rust kernels by a faster
-  function than the core's `hash_bytes`, called row by row from C.
+- **What:** The key dictionary of TessAgg, which hashes a string by the
+  core's `hash_bytes`, and the join's string keys, hashed by
+  `hash_bytes_extended` with a seed of 0 or by their type's own
+  function, hash a batch of strings' bytes in the Rust kernels by a
+  faster function, in place of a call a row from C.
 - **Why:** The profiles of 2026-11-29 put some 17 per cent of
   ClickBench's Q13, Q15 and Q19 in `hash_bytes` and the dictionary's
   lookups (`keydict_numbers`); they take 2.1 to 2.5 times pg_duckdb's
   time.
-- **Known:** Candidates: `FxHasher` of the crate `rustc-hash`, `foldhash`
-  and xxh3, by the measurement and by the balance of the hashes over a
-  table's buckets and a spill's partitions, whose bits a split takes in
-  turn; a fixed seed, as every process of a parallel plan and every
-  level of a spill must agree. The bytes form and the `Datum` form of a
-  key must keep one hash.
+- **Known:** Candidates: `FxHasher` of the crate `rustc-hash`,
+  `foldhash` and xxh3, by the measurement and by the balance of the
+  hashes over a table's buckets and a spill's partitions, whose bits a
+  split takes in turn; a fixed seed, as every process of a parallel
+  plan and every level of a spill must agree. The bytes form and the
+  `Datum` form of a key must keep one hash.
 - **Depends on:** nothing.
 - **Capabilities:** aggregate, hash-table
 - **Size:** an OpenSpec change, with a measurement plan.
