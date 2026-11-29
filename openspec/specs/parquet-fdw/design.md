@@ -310,9 +310,14 @@ slice of the joined window: a slice of an array of views keeps every
 buffer of its array, and a join every buffer of its parts, so a slice of
 the join would carry each page read before into every later window, and
 copy a list of buffers that grew a window at a time. A window after a
-**gap**, past windows no consumer asked the column for, builds the
-forward reader anew from that window, which skips the pages of the gap;
-the windows after it are forward again. An ask **behind** the forward
+**gap**, past windows no consumer asked the column for that hold
+selected rows, builds the forward reader anew from that window, which
+skips the pages of the gap; the windows after it are forward again.
+Past windows that hold no selected row, as the windows where the
+clauses the source checks passed no row, the forward reader goes on:
+it has no row of them to read, and built anew it would read again the
+rows past its last window it read before, decompressing their pages
+again for each window asked. An ask **behind** the forward
 reader, a window already passed, as a top-N sort asks for the rows it
 kept, builds a reader of its own for that window and the rows asked.
 Such a reader decodes the dictionary again and walks the headers of the
@@ -939,7 +944,9 @@ place in the code where a test module can act.
 - `crates/tessera-parquet/src/*/tests.rs`: unit and property tests over
   files the crate's writer makes, among them a column marked as a
   string with bytes that are not UTF-8 read under a selection that
-  leaves them out, the reader's dictionary pages against the crate's
+  leaves them out, windows asked past windows with no selected row that
+  decompress each page once, the reader's dictionary pages against the
+  crate's
   reader of the same chunk, and every strategy of the rule of
   comparisons. Miri runs the tests of the C entry points.
 - `crates/tessera-parquet/src/clause/proofs.rs`,
