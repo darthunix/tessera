@@ -1,0 +1,24 @@
+commit 79bfe23fdd920f70d370fd16e2d1bf7c7eaa1014
+Author: Denis Smirnov <darthunix@gmail.com>
+Date:   Sun Nov 29 15:59:43 2026 +0700
+
+    probe: the clause pass reads every clause column in each window
+    
+    Never merged. Without the break, the readers of the clause pass read
+    every window, so no gap rebuilds them: Q23's clauses alone 13.9 s to
+    6.2 s, Q23 15.4 s to 7.5 s under EXPLAIN ANALYZE.
+
+diff --git a/parquet/node.c b/parquet/node.c
+index ff2a4475..248529e8 100644
+--- a/parquet/node.c
++++ b/parquet/node.c
+@@ -1290,8 +1290,7 @@ select_rows(ParquetNode *node)
+ 
+ 			for (int w = 0; w < words; w++)
+ 				left |= out[w];
+-			if (left == 0)
+-				break;
++			(void) left;
+ 			if (read != c)
+ 			{
+ 				if (readers[c] == NULL)

@@ -1,4 +1,4 @@
-# macOS sample of the backend running Q23 on the base (main cd2911d4's code),
+# macOS sample of the backend running Q23 on the base's code (main 324dd5d3),
 # 10 s, a sample a millisecond: the heaviest call chain, then the frames on
 # top of the stack with their samples
 

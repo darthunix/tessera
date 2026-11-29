@@ -1,0 +1,94 @@
+SET
+SET
+SET
+SET
+==== T: Title LIKE %Google%
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=2820.175..2820.176 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=21.400..2819.780 rows=37368.00 loops=1)
+         Source Exact: (title ~~ '%Google%'::text)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 219
+         Row Groups Skipped: 7
+         Values Decoded: 0
+ Planning Time: 6.649 ms
+ Execution Time: 2820.262 ms
+(10 rows)
+
+==== U: URL NOT LIKE %.google.%
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=2631.750..2631.751 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=9.436..2602.945 rows=99993345.00 loops=1)
+         Source Exact: (url !~~ '%.google.%'::text)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 226
+         Row Groups Skipped: 0
+         Values Decoded: 0
+ Planning Time: 0.266 ms
+ Execution Time: 2631.834 ms
+(10 rows)
+
+==== S: SearchPhrase <> 
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=707.480..707.481 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=1.857..702.621 rows=13172392.00 loops=1)
+         Source Exact: (searchphrase <> ''::text)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 226
+         Row Groups Skipped: 0
+         Values Decoded: 0
+ Planning Time: 0.210 ms
+ Execution Time: 707.552 ms
+(10 rows)
+
+==== TU: Title LIKE %Google% AND URL NOT LIKE %.google.%
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=7525.655..7525.656 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=60.336..7525.259 rows=37368.00 loops=1)
+         Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text))
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 219
+         Row Groups Skipped: 7
+         Values Decoded: 0
+ Planning Time: 0.345 ms
+ Execution Time: 7525.765 ms
+(10 rows)
+
+==== TS: Title LIKE %Google% AND SearchPhrase <> 
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=9090.881..9090.883 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=86.127..9090.681 rows=7128.00 loops=1)
+         Source Exact: ((title ~~ '%Google%'::text) AND (searchphrase <> ''::text))
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 219
+         Row Groups Skipped: 7
+         Values Decoded: 0
+ Planning Time: 0.302 ms
+ Execution Time: 9090.989 ms
+(10 rows)
+
+==== UT: URL NOT LIKE %.google.% AND Title LIKE %Google%
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=7525.835..7525.836 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=60.775..7525.442 rows=37368.00 loops=1)
+         Source Exact: ((url !~~ '%.google.%'::text) AND (title ~~ '%Google%'::text))
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 219
+         Row Groups Skipped: 7
+         Values Decoded: 0
+ Planning Time: 0.331 ms
+ Execution Time: 7525.945 ms
+(10 rows)
+
