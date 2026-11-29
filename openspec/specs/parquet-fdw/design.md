@@ -952,8 +952,7 @@ place in the code where a test module can act.
   string with bytes that are not UTF-8 read under a selection that
   leaves them out, windows asked past windows with no selected row that
   decompress each page once, the reader's dictionary pages against the
-  crate's
-  reader of the same chunk, and every strategy of the rule of
+  crate's reader of the same chunk, and every strategy of the rule of
   comparisons. Miri runs the tests of the C entry points.
 - `crates/tessera-parquet/src/clause/proofs.rs`,
   `crates/tessera-parquet/src/bytes/proofs.rs`,

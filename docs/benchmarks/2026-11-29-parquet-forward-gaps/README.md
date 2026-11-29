@@ -98,3 +98,9 @@ The files under [diagnosis](diagnosis), each with the SQL that made it:
   the sort on; with it, TessAgg is not chosen even with the sort off,
   where its path may carry the disabled sort of the core's path it
   stands in for: which it is, these plans do not show.
+- [clauses-split.txt](diagnosis/clauses-split.txt): Q23's clauses one
+  at a time and in pairs on the end, each alone 2.8, 2.6 and 0.7 s, two
+  of them 7.5 and 9.1 s; [clauses-probe.txt](diagnosis/clauses-probe.txt):
+  the same on a probe never merged that reads every clause column in
+  each window ([clauses-probe.diff](diagnosis/clauses-probe.diff)), the
+  three clauses 6.2 s and Q23 7.5 s.

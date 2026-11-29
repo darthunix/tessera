@@ -9,8 +9,9 @@ macOS 26.7.3
  '--prefix=tessera-duckdb/target/pg19' '--with-icu' '--without-llvm' 'PKG_CONFIG_PATH=/opt/homebrew/opt/icu4c@78/lib/pkgconfig'
 
 # Tessera: each run built and installed the release libraries
-logs with 'building the release libraries and installing them': 48 of 48
+logs with 'building the release libraries and installing them': 52 of 52
 
-# Power: pmset at the start, and run.json's power each run
+# Power: pmset at the start of each chain, and run.json's power each run
 Now drawing from 'AC Power'
-  48 AC_Power
+Now drawing from 'AC Power'
+    52 AC_Power

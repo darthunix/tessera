@@ -1,0 +1,59 @@
+SET
+SET
+SET
+SET
+==== TUS: Title LIKE %Google% AND URL NOT LIKE %.google.% AND SearchPhrase <> 
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=6194.724..6194.725 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=48.641..6194.488 rows=7128.00 loops=1)
+         Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 219
+         Row Groups Skipped: 7
+         Values Decoded: 0
+ Planning Time: 480.851 ms
+ Execution Time: 6195.037 ms
+(10 rows)
+
+==== TS: Title LIKE %Google% AND SearchPhrase <> 
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=3466.079..3466.081 rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits (actual time=21.783..3465.942 rows=7128.00 loops=1)
+         Source Exact: ((title ~~ '%Google%'::text) AND (searchphrase <> ''::text))
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 219
+         Row Groups Skipped: 7
+         Values Decoded: 0
+ Planning Time: 0.300 ms
+ Execution Time: 3466.188 ms
+(10 rows)
+
+==== Q23
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit) (actual time=7519.466..7519.467 rows=10.00 loops=1)
+   ->  Custom Scan (TessSort) (actual time=7519.455..7519.455 rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessPack) (actual time=7518.236..7519.325 rows=3673.00 loops=1)
+               ->  GroupAggregate (actual time=7518.212..7519.155 rows=3673.00 loops=1)
+                     Group Key: searchphrase
+                     ->  Sort (actual time=7518.202..7518.314 rows=7128.00 loops=1)
+                           Sort Key: searchphrase, userid
+                           Sort Method: quicksort  Memory: 2481kB
+                           ->  Custom Scan (TessParquetScan) on hits (actual time=47.573..7516.047 rows=7128.00 loops=1)
+                                 Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+                                 Parquet Files: 1
+                                 Row Groups: 226
+                                 Row Groups Read: 219
+                                 Row Groups Skipped: 7
+                                 Values Decoded: 28512
+ Planning Time: 0.528 ms
+ Execution Time: 7519.754 ms
+(20 rows)
+
