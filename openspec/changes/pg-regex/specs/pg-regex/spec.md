@@ -102,10 +102,10 @@ well.
   beyond it (characters, `.`, brackets, parentheses, `(?:`, `|`, each
   quantifier, `^`, `$`, `\`, and their misuses) is compiled
 - **THEN** each one PostgreSQL rejects for its syntax is refused,
-  apart from those it finds too complex, each one that a
-  generator of the forms, written apart from the crate's parser, makes
-  is taken, unless it passes a limit and is refused as such, and each
-  one taken is one that generator makes
+  apart from those it finds too complex, each one that a recognizer of
+  the forms, written apart from the crate's parser, calls a form is
+  taken, unless it passes a limit and is refused as such, and each one
+  taken is one it calls a form
 - **Verified by:** pending
 
 #### Scenario: Forms left to PostgreSQL
@@ -147,9 +147,11 @@ For other bytes the crate SHALL not panic and SHALL give bounds within
 the string, at boundaries of characters where the bytes are UTF-8.
 
 #### Scenario: PostgreSQL's answers over a small world
-- **WHEN** every pattern of the forms up to a bound of size, with every
-  shape of tree of up to two groups, is matched against every string of
-  up to a bound of characters over `a`, `b`, `é`, `/` and a newline
+- **WHEN** every pattern of the world of answers, made by the
+  generator [design.md](design.md) describes, of one to three pieces with
+  up to two groups that capture and groups that do not around them, is
+  matched against every string of up to three characters of `a`, `b`,
+  `é` and a newline
 - **THEN** the match and the bounds of every group equal the ones
   PostgreSQL gives for them, read from its corpus of answers
 - **Verified by:** pending
@@ -200,9 +202,11 @@ length of all its replaced strings, then write them one after another
 into one buffer of the caller, with the end of each.
 
 #### Scenario: PostgreSQL's strings over a small world
-- **WHEN** the patterns and strings of the small world are replaced
-  with `\1`, `\2\1`, `[\&]`, `\&\&`, `\\`, `\\1`, `\0`, `\x`, `\é`
-  and a replacement that ends in `\`
+- **WHEN** the patterns of a world of replacements, one or two pieces
+  with a group that captures, over every string of up to two characters
+  of `a`, `b` and `é`, and the list written by hand are replaced with
+  `\1`, `\2\1`, `[\&]`, `\&\&`, `\\`, `\\1`, `\0`, `\9`, `\10`, `\x`,
+  `\é` and a replacement that ends in `\`
 - **THEN** each string written equals the one PostgreSQL returns, read
   from its corpus of answers
 - **Verified by:** pending

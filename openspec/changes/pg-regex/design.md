@@ -211,8 +211,11 @@ The crate does not copy PostgreSQL's measure, which is a detail of its
 automata: a caller that must give PostgreSQL's errors compiles each
 pattern in PostgreSQL as well, once, as Tessera's batch function will.
 Both errors are `2201B`, "invalid regular expression", told apart only
-by their text: the tool reads "regular expression is too complex" as
-PostgreSQL's measure and every other text as an error of syntax.
+by their text: the tool reads the twelve texts of PostgreSQL's errors of
+syntax (`regerrs.h`) as such, "regular expression is too complex" and
+"too many colors" as its measure, and stops on any other text, out of
+memory or a bug of the engine among them, which is no verdict on the
+pattern.
 
 ### PostgreSQL's tree
 
@@ -347,24 +350,34 @@ The answers are checked against PostgreSQL in four ways, the first two
 with PostgreSQL itself as the oracle:
 
 1. **The corpus.** The tool `tools/pg-regex-check`, on
-   `tessera-pgtool`, starts a cluster in UTF-8 and asks it about two
-   small worlds, searched whole rather than sampled, since differences
-   in the tree's shape or the division show on short strings:
-   - the world of refusals: every string of up to a bound of tokens
-     (characters, `.`, brackets, `(`, `(?:`, `)`, `|`, each quantifier,
-     `^`, `$`, `\` and their misuses), and for each whether PostgreSQL
-     rejects it. The crate must refuse each one rejected for its
-     syntax, take each one that the tool's generator of the forms
-     makes, written apart from the crate's parser, unless it passes a
-     limit and is refused as such, and take no other. A pattern
-     PostgreSQL rejects as too complex is left out of the first rule,
-     as the crate does not follow that measure;
-   - the world of answers: every pattern that generator makes up to a
-     bound of size, with every shape of tree of up to two groups, over
-     every string of up to a bound of characters over `a`, `b`, `é`,
-     `/` and a newline: the bounds of the match and of each group, and
-     the strings `regexp_replace` returns for the replacements the
-     spec lists, `\0` and `\\1` among them.
+   `tessera-pgtool`, starts a cluster in UTF-8 with the C locale and
+   asks it about small worlds, searched whole rather than sampled, since
+   differences in the tree's shape or the division show on short
+   strings:
+   - two worlds of refusals: every pattern of up to four of 22
+     characters, which reach PostgreSQL's lexer one by one, and every
+     pattern of up to five of 13 tokens, such as `(?:`, `{1,}`, `{2,1}`
+     and `[b-a]`, which make the longer forms whole; for each, whether
+     PostgreSQL compiles it and whether it is of the forms. The forms are
+     judged by a recognizer of the tool written apart from the crate's
+     parser; the tool stops where it calls a form a pattern PostgreSQL
+     rejects, and where PostgreSQL finds a pattern too complex, which
+     short patterns never are. The crate must refuse each one rejected,
+     take each one of the forms, and take no other;
+   - the world of answers, the patterns of the tool's generator: one to
+     three pieces with every shape of up to two groups that capture,
+     with both anchors and none; one or two pieces with one anchor
+     alone; two pieces joined by a `|` outside every group; a group that
+     captures inside one that does not, with a piece or a second group
+     that captures beside it; two groups that capture inside one that
+     does not, with a piece beside or between them; and plain parts
+     before, between and after two groups. Each is matched
+     against every string of up to three characters of `a`, `b`, `é` and
+     a newline, for the bounds of the match and of each group;
+   - the world of replacements, one or two pieces of `a` and `b` with a
+     group, over every string of up to two characters of `a`, `b` and
+     `é`, for the strings `regexp_replace` returns for the replacements
+     the spec lists, `\0`, `\9` and `\10` among them.
 
    The bounds come from `regexp_instr`, converted from characters to
    bytes: with its argument of a group 0 for the match, and 1 to the
@@ -374,15 +387,18 @@ with PostgreSQL itself as the oracle:
    which finds the same match by the same `find`. In the forms taken
    every group of a match takes part in it, so a 0 for a group of a
    pattern that matched stops the tool: the forms were misread. The
-   answers are written into a file of the crate's tests, which Rust
-   tests read with no server, so that they judge the crate's mutants.
-   The file is made again when `.github/postgres.env` moves, and a job
-   of CI makes it on PostgreSQL 18, 19 and master and fails when it
-   differs from the file kept. Beside the worlds, the tool keeps a list
-   written by hand of patterns that must be refused, `^a|b`, `a|b$` and
-   `^a|b$` among them, and of patterns that must be taken, with strings
-   chosen for each, whose answers PostgreSQL gives into the same file:
-   Q29's pattern over addresses, `^(?:a|b)$`, three groups and more,
+   answers are written into files of the crate's tests, about five
+   megabytes, which Rust tests read with no server, so that they judge
+   the crate's mutants. A file writes the empty string as `\-`, so that
+   no line ends in a tab. The files are made again when
+   `.github/postgres.env` moves, and a job of CI makes them on
+   PostgreSQL 18, 19 and master and fails when they differ from the
+   files kept. Beside the worlds, the tool keeps a list written by hand
+   of patterns that must be refused, `^a|b`, `a|b$` and `^a|b$` among
+   them, and of patterns that must be taken, with strings chosen for
+   each, whose answers and replaced strings PostgreSQL gives into the
+   same files: Q29's pattern over addresses, `^(?:a|b)$`, a `|` outside
+   every group, one anchor alone with groups, three groups and more,
    side by side and nested, `^a?(?:ab)?((b*)(b*))$` among them, a
    pattern of ten groups for `\9` and the tenth, `{0}`, `{1}` over a
    group that does not capture, counts near 255 and `{m,}`, the edges of
@@ -391,7 +407,7 @@ with PostgreSQL itself as the oracle:
    `$` is a character, and `a\\$`, whose `$` is an anchor, and the empty
    pattern, which the crate refuses and PostgreSQL takes. The list keeps
    patterns below the limits that must be taken, so that a refusal of
-   everything cannot pass. A misreading of the forms that the generator
+   everything cannot pass. A misreading of the forms that the recognizer
    and the parser share, or a tree past the worlds' bounds, still shows
    there.
 2. **The live comparison.** The same tool compares the crate with a
@@ -432,7 +448,7 @@ corpus among them.
 ### The tool
 
 `tools/pg-regex-check`, not published, has three commands: `corpus`
-writes the file of answers, `compare` compares with a running server,
+writes the files of answers, `compare` compares with a running server,
 and `count` counts the cycles and instructions of a batch call with the
 crate `pmu` over a file of strings. It is the tool of the measurement
 plan.
@@ -475,7 +491,7 @@ plan.
   `regexp-replace-batch` adds a check in debug builds of every row
   against the core's function.
 - [A new release of PostgreSQL changes its answers] → CI compares the
-  crate with that night's master every night, and the file is made
+  crate with that night's master every night, and the files are made
   again on each core when `.github/postgres.env` moves; a form whose
   answers differ between the cores is refused.
 - [An automaton grows past its bound for a short pattern, as for
@@ -523,10 +539,9 @@ plan.
 
 ## Open Questions
 
-- The bounds of the small world, which set the size of the file of
-  answers and the time of the comparisons: chosen when the tool runs,
-  so that the file stays near a megabyte and the comparison of CI under
-  a minute a core.
+- The bounds of the live comparison, which set the time of CI: chosen
+  when the comparison runs, so that it stays under a minute a core. The
+  bounds of the files were chosen with the tool: about five megabytes.
 
 ## Files
 
@@ -537,19 +552,19 @@ Planned; the close names the files as they are.
   match and the division, the replacement and the errors; the model,
   with the property tests and the tests of the count of steps, as unit
   tests.
-- `crates/pg-regex/tests/`: the file of PostgreSQL's answers and the
-  tests that read it, the test of allocations.
+- `crates/pg-regex/tests/`: the files of PostgreSQL's answers and the
+  tests that read them, the test of allocations.
 - `crates/pg-regex/fuzz/`: the fuzz target.
 - `tools/pg-regex-check/`: the tool of the corpus, the comparison and
-  the count, with the generator of the forms and the list written by
-  hand.
+  the count, with the recognizer and the generator of the forms and the
+  list written by hand.
 - `.github/workflows/ci.yml`, `fuzz.yml`, `nightly.yml`: the jobs;
   `.cargo/mutants.toml`: the crate among the test packages, its model
   left out.
 
 ## Tests
 
-- The refusals and the answers against the file of PostgreSQL's
+- The refusals and the answers against the files of PostgreSQL's
   answers, in `cargo test -p pg-regex`.
 - The model against the crate, by property tests, and the count of
   steps, in the same.

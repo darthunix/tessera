@@ -1,0 +1,517 @@
+//! The forms of a pattern pg-regex takes, written apart from the crate's
+//! parser: a recognizer, which says whether a pattern is made of them,
+//! and a generator of the world of answers. The two are the reference the
+//! crate's parser is judged by, beside PostgreSQL's own verdicts, so they
+//! share no code with it.
+
+/// The characters that are not plain characters in a pattern.
+const SPECIAL: &[char] = &[
+    '\\', '^', '$', '.', '[', ']', '(', ')', '|', '*', '+', '?', '{', '}',
+];
+
+/// Whether `pattern` is made of the forms the crate takes (its limits
+/// aside, which short patterns never reach), and how many groups capture
+/// in it.
+pub fn recognize(pattern: &str) -> Option<usize> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut body = &chars[..];
+    let start = body.first() == Some(&'^');
+    if start {
+        body = &body[1..];
+    }
+    // A `$` is the end anchor when the backslashes before it, if any, are
+    // even in number: each pair is one escaped `\`.
+    let end = body.last() == Some(&'$')
+        && body[..body.len() - 1]
+            .iter()
+            .rev()
+            .take_while(|&&c| c == '\\')
+            .count()
+            % 2
+            == 0;
+    if end {
+        body = &body[..body.len() - 1];
+    }
+    if body.is_empty() {
+        return None;
+    }
+    let mut reader = Reader {
+        chars: body,
+        at: 0,
+        groups: 0,
+    };
+    let bars = reader.alternation()?.1;
+    if reader.at != body.len() || ((start || end) && bars) {
+        return None;
+    }
+    Some(reader.groups)
+}
+
+struct Reader<'c> {
+    chars: &'c [char],
+    at: usize,
+    groups: usize,
+}
+
+impl Reader<'_> {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.at).copied()
+    }
+
+    /// Branches up to a `)` or the end: whether a group that captures
+    /// lies in them, and whether a `|` was met at this level.
+    fn alternation(&mut self) -> Option<(bool, bool)> {
+        let mut branches = vec![self.branch()?];
+        while self.peek() == Some('|') {
+            self.at += 1;
+            branches.push(self.branch()?);
+        }
+        let captures = branches.contains(&true);
+        if branches.len() > 1 && captures {
+            return None;
+        }
+        Some((captures, branches.len() > 1))
+    }
+
+    /// One or more pieces: whether a group that captures lies in them.
+    fn branch(&mut self) -> Option<bool> {
+        let mut captures = false;
+        let mut pieces = 0;
+        while !matches!(self.peek(), None | Some('|' | ')')) {
+            captures |= self.piece()?;
+            pieces += 1;
+        }
+        (pieces > 0).then_some(captures)
+    }
+
+    /// An atom and an optional quantifier: whether a group that captures
+    /// lies in it.
+    fn piece(&mut self) -> Option<bool> {
+        let captures = self.atom()?;
+        if self.quantifier()? {
+            if captures {
+                return None;
+            }
+            if matches!(self.peek(), Some('?' | '*' | '+' | '{')) {
+                return None;
+            }
+        }
+        Some(captures)
+    }
+
+    /// Whether a quantifier was read; none when one is broken.
+    fn quantifier(&mut self) -> Option<bool> {
+        match self.peek() {
+            Some('?' | '*' | '+') => {
+                self.at += 1;
+                Some(true)
+            }
+            Some('{') => {
+                self.at += 1;
+                let low = self.count()?;
+                let high = if self.peek() == Some(',') {
+                    self.at += 1;
+                    if self.peek() == Some('}') {
+                        None
+                    } else {
+                        Some(self.count()?)
+                    }
+                } else {
+                    Some(low)
+                };
+                if self.peek() != Some('}') || high.is_some_and(|high| high < low) {
+                    return None;
+                }
+                self.at += 1;
+                Some(true)
+            }
+            _ => Some(false),
+        }
+    }
+
+    /// A count: decimal digits, no leading zero but for 0, at most 255.
+    fn count(&mut self) -> Option<u32> {
+        let digits: String = self.chars[self.at..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if digits.is_empty() || (digits.len() > 1 && digits.starts_with('0')) || digits.len() > 3 {
+            return None;
+        }
+        let value: u32 = digits.parse().ok()?;
+        self.at += digits.len();
+        (value <= 255).then_some(value)
+    }
+
+    /// One atom: whether a group that captures lies in it.
+    fn atom(&mut self) -> Option<bool> {
+        let c = self.peek()?;
+        self.at += 1;
+        match c {
+            '(' => {
+                let capture = if self.peek() == Some('?') {
+                    if self.chars.get(self.at + 1) != Some(&':') {
+                        return None;
+                    }
+                    self.at += 2;
+                    false
+                } else {
+                    self.groups += 1;
+                    true
+                };
+                let (inside, _) = self.alternation()?;
+                if self.peek() != Some(')') {
+                    return None;
+                }
+                self.at += 1;
+                Some(capture || inside)
+            }
+            '[' => self.bracket().then_some(false),
+            '\\' => {
+                let next = self.peek()?;
+                self.at += 1;
+                let taken = matches!(next, 'n' | 'r' | 't')
+                    || (next.is_ascii() && !next.is_ascii_alphanumeric());
+                taken.then_some(false)
+            }
+            '.' => Some(false),
+            c if SPECIAL.contains(&c) => None,
+            _ => Some(false),
+        }
+    }
+
+    /// A bracket expression after its `[`: its text up to the closing `]`
+    /// is split into members and the `-` of ranges as PostgreSQL's lexer
+    /// splits it, then read as members and ranges.
+    fn bracket(&mut self) -> bool {
+        if self.peek() == Some('^') {
+            self.at += 1;
+        }
+        let begin = self.at;
+        // A `]` first is a member; the next `]` closes.
+        let Some(close) = self.chars[begin..]
+            .iter()
+            .enumerate()
+            .position(|(i, &c)| c == ']' && i > 0)
+        else {
+            return false;
+        };
+        let text = &self.chars[begin..begin + close];
+        self.at = begin + close + 1;
+        if text.iter().any(|&c| c == '\\' || c == '[') {
+            return false;
+        }
+        // A `-` is a member first or last; elsewhere it makes a range.
+        let dash_of_range = |i: usize| text[i] == '-' && i != 0 && i + 1 != text.len();
+        let mut i = 0;
+        while i < text.len() {
+            if dash_of_range(i) {
+                return false;
+            }
+            if i + 1 < text.len() && dash_of_range(i + 1) {
+                // A `-` of a range is never last, so its high end is there.
+                let Some(&high) = text.get(i + 2) else {
+                    return false;
+                };
+                if !range(text[i], high) {
+                    return false;
+                }
+                i += 3;
+            } else {
+                i += 1;
+            }
+        }
+        true
+    }
+}
+
+/// Whether `low-high` is a range of the forms: two letters of one case or
+/// two digits of ASCII, in order.
+fn range(low: char, high: char) -> bool {
+    let kind = |c: char| {
+        if c.is_ascii_lowercase() {
+            1
+        } else if c.is_ascii_uppercase() {
+            2
+        } else if c.is_ascii_digit() {
+            3
+        } else {
+            0
+        }
+    };
+    kind(low) != 0 && kind(low) == kind(high) && low <= high
+}
+
+/// The patterns of the world of answers: one to three pieces, every way
+/// to put up to two groups that capture around runs of them, sibling or
+/// nested, with and without both anchors; one or two pieces with one
+/// anchor alone; two pieces joined by a `|` outside every group; a group
+/// that captures inside one that does not, with a piece or a second group
+/// that captures beside it; two groups that capture inside one that does
+/// not, with a piece beside or between them; and plain parts before,
+/// between and after two groups. Fewer atoms and quantifiers make the
+/// longer patterns, so that the world stays small.
+pub fn answers_world() -> Vec<String> {
+    let mut patterns = Vec::new();
+    let pieces = |atoms: &[&str], quantifiers: &[&str]| -> Vec<String> {
+        atoms
+            .iter()
+            .flat_map(|atom| quantifiers.iter().map(move |q| format!("{atom}{q}")))
+            .collect()
+    };
+    let short = pieces(
+        &["a", "b", ".", "[^a]", "(?:ab)", "(?:a|b)"],
+        &["", "?", "*", "+"],
+    );
+    let middle = pieces(&["a", "b", ".", "(?:ab)"], &["", "?", "*"]);
+    let long = pieces(&["a", "b"], &["", "*"]);
+    for (count, pieces) in [(1, &short), (2, &middle), (3, &long)] {
+        for sequence in sequences(pieces, count) {
+            for groups in group_sets(count) {
+                let body = render(&sequence, &groups);
+                patterns.push(body.clone());
+                patterns.push(format!("^{body}$"));
+            }
+        }
+    }
+    // One anchor alone: the leftmost start that reaches the end, and the
+    // longest match from the start.
+    for (count, pieces) in [(1, &short), (2, &middle)] {
+        for sequence in sequences(pieces, count) {
+            for groups in group_sets(count)
+                .into_iter()
+                .filter(|groups| groups.len() < 2)
+            {
+                let body = render(&sequence, &groups);
+                patterns.push(format!("^{body}"));
+                patterns.push(format!("{body}$"));
+            }
+        }
+    }
+    // A `|` outside every group: the longest of the branches.
+    for left in &middle {
+        for right in &middle {
+            patterns.push(format!("{left}|{right}"));
+        }
+    }
+    // A group that captures inside one that does not, whose tree takes the
+    // group's place in the branch and so moves the concatenations.
+    let small = pieces(&["a", "b", "(?:ab)"], &["", "?", "*"]);
+    for x in &small {
+        for y in &small {
+            for z in ["", "a", "b*"] {
+                let mut bodies = vec![format!("(?:{x}({y})){z}"), format!("{z}(?:({x}){y})")];
+                // With no third piece, this one is the first.
+                if !z.is_empty() {
+                    bodies.push(format!("(?:{x}({y}){z})"));
+                }
+                for body in bodies {
+                    patterns.push(body.clone());
+                    patterns.push(format!("^{body}$"));
+                }
+            }
+        }
+    }
+    // A group that does not capture, with one inside, beside a piece or a
+    // second group that captures.
+    for x in &small {
+        for y in &small {
+            for z in ["a", "b*"] {
+                for body in [
+                    format!("(?:({x}){y}){z}"),
+                    format!("(?:({x}){y})({z})"),
+                    format!("(?:{x}({y}))({z})"),
+                    format!("({z})(?:{x}({y}))"),
+                ] {
+                    patterns.push(body.clone());
+                    patterns.push(format!("^{body}$"));
+                }
+            }
+        }
+    }
+    // Two groups that capture inside one that does not, with a piece
+    // beside or between them.
+    let pair = ["a*", "a?", "(?:ab)*", "b"];
+    for x in pair {
+        for y in pair {
+            for z in ["b*", "a"] {
+                for body in [
+                    format!("(?:({x})({y})){z}"),
+                    format!("{z}(?:({x})({y}))"),
+                    format!("(?:({x}){z}({y}))"),
+                    format!("(?:{z}({x})({y}))"),
+                    format!("(?:({x})({y}){z})"),
+                ] {
+                    patterns.push(body.clone());
+                    patterns.push(format!("^{body}$"));
+                }
+            }
+        }
+    }
+    // Plain parts before, between and after two groups.
+    for p0 in ["a*", "b?"] {
+        for c1 in ["a*", "b*"] {
+            for p2 in ["a*", "b?"] {
+                for c3 in ["a*", "b*"] {
+                    for p4 in ["a*", "b?"] {
+                        let body = format!("{p0}({c1}){p2}({c3}){p4}");
+                        patterns.push(body.clone());
+                        patterns.push(format!("^{body}$"));
+                    }
+                }
+            }
+        }
+    }
+    patterns
+}
+
+/// The patterns of the world of replacements: one or two pieces of `a`
+/// and `b`, with at least one group that captures, with and without both
+/// anchors.
+pub fn replacement_world() -> Vec<String> {
+    let pieces: Vec<String> = ["a", "b"]
+        .iter()
+        .flat_map(|atom| ["", "?", "*"].iter().map(move |q| format!("{atom}{q}")))
+        .collect();
+    let mut patterns = Vec::new();
+    for count in 1..=2 {
+        for sequence in sequences(&pieces, count) {
+            for groups in group_sets(count)
+                .into_iter()
+                .filter(|groups| !groups.is_empty())
+            {
+                let body = render(&sequence, &groups);
+                patterns.push(body.clone());
+                patterns.push(format!("^{body}$"));
+            }
+        }
+    }
+    patterns
+}
+
+/// Every sequence of `count` pieces.
+fn sequences(pieces: &[String], count: usize) -> Vec<Vec<String>> {
+    let mut sequences = vec![Vec::new()];
+    for _ in 0..count {
+        sequences = sequences
+            .into_iter()
+            .flat_map(|sequence| {
+                pieces.iter().map(move |piece| {
+                    let mut longer = sequence.clone();
+                    longer.push(piece.clone());
+                    longer
+                })
+            })
+            .collect();
+    }
+    sequences
+}
+
+/// Every set of up to two runs of `count` pieces, each run from a first to
+/// a last piece, that do not cross: apart, nested, or the same run twice.
+fn group_sets(count: usize) -> Vec<Vec<(usize, usize)>> {
+    let runs: Vec<(usize, usize)> = (0..count)
+        .flat_map(|first| (first..count).map(move |last| (first, last)))
+        .collect();
+    let mut sets = vec![Vec::new()];
+    for (i, &one) in runs.iter().enumerate() {
+        sets.push(vec![one]);
+        for &other in &runs[i..] {
+            let apart = one.1 < other.0 || other.1 < one.0;
+            let nested =
+                (one.0 <= other.0 && other.1 <= one.1) || (other.0 <= one.0 && one.1 <= other.1);
+            if apart || nested {
+                sets.push(vec![one, other]);
+            }
+        }
+    }
+    sets
+}
+
+/// The pattern of `sequence` with a `(` before and a `)` after each run,
+/// the longer of two runs that start or end together outside.
+fn render(sequence: &[String], groups: &[(usize, usize)]) -> String {
+    let mut text = String::new();
+    for (i, piece) in sequence.iter().enumerate() {
+        let opens = groups.iter().filter(|&&(first, _)| first == i).count();
+        text.push_str(&"(".repeat(opens));
+        text.push_str(piece);
+        let closes = groups.iter().filter(|&&(_, last)| last == i).count();
+        text.push_str(&")".repeat(closes));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_the_forms() {
+        for pattern in [
+            r"^https?://(?:www\.)?([^/]+)/.*$",
+            "a",
+            "[]a]",
+            "[a-]",
+            "[--]",
+            "[]-]",
+            "a{0}",
+            "a{1,}",
+            "((a))",
+            "(a|b)",
+            r"a\\$",
+            r"a\$",
+            r"\n",
+        ] {
+            assert!(recognize(pattern).is_some(), "{pattern:?}");
+        }
+        assert_eq!(recognize("(a)(?:b(c))"), Some(2));
+        for pattern in [
+            "", "^", "$", "^a|b", "a|b$", "(a)|b", "a|(b)", "(a)*", "a**", "a*?", "a{01}",
+            "a{256}", r"\d", "[a-c-e]", "[A-z]", "[--a]", "[]", "()", "a|", "(?=a)", "a^", "]",
+            "{",
+        ] {
+            assert!(recognize(pattern).is_none(), "{pattern:?}");
+        }
+    }
+
+    #[test]
+    fn group_sets_of_runs() {
+        assert_eq!(group_sets(1).len(), 3);
+        assert_eq!(group_sets(2).len(), 10);
+        assert_eq!(group_sets(3).len(), 27);
+        assert_eq!(
+            render(&["a".into(), "b".into()], &[(0, 1), (0, 0)]),
+            "((a)b)"
+        );
+    }
+
+    #[test]
+    fn the_world_of_answers_holds_the_shapes() {
+        let world = answers_world();
+        for pattern in [
+            "^(?:ab)?(b*)$",
+            "(?:a?((?:ab)?))b*",
+            "(?:(a?)(?:ab)?)b*",
+            "(?:(a?)(?:ab)?)(b*)",
+            "(?:(a*)((?:ab)*))b*",
+            "a*(a*)b?(b*)a*",
+            "a|(?:ab)",
+            "^a*(b)",
+            "(a*)b?$",
+        ] {
+            assert!(world.iter().any(|made| made == pattern), "{pattern:?}");
+        }
+    }
+
+    #[test]
+    fn the_worlds_are_of_the_forms_once() {
+        for world in [answers_world(), replacement_world()] {
+            let mut seen = std::collections::HashSet::new();
+            for pattern in world {
+                assert!(recognize(&pattern).is_some(), "{pattern:?}");
+                assert!(seen.insert(pattern.clone()), "{pattern:?} twice");
+            }
+        }
+    }
+}

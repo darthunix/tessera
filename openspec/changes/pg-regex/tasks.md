@@ -32,26 +32,26 @@ evidence.
       `openspec/changes/pg-regex/public-api.txt`; `pg-regex` among the
       test packages of `.cargo/mutants.toml`. Check: `make rust-check`;
       `cargo package -p pg-regex`
-- [ ] 2.2 `tools/pg-regex-check` on `tessera-pgtool`, with `corpus`:
-      the generator of the forms, written apart from the crate's
-      parser; the two small worlds and the list written by hand;
+- [x] 2.2 `tools/pg-regex-check` on `tessera-pgtool`, with `corpus`: the
+      recognizer and the generator of the forms, written apart from the
+      crate's parser; the small worlds and the list written by hand;
       PostgreSQL's verdicts, the bounds of matches and groups by
       `regexp_instr` in bytes, and the strings of `regexp_replace`; the
-      file of answers in the crate's tests, near a megabyte, and the
-      Rust test of the refusals that reads it. Check: `cargo run -p
-      pg-regex-check -- corpus` against PostgreSQL master, the file
+      files of answers in the crate's tests, about five megabytes, and
+      the Rust test of the refusals that reads them. Check: `cargo
+      pg-regex-check corpus` against PostgreSQL master, the files
       unchanged on a second run; `make rust-check`
 - [ ] 2.3 The model, a module of the library under `cfg(test)` and the
       feature `model`: its own tree, its table of parts and pieces, its
       division by every `m`, and its replacement; its unit tests against
-      the file of answers; the module in `exclude_globs` of
+      the files of answers; the module in `exclude_globs` of
       `.cargo/mutants.toml`; its property tests sized so that a mutant's
       run stays within the mutants job's time. Check: `make rust-check`
 - [ ] 2.4 The automata of each pattern and its tree, built to report
       every end, anchored, forward and reverse, within the limits; the
       match and the division over the caller's scratch area, cleared a
       piece at a time; the batch call; the tests of the answers against
-      the file and of the property tests against the model. Check:
+      the files and of the property tests against the model. Check:
       `make rust-check`
 - [ ] 2.5 The count of steps and words of the bitmap under the feature
       `model`, and its tests: batches of empty strings, a long string
@@ -65,7 +65,7 @@ evidence.
 - [ ] 2.6 The replacement: its parse, the length of a batch, the
       writing into the caller's buffer with the end of each string, the
       error of a buffer too short, with unit tests of each escape, the
-      test of the strings against the file, the counts of its steps
+      test of the strings against the files, the counts of its steps
       for replacements that write nothing, and the test of allocations
       grown to the length, the writing and the buffer too short. Check:
       `make rust-check`; `RUSTFLAGS="--cfg count_allocations" cargo
@@ -75,7 +75,7 @@ evidence.
       and its row in `.github/workflows/fuzz.yml`. Check: in
       `crates/pg-regex/fuzz`, `cargo +nightly fuzz run pattern --
       -runs=1000000`
-- [ ] 2.8 `compare` in the tool, and CI: the file made again and
+- [ ] 2.8 `compare` in the tool, and CI: the files made again and
       compared on PostgreSQL 18, 19 and master, and `compare` with
       larger bounds in the same jobs: three groups nested three deep,
       the patterns at each limit, characters of three and four bytes;

@@ -17,6 +17,7 @@ members = [
     "tools/tessera-crosscheck",
     "tools/tessera-pgtool",
     "tools/tessera-clickbench",
+    "tools/pg-regex-check",
     "tools/tessera-tpch",
 ]
 resolver = "3"
