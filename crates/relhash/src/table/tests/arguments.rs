@@ -239,6 +239,51 @@ const WRONGS: &[Wrong] = &[
         },
     ),
     (
+        "a pass's cursor in a phase of another pass",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            // The phase of a new index, which a cleared key has not.
+            let mut pass = Pass::from_raw([1, (CHUNK_HEADER) as u64]);
+            quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a pass's cursor in no phase",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let capacity = 2 * world.capacity;
+            let grown = Guarded::new(index_size(&world.config, capacity)?);
+            let mut pass = Pass::from_raw([0xff, 0]);
+            let mut table = quiet(|| world.table_mut())?;
+            // SAFETY: the new index is ours alone.
+            quiet(|| unsafe { table.regrow_piece(grown.base(), grown.len, capacity, &mut pass) })
+                .map(drop)
+        },
+    ),
+    (
+        "a pass's cursor past the chunks",
+        Rule::Cursor,
+        Leaves::Unchanged,
+        |world| {
+            let chunks = world.lens.len() as u64;
+            let mut pass = Pass::from_raw([0, (chunks + 1) << 32]);
+            quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a pass's cursor off a record's first byte",
+        Rule::Boundary,
+        Leaves::Unchanged,
+        |world| {
+            // The records of the first chunk, from its first record's
+            // second byte.
+            let mut pass = Pass::from_raw([2, (CHUNK_HEADER + 1) as u64]);
+            quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass)).map(drop)
+        },
+    ),
+    (
         "a key past the keys",
         Rule::Key,
         Leaves::Unchanged,

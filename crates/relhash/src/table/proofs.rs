@@ -492,3 +492,788 @@ fn a_walk_over_marks_reads_words_within_them() {
         &mut out,
     );
 }
+
+// The passes in pieces, over a region that keeps what it is given.
+
+use core::cell::{Cell, UnsafeCell};
+
+use super::header::{HEADER_SIZE, MIN_BUCKETS};
+use super::pass::{Pass, Phase, Sizes, check_piece, most_pieces, records_piece};
+use super::writer::{clear_key_piece, regrow_piece};
+use super::{RECORD_NEXT_OFFSET, RECORD_NULL_BITS_OFFSET, RECORD_SIZE_OFFSET, TableConfig};
+
+/// The chunks of the proofs of the passes.
+const PASS_CHUNKS: usize = 4;
+
+/// The records a chunk of those proofs holds at most: two of two keys.
+const PASS_CHUNK_RECORDS: usize = 2;
+
+/// The bytes of a chunk of those proofs: its used mark and two records of
+/// two keys and no payload.
+const PASS_STORE: usize = CHUNK_HEADER + PASS_CHUNK_RECORDS * (RECORD_HEADER + 2 * KEY_SLOT);
+
+/// The words of such a chunk.
+const PASS_WORDS: usize = PASS_STORE / 8;
+
+/// The bytes of an index of the least buckets.
+const INDEX: usize = HEADER_SIZE + 4 * MIN_BUCKETS as usize;
+
+/// The buckets a pass of the proofs writes at most: one a record.
+const WRITTEN: usize = PASS_CHUNKS * PASS_CHUNK_RECORDS;
+
+/// Bytes aligned as a block is.
+#[repr(C, align(8))]
+struct Bytes<const N: usize>([u8; N]);
+
+/// The blocks of a table of the proofs of the passes, which keep what is
+/// stored into them: up to four chunks of any lengths up to
+/// [`PASS_STORE`] and any bytes. Whether a call wrote the chunks is noted.
+struct Stores {
+    nchunks: usize,
+    lens: [usize; PASS_CHUNKS],
+    chunks: [UnsafeCell<Bytes<PASS_STORE>>; PASS_CHUNKS],
+    written: Cell<bool>,
+}
+
+impl Stores {
+    /// Up to `most` chunks, at most [`PASS_CHUNKS`], of any lengths and
+    /// bytes. A proof of one piece of the walk needs two: the cursor's
+    /// chunk and the next.
+    fn any(most: usize) -> Self {
+        let lens: [usize; PASS_CHUNKS] = kani::any();
+        for len in lens {
+            kani::assume(len <= PASS_STORE);
+        }
+        Self {
+            nchunks: kani::any_where(|&nchunks| nchunks <= most.min(PASS_CHUNKS)),
+            lens,
+            chunks: [(); PASS_CHUNKS].map(|()| UnsafeCell::new(Bytes(kani::any()))),
+            written: Cell::new(false),
+        }
+    }
+
+    /// Word `word` of chunk `chunk`.
+    fn word(&self, chunk: usize, word: usize) -> u64 {
+        // SAFETY: no borrow of the chunk lives across the proofs' reads.
+        let bytes = unsafe { &(*self.chunks[chunk].get()).0 };
+        u64::from_ne_bytes(bytes[8 * word..8 * word + 8].try_into().unwrap())
+    }
+
+    /// The words of every chunk.
+    fn words(&self) -> [[u64; PASS_WORDS]; PASS_CHUNKS] {
+        let mut words = [[0; PASS_WORDS]; PASS_CHUNKS];
+        for (chunk, out) in words.iter_mut().enumerate() {
+            for (word, out) in out.iter_mut().enumerate() {
+                *out = self.word(chunk, word);
+            }
+        }
+        words
+    }
+
+    /// The used mark of `chunk` when the chunk passes the check of a
+    /// pass, written apart from the code: a length the chunk can have, and
+    /// a mark that ends a record of `record` bytes within it.
+    fn used(&self, chunk: usize, record: usize) -> Option<usize> {
+        let len = self.lens[chunk];
+        let used = self.word(chunk, 0);
+        let fits = len % 8 == 0 && len >= CHUNK_HEADER;
+        let ends = used >= CHUNK_HEADER as u64
+            && used <= len as u64
+            && (used as usize - CHUNK_HEADER) % record == 0;
+        (fits && ends).then_some(used as usize)
+    }
+
+    /// Assert that `size` bytes at `byte` of a chunk lie in it.
+    fn chunk(&self, chunk: usize, byte: usize, size: usize) {
+        assert!(chunk < self.nchunks, "a chunk past the chunks");
+        assert!(
+            byte.checked_add(size)
+                .is_some_and(|end| end <= self.lens[chunk]),
+            "a read or write past a chunk"
+        );
+    }
+}
+
+/// A region over an index of the least buckets and the [`Stores`]' chunks
+/// that keeps what is stored. The index keeps its header's bytes, and of
+/// its buckets the ones written, any value for the others until the
+/// buckets are cleared and 0 after: so a proof needs no loop over 4 KiB.
+/// The methods with a safety section assert it.
+struct StoreRegion<'s> {
+    header: UnsafeCell<Bytes<HEADER_SIZE>>,
+    cleared: Cell<bool>,
+    buckets: [Cell<(usize, u32)>; WRITTEN],
+    nbuckets: Cell<usize>,
+    stores: &'s Stores,
+    /// Whether a call wrote the index.
+    written: Cell<bool>,
+}
+
+impl<'s> StoreRegion<'s> {
+    fn new(stores: &'s Stores) -> Self {
+        Self {
+            header: UnsafeCell::new(Bytes([0; HEADER_SIZE])),
+            cleared: Cell::new(false),
+            buckets: [(); WRITTEN].map(|()| Cell::new((0, 0))),
+            nbuckets: Cell::new(0),
+            stores,
+            written: Cell::new(false),
+        }
+    }
+
+    /// The `size` bytes at `offset` of the header, asserted inside it.
+    #[allow(clippy::mut_from_ref)]
+    fn at(&self, offset: usize, size: usize) -> &mut [u8] {
+        assert!(
+            offset
+                .checked_add(size)
+                .is_some_and(|end| end <= HEADER_SIZE),
+            "a read or write of the index past its header, not a bucket"
+        );
+        // SAFETY: the proofs run one call at a time, and no borrow of the
+        // header lives across two of the region's calls.
+        let bytes = unsafe { &mut (*self.header.get()).0 };
+        &mut bytes[offset..offset + size]
+    }
+
+    /// Whether `offset` names a bucket, asserted inside the index.
+    fn bucket(&self, offset: usize) -> bool {
+        if offset < HEADER_SIZE {
+            return false;
+        }
+        assert!(
+            offset.checked_add(4).is_some_and(|end| end <= INDEX)
+                && (offset - HEADER_SIZE).is_multiple_of(4),
+            "a read or write past the index"
+        );
+        true
+    }
+
+    fn u32_at(&self, offset: usize) -> u32 {
+        if !self.bucket(offset) {
+            return u32::from_ne_bytes(self.at(offset, 4).try_into().unwrap());
+        }
+        for entry in &self.buckets[..self.nbuckets.get()] {
+            if entry.get().0 == offset {
+                return entry.get().1;
+            }
+        }
+        if self.cleared.get() { 0 } else { kani::any() }
+    }
+
+    fn u64_at(&self, offset: usize) -> u64 {
+        u64::from_ne_bytes(self.at(offset, 8).try_into().unwrap())
+    }
+
+    fn set_u32(&self, offset: usize, value: u32) {
+        self.written.set(true);
+        if !self.bucket(offset) {
+            self.at(offset, 4).copy_from_slice(&value.to_ne_bytes());
+            return;
+        }
+        let count = self.nbuckets.get();
+        for entry in &self.buckets[..count] {
+            if entry.get().0 == offset {
+                entry.set((offset, value));
+                return;
+            }
+        }
+        assert!(count < WRITTEN, "more buckets written than records");
+        self.buckets[count].set((offset, value));
+        self.nbuckets.set(count + 1);
+    }
+
+    fn set_u64(&self, offset: usize, value: u64) {
+        self.written.set(true);
+        self.at(offset, 8).copy_from_slice(&value.to_ne_bytes());
+    }
+
+    #[allow(clippy::mut_from_ref)]
+    fn chunk_at(&self, chunk: usize, byte: usize, len: usize) -> &mut [u8] {
+        self.stores.chunk(chunk, byte, len);
+        // SAFETY: as for the header.
+        let bytes = unsafe { &mut (*self.stores.chunks[chunk].get()).0 };
+        &mut bytes[byte..byte + len]
+    }
+}
+
+impl Region for StoreRegion<'_> {
+    fn len(&self) -> usize {
+        INDEX
+    }
+
+    fn store_u32(&self, offset: usize, value: u32) {
+        self.set_u32(offset, value);
+    }
+
+    fn load_u32_relaxed(&self, offset: usize) -> u32 {
+        self.u32_at(offset)
+    }
+
+    fn load_u64_relaxed(&self, offset: usize) -> u64 {
+        self.u64_at(offset)
+    }
+
+    fn load_u64(&self, offset: usize) -> u64 {
+        self.u64_at(offset)
+    }
+
+    fn store_u64(&self, offset: usize, value: u64) {
+        self.set_u64(offset, value);
+    }
+
+    fn fetch_add_u64(&self, offset: usize, delta: u64) -> u64 {
+        let old = self.u64_at(offset);
+        self.set_u64(offset, old.wrapping_add(delta));
+        old
+    }
+
+    unsafe fn zero_u32(&self, offset: usize, count: usize) {
+        // The one clearing a pass makes: every bucket of the index.
+        assert!(
+            offset == HEADER_SIZE && count == MIN_BUCKETS as usize,
+            "a clearing of other words than the buckets"
+        );
+        self.written.set(true);
+        self.cleared.set(true);
+        self.nbuckets.set(0);
+    }
+
+    unsafe fn load_u32_in(&self, offset: usize) -> u32 {
+        self.u32_at(offset)
+    }
+
+    unsafe fn cas_u32_in(&self, offset: usize, current: u32, new: u32) -> Result<u32, u32> {
+        let found = self.u32_at(offset);
+        if found == current {
+            self.set_u32(offset, new);
+            Ok(current)
+        } else {
+            Err(found)
+        }
+    }
+
+    fn prefetch(&self, _: usize) {}
+
+    fn chunks(&self) -> usize {
+        self.stores.nchunks
+    }
+
+    fn chunk_len(&self, chunk: usize) -> usize {
+        assert!(chunk < self.stores.nchunks, "a chunk past the chunks");
+        self.stores.lens[chunk]
+    }
+
+    fn chunk_fits(&self, chunk: usize) -> bool {
+        chunk_fits(
+            NonNull::<u64>::dangling().as_ptr().cast(),
+            self.chunk_len(chunk),
+        )
+    }
+
+    unsafe fn chunk_used(&self, chunk: usize) -> u64 {
+        u64::from_ne_bytes(self.chunk_at(chunk, 0, 8).try_into().unwrap())
+    }
+
+    unsafe fn set_chunk_used(&self, chunk: usize, used: u64) {
+        self.stores.written.set(true);
+        self.chunk_at(chunk, 0, 8)
+            .copy_from_slice(&used.to_ne_bytes());
+    }
+
+    type Spot = (usize, usize);
+
+    unsafe fn spot(&self, chunk: usize, byte: usize) -> (usize, usize) {
+        self.stores.chunk(chunk, byte, 0);
+        (chunk, byte)
+    }
+
+    fn advance((chunk, byte): (usize, usize), bytes: usize) -> (usize, usize) {
+        (chunk, byte.wrapping_add(bytes))
+    }
+
+    unsafe fn chunk_bytes(&self, (chunk, byte): (usize, usize), len: usize) -> &[u8] {
+        self.chunk_at(chunk, byte, len)
+    }
+
+    unsafe fn chunk_bytes_mut(&self, (chunk, byte): (usize, usize), len: usize) -> &mut [u8] {
+        self.stores.written.set(true);
+        self.chunk_at(chunk, byte, len)
+    }
+
+    unsafe fn load_next(&self, (chunk, byte): (usize, usize)) -> u32 {
+        u32::from_ne_bytes(self.chunk_at(chunk, byte, 4).try_into().unwrap())
+    }
+
+    unsafe fn store_next(&self, (chunk, byte): (usize, usize), value: u32) {
+        self.stores.written.set(true);
+        self.chunk_at(chunk, byte, 4)
+            .copy_from_slice(&value.to_ne_bytes());
+    }
+
+    fn prefetch_record(&self, _: (usize, usize)) {}
+}
+
+/// The layout of a table of `nkeys` keys and no payload, its header
+/// stored into `region`'s index.
+fn pass_layout(region: &StoreRegion<'_>, nkeys: usize) -> Layout {
+    let config = TableConfig {
+        nkeys,
+        payload_size: 0,
+    };
+    let header = Header::new(&config, 1, INDEX).unwrap();
+    header.store(region);
+    let layout = header.validate(INDEX).unwrap();
+    region.written.set(false);
+    layout
+}
+
+/// Bounds of a piece small enough that the proofs' tables take several:
+/// two or four chunks a piece of the check, one or two records a piece of
+/// the walk.
+fn any_sizes() -> Sizes {
+    Sizes {
+        chunks: if kani::any() { 2 } else { 4 },
+        records: if kani::any() { 1 } else { 2 },
+    }
+}
+
+/// The size field of the record at `byte` of `chunk`, in 8-byte units.
+fn size_field(stores: &Stores, chunk: usize, byte: usize) -> u32 {
+    let word = stores.word(chunk, (byte + RECORD_SIZE_OFFSET) / 8);
+    u32::from_ne_bytes(word.to_ne_bytes()[4..].try_into().unwrap())
+}
+
+/// The hash of the record at `byte` of `chunk`.
+fn hash_field(stores: &Stores, chunk: usize, byte: usize) -> u32 {
+    let word = stores.word(chunk, byte / 8);
+    u32::from_ne_bytes(word.to_ne_bytes()[..4].try_into().unwrap())
+}
+
+/// A cursor of the records at byte `byte` of chunk `chunk`, with `count`
+/// records visited.
+fn records_at(chunk: usize, byte: usize, count: u64) -> Pass {
+    Pass::from_raw([
+        count << 8 | Phase::Records as u64,
+        (chunk as u64) << 32 | byte as u64,
+    ])
+}
+
+/// Where a piece of the walk from byte `from` of chunk `chunk` stops, by
+/// the model: at most `sizes.records` records further, or the chunk's
+/// used mark `used`.
+fn walk_end(from: usize, used: usize, record: usize, sizes: Sizes) -> usize {
+    from + (used - from).min(sizes.records * record)
+}
+
+/// The cursor after a piece of the walk that stopped at `end` of `chunk`,
+/// by the model: the same chunk, the next one, or the end of the pass.
+fn after_walk(
+    chunk: usize,
+    end: usize,
+    used: usize,
+    nchunks: usize,
+    count: u64,
+) -> (u64, usize, usize, u64) {
+    if end < used {
+        (Phase::Records as u64, chunk, end, count)
+    } else if chunk + 1 < nchunks {
+        (Phase::Records as u64, chunk + 1, CHUNK_HEADER, count)
+    } else {
+        (Phase::Done as u64, nchunks, CHUNK_HEADER, count)
+    }
+}
+
+/// The phase, chunk, byte and count of a cursor.
+fn parts(pass: Pass) -> (u64, usize, usize, u64) {
+    let [first, place] = pass.raw();
+    (
+        first & 0xff,
+        (place >> 32) as usize,
+        (place & u64::from(u32::MAX)) as usize,
+        first >> 8,
+    )
+}
+
+/// A piece of the check, P3 to P6: over any blocks and any first chunk,
+/// it writes nothing, fails exactly when a chunk of its own fails the
+/// model's check, and moves the cursor to its next chunks or, past the
+/// last, to the next phase at the first record.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_piece_of_the_check_is_the_model() {
+    let stores = Stores::any(PASS_CHUNKS);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, kani::any_where(|&nkeys| (1..=2).contains(&nkeys)));
+    let sizes = any_sizes();
+    let first = kani::any_where(|&first| first <= stores.nchunks);
+    let mut pass = Pass::from_raw([Phase::Check as u64, (first as u64) << 32]);
+    let checked = check_piece(
+        &Access::new(&region, &layout),
+        stores.nchunks,
+        sizes,
+        &mut pass,
+        Phase::Zero,
+    );
+    assert!(!stores.written.get() && !region.written.get());
+    let end = stores.nchunks.min(first + sizes.chunks);
+    let fits = (first..end).all(|chunk| stores.used(chunk, layout.record_size).is_some());
+    assert!(checked.is_ok() == fits);
+    if fits {
+        let want = if end == stores.nchunks {
+            (Phase::Zero as u64, 0, CHUNK_HEADER, 0)
+        } else {
+            (Phase::Check as u64, end, 0, 0)
+        };
+        assert!(parts(pass) == want);
+    }
+    kani::cover!(fits && end < stores.nchunks);
+    kani::cover!(!fits && first + 1 < end);
+}
+
+/// One piece of the walk from any cursor of the records over any blocks,
+/// checked against the model of a walk that stops `extra` records past
+/// where the walk stops; the records walked, the chunk, its used mark and
+/// the chunks, for the covers, when the piece succeeds.
+fn walk_piece(extra: usize) -> Option<(usize, usize, usize, usize)> {
+    let stores = Stores::any(2);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, kani::any_where(|&nkeys| (1..=2).contains(&nkeys)));
+    let record = layout.record_size;
+    let sizes = any_sizes();
+    let chunk = kani::any_where(|&chunk| chunk < stores.nchunks);
+    let from: usize = kani::any_where(|&from| from <= PASS_STORE);
+    let count = kani::any_where(|&count: &u64| count < 1 << 40);
+    let mut pass = records_at(chunk, from, count);
+    let mut seen = [(0, 0); PASS_CHUNK_RECORDS];
+    let mut nseen = 0;
+    let mut access = Access::new(&region, &layout);
+    let walked = records_piece(
+        &mut access,
+        stores.nchunks,
+        sizes,
+        &mut pass,
+        Phase::Done,
+        |_, place, hash| {
+            assert!(place.chunk == chunk && nseen < PASS_CHUNK_RECORDS);
+            seen[nseen] = (place.byte, hash);
+            nseen += 1;
+            Ok(())
+        },
+    );
+    let Some(used) = stores.used(chunk, record) else {
+        assert!(walked.is_err() && nseen == 0);
+        return None;
+    };
+    if from < CHUNK_HEADER || from > used || (from - CHUNK_HEADER) % record != 0 {
+        assert!(walked.is_err() && nseen == 0);
+        return None;
+    }
+    let model = Sizes {
+        records: sizes.records + extra,
+        ..sizes
+    };
+    let end = walk_end(from, used, record, model);
+    let records = (end - from) / record;
+    let whole = (0..records)
+        .all(|at| size_field(&stores, chunk, from + at * record) as usize * 8 == record);
+    if !whole {
+        assert!(walked.is_err());
+        return None;
+    }
+    assert!(walked.is_ok() && nseen == records);
+    for (at, &(byte, hash)) in seen[..nseen].iter().enumerate() {
+        assert!(byte == from + at * record && hash == hash_field(&stores, chunk, byte));
+    }
+    let want = after_walk(chunk, end, used, stores.nchunks, count + records as u64);
+    assert!(parts(pass) == want);
+    Some((records, usize::from(end < used), chunk, stores.nchunks))
+}
+
+/// A piece of the walk, P3 to P6: from any cursor of the records over any
+/// blocks, it gives each record from the cursor to where the model says it
+/// stops, in order, with its hash, and moves the cursor as the model says,
+/// counting the records; a cursor that is no record boundary, a chunk
+/// that fails its check or a record whose size is not the table's fails
+/// it.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_piece_of_the_walk_is_the_model() {
+    if let Some((records, short, chunk, nchunks)) = walk_piece(0) {
+        kani::cover!(records == 1 && short == 1);
+        kani::cover!(records == 0 && chunk + 1 < nchunks);
+        kani::cover!(records == 2);
+    }
+}
+
+/// The harness that must fail: the walk's model stopping one record later
+/// than the walk, so that a rig that reaches nothing cannot pass. It has
+/// no cover, which a run that panics would leave unmet.
+#[kani::proof]
+#[kani::unwind(10)]
+#[kani::should_panic]
+fn a_walk_against_a_longer_model_fails() {
+    walk_piece(1);
+}
+
+/// A piece of a cleared key, P3: from any cursor of the records over any
+/// blocks of up to two chunks of records of two keys, it changes nothing
+/// but the key `key`, either, of the records the piece walks, which it
+/// clears, and gives the count of records once the pass is done.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_piece_of_a_cleared_key_is_the_model() {
+    let stores = Stores::any(2);
+    let region = StoreRegion::new(&stores);
+    let nkeys = 2;
+    let layout = pass_layout(&region, nkeys);
+    let record = layout.record_size;
+    let key = kani::any_where(|&key| key < nkeys);
+    let sizes = any_sizes();
+    let chunk = kani::any_where(|&chunk| chunk < stores.nchunks);
+    let from = kani::any_where(|&from| from <= PASS_STORE);
+    let count = kani::any_where(|&count: &u64| count < 1 << 40);
+    let mut pass = records_at(chunk, from, count);
+    let before = stores.words();
+    let cleared = clear_key_piece(&region, &layout, key, &mut pass, sizes);
+    let Some(used) = stores.used(chunk, record).filter(|&used| {
+        from >= CHUNK_HEADER && from <= used && (from - CHUNK_HEADER) % record == 0
+    }) else {
+        assert!(cleared.is_err() && !stores.written.get());
+        return;
+    };
+    let end = walk_end(from, used, record, sizes);
+    let records = (end - from) / record;
+    let whole = (0..records)
+        .all(|at| size_field(&stores, chunk, from + at * record) as usize * 8 == record);
+    if !whole {
+        assert!(cleared.is_err());
+        return;
+    }
+    let want = after_walk(chunk, end, used, stores.nchunks, count + records as u64);
+    assert!(parts(pass) == want);
+    let done = want.0 == Phase::Done as u64;
+    assert!(cleared == Ok(done.then_some(want.3)));
+    // The two chunks of the stores: a call reads no other.
+    for at in 0..2 {
+        for word in 0..PASS_WORDS {
+            let byte = 8 * word;
+            let slot = at == chunk
+                && byte >= from + RECORD_HEADER
+                && byte < end
+                && (byte - from) % record == RECORD_HEADER + key * KEY_SLOT;
+            let now = stores.word(at, word);
+            assert!(now == if slot { 0 } else { before[at][word] });
+        }
+    }
+    assert!(!region.written.get());
+    kani::cover!(records == 2 && key == 1);
+}
+
+/// The piece of a regrowth that clears its new index, P4: from the cursor
+/// of that phase, it stores into the new index the old one's header for
+/// `capacity` records, clears its buckets and goes on to the records,
+/// writing no chunk; a capacity the new index cannot hold fails it with
+/// the new index as it was.
+#[kani::proof]
+fn a_regrowth_clears_its_new_index_in_one_piece() {
+    let stores = Stores::any(2);
+    let from = StoreRegion::new(&stores);
+    let to = StoreRegion::new(&stores);
+    let layout = pass_layout(&from, 1);
+    let capacity: u64 = kani::any();
+    let mut pass = Pass::from_raw([Phase::Zero as u64, CHUNK_HEADER as u64]);
+    let zeroed = regrow_piece(&from, &to, &layout, capacity, &mut pass, any_sizes());
+    assert!(!stores.written.get() && !from.written.get());
+    if capacity > MIN_BUCKETS / 2 {
+        assert!(zeroed.is_err() && !to.written.get());
+        return;
+    }
+    assert!(matches!(zeroed, Ok(None)) && to.cleared.get() && to.nbuckets.get() == 0);
+    assert!(parts(pass) == (Phase::Records as u64, 0, CHUNK_HEADER, 0));
+    let grown = Header::load(&to).validate(INDEX).unwrap();
+    assert!(grown.record_size == layout.record_size && grown.nkeys == layout.nkeys);
+    assert!(to.u64_at(NRECORDS) == 0);
+}
+
+/// The pieces a pass has left by the model, from a cursor in `phase` at
+/// chunk `chunk` and byte `byte` over blocks whose every chunk passes its
+/// check: those of the check, one for a new index when the pass has
+/// one, then one for each started `sizes.records` records of each chunk
+/// from the cursor's, or one for a chunk of none, and one for the walk
+/// past the last chunk when there is none.
+fn left(
+    stores: &Stores,
+    record: usize,
+    sizes: Sizes,
+    zero: bool,
+    phase: u64,
+    chunk: usize,
+    byte: usize,
+) -> u64 {
+    let n = stores.nchunks;
+    let walk = |first: usize, byte: usize| -> u64 {
+        if first >= n {
+            return 1;
+        }
+        let mut pieces = 0;
+        for at in first..n {
+            let from = if at == first { byte } else { CHUNK_HEADER };
+            let records = (stores.used(at, record).unwrap() - from) / record;
+            pieces += records.div_ceil(sizes.records).max(1) as u64;
+        }
+        pieces
+    };
+    match phase {
+        0 => {
+            (n - chunk).div_ceil(sizes.chunks).max(1) as u64
+                + u64::from(zero)
+                + walk(0, CHUNK_HEADER)
+        }
+        1 => 1 + walk(0, CHUNK_HEADER),
+        2 => walk(chunk, byte),
+        _ => 0,
+    }
+}
+
+/// The count of pieces, P3 to P6: over blocks of up to two chunks
+/// whose chunks pass their check, a piece of the check or of the walk,
+/// the pieces that every pass takes, from any of their cursors, leaves
+/// one piece fewer by the model when it leaves work to do, and none when
+/// it ends the pass; the model's count of any cursor, the start's among
+/// them, is within the most pieces. A pass's own pieces are these, but
+/// the one that clears a new index, which goes on to the first record
+/// ([`a_regrowth_clears_its_new_index_in_one_piece`]), and its work on a
+/// record moves no cursor. So no pass passes the count of [`most_pieces`].
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_pass_ends_within_the_most_pieces() {
+    let stores = Stores::any(2);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, 1);
+    let record = layout.record_size;
+    for chunk in 0..stores.nchunks {
+        kani::assume(stores.used(chunk, record).is_some());
+        // Whole records: a size field that is not the table's fails the
+        // walk, which ends the pass.
+        let used = stores.used(chunk, record).unwrap();
+        for at in 0..PASS_CHUNK_RECORDS {
+            let byte = CHUNK_HEADER + at * record;
+            kani::assume(byte >= used || size_field(&stores, chunk, byte) as usize * 8 == record);
+        }
+    }
+    let sizes = any_sizes();
+    let zero: bool = kani::any();
+    let walk: bool = kani::any();
+    let chunk = kani::any_where(|&chunk| chunk <= stores.nchunks);
+    let byte: usize = if walk { kani::any() } else { 0 };
+    if walk {
+        if chunk == stores.nchunks {
+            kani::assume(byte == CHUNK_HEADER);
+        } else {
+            let used = stores.used(chunk, record).unwrap();
+            kani::assume(
+                byte >= CHUNK_HEADER && byte <= used && (byte - CHUNK_HEADER) % record == 0,
+            );
+        }
+    }
+    let phase = if walk { Phase::Records } else { Phase::Check } as u64;
+    let before = left(&stores, record, sizes, zero, phase, chunk, byte);
+    assert!(before <= most_pieces(stores.nchunks, sizes, PASS_CHUNK_RECORDS));
+    let start = left(&stores, record, sizes, zero, Phase::Check as u64, 0, 0);
+    assert!(start <= most_pieces(stores.nchunks, sizes, PASS_CHUNK_RECORDS));
+    let mut pass = Pass::from_raw([phase, (chunk as u64) << 32 | byte as u64]);
+    let access = Access::new(&region, &layout);
+    let piece = if walk {
+        records_piece(
+            &mut { access },
+            stores.nchunks,
+            sizes,
+            &mut pass,
+            Phase::Done,
+            |_, _, _| Ok(()),
+        )
+    } else {
+        let next = if zero { Phase::Zero } else { Phase::Records };
+        check_piece(&access, stores.nchunks, sizes, &mut pass, next)
+    };
+    assert!(piece.is_ok());
+    let (phase, chunk, byte, _) = parts(pass);
+    let after = left(&stores, record, sizes, zero, phase, chunk, byte);
+    assert!(after + 1 == before);
+    kani::cover!(after > 2);
+    kani::cover!(after == 0);
+}
+
+/// A piece of a cleared key from a cursor of any two words over any
+/// blocks: every read and write stays inside the blocks.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_cleared_key_from_any_cursor_stays_in_its_blocks() {
+    let stores = Stores::any(2);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, kani::any_where(|&nkeys| (1..=2).contains(&nkeys)));
+    let mut pass = Pass::from_raw(kani::any());
+    let _ = clear_key_piece(
+        &region,
+        &layout,
+        kani::any(),
+        &mut pass,
+        Sizes {
+            chunks: 2,
+            records: 1,
+        },
+    );
+}
+
+/// A piece of a regrowth from a cursor of any two words over any blocks:
+/// every read and write stays inside the blocks.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_regrowth_from_any_cursor_stays_in_its_blocks() {
+    let stores = Stores::any(2);
+    let from = StoreRegion::new(&stores);
+    let to = StoreRegion::new(&stores);
+    let layout = pass_layout(&from, 1);
+    let mut pass = Pass::from_raw(kani::any());
+    let _ = regrow_piece(
+        &from,
+        &to,
+        &layout,
+        kani::any(),
+        &mut pass,
+        Sizes {
+            chunks: 2,
+            records: 1,
+        },
+    );
+}
+
+/// The check of a cursor reads nothing of the table: any two words and
+/// any count of chunks fail, or give a phase of the pass with a place in
+/// it.
+#[kani::proof]
+fn a_cursor_that_passes_its_check_lies_in_its_phase() {
+    let pass = Pass::from_raw(kani::any());
+    let chunks = kani::any();
+    let [_, place] = pass.raw();
+    let (chunk, byte) = (
+        (place >> 32) as usize,
+        (place & u64::from(u32::MAX)) as usize,
+    );
+    if let Ok(phase) = pass.check(super::pass::REGROW, chunks) {
+        match phase {
+            Phase::Check => {
+                assert!(byte == 0 && chunk <= chunks);
+            }
+            Phase::Zero => {
+                assert!(chunk == 0 && byte == CHUNK_HEADER);
+            }
+            Phase::Records => {
+                assert!(chunk <= chunks && byte >= CHUNK_HEADER);
+            }
+            Phase::Done => {}
+        }
+        kani::cover!(phase == Phase::Records);
+    }
+}

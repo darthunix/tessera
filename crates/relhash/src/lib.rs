@@ -111,6 +111,12 @@
 //! - **For joins.** The [`bloom`] filter of a table's keys, alone or
 //!   shared; the [`Marks`] of the records a RIGHT or FULL join matched,
 //!   with [`Table::mark`] and [`Table::scan_unmarked`].
+//! - **Passes in pieces.** A pass over every record of a table can run
+//!   one bounded piece a call, its place kept in a [`Pass`] that the
+//!   caller holds between the calls, so that the caller can do other
+//!   work, such as checking whether its user cancelled, between two
+//!   pieces: [`TableMut::regrow_piece`] and [`TableMut::clear_key_piece`].
+//!   The pass in one call is its pieces run to their end.
 //! - **Masks and errors.** [`RowMask`] and [`RowMaskView`]; [`Error`],
 //!   [`Kind`] and [`Rule`].
 //!

@@ -721,6 +721,16 @@ the steps between pieces are new. A pass that cannot keep it stops the
 work, and the rule is the maintainer's question, in a pull request of
 its own.
 
+The cleared key keeps its loop over a chunk's records instruction for
+instruction. The regrowth's loop over the records keeps its machine
+code but for the walk down a chain, inlined into it, which has one
+instruction more, 47 against 46: a move of the constant 64 that the
+compiler no longer keeps in a register. Four forms of the code were
+tried, the last two changed nothing, and beside it the link of a record
+into its bucket is three instructions shorter, 42 against 45. The
+maintainer accepted it on 2026-11-30, its cost left to the counts of
+the passes.
+
 ### The entry points of the headers
 
 Each of P1 to P6 keeps its name and gains, before its status, `uint64
@@ -830,21 +840,35 @@ in its documentation.
   `K` records of it, and one of the publication; a harness shows that
   no pass over its tables passes the count, and the check of a state
   fails a count past it.
-- **The passes of `relhash`**, over tables of up to four chunks and
-  eight records: the check comes before any change; each piece keeps its
-  bound; every chunk and byte is visited once and in order. The result
-  is checked against a model written apart from the code. For P3, over
-  any key of the record: that key of every record is 0, its NULL bit and
-  every other byte are as they were, and the count the call gives is the
-  count of records. For P4, every record is found by its keys through
-  the new index, the records of one key lie next to each other in their
-  chain, the count of records is right, and the chunks' bytes but the
-  next fields are as they were. For P5 and P6, the filter's words are
-  the OR of the bits of every record's hash. A cursor of any value gives
-  an error, or an end in a bounded count of pieces, writing only inside
-  the blocks. These proofs run over a region of the proofs that keeps
-  its stores, a byte array of up to four chunks and an index of the
-  least size, 1024 buckets (`MIN_BUCKETS`), about 4 KiB, beside
+- **The passes of `relhash`**, one piece at a time, over tables of up
+  to four chunks of two records. A piece of the check writes nothing,
+  fails exactly at a chunk that fails the model's check, and moves the
+  cursor on. A piece of the walk gives each record from the cursor to
+  where the model says it stops, in order, with its hash, and moves the
+  cursor and the count as the model says. A piece of P3 changes nothing
+  but the key of the records it walks, which it clears. The piece of P4
+  that clears the new index stores the header for the new capacity and
+  writes no chunk. From any cursor of a pass, a piece that leaves work
+  to do leaves one piece fewer by a model of the pieces left, and that
+  model's count of any cursor is within the most. By induction over the
+  pieces, a pass from its start checks every chunk before its first
+  change, visits every record once and in order, and ends within the
+  most pieces. A piece from a cursor of any value reads and writes only
+  inside the blocks. A whole pass against a model in one harness, P3
+  over four chunks, ran past half an hour, so the results of whole
+  passes are compared with models written apart from the code by the
+  property tests instead: for P3, every key cleared and every other
+  byte as it was, and the count; for P4, every record found by its keys
+  through the new index, next to each other in their chain, the count,
+  and the chunks' bytes but the next fields as they were; for P5 and
+  P6, the filter's words, the OR of the bits of every record's hash.
+  These proofs run over a region of the proofs that keeps
+  its stores: up to four chunks of two records, and an index of the
+  least size, 1024 buckets (`MIN_BUCKETS`), of which it keeps the
+  header's bytes and the buckets written, any value for the others
+  until the buckets are cleared and 0 after, so that no proof walks
+  4 KiB. The pieces take one or two records and two or four chunks, so
+  that these tables are walked in several pieces. It lives beside
   `AnyRegion`,
   which answers every load with any value and only shows memory safety;
   it lives in the proofs' module, under the contract's rules "One way
@@ -1037,10 +1061,12 @@ Each step is a pull request.
 - `crates/tessera-core/src/pieces.rs`, `pieces/proofs.rs`: the driver.
 - `crates/tessera-kernels/src/sort.rs`, `sort/pieces.rs`,
   `sort/proofs.rs`, `order.rs`: the sort and its items.
-- `crates/relhash/src/table/writer.rs`, `bloom.rs`, `mod.rs`,
-  `owned.rs`, `record.rs`, `proofs.rs`, `loom/filter.rs`,
-  `tests/world.rs`, `tests/damage.rs`, `tests/arguments.rs`,
-  `crates/relhash/fuzz/src/lib.rs`: the passes and their checks.
+- `crates/relhash/src/table/pass.rs`, `writer.rs`, `bloom.rs`,
+  `mod.rs`, `owned.rs`, `record.rs`, `header.rs`, `proofs.rs`,
+  `loom/filter.rs`, `tests/pass.rs`, `tests/world.rs`,
+  `tests/damage.rs`, `tests/arguments.rs`,
+  `crates/relhash/src/error.rs`, `crates/relhash/fuzz/src/lib.rs`: the
+  passes and their checks.
 - `crates/tessera-capi/src/c/sort.rs`, `table.rs`, `tests/table.rs`,
   `benches/support/tabling_large.rs`: the entry points.
 - `include/tessera/kernels.h`, `sort.h`, `table.h`, `kernel_ops.h`;

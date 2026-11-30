@@ -10,7 +10,8 @@ pass in one call SHALL be that form run to its end. The scan of a
 table's records SHALL also have a form that stops at the end of a
 chunk, of which the scan of today is the run to its end with the same
 cursor. The documentation
-of [`TableMut`](../../../crates/relhash/src/table/mod.rs),
+of [`Pass`](../../../crates/relhash/src/table/pass.rs),
+[`TableMut`](../../../crates/relhash/src/table/mod.rs),
 [`Table`](../../../crates/relhash/src/table/mod.rs) and
 [`SharedFilter`](../../../crates/relhash/src/table/bloom.rs) SHALL hold
 the rules of each form: its cursor, its pieces and their bounds, what

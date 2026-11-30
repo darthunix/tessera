@@ -83,6 +83,7 @@ pub relhash::Rule::PayloadRows
 pub relhash::Rule::PayloadShape
 pub relhash::Rule::PayloadWord
 pub relhash::Rule::PayloadWords
+pub relhash::Rule::Phase
 pub relhash::Rule::RecordBytes
 pub relhash::Rule::RecordFit
 pub relhash::Rule::RecordRoom
@@ -171,6 +172,12 @@ impl core::marker::Send for relhash::OwnedTable
 pub struct relhash::Partitions<'a>
 pub relhash::Partitions::chunks: &'a [u32]
 pub relhash::Partitions::shift: u32
+pub struct relhash::Pass
+impl relhash::Pass
+pub fn relhash::Pass::from_raw(raw: [u64; 2]) -> Self
+pub const fn relhash::Pass::most_pieces(chunks: usize) -> u64
+pub fn relhash::Pass::raw(self) -> [u64; 2]
+pub fn relhash::Pass::start() -> Self
 pub struct relhash::PayloadColumns<'a>
 impl<'a> relhash::PayloadColumns<'a>
 pub fn relhash::PayloadColumns<'a>::get(&self, column: usize, row: usize) -> (u64, bool)
@@ -253,6 +260,7 @@ pub fn relhash::TableMut<'a>::append<K: relhash::KeySource + ?core::marker::Size
 pub fn relhash::TableMut<'a>::append_columns<K: relhash::KeySource + ?core::marker::Sized>(&mut self, chunk: usize, columns: &relhash::PayloadColumns<'_>, batch: &mut relhash::Batch<'_, K>) -> core::result::Result<usize, relhash::Error>
 pub unsafe fn relhash::TableMut<'a>::attach_mut(index: *mut u8, len: usize, chunks: relhash::Chunks<'a>) -> core::result::Result<Self, relhash::Error>
 pub fn relhash::TableMut<'a>::clear_key(&mut self, key: usize) -> core::result::Result<u64, relhash::Error>
+pub fn relhash::TableMut<'a>::clear_key_piece(&mut self, key: usize, pass: &mut relhash::Pass) -> core::result::Result<core::option::Option<u64>, relhash::Error>
 pub unsafe fn relhash::TableMut<'a>::create(index: *mut u8, len: usize, config: &relhash::TableConfig, capacity: u64, chunks: relhash::Chunks<'a>) -> core::result::Result<Self, relhash::Error>
 pub fn relhash::TableMut<'a>::each_payload(&mut self, refs: &[u32], rows: &relhash::RowMaskView<'_>, each: impl core::ops::function::FnMut(usize, &mut [u8])) -> core::result::Result<(), relhash::Error>
 pub fn relhash::TableMut<'a>::find_or_insert<K: relhash::KeySource + ?core::marker::Sized>(&mut self, chunk: usize, batch: &mut relhash::Batch<'_, K>, inserted: &mut relhash::RowMask<'_>) -> core::result::Result<usize, relhash::Error>
@@ -265,6 +273,7 @@ pub fn relhash::TableMut<'a>::payload_mut(&mut self, reference: u32) -> core::re
 pub fn relhash::TableMut<'a>::payload_ptrs(&mut self, refs: &[u32], rows: &relhash::RowMaskView<'_>, out: &mut [*mut u8]) -> core::result::Result<(), relhash::Error>
 pub fn relhash::TableMut<'a>::payloads(&mut self) -> relhash::PayloadCursor<'_>
 pub unsafe fn relhash::TableMut<'a>::regrow(&mut self, index: *mut u8, len: usize, capacity: u64) -> core::result::Result<(), relhash::Error>
+pub unsafe fn relhash::TableMut<'a>::regrow_piece(&mut self, index: *mut u8, len: usize, capacity: u64, pass: &mut relhash::Pass) -> core::result::Result<bool, relhash::Error>
 pub fn relhash::TableMut<'a>::scan(&self, cursor: &mut relhash::Cursor, out: &mut [u32]) -> core::result::Result<usize, relhash::Error>
 impl<'a> core::ops::deref::Deref for relhash::TableMut<'a>
 pub type relhash::TableMut<'a>::Target = relhash::Table<'a>
@@ -279,6 +288,8 @@ pub const relhash::MAX_CHUNK_LEN: usize
 pub const relhash::MAX_KEYS: usize
 pub const relhash::MAX_PARTITIONS: usize
 pub const relhash::MAX_PAYLOAD_COLUMNS: usize
+pub const relhash::PASS_CHUNKS: usize
+pub const relhash::PASS_RECORDS: usize
 pub const relhash::RECORD_HASH_OFFSET: usize
 pub const relhash::RECORD_HEADER: usize
 pub const relhash::RECORD_NEXT_OFFSET: usize

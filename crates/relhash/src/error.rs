@@ -299,6 +299,8 @@ rules! {
     /// An owning table that holds the most records a find or insert may
     /// make.
     MostRecords,
+    /// A cursor of a pass in pieces whose phase is not one of its pass's.
+    Phase,
 }
 
 /// Every rule, for the tests that look for a case of each.
@@ -573,6 +575,7 @@ impl fmt::Display for Error {
                 f,
                 "a table of {a} records holds the most a find or insert may make"
             ),
+            Rule::Phase => write!(f, "table pass cursor in phase {a}, which its pass has not"),
         }
     }
 }
