@@ -69,7 +69,7 @@ The words used below:
       other change; its path in `docs/node.md` and its place in
       `docs/runtime.md`. Check: `make installcheck`, which builds the
       Parquet module too; `.github/scripts/check-specs.sh`
-- [ ] 2.3 `.github/entry-points.txt`, every entry point that
+- [x] 2.3 `.github/entry-points.txt`, every entry point that
       `libtessera_capi.a`, `libtessera_parquet.a` and
       `libtessera_parquet_testing.a` define, with its class; P1 to P6
       of the class `whole`, which the script accepts until 5.5 takes it
