@@ -243,10 +243,7 @@ whole as the code changes.
   with an invalid argument, and which the scan's C gives (L7); and their
   conversion to the stored unit, which keeps that order (a floor of a
   division by a positive scale, plus a shift), so the sort of today
-  becomes that check and no sort is left. Each value that a window or
-  a dictionary tests is then found among them by halving, at most 64
-  steps (`tess_parquet_window_test`, `tess_parquet_group_ruled_out`).
-  The core
+  becomes that check and no sort is left. The core
   walks every element of such an array in one go, for each row, with
   no check (`ExecEvalScalarArrayOp` in `execExprInterp.c`).
 - **A12. The parts of the plan or of an expression**, whose count the

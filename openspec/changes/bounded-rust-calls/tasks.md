@@ -84,7 +84,7 @@ The words used below:
       makes, such as one of `c/int.rs`. Check: the script passes, and
       each case of its test fails and names the entry point; on Linux
       and on macOS
-- [ ] 2.4 The review of every class of the list, the contract's rule
+- [x] 2.4 The review of every class of the list, the contract's rule
       "A class is read in the code", its report kept for the pull
       request; a class it corrects corrected. Check: the review of the
       contract
