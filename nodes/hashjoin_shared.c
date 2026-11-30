@@ -109,7 +109,10 @@ attach_shared_table(TessHashJoinState *state)
 	join_reserve_values(state, Max(state->parallel.shared->nvalue_chunks, 1));
 	bases = dsa_get_address(area, state->parallel.shared->value_directory);
 	for (int chunk = 0; chunk < state->parallel.shared->nvalue_chunks; chunk++)
+	{
+		tess_loop_turn("value attach");
 		state->values.bases[chunk] = dsa_get_address(area, bases[chunk]);
+	}
 	state->values.lens = NULL;
 	state->values.nchunks = state->parallel.shared->nvalue_chunks;
 }
@@ -308,12 +311,14 @@ size_shared_table(TessHashJoinState *state)
 			records += held;
 		}
 		nchunks = 0;
+		/* Before the limit of chunks is checked: a turn every chunk. */
 		for (int participant = 0; participant < state->parallel.shared->participants; participant++)
 			for (block = *join_participant_list(state, participant, false);
 				 DsaPointerIsValid(block);)
 			{
 				JoinChunk  *header = dsa_get_address(area, block);
 
+				tess_loop_turn("chunk numbers");
 				header->number = nchunks++;
 				block = header->next;
 			}
@@ -364,12 +369,14 @@ size_shared_table(TessHashJoinState *state)
 									   sizeof(dsa_pointer)),
 							  DSA_ALLOC_ZERO | DSA_ALLOC_HUGE);
 	bases = dsa_get_address(area, state->parallel.shared->value_directory);
+	/* Value chunks are numbered apart, past the limit of a table's chunks: a turn every chunk. */
 	for (int participant = 0; participant < state->parallel.shared->participants; participant++)
 		for (block = *join_participant_list(state, participant, true);
 			 DsaPointerIsValid(block);)
 		{
 			JoinChunk  *header = dsa_get_address(area, block);
 
+			tess_loop_turn("value directory");
 			if (header->number >= (uint64) state->parallel.shared->nvalue_chunks ||
 				DsaPointerIsValid(bases[header->number]))
 				elog(ERROR, "TessHashJoin found value chunk %llu out of the directory",
@@ -378,8 +385,11 @@ size_shared_table(TessHashJoinState *state)
 			block = header->next;
 		}
 	for (int chunk = 0; chunk < state->parallel.shared->nvalue_chunks && !split; chunk++)
+	{
+		tess_loop_turn("value check");
 		if (!DsaPointerIsValid(bases[chunk]))
 			elog(ERROR, "TessHashJoin is missing value chunk %d of its table", chunk);
+	}
 	if (split)
 		make_rounds(state);
 	attach_shared_table(state);
@@ -467,10 +477,12 @@ join_free_shared_table(TessHashJoinState *state)
 	{
 		dsa_pointer *head = join_participant_list(state, list / 2, list % 2 == 1);
 
+		/* The head moves before its block is freed: a turn leaves the list whole. */
 		while (DsaPointerIsValid(*head))
 		{
 			dsa_pointer block = *head;
 
+			tess_loop_turn("table free");
 			*head = ((JoinChunk *) dsa_get_address(join_query_dsa(state), block))->next;
 			dsa_free(join_query_dsa(state), block);
 		}
@@ -910,7 +922,10 @@ shared_switch(TessHashJoinState *state, uint32 partitions)
 	if (!DsaPointerIsValid(block))
 		elog(ERROR, "TessHashJoin found its shared table split without a filter");
 	spill->bloom = dsa_get_address(area, block);
-	/* Only this participant takes from its lists before SIZE. */
+	/*
+	 * Only this participant takes from its lists before SIZE. A list's head
+	 * moves before its block is freed, so that a turn leaves it whole.
+	 */
 	for (block = *join_own_list(state, false); DsaPointerIsValid(block);)
 	{
 		JoinChunk  *header = dsa_get_address(area, block);
@@ -920,20 +935,21 @@ shared_switch(TessHashJoinState *state, uint32 partitions)
 		join_split_chunk(state, (char *) header + JOIN_CHUNK_HEADER, header->len,
 					state->values.bases, NULL, 0);
 		join_shared_count(state, -record_chunk_cost(header->len, state->record_size));
+		*join_own_list(state, false) = next;
 		dsa_free(area, block);
 		block = next;
 	}
-	*join_own_list(state, false) = InvalidDsaPointer;
 	for (block = *join_own_list(state, true); DsaPointerIsValid(block);)
 	{
 		JoinChunk  *header = dsa_get_address(area, block);
 		dsa_pointer next = header->next;
 
+		tess_loop_turn("split values");
 		join_shared_count(state, -(int64) (JOIN_CHUNK_HEADER + header->len));
+		*join_own_list(state, true) = next;
 		dsa_free(area, block);
 		block = next;
 	}
-	*join_own_list(state, true) = InvalidDsaPointer;
 	/* The values of the chunks split are the partitions' now. */
 	if (state->values.bases != NULL)
 		memset(state->values.bases, 0, sizeof(char *) * state->values.slots);
@@ -1067,6 +1083,7 @@ shared_flush_partition(TessHashJoinState *state, int partition, bool write)
 		int			number = part->values[value];
 		JoinChunk  *header = dsa_get_address(area, side->value_pointers[number]);
 
+		tess_loop_turn("value hand");
 		header->next = *join_own_list(state, true);
 		*join_own_list(state, true) = side->value_pointers[number];
 		side->value_pointers[number] = InvalidDsaPointer;
@@ -1173,6 +1190,7 @@ shared_outer(TessHashJoinState *state)
 	/* Every tail to disk: the others read them. */
 	for (int partition = 0; partition < spill->npartitions; partition++)
 	{
+		tess_loop_turn("shared tails");
 		join_side_flush(state, &spill->probe, partition);
 		join_side_forget(&spill->probe, partition);
 	}
@@ -1331,9 +1349,14 @@ round_release(dsa_area *area, JoinRound *round)
 	{
 		dsa_pointer *chunks = dsa_get_address(area, round->directory);
 
+		/* Each slot cleared as its block is freed: a turn leaves the directory whole. */
 		for (int chunk = 0; chunk < round->nchunks; chunk++)
+		{
+			tess_loop_turn("round release");
 			if (DsaPointerIsValid(chunks[chunk]))
 				dsa_free(area, chunks[chunk]);
+			chunks[chunk] = InvalidDsaPointer;
+		}
 		dsa_free(area, round->directory);
 		round->directory = InvalidDsaPointer;
 	}
@@ -1342,8 +1365,12 @@ round_release(dsa_area *area, JoinRound *round)
 		dsa_pointer *values = dsa_get_address(area, round->values);
 
 		for (int number = 0; number < round->nvalues; number++)
+		{
+			tess_loop_turn("round values release");
 			if (DsaPointerIsValid(values[number]))
 				dsa_free(area, values[number]);
+			values[number] = InvalidDsaPointer;
+		}
 		dsa_free(area, round->values);
 		round->values = InvalidDsaPointer;
 	}
@@ -1566,6 +1593,7 @@ round_attach(TessHashJoinState *state, JoinSpill *spill, JoinRound *round)
 	join_reserve_chunks(state, Max(round->nchunks, 1));
 	for (int chunk = 0; chunk < round->nchunks; chunk++)
 	{
+		tess_loop_turn("round attach");
 		state->chunk_bases[chunk] = dsa_get_address(area, chunks[chunk]);
 		state->chunk_lens[chunk] = lens[chunk];
 	}
@@ -1575,8 +1603,11 @@ round_attach(TessHashJoinState *state, JoinSpill *spill, JoinRound *round)
 	spill->round_values = MemoryContextAllocZero(spill->part_context,
 												 sizeof(char *) * Max(round->nvalues, 1));
 	for (int number = 0; number < round->nvalues; number++)
+	{
+		tess_loop_turn("round values");
 		if (DsaPointerIsValid(values[number]))
 			spill->round_values[number] = dsa_get_address(area, values[number]);
+	}
 	state->values.bases = spill->round_values;
 	state->values.lens = (Size *) (values + Max(round->nvalues, 1));
 	state->values.nchunks = round->nvalues;
@@ -1779,6 +1810,7 @@ join_shared_next_partition(TessHashJoinState *state)
 		switch (action.kind)
 		{
 			case TESS_SHARED_VISIT:
+				tess_loop_turn("partition visit");
 				event.kind = TESS_SHARED_VISITED;
 				event.flag = shared_has_outer(spill, partition) ? 1 : 0;
 				break;

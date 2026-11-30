@@ -1760,10 +1760,12 @@ join_side_forget(SpillSide *side, int partition)
 	}
 	part->nchunks = 0;
 	side->current[partition] = 0;
+	/* Value chunks are numbered by the whole spill: a turn every chunk. */
 	for (int index = 0; index < part->nvalues; index++)
 	{
 		int			number = part->values[index];
 
+		tess_loop_turn("values forget");
 		if (side->value_bases[number] != NULL)
 			side_free_values(side, partition, number);
 	}
@@ -1855,7 +1857,10 @@ end_partition(TessHashJoinState *state)
 	spill->multipass = false;
 	spill->final_pass = false;
 	for (int index = 0; index < spill->nloaded; index++)
+	{
+		tess_loop_turn("partition loaded");
 		spill->build.value_bases[spill->loaded_values[index]] = NULL;
+	}
 	spill->nloaded = 0;
 	side_release(&spill->build, partition);
 	side_release(&spill->probe, partition);
@@ -1886,7 +1891,10 @@ drop_piece(TessHashJoinState *state)
 	JoinSpill  *spill = state->spill;
 
 	for (int index = 0; index < spill->nloaded; index++)
+	{
+		tess_loop_turn("piece loaded");
 		spill->build.value_bases[spill->loaded_values[index]] = NULL;
+	}
 	spill->nloaded = 0;
 	MemoryContextReset(spill->part_context);
 	MemoryContextReset(state->table_context);
@@ -2168,7 +2176,10 @@ start_level(TessHashJoinState *state, int partition, const TessJoinBelow *below)
 							 NULL, 0);
 	}
 	for (int index = 0; index < parent->nloaded; index++)
+	{
+		tess_loop_turn("level loaded");
 		from->value_bases[parent->loaded_values[index]] = NULL;
+	}
 	parent->nloaded = 0;
 	MemoryContextReset(spill->part_context);
 	side_release(from, partition);
@@ -2184,15 +2195,26 @@ level_free(JoinSpill *spill)
 
 	part_close(&spill->reader);
 	part_close(&spill->build_reader);
-	/* A shared side's chunks still its own go back to the shared memory. */
+	/*
+	 * A shared side's chunks still its own go back to the shared memory, a
+	 * turn every chunk, each slot cleared as its block is freed.
+	 */
 	if (build->area != NULL)
 	{
 		for (int index = 0; index < build->nchunks; index++)
+		{
+			tess_loop_turn("level chunks");
 			if (DsaPointerIsValid(build->pointers[index]))
 				dsa_free(build->area, build->pointers[index]);
+			build->pointers[index] = InvalidDsaPointer;
+		}
 		for (int number = 0; number < build->value_slots; number++)
+		{
+			tess_loop_turn("level values");
 			if (DsaPointerIsValid(build->value_pointers[number]))
 				dsa_free(build->area, build->value_pointers[number]);
+			build->value_pointers[number] = InvalidDsaPointer;
+		}
 	}
 	tess_spill_release(spill->build.file);
 	tess_spill_release(spill->probe.file);
