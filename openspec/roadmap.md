@@ -83,7 +83,11 @@ same day, after a full count of ClickBench at equal memory, he placed
 the first out of turn; its cause was the Parquet reader, not the
 grouping, and it was done as `parquet-forward-gaps`; and he took that
 change's finding of the clause pass next, done as
-`parquet-clause-pass`. The queue:
+`parquet-clause-pass`. On 2026-11-30, after a profile of ClickBench's
+Q29, he took `pg-regex` out of turn, an engine of regular expressions
+with PostgreSQL's answers as a crate of its own, and placed
+`regexp-replace-batch`, Tessera's batch function on it, after it. The
+queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -259,6 +263,58 @@ faults, and S3R makes each race a case with a name.
   each requirement
 
 ## Entries
+
+### pg-regex
+
+An engine of regular expressions with PostgreSQL's answers, a crate of
+its own. It is the change `pg-regex`.
+
+- **What:** The crate `pg-regex`, meant for use outside Tessera, which
+  compiles a pattern of PostgreSQL's advanced syntax when it is made of
+  the forms it takes and refuses every other, finds over a batch of
+  strings the match and the groups PostgreSQL finds, and writes the
+  string `regexp_replace` returns, with no memory taken by a call; a
+  tool that puts PostgreSQL's answers into its tests.
+- **Why:** ClickBench's Q29 groups by a `regexp_replace` of `Referer`
+  and took 178.5 s with Tessera on 2026-11-30, about 800 billion
+  cycles against pg_duckdb's 156.5 billion; 87 per cent of it is the
+  core's function, a row at a time. The engines of the Rust ecosystem
+  divide a match among its groups by Perl's rule, not PostgreSQL's.
+- **Known:** The design of the change.
+- **Depends on:** nothing.
+- **Capabilities:** a new one, pg-regex
+- **Size:** an OpenSpec change, with a measurement plan.
+
+### regexp-replace-batch
+
+`regexp_replace` as a batch function of Tessera, on `pg-regex`.
+
+- **What:** A batch function of `regexp_replace(text, text, text)` with
+  a constant pattern and replacement: the patterns compiled once and
+  kept for the session, as the core keeps its own, and compiled by the
+  core too, once, at the first row the core would evaluate, so that its
+  errors, "too complex" among them, stay the core's, and a query of no
+  row raises none; the string read in the bytes form; a pattern the
+  crate refuses, a collation that is not deterministic and a server not
+  in UTF-8 left to the core's function a row. Its checks: every row of
+  the suites checked against the core's function in builds with
+  assertions, random queries of `tessera-crosscheck` with patterns of
+  the crate's forms, and the values of Q29 over all of `hits.parquet`
+  compared with the core's a row. Then Q29 counted against pg_duckdb.
+- **Why:** The profile of Q29 of 2026-11-30: the core's function is 87
+  per cent of the query, some 8 600 cycles a row. The query reads
+  `Referer` twice too, once for the core's function as `Datum` values,
+  3.3 per cent, and once in the bytes form. The rest of the query, 9.4
+  per cent once the core's function and those `Datum` values are left
+  out, is about 75 billion cycles, so the function has about 1 000 a
+  row to come level with pg_duckdb.
+- **Known:** The kernels' calls keep nothing from one batch to the
+  next, so the compiled patterns need a cache of their own, which the
+  "Not placed" item of LIKE's searchers made anew each call would share.
+  Compiling a pattern takes memory through Rust's allocator.
+- **Depends on:** `pg-regex`.
+- **Capabilities:** string-bytes
+- **Size:** an OpenSpec change, with a measurement plan.
 
 ### parquet-reader-boundary
 
@@ -2926,13 +2982,6 @@ becomes an entry, joins one, or is dropped.
   query with a selective clause the source does not take before
   changing it.
 
-- **A grouping key of `REGEXP_REPLACE` computed row by row** (the full
-  count of ClickBench of 2026-11-29). Q29 groups by
-  `REGEXP_REPLACE(Referer, ...)`, the core's function, called for each
-  row with a `Referer` that is not empty, and passes the timeout of 60 s
-  with Tessera; pg_duckdb takes
-  156.5 billion cycles. Suggested: a batch function of regular
-  expressions, or leave the query to the core's function.
 - **LIKE's searchers made anew each call** (a finding of the change
   `like-substring-search`, task 4.1). `tess_text_like` parses its
   pattern and makes the `memmem` searchers of its inner pieces once a

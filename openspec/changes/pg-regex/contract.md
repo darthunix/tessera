@@ -1,0 +1,69 @@
+# pg-regex: the architecture contract
+
+`pg-regex` is an engine of regular expressions that gives PostgreSQL's
+answers, a crate meant for use outside Tessera. These rules keep it
+free of the code around it, keep its answers PostgreSQL's or none, and
+keep its calls safe to make from a hot loop. Each rule says what must
+not happen and why; how the code is laid out is left to the work.
+
+## Rules
+
+### Free of Tessera and of PostgreSQL
+The crate's library depends on no crate of Tessera and on no code of
+PostgreSQL, and on `regex-automata` and `regex-syntax` alone, its tests
+on the workspace's `alloc-count` only under `cfg(count_allocations)`,
+so that it builds and ships by itself and its answers are checked with
+no code of Tessera between it and PostgreSQL.
+- **Checked by:** pending
+
+### No unsafe code
+The crate has no unsafe code, so that a fault in its parser or its
+walks is a wrong answer or an error, never a fault of memory in the
+process that calls it.
+- **Checked by:** pending
+
+### PostgreSQL's answer or a refusal
+No pattern the crate takes that PostgreSQL compiles has, for a string of
+valid UTF-8 without U+0000, a match or a group other than PostgreSQL's
+in a server in UTF-8 under a deterministic collation, so that a caller
+that leaves every refused pattern to PostgreSQL gives PostgreSQL's
+answers everywhere.
+- **Checked by:** pending
+
+### No memory in a call
+Once a pattern and its replacement are compiled, no call over strings
+takes memory, also when it fails, so that a caller can make it inside
+a loop over rows, or over memory it owns, without a cost a row and
+without the abort of Rust's allocator when memory runs out.
+- **Checked by:** pending
+
+### A reference apart from the engine
+The model the property tests compare the crate with shares no code
+with the crate's tree, automata or division, only the parsed pattern,
+so that a fault of the tree or the division cannot hide in both.
+- **Checked by:** agent review — list every item of the crate that the
+  model's module uses; any item but the parsed pattern and its parser
+  fails the rule
+
+## Forecast
+
+- **Flags such as `i`, `g` or `n`.** The parser, the automata it
+  builds, and for `g` the call over a string; not the tree or the
+  division.
+- **Quantifiers that prefer the shortest.** The tree's rule of mixed
+  preferences, a division that gives the left part its shortest piece,
+  the search of the match; not the automata or the replacement.
+- **A quantified group that captures, or `|` over one.** Nodes of
+  iteration and alternation in the tree and their divisions; not the
+  parser's forms of characters or the automata.
+- **Other functions: `~`, `regexp_match`, `regexp_like`, `substring`
+  by a pattern.** New calls over the same compiled pattern; the match
+  without the division where no group is asked for.
+- **A C API.** Entry points in the C API of Tessera over this crate's
+  calls; not this crate.
+- **A new major version of `regex-automata`.** The building and the
+  walks of the automata and the snapshot of the public API; not the
+  parser, the tree or the division.
+- **A release of PostgreSQL that changes its answers.** The corpus of
+  answers and the forms taken; a form whose answers differ between the
+  supported releases is refused.
