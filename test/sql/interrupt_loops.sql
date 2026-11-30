@@ -75,6 +75,10 @@ SELECT loop_cancelled(:'loop_module', 'partition loaded', $$SELECT count(*), sum
 SET work_mem = '64kB';
 SELECT loop_turns(:'loop_module', 'level loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
 SELECT loop_cancelled(:'loop_module', 'level loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+-- The split's own: the values of a group of a partition read back, done
+-- when its records are.
+SELECT loop_turns(:'loop_module', 'group loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'group loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
 SET work_mem = '256kB';
 SELECT loop_turns(:'loop_module', 'piece loaded', $$SELECT count(*), sum(length(s.t)) FROM loop_outer o JOIN loop_skew s ON o.k = s.k$$) > 1 AS turns;
 SELECT loop_cancelled(:'loop_module', 'piece loaded', $$SELECT count(*), sum(length(s.t)) FROM loop_outer o JOIN loop_skew s ON o.k = s.k$$);
@@ -236,6 +240,9 @@ SELECT loop_turns(:'loop_module', 'run rows', $$SELECT k FROM loop_groups ORDER 
 SELECT loop_cancelled(:'loop_module', 'run rows', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$);
 SELECT loop_turns(:'loop_module', 'run free', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$) > 1 AS turns;
 SELECT loop_cancelled(:'loop_module', 'run free', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$);
+-- The steps of the merge of the runs, a pass after another.
+SELECT loop_turns(:'loop_module', 'merge steps', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'merge steps', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$);
 
 -- The set of an IN condition over a constant array of 100,000 elements
 -- that has no small limit: the copy of its elements into the set's keys
@@ -266,6 +273,32 @@ DROP FOREIGN TABLE loop_parquet;
 DROP SERVER loop_pq;
 DROP FUNCTION parquet_test_write(text, text);
 DROP EXTENSION tessera_parquet;
+
+-- The planner's walk over the common values of a join's inner key, the
+-- bounds by which it expects the join to prune the partitions of its
+-- outer side; the statistics hold no more than their target only when
+-- ANALYZE made them. And an index-only scan's candidates, which a lossy
+-- index's recheck may refuse, so that the batch's 64 rows bound them not.
+CREATE TABLE loop_parts (k int, v int) PARTITION BY RANGE (k);
+CREATE TABLE loop_parts_1 PARTITION OF loop_parts FOR VALUES FROM (0) TO (1000);
+CREATE TABLE loop_parts_2 PARTITION OF loop_parts FOR VALUES FROM (1000) TO (2000);
+INSERT INTO loop_parts SELECT i % 2000, i FROM generate_series(1, 20000) AS i;
+CREATE TABLE loop_keys (k int) WITH (autovacuum_enabled = off);
+INSERT INTO loop_keys SELECT i % 10 FROM generate_series(1, 1000) AS i;
+ANALYZE loop_parts, loop_keys;
+SELECT loop_turns(:'loop_module', 'mcv bounds', $$EXPLAIN (COSTS OFF) SELECT count(*) FROM loop_parts p JOIN loop_keys k ON p.k = k.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'mcv bounds', $$EXPLAIN (COSTS OFF) SELECT count(*) FROM loop_parts p JOIN loop_keys k ON p.k = k.k$$);
+CREATE TABLE loop_points AS SELECT point(g % 100, g / 100) AS p FROM generate_series(1, 20000) AS g;
+CREATE INDEX loop_points_p ON loop_points USING gist (p);
+VACUUM ANALYZE loop_points;
+SET tessera.index_min_rows = 0;
+SET enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT count(*) FROM loop_points WHERE p <@ circle '((50,100),40)';
+SELECT loop_turns(:'loop_module', 'index candidates', $$SELECT count(*) FROM loop_points WHERE p <@ circle '((50,100),40)'$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'index candidates', $$SELECT count(*) FROM loop_points WHERE p <@ circle '((50,100),40)'$$);
+RESET tessera.index_min_rows;
+RESET enable_bitmapscan;
+DROP TABLE loop_points, loop_keys, loop_parts;
 
 RESET work_mem;
 RESET max_parallel_workers_per_gather;

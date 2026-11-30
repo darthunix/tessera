@@ -125,6 +125,7 @@ tessera_parquet_validator(PG_FUNCTION_ARGS)
 
 	foreach_node(DefElem, def, options)
 	{
+		tess_loop_turn("options");
 		if (catalog == ForeignTableRelationId && strcmp(def->defname, "files") == 0)
 		{
 			check_file_privilege("set the files of a Parquet table");

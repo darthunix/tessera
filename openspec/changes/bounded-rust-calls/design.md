@@ -137,8 +137,9 @@ whole as the code changes.
   do today. An error ends the query, whose dynamic shared memory goes
   with it.
 - **L5. The files of a Parquet table** (`parquet/`): every loop over
-  its files or its row groups. The split of the table's option of files
-  into its patterns (`options.c`). The check and the copy of every
+  its files or its row groups. The check of a table's options as they
+  are given, and the split of its option of files into its patterns
+  (`options.c`). The check and the copy of every
   file's path at planning, at a scan's start and in ANALYZE
   (`files.c`). The copy of the patterns and of the paths into the plan,
   and their reading back for the scan and for a verbose EXPLAIN
@@ -162,7 +163,8 @@ whole as the code changes.
   ANALYZE sorts its sample (A5).
 - **L6. A join's spill** (`nodes/hashjoin_spill.c`): the value chunks
   a partition forgets, the loaded values cleared at the end of a
-  partition, of a piece or of a level, and the chunks and value slots
+  partition, of a piece or of a level, and of each group of values a
+  split reads back, and the chunks and value slots
   a level frees, a turn every chunk; the value chunks are numbered by
   the whole spill, not bounded by the most chunks of a table. Each slot
   is cleared as its block is freed, which the free of a level does not
@@ -180,9 +182,21 @@ whole as the code changes.
   every 1024 values; the test of each file over them is A11.
 - **L8. The runs of an external sort** (`nodes/sort_external.c`,
   `nodes/sort.c`): the free of every run, a drop and a few frees each,
-  and the count of their rows, a turn every run. The runs number the
-  input over `work_mem`, which no constant caps; the copy of their
-  pointers for a pass is one `memcpy` (A5).
+  and the count of their rows, a turn every run; and the steps of their
+  merge, a turn every step, since a pass keeps some runs whole between
+  its merges and only a merge checks. The runs number the input over
+  `work_mem`, which no constant caps; the copy of their pointers for a
+  pass is one `memcpy` (A5).
+- **L9. A plan's statistics and an index's candidates.** The walk of
+  the join's planner over the common values of its inner key
+  (`nodes/join_planner.c`), a turn every value: statistics restored by
+  hand need not keep to the target ANALYZE keeps. The same planner's
+  law of the batches of a scan's page is bounded by the page, since a
+  heap page holds at most `MaxHeapTuplesPerPage` rows whatever the
+  statistics say. And the candidates of an index-only scan
+  (`nodes/heapscan.c`), a turn every candidate, as the core's
+  `IndexOnlyNext` checks every one: a lossy index's recheck refuses
+  some, which the batch's 64 rows do not bound.
 
 **Accepted for their reason**, whatever their wait:
 
@@ -205,7 +219,10 @@ whole as the code changes.
   row group and its mask (`crates/tessera-parquet/src/reader.rs`,
   `parquet/scan.c`); the decoding of the pages of one row group's
   column chunk inside one `tess_parquet_read`, in Tessera's code and in
-  the `parquet` crate's. A row group can hold a hundred megabytes, so a
+  the `parquet` crate's; the copy of one file's counts of rows of its
+  row groups into a parallel scan's list and back (`parquet/scan.c`),
+  a word a row group, far less than the parse of the footer that names
+  them. A row group can hold a hundred megabytes, so a
   smaller unit is a change of its own, an entry of the roadmap.
 - **A3. One bucket's chain, for one row or one record.** A probe, a
   link, a find or insert, and the link of each record in P4 walk the
@@ -219,7 +236,10 @@ whole as the code changes.
 - **A4. One value.** A comparison or a LIKE over one value of up to a
   gigabyte, and the work on one string: its length in characters
   (`tess_text_lengths`), and its substring, its left and right parts
-  and its trimming (`tess_text_pieces`), called from `kernels/text.c`.
+  and its trimming (`tess_text_pieces`), called from `kernels/text.c`;
+  and the split of a Parquet table's option of files at its commas,
+  which walks that one value once and copies each of its paths
+  (`parquet/options.c`).
   At each of the pinned revisions the core's comparison, its LIKE under
   a deterministic collation, its length, its substring and its trimming
   check nothing; its LIKE under a collation that is not deterministic
@@ -234,8 +254,10 @@ whole as the code changes.
   the core's code and grows as the core's own grouping does, and the
   core's sort of ties, which checks.
 - **A6. Debug builds only.** `Chunks::check_all`, the check of a key
-  set's order, `sort_check_bytes_refs`, and the second reading of a
-  Parquet window's bytes (`tess_parquet_bytes`).
+  set's order, `sort_check_bytes_refs`, the second reading of a
+  Parquet window's bytes (`tess_parquet_bytes`), and the check of a
+  grouping table's bytes in a build with assertions
+  (`nodes/agg_group.c`).
 - **A7. Test entry points.** Those of `tessera-parquet-testing`, which
   write a whole file and which only a test module calls.
 - **A11. The array of an `IN` or `ANY` clause of a Parquet scan, in one
@@ -257,9 +279,12 @@ whole as the code changes.
   lock, which holds interrupts off, so that a turn there would not help;
   the arguments of a `COALESCE`, a `GREATEST` or a `LEAST`
   (`runtime/expr.c`); and the lists that the loaded libraries register
-  in the bridge (`bridge/registry.c`, `bridge/source.c`). The core
-  walks the children of its Append and the arguments of its
-  expressions in the same way, with no check.
+  in the bridge (`bridge/registry.c`, `bridge/source.c`); among others,
+  the walks of the planners and of the nodes over a plan's clauses,
+  targets, keys, paths and children, and over the bindings of its
+  slots, which the review of every loop lists. The core walks the
+  children of its Append and the arguments of its expressions in the
+  same way, with no check.
 - **A13. The retries of an atomic update of a shared word**
   (`tess_table_spill_add_bytes` and the other updates of a shared
   spill's words in `relspill`, the counters of a shared build,
@@ -310,7 +335,11 @@ whole as the code changes.
   `tess_spill_columns_append_partitioned`); and the steps of the
   machines of a spill, which clear, weigh, choose and walk the
   partitions (`tess_group_step`, `tess_rows_step`, `tess_join_step`,
-  `tess_shared_build_step`). The
+  `tess_shared_build_step`); and in loops of C, among others, the start,
+  the sums and the bookkeeping of the partitions' words of a grouping's
+  and a join's spill (`nodes/agg_spill.c`, `nodes/hashjoin_spill.c`,
+  `nodes/hashjoin_shared.c`) and the lists a spill's set writes last
+  (`runtime/spill.c`), which the review of every loop lists. The
   limit bounds them: the words of the partitions lie next to each other,
   a few to a line of the caches, so even with a miss of the caches at
   every line, 65,536 partitions stay under 10 million cycles, a quarter
@@ -325,7 +354,7 @@ chunks a piece.
 **Goals:**
 
 - After a cancel becomes pending, and once PostgreSQL can process it,
-  a query in P1 to P6 or L1 to L8 ends within one piece or one turn.
+  a query in P1 to P6 or L1 to L9 ends within one piece or one turn.
 - One protocol for every call in pieces, one driver in Rust and one
   loop in C, so that their correctness is shown once.
 - Proofs rather than tests where a proof can reach, and a named check
@@ -477,7 +506,7 @@ Will be:
   the macro move to a header of the runtime,
   `include/tessera/runtime_loop.h`, which the nodes, `runtime/spill.c`
   and the Parquet module include. That move is a commit of its own. L1
-  to L8 take the turn at each of their turns, every 64 rows or every
+  to L9 take the turn at each of their turns, every 64 rows or every
   unit their item of the map names. A call that returns a status other
   than `TESS_OK` ends the macro at once, through the caller's report of
   the status, whatever `done` holds.
@@ -825,7 +854,7 @@ first piece leaves a filter that the other never finds ready.
   compared by reading, in the review of the pull request that changes
   either.
 - **The C side**: that every call in pieces runs through the loop macro,
-  and every loop of L1 to L8 takes its turn. The suite `interrupt_loops`
+  and every loop of L1 to L9 takes its turn. The suite `interrupt_loops`
   marks a cancel pending at the first turn of each, and for a call in
   pieces also at its last turn and in a call of one piece, expects
   SQLSTATE 57014, and counts the turns of a run to its end; and the
@@ -968,7 +997,7 @@ are kept as the document says.
 Each step is a pull request.
 
 1. The turn moved to the runtime; the list of entry points and its
-   check; the turns of L1 to L8 with their cases; the order that
+   check; the turns of L1 to L9 with their cases; the order that
    `tess_parquet_test` asks of its values. No signature of an entry
    point changes.
 2. The driver in `tessera-core`, with its proofs.
@@ -1039,6 +1068,6 @@ Each step is a pull request.
 - Miri: every test of `tessera-capi` with recursive validation, each
   state given any words and any count of them.
 - SQL: `interrupt_loops`, and `parquet_cancel` for L5, a case of a
-  cancel for each of P1 to P6 and L1 to L8, and a case of the flag alone
+  cancel for each of P1 to P6 and L1 to L9, and a case of the flag alone
   for each of P1 to P6, on PostgreSQL master, 19 and 18; every suite's
   results unchanged.

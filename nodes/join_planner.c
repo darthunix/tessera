@@ -545,6 +545,7 @@ inner_key_bounds(PlannerInfo *root, PartitionScheme scheme, Var *outer, Var *inn
 			{
 				Datum		value = slot.values[i];
 
+				tess_loop_turn("mcv bounds");
 				if (!found || DatumGetBool(FunctionCall2Coll(&compare, inner->varcollid,
 															 value, low)))
 					low = datumCopy(value, typbyval, typlen);
@@ -1564,9 +1565,13 @@ lookup_shape(PlannerInfo *root, const Path *outer, double share, LookupShape *sh
 		shape_full(shape, Max(outer->rows * share / JOIN_LOOKUP_ROWS, 1.0));
 		return;
 	}
-	/* A scan's batch holds 64 rows at most and none across a page. */
+	/*
+	 * A scan's batch holds 64 rows at most and none across a page, and a
+	 * page no more rows than the heap's limit, whatever the statistics say.
+	 */
 	per_page = driver->parent->pages > 0 ?
 		Max(driver->parent->tuples / driver->parent->pages, 1.0) : JOIN_LOOKUP_ROWS;
+	per_page = Min(per_page, (double) MaxHeapTuplesPerPage);
 	batch_rows = Min(per_page / ceil(per_page / JOIN_LOOKUP_ROWS), JOIN_LOOKUP_ROWS);
 	run = Max(driver->parent->tuples * lookup_run(root, driver->parent), 1.0);
 	batches = run / batch_rows * (1.0 - pow(1.0 - Min(rows / run, 1.0), batch_rows));

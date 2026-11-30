@@ -677,6 +677,7 @@ sort_merge_runs(TessSortState *state, TessRunsAction action)
 	{
 		RunWriter	writer;
 
+		tess_loop_turn("merge steps");
 		switch (action.kind)
 		{
 			case TESS_RUNS_PASS:

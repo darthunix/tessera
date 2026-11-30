@@ -373,6 +373,14 @@ SELECT count(*), sum(i) FROM t_many;
  15000 | 22492500
 (1 row)
 
+-- The check of a table's options, as it is made.
+SELECT loop_cancelled(:'loop_module', 'options',
+    $$CREATE FOREIGN TABLE t_options (i bigint) SERVER pq OPTIONS (files '/nowhere/a.parquet')$$);
+   loop_cancelled   
+--------------------
+ 57014 after 1 turn
+(1 row)
+
 SELECT loop, loop_cancelled(:'loop_module', loop, 'SELECT sum(i) FROM t_many')
 FROM unnest(ARRAY['files split', 'expand patterns', 'expand paths', 'check files',
     'check groups', 'planned patterns', 'planned paths', 'planned strings',
