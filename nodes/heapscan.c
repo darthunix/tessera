@@ -1164,6 +1164,8 @@ index_only_batch(HeapScanState *state, int limit)
 		InstrStartNode(ios->ss.ps.instrument);
 	while (nrows < limit)
 	{
+		/* Every candidate, those the recheck refuses too, as IndexOnlyNext. */
+		tess_loop_turn("index candidates");
 		if (!index_only_next(ios, scan, direction, slot))
 		{
 			state->exhausted = true;

@@ -165,7 +165,7 @@ The words used below:
       their cases in the suite of the Parquet wrapper, with a table of
       many files, a parallel scan among them, in
       `test/sql/parquet_cancel.sql`. Check: as 2.6
-- [ ] 2.9 The review of every loop of `nodes/`, `runtime/`, `parquet/`,
+- [x] 2.9 The review of every loop of `nodes/`, `runtime/`, `parquet/`,
       `bridge/` and `kernels/`, the contract's rule "A turn at every
       turn", its report kept for the pull request; a loop it finds
       without a turn and without an accepted bound gains its turn and

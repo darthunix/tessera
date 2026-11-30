@@ -167,6 +167,9 @@ FROM generate_series(1, 4) AS f;
 \set many_files :many '*.parquet,' :many '1.parquet'
 CREATE FOREIGN TABLE t_many (i bigint) SERVER pq OPTIONS (files :'many_files');
 SELECT count(*), sum(i) FROM t_many;
+-- The check of a table's options, as it is made.
+SELECT loop_cancelled(:'loop_module', 'options',
+    $$CREATE FOREIGN TABLE t_options (i bigint) SERVER pq OPTIONS (files '/nowhere/a.parquet')$$);
 SELECT loop, loop_cancelled(:'loop_module', loop, 'SELECT sum(i) FROM t_many')
 FROM unnest(ARRAY['files split', 'expand patterns', 'expand paths', 'check files',
     'check groups', 'planned patterns', 'planned paths', 'planned strings',

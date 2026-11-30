@@ -2145,7 +2145,10 @@ start_level(TessHashJoinState *state, int partition, const TessJoinBelow *below)
 			if (records)
 			{
 				for (int index = 0; index < parent->nloaded; index++)
+				{
+					tess_loop_turn("group loaded");
 					from->value_bases[parent->loaded_values[index]] = NULL;
+				}
 				parent->nloaded = 0;
 				MemoryContextReset(spill->part_context);
 				records = false;
