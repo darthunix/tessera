@@ -8,7 +8,7 @@ the path and plan helpers, and the batch expression compiler. It is a static lib
 `runtime_builder.h`, `runtime_heap_batch.h`, `runtime_project.h`,
 `runtime_qual.h`, `runtime_output.h`, `runtime_input.h`, `runtime_unary.h`,
 `runtime_shared_stats.h`, `runtime_spill.h`, `runtime_rows.h`,
-`runtime_node.h`) and
+`runtime_node.h`, `runtime_loop.h`) and
 `tessera/runtime.h`, which includes them all; a node module links it
 rather than calling through the bridge, so the bridge stays a small contract
 and the helpers can change with the nodes that use them. The headers go
@@ -755,6 +755,11 @@ chunk and zeroes every row.
 - `tess_explain_kb(label, bytes, es)`: memory in `EXPLAIN`, in kB rounded
   up, as the core's nodes show it;
 - the shared memory callbacks of the counters, above.
+
+`tessera/runtime_loop.h` holds the turn of a loop that can run long,
+`tess_loop_turn(name)`: a check for a cancel, then the injection point
+`tessera-loop` given the loop's name, through which a test marks a
+cancel pending in the loop's first turn (see `docs/node.md`).
 
 A node whose rescan leaves its children to the executor, which rescans a
 child when its changed parameters say so, keeps that rescan its own, as

@@ -64,7 +64,7 @@ The words used below:
       fixed count of chunks, with its accepted bound taken out of the
       spec.
       Check: `cargo test --locked -p tessera-capi --benches`; the counts
-- [ ] 2.2 `tess_loop_turn` moved from `nodes/internal.h` to
+- [x] 2.2 `tess_loop_turn` moved from `nodes/internal.h` to
       `include/tessera/runtime_loop.h`, which the nodes include, with no
       other change; its path in `docs/node.md` and its place in
       `docs/runtime.md`. Check: `make installcheck`, which builds the
