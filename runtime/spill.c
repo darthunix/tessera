@@ -38,6 +38,9 @@
 /* Entries of a partition's list a reader reads at a time. */
 #define SPILL_PAGE_ENTRIES 256
 
+/* Entries of a partition's list the finish writes at a time: 64 kB. */
+#define SPILL_LIST_PORTION_ENTRIES 4096
+
 struct TessSpill
 {
 	/* Owns the set, the readers and the buffers. */
@@ -388,7 +391,7 @@ write_step(TessSpill *spill, const TessSpillStep *step, const void *body)
 	for (uint32 index = 0; index < step->nranges; index++)
 	{
 		const TessSpillRange *range = &step->ranges[index];
-		const Size	portion = sizeof(TessSpillEntry) * SPILL_PAGE_ENTRIES;
+		const Size	portion = sizeof(TessSpillEntry) * SPILL_LIST_PORTION_ENTRIES;
 		const char *from;
 
 		switch (range->region)
@@ -417,8 +420,8 @@ write_step(TessSpill *spill, const TessSpillStep *step, const void *body)
 			continue;
 		}
 		/*
-		 * A list grows with its partition's blocks: it is written a page of
-		 * entries at a time, a turn between, which bounds a short write's
+		 * A list grows with its partition's blocks: it is written a portion
+		 * of entries at a time, a turn between, which bounds a short write's
 		 * retries too.
 		 */
 		for (uint64 done = 0; done < range->len; done += portion)

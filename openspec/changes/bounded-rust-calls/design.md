@@ -109,8 +109,13 @@ whole as the code changes.
   lists of every partition's blocks, a page of 256 entries at a time,
   and its finish, a turn at every step, whose steps give up to three
   whole lists of partitions to write. A list grows with its partition's
-  blocks, so the finish writes each in portions of 256 entries, a turn
-  between, which also bounds the retries of a short write.
+  blocks, so the finish writes each in portions of 4,096 entries, 64 kB,
+  the spill's write buffer, a turn between, which also bounds the
+  retries of a short write. Portions of a page, 256 entries, were
+  refused: each is a write of the system, and a grouping whose lists
+  run some 4,000 pages past their first took 1.4 % more instructions
+  and 1.5 % more time; at 64 kB the same grouping takes 0.1 % more
+  instructions, the same cycles, and its time stays within 1 %.
 - **L4. A shared join's partitions and chunks**
   (`nodes/hashjoin_shared.c`): the walk of up to 1024 partitions, each
   an open of its set, and the flush of every partition's tail of outer
@@ -913,12 +918,12 @@ are kept as the document says.
    contract of `relhash` asks. Every loop longer than the base's is
    named with its reason. A loop of `relhash` over a chunk's records
    that is longer than the base's fails the step, whatever the counts.
-6. **The writes of a spill's lists** in portions of 256 entries, with
-   no change of an entry point: a case of `bench/pg` whose join and
-   grouping spill partitions with lists of many pages; the count of
-   writes, the cycles and, after them, the time, against the base. The
-   time is within 1 % of the base's; past that, each larger portion is
-   a hypothesis written first.
+6. **The writes of a spill's lists** in portions of entries, a page of
+   256 first, with no change of an entry point: a case of `bench/pg`
+   whose join and grouping spill partitions with lists of many pages;
+   the count of writes, the cycles and, after them, the time, against
+   the base. The time is within 1 % of the base's; past that, each
+   larger portion is a hypothesis written first.
 
 ## Risks / Trade-offs
 
