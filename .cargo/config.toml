@@ -6,3 +6,6 @@ tpch = "run --release --locked -p tessera-tpch --"
 clickbench = "run --release --locked -p tessera-clickbench --"
 # `cargo ab`: two revisions compared, see tools/tessera-ab/README.md.
 ab = "run --release --locked -p tessera-ab --"
+# `cargo pg-regex-check`: PostgreSQL's answers for the crate pg-regex, see
+# tools/pg-regex-check/src/main.rs.
+pg-regex-check = "run --release --locked -p pg-regex-check --"

@@ -1,0 +1,129 @@
+//! The list written by hand: patterns that must be taken, with strings
+//! chosen for each, and patterns that must be refused. It reaches past
+//! the bounds of the small worlds, to the forms and the trees a misreading
+//! shared by the recognizer and the crate's parser would hide.
+
+const URLS: &[&str] = &[
+    "http://www.ex.com/a",
+    "https://ex.com/",
+    "http://www./x",
+    "http://x/",
+    "https://www.www.x/y/z",
+    "ftp://x/",
+    "http://ex.com",
+    "http:///",
+    "",
+    "http://пример.рф/путь",
+];
+
+const AB: &[&str] = &[
+    "", "a", "b", "ab", "ba", "abb", "aab", "abab", "bbb", "aabb",
+];
+
+/// The patterns that must be taken, each with the strings it is matched
+/// against.
+pub fn taken() -> Vec<(&'static str, Vec<String>)> {
+    let strings = |list: &[&str]| list.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    let a = |count: usize| "a".repeat(count);
+    vec![
+        (r"^https?://(?:www\.)?([^/]+)/.*$", strings(URLS)),
+        (r"^https?://([^/]+)", strings(URLS)),
+        ("^(?:a|b)$", strings(AB)),
+        ("^a?(?:ab)?(b*)$", strings(AB)),
+        ("^a?(?:ab)?((b*)(b*))$", strings(AB)),
+        ("((a*)(b*))(a*)", strings(AB)),
+        ("(a*)((b*)(a*))(b*)", strings(AB)),
+        ("(a?)(a?)(a?)(a*)", (0..6).map(a).collect()),
+        (
+            "x((a)(b))y((c)(d))z",
+            strings(&["xabycdz", "xxabycdzz", "xaby"]),
+        ),
+        (
+            "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)",
+            strings(&["abcdefghij", "xabcdefghijx", "abcdefghi"]),
+        ),
+        ("a{0}(b)", strings(&["b", "ab", ""])),
+        ("(?:a){1}(b)", strings(&["ab", "b"])),
+        ("(?:ab){1}c", strings(&["abc", "ababc"])),
+        ("^a{254,255}$", vec![a(254), a(255), a(256)]),
+        ("^(a{255})(a*)$", vec![a(255), a(300)]),
+        ("a{2,}", strings(&["", "a", "aa", "aaaaa"])),
+        ("a{3}", strings(&["aa", "aaa", "aaaa"])),
+        ("[]a]+", strings(&["]a]", "b", "a]b"])),
+        ("[^]a]+", strings(&["]a]", "bcd", "a]b"])),
+        ("[a-]+", strings(&["a-a", "b", "-"])),
+        ("[-a]+", strings(&["a-a", "b"])),
+        ("[--]+", strings(&["--", "a"])),
+        ("[]-]+", strings(&["]-]", "a"])),
+        ("[é-]+", strings(&["é-é", "e"])),
+        ("[a-c0-2]+", strings(&["abc012d", "d", "b1"])),
+        (r"a\tb", strings(&["a\tb", "atb", "a b"])),
+        (r"a\rb", strings(&["a\rb", "arb"])),
+        (r"a\nb", strings(&["a\nb", "anb"])),
+        ("a.b", strings(&["a\nb", "a\rb", "ab", "a€b", "a😀b"])),
+        ("a[^/]b", strings(&["a\nb", "a/b", "a😀b"])),
+        ("a.*b", strings(&["a\nxx\nb", "ab", "a"])),
+        ("(.)(.)", strings(&["€😀", "é", "aé€😀"])),
+        ("^((a))$", strings(&["a", "b", "aa"])),
+        ("^(a)b$", strings(&["ab", "b", "abb"])),
+        (r"a\$", strings(&["a$", "a", "xa$x"])),
+        (r"a\\$", strings(&[r"a\", r"a\x", "a"])),
+        (r"\.\*\(\)", strings(&[".*()", "x"])),
+        ("(a|b)(c)", strings(&["ac", "bc", "cc"])),
+        ("(?:a|ab)(c|bcd)", strings(&["abcd", "ac", "abc"])),
+        ("b*", strings(&["", "a", "abb"])),
+        ("(b*)", strings(&["", "a", "abb"])),
+        ("a|ab", strings(AB)),
+        ("ab|a", strings(AB)),
+        ("b|ab|abb", strings(AB)),
+        ("a*|b*", strings(AB)),
+        ("(a*)(b*)$", strings(AB)),
+        ("^(a*)(b*)", strings(AB)),
+        ("b*$", strings(AB)),
+        ("(b*)$", strings(AB)),
+        ("(a+)(b{1,2})", strings(AB)),
+    ]
+}
+
+/// The patterns that must be refused, whatever PostgreSQL makes of them.
+pub const REFUSED: &[&str] = &[
+    "",
+    "^a|b",
+    "a|b$",
+    "^a|b$",
+    "(a)|b",
+    "(a)*",
+    "a*?",
+    r"(a)\1",
+    r"\d+",
+    "[[:alpha:]]",
+    r"\y",
+    "(?=a)",
+    "(?i)a",
+    "***=a",
+    "a^b",
+    "a$b",
+    "a{01}",
+];
+
+/// The replacements of the spec, each written to every string the world
+/// of replacements and the list give.
+pub const REPLACEMENTS: &[&str] = &[
+    r"\1", r"\2\1", r"[\&]", r"\&\&", r"\\", r"\\1", r"\0", r"\9", r"\10", r"\x", r"\é", "x\\",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::forms::recognize;
+
+    #[test]
+    fn the_list_is_of_the_forms() {
+        for (pattern, _) in taken() {
+            assert!(recognize(pattern).is_some(), "{pattern:?}");
+        }
+        for pattern in REFUSED {
+            assert!(recognize(pattern).is_none(), "{pattern:?}");
+        }
+    }
+}

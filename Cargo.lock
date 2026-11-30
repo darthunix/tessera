@@ -1020,6 +1020,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg-regex-check"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "postgres",
+ "tessera-pgtool",
+]
+
+[[package]]
 name = "phf"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
