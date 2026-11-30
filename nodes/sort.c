@@ -555,6 +555,7 @@ sort_group(TessSortState *state, uint32 *refs, uint64 n)
 		state->tie_capacity = capacity;
 	}
 	ties = state->tie_rows;
+	/* One group can hold every row: its loops turn every SORT_ROWS rows. */
 	for (uint64 first = 0; first < n; first += SORT_ROWS)
 	{
 		int			count = (int) Min((uint64) SORT_ROWS, n - first);
@@ -563,6 +564,7 @@ sort_group(TessSortState *state, uint32 *refs, uint64 n)
 		Datum		values[SORT_ROWS];
 		bool		isnull[SORT_ROWS];
 
+		tess_loop_turn("tie values");
 		tess_rows_gather(state->rows, state->key_columns[state->generic], &refs[first], &mask,
 						 values, isnull);
 		for (int row = 0; row < count; row++)
@@ -581,7 +583,11 @@ sort_group(TessSortState *state, uint32 *refs, uint64 n)
 	}
 	sort_tie_rows(ties, n, state);
 	for (uint64 row = 0; row < n; row++)
+	{
+		if (row % SORT_ROWS == 0)
+			tess_loop_turn("tie refs");
 		refs[row] = ties[row].ref;
+	}
 }
 
 /* The rows of groups, freed once the rows are sorted. */
@@ -621,6 +627,8 @@ sort_ties(TessSortState *state, uint64 **items, int words, uint32 *refs, uint64 
 	{
 		const uint64 *next = item + words;
 
+		if ((place - 1) % SORT_ROWS == 0)
+			tess_loop_turn("tie marks");
 		if ((words > 1 && memcmp(item, next, sizeof(uint64) * (words - 1)) != 0) ||
 			((item[words - 1] ^ next[words - 1]) >> 32) != 0)
 			starts[place / 64] |= UINT64CONST(1) << (place % 64);
@@ -637,7 +645,11 @@ sort_ties(TessSortState *state, uint64 **items, int words, uint32 *refs, uint64 
 		uint64		end = first + 1;
 
 		while (((starts[end / 64] >> (end % 64)) & 1) == 0)
+		{
 			end++;
+			if ((end - first) % SORT_ROWS == 0)
+				tess_loop_turn("tie scan");
+		}
 		if (end - first > 1)
 			sort_group(state, &refs[first], end - first);
 		first = end;
@@ -1036,7 +1048,10 @@ sort_rows(TessSortState *state)
 					 (tess_spill_columns_null_lanes(sort_run_words(state)) + sort_run_words(state))));
 		state->count = 0;
 		for (int run = 0; run < state->nruns; run++)
+		{
+			tess_loop_turn("run rows");
 			state->count += state->runs[run]->rows;
+		}
 		state->sorted = true;
 		state->current = -1;
 		return;

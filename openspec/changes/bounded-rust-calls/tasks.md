@@ -95,7 +95,7 @@ The words used below:
       Check: `make installcheck`; a cancel at the third turn ends the
       loop after three turns, and the mode of the flag alone gives the
       loop's result with its count of turns
-- [ ] 2.6 The copy and the compaction of a top-N heap
+- [x] 2.6 The copy and the compaction of a top-N heap
       (`nodes/sort_topn.c`), and the marks, the scan, the gathering of
       the values and the copy back of the groups of ties of a sort
       (`nodes/sort.c`), turn with `tess_loop_turn` every 64 rows; the

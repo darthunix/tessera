@@ -192,6 +192,15 @@ extern int32_t tess_parquet_comparison(uint32_t column, uint32_t side,
 									   int32_t strategy, int32_t negator,
 									   bool commuted);
 
+/*
+ * The test of column's stored values that keeps a clause of kind
+ * TESS_PARQUET_TEST_EQ to TESS_PARQUET_TEST_IS_NOT_NULL with the nvalues
+ * values as TessParquetTest says. The values of TESS_PARQUET_TEST_IN that
+ * are not NULL come in ascending order with no repeat, their NULLs
+ * anywhere among them: the call checks that in one pass and refuses
+ * others with SQLSTATE 22023, so that its work stays linear in an array
+ * of any size. A test is freed by tess_parquet_test_free.
+ */
 extern bool tess_parquet_test(const TessParquetColumn *column, int32_t kind,
 							  const int64_t *values, const bool *nulls,
 							  size_t nvalues, TessParquetTest **out,

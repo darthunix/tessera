@@ -776,7 +776,9 @@ pub extern "C" fn tess_parquet_comparison(
 
 /// Makes the test of `column`'s stored values that keeps a clause of the
 /// kind `kind` with the `nvalues` values `values`, each `NULL` where
-/// `nulls` says, as [`ClauseTest::new`] takes them.
+/// `nulls` says, as [`ClauseTest::new`] takes them: for `IN`, the values
+/// that are not `NULL` in ascending order with no repeat, which the call
+/// checks in one pass, refusing others with `22023`.
 ///
 /// # Safety
 ///

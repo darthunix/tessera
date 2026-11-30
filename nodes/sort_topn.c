@@ -431,9 +431,16 @@ compact_rows(TessSortState *state)
 	TessDatumColumn *columns = palloc_array(TessDatumColumn, ncolumns);
 	TessTableKey keys[TESS_TABLE_MAX_KEYS];
 
-	/* The heap is made anew below: its records are taken first. */
+	/*
+	 * The heap is made anew below: its records are taken first. Both loops
+	 * grow with the heap, a turn every SORT_ROWS items.
+	 */
 	for (uint64 item = 0; item < len; item++)
+	{
+		if (item % SORT_ROWS == 0)
+			tess_loop_turn("top copy");
 		kept[item] = item_ref(state, item);
+	}
 	state->heap_len = 0;
 	for (uint64 first = 0; first < len; first += SORT_ROWS)
 	{
@@ -441,6 +448,7 @@ compact_rows(TessSortState *state)
 		uint64		bits[1] = {n == 64 ? ~UINT64CONST(0) : (UINT64CONST(1) << n) - 1};
 		TessRowMask mask = {n, bits};
 
+		tess_loop_turn("top compaction");
 		for (int column = 0; column < state->ncolumns; column++)
 		{
 			tess_rows_gather(state->rows, column, &kept[first], &mask,

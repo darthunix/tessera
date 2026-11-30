@@ -494,7 +494,7 @@ set_supported(ScalarArrayOpExpr *array_op, Index relid)
 }
 
 static int
-compare_keys(const void *a, const void *b)
+compare_keys(const void *a, const void *b, void *arg)
 {
 	int64		left = *(const int64 *) a;
 	int64		right = *(const int64 *) b;
@@ -1403,14 +1403,20 @@ compile_cond(Node *node, PlanState *parent, TessExprResolveVar resolve,
 		deconstruct_array(elements, element_type, typlen, byval, align, &values, &nulls,
 						  &count);
 		cond->keys = palloc_array(int64, Max(count, 1));
+		/*
+		 * The array has no small limit here: its copy and the removal of
+		 * its repeats turn every 1024 elements, and the sort checks too.
+		 */
 		for (int index = 0; index < count; index++)
 		{
+			if (index % 1024 == 0)
+				tess_loop_turn("set keys");
 			if (nulls[index])
 				cond->has_null = true;
 			else
 				cond->keys[cond->nkeys++] = set_key(values[index], element_wide);
 		}
-		qsort(cond->keys, cond->nkeys, sizeof(int64), compare_keys);
+		qsort_interruptible(cond->keys, cond->nkeys, sizeof(int64), compare_keys, NULL);
 		/* Without repeats; an int4 value equals no key beyond its range. */
 		{
 			int			kept = 0;
@@ -1421,6 +1427,8 @@ compile_cond(Node *node, PlanState *parent, TessExprResolveVar resolve,
 			{
 				int64		key = cond->keys[index];
 
+				if (index % 1024 == 0)
+					tess_loop_turn("set repeats");
 				if (kept > 0 && cond->keys[kept - 1] == key)
 					continue;
 				if (!cond->wide && (key < PG_INT32_MIN || key > PG_INT32_MAX))

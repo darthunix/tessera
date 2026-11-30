@@ -1089,6 +1089,54 @@ side_value(Datum value, Oid type)
 	}
 }
 
+static int
+compare_values(const void *a, const void *b, void *arg)
+{
+	int64		left = *(const int64 *) a;
+	int64		right = *(const int64 *) b;
+
+	return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/*
+ * The values of an IN clause's array of clause->nvalues elements, as
+ * tess_parquet_test takes them: those not NULL in ascending order with no
+ * repeat, then one NULL where the array holds any, which matches no row.
+ * The array is as large as one PostgreSQL value: the copy and the removal
+ * of repeats turn every 1024 values, and the sort checks too.
+ */
+static void
+in_values(NodeClause *clause, const Datum *elements, const bool *nulls)
+{
+	int			count = 0;
+	int			kept = 0;
+	bool		any_null = false;
+
+	for (int i = 0; i < clause->nvalues; i++)
+	{
+		if (i % 1024 == 0)
+			tess_loop_turn("in values");
+		if (nulls[i])
+			any_null = true;
+		else
+			clause->values[count++] = side_value(elements[i], clause->shape.type);
+	}
+	qsort_interruptible(clause->values, count, sizeof(int64), compare_values, NULL);
+	for (int i = 0; i < count; i++)
+	{
+		if (i % 1024 == 0)
+			tess_loop_turn("in repeats");
+		if (kept == 0 || clause->values[kept - 1] != clause->values[i])
+			clause->values[kept++] = clause->values[i];
+	}
+	if (any_null)
+	{
+		clause->values[kept] = 0;
+		clause->nulls[kept++] = true;
+	}
+	clause->nvalues = kept;
+}
+
 /*
  * The sides' values, through PostgreSQL's evaluation of expressions: when
  * the node is first asked for rows and after each rescan, so that a
@@ -1151,9 +1199,8 @@ compute_values(ParquetNode *node)
 			deconstruct_array(array, clause->shape.type, typlen, typbyval, typalign,
 							  &elements, &nulls, &clause->nvalues);
 			clause->values = palloc_array(int64, Max(clause->nvalues, 1));
-			clause->nulls = nulls;
-			for (int i = 0; i < clause->nvalues; i++)
-				clause->values[i] = nulls[i] ? 0 : side_value(elements[i], clause->shape.type);
+			clause->nulls = palloc0_array(bool, Max(clause->nvalues, 1));
+			in_values(clause, elements, nulls);
 		}
 		MemoryContextSwitchTo(outer);
 		ResetExprContext(econtext);

@@ -13,7 +13,7 @@ use tessera_kernels::text::Like;
 
 use crate::column::{FileType, MappedColumn};
 use crate::dictionary::{Dictionary, read_dictionary};
-use crate::error::{Error, INTERNAL_ERROR, Result};
+use crate::error::{Error, INTERNAL_ERROR, INVALID_PARAMETER_VALUE, Result};
 use crate::file::ParquetFile;
 use crate::reader::input_of;
 use crate::stats::{GroupStats, group_stats};
@@ -226,12 +226,16 @@ impl ClauseTest {
     /// [`datum_arrow::ReadPlan::test`] takes it; one value for a
     /// comparison, any number for `In`, none for the tests of `NULL`. A
     /// comparison with `NULL` passes no row, and a `NULL` in the list of
-    /// `In` matches none.
+    /// `In` matches none. The values of `In` that are not `NULL` come in
+    /// ascending order with no repeat, its `NULL`s anywhere among them:
+    /// the test checks them in one pass and sorts nothing, so that its
+    /// work stays linear in a list as long as one PostgreSQL value.
     ///
     /// # Errors
     ///
     /// `XX000` for a comparison not given one value, and for a comparison
-    /// or `In` of a column that is not of integers, days or times.
+    /// or `In` of a column that is not of integers, days or times;
+    /// `22023` for values of `In` out of order or repeated.
     pub fn new(column: &MappedColumn, kind: ClauseKind, values: &[Option<i64>]) -> Result<Self> {
         let test = |op, value| {
             column
@@ -244,10 +248,13 @@ impl ClauseTest {
                 [value] => Kind::Compare(test(op, *value)?),
                 _ => return Err(broken("a comparison of other than one value")),
             },
-            ClauseKind::In => Kind::In(
-                in_bounds(column.plan(), values)
-                    .map_err(|e| Error::new(INTERNAL_ERROR, e.to_string()))?,
-            ),
+            ClauseKind::In => {
+                in_order(values)?;
+                Kind::In(
+                    equalities(column.plan(), values)
+                        .map_err(|e| Error::new(INTERNAL_ERROR, e.to_string()))?,
+                )
+            }
             ClauseKind::IsNull => Kind::IsNull,
             ClauseKind::IsNotNull => Kind::IsNotNull,
             ClauseKind::BytesEq | ClauseKind::BytesNe | ClauseKind::Like | ClauseKind::NotLike => {
@@ -539,17 +546,27 @@ impl<'a> Strings<'a> {
     }
 }
 
-/// The bounds in the stored unit of `plan` that a value equal to one of
-/// `values` holds, sorted and without repeats.
-fn in_bounds(plan: &ReadPlan, values: &[Option<i64>]) -> datum_arrow::Result<Vec<i64>> {
-    let mut bounds = equalities(plan, values)?;
-    bounds.sort_unstable();
-    bounds.dedup();
-    Ok(bounds)
+/// Refuses values of `In` whose values that are not `NULL` do not ascend,
+/// each above the one before.
+fn in_order(values: &[Option<i64>]) -> Result<()> {
+    let mut last = None;
+    for &value in values.iter().flatten() {
+        if last.is_some_and(|last| last >= value) {
+            return Err(Error::new(
+                INVALID_PARAMETER_VALUE,
+                "the values of an IN test are out of order or repeated",
+            ));
+        }
+        last = Some(value);
+    }
+    Ok(())
 }
 
 /// The bound of each value's test of equality, in the values' order,
-/// those that match no stored value left out.
+/// those that match no stored value left out. Values that ascend give
+/// bounds that ascend: an exact value's bound is the floor of its
+/// division by the stored unit's positive scale, plus a shift, so two
+/// exact values apart stay apart in order, and the rest are left out.
 fn equalities(plan: &ReadPlan, values: &[Option<i64>]) -> datum_arrow::Result<Vec<i64>> {
     let mut bounds = Vec::with_capacity(values.len());
     for value in values {

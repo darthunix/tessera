@@ -775,8 +775,12 @@ sort_free_external(TessSortState *state)
 	{
 		input_close(&state->shown);
 	}
+	/* The runs number the input over work_mem: a turn every run. */
 	for (int run = 0; run < state->nruns; run++)
+	{
+		tess_loop_turn("run free");
 		run_free(state->runs[run]);
+	}
 	state->nruns = 0;
 	state->external = false;
 	state->single = false;
