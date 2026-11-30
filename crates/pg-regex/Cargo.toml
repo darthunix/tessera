@@ -23,5 +23,12 @@ regex-syntax.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 
+# With --cfg count_allocations the test of allocations counts each
+# thread's allocations through it, and checks that no call over a batch
+# allocates; without it, as in the crate's package alone, it runs the
+# same calls uncounted.
+[target.'cfg(count_allocations)'.dev-dependencies]
+alloc-count = { path = "../alloc-count" }
+
 [lints]
 workspace = true

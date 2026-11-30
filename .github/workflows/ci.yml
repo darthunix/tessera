@@ -248,6 +248,10 @@ jobs:
       # tests too, for the fuzz target, where the workspace's lints hold.
       - name: The model outside the tests
         run: cargo clippy --locked -p pg-regex --features model -- -D warnings
+      # The test of allocations, each call of the crate counted by the
+      # allocator of alloc-count.
+      - name: The crate's calls, their allocations counted
+        run: RUSTFLAGS="--cfg count_allocations" cargo test --locked -p pg-regex --test alloc
       - name: The documentation, every warning an error
         run: RUSTDOCFLAGS="-D warnings" cargo doc --locked -p pg-regex --no-deps
       - name: The examples of the documentation

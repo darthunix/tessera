@@ -151,10 +151,14 @@ impl Walker {
                 if self.dfa.is_match_state(state) {
                     end_at(begin + at);
                 } else if self.dfa.is_dead_state(state) {
+                    #[cfg(any(test, feature = "model"))]
+                    crate::count::add(at + 1, 0);
                     return;
                 }
             }
         }
+        #[cfg(any(test, feature = "model"))]
+        crate::count::add(end - begin + 1, 0);
         state = self.dfa.next_eoi_state(state);
         if self.dfa.is_match_state(state) {
             end_at(end);
@@ -179,10 +183,14 @@ impl Walker {
                 if self.dfa.is_match_state(state) {
                     start_at(begin + at + 1);
                 } else if self.dfa.is_dead_state(state) {
+                    #[cfg(any(test, feature = "model"))]
+                    crate::count::add(end - begin - at, 0);
                     return;
                 }
             }
         }
+        #[cfg(any(test, feature = "model"))]
+        crate::count::add(end - begin + 1, 0);
         state = self.dfa.next_eoi_state(state);
         if self.dfa.is_match_state(state) {
             start_at(begin);
