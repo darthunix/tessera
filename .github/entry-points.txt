@@ -1,0 +1,225 @@
+# The C entry points of the Rust libraries that Tessera links,
+# libtessera_capi.a, libtessera_parquet.a and
+# libtessera_parquet_testing.a, a line for each: its name, its class,
+# and the accepted bounds that it or the work on each of its units rests
+# on, A1 to A13 of the map in the design of bounded-calls. The classes
+# are those of the spec of bounded-calls: constant, batch, chunk,
+# capacity, pieces and accepted; and whole, for a call over a whole
+# input that is not yet cut into pieces, P1 to P6 of the map.
+# .github/scripts/check-entry-points.sh checks the list against the
+# libraries; the contract of bounded-calls asks a review of each line a
+# change adds or whose code it changes.
+tess_bloom_add                           batch
+tess_bloom_add_atomic                    batch
+tess_bloom_probe                         batch
+tess_bloom_shared_init                   accepted  A1
+tess_bloom_shared_probe                  batch
+tess_bloom_shared_ready                  constant
+tess_bloom_shared_words                  constant
+tess_build_add_duplicates                accepted  A13
+tess_build_counters_init                 constant
+tess_build_report                        accepted  A13
+tess_build_step                          constant
+tess_build_stop                          constant
+tess_build_stopped                       constant
+tess_build_take_chunk                    accepted  A13
+tess_build_totals                        constant
+tess_count                               batch
+tess_date_add_interval                   batch
+tess_date_arith                          batch
+tess_date_extract                        batch
+tess_date_timestamp_filter               batch
+tess_date_to_timestamp                   batch
+tess_decimal_compute                     batch
+tess_decimal_extreme                     batch
+tess_decimal_filter                      batch
+tess_decimal_read                        batch
+tess_decimal_read_datum                  constant
+tess_decimal_sum                         batch
+tess_decimal_to_int4                     batch
+tess_decimal_to_int8                     batch
+tess_decimal_write                       batch
+tess_decimal_write_datum                 constant
+tess_float_arith                         batch
+tess_float_cast                          batch
+tess_float_compare                       batch
+tess_group_below                         constant
+tess_group_init                          constant
+tess_group_layout                        constant
+tess_group_step                          accepted  A10
+tess_int2_arith_columns                  batch
+tess_int2_arith_scalar                   batch
+tess_int2_arith_scalar_left              batch
+tess_int4_arith_columns                  batch
+tess_int4_arith_scalar                   batch
+tess_int4_arith_scalar_left              batch
+tess_int4_compare_columns                batch
+tess_int4_filter                         batch
+tess_int4_hash                           batch
+tess_int4_hash_next                      batch
+tess_int4_in_set                         batch     A6
+tess_int4_max                            batch
+tess_int4_min                            batch
+tess_int4_sum                            batch
+tess_int4_to_int8                        batch
+tess_int8_arith_columns                  batch
+tess_int8_arith_scalar                   batch
+tess_int8_arith_scalar_left              batch
+tess_int8_compare_columns                batch
+tess_int8_filter                         batch
+tess_int8_hash                           batch
+tess_int8_hash_next                      batch
+tess_int8_in_set                         batch     A6
+tess_int8_max                            batch
+tess_int8_min                            batch
+tess_int8_to_int4                        batch
+tess_join_below                          constant
+tess_join_given                          constant
+tess_join_init                           constant
+tess_join_layout                         constant
+tess_join_step                           accepted  A10
+tess_kernels_abi_version                 constant
+tess_kernels_probe                       constant
+tess_kernels_test_panic                  constant
+tess_parquet_bytes                       batch     A2 A4 A6
+tess_parquet_bytes_test                  constant  A4
+tess_parquet_check                       constant  A5
+tess_parquet_column                      accepted  A2
+tess_parquet_column_free                 constant  A2
+tess_parquet_column_info                 accepted  A2
+tess_parquet_comparison                  constant
+tess_parquet_file_free                   constant  A2 A5
+tess_parquet_file_info                   accepted  A2
+tess_parquet_group_rows                  constant
+tess_parquet_group_ruled_out             accepted  A2 A4 A5 A11
+tess_parquet_hold_free                   constant  A2
+tess_parquet_like_checked                constant  A4
+tess_parquet_open                        accepted  A2 A5
+tess_parquet_read                        accepted  A2 A5
+tess_parquet_reader                      accepted  A2
+tess_parquet_reader_free                 constant  A2
+tess_parquet_test                        accepted  A11
+tess_parquet_test_free                   constant  A2
+tess_parquet_test_head_dictionaries      accepted  A7
+tess_parquet_test_holds                  constant
+tess_parquet_test_panic                  constant
+tess_parquet_test_rewrite                accepted  A7
+tess_parquet_test_write                  accepted  A7
+tess_parquet_text                        batch     A4
+tess_parquet_text_size                   batch     A4
+tess_parquet_values                      batch
+tess_parquet_window_test                 batch     A2 A4 A11
+tess_round_step                          constant
+tess_rows_init                           constant
+tess_rows_layout                         constant
+tess_rows_read                           constant
+tess_rows_step                           accepted  A10
+tess_runs_init                           constant
+tess_runs_layout                         constant
+tess_runs_step                           constant
+tess_shared_build_init                   constant
+tess_shared_build_layout                 constant
+tess_shared_build_step                   accepted  A10
+tess_shared_build_stop                   constant
+tess_sort                                whole
+tess_sort_item_words                     constant
+tess_sort_items                          whole
+tess_sort_key_lanes                      batch
+tess_sort_layout                         constant
+tess_sort_merge                          capacity
+tess_sort_run_words                      constant
+tess_sort_top_candidates                 batch
+tess_sort_top_push                       batch
+tess_spill_columns_append                batch     A4
+tess_spill_columns_append_partitioned    batch     A10
+tess_spill_columns_check                 chunk     A4
+tess_spill_columns_init                  constant
+tess_spill_columns_layout                constant
+tess_spill_columns_pack                  chunk
+tess_spill_columns_pair                  constant
+tess_spill_columns_shape                 constant
+tess_spill_columns_unpack                chunk
+tess_spill_columns_window                chunk
+tess_spill_expected                      constant
+tess_spill_header_read                   constant
+tess_spill_header_size                   constant
+tess_spill_header_write                  constant
+tess_spill_pack                          chunk
+tess_spill_plan                          constant
+tess_spill_reader_body                   chunk
+tess_spill_reader_file                   constant
+tess_spill_reader_next                   capacity
+tess_spill_reader_open                   capacity
+tess_spill_reader_seek                   capacity
+tess_spill_set_drop                      constant
+tess_spill_set_finish                    accepted  A10
+tess_spill_set_init                      constant
+tess_spill_set_layout                    constant
+tess_spill_set_stats                     constant
+tess_spill_set_write                     chunk
+tess_spill_set_written                   constant
+tess_spill_unpack                        chunk
+tess_table_accumulate                    batch
+tess_table_accumulate_extremes           batch
+tess_table_accumulate_sums               batch
+tess_table_append                        batch
+tess_table_append_columns                batch
+tess_table_append_partitioned_columns    batch     A10
+tess_table_bloom                         whole     A1
+tess_table_bloom_words                   constant
+tess_table_bloom_words_within            constant
+tess_table_chunk_init                    constant
+tess_table_chunk_used                    constant
+tess_table_clear_key                     whole
+tess_table_combine                       chunk     A3
+tess_table_create                        accepted  A1
+tess_table_find_or_insert                batch     A3
+tess_table_find_or_insert_partitioned    batch     A3 A10
+tess_table_fingerprint                   constant
+tess_table_format_version                constant
+tess_table_gather                        batch
+tess_table_gather_key                    batch
+tess_table_gather_scattered              batch
+tess_table_gather_words                  batch
+tess_table_layout                        constant
+tess_table_link                          chunk     A3 A13
+tess_table_link_grouped                  chunk     A3
+tess_table_mark                          batch
+tess_table_mark_words                    constant
+tess_table_next_in_group                 batch
+tess_table_next_match                    batch     A3
+tess_table_next_unmarked                 accepted  A9
+tess_table_payloads                      batch
+tess_table_probe                         batch     A3
+tess_table_record                        constant
+tess_table_record_size                   constant
+tess_table_regrow                        whole     A1 A3
+tess_table_scan                          capacity  A8
+tess_table_size                          constant
+tess_table_spill_add_bytes               accepted  A13
+tess_table_spill_evict                   accepted  A10
+tess_table_spill_evictions               constant
+tess_table_spill_flags                   constant
+tess_table_spill_init                    accepted  A10
+tess_table_spill_partitions              constant
+tess_table_spill_records                 accepted  A13
+tess_table_spill_split                   constant
+tess_table_spill_splits                  constant
+tess_table_spill_start                   constant
+tess_table_spill_take_alone              constant
+tess_table_spill_take_file               constant
+tess_table_spill_words                   constant
+tess_table_split                         capacity  A10
+tess_table_stats                         constant
+tess_table_try_build_bloom               whole
+tess_text_compare                        batch     A4
+tess_text_lengths                        batch     A4
+tess_text_like                           batch     A4
+tess_text_pieces                         batch     A4
+tess_text_sort_words                     batch
+tess_text_starts_with                    batch     A4
+tess_timestamp_add_interval              batch
+tess_timestamp_extract                   batch
+tess_timestamp_to_date                   batch
+tess_timestamp_trunc                     batch
+tess_timestamp_trunc_local               batch

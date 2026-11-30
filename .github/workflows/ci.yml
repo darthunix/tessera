@@ -328,6 +328,8 @@ jobs:
         run: .github/scripts/test-check-contracts.sh
       - name: The cases of the check of trust points
         run: .github/scripts/test-check-trust.sh
+      - name: The cases of the check of entry points
+        run: .github/scripts/test-check-entry-points.sh
       - name: The specs against the repository
         env:
           DO_NOT_TRACK: "1"
@@ -680,6 +682,13 @@ jobs:
           fi
       - name: Regression suites and the installed set
         run: make installcheck COPT=-Werror EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster"
+      # The rule "Every entry point is listed" of bounded-calls: the entry
+      # points of the three Rust libraries that the build and the suites
+      # made, against .github/entry-points.txt, once, on the target
+      # platform.
+      - name: The list of entry points
+        if: runner.os == 'Linux' && matrix.postgres == 'MASTER' && matrix.rust_profile == 'release'
+        run: .github/scripts/check-entry-points.sh
       # Random queries with Tessera on and off (plan 9.8): the seeds of
       # seeds.txt, then 3000 queries of seed 1, about ten seconds. A
       # disagreement fails the run; its shrunk case is the artifact below.

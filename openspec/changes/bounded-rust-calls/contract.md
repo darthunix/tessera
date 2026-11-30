@@ -14,7 +14,8 @@ work.
 Every C entry point that the built Rust libraries define is named, with
 its class, in the list of entry points, and the list names no other, so
 that no entry point escapes the question of its bound.
-- **Checked by:** pending
+- **Checked by:**
+  `.github/scripts/check-entry-points.sh::defined by a library, not in`
 
 ### A class is read in the code
 No entry point holds a class that its code does not keep, so that a

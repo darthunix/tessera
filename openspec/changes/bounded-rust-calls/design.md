@@ -192,7 +192,9 @@ whole as the code changes.
   (`nodes/hashjoin_pairs.c`, `nodes/hashjoin_begin.c`).
 - **A2. One unit of a file, sized by the file's writer.** The parse of
   one Parquet file's footer and the mapping of its columns over its row
-  groups (`tess_parquet_open`, `tess_parquet_column`); the check of one
+  groups (`tess_parquet_open`, `tess_parquet_column`), and the sums over
+  its row groups (`tess_parquet_file_info`,
+  `tess_parquet_column_info`); the check of one
   dictionary page (`crates/tessera-parquet/src/c.rs`) and the index of
   one source's dictionary (`nodes/agg_keydict.c`); the selection of one
   row group and its mask (`crates/tessera-parquet/src/reader.rs`,
@@ -227,7 +229,8 @@ whole as the code changes.
   the core's code and grows as the core's own grouping does, and the
   core's sort of ties, which checks.
 - **A6. Debug builds only.** `Chunks::check_all`, the check of a key
-  set's order, and `sort_check_bytes_refs`.
+  set's order, `sort_check_bytes_refs`, and the second reading of a
+  Parquet window's bytes (`tess_parquet_bytes`).
 - **A7. Test entry points.** Those of `tessera-parquet-testing`, which
   write a whole file and which only a test module calls.
 - **A11. The array of an `IN` or `ANY` clause of a Parquet scan, in one
@@ -240,7 +243,10 @@ whole as the code changes.
   with an invalid argument, and which the scan's C gives (L7); and their
   conversion to the stored unit, which keeps that order (a floor of a
   division by a positive scale, plus a shift), so the sort of today
-  becomes that check and no sort is left. The core
+  becomes that check and no sort is left. Each value that a window or
+  a dictionary tests is then found among them by halving, at most 64
+  steps (`tess_parquet_window_test`, `tess_parquet_group_ruled_out`).
+  The core
   walks every element of such an array in one go, for each row, with
   no check (`ExecEvalScalarArrayOp` in `execExprInterp.c`).
 - **A12. The parts of the plan or of an expression**, whose count the
@@ -254,8 +260,12 @@ whole as the code changes.
   expressions in the same way, with no check.
 - **A13. The retries of an atomic update of a shared word**
   (`tess_table_spill_add_bytes` and the other updates of a shared
-  spill's words in `relspill`): a compare and exchange that fails
-  because another participant changed the word, and tries again. The
+  spill's words in `relspill`, the counters of a shared build,
+  `tess_build_report`, `tess_build_take_chunk` and
+  `tess_build_add_duplicates`, and the link of a record at the head of
+  a shared table's bucket in `tess_table_link`): a compare and exchange
+  that fails because another participant changed the word, and tries
+  again. The
   loop is lock-free: each retry follows another participant's update,
   which succeeded, and the participants are at most
   `max_parallel_workers` and the leader. The core's own atomics and
@@ -290,8 +300,15 @@ whole as the code changes.
 - **A10. A few words for each partition of a level of a spill**, at
   most 65,536 partitions (`MAX_PARTITIONS` of `relhash`): the eviction
   and the start of a shared spill's words (`tess_table_spill_evict`,
-  `tess_table_spill_init`), and the finish of a spill's set
-  (`tess_spill_set_finish`), which checks every list at each step. The
+  `tess_table_spill_init`); the finish of a spill's set
+  (`tess_spill_set_finish`), which checks every list at each step; the
+  check of every partition's chunk when a partitioned table gains rows
+  or splits (`tess_table_append_partitioned_columns`,
+  `tess_table_find_or_insert_partitioned`, `tess_table_split`,
+  `tess_spill_columns_append_partitioned`); and the steps of the
+  machines of a spill, which clear, weigh, choose and walk the
+  partitions (`tess_group_step`, `tess_rows_step`, `tess_join_step`,
+  `tess_shared_build_step`). The
   limit bounds them: the words of the partitions lie next to each other,
   a few to a line of the caches, so even with a miss of the caches at
   every line, 65,536 partitions stay under 10 million cycles, a quarter
