@@ -7,73 +7,12 @@
     reason = "a test reports a failure, a broken corpus among them, by panicking"
 )]
 
-use std::fs;
-use std::path::Path;
-
 use pg_regex::{RefusalKind, Regex};
 
-/// A file of the corpus, its lines of comments left out.
-fn corpus(name: &str) -> Vec<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/corpus")
-        .join(name);
-    let text =
-        fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#'))
-        .map(str::to_string)
-        .collect()
-}
+#[path = "support/corpus.rs"]
+mod reader;
 
-/// A string as the corpus writes it as a field of a line; `\-` is the
-/// empty string.
-fn unescape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('\\') => out.push('\\'),
-            Some('t') => out.push('\t'),
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('-') => {}
-            other => panic!("a bad escape {other:?} in {text:?}"),
-        }
-    }
-    out
-}
-
-/// The tokens and the length a file's world is made of, and the rest of
-/// its lines.
-fn world(lines: &[String]) -> (Vec<String>, usize, &[String]) {
-    let tokens = lines[0].strip_prefix("tokens ").expect("tokens");
-    let length = lines[1].strip_prefix("length ").expect("length");
-    (
-        tokens.split(' ').map(unescape).collect(),
-        length.parse().expect("a length"),
-        &lines[2..],
-    )
-}
-
-/// Every string of up to `length` of `tokens`, the shorter first, each
-/// length in the order of the tokens, its last token the fastest: the
-/// corpus's order.
-fn strings(tokens: &[String], length: usize) -> Vec<String> {
-    let mut all = vec![String::new()];
-    let mut last = vec![String::new()];
-    for _ in 0..length {
-        last = last
-            .iter()
-            .flat_map(|prefix| tokens.iter().map(move |token| format!("{prefix}{token}")))
-            .collect();
-        all.extend(last.iter().cloned());
-    }
-    all
-}
+use reader::{corpus, strings, unescape, world};
 
 /// Every pattern of a world of refusals as PostgreSQL and the forms
 /// judge it: each one PostgreSQL rejects for its syntax is refused, each

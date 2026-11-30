@@ -82,6 +82,9 @@ pub fn taken() -> Vec<(&'static str, Vec<String>)> {
         ("b*$", strings(AB)),
         ("(b*)$", strings(AB)),
         ("(a+)(b{1,2})", strings(AB)),
+        // Three groups side by side: the concatenations nest to the
+        // right, which a nesting to the left would divide otherwise.
+        ("(a*)((?:ab)*)(b*)", strings(AB)),
     ]
 }
 
