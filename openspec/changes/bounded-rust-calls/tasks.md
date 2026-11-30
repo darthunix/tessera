@@ -121,11 +121,12 @@ The words used below:
       set's over a constant array of 100,000 elements that the suite
       builds. Check: `make installcheck`; each case fails with SQLSTATE
       57014 after one turn, and fails the suite with the turn taken out
-- [ ] 2.7 The open of a spill's set (`runtime/spill.c`), every page of
+- [x] 2.7 The open of a spill's set (`runtime/spill.c`), every page of
       entries a turn, and its finish, a turn every step, which writes
       each list in portions of 256 entries, a turn between, measured as
       plan item 6 says, with a case of a partition whose list is longer
-      than a page; in `nodes/hashjoin_shared.c`, the walk of a shared
+      than a page (portions of 4,096 entries in the end, as the map's L3
+      says); in `nodes/hashjoin_shared.c`, the walk of a shared
       join's partitions, every visit a turn, and the flush of every
       partition's tail of outer rows, every partition a turn, the
       numbering of every participant's record chunks when the shared

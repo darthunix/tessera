@@ -136,12 +136,13 @@ FROM unnest(ARRAY['build_250k', 'build_300k', 'build_420k', 'group_fk_1536kb', '
 ORDER BY c_order;
 /*
  * Spills whose partitions' lists of blocks run past a page of 256
- * entries, which the finish of a set writes a page at a time, at 1 MB
+ * entries, which a reader reads a page at a time, and past a portion of
+ * 4096, which the finish of a set writes a portion at a time, at 1 MB
  * (hash_mem 2 MB), over tables made here, whatever the data multiplier:
  * - lists_group_1mb: 4 M rows grouped by 2 M keys, whose lists take
- *   some 4,000 pages past their first;
+ *   some 4,000 pages past their first, some 250 portions;
  * - lists_join_1mb: the same rows joined to 1 M keys, the lists of its
- *   inner side some 30 pages past their first.
+ *   inner side some 30 pages past their first, each within a portion.
  */
 CREATE TEMP TABLE lists_rows AS SELECT g % 2000000 AS k, g AS v FROM generate_series(1, 4000000) AS g;
 CREATE TEMP TABLE lists_dim AS SELECT g AS k, g AS v FROM generate_series(1, 1000000) AS g;

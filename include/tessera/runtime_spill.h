@@ -243,11 +243,12 @@ extern Size tess_spill_write(TessSpill *spill, int partition,
 
 /*
  * End the writes: a shared set's files become readable by every
- * participant. Each step of the finish, and each page of 256 entries of
- * a partition's list it writes, takes a turn of the runtime's loop
- * (tessera/runtime_loop.h), at which a cancel raises its error: the set
- * is then left unfinished, its file holding a part of its lists, and no
- * reader may open it; the end of the query frees it with its resources.
+ * participant. Each step of the finish, and each portion of 4096
+ * entries, 64 kB, of a partition's list it writes, takes a turn of the
+ * runtime's loop (tessera/runtime_loop.h), at which a cancel raises its
+ * error: the set is then left unfinished, its file holding a part of
+ * its lists, and no reader may open it; the end of the query frees it
+ * with its resources.
  */
 extern void tess_spill_finish(TessSpill *spill);
 
