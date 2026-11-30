@@ -173,13 +173,13 @@ The words used below:
       without a turn and without an accepted bound gains its turn and
       its case, or is added to the design's map with its reason. Check:
       the review of the contract
-- [ ] 2.10 Open the first pull request. Check: the three cores; every
+- [x] 2.10 Open the first pull request. Check: the three cores; every
       item of its description points to a test, a command or the id of
       a run
 
 ## 3. The driver
 
-- [ ] 3.1 `crates/tessera-core/src/pieces.rs`: the trait of a step and
+- [x] 3.1 `crates/tessera-core/src/pieces.rs`: the trait of a step and
       the driver of one call, and their documentation, the rules of the
       spec's "A call in pieces" and "The flag of a pending interrupt" as
       they bind the driver, with the count of pieces compared with the

@@ -547,8 +547,9 @@ count of pieces past the most the machine's input can need, fails the
 call. The driver compares the count with the most before every piece,
 so a state that passed the first check but would run on, one already at
 the most with work left among them, fails with
-`TESS_ERROR_INVALID_ARGUMENT` within one call, before the piece past
-the most. So
+`TESS_ERROR_INVALID_ARGUMENT` before the piece past the most: in the
+call that reaches the most, or in the next one, before any piece, when
+the flag stopped that call. So
 whatever the words, a call reads and writes nothing outside its input,
 its outputs and its state, and ends after a bounded number of pieces.
 Its result may then be wrong, as `relhash` already allows for a damaged

@@ -11,6 +11,9 @@
 //! chosen by each representation, not a runtime tag. [`ColumnView`] implements
 //! it for `Copy` values; its own `get` continues returning a reference.
 //! [`WordValues`] validates each selection word before invoking its reader.
+//! [`pieces`] holds the driver of a call in pieces, which does work that
+//! grows with a whole input in pieces of a fixed size, so that its caller
+//! can check for interrupts between them.
 //!
 //! Row selection and value nullness are independent: a selected row may be
 //! null. Separate masks use the same [`RowMaskView`] type and physical row
@@ -39,6 +42,7 @@
 #![forbid(unsafe_code)]
 
 mod column;
+pub mod pieces;
 mod reader;
 
 pub use column::ColumnView;
