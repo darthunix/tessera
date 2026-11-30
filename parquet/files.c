@@ -32,7 +32,7 @@ parquet_raise(const TessParquetStatus *status)
 /* The order of the names of a pattern's matches: their bytes, whatever
  * the database's collation or the C library. */
 static int
-compare_paths(const void *a, const void *b)
+compare_paths(const void *a, const void *b, void *arg)
 {
 	return strcmp(*(char *const *) a, *(char *const *) b);
 }
@@ -50,7 +50,10 @@ parquet_expand(List *patterns)
 	foreach_ptr(char, pattern, patterns)
 	{
 		glob_t		found;
-		int			result = glob(pattern, GLOB_ERR | GLOB_NOSORT, NULL, &found);
+		int			result;
+
+		tess_loop_turn("expand patterns");
+		result = glob(pattern, GLOB_ERR | GLOB_NOSORT, NULL, &found);
 
 		if (result == GLOB_NOMATCH)
 			ereport(ERROR,
@@ -66,9 +69,13 @@ parquet_expand(List *patterns)
 		/* The matches are the C library's: freed however the copy ends. */
 		PG_TRY();
 		{
-			qsort(found.gl_pathv, found.gl_pathc, sizeof(char *), compare_paths);
+			qsort_interruptible(found.gl_pathv, found.gl_pathc, sizeof(char *),
+								compare_paths, NULL);
 			for (size_t i = 0; i < found.gl_pathc; i++)
+			{
+				tess_loop_turn("expand paths");
 				paths = lappend(paths, pstrdup(found.gl_pathv[i]));
+			}
 		}
 		PG_FINALLY();
 		{
@@ -181,6 +188,7 @@ parquet_check_files(List *paths, Oid relid, List *attnums,
 	{
 		ParquetFileEntry *entry;
 
+		tess_loop_turn("check files");
 		MemoryContextSwitchTo(one);
 		entry = parquet_open_file(path, NULL);
 		foreach_ptr(ParquetColumn, column, columns)
@@ -213,6 +221,7 @@ parquet_check_files(List *paths, Oid relid, List *attnums,
 			{
 				TessParquetStatus status;
 
+				tess_loop_turn("check groups");
 				if (!tess_parquet_group_rows(entry->file, g, &counts[g], &status))
 					parquet_raise(&status);
 			}

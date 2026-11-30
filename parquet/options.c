@@ -51,6 +51,7 @@ split_files(const char *value)
 		char	   *end = comma != NULL ? comma : start + strlen(start);
 		char	   *path;
 
+		tess_loop_turn("files split");
 		while (start < end && isspace((unsigned char) *start))
 			start++;
 		while (end > start && isspace((unsigned char) end[-1]))
