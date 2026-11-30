@@ -181,9 +181,20 @@ A pattern of the forms is refused past the limits of the spec: 1 000
 characters, parentheses 16 deep, 32 groups that capture, a size of
 10 000 once its counts are written out, and the bound of memory of its
 automata. The bound, 4 MiB, is of the automata kept, all of a pattern's
-together; the memory compiling takes on the way is held by the limit of
-size, which bounds each expression before it is compiled, and by the
-bound of the states each automaton may make. The limits keep compiling
+together. Another, 16 MiB, bounds the memory of their building, which
+can be far more than an automaton keeps: it is shared out among the
+automata equally, and an automaton whose alphabet has more than four
+classes of bytes gets its share divided by a quarter of their number,
+as its building walks every state's set once a class, so that its time
+grows as the memory times the classes. The limit of size bounds each
+expression before it is compiled. The bounds keep compiling within
+about a tenth of a second, as `regex-automata` counts the memory
+closely but not to the byte; the list of choices below says what the
+sharing costs. The
+automata are those the pattern's anchors need: the whole pattern
+forward unless `$` ties the match to the end and nothing has to check
+it, one to find the leftmost start unless `^` gives it, and two for
+each concatenation. The limits keep compiling
 small and its recursion shallow, by three depths that each has a bound:
 the parser recurses once a level of parentheses, at most 16; the tree
 nests to the right once a group that captures, so its depth is at most
@@ -250,9 +261,13 @@ do, the longest match from there (`find` in `regexec.c`, which
 back references the dissection that follows always succeeds, so this
 is the match. The crate finds it in two walks at most:
 
-1. a reverse automaton of the pattern followed by any string, from the
+1. a reverse automaton of the pattern followed by any bytes, from the
    end of the string to its start, which stops in a state of match at
-   every position where some match starts; the leftmost is the start;
+   every position where some match starts; the leftmost is the start.
+   Bytes rather than characters, so that the tail adds no classes of
+   bytes to the automaton: the pattern matches whole characters, so a
+   match it begins starts at a boundary of characters, and an empty one
+   begun inside a character begins at 0 too, further left;
 2. a forward automaton of the pattern from that start, which passes a
    state of match at every position where a match from it ends; the
    last is the end.
@@ -496,10 +511,26 @@ plan.
   answers differ between the cores is refused.
 - [An automaton grows past its bound for a short pattern, as for
   `(?:a|b)*a(?:a|b){20}`, or for the reverse automaton of an unanchored
-  `a.{20}b` followed by any string] → the bound refuses it, and
+  `a.{20}b` followed by any bytes] → the bound refuses it, and
   PostgreSQL runs it.
 - [A pattern without `^` walks the whole string backwards first] →
   the cost is one more walk; Q29's pattern has `^`.
+- [Without `^`, the automaton that finds the leftmost start of a
+  pattern with a long count, as `(?:a{100}){100}`, is small, but its
+  building keeps sets of states that grow as the square of the count]
+  → the bound of memory of the building refuses it, and PostgreSQL
+  runs it; with `^` the pattern is taken.
+- [The building of an automaton may need far more memory and time than
+  the automaton keeps, and a pattern of 32 groups has some 130
+  automata: with a bound of building for each, 31 groups before
+  `(?:(?:a|b?){30}){30}` compile for two seconds, and one bracket
+  expression of thirty members that tells as many bytes apart makes a
+  building of 4 MiB take 0.4 s] → the building's bound is shared out
+  among the automata and lessened for many classes of bytes, so a
+  pattern compiles or is refused in about a tenth of a second at most;
+  the price is that a pattern of many groups whose parts are costly to
+  build, as 32 groups of `(.+)` joined by `/`, is refused, and
+  PostgreSQL runs it.
 - [The threshold is tight] → Q29's pattern over 82 bytes walks about
   174 steps, some 2.1 a byte, and a step of a dense table waits for the
   load of the step before, some 4 to 5 cycles: about 9 to 11 cycles a

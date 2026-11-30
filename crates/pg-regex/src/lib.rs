@@ -5,11 +5,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod automata;
 mod error;
 #[cfg(any(test, feature = "model"))]
 #[doc(hidden)]
 pub mod model;
 mod parse;
+mod search;
 mod tree;
 
 #[cfg(test)]
@@ -17,17 +19,21 @@ mod tree;
 mod corpus_reader;
 
 pub use error::{Refusal, RefusalKind};
+pub use search::{CallError, Captures};
 
 use parse::Parsed;
-use tree::Tree;
+use search::Engine;
 
 /// A compiled pattern of PostgreSQL's advanced regular expressions, read
 /// as `regexp_replace` without flags reads it.
+///
+/// A compiled pattern is read-only: it serves any number of calls, from
+/// several threads at once, and a call takes no memory (see
+/// [`find_batch`](Regex::find_batch)).
 #[derive(Clone, Debug)]
 pub struct Regex {
     parsed: Parsed,
-    #[allow(dead_code, reason = "the search divides a match along it")]
-    tree: Tree,
+    engine: Engine,
 }
 
 impl Regex {
@@ -79,7 +85,27 @@ impl Regex {
     ///   expression are of size one, a group, a concatenation and a `|`
     ///   of the sum of their parts, and a quantified part of its size
     ///   times its upper count, or times one more than its lower count
-    ///   when it has no upper count.
+    ///   when it has no upper count;
+    /// - automata past 4 MiB of memory, all of the pattern's together:
+    ///   the automaton of the whole pattern, one to find the leftmost
+    ///   start, and two for each concatenation of PostgreSQL's tree of
+    ///   it, as the pattern's anchors need them;
+    /// - a building of one of them past its share of 16 MiB: the 16 MiB
+    ///   are shared out among the automata equally, and an automaton
+    ///   whose alphabet has more than four classes of bytes, characters
+    ///   its expression never tells apart, gets a share divided by a
+    ///   quarter of their number, as its building takes time with the
+    ///   classes. This bounds the time of compiling to about a tenth of a
+    ///   second. A pattern whose automata are small may need much memory
+    ///   to build them: unanchored, `(?:a{100}){100}` is refused, as the
+    ///   automaton that finds its leftmost start keeps, while it is built,
+    ///   sets of states that grow as the square of the count, and
+    ///   `^(?:a{100}){100}` is taken; a pattern of many groups has many
+    ///   automata, each with a small share, so 32 groups of `(.+)` joined
+    ///   by `/` are refused, and 24 taken.
+    ///
+    /// The memory is counted as `regex-automata` counts it, closely but
+    /// not to the byte.
     ///
     /// # Errors
     ///
@@ -87,7 +113,7 @@ impl Regex {
     /// taken, PostgreSQL's errors of syntax among them, and
     /// [`RefusalKind::Limit`] for one past a limit. Of several reasons the
     /// refusal gives the first met reading the pattern from its start, the
-    /// limit of size last. Its [`place`](Refusal::place) is the byte where
+    /// limits of size and of memory last. Its [`place`](Refusal::place) is the byte where
     /// the reason was met, from 0 to the pattern's length: where the form
     /// not taken was read, such as the quantifier of a group that
     /// captures, the first end of a range the forms leave out, a `-` that
@@ -95,7 +121,8 @@ impl Regex {
     /// a bracket expression not closed, or the pattern's length after an
     /// empty last branch; where a limit of a count is passed, the first
     /// character past 1 000, the parenthesis past 16 deep, the group past
-    /// 32; and 0 for the limit of size, which measures the whole pattern.
+    /// 32; and 0 for the limits of size and of memory, which measure the
+    /// whole pattern.
     ///
     /// PostgreSQL also rejects some patterns it finds too complex for its
     /// own automata, "regular expression is too complex"; the crate does
@@ -118,8 +145,8 @@ impl Regex {
     /// ```
     pub fn new(pattern: &str) -> Result<Regex, Refusal> {
         let parsed = parse::parse(pattern)?;
-        let tree = tree::tree(&parsed.node);
-        Ok(Regex { parsed, tree })
+        let engine = Engine::new(&parsed, &tree::tree(&parsed.node))?;
+        Ok(Regex { parsed, engine })
     }
 
     /// The number of groups that capture in the pattern.
@@ -128,7 +155,90 @@ impl Regex {
         // At most 32.
         self.parsed.groups as usize
     }
+
+    /// The words of the scratch area a call over strings of up to
+    /// `longest` bytes needs: a bit for each position of the longest
+    /// string, its end among them, in 64-bit words.
+    #[must_use]
+    pub const fn scratch_words(longest: usize) -> usize {
+        longest / 64 + 1
+    }
+
+    /// PostgreSQL's answer for one string: see
+    /// [`find_batch`](Regex::find_batch), of which this is a batch of
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::ScratchTooSmall`] when `scratch` is shorter than
+    /// [`scratch_words`](Regex::scratch_words) of the string's length.
+    pub fn find(&self, haystack: &[u8], scratch: &mut [u64]) -> Result<Captures, CallError> {
+        let mut answer = [Captures::default()];
+        self.find_batch(&[haystack], scratch, &mut answer)?;
+        Ok(answer[0])
+    }
+
+    /// PostgreSQL's answer for each string of a batch, in the slot of the
+    /// same index: the match `regexp_replace` without flags finds, the
+    /// leftmost start and of the matches there the longest, divided among
+    /// the pattern's groups by PostgreSQL's tree of the pattern, each
+    /// concatenation giving its left side the longest piece that lets the
+    /// right side match the rest; or no match.
+    ///
+    /// The answers are PostgreSQL's for strings of valid UTF-8 without the
+    /// character U+0000, the strings a `text` of a server in UTF-8 can
+    /// hold, under a deterministic collation. For other bytes the call
+    /// does not panic, and its bounds lie within the string, at the
+    /// boundaries of characters where the bytes are UTF-8.
+    ///
+    /// The call takes no memory: `scratch`, of at least
+    /// [`scratch_words`](Regex::scratch_words) of the longest string, is
+    /// its only room, and its content before and after the call has no
+    /// meaning. Its steps grow at most as the bytes and the number of the
+    /// strings times a constant of the pattern.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::ScratchTooSmall`] when `scratch` is too short for the
+    /// longest string, and [`CallError::TooFewSlots`] when `answers` has
+    /// fewer slots than `haystacks` has strings; the call then writes
+    /// nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::Regex;
+    ///
+    /// let domain = Regex::new(r"^https?://(?:www\.)?([^/]+)/.*$")?;
+    /// let addresses: [&[u8]; 2] = [b"http://www.example.com/a", b"ftp://x/"];
+    /// let mut scratch = vec![0; Regex::scratch_words(24)];
+    /// let mut answers = [Default::default(); 2];
+    /// domain.find_batch(&addresses, &mut scratch, &mut answers)?;
+    /// assert_eq!(answers[0].get(1), Some(11..22));
+    /// assert!(!answers[1].matched());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn find_batch(
+        &self,
+        haystacks: &[&[u8]],
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+    ) -> Result<(), CallError> {
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        if scratch.len() < Regex::scratch_words(longest) {
+            return Err(CallError::ScratchTooSmall);
+        }
+        if answers.len() < haystacks.len() {
+            return Err(CallError::TooFewSlots);
+        }
+        for (hay, answer) in haystacks.iter().zip(answers) {
+            *answer = self.engine.find(hay, scratch);
+        }
+        Ok(())
+    }
 }
 
+#[cfg(test)]
+mod properties;
 #[cfg(test)]
 mod tests;

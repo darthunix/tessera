@@ -1015,6 +1015,7 @@ dependencies = [
 name = "pg-regex"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "regex-automata",
  "regex-syntax",
 ]
