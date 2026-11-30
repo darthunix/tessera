@@ -781,7 +781,7 @@ in its documentation.
   count, runs at least one step, tests the flag only
   after a step, returns when the flag is set and work is left or when
   the work is done, and passes an error on at once. Over the calls, the
-  steps run once each and in order, and the work ends after at most as
+  steps run once each, and the work ends after at most as
   many calls as it has pieces, exactly as many when the flag stays
   set; and for any starting count and most, no call runs more steps
   than the most allows before it fails: a state at the most with work
