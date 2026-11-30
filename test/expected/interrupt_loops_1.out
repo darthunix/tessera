@@ -3,10 +3,13 @@
 -- and the eviction of a partition, the writing of its value chunks and
 -- of the tails, the links of a table's chunks, a round's load. Each turn
 -- checks for a cancel and then passes the loop's name to the injection
--- point "tessera-loop", whose callback marks a cancel pending in the
--- loop's first turn, as SIGINT does: the query ends after that one turn,
--- where without the check the loop would run on first. Without
--- injection points the suite ends here.
+-- point "tessera-loop", whose callback marks a cancel pending at a turn
+-- of the loop, the first unless a case names another, as SIGINT does:
+-- the query ends after that turn, where without the check the loop
+-- would run on first. The callback can also set InterruptPending alone
+-- at every turn, which the next check clears with no error: the loop
+-- then gives its result in its count of turns. Without injection points
+-- the suite ends here.
 \getenv libdir PG_LIBDIR
 \getenv dlsuffix PG_DLSUFFIX
 \set spill_test :libdir '/tessera_spill_test' :dlsuffix

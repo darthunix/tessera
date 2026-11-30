@@ -54,14 +54,16 @@ tessera_test_interrupt_calls(PG_FUNCTION_ARGS)
 }
 
 /*
- * The loop of a spill whose turns the callback of the injection point
- * "tessera-loop" counts, in backend pid or, for 0, in every process, and
- * whether its first turn marks a cancel pending.
+ * The loop whose turns the callback of the injection point
+ * "tessera-loop" counts, in backend pid or, for 0, in every process; the
+ * turn that marks a cancel pending, 0 for none; and whether every turn
+ * sets InterruptPending alone, those before the cancel too.
  */
 typedef struct LoopWatch
 {
 	int			pid;
-	bool		cancel;
+	int32		cancel_at;
+	bool		flag;
 	char		loop[32];
 } LoopWatch;
 
@@ -72,9 +74,12 @@ PGDLLEXPORT void tessera_test_interrupt_turn(const char *name, const void *priva
 											 void *arg);
 
 /*
- * The callback of "tessera-loop", given the loop's name: its first turn
- * does what the SIGINT handler does when the watch cancels, and a loop
- * that checks for a cancel each turn then takes no second one.
+ * The callback of "tessera-loop", given the loop's name. The turn the
+ * watch cancels at does what the SIGINT handler does, and a loop that
+ * checks for a cancel each turn then takes no further one. The mode of
+ * the flag sets InterruptPending alone, as when a signal of no interest
+ * to the query came: the next check clears it and raises nothing, and a
+ * call in pieces, which looks at the flag, stops after its piece.
  */
 void
 tessera_test_interrupt_turn(const char *name, const void *private_data, void *arg)
@@ -83,7 +88,9 @@ tessera_test_interrupt_turn(const char *name, const void *private_data, void *ar
 
 	if ((watch->pid != 0 && watch->pid != MyProcPid) || strcmp(arg, watch->loop) != 0)
 		return;
-	if (++turns == 1 && watch->cancel)
+	if (watch->flag)
+		InterruptPending = true;
+	if (++turns == watch->cancel_at)
 	{
 		QueryCancelPending = true;
 		InterruptPending = true;
@@ -92,15 +99,20 @@ tessera_test_interrupt_turn(const char *name, const void *private_data, void *ar
 
 /*
  * Watch the loop named loop in this backend from now on, or in every
- * process with everywhere, cancelling the statement in its first turn
- * with cancel; with loop NULL, no longer. A process counts only its own
- * turns. The callback is loaded from module, this module's file without
- * its suffix.
+ * process with everywhere, cancelling the statement at its turn
+ * cancel_at, 0 for never, and with flag setting InterruptPending alone
+ * at every turn; with loop NULL, no longer. A process counts only its
+ * own turns. The callback is loaded from module, this module's file
+ * without its suffix.
  */
 Datum
 tessera_test_interrupt_loop(PG_FUNCTION_ARGS)
 {
-	LoopWatch	watch = {PG_GETARG_BOOL(3) ? 0 : MyProcPid, PG_GETARG_BOOL(2)};
+	LoopWatch	watch = {
+		.pid = PG_GETARG_BOOL(4) ? 0 : MyProcPid,
+		.cancel_at = PG_GETARG_INT32(2),
+		.flag = PG_GETARG_BOOL(3),
+	};
 
 	InjectionPointDetach("tessera-loop");
 	turns = 0;

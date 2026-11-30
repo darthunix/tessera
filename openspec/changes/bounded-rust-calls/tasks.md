@@ -88,7 +88,7 @@ The words used below:
       "A class is read in the code", its report kept for the pull
       request; a class it corrects corrected. Check: the review of the
       contract
-- [ ] 2.5 In `test/tessera_interrupt_test.c`, the turn at which the
+- [x] 2.5 In `test/tessera_interrupt_test.c`, the turn at which the
       watch cancels, and a mode that sets `InterruptPending` alone at
       every turn, at the turns before a cancel too; cases over a loop
       that already turns, a spill's partitions, in `interrupt_loops`.
