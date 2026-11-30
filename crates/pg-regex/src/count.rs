@@ -5,7 +5,7 @@
 
 use core::cell::Cell;
 
-use crate::Regex;
+use crate::{Regex, Replacement};
 
 /// Work counted on one thread.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,10 +68,19 @@ pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
     }
 }
 
+/// The most steps the crate promises for a call of `replacement` over
+/// `strings` strings that writes `written` bytes: a step a byte written,
+/// and, for each string, a step and one for each part of the replacement,
+/// once to find the length and once to write.
+#[must_use]
+pub fn replacement_bound(replacement: &Replacement, strings: usize, written: usize) -> u64 {
+    written as u64 + 2 * strings as u64 * (1 + replacement.parts() as u64)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Count, bound, counted};
-    use crate::Regex;
+    use super::{Count, bound, counted, replacement_bound};
+    use crate::{Captures, Regex, Replacement};
 
     /// The work of one call over `haystacks`, its scratch area left as
     /// full as it can be, held to the bound.
@@ -192,6 +201,79 @@ mod tests {
                 "{pattern:?}"
             );
         }
+    }
+
+    /// The work of writing `replacement` over `haystacks` matched by
+    /// `pattern`, held to the bound, and the bytes written.
+    fn replacing(pattern: &str, replacement: &str, haystacks: &[&[u8]]) -> (Count, usize) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        let mut scratch = vec![0; Regex::scratch_words(longest)];
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        regex
+            .find_batch(haystacks, &mut scratch, &mut answers)
+            .expect("room enough");
+        let replacement = Replacement::new(replacement);
+        let length = replacement
+            .length(haystacks, &answers)
+            .expect("slots enough");
+        let mut buffer = vec![0; length];
+        let mut ends = vec![0; haystacks.len()];
+        let (done, count) =
+            counted(|| replacement.write(haystacks, &answers, &mut buffer, &mut ends));
+        done.expect("a buffer of the length");
+        let most = replacement_bound(&replacement, haystacks.len(), length);
+        assert!(
+            count.steps <= most && count.words == 0,
+            "{replacement:?}: {count:?} past {most}"
+        );
+        (count, length)
+    }
+
+    /// A replacement that writes nothing costs a step a string and one a
+    /// part, twice; strings with no match a step each, twice.
+    #[test]
+    fn replacements_that_write_nothing() {
+        let empty: [&[u8]; 64] = [b""; 64];
+        for (replacement, steps) in [("", 128), (r"\5", 256), (r"\1\&", 384)] {
+            assert_eq!(
+                replacing("a*", replacement, &empty),
+                (Count { steps, words: 0 }, 0),
+                "{replacement:?}"
+            );
+        }
+        assert_eq!(
+            replacing("b", r"\&\&", &empty),
+            (
+                Count {
+                    steps: 128,
+                    words: 0
+                },
+                0
+            )
+        );
+    }
+
+    /// The bytes written are steps too.
+    #[test]
+    fn replacements_that_write() {
+        let haystacks: [&[u8]; 3] = [b"http://www.example.com/a", b"ftp://x/", b""];
+        let (count, written) = replacing(r"^https?://(?:www\.)?([^/]+)/.*$", r"\1", &haystacks);
+        // `example.com` and the two strings without a match, 19 bytes;
+        // each string a step to find the length and one to write, and the
+        // matched one a step more each time for its one part.
+        assert_eq!(
+            (count, written),
+            (
+                Count {
+                    steps: 19 + 6 + 2,
+                    words: 0
+                },
+                19
+            )
+        );
+        let long = b"ab".repeat(2048);
+        replacing("(a)(b)", r"\2\1\&\&x", &[&long, b"ab", b""]);
     }
 
     /// Patterns and strings that make engines that backtrack take time

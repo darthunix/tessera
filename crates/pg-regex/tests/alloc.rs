@@ -8,7 +8,7 @@
     reason = "a test reports a failure by panicking"
 )]
 
-use pg_regex::{CallError, Captures, Regex};
+use pg_regex::{CallError, Captures, Regex, Replacement};
 
 #[cfg(count_allocations)]
 use alloc_count::allocations;
@@ -29,8 +29,8 @@ fn quiet<T>(calls: impl FnOnce() -> T) -> T {
     out
 }
 
-/// Matching takes no memory, for calls that succeed and calls refused for
-/// a scratch area or answers too small.
+/// Matching and replacing take no memory, for calls that succeed and calls
+/// refused for a scratch area, slots or a buffer too small.
 #[test]
 fn a_call_takes_no_memory() {
     let haystacks: [&[u8]; 4] = [b"http://www.example.com/a", b"", b"ftp://x/", &[0xff; 100]];
@@ -51,6 +51,19 @@ fn a_call_takes_no_memory() {
         );
         assert_eq!(
             quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers[..3])),
+            Err(CallError::TooFewSlots)
+        );
+        let replacement = Replacement::new(r"[\1\&\\x]");
+        let length = quiet(|| replacement.length(&haystacks, &answers)).unwrap();
+        let mut buffer = vec![0; length];
+        let mut ends = [0; 4];
+        quiet(|| replacement.write(&haystacks, &answers, &mut buffer, &mut ends)).unwrap();
+        assert_eq!(
+            quiet(|| replacement.write(&haystacks, &answers, &mut buffer[1..], &mut ends)),
+            Err(CallError::BufferTooSmall)
+        );
+        assert_eq!(
+            quiet(|| replacement.write(&haystacks, &answers, &mut buffer, &mut ends[..3])),
             Err(CallError::TooFewSlots)
         );
     }

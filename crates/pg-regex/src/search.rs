@@ -69,15 +69,18 @@ pub enum CallError {
     /// [`Regex::scratch_words`](crate::Regex::scratch_words) for the
     /// longest string.
     ScratchTooSmall,
-    /// Fewer slots of answers than strings.
+    /// Fewer slots of answers, or of ends, than strings.
     TooFewSlots,
+    /// A buffer shorter than the replaced strings.
+    BufferTooSmall,
 }
 
 impl fmt::Display for CallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             CallError::ScratchTooSmall => "a scratch area too small for the longest string",
-            CallError::TooFewSlots => "fewer slots of answers than strings",
+            CallError::TooFewSlots => "fewer slots of answers or of ends than strings",
+            CallError::BufferTooSmall => "a buffer shorter than the replaced strings",
         })
     }
 }

@@ -22,6 +22,14 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   of the pattern: at each concatenation the left part takes the longest
   piece that lets the right part match the rest. A **group**, a part in
   parentheses that captures, covers the piece its part was given.
+- **PostgreSQL's replacement.** A [`Replacement`] writes, for a batch
+  of strings and their matches, the strings `regexp_replace` returns,
+  into one buffer of the caller whose length it gives first.
+- **No memory taken by a call.** Once a pattern is compiled and a
+  replacement parsed, a call over a batch uses only the room its caller
+  gives. A match's steps grow with the bytes and the strings, times a
+  constant of the pattern; a replacement's with the bytes it writes and
+  the strings, times a constant of the replacement.
 - **No PostgreSQL needed.** The crate is plain Rust, with no unsafe
   code, and depends on `regex-automata` and `regex-syntax` alone.
 

@@ -14,6 +14,7 @@ mod error;
 #[doc(hidden)]
 pub mod model;
 mod parse;
+mod replace;
 mod search;
 mod tree;
 
@@ -22,6 +23,7 @@ mod tree;
 mod corpus_reader;
 
 pub use error::{Refusal, RefusalKind};
+pub use replace::Replacement;
 pub use search::{CallError, Captures};
 
 use parse::Parsed;

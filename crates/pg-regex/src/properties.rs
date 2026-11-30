@@ -98,6 +98,47 @@ fn text() -> impl Strategy<Value = String> {
     .prop_map(|chars| chars.into_iter().collect())
 }
 
+/// A replacement of escapes, characters and a `\` at the end or not.
+fn replacement() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop_oneof![
+            Just(r"\1"),
+            Just(r"\2"),
+            Just(r"\9"),
+            Just(r"\&"),
+            Just(r"\\"),
+            Just(r"\0"),
+            Just(r"\x"),
+            Just(r"\é"),
+            Just("\\"),
+            Just("a"),
+            Just("é"),
+            Just("1"),
+        ],
+        0..6,
+    )
+    .prop_map(|parts| parts.concat())
+}
+
+/// The string the crate writes for `text`, alone, and its length asked
+/// first.
+fn replaced(regex: &Regex, replacement: &crate::Replacement, text: &str) -> String {
+    let haystacks = [text.as_bytes()];
+    let mut scratch = vec![0; Regex::scratch_words(text.len())];
+    let mut answers = [crate::Captures::default()];
+    regex
+        .find_batch(&haystacks, &mut scratch, &mut answers)
+        .expect("a scratch area of the string's size");
+    let length = replacement
+        .length(&haystacks, &answers)
+        .expect("an answer a string");
+    let mut buffer = vec![0; length];
+    replacement
+        .write(&haystacks, &answers, &mut buffer, &mut [0])
+        .expect("a buffer of the length");
+    String::from_utf8(buffer).expect("UTF-8 from UTF-8")
+}
+
 /// The crate's answer as the model gives one: the match, then each group.
 fn answer(regex: &Regex, text: &str) -> Option<Vec<Option<(usize, usize)>>> {
     let mut scratch = vec![0; Regex::scratch_words(text.len())];
@@ -135,13 +176,24 @@ proptest! {
 
     /// The crate gives the model's answer, which is PostgreSQL's rule.
     #[test]
-    fn the_crate_answers_as_the_model(pattern in pattern(), texts in prop::collection::vec(text(), 1..4)) {
+    fn the_crate_answers_as_the_model(
+        pattern in pattern(),
+        texts in prop::collection::vec(text(), 1..4),
+        replacement in replacement(),
+    ) {
         let Some(regex) = compiled(&pattern)? else {
             return Ok(());
         };
         let model = Model::new(&pattern).expect("the model takes what the crate takes");
+        let replacing = crate::Replacement::new(&replacement);
         for text in &texts {
-            prop_assert_eq!(answer(&regex, text), model.find(text), "{:?} on {:?}", pattern, text);
+            let found = model.find(text);
+            prop_assert_eq!(answer(&regex, text), found.clone(), "{:?} on {:?}", pattern, text);
+            prop_assert_eq!(
+                replaced(&regex, &replacing, text),
+                Model::replaced(text, found.as_deref(), &replacement),
+                "{:?} {:?} on {:?}", pattern, replacement, text
+            );
         }
     }
 
@@ -175,6 +227,7 @@ fn shared_and_small() {
     fn shared<T: Send + Sync>() {}
     fn small<T: Copy>() {}
     shared::<Regex>();
+    shared::<crate::Replacement>();
     small::<crate::Refusal>();
     small::<crate::Captures>();
 }
@@ -205,6 +258,6 @@ fn room_too_small() {
     );
     assert_eq!(
         crate::CallError::TooFewSlots.to_string(),
-        "fewer slots of answers than strings"
+        "fewer slots of answers or of ends than strings"
     );
 }
