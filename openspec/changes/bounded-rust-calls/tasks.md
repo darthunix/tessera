@@ -189,7 +189,7 @@ The words used below:
       at every piece, with an empty input, with a state already at the
       most with work left, which runs no piece, and with one that
       reaches the most while work is left
-- [ ] 3.2 `pieces/proofs.rs`: the driver's proofs, as the design's
+- [x] 3.2 `pieces/proofs.rs`: the driver's proofs, as the design's
       "What a proof shows" lists, with covers of a stop by the flag, of
       an end and of an error; the harness that must fail, a driver that
       tests the flag before its first step. Check: the proofs for
