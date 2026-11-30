@@ -130,7 +130,10 @@ CREATE TABLE loop_outer (k int, t text) WITH (autovacuum_enabled = off);
 INSERT INTO loop_outer SELECT i % 20000 + 1, repeat('o', 30) || i FROM generate_series(1, 40000) AS i;
 CREATE TABLE loop_groups (k int) WITH (autovacuum_enabled = off);
 INSERT INTO loop_groups SELECT i FROM generate_series(1, 200000) AS i;
-ANALYZE loop_inner, loop_outer, loop_groups;
+-- And 20000 rows of one key, which two outer rows join.
+CREATE TABLE loop_skew (k int, t text) WITH (autovacuum_enabled = off);
+INSERT INTO loop_skew SELECT 1, repeat('s', 30) || i FROM generate_series(1, 20000) AS i;
+ANALYZE loop_inner, loop_outer, loop_groups, loop_skew;
 SET max_parallel_workers_per_gather = 0;
 
 -- The join: its first split, of every chunk of the table built so far;
@@ -146,6 +149,24 @@ SELECT loop_cancelled(:'loop_module', 'demote', $$SELECT count(*), sum(length(i.
 SET work_mem = '1MB';
 SELECT loop_turns(:'loop_module', 'values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
 SELECT loop_cancelled(:'loop_module', 'values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+-- The value chunks a partition in memory forgets as it goes to disk,
+-- and the values read back for a partition, cleared at its end, for a
+-- level that split it, at the level's end, and for a piece of a
+-- partition of one key, which no split can share out, at the piece's
+-- end.
+SET work_mem = '1MB';
+SELECT loop_turns(:'loop_module', 'values forget', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'values forget', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SET work_mem = '512kB';
+SELECT loop_turns(:'loop_module', 'partition loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'partition loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SET work_mem = '64kB';
+SELECT loop_turns(:'loop_module', 'level loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'level loaded', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SET work_mem = '256kB';
+SELECT loop_turns(:'loop_module', 'piece loaded', $$SELECT count(*), sum(length(s.t)) FROM loop_outer o JOIN loop_skew s ON o.k = s.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'piece loaded', $$SELECT count(*), sum(length(s.t)) FROM loop_outer o JOIN loop_skew s ON o.k = s.k$$);
+
 -- The tails of every partition, written as its level starts joining.
 SET work_mem = '64kB';
 SELECT loop_turns(:'loop_module', 'tails', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
@@ -177,6 +198,48 @@ SELECT loop_cancelled(:'loop_module', 'load', $$SELECT count(*), sum(length(i.t)
 -- disk with their tails written.
 SELECT loop_turns(:'loop_module', 'shared flush', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
 SELECT loop_cancelled(:'loop_module', 'shared flush', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+-- The shared table as it is sized: every participant's record chunks
+-- numbered, before the limit of chunks is checked, and the directory of
+-- the value chunks made, checked and attached; a partition's value
+-- chunks handed on to the table's lists, the lists freed as the last
+-- participant leaves, a participant's own value chunks freed as the
+-- table splits; the tails of the outer rows; the walk of the partitions
+-- on disk, each visit an open of its files; and a round's chunks and
+-- values attached and freed, and the chunks and values of a level that
+-- a shared side still holds, freed with the level.
+SELECT loop_turns(:'loop_module', 'chunk numbers', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'chunk numbers', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'value directory', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'value directory', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'value attach', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'value attach', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'value hand', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'value hand', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'table free', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'table free', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'split values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'split values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'shared tails', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'shared tails', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'round attach', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'round attach', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'round values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'round values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'round release', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'round release', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'round values release', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'round values release', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'level values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'level values', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SELECT loop_turns(:'loop_module', 'level chunks', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 0 AS turns;
+SELECT loop_cancelled(:'loop_module', 'level chunks', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SET work_mem = '1MB';
+SELECT loop_turns(:'loop_module', 'value check', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'value check', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SET work_mem = '64kB';
+SELECT loop_turns(:'loop_module', 'partition visit', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'partition visit', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+SET work_mem = '256kB';
 -- With workers that take the build and the rounds, and no leader: one
 -- cancelled in its load of a round, or in its link of a table that fits
 -- in memory, where each worker links the chunks it built, fails the
@@ -290,7 +353,7 @@ DROP EXTENSION tessera_parquet;
 
 RESET work_mem;
 RESET max_parallel_workers_per_gather;
-DROP TABLE loop_groups, loop_outer, loop_inner;
+DROP TABLE loop_skew, loop_groups, loop_outer, loop_inner;
 DROP FUNCTION workers_launched(text), loop_cancelled_everywhere(text, text, text),
     loop_flagged(text, text, text), loop_cancelled(text, text, text, integer, boolean),
     loop_turns(text, text, text);
