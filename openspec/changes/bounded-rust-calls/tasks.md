@@ -143,7 +143,9 @@ The words used below:
       every chunk a turn; each freed block's slot cleared as it is
       freed, in the release of a round and the free of a level;
       `runtime/spill.c` includes `tessera/runtime_loop.h`; their cases
-      in `interrupt_loops`, the frees' with a rescan and a split; the
+      in `interrupt_loops`, the frees' with a split (no query rescans a
+      shared join: a rescan frees through the loops of the end of the
+      query, which the cases cross); the
       comments of the open and the finish of a spill's set in
       `tessera/runtime_spill.h`, which can now raise a cancel, and what
       they leave then. Check: as 2.6

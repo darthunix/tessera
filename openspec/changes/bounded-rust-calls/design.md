@@ -757,8 +757,10 @@ built static libraries define (`nm -g --defined-only` over
 `libtessera_capi.a`, `libtessera_parquet.a` and
 `libtessera_parquet_testing.a`, the names that start with `tess_`, the
 leading underscore of macOS taken off), so that the entry points a
-macro makes are seen. It fails when the two lists differ, or when a
-class is not one the spec names. It also fails when a crate reads
+macro makes are seen. It fails when the two lists differ, when a class
+is not one the spec names, or when an object of a crate of the
+workspace defines a C function under another name, neither mangled by
+Rust nor starting with `tess_`. It also fails when a crate reads
 memory by a volatile read anywhere but in the one file of
 `tessera-capi` that reads the flag, which keeps the contract's rule
 "Rust looks, C checks". It runs in

@@ -15,8 +15,9 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 failures=0
 
-mkdir -p "$root/.github"
+mkdir -p "$root/.github" "$root/crates/relhash"
 cp .github/entry-points.txt "$root/.github/"
+printf 'name = "relhash"\n' > "$root/crates/relhash/Cargo.toml"
 awk '!/^#/ && NF { print "void " $1 "(void);\nvoid " $1 "(void) {}" }' \
     .github/entry-points.txt > "$root/entry_points.c"
 "${CC:-cc}" -c -o "$root/entry_points.o" "$root/entry_points.c"
@@ -62,6 +63,21 @@ fault "a class misspelled" 's/^(tess_table_probe\s+)batch\b/$1bach/' \
 # A macro of c/int.rs makes this name: no source names it whole.
 fault "the line of an entry point a macro makes" 's/^tess_int4_filter .*\n//' \
     "tess_int4_filter: defined by a library, not in"
+
+# A C function of a crate of the workspace under another name, in an
+# object named as rustc names a crate's: the list's names do not show it.
+printf 'void other_entry(void);\nvoid other_entry(void) {}\n' > "$root/other.c"
+"${CC:-cc}" -c -o "$root/relhash-0.relhash.0-cgu.0.rcgu.o" "$root/other.c"
+cp "$root/libentry_points.a" "$root/libwith_other.a"
+ar rcs "$root/libwith_other.a" "$root/relhash-0.relhash.0-cgu.0.rcgu.o"
+if (cd "$root" && sh "$script" libwith_other.a > out 2>&1); then
+    echo "test-check-entry-points: a function not named tess_: the check passed"
+    failures=$((failures + 1))
+elif ! grep -q "other_entry: a C function of the crate relhash, not named tess_" "$root/out"; then
+    echo "test-check-entry-points: a function not named tess_: no message in:"
+    cat "$root/out"
+    failures=$((failures + 1))
+fi
 
 if [ "$failures" -ne 0 ]; then
     echo "test-check-entry-points: $failures case(s) failed"

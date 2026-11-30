@@ -122,7 +122,9 @@ SELECT loop_cancelled(:'loop_module', 'shared flush', $$SELECT count(*), sum(len
 -- table splits; the tails of the outer rows; the walk of the partitions
 -- on disk, each visit an open of its files; and a round's chunks and
 -- values attached and freed, and the chunks and values of a level that
--- a shared side still holds, freed with the level.
+-- a shared side still holds, freed with the level: one chunk here, the
+-- side compacted before, so that its case shows the turn, not a stop
+-- within its loop.
 SELECT loop_turns(:'loop_module', 'chunk numbers', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
 SELECT loop_cancelled(:'loop_module', 'chunk numbers', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
 SELECT loop_turns(:'loop_module', 'value directory', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$) > 1 AS turns;
