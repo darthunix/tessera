@@ -135,6 +135,24 @@ FROM unnest(ARRAY['build_250k', 'build_300k', 'build_420k', 'group_fk_1536kb', '
          WITH ORDINALITY AS c(name, sql, memory, c_order)
 ORDER BY c_order;
 /*
+ * Spills whose partitions' lists of blocks run past a page of 256
+ * entries, which the finish of a set writes a page at a time, at 1 MB
+ * (hash_mem 2 MB), over tables made here, whatever the data multiplier:
+ * - lists_group_1mb: 4 M rows grouped by 2 M keys, whose lists take
+ *   some 4,000 pages past their first;
+ * - lists_join_1mb: the same rows joined to 1 M keys, the lists of its
+ *   inner side some 30 pages past their first.
+ */
+CREATE TEMP TABLE lists_rows AS SELECT g % 2000000 AS k, g AS v FROM generate_series(1, 4000000) AS g;
+CREATE TEMP TABLE lists_dim AS SELECT g AS k, g AS v FROM generate_series(1, 1000000) AS g;
+ANALYZE lists_rows, lists_dim;
+SELECT pg_temp.measure_pair(name, sql, '1MB', :warmups, :repetitions)
+FROM unnest(ARRAY['lists_group_1mb', 'lists_join_1mb'],
+            ARRAY['SELECT count(*), sum(s) FROM (SELECT k, sum(v) AS s FROM lists_rows GROUP BY k) AS g',
+                  'SELECT count(*), sum(b.v) FROM lists_rows a JOIN lists_dim b ON a.k = b.k'])
+         WITH ORDINALITY AS c(name, sql, c_order)
+ORDER BY c_order;
+/*
  * Groupings with DISTINCT whose pairs of group and value pass hash_mem,
  * over tables made here, at each work_mem:
  * - distinct_big: count(DISTINCT) of a bigint by an integer of 1000
