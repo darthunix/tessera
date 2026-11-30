@@ -7,7 +7,7 @@
     reason = "a test reports a failure, a broken corpus among them, by panicking"
 )]
 
-use pg_regex::{Captures, RefusalKind, Regex};
+use pg_regex::{Captures, RefusalKind, Regex, Replacement};
 
 #[path = "support/corpus.rs"]
 mod reader;
@@ -97,8 +97,56 @@ fn the_world_of_answers() {
     }
 }
 
+/// The string the crate writes for a string, a pattern and a replacement,
+/// its length asked first.
+fn replaced(regex: &Regex, replacement: &str, text: &str) -> String {
+    let haystacks = [text.as_bytes()];
+    let mut scratch = vec![0; Regex::scratch_words(text.len())];
+    let mut answers = [Captures::default()];
+    regex
+        .find_batch(&haystacks, &mut scratch, &mut answers)
+        .expect("a scratch area of the string's size");
+    let replacement = Replacement::new(replacement);
+    let length = replacement
+        .length(&haystacks, &answers)
+        .expect("an answer a string");
+    let mut buffer = vec![0; length];
+    let mut ends = [0];
+    replacement
+        .write(&haystacks, &answers, &mut buffer, &mut ends)
+        .expect("a buffer of the length");
+    assert_eq!(ends[0], length);
+    String::from_utf8(buffer).expect("UTF-8 from UTF-8")
+}
+
+/// The crate's replaced strings against PostgreSQL's over the world of
+/// replacements.
+#[test]
+fn the_world_of_replacements() {
+    let lines = corpus("replacements.txt");
+    let (tokens, length, body) = world(&lines);
+    let texts = strings(&tokens, length);
+    assert!(!body.is_empty());
+    for line in body {
+        let mut fields = line.split('\t');
+        let pattern = unescape(fields.next().expect("a pattern"));
+        let replacement = unescape(fields.next().expect("a replacement"));
+        let regex = Regex::new(&pattern).unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
+        let fields: Vec<&str> = fields.collect();
+        assert_eq!(fields.len(), texts.len(), "{pattern:?} {replacement:?}");
+        for (text, expected) in texts.iter().zip(fields) {
+            assert_eq!(
+                replaced(&regex, &replacement, text),
+                unescape(expected),
+                "{pattern:?} {replacement:?} on {text:?}"
+            );
+        }
+    }
+}
+
 /// The list written by hand: the patterns that must be refused are, and
-/// the ones that must be taken are.
+/// the ones that must be taken are, with PostgreSQL's answers and
+/// replaced strings.
 #[test]
 fn the_list_written_by_hand() {
     for line in corpus("hand.txt") {
@@ -115,9 +163,16 @@ fn the_list_written_by_hand() {
                 assert_eq!(found(&regex, &text), expected, "{pattern:?} on {text:?}");
             }
             "replace" => {
-                if let Err(refusal) = Regex::new(&pattern) {
-                    panic!("{pattern:?} was refused: {refusal}");
-                }
+                let regex =
+                    Regex::new(&pattern).unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
+                let text = unescape(fields.next().expect("a string"));
+                let replacement = unescape(fields.next().expect("a replacement"));
+                let expected = unescape(fields.next().expect("a replaced string"));
+                assert_eq!(
+                    replaced(&regex, &replacement, &text),
+                    expected,
+                    "{pattern:?} {replacement:?} on {text:?}"
+                );
             }
             other => panic!("a bad kind {other:?}"),
         }

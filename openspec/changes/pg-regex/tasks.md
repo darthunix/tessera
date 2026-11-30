@@ -64,7 +64,7 @@ evidence.
       allocation is counted, and its run in CI, as `relspill`'s. Check:
       `make rust-check`; `RUSTFLAGS="--cfg count_allocations" cargo
       test -p pg-regex`
-- [ ] 2.6 The replacement: its parse, the length of a batch, the
+- [x] 2.6 The replacement: its parse, the length of a batch, the
       writing into the caller's buffer with the end of each string, the
       error of a buffer too short, with unit tests of each escape, the
       test of the strings against the files, the counts of its steps
