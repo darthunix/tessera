@@ -198,7 +198,7 @@ The words used below:
 
 ## 4. The passes over a table
 
-- [ ] 4.1 `relhash`: the resumable forms of the regrowth and of the
+- [x] 4.1 `relhash`: the resumable forms of the regrowth and of the
       clearing of a key, their check, zero and records phases, and
       their cursors; `regrow` and `clear_key` as those forms run to
       their end; the check of a cursor as a pure function; their
@@ -207,8 +207,9 @@ The words used below:
       items; the new forms in the every-call checks of `tests/world.rs`,
       `tests/damage.rs` and `tests/arguments.rs`, the guard of memory,
       and the fuzz target; property tests against the model; the
-      region of the proofs that keeps its stores; the proofs of the two
-      passes against the model and of their most pieces. Check: `cargo
+      region of the proofs that keeps its stores; the proofs of the
+      pieces of the two passes against the model and of their most
+      pieces. Check: `cargo
       test --locked -p relhash`; the proofs for `relhash`; `diff -u
       openspec/specs/relhash/public-api.txt target/public-api.txt` as CI
       runs it; `tessera-bench --base <base> --disasm --module kernels`,

@@ -11,6 +11,7 @@ mod format;
 mod lookup;
 mod owned;
 mod partial;
+mod pass;
 mod records;
 mod world;
 

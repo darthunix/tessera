@@ -411,9 +411,12 @@ jobs:
       matrix:
         # A harness's limit in seconds: the walks of tessera-capi take
         # minutes each, two to three times as long on a runner as on the
-        # machine they were measured on.
+        # machine they were measured on. The proofs of relhash's passes in
+        # pieces take up to eight minutes each here, so its harnesses run
+        # four at a time, one a core of the runner, which needs the terse
+        # output.
         include:
-          - { crate: relhash, step: cargo kani -p relhash, harness-timeout: 600 }
+          - { crate: relhash, step: cargo kani -p relhash, harness-timeout: 1500, flags: -j 4 --output-format=terse }
           - { crate: relspill, step: cargo kani -p relspill, harness-timeout: 600 }
           - { crate: datum-arrow, step: cargo kani -p datum-arrow, harness-timeout: 600 }
           - { crate: tessera-parquet, step: cargo kani -p tessera-parquet, harness-timeout: 600 }
@@ -432,7 +435,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo kani --harness-timeout ${{ matrix.harness-timeout }} -Z unstable-options -p ${{ matrix.crate }} 2>&1 | tee kani.log
+          cargo kani --harness-timeout ${{ matrix.harness-timeout }} -Z unstable-options -p ${{ matrix.crate }} ${{ matrix.flags }} 2>&1 | tee kani.log
           grep 'cover properties satisfied' kani.log |
             awk '$2 != $4 { print "a cover no value reaches"; bad = 1 } END { exit bad }'
   # Every suite against PostgreSQL and Tessera's C built with

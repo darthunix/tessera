@@ -896,6 +896,25 @@ pub(super) const CALLS: &[Call] = &[
         let grown = Guarded::new(index_size(&world.config, capacity)?);
         regrow_into(world, grown, capacity)
     }),
+    ("clear key in pieces", |world| {
+        let key = world.config.nkeys - 1;
+        let mut raw = [0; 2];
+        for _ in 0..MOST_STEPS {
+            let mut pass = Pass::from_raw(raw);
+            let cleared = quiet(|| world.table_mut()?.clear_key_piece(key, &mut pass))?;
+            raw = pass.raw();
+            if let Some(count) = cleared {
+                world.answers.push(count);
+                return Ok(());
+            }
+        }
+        panic!("a loop over a call without end");
+    }),
+    ("regrow in pieces", |world| {
+        let capacity = 2 * world.capacity;
+        let grown = Guarded::new(index_size(&world.config, capacity)?);
+        regrow_in_pieces(world, grown, capacity)
+    }),
 ];
 
 /// Find or insert every row, into the chunk the calls link or by
@@ -926,6 +945,42 @@ pub(super) fn find_or_insert(world: &mut World, partitioned: bool) -> Result<(),
         .extend(refs.iter().map(|&reference| u64::from(reference)));
     world.answers.extend(inserted);
     result.map(drop)
+}
+
+/// As [`regrow_into`], a piece a call, each through a table of its own
+/// over the old index and from the cursor's words, as a caller in C makes
+/// them.
+pub(super) fn regrow_in_pieces(
+    world: &mut World,
+    grown: Guarded,
+    capacity: u64,
+) -> Result<(), Error> {
+    let source = &world.blocks[world.spare(SOURCE)];
+    let used = source.read::<u64>(0);
+    source.write(0, CHUNK_HEADER as u64);
+    let mut raw = [0; 2];
+    let mut regrown = Err(Error::wrong_call(Rule::EmptyWalk));
+    for _ in 0..MOST_STEPS {
+        let mut pass = Pass::from_raw(raw);
+        let piece = quiet(|| {
+            world.table_mut().and_then(|mut table| {
+                // SAFETY: the new index is ours alone, the same each piece.
+                unsafe { table.regrow_piece(grown.base(), grown.len, capacity, &mut pass) }
+            })
+        });
+        raw = pass.raw();
+        if piece != Ok(false) {
+            regrown = piece;
+            break;
+        }
+    }
+    world.blocks[world.spare(SOURCE)].write(0, used);
+    assert!(regrown != Ok(false), "a loop over a call without end");
+    regrown?;
+    assert!(world.index.guarded(), "the old index's guard words changed");
+    world.index = grown;
+    world.capacity = capacity;
+    Ok(())
 }
 
 /// Move the table to `grown`, an index of `capacity`, and keep it there

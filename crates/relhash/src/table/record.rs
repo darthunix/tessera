@@ -1127,6 +1127,52 @@ impl<R: Region> Iterator for Records<'_, R> {
     }
 }
 
+/// The walk over at most `most` records of chunk `chunk` from byte
+/// `from`, checked as [`records`] checks it; with the byte where it
+/// stops, and whether that is the chunk's used mark. The places come from
+/// a call, as [`unlinked`] gives them to [`records`], and the walk is made
+/// here from the access: so its loops compile as the walks of one call
+/// did.
+#[inline(always)]
+pub(super) fn records_within<'r, R: Region>(
+    access: &Access<'r, R>,
+    chunk: usize,
+    from: usize,
+    most: usize,
+) -> Result<(Records<'r, R>, usize, bool)> {
+    let (places, end, last) = places_within(access, chunk, from, most)?;
+    let records = Records {
+        region: access.region,
+        record_size: access.record_size,
+        chunk,
+        places,
+    };
+    Ok((records, end, last))
+}
+
+/// The first bytes of at most `most` records of chunk `chunk` from byte
+/// `from`, which must be a record boundary at most its used mark; with
+/// the byte where they stop, and whether that is the mark.
+#[allow(clippy::type_complexity)]
+fn places_within<R: Region>(
+    access: &Access<'_, R>,
+    chunk: usize,
+    from: usize,
+    most: usize,
+) -> Result<(core::iter::StepBy<core::ops::Range<usize>>, usize, bool)> {
+    // The checks of `unlinked`, written out: shared through a function,
+    // they changed the machine code of every other walk.
+    let (used, _) = access.room(chunk)?;
+    ensure!(
+        from >= CHUNK_HEADER
+            && from <= used
+            && (from - CHUNK_HEADER).is_multiple_of(access.record_size()),
+        Error::wrong_call(Rule::Boundary).with(from).and(chunk)
+    );
+    let end = from + (used - from).min(most.saturating_mul(access.record_size));
+    Ok(((from..end).step_by(access.record_size), end, end == used))
+}
+
 /// The walk over the records of chunk `chunk` from byte `from`, which must
 /// be a record boundary at most the chunk's used mark.
 #[inline]

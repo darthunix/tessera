@@ -14,6 +14,7 @@ use super::batch::{check_keys, check_partitions, partition_of, shaped};
 use super::header::{CHUNK_HEADER, Header, KEY_SLOT, Layout, Place, RECORD_HEADER};
 use super::keys::{KeySource, WordKeys, slot_buffer};
 use super::lanes::{Lanes, VERTICAL_MIN_ROWS, probe_word};
+use super::pass::{CLEAR_KEY, Pass, Phase, REGROW, Sizes, check_piece, records_piece};
 use super::record::{Access, records};
 use super::region::{RawRegion, Region};
 use super::{Batch, Partitions, Table};
@@ -420,29 +421,43 @@ pub(super) fn payload_ptrs(
     Ok(())
 }
 
-/// Write 0 into key slot `key` of every record, its NULL bit kept, and
-/// return the count of records: the key then orders no two records that
-/// are not NULL. For records nothing finds by their keys, such as a
-/// sort's, which gives up a key's abbreviated values this way.
-pub(super) fn clear_key<R: Region>(region: &R, layout: &Layout, key: usize) -> Result<u64> {
+/// One piece of the clearing of key slot `key` of every record, its NULL
+/// bit kept, at `pass`: the key then orders no two records that are not
+/// NULL. For records nothing finds by their keys, such as a sort's, which
+/// gives up a key's abbreviated values this way. The count of records once
+/// the pass is done, `None` before; `sizes` bounds the piece.
+pub(super) fn clear_key_piece<R: Region>(
+    region: &R,
+    layout: &Layout,
+    key: usize,
+    pass: &mut Pass,
+    sizes: Sizes,
+) -> Result<Option<u64>> {
     ensure!(
         key < layout.nkeys,
         Error::wrong_call(Rule::Key).with(key).and(layout.nkeys)
     );
-    let access = Access::new(region, layout);
-    access.check_chunks()?;
-    let mut count = 0;
-    for chunk in 0..region.chunks() {
-        for record in records(&access, chunk, CHUNK_HEADER)? {
-            let (byte, _) = record?;
-            let slot = byte + RECORD_HEADER + key * KEY_SLOT;
-            // SAFETY: the caller has the table to itself, and the slot lies
-            // within a record that the walk accepted.
-            unsafe { region.chunk_bytes_mut(region.spot(chunk, slot), KEY_SLOT) }.fill(0);
-            count += 1;
-        }
+    let mut access = Access::new(region, layout);
+    let chunks = region.chunks();
+    match pass.check(CLEAR_KEY, chunks)? {
+        Phase::Check => check_piece(&access, chunks, sizes, pass, Phase::Records)?,
+        Phase::Records => records_piece(
+            &mut access,
+            chunks,
+            sizes,
+            pass,
+            Phase::Done,
+            |_, place, _| {
+                let slot = place.byte + RECORD_HEADER + key * KEY_SLOT;
+                // SAFETY: the caller has the table to itself, and the slot lies
+                // within a record that the walk accepted.
+                unsafe { region.chunk_bytes_mut(region.spot(place.chunk, slot), KEY_SLOT) }.fill(0);
+                Ok(())
+            },
+        )?,
+        Phase::Zero | Phase::Done => {}
     }
-    Ok(count)
+    Ok(pass.done().then(|| pass.count()))
 }
 
 /// Visit the records from `cursor` on, chunk by chunk and in the order
@@ -494,35 +509,78 @@ pub(super) fn scan<R: Region>(
     Ok(count)
 }
 
-/// Move the table to the index `to`, of `to.len()` bytes and its buckets
-/// for `capacity` records, over the same chunks: the header keeps the
-/// layout, and every record is linked again, after an earlier one with the
-/// same keys when there is one, so that grouped chains stay grouped. The
-/// records stay where they are. The new layout is returned.
-pub(super) fn regrow<R: Region>(
+/// One piece of the move of the table to the index `to`, of `to.len()`
+/// bytes and its buckets for `capacity` records, over the same chunks, at
+/// `pass`: the chunks are checked first, since a link rewrites records'
+/// next fields as it goes; then the new header keeps the layout and the
+/// buckets are cleared; then every record is linked again, after an
+/// earlier one with the same keys when there is one, so that grouped
+/// chains stay grouped. The records stay where they are. The new layout
+/// once the pass is done, `None` before; `sizes` bounds the piece.
+pub(super) fn regrow_piece<R: Region>(
     from: &R,
     to: &R,
     layout: &Layout,
     capacity: u64,
-) -> Result<Layout> {
-    // The chunks first: a link rewrites records' next fields as it goes.
-    Access::new(from, layout).check_chunks()?;
-    let header = Header::load(from).with_capacity(capacity, to.len())?;
+    pass: &mut Pass,
+    sizes: Sizes,
+) -> Result<Option<Layout>> {
+    let chunks = from.chunks();
+    match pass.check(REGROW, chunks)? {
+        Phase::Check => {
+            check_piece(&Access::new(from, layout), chunks, sizes, pass, Phase::Zero)?;
+        }
+        Phase::Zero => {
+            let header = Header::load(from).with_capacity(capacity, to.len())?;
+            let grown = grown(header, to, layout)?;
+            header.store(to);
+            // SAFETY: the caller has the new index to itself.
+            unsafe { to.zero_u32(grown.buckets_offset, grown.nbuckets as usize) };
+            pass.enter(Phase::Records, chunks);
+        }
+        Phase::Records => {
+            let grown = grown(Header::load(to), to, layout)?;
+            link_piece(to, &grown, chunks, sizes, pass)?;
+        }
+        Phase::Done => {}
+    }
+    if !pass.done() {
+        return Ok(None);
+    }
+    grown(Header::load(to), to, layout).map(Some)
+}
+
+/// One piece of the records of a regrowth into `to`, of layout `grown`.
+/// A function of its own: inlined into [`regrow_piece`], the loop down a
+/// chain kept three of its values on the stack, for the values of the
+/// other phases.
+#[inline(never)]
+fn link_piece<R: Region>(
+    to: &R,
+    grown: &Layout,
+    chunks: usize,
+    sizes: Sizes,
+    pass: &mut Pass,
+) -> Result<()> {
+    let mut access = Access::new(to, grown);
+    records_piece(
+        &mut access,
+        chunks,
+        sizes,
+        pass,
+        Phase::Done,
+        |access, place, hash| link_by_keys(access, place, hash, &mut 0),
+    )
+}
+
+/// The layout of the new index of a regrowth, whose header is `header`:
+/// one of the old layout's records and keys.
+fn grown<R: Region>(header: Header, to: &R, layout: &Layout) -> Result<Layout> {
     let grown = header.validate(to.len())?;
     ensure!(
         grown.record_size == layout.record_size && grown.nkeys == layout.nkeys,
         Error::damaged(Rule::Grew)
     );
-    header.store(to);
-    // SAFETY: the caller has the new index to itself.
-    unsafe { to.zero_u32(grown.buckets_offset, grown.nbuckets as usize) };
-    let mut access = Access::new(to, &grown);
-    for chunk in 0..to.chunks() {
-        for record in records(&access, chunk, CHUNK_HEADER)? {
-            let (byte, hash) = record?;
-            link_by_keys(&mut access, Place { chunk, byte }, hash, &mut 0)?;
-        }
-    }
     Ok(grown)
 }
 

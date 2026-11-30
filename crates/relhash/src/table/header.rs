@@ -437,6 +437,14 @@ impl Header {
         }
     }
 
+    /// Whether every reserved word is 0. The words are or'ed, not compared
+    /// as an array: that was a call of `memcmp`, a loop of 24 steps that
+    /// every proof reading a header had to unwind.
+    #[inline]
+    fn reserved_clear(&self) -> bool {
+        self.reserved_used | self.reserved[0] | self.reserved[1] | self.reserved[2] == 0
+    }
+
     /// Check every field against the format and the `len` bytes given, and
     /// return the layout the table works with.
     ///
@@ -477,8 +485,7 @@ impl Header {
             && self.bucket_shift == bucket_shift(nbuckets)
             && buckets_offset == HEADER_SIZE
             && buckets_end <= region_len
-            && self.reserved_used == 0
-            && self.reserved == [0; 3];
+            && self.reserved_clear();
         valid.then_some(Layout {
             region_len,
             buckets_offset,
@@ -562,10 +569,7 @@ impl Header {
             buckets_offset == HEADER_SIZE && buckets_end <= region_len,
             buckets
         );
-        ensure!(
-            self.reserved_used == 0 && self.reserved == [0; 3],
-            Error::damaged(Rule::Reserved)
-        );
+        ensure!(self.reserved_clear(), Error::damaged(Rule::Reserved));
         Ok(Layout {
             region_len,
             buckets_offset,

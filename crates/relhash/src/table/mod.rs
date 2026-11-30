@@ -13,6 +13,7 @@ pub mod loom;
 mod marks;
 #[cfg(feature = "alloc")]
 mod owned;
+mod pass;
 #[cfg(kani)]
 mod proofs;
 mod record;
@@ -44,6 +45,7 @@ pub use keys::KeySource;
 pub use marks::{Marks, mark, mark_words, scan_unmarked};
 #[cfg(feature = "alloc")]
 pub use owned::OwnedTable;
+pub use pass::{PASS_CHUNKS, PASS_RECORDS, Pass};
 use record::Access;
 pub use record::{
     MAX_PAYLOAD_COLUMNS, PayloadColumns, RECORD_HASH_OFFSET, RECORD_NEXT_OFFSET,
@@ -737,9 +739,31 @@ impl<'a> TableMut<'a> {
     /// Write 0 into key `key` of every record of the chunks, linked or not,
     /// its NULL bit kept; the count of records is returned. The key then orders no two records that are
     /// not NULL, and a probe by it no longer finds them: for records nothing
-    /// looks up by their keys, such as a sort's.
+    /// looks up by their keys, such as a sort's. It is
+    /// [`Self::clear_key_piece`] run to its end.
     pub fn clear_key(&mut self, key: usize) -> Result<u64> {
-        writer::clear_key(&self.0.region, &self.0.layout, key)
+        let mut pass = Pass::start();
+        loop {
+            if let Some(count) = self.clear_key_piece(key, &mut pass)? {
+                return Ok(count);
+            }
+        }
+    }
+
+    /// One piece of [`Self::clear_key`] at `pass`, as [`Pass`] says: the
+    /// count of records once the pass is done, `None` before. Between two
+    /// pieces no other call uses the table. A pass left half done, by an
+    /// error or by its caller, leaves the key cleared in the records of
+    /// the pieces done and as it was in the others; its check of the
+    /// chunks comes before any change, so a wrong chunk fails it with the
+    /// table as it was.
+    ///
+    /// # Errors
+    ///
+    /// A key past the table's, a cursor as [`Pass`] says, and a chunk
+    /// that is wrong, in the check or as a piece reads it.
+    pub fn clear_key_piece(&mut self, key: usize, pass: &mut Pass) -> Result<Option<u64>> {
+        writer::clear_key_piece(&self.0.region, &self.0.layout, key, pass, pass::SIZES)
     }
 
     /// Move the table to a new index of `len` bytes at `index`, for
@@ -747,7 +771,8 @@ impl<'a> TableMut<'a> {
     /// there again, grouped chains stay grouped, and the old index is no
     /// longer the table's. Records and their references stay as they were.
     /// An index has at most 2^31 buckets, however large the capacity, and
-    /// a new index with fewer buckets than the old is refused.
+    /// a new index with fewer buckets than the old is refused. It is
+    /// [`Self::regrow_piece`] run to its end.
     ///
     /// The chunks are the table's whole set of records: a record appended
     /// but not linked yet is linked here too, and a link of it afterwards
@@ -759,11 +784,51 @@ impl<'a> TableMut<'a> {
     /// As [`TableMut::create`] for the new index, which must live for
     /// `'a` and overlap neither the old one nor the chunks.
     pub unsafe fn regrow(&mut self, index: *mut u8, len: usize, capacity: u64) -> Result<()> {
+        let mut pass = Pass::start();
+        // SAFETY: the caller's contract, the same for every piece.
+        while !unsafe { self.regrow_piece(index, len, capacity, &mut pass) }? {}
+        Ok(())
+    }
+
+    /// One piece of [`Self::regrow`] at `pass`, as [`Pass`] says: true once
+    /// the pass is done, when the table has moved to the new index. Until
+    /// then the table stays over the old one. The check of the chunks
+    /// comes first, then the new header and its buckets cleared in one
+    /// piece, then the records, linked into the new index.
+    ///
+    /// Between two pieces no other call uses the table, and the chunks do
+    /// not change. A pass left half done, by an error or by its caller,
+    /// leaves a table that no call may use: the links of the pieces done
+    /// rewrote records' next fields, which the old index's chains follow.
+    /// Its check of the chunks comes before any change, so a wrong chunk
+    /// fails it with the table as it was.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::regrow`], and a cursor as [`Pass`] says.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::regrow`], with the same index, length and capacity for
+    /// every piece of a pass.
+    pub unsafe fn regrow_piece(
+        &mut self,
+        index: *mut u8,
+        len: usize,
+        capacity: u64,
+        pass: &mut Pass,
+    ) -> Result<bool> {
         check_region(index, len)?;
         // SAFETY: the caller's contract.
         let to = unsafe { self.0.region.with_index(index, len) };
-        self.0.layout = writer::regrow(&self.0.region, &to, &self.0.layout, capacity)?;
-        self.0.region = to;
-        Ok(())
+        let (from, layout) = (&self.0.region, &self.0.layout);
+        match writer::regrow_piece(from, &to, layout, capacity, pass, pass::SIZES)? {
+            Some(grown) => {
+                self.0.layout = grown;
+                self.0.region = to;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
     }
 }

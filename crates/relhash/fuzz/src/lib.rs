@@ -8,8 +8,8 @@ use core::cell::Cell;
 
 use relhash::{
     Appended, Batch, CHUNK_HEADER, ChunkWriter, Chunks, Cursor, Error, HELD, KeySource, Marks,
-    Matches, Partitions, PayloadColumns, RowMask, RowMaskView, Table, TableConfig, TableMut, bloom,
-    index_size, mark, mark_words, ones, record_bytes, scan_unmarked,
+    Matches, Partitions, Pass, PayloadColumns, RowMask, RowMaskView, Table, TableConfig, TableMut,
+    bloom, index_size, mark, mark_words, ones, record_bytes, scan_unmarked,
 };
 
 /// Steps of a loop over a call, past which the loop is taken for one
@@ -714,16 +714,53 @@ impl World {
                 })?;
             }
             _ => {
+                // The passes in one call or in pieces, a table a piece as a
+                // caller in C makes them, from a cursor of any words when
+                // the calls are wild; the most pieces end the loop.
+                let pieces = input.byte() & 2 != 0;
+                let mut pass = if self.wild && input.byte() < 64 {
+                    Pass::from_raw([input.u64(), input.u64()])
+                } else {
+                    Pass::start()
+                };
+                let most = Pass::most_pieces(self.lens.len());
                 if input.byte() & 1 == 0 {
                     let key = if self.wild { input.below(4) } else { 0 };
-                    self.table_mut()?.clear_key(key)?;
+                    let mut done = false;
+                    if !pieces {
+                        self.table_mut()?.clear_key(key)?;
+                        done = true;
+                    }
+                    for _ in 0..most {
+                        if done {
+                            break;
+                        }
+                        done = self.table_mut()?.clear_key_piece(key, &mut pass)?.is_some();
+                    }
+                    assert!(done, "a cleared key past the most pieces");
                 } else {
                     // At most 2^16 records: the index stays small whatever the
                     // count of regrows.
                     let capacity = (self.capacity * (1 + input.below(3) as u64)).min(1 << 16);
                     let grown = Block::new(index_size(&self.config, capacity)?);
-                    // SAFETY: the new index is ours alone.
-                    unsafe { self.table_mut()?.regrow(grown.base, grown.len, capacity) }?;
+                    let mut done = false;
+                    if !pieces {
+                        // SAFETY: the new index is ours alone.
+                        unsafe { self.table_mut()?.regrow(grown.base, grown.len, capacity) }?;
+                        done = true;
+                    }
+                    for _ in 0..most {
+                        if done {
+                            break;
+                        }
+                        // SAFETY: the new index is ours alone, the same each
+                        // piece.
+                        done = unsafe {
+                            self.table_mut()?
+                                .regrow_piece(grown.base, grown.len, capacity, &mut pass)
+                        }?;
+                    }
+                    assert!(done, "a regrowth past the most pieces");
                     self.index = grown;
                     self.capacity = capacity;
                 }
