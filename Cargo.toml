@@ -2,6 +2,7 @@
 members = [
     "crates/alloc-count",
     "crates/datum-arrow",
+    "crates/pg-regex",
     "crates/tessera-parquet",
     "crates/tessera-parquet-testing",
     "crates/relhash",
@@ -57,6 +58,12 @@ memchr = "2.8"
 perf-event-open-sys = "7"
 postgres = "0.19"
 proptest = { version = "1.11", default-features = false, features = ["std"] }
+# The dense automata of pg-regex, built from its parsed patterns and walked
+# a byte at a time: no searches of their own, no lazy automata, and the
+# expressions of regex-syntax without its tables of Unicode, which the
+# crate's forms do not need.
+regex-automata = { version = "0.4.18", default-features = false, features = ["std", "syntax", "dfa-build", "dfa-search", "perf-inline"] }
+regex-syntax = { version = "0.8.11", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

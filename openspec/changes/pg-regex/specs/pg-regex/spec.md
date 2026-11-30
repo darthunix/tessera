@@ -72,7 +72,7 @@ pattern:
   group with no group that captures inside it: `?`, `*`, `+`, `{m}`,
   `{m,}` or `{m,n}`, its numbers written in decimal digits without a
   leading zero but for 0 itself, `m` not above `n` and neither above
-  255, never followed by `?`;
+  255, never followed by `?` or another quantifier;
 - a group that captures, `(...)`, or does not, `(?:...)`, around a
   pattern of these forms that is not empty; a group that captures is
   never quantified;

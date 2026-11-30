@@ -1,0 +1,16 @@
+pub mod pg_regex
+#[non_exhaustive] pub enum pg_regex::RefusalKind
+pub pg_regex::RefusalKind::Form
+pub pg_regex::RefusalKind::Limit
+pub struct pg_regex::Refusal
+impl pg_regex::Refusal
+pub const fn pg_regex::Refusal::kind(&self) -> pg_regex::RefusalKind
+pub const fn pg_regex::Refusal::place(&self) -> usize
+pub const fn pg_regex::Refusal::reason(&self) -> &'static str
+impl core::error::Error for pg_regex::Refusal
+impl core::fmt::Display for pg_regex::Refusal
+pub fn pg_regex::Refusal::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct pg_regex::Regex
+impl pg_regex::Regex
+pub fn pg_regex::Regex::groups(&self) -> usize
+pub fn pg_regex::Regex::new(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>

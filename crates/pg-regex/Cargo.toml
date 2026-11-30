@@ -1,0 +1,19 @@
+[package]
+name = "pg-regex"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Regular expressions with PostgreSQL's answers: the forms of its advanced syntax whose matches and groups it gives as PostgreSQL does, over batches of strings, without memory taken in a call"
+repository = "https://github.com/darthunix/tessera"
+readme = "README.md"
+# A crate meant for use outside Tessera, whose API a spec may name
+# (CONTRIBUTING.md); it is not published on crates.io for now.
+publish = true
+
+[dependencies]
+regex-automata.workspace = true
+regex-syntax.workspace = true
+
+[lints]
+workspace = true

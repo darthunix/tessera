@@ -20,7 +20,7 @@ evidence.
 
 ## 2. The crate and its oracles
 
-- [ ] 2.1 `crates/pg-regex`, `publish = true`, depending on
+- [x] 2.1 `crates/pg-regex`, `publish = true`, depending on
       `regex-automata` and `regex-syntax` alone, with
       `#![forbid(unsafe_code)]`: the parser of the forms the spec lists
       and of its limits, the refusals with their kinds and places,

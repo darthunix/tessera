@@ -223,6 +223,57 @@ jobs:
           cargo +"$API_TOOLCHAIN" public-api -p datum-arrow -sss > target/datum-arrow-public-api.txt
           diff -u openspec/specs/datum-arrow/public-api.txt target/datum-arrow-public-api.txt
 
+  # The crate pg-regex alone, as for datum-arrow: its tests as the only
+  # package, its documentation with every warning an error and its
+  # examples, a dry run of its publishing, its dependencies outside its
+  # tests, regex-automata and regex-syntax alone (the contract's rule
+  # "Free of Tessera and of PostgreSQL"), the tests of the packed crate,
+  # built from its files and its two dependencies alone, and its public
+  # API against the snapshot beside its change. It is not published.
+  pg-regex:
+    name: pg-regex alone (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    env:
+      API_TOOLCHAIN: nightly-2026-09-11
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: pg-regex
+      - name: The crate's tests alone
+        run: cargo test --locked -p pg-regex
+      - name: The documentation, every warning an error
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --locked -p pg-regex --no-deps
+      - name: The examples of the documentation
+        run: cargo test --locked -p pg-regex --doc
+      - name: A dry run of publishing, from the packed files
+        run: cargo publish --dry-run --locked -p pg-regex
+      - name: Its dependencies outside its tests, regex-automata and regex-syntax alone
+        run: |
+          cargo tree --locked -p pg-regex -e normal,build --target all --depth 1 --prefix none |
+            sed 1d | cut -d' ' -f1 | sort -u > target/pg-regex-deps.txt
+          printf '%s\n' regex-automata regex-syntax | diff -u - target/pg-regex-deps.txt
+      - name: The tests of the packed crate
+        run: |
+          cargo package --locked --no-verify -p pg-regex
+          mkdir -p target/packed
+          tar -xzf target/package/pg-regex-*.crate -C target/packed
+          cd target/packed/pg-regex-*/
+          printf '\n[workspace]\n' >> Cargo.toml
+          cp ../../../Cargo.lock .
+          cargo test
+      - name: The nightly of the public API's listing
+        run: rustup toolchain install "$API_TOOLCHAIN" --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-public-api@0.51.0
+      - name: The public API against its snapshot
+        run: |
+          cargo +"$API_TOOLCHAIN" public-api -p pg-regex -sss > target/pg-regex-public-api.txt
+          diff -u openspec/changes/pg-regex/public-api.txt target/pg-regex-public-api.txt
+
   # The crate pmu alone, as its contract asks ("Free of Tessera", "A small
   # surface"), in the cells a runner can reach. Its tests as the only
   # package: on x86-64 Linux the plumbing on software events, and the error

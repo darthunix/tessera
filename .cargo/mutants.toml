@@ -291,6 +291,7 @@ test_package = [
     "relspill",
     "datum-arrow",
     "tessera-parquet",
+    "pg-regex",
 ]
 
 # Cargo.toml's profile of the tests without debug information: a mutant's

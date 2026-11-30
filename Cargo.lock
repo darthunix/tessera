@@ -1012,6 +1012,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg-regex"
+version = "0.1.0"
+dependencies = [
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "phf"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
