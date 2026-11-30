@@ -1017,15 +1017,21 @@ fn a_clause_tested_on_the_window_read() {
         unsafe { tess_parquet_test_free(t) };
         passed
     };
-    // a >= 3; a IN (4, NULL, -1); a IS NULL; a IS NOT NULL; a = NULL.
+    // a >= 3; a IN (-1, NULL, 4); a IS NULL; a IS NOT NULL; a = NULL.
     assert_eq!(apply(test(5, &[3], &[false]).unwrap()), [0b11100, 0]);
     assert_eq!(
-        apply(test(6, &[4, 0, -1], &[false, true, false]).unwrap()),
+        apply(test(6, &[-1, 0, 4], &[false, true, false]).unwrap()),
         [0b01001, 0]
     );
     assert_eq!(apply(test(7, &[], &[]).unwrap()), [0b00010, 0]);
     assert_eq!(apply(test(8, &[], &[]).unwrap()), [0b11101, 0]);
     assert_eq!(apply(test(0, &[3], &[true]).unwrap()), [0, 0]);
+    // The values of IN out of order, and repeated past a NULL.
+    assert_eq!(test(6, &[4, -1], &[false, false]).unwrap_err(), "22023");
+    assert_eq!(
+        test(6, &[3, 0, 3], &[false, true, false]).unwrap_err(),
+        "22023"
+    );
     // An unknown kind, a test of strings without bytes, a comparison of
     // no value, and null values.
     assert_eq!(test(13, &[], &[]).unwrap_err(), "XX000");

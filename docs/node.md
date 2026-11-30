@@ -290,9 +290,12 @@ links of a table's chunks, a round's load — check once a turn with
 `tess_loop_turn` (`tessera/runtime_loop.h`), which then gives the loop's name
 to the injection point `tessera-loop`; test/sql/interrupt_loops.sql
 marks a cancel pending in a loop's first turn through it, on a build
-with injection points, and expects the query to end after that turn. A
-single long kernel call, such as the sort of `tess_rows_sort`, is not
-interrupted.
+with injection points, and expects the query to end after that turn.
+The loops over a sort's rows take the same turn: the heap of a top-N
+made anew, the ties of a key and the runs of an external sort, every 64
+rows or every run; and so do the loops over the elements of an `IN` or
+`ANY` array, every 1024. A single long kernel call, such as the sort of
+`tess_rows_sort`, is not interrupted.
 
 ### Tests of every node
 

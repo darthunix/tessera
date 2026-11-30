@@ -674,7 +674,10 @@ the file's column decides the unit the values compare in.
   in the file's unit. The test is exact over every stored value, so
   that a stored value out of PostgreSQL's range compares as any other
   and fails no row by itself. `IN` is a sorted list of such bounds,
-  searched for each value.
+  searched for each value. The scan sorts the clause's values and drops
+  their repeats once as it starts, through the core's interruptible
+  sort; the test of each file checks their order in one pass and sorts
+  nothing, since the conversion to the file's unit keeps it.
 - **Strings.** Equality with a constant compares the length first and
   the bytes after; `<> ''` takes the length alone. `LIKE` with fixed
   parts and `%` takes the kernels' `Like`: each part found in order, the

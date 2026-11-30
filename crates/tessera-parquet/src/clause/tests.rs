@@ -23,6 +23,20 @@ fn request(name: &str, type_oid: u32) -> ColumnRequest<'_> {
     }
 }
 
+/// `list` as a caller gives the values of `In`: those not `NULL` in
+/// ascending order with no repeat, then its `NULL`s.
+fn as_given(list: &[Option<i64>]) -> Vec<Option<i64>> {
+    let mut values: Vec<i64> = list.iter().flatten().copied().collect();
+    values.sort_unstable();
+    values.dedup();
+    let nulls = list.iter().filter(|value| value.is_none()).count();
+    values
+        .into_iter()
+        .map(Some)
+        .chain(std::iter::repeat_n(None, nulls))
+        .collect()
+}
+
 /// A file of one `INT32` column `a` and one `INT64` column `t`.
 fn file(dir: &Path) -> ParquetFile {
     let path = dir.join("clauses.parquet");
@@ -81,6 +95,7 @@ proptest! {
         constant in -60i64..60,
         list in prop::collection::vec(prop::option::of(-60i64..60), 0..6),
     ) {
+        let list = as_given(&list);
         let dir = tempfile::tempdir().unwrap();
         let file = file(dir.path());
         let len = values.len();
@@ -135,6 +150,7 @@ proptest! {
         list in prop::collection::vec(prop::option::of(-5i64..105), 0..6),
         cut in 0usize..70,
     ) {
+        let list = as_given(&list);
         let dir = tempfile::tempdir().unwrap();
         let file = file(dir.path());
         let int4 = map_column(&file, &request("a", oid::INT4)).unwrap();
@@ -260,6 +276,25 @@ fn a_comparison_with_null_passes_no_row() {
     assert_eq!(passed, [0]);
 }
 
+/// The values of `In` that are not `NULL` must ascend with no repeat:
+/// others are refused, a `NULL` anywhere among them is not.
+#[test]
+fn in_values_out_of_order_or_repeated_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path());
+    let int4 = map_column(&file, &request("a", oid::INT4)).unwrap();
+    for values in [
+        &[Some(2), Some(1)][..],
+        &[Some(1), Some(1)],
+        &[Some(1), None, Some(1)],
+        &[None, Some(3), Some(2)],
+    ] {
+        let error = ClauseTest::new(&int4, ClauseKind::In, values).unwrap_err();
+        assert_eq!(error.sqlstate(), "22023", "{values:?}");
+    }
+    assert!(ClauseTest::new(&int4, ClauseKind::In, &[None, Some(1), None, Some(2)]).is_ok());
+}
+
 #[test]
 fn times_are_compared_in_the_files_unit() {
     let dir = tempfile::tempdir().unwrap();
@@ -305,7 +340,7 @@ fn times_are_compared_in_the_files_unit() {
         run(ClauseKind::Compare(Comparison::Ge), &[Some(500_000)]),
         0b010
     );
-    assert_eq!(run(ClauseKind::In, &[Some(500_000), Some(0), None]), 0b001);
+    assert_eq!(run(ClauseKind::In, &[Some(0), Some(500_000), None]), 0b001);
     // Infinity is above every stored time.
     assert_eq!(
         run(ClauseKind::Compare(Comparison::Lt), &[Some(i64::MAX)]),
@@ -497,6 +532,7 @@ proptest! {
         constant in -25i64..25,
         list in prop::collection::vec(prop::option::of(-25i64..25), 0..4),
     ) {
+        let list = as_given(&list);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("groups.parquet");
         let mut column = Column::new("a", Written::Int32(values.clone()));

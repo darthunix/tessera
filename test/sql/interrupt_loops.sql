@@ -220,6 +220,63 @@ SELECT loop_turns(:'loop_module', 'merge link', $$SELECT count(*), sum(s) FROM (
 SELECT loop_cancelled(:'loop_module', 'merge link', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$);
 
 RESET enable_sort;
+
+-- A sort: the heap of a top-N made anew when every row beats the rows
+-- kept, its references copied and its rows compacted, a turn every 64;
+-- the ties of a key whose abbreviations are all equal, one group of
+-- every row: the marks of the groups' starts, the scan for a group's
+-- end, the gathering of its values and the copy back of its references;
+-- and the runs of an external sort, their rows counted as their merge
+-- ends and their files freed with the node.
+SET work_mem = '4MB';
+SELECT loop_turns(:'loop_module', 'top copy', $$SELECT k FROM loop_groups ORDER BY k DESC LIMIT 1000$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'top copy', $$SELECT k FROM loop_groups ORDER BY k DESC LIMIT 1000$$);
+SELECT loop_turns(:'loop_module', 'top compaction', $$SELECT k FROM loop_groups ORDER BY k DESC LIMIT 1000$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'top compaction', $$SELECT k FROM loop_groups ORDER BY k DESC LIMIT 1000$$);
+SELECT loop_turns(:'loop_module', 'tie marks', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'tie marks', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$);
+SELECT loop_turns(:'loop_module', 'tie scan', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'tie scan', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$);
+SELECT loop_turns(:'loop_module', 'tie values', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'tie values', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$);
+SELECT loop_turns(:'loop_module', 'tie refs', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'tie refs', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$);
+SET work_mem = '64kB';
+SELECT loop_turns(:'loop_module', 'run rows', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'run rows', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$);
+SELECT loop_turns(:'loop_module', 'run free', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'run free', $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$);
+
+-- The set of an IN condition over a constant array of 100,000 elements
+-- that has no small limit: the copy of its elements into the set's keys
+-- and the removal of their repeats, a turn every 1024 elements; and the
+-- same array's values for a Parquet scan's clause, copied and cleared of
+-- their repeats as the scan starts.
+RESET work_mem;
+SELECT array_agg(i % 50000) AS elements FROM generate_series(1, 100000) AS i \gset
+SELECT loop_turns(:'loop_module', 'set keys', format($$SELECT count(*) FROM loop_groups WHERE k = ANY (%L::int[])$$, :'elements')) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'set keys', format($$SELECT count(*) FROM loop_groups WHERE k = ANY (%L::int[])$$, :'elements'));
+SELECT loop_turns(:'loop_module', 'set repeats', format($$SELECT count(*) FROM loop_groups WHERE k = ANY (%L::int[])$$, :'elements')) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'set repeats', format($$SELECT count(*) FROM loop_groups WHERE k = ANY (%L::int[])$$, :'elements'));
+CREATE EXTENSION tessera_parquet;
+\set parquet_test :libdir '/tessera_parquet_test' :dlsuffix
+CREATE FUNCTION parquet_test_write(text, text) RETURNS void
+    AS :'parquet_test', 'tessera_parquet_test_write' LANGUAGE C STRICT;
+\getenv abs_builddir PG_ABS_BUILDDIR
+\set loop_file :abs_builddir '/results/parquet_files/loops.parquet'
+SELECT parquet_test_write(:'loop_file',
+    '{"group_rows": 1000, "columns": [{"name": "i", "type": "int64", "range": 100000}]}');
+CREATE SERVER loop_pq FOREIGN DATA WRAPPER tessera_parquet;
+CREATE FOREIGN TABLE loop_parquet (i bigint) SERVER loop_pq OPTIONS (files :'loop_file');
+SELECT loop_turns(:'loop_module', 'in values', format($$SELECT count(*) FROM loop_parquet WHERE i = ANY (%L::bigint[])$$, :'elements')) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'in values', format($$SELECT count(*) FROM loop_parquet WHERE i = ANY (%L::bigint[])$$, :'elements'));
+SELECT loop_turns(:'loop_module', 'in repeats', format($$SELECT count(*) FROM loop_parquet WHERE i = ANY (%L::bigint[])$$, :'elements')) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'in repeats', format($$SELECT count(*) FROM loop_parquet WHERE i = ANY (%L::bigint[])$$, :'elements'));
+DROP FOREIGN TABLE loop_parquet;
+DROP SERVER loop_pq;
+DROP FUNCTION parquet_test_write(text, text);
+DROP EXTENSION tessera_parquet;
+
 RESET work_mem;
 RESET max_parallel_workers_per_gather;
 DROP TABLE loop_groups, loop_outer, loop_inner;
