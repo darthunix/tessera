@@ -14,8 +14,8 @@ pub enum RefusalKind {
     /// [`Regex::new`](crate::Regex::new)). A limit of a count, of
     /// characters, depth or groups, is met while reading, so the rest of
     /// the pattern was not read and may hold forms the crate does not take
-    /// as well; the limit of size is checked last, on a pattern wholly of
-    /// the forms.
+    /// as well; the limits of size and of memory are checked last, on a
+    /// pattern wholly of the forms.
     Limit,
 }
 
@@ -50,7 +50,8 @@ impl Refusal {
     /// The byte of the pattern where the reason was met, from 0 to the
     /// pattern's length (see [`Regex::new`](crate::Regex::new)): where
     /// the form not taken was read, or where a limit of a count is
-    /// passed; 0 for the limit of size, which measures the whole pattern.
+    /// passed; 0 for the limits of size and of memory, which measure the
+    /// whole pattern.
     #[must_use]
     pub const fn place(&self) -> usize {
         self.place

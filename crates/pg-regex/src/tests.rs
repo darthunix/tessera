@@ -243,6 +243,9 @@ fn nodes() {
     );
 }
 
+/// The reason of a refusal for the bounds of memory.
+const PAST_MEMORY: &str = "automata past 4 MiB or their building past 16 MiB";
+
 #[test]
 fn limits() {
     let long = "a".repeat(MAX_CHARS);
@@ -296,8 +299,45 @@ fn limits() {
     let refusal = refused(&format!("{groups}(?:b|(c))"));
     assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Limit, 101));
 
-    assert!(Regex::new("(?:a{100}){100}").is_ok());
-    assert!(Regex::new("(?:a{50}){100}(?:b{50}){100}").is_ok());
+    // At the limit of size; tied to the start, so that no automaton walks
+    // back over any bytes before the pattern.
+    assert!(Regex::new("^(?:a{100}){100}").is_ok());
+    assert!(Regex::new("(?:a{50}){100}(?:b{50}){100}$").is_ok());
+    // Unanchored, the automaton that finds the leftmost start passes the
+    // bound of memory in its building; and a pattern whose automaton of
+    // the whole needs some 2^21 states: refused as past a limit too.
+    for past in ["(?:a{100}){100}", "(?:a|b)*a(?:a|b){20}"] {
+        let refusal = refused(past);
+        assert_eq!(
+            (refusal.kind(), refusal.place(), refusal.reason()),
+            (RefusalKind::Limit, 0, PAST_MEMORY),
+            "{past:?}"
+        );
+    }
+    // Well within it: the twelfth from the end; and tied to the end, the
+    // pattern whose automaton forward is past the bound has a small one
+    // backward, all a match tied to the end needs.
+    assert!(Regex::new("(?:a|b)*a(?:a|b){10}").is_ok());
+    assert!(Regex::new("(?:a|b)*a(?:a|b){20}$").is_ok());
+    // The building's memory is shared out among the automata: 31 groups
+    // before a part whose automata are small but costly to build, which
+    // each concatenation's right side holds, are refused, where a bound
+    // for each automaton would take them after seconds of building.
+    let costly = format!("{}(?:(?:a|b?){{30}}){{30}}", "a(x)".repeat(31));
+    let refusal = refused(&costly);
+    assert_eq!(
+        (refusal.kind(), refusal.place(), refusal.reason()),
+        (RefusalKind::Limit, 0, PAST_MEMORY)
+    );
+    assert!(Regex::new("^(?:(?:a|b?){30}){30}").is_ok());
+    // A bracket expression that tells many bytes apart gives the
+    // automaton's alphabet many classes, each a walk over every state's
+    // set while it is built: its share of the building is smaller.
+    let refusal = refused("^[02468ACEGIKMOQSUWYcegikmoqsuwy]?(?:(?:a|b?){70}){70}");
+    assert_eq!(
+        (refusal.kind(), refusal.place(), refusal.reason()),
+        (RefusalKind::Limit, 0, PAST_MEMORY)
+    );
     for past in ["(?:a{100}){100}a", "(?:a{100}){100}|b", "(?:ab{100}){100}"] {
         let refusal = refused(past);
         assert_eq!(
@@ -310,11 +350,16 @@ fn limits() {
     // A size past the limit with a form not taken: the form comes first.
     let refusal = refused(r"(?:a{100}){100}\d");
     assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 15));
-    // `*` counts once more than its least count, `+` twice.
-    assert!(Regex::new("(?:(?:a*){100}){100}").is_ok());
-    assert!(Regex::new("(?:(?:a+){100}){50}").is_ok());
+    // `*` counts once more than its least count, `+` twice: the parser's
+    // size alone, as such patterns may pass the bound of memory of their
+    // automata too.
+    assert!(parse("(?:(?:a*){100}){100}").is_ok());
+    assert!(parse("(?:(?:a+){100}){50}").is_ok());
     let refusal = refused("(?:(?:a+){100}){51}");
-    assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Limit, 0));
+    assert_eq!(
+        (refusal.kind(), refusal.place(), refusal.reason()),
+        (RefusalKind::Limit, 0, "a size past 10 000")
+    );
     // A size of 0 that PostgreSQL may find too complex is taken: the
     // crate does not follow that measure.
     assert!(Regex::new("(?:(?:(?:a{0}){255}){255}){255}").is_ok());

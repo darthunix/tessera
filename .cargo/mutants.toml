@@ -285,7 +285,10 @@ timeout_multiplier = 3.0
 # own crate's, cargo-mutants' default: a test of tessera-capi catches a
 # mutant of tessera-kernels. A mutant of the kernels then builds 24 test
 # programs for 11 and is caught sooner, the same 20 s in all (plan 9.21).
-# The tools' tests depend on none of these crates.
+# The tools' tests depend on none of these crates. pg-regex's tests run
+# second, by the packages' names, and add 4 to 5 s to a mutant of every
+# crate after it, though they catch none of theirs: a list of its own
+# would need a run of its own in each job.
 test_package = [
     "relhash",
     "tessera-core",

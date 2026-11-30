@@ -48,7 +48,7 @@ evidence.
       `.cargo/mutants.toml`; Clippy of the feature `model` outside the
       tests in the job "pg-regex alone". Check: `make rust-check`;
       `cargo clippy -p pg-regex --features model -- -D warnings`
-- [ ] 2.4 The automata of each pattern and its tree, built to report
+- [x] 2.4 The automata of each pattern and its tree, built to report
       every end, anchored, forward and reverse, within the limits; the
       match and the division over the caller's scratch area, cleared a
       piece at a time; the batch call; the tests of the answers against

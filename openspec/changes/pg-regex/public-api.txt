@@ -1,7 +1,19 @@
 pub mod pg_regex
+#[non_exhaustive] pub enum pg_regex::CallError
+pub pg_regex::CallError::ScratchTooSmall
+pub pg_regex::CallError::TooFewSlots
+impl core::error::Error for pg_regex::CallError
+impl core::fmt::Display for pg_regex::CallError
+pub fn pg_regex::CallError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum pg_regex::RefusalKind
 pub pg_regex::RefusalKind::Form
 pub pg_regex::RefusalKind::Limit
+pub struct pg_regex::Captures
+impl pg_regex::Captures
+pub fn pg_regex::Captures::get(&self, index: usize) -> core::option::Option<core::ops::range::Range<usize>>
+pub const fn pg_regex::Captures::matched(&self) -> bool
+impl core::default::Default for pg_regex::Captures
+pub fn pg_regex::Captures::default() -> pg_regex::Captures
 pub struct pg_regex::Refusal
 impl pg_regex::Refusal
 pub const fn pg_regex::Refusal::kind(&self) -> pg_regex::RefusalKind
@@ -12,5 +24,8 @@ impl core::fmt::Display for pg_regex::Refusal
 pub fn pg_regex::Refusal::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct pg_regex::Regex
 impl pg_regex::Regex
+pub fn pg_regex::Regex::find(&self, haystack: &[u8], scratch: &mut [u64]) -> core::result::Result<pg_regex::Captures, pg_regex::CallError>
+pub fn pg_regex::Regex::find_batch(&self, haystacks: &[&[u8]], scratch: &mut [u64], answers: &mut [pg_regex::Captures]) -> core::result::Result<(), pg_regex::CallError>
 pub fn pg_regex::Regex::groups(&self) -> usize
 pub fn pg_regex::Regex::new(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>
+pub const fn pg_regex::Regex::scratch_words(longest: usize) -> usize

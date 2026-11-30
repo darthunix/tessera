@@ -100,6 +100,16 @@ panic = "unwind"
 [profile.release]
 panic = "unwind"
 
+# The automata of pg-regex are built by the thousand in its tests, and
+# their building is many times slower unoptimized: the two crates that
+# build them are optimized in the builds of tests too, the mutants' among
+# them.
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
 # The builds of cargo-mutants (.cargo/mutants.toml): the tests' profile
 # without debug information, which a mutant's verdict does not read and
 # every mutant's build and link would write.

@@ -89,13 +89,13 @@ than 32 groups that capture; a size above 10 000, where a character, a
 `.` and a bracket expression are of size one, a group, a concatenation
 and a `|` of the sum of their parts, and a quantified part of its size
 times its upper count, or times one more than its lower count when it
-has no upper count; or automata that would pass the bound of memory its
-documentation names. Every pattern PostgreSQL rejects for its syntax
-SHALL be refused. PostgreSQL also rejects a pattern whose automaton it
-finds too large by a measure of its own, "regular expression is too
-complex"; the crate does not follow that measure, and a caller that
-must give PostgreSQL's errors compiles each pattern in PostgreSQL as
-well.
+has no upper count; or automata whose memory, or the memory of their
+building, would pass the bounds its documentation names. Every pattern
+PostgreSQL rejects for its syntax SHALL be refused. PostgreSQL also
+rejects a pattern whose automaton it finds too large by a measure of its
+own, "regular expression is too complex"; the crate does not follow that
+measure, and a caller that must give PostgreSQL's errors compiles each
+pattern in PostgreSQL as well.
 
 #### Scenario: Every pattern of a small world
 - **WHEN** every string of up to a bound of tokens of this grammar and

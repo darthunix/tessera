@@ -80,7 +80,6 @@ impl Node {
 
 /// A parsed pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "the search reads the anchors")]
 pub(crate) struct Parsed {
     /// The pattern without its anchors.
     pub(crate) node: Node,

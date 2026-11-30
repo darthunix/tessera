@@ -20,5 +20,8 @@ model = []
 regex-automata.workspace = true
 regex-syntax.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints]
 workspace = true
