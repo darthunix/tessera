@@ -1,0 +1,561 @@
+## Context
+
+PostgreSQL's engine of regular expressions, Henry Spencer's, compiles a
+pattern into two things (`src/backend/regex/regcomp.c`): an automaton
+of the whole pattern, and a tree of the pattern's parts, which says how
+a match is divided among its groups. A search (`regexec.c`) first finds
+where a match lies, then **dissects** it along the tree. The engine
+builds its automata's states lazily, during the search, and starts
+afresh at each call. `regexp_replace` calls it once a row, after it has
+turned the row's string into an array of 4-byte characters
+(`replace_text_regexp` in `src/backend/utils/adt/varlena.c`).
+
+In the profile of ClickBench's Q29 (see proposal.md, Why) the building
+of states (`miss`, `getvacant`) is half of the query, the walks of the
+automata (`longest`, `shortest`) a fifth, the dissection and the
+conversion of characters the rest of the function's 87 per cent.
+
+The rules by which the engine chooses a match are PostgreSQL's own.
+Perl's rule, which the `regex` crate follows, gives other groups for
+some patterns, so no ready engine of the Rust ecosystem gives
+PostgreSQL's answers. The crate `regex-automata`, the lower layer of
+`regex`, builds deterministic automata and lets its caller walk them a
+byte at a time, which is all the division by PostgreSQL's rule needs.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- PostgreSQL's answers: the match and the groups of every pattern the
+  crate takes, for every string of valid UTF-8 without U+0000, as a
+  server in UTF-8 gives them; every other pattern refused, so that the
+  caller can leave it to PostgreSQL.
+- The forms of Q29's pattern and of patterns like it: anchors,
+  characters, `.`, brackets, greedy quantifiers, groups, and `|` with no
+  group below it.
+- At most 10 cycles a byte on Q29's pattern over its strings, within
+  the budget of 12 that brings the query level with pg_duckdb.
+- No memory taken by a call once its pattern is compiled, and steps
+  bounded by the bytes times a constant of the pattern.
+- Tests that put PostgreSQL itself in the loop, without Tessera.
+
+**Non-Goals:**
+
+- Flags (`i`, `g`, `n` and the others), quantifiers that prefer the
+  shortest match, back references, classes that depend on the locale,
+  constraints other than `^` first and `$` last, lookahead.
+- Other functions of PostgreSQL: `~`, `regexp_match`, `regexp_like`,
+  `substring` by a pattern. They can share the crate later.
+- Encodings of the server other than UTF-8.
+- A C API and the use from Tessera: the next change,
+  `regexp-replace-batch`.
+
+## The whole
+
+A pattern goes through four steps once, when it is compiled; a string
+goes through two at each call.
+
+```
+ compile, once                          a call, each string
+ -------------                          -------------------
+ pattern text                           bytes of the string
+     |                                       |
+     v                                       v
+ parser of the forms ---- refusal      the match: leftmost start,
+     |                                 longest end (automata of
+     v                                 the whole pattern)
+ PostgreSQL's tree of parts                  |
+     |                                       v
+     v                                 the division along the tree
+ automata of regex-automata,           (a forward automaton of each
+ dense, for the whole pattern          left part, a reverse one of
+ and for both sides of each            each right part)
+ concatenation                               |
+     |                                       v
+     v                                 bounds of the match and of
+ compiled pattern (Sync)               each group, in bytes
+                                             |
+                                             v
+                                       the replacement, written
+                                       into the caller's buffer
+```
+
+Q29's pattern, `^https?://(?:www\.)?([^/]+)/.*$`, becomes this tree:
+
+```
+                 .  concatenation
+               /   \
+  https?://(?:www\.)?   .  concatenation
+     plain part       /   \
+               (  group 1   /.*
+               |           plain part
+             [^/]+
+             plain part
+```
+
+On `http://www.ex.com/a` the match is the whole string, tied by `^`
+and `$`. The upper concatenation gives its left part the longest piece
+after which the rest matches `([^/]+)/.*`: `http://www.`, 11 bytes,
+since the rest, `ex.com/a`, matches. The lower one gives the group the
+longest piece after which `/.*` matches the rest: `ex.com`. The
+replacement `\1` writes `ex.com`. Perl's rule gives the same answer
+here; it does not for every pattern (see "PostgreSQL's tree").
+
+## Decisions
+
+### A crate of its own
+
+The engine is the crate `pg-regex`, meant for use outside Tessera, as
+`relhash`, `relspill` and `datum-arrow` are. Its answers are checked
+against PostgreSQL directly, with no node, expression or batch of
+Tessera between them, so a difference is the engine's; and the crate
+can grow forms without a change of Tessera.
+
+Refused: the engine inside `tessera-kernels`. Its tests would run
+through the kernels' interfaces, and a crate that others can use is
+worth the boundary.
+
+### Automata of regex-automata
+
+The crate builds, from its parsed pattern, the expressions of
+`regex-syntax` (its `Hir`) directly, and from them dense deterministic
+automata of `regex-automata`; it walks them a byte at a time through
+the crate's `Automaton` trait, which takes no memory. A dense automaton
+is a table of a state and a byte to the next state; matches are seen a
+byte late, and the walk feeds the end of the input to see a match that
+ends there. Each automaton is built:
+
+- to report every position where a match ends, `MatchKind::All`. The
+  default, Perl's leftmost-first rule, drops the paths of lower
+  priority after a match: on `ab` the automaton of `a|ab` would stop
+  at `a`, where PostgreSQL takes `ab`;
+- tied to the position it starts from, `StartKind::Anchored`, since the
+  walks start where the match or the piece starts;
+- reversed, `thompson::Config::reverse`, for the walks from an end
+  back to a start; the expressions carry no groups, which the tree
+  holds, and the compiler is told to keep none
+  (`WhichCaptures::None`), as a reverse automaton requires;
+- within the bounds of the size of its expression, of its automaton
+  without its states and of the states made (`nfa_size_limit`,
+  `dfa_size_limit`, `determinize_size_limit`), which make the bound of
+  memory of the spec.
+
+Refused:
+
+- The `regex` crate. Its groups follow Perl's rule, and its searches
+  for groups fill caches that grow.
+- The lazy automata of `regex-automata` (`hybrid`). They build their
+  states during a search, in a cache that takes memory.
+- An engine all of our own. The building of a deterministic automaton
+  from a pattern is the larger part of an engine, and `regex-automata`
+  has it, tested; our code would be the parser and the division alone.
+
+### The forms taken, the rest refused
+
+The parser takes the forms the spec lists and refuses everything else,
+PostgreSQL's errors among them: a pattern it refuses goes to
+PostgreSQL, which gives the answer or the error itself. A refusal is
+therefore always safe, and the parser is strict where it is not sure;
+a mistake that takes a pattern PostgreSQL reads otherwise is the one
+danger. The forms left out, and why:
+
+- Back references: the language is not regular, and the engine has a
+  matcher of its own for them.
+- Quantifiers that prefer the shortest: they change the tree and the
+  division (the shortest left part, `crevcondissect`) and mix with
+  greedy ones; a later change.
+- A quantified group that captures, and `|` over a group that
+  captures: iteration and alternation nodes of the tree
+  (`citerdissect`, `caltdissect`); a later change.
+- Class escapes and class names (`\d`, `[[:alpha:]]`) and constraints
+  such as `\y`: they depend on the locale's classes of characters or
+  need to look at neighbours.
+- `^` and `$` inside a pattern, flags, embedded options and directors:
+  rare, and each a rule of its own. `^` first and `$` last are taken
+  only where no `|` lies outside a group: PostgreSQL splits a pattern
+  at `|` first, so `^a|b` is `^a` or `b`, and matches `b` in `/b`.
+
+### Limits
+
+A pattern of the forms is refused past the limits of the spec: 1 000
+characters, parentheses 16 deep, 32 groups that capture, a size of
+10 000 once its counts are written out, and the bound of memory of its
+automata. The bound, 4 MiB, is of the automata kept, all of a pattern's
+together; the memory compiling takes on the way is held by the limit of
+size, which bounds each expression before it is compiled, and by the
+bound of the states each automaton may make. The limits keep compiling
+small and its recursion shallow, by three depths that each has a bound:
+the parser recurses once a level of parentheses, at most 16; the tree
+nests to the right once a group that captures, so its depth is at most
+twice 32 and the 16 levels; and the compiler of `regex-automata`
+recurses once a level of its expression, whose depth is that of the
+parentheses and the quantifiers, at most about twice 16. The division
+recurses along the tree. Every concatenation has automata of its sides,
+so their number and size grow with the groups, which the bound of
+memory takes in. A refusal for a limit is an error of its own kind,
+apart from a form not taken, so that the tests can tell the two; the
+tests check the depths with 32 groups side by side as well as nested.
+
+PostgreSQL bounds a pattern otherwise: it refuses one whose automaton
+needs more than the room of 500 000 states of four arcs each
+(`REG_MAX_COMPILE_SPACE` in `regguts.h`), and its removal of empty arcs
+(`fixempties` in `regc_nfa.c`) adds arcs as the square of a run of
+parts that can match nothing. A short pattern such as
+`(?:(?:a?){50}){50}`, of size 2 500, may pass that room; and it copies
+a repeated part before it simplifies it (`repeat` and `dupnfa`), so
+`(?:(?:(?:a{0}){255}){255}){255}`, of size 0, passes it or the depth of
+its stack. No limit of size can promise that PostgreSQL compiles a
+pattern the crate takes.
+
+The crate does not copy PostgreSQL's measure, which is a detail of its
+automata: a caller that must give PostgreSQL's errors compiles each
+pattern in PostgreSQL as well, once, as Tessera's batch function will.
+Both errors are `2201B`, "invalid regular expression", told apart only
+by their text: the tool reads "regular expression is too complex" as
+PostgreSQL's measure and every other text as an error of syntax.
+
+### PostgreSQL's tree
+
+The crate builds the tree as PostgreSQL's parser does for these forms
+(`parse`, `parsebranch` and `parseqatom` in `regcomp.c`):
+
+- A branch gathers its parts into one plain part, matched by an
+  automaton, until it meets a part with a group that captures. There
+  it becomes a concatenation of what came before and of a second
+  concatenation: that part, then the rest of the branch, parsed the
+  same way. A side that is empty is dropped. The concatenations nest to
+  the right.
+- A group that captures is a capture node over the tree of its
+  contents; a group inside a group, `((x))`, is two capture nodes.
+- A group that does not capture, with no capturing group inside, is a
+  piece of the plain part around it; with one inside, its tree takes
+  that group's place in the branch, without a capture node of its own.
+- `|` with no capturing group in its branches is a plain part.
+
+The shape matters: the division depends on where the concatenations
+are. On `abb`, `^a?(?:ab)?(b*)$` is a concatenation of the plain part
+`a?(?:ab)?` and the group. The plain part takes its longest piece,
+`ab`, and the group `b`; Perl's rule takes `a` for `a?` first and
+leaves `bb` to the group.
+
+### The match
+
+PostgreSQL takes the leftmost start at which some match starts and,
+for a pattern whose parts prefer the longest, as all the forms taken
+do, the longest match from there (`find` in `regexec.c`, which
+`pg_regexec` calls for a pattern without back references). Without
+back references the dissection that follows always succeeds, so this
+is the match. The crate finds it in two walks at most:
+
+1. a reverse automaton of the pattern followed by any string, from the
+   end of the string to its start, which stops in a state of match at
+   every position where some match starts; the leftmost is the start;
+2. a forward automaton of the pattern from that start, which passes a
+   state of match at every position where a match from it ends; the
+   last is the end.
+
+With `^` the start is the string's start and the first walk is not
+made. With `$` a match must end at the string's end: the first walk
+uses the pattern itself, tied to the end, and the second is not made.
+With both, the match, if any, is the whole string. When the tree has a
+concatenation, its topmost one, under any capture nodes above it,
+covers the whole pattern, and its division says whether the string
+matches; otherwise one forward walk of the pattern says it, since a
+capture node over a plain part divides nothing and checks nothing.
+
+### The division
+
+A concatenation over a piece from `b` to `e` gives its left part the
+longest piece `b..m` that the left part matches and after which the
+right part matches `m..e` (`ccondissect` in `regexec.c`, which tries
+the left part's ends from the longest down). The crate finds that `m`
+in two walks:
+
+1. a reverse automaton of the right part, from `e` down to `b`, marks
+   in a bitmap each `m` where the right part matches `m..e`;
+2. a forward automaton of the left part, from `b`, until it dies or
+   reaches `e`, keeps the last position where the left part matches
+   that the bitmap marks.
+
+Then the left side and the right side are divided the same way, and a
+capture node records its piece. The bitmap holds a bit a position of
+the string, one more than its bytes, and the divisions use it one after
+another; the caller gives it, as a scratch area of 64-bit words sized
+for the longest string of the batch, so that a call takes no memory.
+A division clears only the words of its piece before its first walk,
+never the whole area, so a long string followed by short ones costs no
+more than their bytes. Each concatenation walks its piece at most
+twice, and each walk takes a step a byte and one at the end of its
+piece, so the steps of a call, its words of the bitmap among them, stay
+within the bytes and the strings of the batch, times a constant of the
+pattern: twice the nodes of the tree, plus the two walks of the match.
+The replacement's work is of the bytes it writes and of the strings,
+times a constant of the replacement.
+
+### Characters and bytes
+
+PostgreSQL counts the length of a match in characters; the crate's
+automata read bytes of UTF-8 and match whole characters, so every
+position they report is a boundary of a character, and from one start a
+match longer in bytes is longer in characters. The bounds the crate
+gives are in bytes, which is what a caller that copies pieces needs.
+Bytes that are not UTF-8 cannot reach a server in UTF-8 as text, nor
+can the character U+0000; the crate still walks such bytes without a
+panic and keeps its bounds within the string, but they have no answer
+of PostgreSQL to give. The forms taken use no class of characters and
+no case, so the collation changes no answer; PostgreSQL refuses
+regular expressions under a collation that is not deterministic
+(`regc_pg_locale.c`), and the caller leaves those to it.
+
+### The replacement
+
+A replacement is parsed once, beside its pattern, into runs of
+characters and references to groups, by the rules of
+`appendStringInfoRegexpSubstr` in `varlena.c`: `\1` to `\9`, `\&`,
+`\\`, and `\` before anything else, or at the end, kept. Over a batch
+whose matches are found, a call gives first the length of all the
+replaced strings, then writes them one after another into one buffer
+of the caller, with the end of each; a buffer too short is an error,
+and nothing is written.
+
+### Calls over a batch
+
+A compiled pattern matches many strings in one call: the caller gives
+the strings, one scratch area sized for the longest of them, and a slot
+of answer for each, which holds the bounds of the match and of the
+groups; the replacement then reads those slots. A call per string
+would cost little more here, as an automaton needs no setup but its
+start state; the batch is the shape of the caller, Tessera's batches of
+rows, and keeps the scratch area once a batch. A compiled pattern is
+read-only and can serve several threads.
+
+### Errors and memory
+
+Compiling takes memory, for the parser's tree, the expressions and the
+automata, within the limits; a pattern past them is refused. A refusal
+is an error of one of two kinds, a form not taken or a limit passed,
+with a static text and a place in the pattern: where the form lies or a
+count is passed, and the pattern's start for the limits of size and of
+memory, which measure the whole. A call takes no memory: the walks read
+the automata and write the caller's slots, scratch and buffer. Tests
+count the allocations of calls under the counting allocator of
+`crates/alloc-count`, as `relspill`'s tests do.
+
+### Tests against PostgreSQL
+
+The answers are checked against PostgreSQL in four ways, the first two
+with PostgreSQL itself as the oracle:
+
+1. **The corpus.** The tool `tools/pg-regex-check`, on
+   `tessera-pgtool`, starts a cluster in UTF-8 and asks it about two
+   small worlds, searched whole rather than sampled, since differences
+   in the tree's shape or the division show on short strings:
+   - the world of refusals: every string of up to a bound of tokens
+     (characters, `.`, brackets, `(`, `(?:`, `)`, `|`, each quantifier,
+     `^`, `$`, `\` and their misuses), and for each whether PostgreSQL
+     rejects it. The crate must refuse each one rejected for its
+     syntax, take each one that the tool's generator of the forms
+     makes, written apart from the crate's parser, unless it passes a
+     limit and is refused as such, and take no other. A pattern
+     PostgreSQL rejects as too complex is left out of the first rule,
+     as the crate does not follow that measure;
+   - the world of answers: every pattern that generator makes up to a
+     bound of size, with every shape of tree of up to two groups, over
+     every string of up to a bound of characters over `a`, `b`, `é`,
+     `/` and a newline: the bounds of the match and of each group, and
+     the strings `regexp_replace` returns for the replacements the
+     spec lists, `\0` and `\\1` among them.
+
+   The bounds come from `regexp_instr`, converted from characters to
+   bytes: with its argument of a group 0 for the match, and 1 to the
+   pattern's own count of groups for the groups, never more, since for a
+   pattern without a group PostgreSQL answers a group 1 with the whole
+   match. With 0 PostgreSQL compiles the pattern without its groups,
+   which finds the same match by the same `find`. In the forms taken
+   every group of a match takes part in it, so a 0 for a group of a
+   pattern that matched stops the tool: the forms were misread. The
+   answers are written into a file of the crate's tests, which Rust
+   tests read with no server, so that they judge the crate's mutants.
+   The file is made again when `.github/postgres.env` moves, and a job
+   of CI makes it on PostgreSQL 18, 19 and master and fails when it
+   differs from the file kept. Beside the worlds, the tool keeps a list
+   written by hand of patterns that must be refused, `^a|b`, `a|b$` and
+   `^a|b$` among them, and of patterns that must be taken, with strings
+   chosen for each, whose answers PostgreSQL gives into the same file:
+   Q29's pattern over addresses, `^(?:a|b)$`, three groups and more,
+   side by side and nested, `^a?(?:ab)?((b*)(b*))$` among them, a
+   pattern of ten groups for `\9` and the tenth, `{0}`, `{1}` over a
+   group that does not capture, counts near 255 and `{m,}`, the edges of
+   brackets, `\t`, `\r` and `\n` against tabs, carriage returns and
+   newlines, a group over a plain part alone, `^((a))$`, `a\$`, whose
+   `$` is a character, and `a\\$`, whose `$` is an anchor, and the empty
+   pattern, which the crate refuses and PostgreSQL takes. The list keeps
+   patterns below the limits that must be taken, so that a refusal of
+   everything cannot pass. A misreading of the forms that the generator
+   and the parser share, or a tree past the worlds' bounds, still shows
+   there.
+2. **The live comparison.** The same tool compares the crate with a
+   running server over larger bounds, without a file: patterns of up to
+   three groups nested three deep, patterns at each limit, and strings
+   with characters of three and four bytes too; in CI on each of the
+   three cores, and every night on that night's master with bounds
+   larger again and once in a database of a collation other than `C`,
+   whose answers must not change. The patterns at the limits are ones
+   PostgreSQL compiles; a pattern the crate takes and PostgreSQL finds
+   too complex is counted and shown, not failed, as the crate does not
+   follow that measure.
+3. **The model.** A reference in the tests, written apart from the
+   crate's tree, automata and division: it builds PostgreSQL's tree from
+   the parsed pattern by code of its own, decides whether a part matches
+   a piece by a table of every part and every piece of the string, and
+   divides by trying every `m` of every concatenation, PostgreSQL's rule
+   written as plainly as it can be. Property tests compare the crate
+   with it on patterns and strings drawn past the small world. It
+   shares the parser with the crate, which the corpus checks, and is
+   itself checked against the corpus first. It lives in the library, in
+   a module compiled for its unit tests and under a feature, `model`,
+   off by default and outside the public API's snapshot, which the fuzz
+   target turns on; under the same, the walks add their steps and the
+   words of the bitmap they touch to a count of the call. The model's
+   tests, the property tests and the tests of the count are unit tests
+   in `src/`, so that a plain `cargo test -p pg-regex`, and the mutants
+   it judges, runs them; the model's module is left out of the mutants
+   (`exclude_globs`), as an oracle is not the code under test. The tests
+   of the corpus use the public API alone, in `tests/`.
+4. **Fuzzing.** A fuzz target compiles arbitrary strings and walks the
+   taken ones over arbitrary bytes, so that nothing may panic, and
+   compares them with the model over short strings of valid UTF-8.
+
+The mutants of a pull request's lines are judged by these tests, the
+corpus among them.
+
+### The tool
+
+`tools/pg-regex-check`, not published, has three commands: `corpus`
+writes the file of answers, `compare` compares with a running server,
+and `count` counts the cycles and instructions of a batch call with the
+crate `pmu` over a file of strings. It is the tool of the measurement
+plan.
+
+### Decisions of the maintainer
+
+- 2026-11-30: ClickBench's Q29 gets a batch `regexp_replace`, with the
+  goal of pg_duckdb's speed or better.
+- 2026-11-30: the engine is built on the automata of `regex-automata`,
+  with the division by PostgreSQL's rule in code of our own; over the
+  `regex` crate's groups and over an engine all of our own.
+- 2026-11-30: the engine is a crate of its own, compatible with
+  PostgreSQL and tested in detail, then connected to Tessera as a batch
+  function; the tests put PostgreSQL in the loop as above.
+
+## Was and will be
+
+- Was: no engine of regular expressions in the workspace; every
+  `regexp_replace` runs the core's function a row. Will be: the crate
+  `pg-regex` and its tool; Tessera still runs the core's function until
+  `regexp-replace-batch`.
+- Was: `regex-automata` and `regex-syntax` in `Cargo.lock` for the
+  tests and tools alone. Will be: in a library that ships.
+
+## What we do not do
+
+- No C API and no batch function of Tessera: `regexp-replace-batch`.
+- No forms beyond the ones listed, as above; each later one comes with
+  its corpus of answers.
+- No Kani proofs: the automata are a dependency, and the parser and the
+  division are checked by the corpus and the model, which search wider
+  than bounded proofs could.
+- No publication on crates.io: a decision of its own, as for `relhash`.
+
+## Risks / Trade-offs
+
+- [The tree or the division differs from PostgreSQL's in a case the
+  small world misses] → the world of answers takes every shape of tree
+  of up to two groups; the model and the live comparison search further;
+  `regexp-replace-batch` adds a check in debug builds of every row
+  against the core's function.
+- [A new release of PostgreSQL changes its answers] → CI compares the
+  crate with that night's master every night, and the file is made
+  again on each core when `.github/postgres.env` moves; a form whose
+  answers differ between the cores is refused.
+- [An automaton grows past its bound for a short pattern, as for
+  `(?:a|b)*a(?:a|b){20}`, or for the reverse automaton of an unanchored
+  `a.{20}b` followed by any string] → the bound refuses it, and
+  PostgreSQL runs it.
+- [A pattern without `^` walks the whole string backwards first] →
+  the cost is one more walk; Q29's pattern has `^`.
+- [The threshold is tight] → Q29's pattern over 82 bytes walks about
+  174 steps, some 2.1 a byte, and a step of a dense table waits for the
+  load of the step before, some 4 to 5 cycles: about 9 to 11 cycles a
+  byte before the bitmap and the copy, an estimate, not a count. If the
+  count passes the threshold, the ways to try are a search of the
+  pattern's leading literal before the automata, and the order of
+  PostgreSQL's own search (the left part's longest end first, the
+  right part walked forward from there) within a budget of steps of the
+  piece's length, past which the two walks above take over: alone,
+  that order is quadratic, as `^(.*)a*ba*$` over `b` and many `a`
+  shows.
+- [Compiling allocates through Rust's allocator, which aborts the
+  process when memory runs out] → the bound keeps a pattern's memory
+  small and compiling is rare; how Tessera calls it is settled in
+  `regexp-replace-batch`.
+- [A new major version of `regex-automata`] → the snapshot of the
+  public API and the corpus show what moved.
+
+## Measurement plan
+
+- What: the cycles and instructions a byte and a string of a batch
+  call, match and replacement, of Q29's pattern with `\1` over a
+  million values of `Referer` of ClickBench's `hits.parquet` that are
+  not empty, as Q29's clause leaves them, written once into a local
+  file the repository does not keep; and of `^https?://([^/]+)` and of
+  an unanchored pattern, `[0-9]+`, over the same strings.
+- How: `cargo run --release -p pg-regex-check -- count`, the counters
+  of `pmu`, five readings after one to warm up, the median; on an idle
+  machine, after the maintainer's word (docs/measuring.md); the
+  machine code of the walk's loop read for checks of bounds in it.
+- Threshold: Q29's pattern at most 10 cycles a byte for the crate's
+  call, which leaves the rest of the budget of 12 to the batch
+  function's reading of the bytes form and making of its results.
+  Above it, the two ways of the risk of the threshold are tried, each a
+  commit with its count; if the count is still above, the change stops
+  for the maintainer's decision before `regexp-replace-batch`.
+
+## Open Questions
+
+- The bounds of the small world, which set the size of the file of
+  answers and the time of the comparisons: chosen when the tool runs,
+  so that the file stays near a megabyte and the comparison of CI under
+  a minute a core.
+
+## Files
+
+Planned; the close names the files as they are.
+
+- `crates/pg-regex/src/`: the public API, the parser of the forms and
+  the limits, PostgreSQL's tree, the building of the automata, the
+  match and the division, the replacement and the errors; the model,
+  with the property tests and the tests of the count of steps, as unit
+  tests.
+- `crates/pg-regex/tests/`: the file of PostgreSQL's answers and the
+  tests that read it, the test of allocations.
+- `crates/pg-regex/fuzz/`: the fuzz target.
+- `tools/pg-regex-check/`: the tool of the corpus, the comparison and
+  the count, with the generator of the forms and the list written by
+  hand.
+- `.github/workflows/ci.yml`, `fuzz.yml`, `nightly.yml`: the jobs;
+  `.cargo/mutants.toml`: the crate among the test packages, its model
+  left out.
+
+## Tests
+
+- The refusals and the answers against the file of PostgreSQL's
+  answers, in `cargo test -p pg-regex`.
+- The model against the crate, by property tests, and the count of
+  steps, in the same.
+- The allocations of calls, under `--cfg count_allocations`, in a run
+  of CI of its own, with a test that shows an allocation is counted.
+- The live comparison with PostgreSQL 18, 19 and master in CI, larger
+  every night.
+- The fuzz target, in the fuzz workflow.
+- The mutants of a pull request's lines.
