@@ -188,9 +188,15 @@ parquet_planned_list(void *fdw_private)
 	List	   *paths = NIL;
 
 	foreach_ptr(char, pattern, planned->patterns)
+	{
+		tess_loop_turn("planned patterns");
 		patterns = lappend(patterns, makeString(pattern));
+	}
 	foreach_ptr(char, path, planned->paths)
+	{
+		tess_loop_turn("planned paths");
 		paths = lappend(paths, makeString(path));
+	}
 	return list_make4(patterns, planned->attnums, paths,
 					  makeString(psprintf(UINT64_FORMAT, planned->found.groups)));
 }
@@ -243,7 +249,10 @@ parquet_strings(List *nodes)
 	List	   *strings = NIL;
 
 	foreach_node(String, node, nodes)
+	{
+		tess_loop_turn("planned strings");
 		strings = lappend(strings, strVal(node));
+	}
 	return strings;
 }
 

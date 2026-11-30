@@ -142,6 +142,66 @@ RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
 RESET parallel_leader_participation;
 
+-- The loops over a table's files and its groups of rows, each cancelled
+-- at its first turn: the query ends, 57014, after that turn. A table of
+-- five files, the first with no group, each other of two, of a pattern
+-- and a path, through the watch of interrupt_loops; ANALYZE draws its
+-- sample's positions where the files hold more rows than it takes, and
+-- the rows left out where they are more than half. In a parallel plan
+-- the leader lays out the list of files and groups and the workers
+-- attach it, and each worker's first group lies past the file without
+-- one.
+\set interrupt_test :libdir '/tessera_interrupt_test' :dlsuffix
+\set loop_module :libdir '/tessera_interrupt_test'
+\getenv abs_srcdir PG_ABS_SRCDIR
+\set loop_watch :abs_srcdir '/sql/include/loop_watch.sql'
+\set ECHO none
+\i :loop_watch
+\set ECHO all
+\set many :abs_builddir '/results/parquet_files/many_'
+SELECT parquet_test_write(:'many' || '0.parquet',
+    '{"no_group": true, "columns": [{"name": "i", "type": "int64", "values": []}]}');
+SELECT parquet_test_write(:'many' || f || '.parquet',
+    '{"group_rows": 1500, "columns": [{"name": "i", "type": "int64", "range": 3000}]}')
+FROM generate_series(1, 4) AS f;
+\set many_files :many '*.parquet,' :many '1.parquet'
+CREATE FOREIGN TABLE t_many (i bigint) SERVER pq OPTIONS (files :'many_files');
+SELECT count(*), sum(i) FROM t_many;
+SELECT loop, loop_cancelled(:'loop_module', loop, 'SELECT sum(i) FROM t_many')
+FROM unnest(ARRAY['files split', 'expand patterns', 'expand paths', 'check files',
+    'check groups', 'planned patterns', 'planned paths', 'planned strings',
+    'first groups', 'next file']) AS loop;
+SELECT loop, loop_cancelled(:'loop_module', loop, 'ANALYZE t_many')
+FROM unnest(ARRAY['analyze files', 'analyze groups', 'sample groups', 'group bits']) AS loop;
+SET default_statistics_target = 1;
+SELECT loop, loop_cancelled(:'loop_module', loop, 'ANALYZE t_many')
+FROM unnest(ARRAY['draws', 'draw doubles', 'group marks']) AS loop;
+SET default_statistics_target = 30;
+SELECT loop_cancelled(:'loop_module', 'complement', 'ANALYZE t_many');
+RESET default_statistics_target;
+SET max_parallel_workers_per_gather = 2;
+SET min_parallel_table_scan_size = 0;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET parallel_leader_participation = off;
+SELECT workers_launched('SELECT sum(i) FROM t_many') AS workers;
+SELECT loop, loop_cancelled(:'loop_module', loop, 'SELECT sum(i) FROM t_many')
+FROM unnest(ARRAY['total groups', 'list size', 'share groups', 'share group rows',
+    'share paths']) AS loop;
+SELECT loop, loop_cancelled_everywhere(:'loop_module', loop, 'SELECT sum(i) FROM t_many')
+FROM unnest(ARRAY['attach groups', 'attach paths', 'take group']) AS loop;
+SELECT sum(i) FROM t_many;
+RESET max_parallel_workers_per_gather;
+RESET min_parallel_table_scan_size;
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET parallel_leader_participation;
+DROP FOREIGN TABLE t_many;
+DROP FUNCTION workers_launched(text), loop_cancelled_everywhere(text, text, text),
+    loop_flagged(text, text, text), loop_cancelled(text, text, text, integer, boolean),
+    loop_turns(text, text, text);
+DROP FUNCTION interrupt_loop(text, text, integer, boolean, boolean), interrupt_turns();
+
 -- contract: string-bytes/bytes past a batch
 -- The references that keep a batch's bytes where they are. With each
 -- ask made to read the batch's window again, behind the reader, and the

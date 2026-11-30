@@ -15,6 +15,7 @@
 #include "nodes/pg_list.h"
 #include "utils/palloc.h"
 
+#include "tessera/runtime_loop.h"
 #include "tessera_parquet_reader.h"
 
 /* A column of a foreign table, as its options map it to a file column. */

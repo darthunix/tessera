@@ -44,7 +44,7 @@ columns_of(Relation rel)
 }
 
 static int
-compare_positions(const void *a, const void *b)
+compare_positions(const void *a, const void *b, void *arg)
 {
 	uint64		x = *(const uint64 *) a;
 	uint64		y = *(const uint64 *) b;
@@ -69,10 +69,16 @@ distinct_draws(uint64 total, int k)
 
 		CHECK_FOR_INTERRUPTS();
 		for (int i = found; i < k; i++)
+		{
+			if ((i - found) % 1024 == 0)
+				tess_loop_turn("draws");
 			positions[i] = pg_prng_uint64_range(&pg_global_prng_state, 0, total - 1);
-		qsort(positions, k, sizeof(uint64), compare_positions);
+		}
+		qsort_interruptible(positions, k, sizeof(uint64), compare_positions, NULL);
 		for (int i = 0; i < k; i++)
 		{
+			if (i % 1024 == 0)
+				tess_loop_turn("draw doubles");
 			if (kept == 0 || positions[i] != positions[kept - 1])
 				positions[kept++] = positions[i];
 		}
@@ -104,6 +110,8 @@ sample_positions(uint64 total, int k)
 	positions = palloc_array(uint64, k);
 	for (uint64 r = 0; r < total; r++)
 	{
+		if (r % 1024 == 0)
+			tess_loop_turn("complement");
 		if (next < out && left[next] == r)
 			next++;
 		else
@@ -186,8 +194,12 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 	columns = palloc0_array(SampleColumn, Max(scan->ncolumns, 1));
 	for (int f = 0; f < list_length(scan->paths); f++)
 	{
+		tess_loop_turn("analyze files");
 		for (size_t g = 0; g < scan->groups[f]; g++)
+		{
+			tess_loop_turn("analyze groups");
 			total += scan->group_rows[f][g];
+		}
 	}
 	*totalrows = (double) total;
 	*totaldeadrows = 0;
@@ -201,13 +213,18 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 		uint64	   *mask;
 		bool		any = false;
 
+		tess_loop_turn("sample groups");
 		/* The readers of the group read the rows of the sample alone. */
 		MemoryContextSwitchTo(scan->group_cxt);
 		mask = palloc0_array(uint64, Max((group + 63) / 64, 1));
 		if (positions == NULL)
 		{
 			for (uint64 r = 0; r < group; r++)
+			{
+				if (r % 1024 == 0)
+					tess_loop_turn("group bits");
 				mask[r / 64] |= UINT64CONST(1) << (r % 64);
+			}
 			any = group > 0;
 		}
 		/* The positions taken in this group, the next ones in order. */
@@ -215,6 +232,8 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 		{
 			uint64		r = positions[next] - seen;
 
+			if (next % 1024 == 0)
+				tess_loop_turn("group marks");
 			mask[r / 64] |= UINT64CONST(1) << (r % 64);
 			any = true;
 		}

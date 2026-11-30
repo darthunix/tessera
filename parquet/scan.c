@@ -88,6 +88,7 @@ scan_contexts(ParquetScan *scan)
 	scan->first_group = palloc_array(uint64, Max(list_length(scan->paths), 1));
 	for (int f = 0; f < list_length(scan->paths); f++)
 	{
+		tess_loop_turn("first groups");
 		scan->first_group[f] = first;
 		first += scan->groups[f];
 	}
@@ -195,7 +196,10 @@ take_group(ParquetScan *scan)
 		return false;
 	}
 	while (g >= scan->first_group[f] + scan->groups[f])
+	{
+		tess_loop_turn("take group");
 		f++;
+	}
 	if (f != scan->file_index)
 		open_file(scan, f);
 	scan->group = (size_t) (g - scan->first_group[f]);
@@ -258,6 +262,7 @@ parquet_scan_next_group(ParquetScan *scan)
 	}
 	while (scan->file_index < 0 || scan->group >= scan->groups[scan->file_index])
 	{
+		tess_loop_turn("next file");
 		if (!next_file(scan))
 			return false;
 	}
@@ -454,7 +459,10 @@ total_groups(const ParquetScan *scan)
 	uint64		total = 0;
 
 	for (int f = 0; f < list_length(scan->paths); f++)
+	{
+		tess_loop_turn("total groups");
 		total += scan->groups[f];
+	}
 	return total;
 }
 
@@ -469,7 +477,10 @@ list_size(const ParquetScan *scan)
 	size = add_size(size, mul_size(nfiles, sizeof(uint64)));
 	size = add_size(size, mul_size(total_groups(scan), sizeof(uint64)));
 	foreach_ptr(char, path, scan->paths)
+	{
+		tess_loop_turn("list size");
 		size = add_size(size, strlen(path) + 1);
+	}
 	return MAXALIGN(size);
 }
 
@@ -497,16 +508,19 @@ parquet_scan_share(ParquetScan *scan, void *coordinate, ParallelContext *pcxt,
 	at += sizeof(TessParquetIdentity) * nfiles;
 	for (int f = 0; f < nfiles; f++)
 	{
+		tess_loop_turn("share groups");
 		((uint64 *) at)[f] = scan->groups[f];
 	}
 	at += sizeof(uint64) * nfiles;
 	for (int f = 0; f < nfiles; f++)
 	{
+		tess_loop_turn("share group rows");
 		memcpy(at, scan->group_rows[f], sizeof(uint64) * scan->groups[f]);
 		at += sizeof(uint64) * scan->groups[f];
 	}
 	foreach_ptr(char, path, scan->paths)
 	{
+		tess_loop_turn("share paths");
 		strcpy(at, path);
 		at += strlen(path) + 1;
 	}
@@ -568,6 +582,7 @@ parquet_scan_attach(Oid relid, List *attnums, void *coordinate, MemoryContext cx
 	scan->group_rows = palloc0_array(uint64 *, Max(nfiles, 1));
 	for (int f = 0; f < nfiles; f++)
 	{
+		tess_loop_turn("attach groups");
 		scan->groups[f] = (size_t) groups[f];
 		scan->group_rows[f] = palloc_array(uint64, Max(groups[f], 1));
 		memcpy(scan->group_rows[f], at, sizeof(uint64) * groups[f]);
@@ -575,6 +590,7 @@ parquet_scan_attach(Oid relid, List *attnums, void *coordinate, MemoryContext cx
 	}
 	for (int f = 0; f < nfiles; f++)
 	{
+		tess_loop_turn("attach paths");
 		scan->paths = lappend(scan->paths, pstrdup(at));
 		at += strlen(at) + 1;
 	}

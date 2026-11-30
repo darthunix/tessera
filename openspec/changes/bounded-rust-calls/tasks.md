@@ -146,7 +146,7 @@ The words used below:
       comments of the open and the finish of a spill's set in
       `tessera/runtime_spill.h`, which can now raise a cancel, and what
       they leave then. Check: as 2.6
-- [ ] 2.8 Every loop over the files or the row groups of a Parquet
+- [x] 2.8 Every loop over the files or the row groups of a Parquet
       table, every file or row group a turn: the split of the table's
       option of files into patterns (`parquet/options.c`); the copy of
       the patterns and paths into the plan and their reading back for
