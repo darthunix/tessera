@@ -252,7 +252,11 @@ whole as the code changes.
   `IN` or `ANY` set's constant, `glob` over a Parquet table's paths,
   the growth of a `simplehash` table, which is
   the core's code and grows as the core's own grouping does, and the
-  core's sort of ties, which checks.
+  core's sort of ties, which checks. And two loops that keep the core's
+  plain check where the core has it: the copy of the core's
+  `IndexOnlyNext` for PostgreSQL 18 and 19 (`nodes/heapscan.c`), and the
+  wait of a gathering on its latch (`nodes/gather.c`), whose first wait
+  no test can be sure to reach.
 - **A6. Debug builds only.** `Chunks::check_all`, the check of a key
   set's order, `sort_check_bytes_refs`, the second reading of a
   Parquet window's bytes (`tess_parquet_bytes`), and the check of a
@@ -507,9 +511,24 @@ Will be:
   `include/tessera/runtime_loop.h`, which the nodes, `runtime/spill.c`
   and the Parquet module include. That move is a commit of its own. L1
   to L9 take the turn at each of their turns, every 64 rows or every
-  unit their item of the map names. A call that returns a status other
-  than `TESS_OK` ends the macro at once, through the caller's report of
-  the status, whatever `done` holds.
+  unit their item of the map names. So do the loops that checked before
+  with a plain `CHECK_FOR_INTERRUPTS()`, under names of their own, so
+  that a test reaches each: a join's rounds, its build over the chunks
+  read back, the blocks of a partition read back, the steps of its
+  machine and the outer rows read back; a grouping's output, its
+  machine and the blocks and chunks it merges and splits; a sort's
+  input, the runs it writes and merges and its groups of ties; a shared
+  join's sending of its partitions and the files of a round; a worker's
+  batches sent to the gathering; and the windows of a Parquet scan, of
+  its pass over the clauses and of ANALYZE. A plain check stays at the
+  start of a node's call, which the executor makes, and in the two
+  loops of A5 that keep the core's. One loop, the split of a grouping
+  partition's chunks in memory, has a turn and no case: the machine of
+  a grouping writes those chunks to disk at the end of the input
+  whenever the partition has records there, and only such a partition
+  splits, so the loop takes no turn today. A call that returns a status
+  other than `TESS_OK` ends the macro at once, through the caller's
+  report of the status, whatever `done` holds.
 
 ### A state, its length and its words
 

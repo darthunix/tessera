@@ -543,7 +543,7 @@ fill_message(TessSendState *send, MessageBuilder *builder, TessInput *input,
 		}
 		tess_input_finish(input);
 		builder->batch = NULL;
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("gather send");
 	}
 }
 

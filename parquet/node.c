@@ -1426,7 +1426,7 @@ select_rows(ParquetNode *node)
 			size_t		selected = 0;
 			size_t		count;
 
-			CHECK_FOR_INTERRUPTS();
+			tess_loop_turn("pass windows");
 			for (int w = 0; w < words; w++)
 			{
 				asked[w] = every ? (w + 1 < words || len % 64 == 0 ? ~UINT64CONST(0) :
@@ -1522,7 +1522,7 @@ next_batch(ParquetNode *node)
 		uint64		rows;
 		uint64		end;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("scan windows");
 		if (!scan->group_started || node->next_row >= parquet_scan_group_rows(scan))
 		{
 			if (!parquet_scan_next_group(scan))

@@ -51,7 +51,7 @@ static TessSpillReader *
 part_file(PartReader *reader)
 {
 	/* Every block read back from disk passes here: a block at a time. */
-	CHECK_FOR_INTERRUPTS();
+	tess_loop_turn("part blocks");
 	while (reader->open && reader->reader == NULL)
 	{
 		if (reader->next >= reader->writers)
@@ -942,7 +942,7 @@ evict_partitions(TessHashJoinState *state, bool building)
 		TessJoinAction action;
 		bool		freed = true;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("join steps");
 		action = spill_step(state, spill, event);
 		if (action.kind == TESS_JOIN_DONE)
 			break;
@@ -2591,7 +2591,7 @@ join_outer_next(TessHashJoinState *state)
 		TessBatch  *batch = NULL;
 
 		/* Outer rows read back from disk come through no child that checks. */
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("outer back");
 		/* A shared table answers its rows first, then goes: not while a compact batch holds its pairs. */
 		if (spill != NULL && spill->shared && !spill->resident_done)
 		{

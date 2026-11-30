@@ -67,7 +67,7 @@ distinct_draws(uint64 total, int k)
 	{
 		int			kept = 0;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("draw rounds");
 		for (int i = found; i < k; i++)
 		{
 			if ((i - found) % 1024 == 0)
@@ -247,7 +247,7 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 			size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS, group - start);
 			size_t		count;
 
-			CHECK_FOR_INTERRUPTS();
+			tess_loop_turn("sample windows");
 			count = read_window(scan, start, len, columns);
 			MemoryContextSwitchTo(caller);
 			for (size_t p = 0; p < count && taken < wanted; p++)

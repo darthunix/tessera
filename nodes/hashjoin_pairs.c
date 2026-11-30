@@ -108,7 +108,7 @@ next_round(TessHashJoinState *state)
 		TessBatch  *batch;
 		bool		found;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("next round");
 		if (state->outer_batch != NULL && !state->null_round)
 		{
 			int			nrows = state->outer_batch->rows.nrows;
@@ -333,7 +333,7 @@ next_matches(TessHashJoinState *state)
 		int			nwords;
 		uint64		any = 0;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("match batches");
 		/* The rounds below read the records' inner columns. */
 		state->null_round = false;
 		if (state->outer_batch != NULL)
@@ -362,7 +362,7 @@ next_matches(TessHashJoinState *state)
 					TessRowMask round = {nrows, state->probe.round_bits};
 					uint64		left = 0;
 
-					CHECK_FOR_INTERRUPTS();
+					tess_loop_turn("match rounds");
 					start_round(state);
 					ResetExprContext(econtext);
 					(void) tess_qual_apply(state->qual, &state->batch, econtext,
@@ -538,7 +538,7 @@ join_next_output(TessHashJoinState *state)
 		 * clauses reject their rows: in the tail, and over outer rows read
 		 * back from disk, no child checks for interrupts. A round at a time.
 		 */
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("output rounds");
 		if (state->tail.on)
 		{
 			if (!next_tail(state))

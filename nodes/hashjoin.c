@@ -439,7 +439,7 @@ join_index_table(TessHashJoinState *state, int read_back)
 		Size		from = TESS_TABLE_CHUNK_HEADER;
 		uint64		duplicates;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("build chunks");
 		check_table(state, chunk < read_back,
 					state->kernels->table_link_grouped(&state->table, chunk,
 													   &from, NULL,

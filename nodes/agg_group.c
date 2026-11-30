@@ -1048,7 +1048,7 @@ next_chunk(TessAggState *state)
 		 * The groups go out without a return to the executor while HAVING
 		 * rejects them, and partitions merge on the way: a chunk at a time.
 		 */
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("group output");
 
 		/* A table that spilled has no index once every partition is out. */
 		if (state->table.index == NULL)

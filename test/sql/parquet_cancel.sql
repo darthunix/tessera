@@ -173,12 +173,19 @@ SELECT loop_cancelled(:'loop_module', 'options',
 SELECT loop, loop_cancelled(:'loop_module', loop, 'SELECT sum(i) FROM t_many')
 FROM unnest(ARRAY['files split', 'expand patterns', 'expand paths', 'check files',
     'check groups', 'planned patterns', 'planned paths', 'planned strings',
-    'first groups', 'next file']) AS loop;
+    'first groups', 'next file', 'scan windows']) AS loop;
+-- The pass over the clauses the source checks, a window at a time, and
+-- the wrapper's own scan, Tessera off.
+SELECT loop_cancelled(:'loop_module', 'pass windows', 'SELECT count(*) FROM t_many WHERE i > 10');
+SET tessera.enable = off;
+SELECT loop_cancelled(:'loop_module', 'fdw windows', 'SELECT sum(i) FROM t_many');
+RESET tessera.enable;
 SELECT loop, loop_cancelled(:'loop_module', loop, 'ANALYZE t_many')
-FROM unnest(ARRAY['analyze files', 'analyze groups', 'sample groups', 'group bits']) AS loop;
+FROM unnest(ARRAY['analyze files', 'analyze groups', 'sample groups', 'group bits',
+    'sample windows']) AS loop;
 SET default_statistics_target = 1;
 SELECT loop, loop_cancelled(:'loop_module', loop, 'ANALYZE t_many')
-FROM unnest(ARRAY['draws', 'draw doubles', 'group marks']) AS loop;
+FROM unnest(ARRAY['draw rounds', 'draws', 'draw doubles', 'group marks']) AS loop;
 SET default_statistics_target = 30;
 SELECT loop_cancelled(:'loop_module', 'complement', 'ANALYZE t_many');
 RESET default_statistics_target;

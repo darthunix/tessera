@@ -384,7 +384,7 @@ SELECT loop_cancelled(:'loop_module', 'options',
 SELECT loop, loop_cancelled(:'loop_module', loop, 'SELECT sum(i) FROM t_many')
 FROM unnest(ARRAY['files split', 'expand patterns', 'expand paths', 'check files',
     'check groups', 'planned patterns', 'planned paths', 'planned strings',
-    'first groups', 'next file']) AS loop;
+    'first groups', 'next file', 'scan windows']) AS loop;
        loop       |   loop_cancelled   
 ------------------+--------------------
  files split      | 57014 after 1 turn
@@ -397,27 +397,47 @@ FROM unnest(ARRAY['files split', 'expand patterns', 'expand paths', 'check files
  planned strings  | 57014 after 1 turn
  first groups     | 57014 after 1 turn
  next file        | 57014 after 1 turn
-(10 rows)
+ scan windows     | 57014 after 1 turn
+(11 rows)
 
+-- The pass over the clauses the source checks, a window at a time, and
+-- the wrapper's own scan, Tessera off.
+SELECT loop_cancelled(:'loop_module', 'pass windows', 'SELECT count(*) FROM t_many WHERE i > 10');
+   loop_cancelled   
+--------------------
+ 57014 after 1 turn
+(1 row)
+
+SET tessera.enable = off;
+SELECT loop_cancelled(:'loop_module', 'fdw windows', 'SELECT sum(i) FROM t_many');
+   loop_cancelled   
+--------------------
+ 57014 after 1 turn
+(1 row)
+
+RESET tessera.enable;
 SELECT loop, loop_cancelled(:'loop_module', loop, 'ANALYZE t_many')
-FROM unnest(ARRAY['analyze files', 'analyze groups', 'sample groups', 'group bits']) AS loop;
+FROM unnest(ARRAY['analyze files', 'analyze groups', 'sample groups', 'group bits',
+    'sample windows']) AS loop;
       loop      |   loop_cancelled   
 ----------------+--------------------
  analyze files  | 57014 after 1 turn
  analyze groups | 57014 after 1 turn
  sample groups  | 57014 after 1 turn
  group bits     | 57014 after 1 turn
-(4 rows)
+ sample windows | 57014 after 1 turn
+(5 rows)
 
 SET default_statistics_target = 1;
 SELECT loop, loop_cancelled(:'loop_module', loop, 'ANALYZE t_many')
-FROM unnest(ARRAY['draws', 'draw doubles', 'group marks']) AS loop;
+FROM unnest(ARRAY['draw rounds', 'draws', 'draw doubles', 'group marks']) AS loop;
      loop     |   loop_cancelled   
 --------------+--------------------
+ draw rounds  | 57014 after 1 turn
  draws        | 57014 after 1 turn
  draw doubles | 57014 after 1 turn
  group marks  | 57014 after 1 turn
-(3 rows)
+(4 rows)
 
 SET default_statistics_target = 30;
 SELECT loop_cancelled(:'loop_module', 'complement', 'ANALYZE t_many');

@@ -414,7 +414,7 @@ parquet_scan_next(ParquetScan *scan, TupleTableSlot *slot)
 		return slot;
 	while (scan->row >= scan->window_len)
 	{
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("fdw windows");
 		/* The next window of the group read. */
 		if (scan->group_started &&
 			scan->window_start + scan->window_len < parquet_scan_group_rows(scan))

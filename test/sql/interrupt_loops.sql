@@ -274,6 +274,56 @@ DROP SERVER loop_pq;
 DROP FUNCTION parquet_test_write(text, text);
 DROP EXTENSION tessera_parquet;
 
+-- The loops whose check had no name: a join's rounds, its build over
+-- the chunks read back, the blocks of a partition read back and the
+-- steps of its machine, the outer rows read back; a grouping's output
+-- that HAVING rejects, its machine, the blocks it merges and splits, the
+-- chunks of a level below that it merges in, which a split of every
+-- partition read back makes, and the windows of rows a generic
+-- grouping reads back; a sort's input, the runs it writes and merges,
+-- and its groups of ties; a shared join's sending of its partitions,
+-- the files of a round, and a worker's sending of its batches to the
+-- gathering. Each is cancelled at its first turn.
+SET work_mem = '64kB';
+SELECT loop, loop_cancelled(:'loop_module', loop, $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$)
+FROM unnest(ARRAY['build chunks', 'next round', 'output rounds', 'part blocks',
+    'join steps', 'outer back']) AS loop;
+SELECT loop, loop_cancelled(:'loop_module', loop, $$SELECT count(*) FROM loop_outer o WHERE EXISTS (SELECT FROM loop_inner i WHERE i.k = o.k AND i.t <> o.t)$$)
+FROM unnest(ARRAY['match batches', 'match rounds']) AS loop;
+SET enable_sort = off;
+SELECT loop, loop_cancelled(:'loop_module', loop, $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$)
+FROM unnest(ARRAY['group output', 'group steps', 'merge blocks', 'split blocks']) AS loop;
+SELECT loop_cancelled(:'loop_module', 'reader blocks', $$SELECT count(*), sum(s) FROM (SELECT t, sum(k) AS s FROM loop_outer GROUP BY t) AS q$$);
+SET tessera.agg_spill_split_room = 0;
+SELECT loop_cancelled(:'loop_module', 'merge combine', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$);
+RESET tessera.agg_spill_split_room;
+RESET enable_sort;
+SELECT loop, loop_cancelled(:'loop_module', loop, $$SELECT k FROM loop_groups ORDER BY k OFFSET 199999$$)
+FROM unnest(ARRAY['sort input', 'run write', 'merge rows']) AS loop;
+RESET work_mem;
+SELECT loop_cancelled(:'loop_module', 'tie groups', $$SELECT t FROM loop_inner ORDER BY t OFFSET 19999$$);
+SET work_mem = '256kB';
+SET max_parallel_workers_per_gather = 2;
+SET max_parallel_workers = 0;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET tessera.scan_parallel_setup_cost = 0;
+SET tessera.scan_worker_page_cost = 0;
+SELECT loop_cancelled(:'loop_module', 'shared send', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+RESET max_parallel_workers;
+SET parallel_leader_participation = off;
+SELECT loop_cancelled_everywhere(:'loop_module', 'round files', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+RESET work_mem;
+SELECT loop_cancelled_everywhere(:'loop_module', 'gather send', $$SELECT count(*), sum(k) FROM loop_groups$$);
+RESET parallel_leader_participation;
+RESET tessera.scan_worker_page_cost;
+RESET tessera.scan_parallel_setup_cost;
+RESET min_parallel_table_scan_size;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+SET max_parallel_workers_per_gather = 0;
+
 -- The planner's walk over the common values of a join's inner key, the
 -- bounds by which it expects the join to prune the partitions of its
 -- outer side; the statistics hold no more than their target only when
