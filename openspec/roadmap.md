@@ -311,7 +311,21 @@ its own. It is the change `pg-regex`.
 - **Known:** The kernels' calls keep nothing from one batch to the
   next, so the compiled patterns need a cache of their own, which the
   "Not placed" item of LIKE's searchers made anew each call would share.
-  Compiling a pattern takes memory through Rust's allocator.
+  Compiling a pattern takes memory through Rust's allocator. Under the
+  rules of bounded calls its entry point is of the class `batch`, and
+  the work on each value rests on a bound that the list of accepted
+  bounds of `bounded-calls` gains, a regular expression of pg-regex over
+  one value, beside LIKE over one value: the crate's steps grow with the
+  value's bytes, times a constant of the pattern, and a replacement's
+  with the bytes it writes, so the node checks for interrupts once a
+  batch, as it does for LIKE. A value of `text` reaches 1 GB out of
+  line: Q29's pattern walks it about twice, and a pattern of 32 groups
+  up to some 130 times, a minute or two at a nanosecond a step without a
+  check, where the core's engine checks inside a value. Compiling a
+  pattern, once a query, is bounded by a constant of the call, the
+  crate's limits: its automata within 4 MiB and their building within
+  16 MiB, about a tenth of a second at most. The strings of Q29 are
+  some 80 bytes.
 - **Depends on:** `pg-regex`.
 - **Capabilities:** string-bytes
 - **Size:** an OpenSpec change, with a measurement plan.
