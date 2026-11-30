@@ -30,6 +30,7 @@
 
 #include "tessera/kernel_ops.h"
 #include "tessera/runtime.h"
+#include "tessera/runtime_loop.h"
 
 /* The write buffer when the config gives none. */
 #define SPILL_DEFAULT_BUFFER (64 * 1024)
@@ -387,6 +388,7 @@ write_step(TessSpill *spill, const TessSpillStep *step, const void *body)
 	for (uint32 index = 0; index < step->nranges; index++)
 	{
 		const TessSpillRange *range = &step->ranges[index];
+		const Size	portion = sizeof(TessSpillEntry) * SPILL_PAGE_ENTRIES;
 		const char *from;
 
 		switch (range->region)
@@ -409,7 +411,23 @@ write_step(TessSpill *spill, const TessSpillStep *step, const void *body)
 			default:
 				elog(ERROR, "Tessera spill set wrote from region %u", range->region);
 		}
-		write_at(set_file(spill), from + range->start, (Size) range->len, range->at);
+		if (range->region != TESS_SPILL_REGION_LIST)
+		{
+			write_at(set_file(spill), from + range->start, (Size) range->len, range->at);
+			continue;
+		}
+		/*
+		 * A list grows with its partition's blocks: it is written a page of
+		 * entries at a time, a turn between, which bounds a short write's
+		 * retries too.
+		 */
+		for (uint64 done = 0; done < range->len; done += portion)
+		{
+			if (done > 0)
+				tess_loop_turn("spill list");
+			write_at(set_file(spill), from + range->start + done,
+					 (Size) Min((uint64) portion, range->len - done), range->at + done);
+		}
 	}
 	if (step->nranges > 0 &&
 		spill->kernels->spill_set_written(&spill->writer, &status) != TESS_OK)
@@ -472,6 +490,7 @@ tess_spill_finish(TessSpill *spill)
 		return;
 	do
 	{
+		tess_loop_turn("spill finish");
 		if (spill->kernels->spill_set_finish(&spill->writer, spill->buffer, spill->buffer_len,
 											 spill->lists, spill->npartitions, &step,
 											 &status) != TESS_OK)
@@ -601,6 +620,7 @@ tess_spill_open(TessSpill *spill, int participant, int partition)
 										  sizeof(TessSpillEntry) * SPILL_PAGE_ENTRIES);
 	for (;;)
 	{
+		tess_loop_turn("spill open");
 		if (spill->kernels->spill_reader_open(&reader->state, reader->page,
 											  reader->page_len, &step,
 											  &status) != TESS_OK)

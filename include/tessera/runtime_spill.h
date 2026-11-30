@@ -241,7 +241,14 @@ extern Size tess_spill_write(TessSpill *spill, int partition,
 							 const void *body, Size len,
 							 TessSpillPosition *position);
 
-/* End the writes: a shared set's files become readable by every participant. */
+/*
+ * End the writes: a shared set's files become readable by every
+ * participant. Each step of the finish, and each page of 256 entries of
+ * a partition's list it writes, takes a turn of the runtime's loop
+ * (tessera/runtime_loop.h), at which a cancel raises its error: the set
+ * is then left unfinished, its file holding a part of its lists, and no
+ * reader may open it; the end of the query frees it with its resources.
+ */
 extern void tess_spill_finish(TessSpill *spill);
 
 /*
@@ -249,7 +256,11 @@ extern void tess_spill_finish(TessSpill *spill);
  * file that the participant wrote, at the first of them, or NULL when
  * that participant wrote no block to the partition. A serial set reads
  * only its own participant's; a shared set another participant's only
- * after tess_spill_agree.
+ * after tess_spill_agree. Each page of the partition's list it reads
+ * takes a turn of the runtime's loop, at which a cancel raises its
+ * error: the set is left as it was, with no reader of the partition, and
+ * a file of another participant opened for it is closed with the
+ * query's resources.
  */
 extern TessSpillReader *tess_spill_open(TessSpill *spill, int participant,
 										int partition);
