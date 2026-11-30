@@ -146,7 +146,8 @@ proptest! {
     }
 
     /// A batch gives each string the answer of a call over it alone, its
-    /// scratch area left as earlier strings left it.
+    /// scratch area left as earlier strings left it, and its work stays
+    /// within the bound.
     #[test]
     fn a_batch_answers_each_string_alone(pattern in pattern(), texts in prop::collection::vec(text(), 0..8)) {
         let Some(regex) = compiled(&pattern)? else {
@@ -156,7 +157,10 @@ proptest! {
         let longest = texts.iter().map(String::len).max().unwrap_or(0);
         let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
         let mut answers = vec![crate::Captures::default(); texts.len()];
-        regex.find_batch(&haystacks, &mut scratch, &mut answers).expect("room enough");
+        let (done, count) = crate::count::counted(|| regex.find_batch(&haystacks, &mut scratch, &mut answers));
+        done.expect("room enough");
+        let most = crate::count::bound(&regex, &haystacks);
+        prop_assert!(count.steps <= most.steps && count.words <= most.words, "{:?} past {:?}", count, most);
         for (text, batched) in texts.iter().zip(&answers) {
             let mut alone = vec![0; Regex::scratch_words(text.len())];
             prop_assert_eq!(regex.find(text.as_bytes(), &mut alone).expect("room enough"), *batched);

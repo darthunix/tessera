@@ -6,6 +6,9 @@
 #![deny(missing_docs)]
 
 mod automata;
+#[cfg(any(test, feature = "model"))]
+#[doc(hidden)]
+pub mod count;
 mod error;
 #[cfg(any(test, feature = "model"))]
 #[doc(hidden)]

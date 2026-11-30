@@ -199,6 +199,22 @@ impl Engine {
         })
     }
 
+    /// The walks of the automata over a string at most, and the
+    /// concatenations, each of which clears its piece's words once.
+    #[cfg(any(test, feature = "model"))]
+    pub(crate) fn walks(&self) -> (u64, u64) {
+        fn concats(node: &Node) -> u64 {
+            match node {
+                Node::Plain => 0,
+                Node::Capture(_, node) => concats(node),
+                Node::Concat { left, right, .. } => 1 + concats(left) + concats(right),
+            }
+        }
+        let concats = concats(&self.root);
+        let searches = u64::from(self.whole.is_some()) + u64::from(self.leftmost.is_some());
+        (searches + 2 * concats, concats)
+    }
+
     /// The answer for one string, `bits` holding a bit for each of its
     /// positions.
     pub(crate) fn find(&self, hay: &[u8], bits: &mut [u64]) -> Captures {
@@ -273,9 +289,10 @@ fn divide(
         } => {
             // The words of the piece's positions only, so that a long
             // string before costs a short one nothing.
-            for word in &mut bits[begin / 64..=end / 64] {
-                *word = 0;
-            }
+            let words = &mut bits[begin / 64..=end / 64];
+            #[cfg(any(test, feature = "model"))]
+            crate::count::add(0, words.len());
+            words.fill(0);
             right_backward.backward(hay, begin, end, |middle| {
                 bits[middle / 64] |= 1 << (middle % 64);
             });

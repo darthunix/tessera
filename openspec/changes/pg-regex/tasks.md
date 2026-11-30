@@ -55,7 +55,7 @@ evidence.
       the files and the property tests against the model, sized by the
       bounds of their patterns and strings so that a mutant's run stays
       within the mutants job's time. Check: `make rust-check`
-- [ ] 2.5 The count of steps and words of the bitmap under the feature
+- [x] 2.5 The count of steps and words of the bitmap under the feature
       `model`, and its tests: batches of empty strings, a long string
       among short ones, a scratch area left dirty, patterns that make
       backtracking engines slow; the test of allocations under
