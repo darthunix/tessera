@@ -1,0 +1,512 @@
+//! The model: PostgreSQL's rule written as plainly as it can be, the
+//! reference the crate's property tests and its fuzz target compare the
+//! crate with. It shares the parsed pattern with the crate and nothing
+//! else: it builds PostgreSQL's tree by code of its own, decides whether a
+//! part matches a piece of the string from a table of every part and every
+//! piece, and divides a match by trying every place of every
+//! concatenation. It is slow, and needs memory for its tables; it is not
+//! part of the crate's API.
+
+use crate::Refusal;
+use crate::parse::{Node, Parsed, parse};
+
+/// For each boundary of a character in the string, the boundaries a part
+/// can reach from it: a part matches the piece from `i` to `j` when bit
+/// `j` of row `i` is set.
+#[derive(Clone, PartialEq, Eq)]
+struct Relation {
+    /// The boundaries of the string's characters.
+    points: usize,
+    /// The words of a row.
+    width: usize,
+    /// The rows one after the other, `width` words each.
+    words: Vec<u64>,
+}
+
+impl Relation {
+    fn empty(points: usize) -> Relation {
+        let width = points.div_ceil(64);
+        Relation {
+            points,
+            width,
+            words: vec![0; points * width],
+        }
+    }
+
+    fn identity(points: usize) -> Relation {
+        let mut relation = Relation::empty(points);
+        for i in 0..points {
+            relation.set(i, i);
+        }
+        relation
+    }
+
+    fn set(&mut self, i: usize, j: usize) {
+        self.words[i * self.width + j / 64] |= 1 << (j % 64);
+    }
+
+    fn has(&self, i: usize, j: usize) -> bool {
+        self.words[i * self.width + j / 64] >> (j % 64) & 1 == 1
+    }
+
+    fn row(&self, i: usize) -> &[u64] {
+        &self.words[i * self.width..(i + 1) * self.width]
+    }
+
+    fn points(&self) -> usize {
+        self.points
+    }
+
+    /// The pieces this part then `next` match one after the other.
+    fn then(&self, next: &Relation) -> Relation {
+        let mut out = Relation::empty(self.points);
+        for i in 0..self.points {
+            for j in 0..self.points {
+                if self.has(i, j) {
+                    let start = i * self.width;
+                    for (word, other) in out.words[start..start + self.width]
+                        .iter_mut()
+                        .zip(next.row(j))
+                    {
+                        *word |= other;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn or(&self, other: &Relation) -> Relation {
+        let mut out = self.clone();
+        for (word, other) in out.words.iter_mut().zip(&other.words) {
+            *word |= other;
+        }
+        out
+    }
+
+    /// This part `count` times, by squaring.
+    fn power(&self, mut count: u32) -> Relation {
+        let mut out = Relation::identity(self.points());
+        let mut square = self.clone();
+        while count > 0 {
+            if count & 1 == 1 {
+                out = out.then(&square);
+            }
+            count >>= 1;
+            if count > 0 {
+                square = square.then(&square);
+            }
+        }
+        out
+    }
+
+    /// This part any number of times, none among them.
+    fn star(&self) -> Relation {
+        // Up to one time, then squared: twice, four times and on, until
+        // nothing more is reached; as many rounds as the bits of the
+        // string's length.
+        let mut out = self.or(&Relation::identity(self.points()));
+        loop {
+            let more = out.then(&out);
+            if more == out {
+                return out;
+            }
+            out = more;
+        }
+    }
+}
+
+/// A string as its characters' boundaries.
+struct Text {
+    chars: Vec<char>,
+    /// The byte of each boundary, the string's length last.
+    bytes: Vec<usize>,
+}
+
+impl Text {
+    fn points(&self) -> usize {
+        self.chars.len() + 1
+    }
+}
+
+/// The relation of a parsed part over a string.
+fn relation(node: &Node, text: &Text) -> Relation {
+    let points = text.points();
+    let one = |taken: &dyn Fn(char) -> bool| {
+        let mut out = Relation::empty(points);
+        for (i, &c) in text.chars.iter().enumerate() {
+            if taken(c) {
+                out.set(i, i + 1);
+            }
+        }
+        out
+    };
+    match node {
+        Node::Char(want) => one(&|c| c == *want),
+        Node::Any => one(&|_| true),
+        Node::Class { ranges, negated } => {
+            one(&|c| ranges.iter().any(|&(low, high)| low <= c && c <= high) != *negated)
+        }
+        Node::Concat(parts) => parts.iter().fold(Relation::identity(points), |out, part| {
+            out.then(&relation(part, text))
+        }),
+        Node::Alt(branches) => branches
+            .iter()
+            .fold(Relation::empty(points), |out, branch| {
+                out.or(&relation(branch, text))
+            }),
+        Node::Group { node, .. } => relation(node, text),
+        Node::Repeat { node, min, max } => {
+            let once = relation(node, text);
+            let least = once.power(*min);
+            match max {
+                None => least.then(&once.star()),
+                // Up to `max - min` more times: the part or nothing, that
+                // many times.
+                Some(max) => least.then(&once.or(&Relation::identity(points)).power(max - min)),
+            }
+        }
+    }
+}
+
+/// Whether a group that captures lies in a part: the model's own reading,
+/// apart from the crate's.
+fn holds_group(node: &Node) -> bool {
+    match node {
+        Node::Group {
+            capture: Some(_), ..
+        } => true,
+        Node::Group { node, .. } | Node::Repeat { node, .. } => holds_group(node),
+        Node::Concat(parts) | Node::Alt(parts) => parts.iter().any(holds_group),
+        Node::Char(_) | Node::Any | Node::Class { .. } => false,
+    }
+}
+
+/// A node of the model's tree of a pattern.
+enum Tree {
+    /// Parts with no group that captures.
+    Plain(Node),
+    /// A group that captures.
+    Capture(u32, Box<Tree>),
+    /// The left side gets the longest piece that lets the right side
+    /// match the rest.
+    Concat(Box<Tree>, Box<Tree>),
+}
+
+/// PostgreSQL's tree of a part: a branch is cut into segments, each run of
+/// parts with no group that captures one plain segment and each part with
+/// one a segment of its own, and the segments are joined from the right,
+/// the last innermost.
+fn tree(node: &Node) -> Tree {
+    match node {
+        _ if !holds_group(node) => Tree::Plain(node.clone()),
+        Node::Group {
+            capture: Some(group),
+            node,
+        } => Tree::Capture(*group, Box::new(tree(node))),
+        Node::Group { node, .. } => tree(node),
+        Node::Concat(parts) => {
+            let mut segments: Vec<Tree> = Vec::new();
+            let mut plain: Vec<Node> = Vec::new();
+            for part in parts {
+                if holds_group(part) {
+                    if !plain.is_empty() {
+                        segments.push(plain_of(std::mem::take(&mut plain)));
+                    }
+                    segments.push(tree(part));
+                } else {
+                    plain.push(part.clone());
+                }
+            }
+            if !plain.is_empty() {
+                segments.push(plain_of(plain));
+            }
+            let mut joined = segments
+                .pop()
+                .unwrap_or(Tree::Plain(Node::Concat(Vec::new())));
+            while let Some(left) = segments.pop() {
+                joined = Tree::Concat(Box::new(left), Box::new(joined));
+            }
+            joined
+        }
+        // The parser takes no `|` and no quantifier over a group that
+        // captures.
+        _ => Tree::Plain(node.clone()),
+    }
+}
+
+fn plain_of(mut parts: Vec<Node>) -> Tree {
+    match parts.pop() {
+        Some(only) if parts.is_empty() => Tree::Plain(only),
+        Some(last) => {
+            parts.push(last);
+            Tree::Plain(Node::Concat(parts))
+        }
+        None => Tree::Plain(Node::Concat(parts)),
+    }
+}
+
+/// A tree with the relation of each node over one string, each made
+/// once.
+enum Relations {
+    Plain(Relation),
+    Capture(u32, Box<Relations>, Relation),
+    Concat(Box<Relations>, Box<Relations>, Relation),
+}
+
+impl Relations {
+    fn of(tree: &Tree, text: &Text) -> Relations {
+        match tree {
+            Tree::Plain(node) => Relations::Plain(relation(node, text)),
+            Tree::Capture(group, inner) => {
+                let inner = Relations::of(inner, text);
+                let whole = inner.whole().clone();
+                Relations::Capture(*group, Box::new(inner), whole)
+            }
+            Tree::Concat(left, right) => {
+                let (left, right) = (Relations::of(left, text), Relations::of(right, text));
+                let whole = left.whole().then(right.whole());
+                Relations::Concat(Box::new(left), Box::new(right), whole)
+            }
+        }
+    }
+
+    fn whole(&self) -> &Relation {
+        match self {
+            Relations::Plain(whole)
+            | Relations::Capture(_, _, whole)
+            | Relations::Concat(_, _, whole) => whole,
+        }
+    }
+}
+
+/// Divides the piece from `begin` to `end`, which the tree matches, and
+/// records each group's piece.
+fn divide(tree: &Relations, begin: usize, end: usize, groups: &mut [Option<(usize, usize)>]) {
+    match tree {
+        Relations::Plain(_) => {}
+        Relations::Capture(group, inner, _) => {
+            if let Some(slot) = groups.get_mut(*group as usize) {
+                *slot = Some((begin, end));
+            }
+            divide(inner, begin, end, groups);
+        }
+        Relations::Concat(left, right, _) => {
+            let middle = (begin..=end)
+                .rev()
+                .find(|&m| left.whole().has(begin, m) && right.whole().has(m, end));
+            if let Some(middle) = middle {
+                divide(left, begin, middle, groups);
+                divide(right, middle, end, groups);
+            }
+        }
+    }
+}
+
+/// A compiled pattern of the model.
+#[doc(hidden)]
+pub struct Model {
+    parsed: Parsed,
+    tree: Tree,
+}
+
+impl Model {
+    /// The model of a pattern the crate takes, or the crate's refusal.
+    pub fn new(pattern: &str) -> Result<Model, Refusal> {
+        let parsed = parse(pattern)?;
+        let tree = tree(&parsed.node);
+        Ok(Model { parsed, tree })
+    }
+
+    /// The groups that capture.
+    #[must_use]
+    pub fn groups(&self) -> usize {
+        self.parsed.groups as usize
+    }
+
+    /// PostgreSQL's match of the string and the piece of each group, in
+    /// bytes: the match first, then group 1 and on, a group none where it
+    /// took no part; none without a match.
+    #[must_use]
+    pub fn find(&self, text: &str) -> Option<Vec<Option<(usize, usize)>>> {
+        let text = Text {
+            chars: text.chars().collect(),
+            bytes: text
+                .char_indices()
+                .map(|(at, _)| at)
+                .chain(std::iter::once(text.len()))
+                .collect(),
+        };
+        let relations = Relations::of(&self.tree, &text);
+        let whole = relations.whole();
+        let last = text.points() - 1;
+        let start = (0..=last).find(|&i| {
+            (!self.parsed.start || i == 0)
+                && (0..=last).any(|j| whole.has(i, j) && (!self.parsed.end || j == last))
+        })?;
+        let end = (start..=last)
+            .rev()
+            .find(|&j| whole.has(start, j) && (!self.parsed.end || j == last))?;
+        let mut groups = vec![None; self.groups() + 1];
+        divide(&relations, start, end, &mut groups);
+        groups[0] = Some((start, end));
+        Some(
+            groups
+                .into_iter()
+                .map(|piece| piece.map(|(begin, end)| (text.bytes[begin], text.bytes[end])))
+                .collect(),
+        )
+    }
+
+    /// The string PostgreSQL's `regexp_replace` without flags returns for
+    /// the string and the replacement.
+    #[must_use]
+    pub fn replace(&self, text: &str, replacement: &str) -> String {
+        Model::replaced(text, self.find(text).as_deref(), replacement)
+    }
+
+    /// The string `regexp_replace` returns for a string, the answer
+    /// [`find`](Model::find) gave for it, and the replacement.
+    #[must_use]
+    pub fn replaced(
+        text: &str,
+        pieces: Option<&[Option<(usize, usize)>]>,
+        replacement: &str,
+    ) -> String {
+        let Some(pieces) = pieces else {
+            return text.to_string();
+        };
+        let Some(&Some((start, end))) = pieces.first() else {
+            return text.to_string();
+        };
+        let mut out = text[..start].to_string();
+        let mut chars = replacement.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            match chars.peek().copied() {
+                Some(digit @ '1'..='9') => {
+                    chars.next();
+                    let group = digit as usize - '0' as usize;
+                    if let Some(&Some((begin, end))) = pieces.get(group) {
+                        out.push_str(&text[begin..end]);
+                    }
+                }
+                Some('&') => {
+                    chars.next();
+                    out.push_str(&text[start..end]);
+                }
+                Some('\\') => {
+                    chars.next();
+                    out.push('\\');
+                }
+                // Before any other character, or at the end, the `\` is
+                // itself, and the character is read in its turn.
+                _ => out.push('\\'),
+            }
+        }
+        out.push_str(&text[end..]);
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::Model;
+    use crate::corpus_reader::{answer, corpus, strings, unescape, world};
+
+    /// The model against PostgreSQL's answers over the world of answers.
+    #[test]
+    fn the_world_of_answers() {
+        let lines = corpus("answers.txt");
+        let (tokens, length, body) = world(&lines);
+        let texts = strings(&tokens, length);
+        assert!(!body.is_empty());
+        for line in body {
+            let mut fields = line.split('\t');
+            let pattern = unescape(fields.next().expect("a pattern"));
+            let model = Model::new(&pattern).expect("a pattern of the forms");
+            let fields: Vec<&str> = fields.collect();
+            assert_eq!(fields.len(), texts.len(), "{pattern:?}");
+            for (text, expected) in texts.iter().zip(fields) {
+                let found = answer(model.find(text).as_deref());
+                assert_eq!(found, expected, "{pattern:?} on {text:?}");
+            }
+        }
+    }
+
+    /// The model against PostgreSQL's replaced strings over the world of
+    /// replacements.
+    #[test]
+    fn the_world_of_replacements() {
+        let lines = corpus("replacements.txt");
+        let (tokens, length, body) = world(&lines);
+        let texts = strings(&tokens, length);
+        assert!(!body.is_empty());
+        for line in body {
+            let mut fields = line.split('\t');
+            let pattern = unescape(fields.next().expect("a pattern"));
+            let replacement = unescape(fields.next().expect("a replacement"));
+            let model = Model::new(&pattern).expect("a pattern of the forms");
+            let fields: Vec<&str> = fields.collect();
+            assert_eq!(fields.len(), texts.len(), "{pattern:?} {replacement:?}");
+            for (text, expected) in texts.iter().zip(fields) {
+                let replaced = model.replace(text, &replacement);
+                assert_eq!(
+                    replaced,
+                    unescape(expected),
+                    "{pattern:?} {replacement:?} on {text:?}"
+                );
+            }
+        }
+    }
+
+    /// The model against PostgreSQL's answers over the list written by
+    /// hand, each string matched once for its answer and its replacements.
+    #[test]
+    fn the_list_written_by_hand() {
+        type Found = Option<Vec<Option<(usize, usize)>>>;
+        let mut found: HashMap<(String, String), Found> = HashMap::new();
+        let mut find = |pattern: &str, text: &str| -> Found {
+            found
+                .entry((pattern.to_string(), text.to_string()))
+                .or_insert_with(|| {
+                    Model::new(pattern)
+                        .expect("a pattern of the forms")
+                        .find(text)
+                })
+                .clone()
+        };
+        for line in corpus("hand.txt") {
+            let fields: Vec<&str> = line.split('\t').collect();
+            match fields.as_slice() {
+                ["refuse", pattern] => assert!(Model::new(&unescape(pattern)).is_err()),
+                ["match", pattern, text, expected] => {
+                    let (pattern, text) = (unescape(pattern), unescape(text));
+                    let pieces = find(&pattern, &text);
+                    assert_eq!(
+                        answer(pieces.as_deref()),
+                        *expected,
+                        "{pattern:?} on {text:?}"
+                    );
+                }
+                ["replace", pattern, text, replacement, expected] => {
+                    let (pattern, text) = (unescape(pattern), unescape(text));
+                    let pieces = find(&pattern, &text);
+                    let replaced =
+                        Model::replaced(&text, pieces.as_deref(), &unescape(replacement));
+                    assert_eq!(
+                        replaced,
+                        unescape(expected),
+                        "{pattern:?} {replacement:?} on {text:?}"
+                    );
+                }
+                other => panic!("a bad line {other:?}"),
+            }
+        }
+    }
+}

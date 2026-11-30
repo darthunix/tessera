@@ -41,18 +41,20 @@ evidence.
       the Rust test of the refusals that reads them. Check: `cargo
       pg-regex-check corpus` against PostgreSQL master, the files
       unchanged on a second run; `make rust-check`
-- [ ] 2.3 The model, a module of the library under `cfg(test)` and the
+- [x] 2.3 The model, a module of the library under `cfg(test)` and the
       feature `model`: its own tree, its table of parts and pieces, its
       division by every `m`, and its replacement; its unit tests against
       the files of answers; the module in `exclude_globs` of
-      `.cargo/mutants.toml`; its property tests sized so that a mutant's
-      run stays within the mutants job's time. Check: `make rust-check`
+      `.cargo/mutants.toml`; Clippy of the feature `model` outside the
+      tests in the job "pg-regex alone". Check: `make rust-check`;
+      `cargo clippy -p pg-regex --features model -- -D warnings`
 - [ ] 2.4 The automata of each pattern and its tree, built to report
       every end, anchored, forward and reverse, within the limits; the
       match and the division over the caller's scratch area, cleared a
       piece at a time; the batch call; the tests of the answers against
-      the files and of the property tests against the model. Check:
-      `make rust-check`
+      the files and the property tests against the model, sized by the
+      bounds of their patterns and strings so that a mutant's run stays
+      within the mutants job's time. Check: `make rust-check`
 - [ ] 2.5 The count of steps and words of the bitmap under the feature
       `model`, and its tests: batches of empty strings, a long string
       among short ones, a scratch area left dirty, patterns that make

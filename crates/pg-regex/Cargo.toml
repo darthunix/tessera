@@ -11,6 +11,11 @@ readme = "README.md"
 # (CONTRIBUTING.md); it is not published on crates.io for now.
 publish = true
 
+[features]
+# The model of PostgreSQL's rule, the reference of the crate's own tests,
+# for its fuzz target: hidden, outside the public API, off by default.
+model = []
+
 [dependencies]
 regex-automata.workspace = true
 regex-syntax.workspace = true

@@ -6,8 +6,15 @@
 #![deny(missing_docs)]
 
 mod error;
+#[cfg(any(test, feature = "model"))]
+#[doc(hidden)]
+pub mod model;
 mod parse;
 mod tree;
+
+#[cfg(test)]
+#[path = "../tests/support/corpus.rs"]
+mod corpus_reader;
 
 pub use error::{Refusal, RefusalKind};
 

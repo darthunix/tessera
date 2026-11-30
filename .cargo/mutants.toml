@@ -36,6 +36,9 @@ exclude_globs = [
     "crates/relspill/src/**/proofs.rs",
     "crates/relspill/src/proofs.rs",
     "crates/datum-arrow/src/proofs.rs",
+    # The model of pg-regex is the oracle its tests compare it with, not
+    # the code under test.
+    "crates/pg-regex/src/model.rs",
     "crates/tessera-parquet/src/clause/proofs.rs",
     "crates/tessera-parquet/src/c/proofs.rs",
     "crates/tessera-parquet/src/bytes/proofs.rs",

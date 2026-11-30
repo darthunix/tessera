@@ -244,6 +244,10 @@ jobs:
           key: pg-regex
       - name: The crate's tests alone
         run: cargo test --locked -p pg-regex
+      # The model, the reference of the crate's tests, builds outside the
+      # tests too, for the fuzz target, where the workspace's lints hold.
+      - name: The model outside the tests
+        run: cargo clippy --locked -p pg-regex --features model -- -D warnings
       - name: The documentation, every warning an error
         run: RUSTDOCFLAGS="-D warnings" cargo doc --locked -p pg-regex --no-deps
       - name: The examples of the documentation
