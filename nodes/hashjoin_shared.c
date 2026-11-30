@@ -1001,7 +1001,7 @@ shared_batch(TessHashJoinState *state)
 				join_side_demote(state, &state->spill->build, (int) action.partition);
 				break;
 			case TESS_SHARED_SEND:
-				CHECK_FOR_INTERRUPTS();
+				tess_loop_turn("shared send");
 				event.kind = TESS_SHARED_SENT;
 				event.flag = join_side_send(state, &state->spill->build,
 											(int) action.partition) ? 1 : 0;
@@ -1529,7 +1529,7 @@ round_load(TessHashJoinState *state, JoinSpill *spill, int partition, JoinRound 
 		TessSpillHeader header;
 		uint32		writer;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("round files");
 		check(state, state->kernels->table_spill_take_file(join_shared_words(state),
 														   state->parallel.shared->spill_nwords,
 														   partition, false, &writer,

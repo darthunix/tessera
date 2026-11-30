@@ -653,7 +653,7 @@ sort_ties(TessSortState *state, uint64 **items, int words, uint32 *refs, uint64 
 		if (end - first > 1)
 			sort_group(state, &refs[first], end - first);
 		first = end;
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("tie groups");
 	}
 	pfree(starts);
 }
@@ -1025,7 +1025,7 @@ sort_rows(TessSortState *state)
 				sort_spill_run(state, &action.place);
 			}
 		}
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("sort input");
 	}
 	estate->es_direction = direction;
 	if (state->external)

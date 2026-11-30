@@ -263,7 +263,7 @@ sort_spill_run(TessSortState *state, const TessRunsPlace *place)
 			keys[row] = copies[row];
 		}
 		writer_add(state, &writer, n, values, nulls, keys);
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("run write");
 	}
 	writer_finish(state, &writer);
 	pfree(items);
@@ -650,7 +650,7 @@ merge_pass(TessSortState *state, SortRun **runs, int count, RunWriter *writer)
 		if (n == 0)
 			break;
 		writer_add(state, writer, n, values, nulls, pointers);
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("merge rows");
 	}
 	free_retired(state);
 	for (int input = 0; input < count; input++)

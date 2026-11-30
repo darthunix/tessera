@@ -871,7 +871,7 @@ agg_merge(TessAggState *state, AggSpill *spill, int partition)
 	dest = nchunks - 1;
 	for (int chunk = 0; chunk < nsplit; chunk++)
 	{
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("merge combine");
 		agg_combine(state, spill, part, split[chunk], spill->chunk_len, &dest, false);
 		pfree(split[chunk]);
 	}
@@ -882,7 +882,7 @@ agg_merge(TessAggState *state, AggSpill *spill, int partition)
 	{
 		void	   *body;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("merge blocks");
 		tess_spill_expect_kind(&header, TESS_SPILL_RECORDS);
 		body = MemoryContextAllocExtended(spill->block_context, Max(header.len, 8),
 										  MCXT_ALLOC_HUGE);
@@ -952,7 +952,7 @@ agg_split_level(TessAggState *state, AggSpill *spill, int partition,
 	{
 		void	   *body;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("split blocks");
 		tess_spill_expect_kind(&header, TESS_SPILL_RECORDS);
 		body = MemoryContextAllocExtended(level->block_context, Max(header.len, 8),
 										  MCXT_ALLOC_HUGE);
@@ -964,7 +964,7 @@ agg_split_level(TessAggState *state, AggSpill *spill, int partition,
 		tess_spill_close(reader);
 	for (int chunk = 0; chunk < part->nchunks; chunk++)
 	{
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("split chunks");
 		agg_split(state, level, part->chunks[chunk], spill->chunk_len, false);
 	}
 	part_release(spill, part);
@@ -990,7 +990,7 @@ agg_advance(TessAggState *state)
 		TessGroupAction action;
 		int			partition;
 
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("group steps");
 
 		if (spill->given)
 			part_release(spill, &spill->parts[spill->partition]);
@@ -1471,7 +1471,7 @@ reader_window(RowReader *reader)
 
 	while (reader->next >= reader->columns.rows)
 	{
-		CHECK_FOR_INTERRUPTS();
+		tess_loop_turn("reader blocks");
 		if (reader->file == NULL ||
 			!tess_columns_reader_load(&reader->columns, reader->file, reader->pairs, -1))
 			return 0;
