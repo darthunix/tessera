@@ -218,6 +218,17 @@ SELECT loop_cancelled(:'loop_module', 'flush', $$SELECT count(*), sum(s) FROM (S
 SET work_mem = '4MB';
 SELECT loop_turns(:'loop_module', 'merge link', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$) > 1 AS turns;
 SELECT loop_cancelled(:'loop_module', 'merge link', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$);
+-- The set of a spill: the steps of its finish, and the lists of its
+-- partitions written there a page of 256 entries at a time, which needs
+-- a list longer than a page; and the open of a partition's list, a page
+-- at a time.
+SET work_mem = '64kB';
+SELECT loop_turns(:'loop_module', 'spill finish', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'spill finish', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$);
+SELECT loop_turns(:'loop_module', 'spill list', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'spill list', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$);
+SELECT loop_turns(:'loop_module', 'spill open', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$) > 1 AS turns;
+SELECT loop_cancelled(:'loop_module', 'spill open', $$SELECT count(*), sum(s) FROM (SELECT k, sum(k) AS s FROM loop_groups GROUP BY k) AS q$$);
 
 RESET enable_sort;
 
