@@ -12,6 +12,9 @@
 # when a library defines an entry point the list does not name, when
 # the list names one that no library defines, and on a line whose class
 # or bound is not one of these.
+# It fails too on a function of an object of a crate of the workspace
+# whose name is neither mangled by Rust nor starts with tess_: a C entry
+# point the list's names would not show.
 # NM names the nm to run, `nm` by default: one that reads the objects of
 # rustc's LLVM, as Xcode's may not; a library it cannot read fails the
 # check, since an entry point there would go unseen. Run from the root
@@ -23,6 +26,13 @@ if [ $# -eq 0 ]; then
     set -- target/release/libtessera_capi.a target/release/libtessera_parquet.a \
         target/release/libtessera_parquet_testing.a
 fi
+# The crates of the workspace, by the names rustc gives their objects.
+crates=$(for manifest in crates/*/Cargo.toml tools/*/Cargo.toml; do
+    [ -f "$manifest" ] && sed -n 's/^name = "\(.*\)"/\1/p' "$manifest" | head -n 1
+done | tr - _ | tr '\n' ' ')
+# macOS puts an underscore before every C name; Linux does not.
+underscore=0
+[ "$(uname -s)" = Darwin ] && underscore=1
 defined=$(mktemp)
 trap 'rm -f "$defined" "$defined.nm" "$defined.err"' EXIT
 for library; do
@@ -36,15 +46,29 @@ for library; do
         echo "check-entry-points: ${NM:-nm} cannot read $library; set NM" >&2
         exit 1
     fi
-    # The leading underscore of macOS's names taken off.
-    awk 'NF == 3 { sub(/^_/, "", $3); if ($3 ~ /^tess_/) print $3 }' \
-        "$defined.nm" >> "$defined"
+    # An archive's members head their names; a function of a crate of
+    # the workspace not named tess_ and not mangled is marked with a !.
+    awk -v underscore=$underscore -v crates="$crates" '
+        BEGIN { n = split(crates, list, " "); for (i = 1; i <= n; i++) ours[list[i]] = 1 }
+        NF == 1 && /:$/ { member = $1; sub(/-.*/, "", member); next }
+        NF == 3 {
+            name = $3
+            if (underscore) sub(/^_/, "", name)
+            if (name ~ /^tess_/) print name
+            else if ($2 == "T" && (member in ours) && name !~ /^_ZN/ && name !~ /^_R/)
+                print "!" name " " member
+        }
+    ' "$defined.nm" >> "$defined"
 done
 
 awk -v list="$list" '
     function error(message) {
         print "check-entry-points: " message > "/dev/stderr"
         failed = 1
+    }
+    FNR == NR && /^!/ {
+        error(substr($1, 2) ": a C function of the crate " $2 ", not named tess_")
+        next
     }
     FNR == NR { defined[$1] = 1; next }
     /^#/ || NF == 0 { next }

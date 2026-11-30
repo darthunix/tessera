@@ -1,4 +1,4 @@
-/* The turn of a node's loop that can run long. Part of tessera/runtime.h. */
+/* The turn of a loop that can run long. Part of tessera/runtime.h. */
 #ifndef TESSERA_RUNTIME_LOOP_H
 #define TESSERA_RUNTIME_LOOP_H
 
@@ -8,11 +8,12 @@
 #include "utils/injection_point.h"
 
 /*
- * A turn of a spill's loop that can run long, over every chunk in memory
- * or every block of a file: a cancel ends the loop at its next turn. The
- * injection point "tessera-loop" is given the loop's name, so that a test
- * can mark a cancel pending in its first turn (a build without injection
- * points has none).
+ * A turn of a loop in C whose turns grow with an input, over rows,
+ * chunks, blocks, partitions, runs, files or the steps of a machine: a
+ * cancel ends the loop at its next turn. The injection point
+ * "tessera-loop" is given the loop's name, so that a test can mark a
+ * cancel pending at one of its turns (a build without injection points
+ * has none, and the turn is CHECK_FOR_INTERRUPTS() alone).
  */
 #define tess_loop_turn(loop) \
 	do { \
