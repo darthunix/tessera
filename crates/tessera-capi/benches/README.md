@@ -71,7 +71,13 @@ The benchmark programs:
   each call over a filter cleared outside the counters, and the walk of
   the marks of a RIGHT or FULL join when every record is marked, over
   tables of 1, 4 and 16 million records and of 2 GiB, against plain
-  loops over a chained table.
+  loops over a chained table. Its `table_pieces` time one piece of the
+  passes in pieces at a time over the table of 2 GiB: a piece of the
+  records of each pass, among the last of its pass, the clearing of the
+  regrowth's index and of a join's filter, and over a table of 4096
+  empty chunks of 64 KiB a piece of the check of the chunks' headers,
+  the caches emptied before it; against plain loops over as many
+  records, words or blocks.
 
 These two take minutes and gigabytes for their largest cases, and a run
 of tessera-bench takes them only when `--bench` names them. A case of
@@ -269,6 +275,15 @@ revisions: commit it first, then compare later changes against that commit.
 Library operations and references within a case use the same input buffers.
 Setup, allocation and correctness checks are outside the counted regions.
 Each filter invocation starts with a fresh selection mask.
+
+An operation that changes what it measures, such as a step of a machine
+or a piece of a call in pieces, is registered with
+`Group::op_steps(name, &mut machine, setup, step)`: each counted call
+takes `setup` outside the counters, which puts the machine where the
+step starts, and counts `step` alone, the two reads of the counters
+around it included; a step that returns `false`, having done no work,
+stops the run. The check mode runs `setup` and `step` once, so `cargo
+test --benches` shows a case whose machine cannot step.
 
 ## How an operation is measured
 

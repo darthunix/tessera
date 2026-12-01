@@ -290,6 +290,37 @@ impl Group<'_> {
         })
     }
 
+    /// Measure one step of a machine at a time, such as a piece of a call
+    /// in pieces, which changes the machine it steps: before each call,
+    /// outside the counters, `setup` puts `machine` where the step starts,
+    /// and only `step` is counted, with the two reads of the counters
+    /// around it. A step that says it did no work stops the run. A check
+    /// runs `setup` and `step` once, so that a case whose machine cannot
+    /// step fails without counters.
+    pub fn op_steps<M>(
+        &mut self,
+        name: &str,
+        machine: &mut M,
+        mut setup: impl FnMut(&mut M) -> Result<()>,
+        mut step: impl FnMut(&mut M) -> Result<bool>,
+    ) -> Result<()> {
+        if matches!(self.runner.mode, Mode::Check) {
+            setup(machine)?;
+            ensure!(step(machine)?, "{}/{name}: the step did no work", self.id);
+        }
+        self.op_blocks(name, |counters, iters| {
+            let mut total = Reading::default();
+            for _ in 0..iters {
+                setup(machine)?;
+                let start = counters.read()?;
+                let worked = std::hint::black_box(step(machine)?);
+                total += counters.read()?.since(start);
+                ensure!(worked, "a step did no work");
+            }
+            Ok(total)
+        })
+    }
+
     /// Measure an operation that runs `iters` calls itself and returns the
     /// counters accumulated by exactly those calls.
     pub fn op_blocks(
