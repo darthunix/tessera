@@ -1,0 +1,422 @@
+//! The count of the measurement plan: the cycles and instructions of the
+//! crate's calls over batches of strings, the match and the replacement
+//! apart, by the counters of `pmu`, over the first values of a column of
+//! a Parquet file that are not empty, as Q29's clause leaves them: by
+//! default those of `Referer` in ClickBench's `hits.parquet`, which the
+//! repository does not keep.
+
+use std::fs::File;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use arrow_array::Array;
+use arrow_array::cast::AsArray;
+use parquet::arrow::ProjectionMask;
+use parquet::arrow::arrow_reader::{ArrowReaderOptions, ParquetRecordBatchReaderBuilder};
+use pg_regex::{Captures, Regex, Replacement};
+use pmu::{Counters, Reading};
+
+/// The patterns of the plan: Q29's, its start alone, and one without an
+/// anchor.
+pub const PATTERNS: &[&str] = &[
+    r"^https?://(?:www\.)?([^/]+)/.*$",
+    r"^https?://([^/]+)",
+    "[0-9]+",
+];
+/// The strings of a batch, as Tessera's batches hold rows.
+const BATCH: usize = 64;
+/// The readings kept, after one to warm up.
+const READINGS: usize = 5;
+/// The tries of a batch whose block of counts reads zero, which Apple's
+/// counters give now and then although the code ran.
+const TRIES: usize = 5;
+/// The longest a run may take, by the rules of measuring.
+const LIMIT: Duration = Duration::from_secs(300);
+
+/// The strings, their bytes one after another, as the bytes form of a
+/// batch holds them, and the end of each.
+struct Strings {
+    bytes: Vec<u8>,
+    ends: Vec<usize>,
+}
+
+impl Strings {
+    fn slices(&self) -> Vec<&[u8]> {
+        let mut start = 0;
+        self.ends
+            .iter()
+            .map(|&end| {
+                let slice = &self.bytes[start..end];
+                start = end;
+                slice
+            })
+            .collect()
+    }
+}
+
+/// The first `rows` values of `column` in the Parquet file `path` that
+/// are neither null nor empty, in the file's order. A value a `text`
+/// cannot hold, not of UTF-8 or with U+0000, is an error, and so is a
+/// reading past the longest a run may take from `started`.
+fn strings(path: &Path, column: &str, rows: usize, started: Instant) -> Result<Strings> {
+    let file = File::open(path).with_context(|| format!("{}", path.display()))?;
+    // The column's own type of bytes, not one an Arrow writer kept in
+    // the file's metadata.
+    let options = ArrowReaderOptions::new().with_skip_arrow_metadata(true);
+    let builder = ParquetRecordBatchReaderBuilder::try_new_with_options(file, options)?;
+    // By its place among the file's own columns, as a name with a dot
+    // would be taken for a path, and the Arrow schema leaves empty groups
+    // out of its count.
+    let index = builder
+        .parquet_schema()
+        .root_schema()
+        .get_fields()
+        .iter()
+        .position(|field| field.name() == column)
+        .with_context(|| format!("{} has no column {column}", path.display()))?;
+    let mask = ProjectionMask::roots(builder.parquet_schema(), [index]);
+    let mut out = Strings {
+        bytes: Vec::new(),
+        ends: Vec::new(),
+    };
+    for batch in builder.with_projection(mask).build()? {
+        within(started)?;
+        let batch = batch?;
+        // A group with no column of its own reads as no column.
+        let Some(array) = batch.columns().first() else {
+            bail!("{column} is not a column of bytes");
+        };
+        let values: Vec<Option<&[u8]>> = if let Some(array) = array.as_binary_opt::<i32>() {
+            array.iter().collect()
+        } else if let Some(array) = array.as_string_opt::<i32>() {
+            array.iter().map(|value| value.map(str::as_bytes)).collect()
+        } else if let Some(array) = array.as_fixed_size_binary_opt() {
+            array.iter().collect()
+        } else {
+            bail!("{column} is not a column of bytes: {}", array.data_type());
+        };
+        for value in values.into_iter().flatten() {
+            if value.is_empty() {
+                continue;
+            }
+            let at = out.ends.len();
+            std::str::from_utf8(value)
+                .with_context(|| format!("value {at} of {column} that is not empty"))?;
+            if value.contains(&0) {
+                bail!("value {at} of {column} that is not empty holds U+0000, which a text cannot");
+            }
+            out.bytes.extend_from_slice(value);
+            out.ends.push(out.bytes.len());
+            if out.ends.len() == rows {
+                return Ok(out);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The median of `values`, which is not empty.
+fn median(mut values: Vec<u64>) -> u64 {
+    values.sort_unstable();
+    values[values.len() / 2]
+}
+
+/// The memory of the calls, made once for every batch.
+struct Room {
+    scratch: Vec<u64>,
+    answers: [Captures; BATCH],
+    buffer: Vec<u8>,
+    ends: [usize; BATCH],
+}
+
+/// The counts of one pass over every batch.
+#[derive(Clone, Copy)]
+struct Pass {
+    found: Reading,
+    replaced: Reading,
+    /// Three reads of the counters a batch with nothing between them: the
+    /// part of the lines above that is the reads'.
+    reads: Reading,
+    /// The blocks run again after one read zero.
+    retries: usize,
+    /// The cores the pass began and ended on.
+    cores: (Option<usize>, Option<usize>),
+}
+
+/// Whether every block of counts read something: Apple's counters now
+/// and then read zero although the code ran.
+fn read(blocks: &[Reading]) -> bool {
+    blocks
+        .iter()
+        .all(|block| block.instructions > 0 && block.cycles > 0)
+}
+
+/// Fails once the run is past the longest it may take.
+fn within(started: Instant) -> Result<()> {
+    if started.elapsed() > LIMIT {
+        bail!("past {} s, the longest a run may take", LIMIT.as_secs());
+    }
+    Ok(())
+}
+
+/// Three reads with nothing between them, the two blocks together, read
+/// until neither reads zero, and the tries that read zero.
+fn reads(counters: &Counters) -> Result<(Reading, usize)> {
+    for retries in 0..TRIES {
+        let start = counters.read()?;
+        let middle = counters.read()?;
+        let end = counters.read()?;
+        let blocks = [middle.since(start), end.since(middle)];
+        if read(&blocks) {
+            return Ok((blocks[0] + blocks[1], retries));
+        }
+    }
+    bail!("the counters read zero {TRIES} times running")
+}
+
+/// The counts of one batch, the match and the replacement, read until
+/// neither block reads zero, and the tries that read zero.
+fn batch(
+    counters: &Counters,
+    regex: &Regex,
+    replacing: &Replacement,
+    strings: &[&[u8]],
+    room: &mut Room,
+) -> Result<(Reading, Reading, usize)> {
+    let answers = &mut room.answers[..strings.len()];
+    let ends = &mut room.ends[..strings.len()];
+    for retries in 0..TRIES {
+        let start = counters.read()?;
+        regex.find_batch(strings, &mut room.scratch, answers)?;
+        let middle = counters.read()?;
+        let length = replacing.length(strings, answers)?;
+        replacing.write(strings, answers, &mut room.buffer[..length], ends)?;
+        let end = counters.read()?;
+        let (found, replaced) = (middle.since(start), end.since(middle));
+        if read(&[found, replaced]) {
+            return Ok((found, replaced, retries));
+        }
+    }
+    bail!("the counters read zero {TRIES} times running")
+}
+
+/// The passes of one pattern, after one to warm up.
+fn passes(
+    counters: &Counters,
+    pattern: &str,
+    replacement: &str,
+    strings: &Strings,
+    started: Instant,
+) -> Result<Vec<Pass>> {
+    let regex = Regex::new(pattern).with_context(|| format!("the crate refuses {pattern:?}"))?;
+    let replacing = Replacement::new(replacement);
+    let haystacks = strings.slices();
+    let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+    let mut room = Room {
+        scratch: vec![0; Regex::scratch_words(longest)],
+        answers: [Captures::default(); BATCH],
+        buffer: Vec::new(),
+        ends: [0; BATCH],
+    };
+    // The longest replaced batch, so that no block of counts allocates.
+    let mut most = 0;
+    for chunk in haystacks.chunks(BATCH) {
+        let answers = &mut room.answers[..chunk.len()];
+        regex.find_batch(chunk, &mut room.scratch, answers)?;
+        most = most.max(replacing.length(chunk, answers)?);
+        within(started)?;
+    }
+    room.buffer = vec![0; most];
+    let mut all = Vec::with_capacity(READINGS + 1);
+    for _ in 0..=READINGS {
+        let begin = pmu::cpu_number();
+        let mut pass = Pass {
+            found: Reading::default(),
+            replaced: Reading::default(),
+            reads: Reading::default(),
+            retries: 0,
+            cores: (begin, None),
+        };
+        for chunk in haystacks.chunks(BATCH) {
+            let (found, replaced, retries) = batch(counters, &regex, &replacing, chunk, &mut room)?;
+            pass.found += found;
+            pass.replaced += replaced;
+            let (reads, retried) = reads(counters)?;
+            pass.reads += reads;
+            pass.retries += retries + retried;
+            within(started)?;
+        }
+        pass.cores.1 = pmu::cpu_number();
+        all.push(pass);
+    }
+    // The first warms the caches and the predictors up.
+    all.remove(0);
+    Ok(all)
+}
+
+/// A line of the medians of `readings` a byte and a string.
+fn line(what: &str, readings: &[Reading], bytes: usize, strings: usize) -> String {
+    let cycles = median(readings.iter().map(|reading| reading.cycles).collect()) as f64;
+    let instructions = median(
+        readings
+            .iter()
+            .map(|reading| reading.instructions)
+            .collect(),
+    ) as f64;
+    let (bytes, strings) = (bytes as f64, strings as f64);
+    format!(
+        "  {what:<12} {:6.2} cycles and {:6.2} instructions a byte, {:7.1} cycles and {:7.1} instructions a string",
+        cycles / bytes,
+        instructions / bytes,
+        cycles / strings,
+        instructions / strings
+    )
+}
+
+/// Counts each pattern with `replacement` over the first `rows` values of
+/// `column` in the Parquet file `file` that are not empty.
+pub fn run(
+    file: &Path,
+    column: &str,
+    rows: usize,
+    patterns: &[String],
+    replacement: &str,
+) -> Result<()> {
+    let started = Instant::now();
+    if rows == 0 {
+        bail!("no rows to count");
+    }
+    let strings = strings(file, column, rows, started)?;
+    within(started)?;
+    let (bytes, count) = (strings.bytes.len(), strings.ends.len());
+    if count == 0 {
+        bail!(
+            "{} holds no value of {column} that is not empty",
+            file.display()
+        );
+    }
+    let counters = Counters::open()?;
+    println!(
+        "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}; the medians of {READINGS} readings after one",
+        bytes as f64 / count as f64
+    );
+    for pattern in patterns {
+        let passes = passes(&counters, pattern, replacement, &strings, started)?;
+        let pick = |part: fn(&Pass) -> Reading| passes.iter().map(part).collect::<Vec<_>>();
+        let calls = pick(|pass| pass.found + pass.replaced);
+        println!("{pattern:?} by {replacement:?}:");
+        println!("{}", line("match", &pick(|pass| pass.found), bytes, count));
+        println!(
+            "{}",
+            line("replacement", &pick(|pass| pass.replaced), bytes, count)
+        );
+        println!("{}", line("the call", &calls, bytes, count));
+        println!(
+            "{}",
+            line("the reads", &pick(|pass| pass.reads), bytes, count)
+        );
+        let each: Vec<String> = passes
+            .iter()
+            .zip(&calls)
+            .map(|(pass, call)| {
+                format!(
+                    "{:.2} (cores {:?} to {:?})",
+                    call.cycles as f64 / bytes as f64,
+                    pass.cores.0,
+                    pass.cores.1
+                )
+            })
+            .collect();
+        let retries: usize = passes.iter().map(|pass| pass.retries).sum();
+        println!(
+            "  the call's readings, cycles a byte: {}; {retries} blocks run again",
+            each.join(", ")
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow_array::{ArrayRef, BinaryArray, FixedSizeBinaryArray, LargeStringArray, RecordBatch};
+    use parquet::arrow::ArrowWriter;
+
+    use super::*;
+
+    /// The values taken are the first that are neither null nor empty, of
+    /// the column named, in the file's order; a column not there is an
+    /// error.
+    #[test]
+    fn the_strings_are_the_first_values_not_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hits.parquet");
+        let other: ArrayRef = Arc::new(BinaryArray::from(vec![Some(&b"x"[..]); 5]));
+        let referer: ArrayRef = Arc::new(BinaryArray::from(vec![
+            Some(&b""[..]),
+            Some("http://é.рф/".as_bytes()),
+            None,
+            Some(&b"https://x/"[..]),
+            Some(&b"ftp://y"[..]),
+        ]));
+        let batch = RecordBatch::try_from_iter([("Other", other), ("Referer", referer)]).unwrap();
+        let mut writer =
+            ArrowWriter::try_new(File::create(&path).unwrap(), batch.schema(), None).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        let two = strings(&path, "Referer", 2, Instant::now()).unwrap();
+        assert_eq!(two.slices(), ["http://é.рф/".as_bytes(), b"https://x/"]);
+        assert_eq!(
+            strings(&path, "Referer", 10, Instant::now())
+                .unwrap()
+                .ends
+                .len(),
+            3
+        );
+        assert!(strings(&path, "Missing", 1, Instant::now()).is_err());
+    }
+
+    /// A column an Arrow writer wrote as large strings reads as the
+    /// column of bytes it is, and so does one of fixed width, here with a
+    /// dot in its name; a value with U+0000 is an error.
+    #[test]
+    fn columns_of_other_types_and_a_nul() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("large.parquet");
+        let referer: ArrayRef = Arc::new(LargeStringArray::from(vec!["http://x/", "a\u{0}b"]));
+        let fixed: ArrayRef = Arc::new(FixedSizeBinaryArray::from(vec![&b"ab"[..], b"cd"]));
+        let batch =
+            RecordBatch::try_from_iter([("Referer", referer), ("Fixed.url", fixed)]).unwrap();
+        let mut writer =
+            ArrowWriter::try_new(File::create(&path).unwrap(), batch.schema(), None).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        assert_eq!(
+            strings(&path, "Referer", 1, Instant::now())
+                .unwrap()
+                .slices(),
+            [b"http://x/"]
+        );
+        assert!(strings(&path, "Referer", 2, Instant::now()).is_err());
+        assert_eq!(
+            strings(&path, "Fixed.url", 2, Instant::now())
+                .unwrap()
+                .slices(),
+            [b"ab", b"cd"]
+        );
+    }
+
+    #[test]
+    fn the_median_is_the_middle_reading() {
+        assert_eq!(median(vec![5, 1, 4, 2, 3]), 3);
+    }
+
+    #[test]
+    fn the_crate_takes_the_patterns_of_the_plan() {
+        for pattern in PATTERNS {
+            assert!(Regex::new(pattern).is_ok(), "{pattern:?}");
+        }
+    }
+}

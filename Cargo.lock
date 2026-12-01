@@ -1026,9 +1026,13 @@ name = "pg-regex-check"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-array",
  "clap",
+ "parquet",
  "pg-regex",
+ "pmu",
  "postgres",
+ "tempfile",
  "tessera-pgtool",
 ]
 
