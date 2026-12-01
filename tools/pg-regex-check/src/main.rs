@@ -11,9 +11,20 @@
 //! crate with it, with no file, over patterns and strings drawn past the
 //! small worlds by a seed and over patterns at the crate's limits;
 //! `--icu-locale` asks in a database whose collation is that locale's.
+//!
+//! `cargo pg-regex-check count <hits.parquet>` counts the cycles and
+//! instructions of the crate's calls over values of a column of a Parquet
+//! file, by the processor's counters, with no server: the count of the
+//! measurement plan, by docs/measuring.md: on an idle machine on mains
+//! power, after the maintainer's word, with no other program counting.
+//! The counters need root on macOS: build the tool with `cargo build
+//! --release -p pg-regex-check`, then run `sudo -n
+//! target/release/pg-regex-check count <file>`. A run stops past five
+//! minutes.
 
 mod compare;
 mod corpus;
+mod count;
 mod forms;
 mod hand;
 
@@ -52,6 +63,24 @@ enum Command {
         icu_locale: Option<String>,
         #[command(flatten)]
         bounds: compare::Bounds,
+    },
+    /// Count the crate's calls over values of a Parquet file, by the
+    /// counters.
+    Count {
+        /// The Parquet file, ClickBench's `hits.parquet` for the plan.
+        file: PathBuf,
+        /// The column of strings.
+        #[arg(long, default_value = "Referer")]
+        column: String,
+        /// How many of its first values that are not empty.
+        #[arg(long, default_value_t = 1_000_000)]
+        rows: usize,
+        /// A pattern counted, the plan's three when none is given.
+        #[arg(long = "pattern")]
+        patterns: Vec<String>,
+        /// The replacement.
+        #[arg(long, default_value = r"\1")]
+        replacement: String,
     },
 }
 
@@ -129,5 +158,20 @@ fn main() -> Result<()> {
             };
             compare::run(&mut client, &bounds)
         }),
+        Command::Count {
+            file,
+            column,
+            rows,
+            mut patterns,
+            replacement,
+        } => {
+            if patterns.is_empty() {
+                patterns = count::PATTERNS
+                    .iter()
+                    .map(|&pattern| pattern.into())
+                    .collect();
+            }
+            count::run(&file, &column, rows, &patterns, &replacement)
+        }
     }
 }

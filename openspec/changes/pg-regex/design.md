@@ -465,8 +465,8 @@ corpus among them.
 `tools/pg-regex-check`, not published, has three commands: `corpus`
 writes the files of answers, `compare` compares with a running server,
 and `count` counts the cycles and instructions of a batch call with the
-crate `pmu` over a file of strings. It is the tool of the measurement
-plan.
+crate `pmu` over the strings of a column of a Parquet file. It is the
+tool of the measurement plan.
 
 ### Decisions of the maintainer
 
@@ -554,13 +554,17 @@ plan.
 - What: the cycles and instructions a byte and a string of a batch
   call, match and replacement, of Q29's pattern with `\1` over a
   million values of `Referer` of ClickBench's `hits.parquet` that are
-  not empty, as Q29's clause leaves them, written once into a local
-  file the repository does not keep; and of `^https?://([^/]+)` and of
-  an unanchored pattern, `[0-9]+`, over the same strings.
-- How: `cargo run --release -p pg-regex-check -- count`, the counters
-  of `pmu`, five readings after one to warm up, the median; on an idle
-  machine, after the maintainer's word (docs/measuring.md); the
-  machine code of the walk's loop read for checks of bounds in it.
+  not empty, as Q29's clause leaves them, the first in the file, which
+  the tool reads and the repository does not keep; and of
+  `^https?://([^/]+)` and of an unanchored pattern, `[0-9]+`, over the
+  same strings.
+- How: `cargo build --release -p pg-regex-check`, then `sudo -n
+  target/release/pg-regex-check count <hits.parquet>`, as the counters
+  of `pmu` need root on macOS; five readings after one to warm up, the
+  median, each reading and its cores shown, and the cost of the reads
+  of the counters beside; on an idle machine, after the maintainer's
+  word (docs/measuring.md); the machine code of the walk's loop read
+  for checks of bounds in it.
 - Threshold: Q29's pattern at most 10 cycles a byte for the crate's
   call, which leaves the rest of the budget of 12 to the batch
   function's reading of the bytes form and making of its results.

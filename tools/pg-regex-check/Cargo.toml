@@ -9,10 +9,16 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+arrow-array.workspace = true
 clap.workspace = true
+parquet.workspace = true
 pg-regex.workspace = true
+pmu.workspace = true
 postgres.workspace = true
 tessera-pgtool.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
