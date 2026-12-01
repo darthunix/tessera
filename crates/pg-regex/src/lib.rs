@@ -150,7 +150,7 @@ impl Regex {
     /// ```
     pub fn new(pattern: &str) -> Result<Regex, Refusal> {
         let parsed = parse::parse(pattern)?;
-        let engine = Engine::new(&parsed, &tree::tree(&parsed.node))?;
+        let engine = Engine::build(&parsed, &tree::tree(&parsed.node))?;
         Ok(Regex { parsed, engine })
     }
 
