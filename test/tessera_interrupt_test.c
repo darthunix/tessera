@@ -5,6 +5,9 @@
 #include "utils/builtins.h"
 #include "utils/injection_point.h"
 
+#include "tessera/runtime_loop.h"
+#include "tessera/status.h"
+
 #include "injection_library.h"
 
 PG_MODULE_MAGIC;
@@ -14,6 +17,9 @@ PG_FUNCTION_INFO_V1(tessera_test_interrupt_probe);
 PG_FUNCTION_INFO_V1(tessera_test_interrupt_calls);
 PG_FUNCTION_INFO_V1(tessera_test_interrupt_loop);
 PG_FUNCTION_INFO_V1(tessera_test_interrupt_turns);
+PG_FUNCTION_INFO_V1(tessera_test_interrupt_pieces);
+PG_FUNCTION_INFO_V1(tessera_test_interrupt_piece_calls);
+PG_FUNCTION_INFO_V1(tessera_test_interrupt_after_pieces);
 
 /* The probe's call that asks to cancel, 0 for none, and its calls so far. */
 static int32 interrupt_at = 0;
@@ -130,4 +136,99 @@ Datum
 tessera_test_interrupt_turns(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_INT32(turns);
+}
+
+/*
+ * The calls of the test's call in pieces since the last run, and the
+ * count of runs that went past the macro, up to the check of their own.
+ */
+static int32 piece_calls = 0;
+static int32 after_pieces = 0;
+
+/*
+ * A call in pieces of the test's own, made as the kernels' are: one step
+ * a piece, pieces in all, done counting those done so far. The piece at
+ * fail_at, 0 for none, fails; the last one marks a cancel pending, as
+ * SIGINT does, when cancel_last is set. The call does pieces until the
+ * work is done or, after a piece that leaves work to do, it finds
+ * pending set.
+ */
+static TessStatusCode
+test_pieces(int32 *steps, int32 pieces, int32 fail_at, bool cancel_last,
+			const volatile sig_atomic_t *pending, bool *done)
+{
+	piece_calls++;
+	for (;;)
+	{
+		int32		piece = ++*steps;
+
+		if (piece == fail_at)
+			return TESS_ERROR_INVALID_ARGUMENT;
+		if (piece >= pieces)
+		{
+			if (cancel_last)
+			{
+				QueryCancelPending = true;
+				InterruptPending = true;
+			}
+			*done = true;
+			return TESS_OK;
+		}
+		if (*pending)
+		{
+			*done = false;
+			return TESS_OK;
+		}
+	}
+}
+
+/* Raise the error of a test call in pieces that failed. */
+static void
+test_pieces_check(TessStatusCode code)
+{
+	if (code != TESS_OK)
+		ereport(ERROR,
+				(errcode(ERRCODE_INTERNAL_ERROR),
+				 errmsg("the test's call in pieces failed with status %d", (int) code)));
+}
+
+/*
+ * Run the test's call in pieces through tess_loop_pieces, under the
+ * loop name "test pieces": pieces of it, failing at fail_at, 0 for none,
+ * its last one marking a cancel pending with cancel_last. Right after
+ * the macro a counter, then a check of its own: a cancel that the
+ * macro's last check raises leaves the counter as it was. Its pieces
+ * done.
+ */
+Datum
+tessera_test_interrupt_pieces(PG_FUNCTION_ARGS)
+{
+	int32		pieces = PG_GETARG_INT32(0);
+	int32		fail_at = PG_GETARG_INT32(1);
+	bool		cancel_last = PG_GETARG_BOOL(2);
+	int32		steps = 0;
+	bool		done;
+
+	piece_calls = 0;
+	after_pieces = 0;
+	tess_loop_pieces("test pieces", done,
+					 test_pieces_check(test_pieces(&steps, pieces, fail_at, cancel_last,
+												   &InterruptPending, &done)));
+	after_pieces++;
+	CHECK_FOR_INTERRUPTS();
+	PG_RETURN_INT32(steps);
+}
+
+/* The calls of the last run of the test's call in pieces. */
+Datum
+tessera_test_interrupt_piece_calls(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(piece_calls);
+}
+
+/* Whether the last run of the test's call in pieces went past its macro. */
+Datum
+tessera_test_interrupt_after_pieces(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(after_pieces);
 }

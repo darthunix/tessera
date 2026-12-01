@@ -223,7 +223,7 @@ The words used below:
       proofs of the pieces of the two passes against the model. Check:
       `make rust-loom`; the proofs for `relhash`; `cargo test --locked
       -p relhash`; the diff of the public API; the listing as in 4.1
-- [ ] 4.3 The loop macro in `tessera/runtime_loop.h`: the turn with
+- [x] 4.3 The loop macro in `tessera/runtime_loop.h`: the turn with
       its loop name before every call, the call again while it writes
       `false` to `done`, a check after the last, and an end at a status
       other than `TESS_OK`; a function of `test/tessera_interrupt_test.c`
