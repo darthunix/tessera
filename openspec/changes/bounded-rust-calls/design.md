@@ -735,25 +735,28 @@ the passes.
 The counts of the passes in pieces, on the M5 Pro, each piece timed
 alone over the table of 2 GB: the longest piece of records, a
 regrowth's, takes 0.6 million cycles for its 4,096 records, counted
-among the last of its pass, where the new index is fullest; a piece of
-a join's filter takes 0.08 million, of a shared filter 0.11 million and
-of a cleared key 0.01 million; a piece of the check of 4,096 chunks'
-headers, the caches emptied before it, 0.15 million. So `PASS_RECORDS`
-and `PASS_CHUNKS` stay at 4,096, five times under the bound of 3
-million cycles. The clearing of the regrowth's new index takes 11.9
-million cycles, 3 ms, as a fill of as many words does, and of a join's
-filter 2.3 million, both bounded by A1. A cancel during a regrowth at
-the reference size thus waits at most 3 ms, where it waited 1.5 s for
-the whole pass. In the families of `bench/pg` whose cases make these
-passes, the instructions stay within 0.13 % of the base, the most for a
-grouping whose partitions regrow 602 times, and the cycles within 1 %
-beyond the control: nine cases that a first count flagged by 1 to 4 %,
-with the same instructions, came within 1 % when counted again, a move
-of the machine, not of the change. The family of the costs of lookups
-cannot be counted, and fails its own check of the core's plan on the
-base too; it makes no pass in pieces. No case of the families gives up
-abbreviated keys or builds a shared filter; the suite
-`interrupt_loops` reaches both.
+among the last of its pass, where the new index is fullest; a piece of a
+join's filter takes 0.08 million, of a shared filter 0.11 million and of
+a cleared key 0.01 million; a piece of the check of 4,096 chunks'
+headers, the caches emptied before it, 0.15 million. Counted again with
+the longest piece of each block kept, on the battery by the maintainer's
+leave, the longest piece of records seen in ten blocks of each kind is a
+regrowth's, 0.64 million cycles, and of the check 1.05 million once, 0.2
+million at its median. So `PASS_RECORDS` and `PASS_CHUNKS` stay at
+4,096, under the bound of 3 million cycles. The clearing of the
+regrowth's new index takes 11.9 million cycles, 3 ms, as a fill of as
+many words does, and of a join's filter 2.3 million, both bounded by A1.
+A cancel during a regrowth at the reference size thus waits at most 3
+ms, where it waited 1.5 s for the whole pass. In the families of
+`bench/pg` whose cases make these passes, the instructions stay within
+0.13 % of the base, the most for a grouping whose partitions regrow 602
+times, and the cycles within 1 % beyond the control: nine cases that a
+first count flagged by 1 to 4 %, with the same instructions, came within
+1 % when counted again, a move of the machine, not of the change. The
+family of the costs of lookups cannot be counted, and fails its own
+check of the core's plan on the base too; it makes no pass in pieces. No
+case of the families gives up abbreviated keys or builds a shared
+filter; the suite `interrupt_loops` reaches both.
 
 ### The entry points of the headers
 
