@@ -6,14 +6,20 @@
 //! writes its answers into `crates/pg-regex/tests/corpus/`, which the
 //! crate's tests read with no server. Run it again when
 //! `.github/postgres.env` moves.
+//!
+//! `cargo pg-regex-check compare` starts the same cluster and compares the
+//! crate with it, with no file, over patterns and strings drawn past the
+//! small worlds by a seed and over patterns at the crate's limits;
+//! `--icu-locale` asks in a database whose collation is that locale's.
 
+mod compare;
 mod corpus;
 mod forms;
 mod hand;
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use tessera_pgtool::{Cluster, ClusterSpec, Pg};
 
@@ -34,6 +40,18 @@ enum Command {
         /// Where the files go.
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Compare the crate with a running server, past the small worlds.
+    Compare {
+        /// The port of the tool's own server.
+        #[arg(long, default_value_t = 5473)]
+        port: u16,
+        /// An ICU locale: the answers are asked in a database of its own
+        /// whose collation is that locale's, not C.
+        #[arg(long)]
+        icu_locale: Option<String>,
+        #[command(flatten)]
+        bounds: compare::Bounds,
     },
 }
 
@@ -65,19 +83,51 @@ fn cluster(port: u16) -> Result<Cluster> {
     ))
 }
 
+/// Runs `work` on the tool's own cluster. The cluster is the tool's
+/// alone: it stops after every run, one left by an interrupted run too,
+/// also after an error, which is the one reported.
+fn with_cluster(port: u16, work: impl FnOnce(&Cluster) -> Result<()>) -> Result<()> {
+    let cluster = cluster(port)?;
+    let result = cluster.start().and_then(|_| work(&cluster));
+    result.and(cluster.stop().map(|_| ()))
+}
+
+/// A connection to a database of the cluster, made again for every run,
+/// whose collation is the ICU locale `locale`.
+fn collated(cluster: &Cluster, locale: &str) -> Result<postgres::Client> {
+    let mut admin = cluster.connect_to("postgres")?;
+    // Each alone: neither runs in a string of several commands.
+    admin.batch_execute("DROP DATABASE IF EXISTS pg_regex_icu")?;
+    admin.batch_execute(&format!(
+        "CREATE DATABASE pg_regex_icu TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE '{}'",
+        locale.replace('\'', "''")
+    ))?;
+    let mut client = cluster.connect_to("pg_regex_icu")?;
+    // Under C `a` sorts after `B`, the byte being larger; under a
+    // locale's collation, before.
+    let sorted: bool = client.query_one("SELECT 'a' < 'B'", &[])?.get(0);
+    if !sorted {
+        bail!("the database of the locale {locale:?} sorts as C");
+    }
+    Ok(client)
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Corpus { port, out } => {
-            let cluster = cluster(port)?;
             let out = out.unwrap_or_else(|| root().join("crates/pg-regex/tests/corpus"));
-            let result = cluster
-                .start()
-                .and_then(|_| cluster.connect())
-                .and_then(|mut client| corpus::write(&mut client, &out));
-            // The cluster is the tool's alone: it stops after every run,
-            // one left by an interrupted run too, also after an error,
-            // which is the one reported.
-            result.and(cluster.stop().map(|_| ()))
+            with_cluster(port, |cluster| corpus::write(&mut cluster.connect()?, &out))
         }
+        Command::Compare {
+            port,
+            icu_locale,
+            bounds,
+        } => with_cluster(port, |cluster| {
+            let mut client = match &icu_locale {
+                None => cluster.connect()?,
+                Some(locale) => collated(cluster, locale)?,
+            };
+            compare::run(&mut client, &bounds)
+        }),
     }
 }

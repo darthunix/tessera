@@ -9,10 +9,12 @@
 # artifact, and the date repeats them. The
 # suites against PostgreSQL's master as it is that night, beside the
 # revision postgres.env pins, so that a change of the core's interfaces
-# is seen before the pin moves. Each fuzz target for twenty minutes,
-# from the corpus of the nights before (fuzz.yml). A pull request that
-# changes this file runs it with 3000 queries and without the fuzzing,
-# which fuzz.yml's own pull requests run.
+# is seen before the pin moves. The crate pg-regex against that
+# night's master, over patterns drawn by the date past CI's bounds, and
+# in a database whose collation is not C. Each fuzz target for twenty
+# minutes, from the corpus of the nights before (fuzz.yml). A pull
+# request that changes this file runs it with 3000 queries and without
+# the fuzzing, which fuzz.yml's own pull requests run.
 name: Nightly
 
 on:
@@ -101,6 +103,19 @@ jobs:
             target/bench-runs/crosscheck
             target/bench-runs/crosscheck-server.log
           if-no-files-found: ignore
+      # pg-regex against that night's master (tools/pg-regex-check): a
+      # seed of Bangkok's date and bounds larger than CI's, then CI's
+      # bounds in a database whose collation is ICU's en-US, not C, where
+      # the answers must not change. It needs the core alone, so it runs
+      # on the nights Tessera's build or suites fail against it too.
+      - name: pg-regex against the core
+        if: ${{ !cancelled() && matrix.postgres == 'latest' }}
+        run: |
+          rm -rf target/pg-regex-check
+          seed=$(TZ=Asia/Bangkok date +%Y%m%d)
+          cargo run --release --locked -p pg-regex-check -- compare --seed "$seed" \
+            --patterns 10000 --strings 40 --length 24 --groups 5 --depth 4 --parts 4
+          cargo run --release --locked -p pg-regex-check -- compare --seed "$seed" --icu-locale en-US
       - name: Differences and the server's log
         if: failure()
         run: |

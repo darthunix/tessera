@@ -96,7 +96,7 @@ pub fn escape(text: &str) -> String {
 
 /// PostgreSQL's verdict on a pattern.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Verdict {
+pub enum Verdict {
     Compiles,
     Syntax,
     TooComplex,
@@ -105,7 +105,7 @@ enum Verdict {
 /// Defines the session's function of verdicts: the empty string when the
 /// pattern compiles as `regexp_replace` without flags compiles it, else
 /// the error's text.
-fn verdicts_function(client: &mut Client) -> Result<()> {
+pub fn verdicts_function(client: &mut Client) -> Result<()> {
     client.batch_execute(
         "CREATE FUNCTION pg_temp.verdict(p text) RETURNS text LANGUAGE plpgsql AS $$
          BEGIN
@@ -118,7 +118,7 @@ fn verdicts_function(client: &mut Client) -> Result<()> {
     Ok(())
 }
 
-fn verdicts(client: &mut Client, patterns: &[String]) -> Result<Vec<Verdict>> {
+pub fn verdicts(client: &mut Client, patterns: &[String]) -> Result<Vec<Verdict>> {
     let mut all = Vec::with_capacity(patterns.len());
     for chunk in patterns.chunks(CHUNK) {
         let rows = client.query(
@@ -153,7 +153,7 @@ fn byte(text: &str, index: usize) -> usize {
 /// The answers of `pattern` over `strings`: for each, `-` without a
 /// match, else the bounds in bytes of the match and of each group,
 /// `start,end` joined by `;`.
-fn answers(
+pub fn answers(
     client: &mut Client,
     pattern: &str,
     groups: usize,

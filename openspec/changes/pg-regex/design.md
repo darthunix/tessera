@@ -570,9 +570,10 @@ plan.
 
 ## Open Questions
 
-- The bounds of the live comparison, which set the time of CI: chosen
-  when the comparison runs, so that it stays under a minute a core. The
-  bounds of the files were chosen with the tool: about five megabytes.
+None. The bounds of the live comparison, which set the time of CI,
+were chosen when it first ran, so that it stays well under a minute a
+core: the tool's defaults in CI, larger ones every night. Those of the
+files were chosen with the tool: about five megabytes.
 
 ## Files
 
