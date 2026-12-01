@@ -104,9 +104,9 @@ panic = "unwind"
 panic = "unwind"
 
 # The automata of pg-regex are built by the thousand in its tests, and
-# their building is many times slower unoptimized: the two crates that
-# build them are optimized in the builds of tests too, the mutants' among
-# them.
+# their building is many times slower unoptimized: the crates that build
+# and search them are optimized in the builds of tests too, the mutants'
+# among them.
 [profile.dev.package.regex-automata]
 opt-level = 3
 

@@ -152,7 +152,7 @@ evidence.
       scenario names its test, and every pending check of the contract
       its check. Check: `openspec validate pg-regex --strict`;
       `.github/scripts/check-specs.sh`
-- [ ] 3.2 `openspec/specs/pg-regex/design.md`, written for a reader who
+- [x] 3.2 `openspec/specs/pg-regex/design.md`, written for a reader who
       knows nothing of the crate; `## Files` and `## Tests` last.
       Check: `.github/scripts/check-specs.sh`
 
