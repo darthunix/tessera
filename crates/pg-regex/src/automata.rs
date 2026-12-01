@@ -6,10 +6,12 @@ use regex_automata::dfa::Automaton;
 use regex_automata::dfa::StartKind;
 use regex_automata::dfa::dense::{self, DFA};
 use regex_automata::nfa::thompson::{self, WhichCaptures};
+use regex_automata::util::alphabet::Unit;
 use regex_automata::util::primitives::StateID;
 use regex_automata::util::start;
 use regex_automata::{Anchored, MatchKind};
 use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, Dot, Hir, Repetition};
+use regex_syntax::utf8::Utf8Sequences;
 
 use crate::error::{Refusal, RefusalKind};
 use crate::parse::Node;
@@ -77,6 +79,18 @@ fn too_large() -> Refusal {
     )
 }
 
+/// How a walker walks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// Forward, every end of a match told.
+    Forward,
+    /// Forward, for the last end or whether a match reaches the piece's
+    /// end, stopping where every rest matches.
+    ToTheEnd,
+    /// Backward, every start of a match told.
+    Backward,
+}
+
 /// An automaton that reports every position where a match from its start
 /// ends, forward, or, reversed, every position where a match up to its
 /// start begins; it is tied to the position it starts from.
@@ -84,6 +98,9 @@ fn too_large() -> Refusal {
 pub(crate) struct Walker {
     dfa: DFA<Vec<u32>>,
     start: StateID,
+    /// Walking to the end, the states from which every rest of valid
+    /// UTF-8 matches, a bit each by the state's index; else none.
+    settled: Box<[u64]>,
 }
 
 impl Walker {
@@ -96,7 +113,7 @@ impl Walker {
     /// name.
     pub(crate) fn build(
         expression: &Hir,
-        reverse: bool,
+        way: Way,
         budget: &mut usize,
         building: usize,
     ) -> Result<Walker, Refusal> {
@@ -104,7 +121,7 @@ impl Walker {
             .configure(
                 thompson::Config::new()
                     .which_captures(WhichCaptures::None)
-                    .reverse(reverse)
+                    .reverse(way == Way::Backward)
                     .nfa_size_limit(Some(MEMORY)),
             )
             .build_from_hir(expression)
@@ -123,15 +140,34 @@ impl Walker {
             )
             .build_from_nfa(&nfa)
             .map_err(|_| too_large())?;
-        *budget = budget
-            .checked_sub(dfa.memory_usage())
-            .ok_or_else(too_large)?;
         // The expressions look at no neighbour, so one start state serves
         // every position.
         let start = dfa
             .start_state(&start::Config::new().anchored(Anchored::Yes))
             .map_err(|_| too_large())?;
-        Ok(Walker { dfa, start })
+        let settled = if way == Way::ToTheEnd {
+            settled(&dfa, start)
+        } else {
+            Box::default()
+        };
+        // Taken together, so that a walker refused takes nothing.
+        *budget = budget
+            .checked_sub(dfa.memory_usage() + size_of_val(&*settled))
+            .ok_or_else(too_large)?;
+        Ok(Walker {
+            dfa,
+            start,
+            settled,
+        })
+    }
+
+    /// Whether every rest of valid UTF-8 matches from `state`.
+    #[inline]
+    fn is_settled(&self, state: StateID) -> bool {
+        let index = state.as_usize() >> self.dfa.stride2();
+        self.settled
+            .get(index / 64)
+            .is_some_and(|word| word >> (index % 64) & 1 == 1)
     }
 
     /// Walks forward over `hay[begin..end]`, calling `end_at` with each
@@ -139,7 +175,26 @@ impl Walker {
     /// seen a byte late, and the end of the piece shows one that ends
     /// there.
     #[inline]
-    pub(crate) fn forward(
+    pub(crate) fn forward(&self, hay: &[u8], begin: usize, end: usize, end_at: impl FnMut(usize)) {
+        self.walk::<false>(hay, begin, end, end_at);
+    }
+
+    /// Walks forward as [`forward`](Walker::forward), but where every rest
+    /// of valid UTF-8 matches calls `end_at` with `end` alone and stops:
+    /// for the last end, or whether a match reaches the piece's end.
+    #[inline]
+    pub(crate) fn forward_to_end(
+        &self,
+        hay: &[u8],
+        begin: usize,
+        end: usize,
+        end_at: impl FnMut(usize),
+    ) {
+        self.walk::<true>(hay, begin, end, end_at);
+    }
+
+    #[inline]
+    fn walk<const TO_THE_END: bool>(
         &self,
         hay: &[u8],
         begin: usize,
@@ -148,9 +203,18 @@ impl Walker {
     ) {
         let mut state = self.start;
         for (at, &byte) in hay[begin..end].iter().enumerate() {
+            let before = state;
             state = self.dfa.next_state(state, byte);
             if self.dfa.is_special_state(state) {
                 if self.dfa.is_match_state(state) {
+                    // A match is seen a byte late, so the state before
+                    // is the one the match ends in.
+                    if TO_THE_END && self.is_settled(before) {
+                        #[cfg(any(test, feature = "model"))]
+                        crate::count::add(at + 1, 0);
+                        end_at(end);
+                        return;
+                    }
                     end_at(begin + at);
                 } else if self.dfa.is_dead_state(state) {
                     #[cfg(any(test, feature = "model"))]
@@ -167,9 +231,9 @@ impl Walker {
         }
     }
 
-    /// Walks forward as [`forward`](Walker::forward), within `budget`
-    /// steps, which it lessens: false when the budget runs out before the
-    /// walk ends, the end of the piece then not fed.
+    /// Walks forward as [`forward_to_end`](Walker::forward_to_end),
+    /// within `budget` steps, which it lessens: false when the budget runs
+    /// out before the walk ends, the end of the piece then not fed.
     #[inline]
     pub(crate) fn forward_within(
         &self,
@@ -187,9 +251,16 @@ impl Walker {
                 return false;
             }
             *budget -= 1;
+            let before = state;
             state = self.dfa.next_state(state, byte);
             if self.dfa.is_special_state(state) {
                 if self.dfa.is_match_state(state) {
+                    if self.is_settled(before) {
+                        #[cfg(any(test, feature = "model"))]
+                        crate::count::add(at + 1, 0);
+                        end_at(end);
+                        return true;
+                    }
                     end_at(begin + at);
                 } else if self.dfa.is_dead_state(state) {
                     #[cfg(any(test, feature = "model"))]
@@ -248,5 +319,170 @@ impl Walker {
         if self.dfa.is_match_state(state) {
             start_at(begin);
         }
+    }
+}
+
+/// The states of `dfa`, reached from `start`, from which every rest of
+/// valid UTF-8 matches, a bit each by the state's index: the largest set
+/// of states whose end of input matches and from which every character,
+/// read byte by byte, leads to a state of the set again.
+fn settled(dfa: &DFA<Vec<u32>>, start: StateID) -> Box<[u64]> {
+    let stride2 = dfa.stride2();
+    let index = |state: StateID| state.as_usize() >> stride2;
+    let classes = dfa.byte_classes();
+    let every: Vec<u8> = classes
+        .representatives(..)
+        .filter_map(Unit::as_u8)
+        .collect();
+    // The states reached, as a walk can reach them.
+    let mut reached = vec![start];
+    let mut seen = vec![false; index(start) + 1];
+    seen[index(start)] = true;
+    let mut next = 0;
+    while let Some(&state) = reached.get(next) {
+        next += 1;
+        for &byte in &every {
+            let to = dfa.next_state(state, byte);
+            if dfa.is_dead_state(to) {
+                continue;
+            }
+            if seen.len() <= index(to) {
+                seen.resize(index(to) + 1, false);
+            }
+            if !seen[index(to)] {
+                seen[index(to)] = true;
+                reached.push(to);
+            }
+        }
+    }
+    // Each character as its bytes: the classes each byte of each run of
+    // sequences of UTF-8 meets.
+    let characters: Vec<Vec<Vec<u8>>> = Utf8Sequences::new('\0', char::MAX)
+        .map(|sequence| {
+            sequence
+                .as_slice()
+                .iter()
+                .map(|range| {
+                    classes
+                        .representatives(range.start..=range.end)
+                        .filter_map(Unit::as_u8)
+                        .collect()
+                })
+                .collect()
+        })
+        .collect();
+    let mut kept = vec![false; seen.len()];
+    for &state in &reached {
+        kept[index(state)] = dfa.is_match_state(dfa.next_eoi_state(state));
+    }
+    // The states each kept one leads to by a character, or none where a
+    // character leads to no match.
+    let mut before: Vec<Vec<usize>> = vec![Vec::new(); seen.len()];
+    let mut refused = Vec::new();
+    // The states a character's bytes reach so far and after the next
+    // byte, and the states after whole characters, kept for every state.
+    let (mut states, mut moved, mut after) = (Vec::new(), Vec::new(), Vec::new());
+    for &state in &reached {
+        if !kept[index(state)] {
+            continue;
+        }
+        after.clear();
+        let mut alive = true;
+        'characters: for bytes in &characters {
+            states.clear();
+            states.push(state);
+            for byte_classes in bytes {
+                moved.clear();
+                for &from in &states {
+                    for &byte in byte_classes {
+                        let to = dfa.next_state(from, byte);
+                        if dfa.is_dead_state(to) {
+                            alive = false;
+                            break 'characters;
+                        }
+                        if !moved.contains(&to) {
+                            moved.push(to);
+                        }
+                    }
+                }
+                std::mem::swap(&mut states, &mut moved);
+            }
+            for &to in &states {
+                if !after.contains(&index(to)) {
+                    after.push(index(to));
+                }
+            }
+        }
+        if !alive || after.iter().any(|&to| !kept[to]) {
+            refused.push(index(state));
+        } else {
+            for &to in &after {
+                before[to].push(index(state));
+            }
+        }
+    }
+    // A state that leads to one refused is refused, down to the largest
+    // set.
+    while let Some(state) = refused.pop() {
+        if !std::mem::replace(&mut kept[state], false) {
+            continue;
+        }
+        refused.extend(before[state].iter().filter(|&&from| kept[from]));
+    }
+    let mut words = vec![0u64; kept.len().div_ceil(64)];
+    for (state, _) in kept.iter().enumerate().filter(|(_, kept)| **kept) {
+        words[state / 64] |= 1 << (state % 64);
+    }
+    words.into_boxed_slice()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse::parse;
+
+    /// The states from which every rest matches are found in a small part
+    /// of the time of building the automaton, in a build that optimizes,
+    /// as the building of `regex-automata` is optimized in every build
+    /// and the finding is not: `.*a.{0,11}`, near the bound of memory
+    /// with many states that match at the end, and `(?:.{0,250}){2}`, a
+    /// long chain of them; none is settled, as a character leads past an
+    /// `a` or past the count, and all but the last are refused in turn.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "times a build that optimizes")]
+    fn the_settled_states_are_found_in_a_part_of_the_building() {
+        for (pattern, memory) in [(".*a.{0,11}", MEMORY / 2), ("(?:.{0,250}){2}", 0)] {
+            let expression = hir(&parse(pattern).unwrap().node);
+            let mut budget = MEMORY;
+            let started = std::time::Instant::now();
+            let walker = Walker::build(&expression, Way::Forward, &mut budget, BUILDING).unwrap();
+            let building = started.elapsed();
+            assert!(MEMORY - budget > memory, "{pattern}");
+            let started = std::time::Instant::now();
+            let found = settled(&walker.dfa, walker.start);
+            let finding = started.elapsed();
+            assert!(found.iter().all(|word| *word == 0), "{pattern}");
+            assert!(
+                finding * 4 < building,
+                "{pattern}: {finding:?} against {building:?}"
+            );
+        }
+    }
+
+    /// A walker whose automaton fits the budget but whose bits do not is
+    /// refused and takes nothing of it.
+    #[test]
+    fn a_walker_refused_takes_no_memory() {
+        let expression = hir(&parse("/.*").unwrap().node);
+        let mut budget = MEMORY;
+        Walker::build(&expression, Way::Forward, &mut budget, BUILDING).unwrap();
+        let automaton = MEMORY - budget;
+        let mut budget = automaton;
+        assert!(Walker::build(&expression, Way::ToTheEnd, &mut budget, BUILDING).is_err());
+        assert_eq!(budget, automaton);
+        let mut budget = automaton + size_of::<u64>();
+        let walker = Walker::build(&expression, Way::ToTheEnd, &mut budget, BUILDING).unwrap();
+        assert_eq!(budget, 0);
+        assert!(walker.settled.iter().any(|word| *word != 0));
     }
 }

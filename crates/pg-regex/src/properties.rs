@@ -15,6 +15,8 @@ fn piece() -> impl Strategy<Value = String> {
         Just("😀"),
         Just("."),
         Just("[^a]"),
+        Just("[^é]"),
+        Just("[^😀]"),
         Just("[ab]"),
         Just("[a-c]"),
         Just("\\."),

@@ -349,6 +349,42 @@ mod tests {
         );
     }
 
+    /// A walk to the end stops a byte after a state from which every
+    /// rest matches, whatever the width of the characters after it:
+    /// `^abc.*` over `abc` and ten characters of one to four bytes, 4
+    /// steps; `^.{2}.*`, the state reached after characters of several
+    /// bytes, over `é€😀x`, 6, `😀😀é`, 9, and `xé€`, 4.
+    #[test]
+    fn walks_that_stop_where_every_rest_matches() {
+        for tail in ["x", "é", "€", "😀"] {
+            let hay = format!("abc{}", tail.repeat(10));
+            assert_eq!(work("^abc.*", &[hay.as_bytes()]).steps, 4, "{tail}");
+        }
+        for (hay, steps) in [("é€😀x", 6), ("😀😀é", 9), ("xé€", 4)] {
+            assert_eq!(work("^.{2}.*", &[hay.as_bytes()]).steps, steps, "{hay}");
+        }
+    }
+
+    /// Q29's pattern over a URL: the comparison of `http`, 5, `://` found
+    /// at 4, 5; the root's left side dead a byte past its end at 7, 9,
+    /// its right side from 7 over the domain and `/`, stopped a byte
+    /// later, 8; the inner piece's left side, dead a byte past the `/`,
+    /// 8, its right side from the `/` at 13, 2. A word cleared by each
+    /// division.
+    #[test]
+    fn q29_over_a_url() {
+        assert_eq!(
+            work(
+                r"^https?://(?:www\.)?([^/]+)/.*$",
+                &[b"http://ex.com/path/to/page"]
+            ),
+            Count {
+                steps: 5 + 5 + 9 + 8 + 8 + 2,
+                words: 2
+            }
+        );
+    }
+
     /// A match from a literal to the end takes one walk: `ab[^z]*` over
     /// `ab` and 20 bytes, the search of the candidates, which tells the
     /// literal every match holds, at 0, 0, and the walk from the

@@ -319,9 +319,10 @@ its own. It is the change `pg-regex`.
   value's bytes, times a constant of the pattern, and a replacement's
   with the bytes it writes, so the node checks for interrupts once a
   batch, as it does for LIKE. A value of `text` reaches 1 GB out of
-  line: Q29's pattern walks it about twice, and a pattern of 32 groups
-  up to some 190 times, some three minutes at a nanosecond a step
-  without a check, where the core's engine checks inside a value.
+  line: Q29's pattern walks it about twice where its host is the whole
+  of it, and a pattern of 32 groups up to some 190 times, some three
+  minutes at a nanosecond a step without a check, where the core's
+  engine checks inside a value.
   Compiling a pattern, once a query, is bounded by a constant of the
   call, the crate's limits: its automata within 4 MiB and their
   building within some 21 MiB, about a tenth of a second at most. The

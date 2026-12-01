@@ -187,7 +187,8 @@ A pattern of the forms is refused past the limits of the spec: 1 000
 characters, parentheses 16 deep, 32 groups that capture, a size of
 10 000 once its counts are written out, and the bound of memory of its
 automata. The bound, 4 MiB, is of the automata kept, all of a pattern's
-together. Another, 16 MiB, bounds the memory of their building, which
+together, and of the bits of "Walks that stop where every rest
+matches". Another, 16 MiB, bounds the memory of their building, which
 can be far more than an automaton keeps: it is shared out among the
 automata equally, and an automaton whose alphabet has more than four
 classes of bytes gets its share divided by a quarter of their number, as
