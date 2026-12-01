@@ -119,7 +119,7 @@ evidence.
       time of compiling 64 literals of 16 bytes, held to the tenth of a
       second the limits promise. Check: `make rust-check`; the mutants
       of the new code; the steps and the counts of the set
-- [ ] 2.13 The division in PostgreSQL's order within a budget: the right
+- [x] 2.13 The division in PostgreSQL's order within a budget: the right
       part's forward automaton, the candidates of the left part, the
       walk back past the budget; the limits and their examples in the
       documentation measured again, and the bound of walks a value that

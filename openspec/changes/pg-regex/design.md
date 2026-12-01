@@ -190,17 +190,19 @@ automata. The bound, 4 MiB, is of the automata kept, all of a pattern's
 together. Another, 16 MiB, bounds the memory of their building, which
 can be far more than an automaton keeps: it is shared out among the
 automata equally, and an automaton whose alphabet has more than four
-classes of bytes gets its share divided by a quarter of their number,
-as its building walks every state's set once a class, so that its time
-grows as the memory times the classes. The limit of size bounds each
+classes of bytes gets its share divided by a quarter of their number, as
+its building walks every state's set once a class, so that its time
+grows as the memory times the classes. The third automata of "The
+division" may use a third more. The limit of size bounds each
 expression before it is compiled. The bounds keep compiling within
 about a tenth of a second, as `regex-automata` counts the memory
 closely but not to the byte; the list of choices below says what the
 sharing costs. The
 automata are those the pattern's anchors need: the whole pattern
 forward unless `$` ties the match to the end and nothing has to check
-it, one to find the leftmost start unless `^` gives it, and three for
-each concatenation (see "The division"). The prefilters of the
+it, one to find the leftmost start unless `^` gives it, and two for
+each concatenation, with a third where the memory left allows it (see
+"The division"). The prefilters of the
 literals are bounded too: literals of at most 16 bytes, 64 in all, and
 their memory taken from the same 4 MiB; and the states from which every
 rest matches are found over the states an automaton keeps, so within
@@ -364,16 +366,37 @@ as PostgreSQL does, within a budget:
    from which every rest matches (see "Walks that stop where every
    rest matches"); the first candidate it accepts is `m`;
 3. the walks of step 2 share a budget, the piece's length and one in
-   steps; a walk stops where the budget runs out, and a reverse
-   automaton of the right part then walks from `e` down until the
-   first position that is both a start of the right part and a
+   steps, each walk charged four steps more for its start, which the
+   budget holds for the first: a walk's call costs about the
+   instructions of four steps, and candidates that fail at once must
+   spend the budget too; a walk stops where the budget runs out, and a
+   reverse automaton of the right part then walks from `e` down until
+   the first position that is both a start of the right part and a
    candidate: that is `m`, the largest.
 
 Where the right part ends at once, as `/.*` after a domain, step 2
 takes a few steps where a walk of the whole piece took all of them;
 where it does not, step 3 bounds the cost at one walk of the piece more
-than the division cost before. Each concatenation therefore has three
-automata, the left part forward and the right part both ways.
+than the division cost before. Each concatenation therefore has two
+automata, the left part forward and the right part back, and a third,
+the right part forward, where it fits (below).
+
+The right part forward can be far larger than the right part back: in
+`^x(.*)(y[a-z]{30})$` the root's right part forward must keep where
+each `y` of the last 31 bytes was, some 2^31 states, while backward it
+reads 30 letters and a `y` once. So the third automaton of each
+concatenation is built last, after the automata the pattern needs and
+the searches of its literals, from the memory they left and with the
+share of building it would have among all the automata; where it does
+not fit it is given up, and that concatenation divides by two walks of
+the piece: the reverse automaton of the right part from `e` marks
+every start of the right part, and the forward automaton of the left
+part takes the last of its ends that is marked. The memory the
+buildings of a pattern may use grows by a third at most, to some
+21 MiB, and the third automata refuse no pattern that the other
+automata let pass; measured, the costliest patterns tried, as
+`^(x)((?:(?:a|b?){36}){36})$`, whose third automaton is given up past
+its share, still compile within a tenth of a second.
 
 Refused: PostgreSQL's order alone, which is quadratic, as `^(.*)a*ba*$`
 over `b` and many `a` shows; and the two walks of the whole piece
@@ -387,17 +410,18 @@ another; the caller gives it, as a scratch area of 64-bit words sized
 for the longest string of the batch, so that a call takes no memory.
 A division clears only the words of its piece before its first walk,
 never the whole area, so a long string followed by short ones costs no
-more than their bytes. Each concatenation walks its piece at most
-three times, the left part once, the right part forward within the
-budget and once back, and each walk takes a step a byte and one at the
-end of its piece; the match takes at most four, the scan of the
+more than their bytes, and looks down those words once at most for
+the candidates, from the last. Each concatenation walks its piece at
+most three times, the left part once, the right part forward within
+the budget and once back, and each walk takes a step a byte and one at
+the end of its piece; the match takes at most four, the scan of the
 literal every match holds, the search of the candidates and their
-walks within their budget, the walk from the end and the walk
-forward. So the steps of a call, its
-words of the bitmap among them, stay within the bytes and the strings
-of the batch, times a constant of the pattern: three times the nodes
-of the tree and four. The replacement's work is of the bytes it writes
-and of the strings, times a constant of the replacement.
+walks within their budget, the walk from the end and the walk forward.
+So the steps of a call, its words of the bitmap among them, stay
+within the bytes and the strings of the batch, times a constant of the
+pattern: three times the nodes of the tree and four. The replacement's
+work is of the bytes it writes and of the strings, times a constant of
+the replacement.
 
 ### Walks that stop where every rest matches
 
@@ -601,6 +625,10 @@ tool of the measurement plan.
 - 2026-12-01: the set of the count gains a pattern of candidates every
   few bytes, `[./][a-z]+[0-9]`, whose cost is in the searches rather
   than in the steps.
+- 2026-12-01: the third automaton of a concatenation, the right part
+  forward, is built last and given up where it does not fit, so that it
+  refuses no pattern the others let pass; the memory of building grows
+  by a third at most.
 
 ## Was and will be
 
@@ -653,7 +681,7 @@ tool of the measurement plan.
   among the automata and lessened for many classes of bytes, so a
   pattern compiles or is refused in about a tenth of a second at most;
   the price is that a pattern of many groups whose parts are costly to
-  build, as 32 groups of `(.+)` joined by `/`, is refused, and
+  build, as 25 groups of `(.+)` joined by `/`, is refused, and
   PostgreSQL runs it.
 - [The threshold is tight] → counted: 13.4 cycles a byte for Q29's
   pattern, above the threshold. The walk's loop is 11 instructions a
@@ -665,8 +693,11 @@ tool of the measurement plan.
   pattern they apply to, not for Q29's alone; by the count of steps
   Q29's pattern takes about 0.55 a byte.
 - [Three automata a concatenation take more memory and more building
-  than two] → the bounds stay; a pattern of many groups whose parts
-  are costly to build is refused sooner, and PostgreSQL runs it.
+  than two, and the right part forward can be far larger than the
+  right part back] → the third is built last and given up where it
+  does not fit, so it refuses no pattern; the memory of building grows
+  by a third at most, and compiling, measured, stays within a tenth of
+  a second.
 - [Compiling allocates through Rust's allocator, which aborts the
   process when memory runs out] → the bound keeps a pattern's memory
   small and compiling is rare; how Tessera calls it is settled in

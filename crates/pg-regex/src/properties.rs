@@ -98,6 +98,18 @@ fn text() -> impl Strategy<Value = String> {
     .prop_map(|chars| chars.into_iter().collect())
 }
 
+/// A long string over few letters, where a concatenation's right side
+/// is tried from many candidates and its walks run past their budget.
+fn long_text() -> impl Strategy<Value = String> {
+    prop::collection::vec(prop_oneof![Just('a'), Just('b'), Just('é')], 64..200)
+        .prop_map(|chars| chars.into_iter().collect())
+}
+
+/// A string, short of many letters in three of four, long of few in one.
+fn any_text() -> impl Strategy<Value = String> {
+    prop_oneof![3 => text(), 1 => long_text()]
+}
+
 /// A replacement of escapes, characters and a `\` at the end or not.
 fn replacement() -> impl Strategy<Value = String> {
     prop::collection::vec(
@@ -174,11 +186,12 @@ fn compiled(pattern: &str) -> Result<Option<Regex>, TestCaseError> {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
-    /// The crate gives the model's answer, which is PostgreSQL's rule.
+    /// The crate gives the model's answer, which is PostgreSQL's rule,
+    /// with the right sides' automata forward and without them.
     #[test]
     fn the_crate_answers_as_the_model(
         pattern in pattern(),
-        texts in prop::collection::vec(text(), 1..4),
+        texts in prop::collection::vec(any_text(), 1..4),
         replacement in replacement(),
     ) {
         let Some(regex) = compiled(&pattern)? else {
@@ -186,9 +199,11 @@ proptest! {
         };
         let model = Model::new(&pattern).expect("the model takes what the crate takes");
         let replacing = crate::Replacement::new(&replacement);
+        let two_walks = regex.clone().without_forwards();
         for text in &texts {
             let found = model.find(text);
             prop_assert_eq!(answer(&regex, text), found.clone(), "{:?} on {:?}", pattern, text);
+            prop_assert_eq!(answer(&two_walks, text), found.clone(), "{:?} by two walks on {:?}", pattern, text);
             prop_assert_eq!(
                 replaced(&regex, &replacing, text),
                 Model::replaced(text, found.as_deref(), &replacement),
@@ -205,7 +220,7 @@ proptest! {
     /// match begins with, the literal every match holds, and the one it
     /// holds past that start.
     #[test]
-    fn a_batch_answers_each_string_alone(pattern in pattern(), drawn in prop::collection::vec(text(), 0..8), first in 0..2usize) {
+    fn a_batch_answers_each_string_alone(pattern in pattern(), drawn in prop::collection::vec(any_text(), 0..8), first in 0..2usize) {
         let Some(regex) = compiled(&pattern)? else {
             return Ok(());
         };

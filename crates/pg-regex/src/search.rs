@@ -106,6 +106,9 @@ enum Node {
         left_forward: Walker,
         /// The right side, back from the piece's end.
         right_backward: Walker,
+        /// The right side, from a candidate, where the memory the other
+        /// automata left allowed it.
+        right_forward: Option<Walker>,
     },
 }
 
@@ -127,10 +130,36 @@ fn node(tree: &Tree, budget: &mut usize, building: usize) -> Result<Node, Refusa
         Tree::Concat(left, right) => Node::Concat {
             left_forward: Walker::build(&tree_hir(left), false, budget, building)?,
             right_backward: Walker::build(&tree_hir(right), true, budget, building)?,
+            right_forward: None,
             left: Box::new(node(left, budget, building)?),
             right: Box::new(node(right, budget, building)?),
         },
     })
+}
+
+/// Gives each concatenation, from the top down, the automaton of its right
+/// side forward, from the memory left in `budget` and within `building`;
+/// one past either is given up, and its division walks the piece twice.
+fn add_forwards(node: &mut Node, tree: &Tree, budget: &mut usize, building: usize) {
+    match (node, tree) {
+        (Node::Capture(_, node), Tree::Capture { tree, .. }) => {
+            add_forwards(node, tree, budget, building);
+        }
+        (
+            Node::Concat {
+                left,
+                right,
+                right_forward,
+                ..
+            },
+            Tree::Concat(left_tree, right_tree),
+        ) => {
+            *right_forward = Walker::build(&tree_hir(right_tree), false, budget, building).ok();
+            add_forwards(left, left_tree, budget, building);
+            add_forwards(right, right_tree, budget, building);
+        }
+        _ => {}
+    }
 }
 
 /// Whether the tree's topmost node, under its capture nodes, is a
@@ -143,7 +172,8 @@ fn concat_on_top(tree: &Tree) -> bool {
     }
 }
 
-/// The concatenations of a tree, each of which has two automata.
+/// The concatenations of a tree, each of which has two automata, and a
+/// third where the memory allows.
 fn concats(tree: &Tree) -> usize {
     match tree {
         Tree::Plain(_) => 0,
@@ -160,8 +190,8 @@ fn forward(parsed: &Parsed, tree: &Tree) -> bool {
     !parsed.end || (parsed.start && !divided)
 }
 
-/// The automata the engine builds, among which the memory of building
-/// is shared out: the whole pattern forward, the leftmost start without
+/// The automata the engine needs, among which the memory of building is
+/// shared out: the whole pattern forward, the leftmost start without
 /// `^`, and two for each concatenation.
 fn automata(parsed: &Parsed, tree: &Tree) -> usize {
     usize::from(forward(parsed, tree)) + usize::from(!parsed.start) + 2 * concats(tree)
@@ -217,7 +247,7 @@ impl Engine {
             let then_any = Hir::concat(vec![expression.clone(), any_bytes()]);
             Some(Walker::build(&then_any, true, &mut budget, building)?)
         };
-        let root = node(tree, &mut budget, building)?;
+        let mut root = node(tree, &mut budget, building)?;
         // The searches of the literals take what the automata left of the
         // memory; one past it is given up, never the pattern.
         let mut take = |search: Option<Prefilter>| {
@@ -261,6 +291,11 @@ impl Engine {
         } else {
             Box::default()
         };
+        // Last, the right sides forward, with what is left of the memory
+        // and each the share of building it would have among all the
+        // automata: the memory of the buildings grows by a third at most.
+        let optional = BUILDING / (automata(parsed, tree) + concats(tree)).max(1);
+        add_forwards(&mut root, tree, &mut budget, optional);
         Ok(Engine {
             start: parsed.start,
             end: parsed.end,
@@ -280,21 +315,58 @@ impl Engine {
     /// The automata built, and the concatenations of the tree.
     #[cfg(any(test, feature = "model"))]
     fn built(&self) -> (u64, u64) {
-        fn concats(node: &Node) -> u64 {
+        /// The concatenations and their automata.
+        fn concats(node: &Node) -> (u64, u64) {
             match node {
-                Node::Plain => 0,
+                Node::Plain => (0, 0),
                 Node::Capture(_, node) => concats(node),
-                Node::Concat { left, right, .. } => 1 + concats(left) + concats(right),
+                Node::Concat {
+                    left,
+                    right,
+                    right_forward,
+                    ..
+                } => {
+                    let (left, left_automata) = concats(left);
+                    let (right, right_automata) = concats(right);
+                    (
+                        1 + left + right,
+                        2 + u64::from(right_forward.is_some()) + left_automata + right_automata,
+                    )
+                }
             }
         }
-        let concats = concats(&self.root);
+        let (concats, automata) = concats(&self.root);
         let searches = u64::from(self.whole.is_some()) + u64::from(self.leftmost.is_some());
-        (searches + 2 * concats, concats)
+        (searches + automata, concats)
+    }
+
+    /// The engine without the right sides forward, each division made
+    /// by two walks, as where they do not fit.
+    #[cfg(test)]
+    pub(crate) fn without_forwards(mut self) -> Engine {
+        fn strip(node: &mut Node) {
+            match node {
+                Node::Plain => {}
+                Node::Capture(_, node) => strip(node),
+                Node::Concat {
+                    left,
+                    right,
+                    right_forward,
+                    ..
+                } => {
+                    *right_forward = None;
+                    strip(left);
+                    strip(right);
+                }
+            }
+        }
+        strip(&mut self.root);
+        self
     }
 
     /// The walks over a string at most, a scan of the literals counted as
-    /// one, and the concatenations, each of which clears its piece's
-    /// words once.
+    /// one, and the passes over a string's words, two a concatenation:
+    /// the clearing of its piece's and the look down them for candidates.
     #[cfg(any(test, feature = "model"))]
     pub(crate) fn walks(&self) -> (u64, u64) {
         let (automata, concats) = self.built();
@@ -303,7 +375,7 @@ impl Engine {
         // of one walk.
         let scans = u64::from(self.held.is_some())
             + u64::from(self.starts.is_some() || !self.prefix.is_empty());
-        (automata + scans, concats)
+        (automata + scans, 2 * concats)
     }
 
     /// The match's start, and its end where the walk that found the start
@@ -363,7 +435,10 @@ impl Engine {
         // leftmost.
         let leftmost = self.leftmost.as_ref()?;
         let mut first = None;
-        leftmost.backward(hay, from, length, |start| first = Some(start));
+        leftmost.backward(hay, from, length, |start| {
+            first = Some(start);
+            false
+        });
         first.map(|start| (start, None))
     }
 
@@ -466,6 +541,7 @@ fn divide(
             right,
             left_forward,
             right_backward,
+            right_forward,
         } => {
             // The words of the piece's positions only, so that a long
             // string before costs a short one nothing.
@@ -473,22 +549,109 @@ fn divide(
             #[cfg(any(test, feature = "model"))]
             crate::count::add(0, words.len());
             words.fill(0);
-            right_backward.backward(hay, begin, end, |middle| {
-                bits[middle / 64] |= 1 << (middle % 64);
-            });
-            let mut chosen = None;
-            left_forward.forward(hay, begin, end, |middle| {
-                if bits[middle / 64] >> (middle % 64) & 1 == 1 {
-                    chosen = Some(middle);
-                }
-            });
-            let Some(middle) = chosen else {
+            let sides = (left_forward, right_backward);
+            let place = match right_forward {
+                Some(right_forward) => in_order(sides, right_forward, hay, begin, end, bits),
+                None => by_two_walks(sides, hay, begin, end, bits),
+            };
+            let Some(middle) = place else {
                 return false;
             };
             divide(left, hay, begin, middle, bits, captures)
                 && divide(right, hay, middle, end, bits, captures)
         }
     }
+}
+
+/// The steps a walk from a candidate is charged for its start, beside its
+/// own: about the instructions of its call and of the look for the
+/// candidate, so that candidates that fail at once spend the budget too.
+const START: usize = 4;
+
+/// The place of a concatenation in `begin..end`, by PostgreSQL's order:
+/// the candidates, the ends of the left side's matches from `begin`, and
+/// from the last down the first after which the right side matches the
+/// rest, the walks within one walk of the piece; past it, the largest
+/// start of the right side back from the end that is a candidate.
+fn in_order(
+    (left_forward, right_backward): (&Walker, &Walker),
+    right_forward: &Walker,
+    hay: &[u8],
+    begin: usize,
+    end: usize,
+    bits: &mut [u64],
+) -> Option<usize> {
+    let mut last = None;
+    left_forward.forward(hay, begin, end, |middle| {
+        bits[middle / 64] |= 1 << (middle % 64);
+        last = Some(middle);
+    });
+    let mut middle = last?;
+    // Each walk is charged for its start, which the budget holds for the
+    // first.
+    let mut budget = end - begin + 1 + START;
+    loop {
+        budget = budget.saturating_sub(START);
+        let mut matched = false;
+        let walked = right_forward.forward_within(hay, middle, end, &mut budget, |at| {
+            matched |= at == end;
+        });
+        if !walked {
+            let mut found = None;
+            right_backward.backward(hay, begin, end, |at| {
+                let candidate = bits[at / 64] >> (at % 64) & 1 == 1;
+                if candidate {
+                    found = Some(at);
+                }
+                candidate
+            });
+            return found;
+        }
+        if matched {
+            return Some(middle);
+        }
+        middle = below(bits, begin / 64, middle)?;
+    }
+}
+
+/// The place of a concatenation in `begin..end` where its right side has
+/// no automaton forward: the starts of the right side, back from the end,
+/// then the last end of the left side among them, two walks of the piece.
+fn by_two_walks(
+    (left_forward, right_backward): (&Walker, &Walker),
+    hay: &[u8],
+    begin: usize,
+    end: usize,
+    bits: &mut [u64],
+) -> Option<usize> {
+    right_backward.backward(hay, begin, end, |middle| {
+        bits[middle / 64] |= 1 << (middle % 64);
+        false
+    });
+    let mut chosen = None;
+    left_forward.forward(hay, begin, end, |middle| {
+        if bits[middle / 64] >> (middle % 64) & 1 == 1 {
+            chosen = Some(middle);
+        }
+    });
+    chosen
+}
+
+/// The largest candidate below `at` in `bits`, among the words from
+/// `first` up, which hold no other bit, the words passed counted.
+fn below(bits: &[u64], first: usize, at: usize) -> Option<usize> {
+    let mut word = at / 64;
+    let mut set = bits[word] & ((1 << (at % 64)) - 1);
+    while set == 0 {
+        if word == first {
+            return None;
+        }
+        word -= 1;
+        #[cfg(any(test, feature = "model"))]
+        crate::count::add(0, 1);
+        set = bits[word];
+    }
+    Some(word * 64 + 63 - set.leading_zeros() as usize)
 }
 
 #[cfg(test)]
@@ -576,33 +739,60 @@ mod tests {
         assert_eq!(answers[18].get(0), Some(2..9));
     }
 
+    /// A piece that begins past 0 looks for its candidates backwards:
+    /// `^x(.*)(y[a-z]{30})$`, the inner piece from 1, its candidates
+    /// looked for from the word of the end down into the word of its
+    /// start, and across the word of position 4 096.
+    #[test]
+    fn candidates_down_to_the_word_of_the_piece() {
+        let regex = crate::Regex::new("^x(.*)(y[a-z]{30})$").unwrap();
+        for before in [40, 4080] {
+            let hay = format!("x{}y{}", "a".repeat(before), "a".repeat(30));
+            let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(hay.len())];
+            let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+            let y = before + 1;
+            assert_eq!(
+                (answer.get(1), answer.get(2)),
+                (Some(1..y), Some(y..y + 31)),
+                "{before}"
+            );
+        }
+    }
+
     /// The automata and the concatenations counted on the tree, by which
-    /// the memory of building is shared out, are those the engine builds
-    /// and whose divisions walk, under each pair of anchors.
+    /// the memory of building is shared out, are those the engine needs
+    /// and whose divisions walk, under each pair of anchors; each
+    /// concatenation has the right side forward too where it fits, which
+    /// the root of `^x(.*)(y[a-z]{30})$`, `.*` before 30 letters that a
+    /// `y` begins, does not, nor, past its share of building, a part as
+    /// costly to build as `(?:(?:a|b?){36}){36}`, which a share of a
+    /// half would build.
     #[test]
     fn the_automata_counted_are_those_built() {
-        for (pattern, automata_built, concatenations) in [
-            ("a", 2, 0),
-            ("^a", 1, 0),
-            ("a$", 1, 0),
-            ("^a$", 1, 0),
-            ("(a)(b)", 4, 1),
-            ("^(a)(b)", 3, 1),
-            ("(a)(b)$", 3, 1),
-            ("^(a)(b)$", 2, 1),
-            ("^((a)(b))$", 2, 1),
-            ("(a)(b)(c)", 6, 2),
-            ("((a)(b))((c)(d))", 8, 3),
-            (r"^https?://(?:www\.)?([^/]+)/.*$", 4, 2),
+        for (pattern, needed, built, concatenations) in [
+            ("a", 2, 2, 0),
+            ("^a", 1, 1, 0),
+            ("a$", 1, 1, 0),
+            ("^a$", 1, 1, 0),
+            ("(a)(b)", 4, 5, 1),
+            ("^(a)(b)", 3, 4, 1),
+            ("(a)(b)$", 3, 4, 1),
+            ("^(a)(b)$", 2, 3, 1),
+            ("^((a)(b))$", 2, 3, 1),
+            ("(a)(b)(c)", 6, 8, 2),
+            ("((a)(b))((c)(d))", 8, 11, 3),
+            (r"^https?://(?:www\.)?([^/]+)/.*$", 4, 6, 2),
+            ("^x(.*)(y[a-z]{30})$", 4, 5, 2),
+            ("^(x)((?:(?:a|b?){36}){36})$", 2, 2, 1),
         ] {
             let parsed = parse(pattern).unwrap();
             let tree = tree(&parsed.node);
-            assert_eq!(automata(&parsed, &tree), automata_built, "{pattern:?}");
+            assert_eq!(automata(&parsed, &tree), needed, "{pattern:?}");
             assert_eq!(concats(&tree), concatenations, "{pattern:?}");
             let (walks, concats) = Engine::build(&parsed, &tree).unwrap().built();
             assert_eq!(
                 (walks, concats),
-                (automata_built as u64, concatenations as u64),
+                (built, concatenations as u64),
                 "{pattern:?}"
             );
         }
