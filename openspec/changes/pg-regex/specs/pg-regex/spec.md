@@ -31,7 +31,7 @@ errors; [design.md](design.md) explains the whole and the reasons.
 
 ### Requirement: A crate of its own
 The engine SHALL be the Rust crate `pg-regex`, whose library depends
-on no crate of Tessera and on no code of PostgreSQL, and on
+on no crate of Tessera and on no code of PostgreSQL, and directly on
 `regex-automata` and `regex-syntax` alone, which has no unsafe code,
 and which SHALL build, pass its tests and pack alone; its tests may
 count allocations through the workspace's `alloc-count`, under
@@ -42,7 +42,8 @@ gives, the errors it returns, and the rules and limits of the API.
 #### Scenario: The crate packs alone
 - **WHEN** the crate is packed, as for publishing
 - **THEN** its library builds from the packed files and the crates it
-  names, `regex-automata` and `regex-syntax` alone
+  names, `regex-automata` and `regex-syntax` alone, with the crates
+  they bring
 - **Verified by:** pending
 
 #### Scenario: Every public item documented
