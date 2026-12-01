@@ -61,18 +61,20 @@ pub(super) enum Phase {
 }
 
 impl Phase {
+    // A match, not a search of an array, whose loop of seven would set
+    // the bound of every loop of a Kani proof of a piece, the walk's
+    // among them, past the two records the walk needs there.
     fn of(raw: u8) -> Option<Self> {
-        [
-            Self::Check,
-            Self::Zero,
-            Self::Records,
-            Self::Done,
-            Self::Claim,
-            Self::Publish,
-            Self::Lost,
-        ]
-        .into_iter()
-        .find(|phase| *phase as u8 == raw)
+        match raw {
+            0 => Some(Self::Check),
+            1 => Some(Self::Zero),
+            2 => Some(Self::Records),
+            3 => Some(Self::Done),
+            4 => Some(Self::Claim),
+            5 => Some(Self::Publish),
+            6 => Some(Self::Lost),
+            _ => None,
+        }
     }
 
     /// Whether the phase ends a pass.
