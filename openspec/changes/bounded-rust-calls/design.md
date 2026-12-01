@@ -864,46 +864,54 @@ in its documentation.
   `K` records of it, and one of the publication; a harness shows that
   no pass over its tables passes the count, and the check of a state
   fails a count past it.
-- **The passes of `relhash`**, one piece at a time, over tables of up
-  to four chunks of two records. A piece of the check writes nothing,
-  fails exactly at a chunk that fails the model's check, and moves the
-  cursor on. A piece of the walk gives each record from the cursor to
-  where the model says it stops, in order, with its hash, and moves the
-  cursor and the count as the model says. A piece of P3 changes nothing
-  but the key of the records it walks, which it clears. The piece of P4
-  that clears the new index stores the header for the new capacity and
-  writes no chunk. The piece of P5 that clears the filter clears its
-  words, and a piece of its records sets the bits of the records it
-  walks, by the filter's formula written apart, and no other. The claim
-  of P6 takes a filter no one claimed and goes on to the records, or
-  ends the pass lost, changing nothing; its publication makes the
-  filter ready and ends the pass. From any cursor of a pass, a piece of
-  the check or of the walk that leaves work to do leaves one piece fewer
-  by a model of the pieces left, with or without a piece before the walk
-  and one after it, and that model's count of any cursor is within the
-  most. By induction over the
-  pieces, a pass from its start checks every chunk before its first
-  change, visits every record once and in order, and ends within the
-  most pieces. A piece from a cursor of any value reads and writes only
-  inside the blocks. A whole pass against a model in one harness, P3
-  over four chunks, ran past half an hour, so the results of whole
-  passes are compared with models written apart from the code by the
-  property tests instead: for P3, every key cleared and every other
-  byte as it was, and the count; for P4, every record found by its keys
-  through the new index, next to each other in their chain, the count,
-  and the chunks' bytes but the next fields as they were; for P5 and
-  P6, the filter's words, the OR of the bits of every record's hash.
-  These proofs run over a region of the proofs that keeps
-  its stores: up to four chunks of two records, and an index of the
-  least size, 1024 buckets (`MIN_BUCKETS`), of which it keeps the
-  header's bytes and the buckets written, any value for the others
-  until the buckets are cleared and 0 after, so that no proof walks
-  4 KiB. The pieces take one or two records and two or four chunks, so
-  that these tables are walked in several pieces. It lives beside
-  `AnyRegion`,
+- **The passes of `relhash`**, one piece at a time, over tables of up to
+  four chunks of two records. A piece of the check writes nothing, fails
+  exactly at a chunk that fails the model's check, and moves the cursor
+  on. A piece of the walk gives each record from the cursor to where the
+  model says it stops, in order, with its hash, and moves the cursor and
+  the count as the model says. A piece of P3 changes nothing but the key
+  of the records it walks, which it clears. The piece of P4 that clears
+  the new index stores the header for the new capacity and writes no
+  chunk. The piece of P5 that clears the filter clears its words, and a
+  piece of its records sets the bits that the filter's function of a
+  hash gives for the records it walks, the function its probes test, and
+  no other. The claim of P6 takes a filter no one claimed and goes on to
+  the records, or ends the pass lost, changing nothing; its publication
+  makes the filter ready and ends the pass. From any cursor of a pass, a
+  piece of the check or of the walk that leaves work to do leaves one
+  piece fewer by a model of the pieces left, with or without a piece
+  before the walk and one after it, and that model's count of any cursor
+  is within the most. From a cursor of the check, a piece of each of the
+  four passes writes nothing and moves as the check's model says, to the
+  pass's next phase past the last chunk. By induction over the pieces, a
+  pass from its start checks every chunk before its first change, visits
+  every record once and in order, and ends within the most pieces. A
+  piece from a cursor of any value reads and writes only inside the
+  blocks, but for the links of a regrowth's records: its new index then
+  has a header of zeros, which the piece refuses. Three harnesses of
+  those links, from a cursor of any place over buckets of any values,
+  then over cleared buckets, then from the first record, each ran past
+  the harnesses' limit of 25 minutes; the property tests take the links
+  from a cursor of any value over a new index of the pass's own header,
+  its buckets cleared or of any bytes, under Miri too, and the links are
+  the same code as a regrowth in one call. A whole pass against a model
+  in one harness, P3 over four chunks, ran past half an hour, so the
+  results of whole passes are compared with models written apart from
+  the code by the property tests instead: for P3, every key cleared and
+  every other byte as it was, and the count; for P4, every record found
+  by its keys through the new index, next to each other in their chain,
+  the count, and the chunks' bytes but the next fields as they were; for
+  P5 and P6, the filter's words, the OR of the bits of every record's
+  hash. These proofs run over a region of the proofs that keeps its
+  stores: up to four chunks of two records, and an index of the least
+  size, 1024 buckets (`MIN_BUCKETS`), of which it keeps the header's
+  bytes and the buckets written, any value for the others until the
+  buckets are cleared and 0 after, so that no proof walks 4 KiB. The
+  pieces take one or two records and two or four chunks, so that these
+  tables are walked in several pieces. It lives beside `AnyRegion`,
   which answers every load with any value and only shows memory safety;
-  it lives in the proofs' module, under the contract's rules "One way
-  to memory" and "Unsafe code where it is proven".
+  it lives in the proofs' module, under the contract's rules "One way to
+  memory" and "Unsafe code where it is proven".
 - **The check of a state**, a pure function in `tessera-kernels` and in
   `relhash` that builds no `anyhow` error, which the pinned Kani cannot
   compile: any words of the right count fail, or give a state within

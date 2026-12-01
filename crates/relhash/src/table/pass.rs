@@ -173,7 +173,9 @@ impl Pass {
     /// The cursor as two words to store.
     pub fn raw(self) -> [u64; 2] {
         [
-            self.count << COUNT_SHIFT | self.phase as u64,
+            // The phase in the byte the shift leaves 0: a sum, whose
+            // mutants give other words, where an or's could not.
+            (self.count << COUNT_SHIFT) + self.phase as u64,
             self.place.raw(),
         ]
     }
@@ -181,10 +183,12 @@ impl Pass {
     /// The most pieces a pass over a table of `chunks` chunks takes, of any
     /// record size: the pieces of the check, one of a new index, one for
     /// each chunk and one more for each [`PASS_RECORDS`] records the
-    /// largest chunk can hold, and one for the end; the count of a larger
-    /// table than the most chunks is [`u64::MAX`]. A caller that counts
-    /// the pieces of a pass may take a count past it for a cursor no pass
-    /// wrote.
+    /// largest chunk can hold, and one for the end; a count that does not
+    /// fit 64 bits, which no table of [`MAX_CHUNKS`] chunks reaches, is
+    /// [`u64::MAX`]. A caller that counts the pieces of a pass may take a
+    /// count past it for a cursor no pass wrote.
+    ///
+    /// [`MAX_CHUNKS`]: crate::MAX_CHUNKS
     pub const fn most_pieces(chunks: usize) -> u64 {
         most_pieces(chunks, SIZES, CHUNK_RECORDS)
     }

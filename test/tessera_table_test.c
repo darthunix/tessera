@@ -6,6 +6,7 @@
 
 #include "tessera/kernels.h"
 #include "tessera/kernels_layout.h"
+#include "tessera/runtime_loop.h"
 #include "tessera/sort.h"
 #include "tessera/spill.h"
 #include "tessera/table.h"
@@ -40,22 +41,19 @@ PG_FUNCTION_INFO_V1(tessera_test_key_bytes);
 #define MAX_TEST_CHUNKS 16
 
 /*
- * Run call, a pass in pieces, to its end with the flag of a pending
- * interrupt set, so that each call does one piece: code is the status of
- * the call that failed, or TESS_OK. call names the state, done and the
- * flag as pass_state, pass_done and pass_stop.
+ * Run call, a pass in pieces, to its end through the runtime's loop,
+ * with a flag of its own in place of InterruptPending, always set, so
+ * that each call does one piece: code is the status of the call that
+ * failed, which ends the loop, or TESS_OK. call names the state, done and
+ * the flag as pass_state, pass_done and pass_stop.
  */
 #define PASS_IN_PIECES(code, call) \
 	do { \
 		uint64		pass_state[TESS_TABLE_PASS_STATE_WORDS] = {0}; \
 		bool		pass_done = false; \
 		volatile sig_atomic_t pass_stop = 1; \
-		int			pass_calls = 0; \
-		do { \
-			if (++pass_calls > 100000) \
-				elog(ERROR, "a pass in pieces did not end"); \
-			(code) = (call); \
-		} while ((code) == TESS_OK && !pass_done); \
+		tess_loop_pieces("test pass", pass_done, \
+						 if (((code) = (call)) != TESS_OK) pass_done = true); \
 	} while (0)
 
 /* The state, the flag and done of PASS_IN_PIECES, as a call takes them. */

@@ -18,6 +18,7 @@ use anyhow::{Context, Result, bail, ensure};
 use pmu::{Counters, Reading, cpu_number};
 use serde::Serialize;
 use std::{
+    cell::Cell,
     collections::BTreeSet,
     fs::{File, OpenOptions},
     io::Write,
@@ -45,6 +46,10 @@ pub struct Record<'a> {
     pub branches: Vec<u64>,
     pub cpus: Vec<[usize; 2]>,
     pub retries: u32,
+    /// For an operation of steps ([`Group::op_steps`]), the cycles of the
+    /// longest step of each block.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub step_cycles_max: Vec<u64>,
 }
 
 enum Mode {
@@ -142,6 +147,7 @@ impl Runner {
         id: &str,
         period: u64,
         run: &mut dyn FnMut(&Counters, u64) -> Result<Reading>,
+        step_max: Option<&Cell<u64>>,
     ) -> Result<()> {
         ensure!(self.seen.insert(id.to_owned()), "duplicate operation {id}");
         if self.only.as_ref().is_some_and(|only| !only.contains(id)) {
@@ -176,9 +182,13 @@ impl Runner {
                     branches: Vec::with_capacity(BLOCKS),
                     cpus: Vec::with_capacity(BLOCKS),
                     retries: 0,
+                    step_cycles_max: Vec::new(),
                 };
                 for _ in 0..BLOCKS {
                     let (reading, cpus) = loop {
+                        if let Some(max) = step_max {
+                            max.set(0);
+                        }
                         let cpu_start = cpu_number().unwrap_or(usize::MAX);
                         let reading = run(counters, iters)?;
                         let cpu_end = cpu_number().unwrap_or(usize::MAX);
@@ -193,6 +203,9 @@ impl Runner {
                     record.branch_misses.push(reading.branch_misses);
                     record.branches.push(reading.branches);
                     record.cpus.push(cpus);
+                    if let Some(max) = step_max {
+                        record.step_cycles_max.push(max.get());
+                    }
                 }
                 serde_json::to_writer(&mut *output, &record)?;
                 output.write_all(b"\n")?;
@@ -254,9 +267,12 @@ impl Group<'_> {
         mut f: impl FnMut() -> R,
     ) -> Result<()> {
         let id = format!("{}/{name}", self.id);
-        self.runner.run(&id, period as u64, &mut |counters, iters| {
-            Ok(counters.measure(iters, &mut f)?)
-        })
+        self.runner.run(
+            &id,
+            period as u64,
+            &mut |counters, iters| Ok(counters.measure(iters, &mut f)?),
+            None,
+        )
     }
 
     /// Measure `f` over `inputs` taken in turn, in whole turns of the ring
@@ -294,9 +310,12 @@ impl Group<'_> {
     /// in pieces, which changes the machine it steps: before each call,
     /// outside the counters, `setup` puts `machine` where the step starts,
     /// and only `step` is counted, with the two reads of the counters
-    /// around it. A step that says it did no work stops the run. A check
-    /// runs `setup` and `step` once, so that a case whose machine cannot
-    /// step fails without counters.
+    /// around it. Beside the counts of each block, its record keeps the
+    /// cycles of the block's longest step (`step_cycles_max`), so that a
+    /// bound on every step is checked, not on their mean. A step that
+    /// says it did no work stops the run. A check runs `setup` and `step`
+    /// once, so that a case whose machine cannot step fails without
+    /// counters.
     pub fn op_steps<M>(
         &mut self,
         name: &str,
@@ -308,17 +327,22 @@ impl Group<'_> {
             setup(machine)?;
             ensure!(step(machine)?, "{}/{name}: the step did no work", self.id);
         }
-        self.op_blocks(name, |counters, iters| {
+        let longest = Cell::new(0);
+        let id = format!("{}/{name}", self.id);
+        let mut run = |counters: &Counters, iters: u64| {
             let mut total = Reading::default();
             for _ in 0..iters {
                 setup(machine)?;
                 let start = counters.read()?;
                 let worked = std::hint::black_box(step(machine)?);
-                total += counters.read()?.since(start);
+                let reading = counters.read()?.since(start);
+                longest.set(longest.get().max(reading.cycles));
+                total += reading;
                 ensure!(worked, "a step did no work");
             }
             Ok(total)
-        })
+        };
+        self.runner.run(&id, 1, &mut run, Some(&longest))
     }
 
     /// Measure an operation that runs `iters` calls itself and returns the
@@ -340,7 +364,7 @@ impl Group<'_> {
         mut run: impl FnMut(&Counters, u64) -> Result<Reading>,
     ) -> Result<()> {
         let id = format!("{}/{name}", self.id);
-        self.runner.run(&id, period as u64, &mut run)
+        self.runner.run(&id, period as u64, &mut run, None)
     }
 }
 
