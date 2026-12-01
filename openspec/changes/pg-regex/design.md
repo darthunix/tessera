@@ -141,10 +141,12 @@ ends there. Each automaton is built:
   back to a start; the expressions carry no groups, which the tree
   holds, and the compiler is told to keep none
   (`WhichCaptures::None`), as a reverse automaton requires;
-- within the bounds of the size of its expression, of its automaton
-  without its states and of the states made (`nfa_size_limit`,
-  `dfa_size_limit`, `determinize_size_limit`), which make the bound of
-  memory that `Regex::new` names.
+- within the bounds of its nondeterministic automaton, of the automaton
+  kept and of the memory of its building (`nfa_size_limit`,
+  `dfa_size_limit`, `determinize_size_limit`), which make the bounds of
+  memory that `Regex::new` names: the first bounds each nondeterministic
+  automaton alone by the pattern's whole memory, which refuses
+  `(?:.{100}){100}$`.
 
 Refused:
 
@@ -188,8 +190,9 @@ A pattern of the forms is refused past the limits `Regex::new` names:
 10 000 once its counts are written out, and the bound of memory of its
 automata. The bound, 4 MiB, is of the automata kept, all of a pattern's
 together, and of the bits of "Walks that stop where every rest matches".
-Another, 16 MiB, bounds the memory of their building, which can be far
-more than an automaton keeps: it is shared out among the automata
+Each nondeterministic automaton they are built from is bounded alone by
+4 MiB. Another, 16 MiB, bounds the memory of their building, which can
+be far more than an automaton keeps: it is shared out among the automata
 equally, and an automaton whose alphabet has more than four classes of
 bytes gets its share divided by a quarter of their number, as its
 building walks every state's set once a class, so that its time grows as
