@@ -235,7 +235,7 @@ The words used below:
       outcome gives; with a cancel at the last piece, of one piece and
       of several, the error comes and the counter stays 0, and with the
       macro's last check taken out it counts one
-- [ ] 4.4 The script of 2.3 refuses a volatile read in `crates/` outside
+- [x] 4.4 The script of 2.3 refuses a volatile read in `crates/` outside
       the one file of `tessera-capi` that will read the flag, with its
       case in `.github/scripts/test-check-entry-points.sh`. Check: the
       script and its test pass, and the test's case of a volatile read
