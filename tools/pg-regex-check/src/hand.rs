@@ -129,6 +129,20 @@ pub fn taken() -> Vec<(&'static str, Vec<String>)> {
             "(a*)(a*b)(a*)",
             vec![format!("{}b{}", a(150), a(150)), format!("x{}", a(150))],
         ),
+        // Walks that stop where every rest matches, and states that look
+        // like it: a refused `/` further on, refused characters of two to
+        // four bytes, and a count that ends before the string does.
+        ("^/[^/]*$", strings(&["/a/b", "/ab", "/"])),
+        ("^a[^é]*$", strings(&["aXé", "aXè", "a"])),
+        ("^a[^é]*", strings(&["aXé", "aXè"])),
+        ("^a[^€]*$", strings(&["aX€", "aX₽"])),
+        ("^a[^😀]*$", strings(&["aX😀", "aX😁"])),
+        ("^a[^😀]*", strings(&["aX😀", "aX😁"])),
+        ("^a.?.?$", strings(&["aXYZ", "aXY", "a"])),
+        ("^a.?.?", strings(&["aXYZ", "aé€😀"])),
+        ("^(a)(.?.?)$", strings(&["aXYZ", "aXY"])),
+        ("^abc.*", strings(&["abc😀😀😀", "abé", "abcé€"])),
+        ("^.{2}.*", strings(&["é€😀x", "😀😀é", "x", "xé€"])),
         ("(?:a){1}(b)", strings(&["ab", "b"])),
         ("(?:ab){1}c", strings(&["abc", "ababc"])),
         ("^a{254,255}$", vec![a(254), a(255), a(256)]),

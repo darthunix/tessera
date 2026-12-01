@@ -127,7 +127,7 @@ evidence.
       past the budget, `^(.*)a*ba*$` over `b` and many `a` among them,
       and the property test drawing long strings over few letters; the
       steps of a division within three walks. Check: as 2.12
-- [ ] 2.14 Walks that stop in a state from which every rest of valid
+- [x] 2.14 Walks that stop in a state from which every rest of valid
       UTF-8 matches. Tests: `^/[^/]*$` on `/a/b`, a state not of the
       set; `^a[^é]*$` on `aXé`, `^a[^€]*$` on `aX€` and `^a[^😀]*$` on
       `aX😀`, no match, and the same without `$`, a match that ends
@@ -137,10 +137,13 @@ evidence.
       such as `[^é]` and `.{0,2}` among the pieces of the property
       tests; the steps of tails of characters of one to four bytes,
       differently aligned, as `^abc.*` over emoji, stopping early; the
-      time of compiling a pattern at the bound of memory with many
-      states that match at the end, as a wide `[^x]*` tail under a
-      count, held to the tenth of a second. Check: as 2.12; Q29's
-      pattern at most 10 cycles a byte
+      time of finding the states near the bound of memory with many
+      states that match at the end, as `.*a.{0,11}`, and over a long
+      chain of them, as `(?:.{0,250}){2}`, held to a quarter of the
+      automaton's building in a build that optimizes, as a machine of
+      CI may be slower than the one measured; a walker whose automaton
+      fits and whose bits do not, refused and taking no memory. Check:
+      as 2.12; Q29's pattern at most 10 cycles a byte
 
 ## 3. The spec, the design and the contract
 

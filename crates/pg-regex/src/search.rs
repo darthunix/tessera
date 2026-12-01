@@ -9,7 +9,7 @@ use regex_automata::Span;
 use regex_automata::util::prefilter::Prefilter;
 use regex_syntax::hir::Hir;
 
-use crate::automata::{BUILDING, MEMORY, Walker, any_bytes, hir};
+use crate::automata::{BUILDING, MEMORY, Walker, Way, any_bytes, hir};
 use crate::error::Refusal;
 use crate::literals;
 use crate::parse::{MAX_GROUPS, Parsed};
@@ -128,8 +128,8 @@ fn node(tree: &Tree, budget: &mut usize, building: usize) -> Result<Node, Refusa
             Node::Capture(*group, Box::new(node(tree, budget, building)?))
         }
         Tree::Concat(left, right) => Node::Concat {
-            left_forward: Walker::build(&tree_hir(left), false, budget, building)?,
-            right_backward: Walker::build(&tree_hir(right), true, budget, building)?,
+            left_forward: Walker::build(&tree_hir(left), Way::Forward, budget, building)?,
+            right_backward: Walker::build(&tree_hir(right), Way::Backward, budget, building)?,
             right_forward: None,
             left: Box::new(node(left, budget, building)?),
             right: Box::new(node(right, budget, building)?),
@@ -154,7 +154,8 @@ fn add_forwards(node: &mut Node, tree: &Tree, budget: &mut usize, building: usiz
             },
             Tree::Concat(left_tree, right_tree),
         ) => {
-            *right_forward = Walker::build(&tree_hir(right_tree), false, budget, building).ok();
+            *right_forward =
+                Walker::build(&tree_hir(right_tree), Way::ToTheEnd, budget, building).ok();
             add_forwards(left, left_tree, budget, building);
             add_forwards(right, right_tree, budget, building);
         }
@@ -235,17 +236,32 @@ impl Engine {
         let mut budget = MEMORY;
         let expression = hir(&parsed.node);
         let whole = if forward {
-            Some(Walker::build(&expression, false, &mut budget, building)?)
+            Some(Walker::build(
+                &expression,
+                Way::ToTheEnd,
+                &mut budget,
+                building,
+            )?)
         } else {
             None
         };
         let leftmost = if parsed.start {
             None
         } else if parsed.end {
-            Some(Walker::build(&expression, true, &mut budget, building)?)
+            Some(Walker::build(
+                &expression,
+                Way::Backward,
+                &mut budget,
+                building,
+            )?)
         } else {
             let then_any = Hir::concat(vec![expression.clone(), any_bytes()]);
-            Some(Walker::build(&then_any, true, &mut budget, building)?)
+            Some(Walker::build(
+                &then_any,
+                Way::Backward,
+                &mut budget,
+                building,
+            )?)
         };
         let mut root = node(tree, &mut budget, building)?;
         // The searches of the literals take what the automata left of the
@@ -496,7 +512,7 @@ impl Engine {
             (None, None, _) => length,
             (None, Some(whole), true) => {
                 let mut matched = false;
-                whole.forward(hay, 0, length, |end| matched |= end == length);
+                whole.forward_to_end(hay, 0, length, |end| matched |= end == length);
                 if !matched {
                     return;
                 }
@@ -504,7 +520,7 @@ impl Engine {
             }
             (None, Some(whole), false) => {
                 let mut last = None;
-                whole.forward(hay, start, length, |end| last = Some(end));
+                whole.forward_to_end(hay, start, length, |end| last = Some(end));
                 let Some(end) = last else {
                     return;
                 };
@@ -664,6 +680,28 @@ mod tests {
         let regex = crate::Regex::new(pattern).unwrap();
         let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(hay.len())];
         regex.find(hay.as_bytes(), &mut scratch).unwrap().get(0)
+    }
+
+    /// A walk to the end stops only where every rest of valid UTF-8
+    /// matches: not after `/` in `^/[^/]*$`, which a second `/` refuses,
+    /// nor before a refused character of two to four bytes, nor where a
+    /// single look ahead would keep the state but the largest set does
+    /// not, as with `.?.?` before the end.
+    #[test]
+    fn walks_stop_only_where_every_rest_matches() {
+        assert_eq!(bounds("^/[^/]*$", "/a/b"), None);
+        assert_eq!(bounds("^/[^/]*$", "/ab"), Some(0..3));
+        for (refused, hay) in [("é", "aXé"), ("€", "aX€"), ("😀", "aX😀")] {
+            assert_eq!(bounds(&format!("^a[^{refused}]*$"), hay), None, "{hay}");
+            assert_eq!(
+                bounds(&format!("^a[^{refused}]*"), hay),
+                Some(0..2),
+                "{hay}"
+            );
+        }
+        assert_eq!(bounds("^a.?.?$", "aXYZ"), None);
+        assert_eq!(bounds("^a.?.?", "aXYZ"), Some(0..3));
+        assert_eq!(bounds("^(a)(.?.?)$", "aXYZ"), None);
     }
 
     /// The literals a match begins with give its start: candidates that

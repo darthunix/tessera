@@ -104,9 +104,10 @@ impl Regex {
     ///   times its upper count, or times one more than its lower count
     ///   when it has no upper count;
     /// - automata past 4 MiB of memory, all of the pattern's together:
-    ///   the automaton of the whole pattern, one to find the leftmost
-    ///   start, and two for each concatenation of PostgreSQL's tree of
-    ///   it, as the pattern's anchors need them;
+    ///   the automaton of the whole pattern, with a bit for each of its
+    ///   states that tells whether every rest matches from it, one to
+    ///   find the leftmost start, and two for each concatenation of
+    ///   PostgreSQL's tree of it, as the pattern's anchors need them;
     /// - a building of one of them past its share of 16 MiB: the 16 MiB
     ///   are shared out among the automata equally, and an automaton
     ///   whose alphabet has more than four classes of bytes, characters
