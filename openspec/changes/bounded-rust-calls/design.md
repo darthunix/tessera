@@ -897,19 +897,20 @@ in its documentation.
   the harnesses' limit of 25 minutes; the property tests take the links
   from a cursor of any value over a new index of the pass's own header,
   its buckets cleared or of any bytes, under Miri too, and the links are
-  the same code as a regrowth in one call. A whole pass against a model
-  in one harness, P3 over four chunks, ran past half an hour, so the
-  results of whole passes are compared with models written apart from
-  the code by the property tests instead: for P3, every key cleared and
-  every other byte as it was, and the count; for P4, every record found
-  by its keys through the new index, next to each other in their chain,
-  the count, and the chunks' bytes but the next fields as they were; for
-  P5 and P6, the filter's words, the OR of the bits of every record's
-  hash. These proofs run over a region of the proofs that keeps its
-  stores: up to four chunks of two records, and an index of the least
-  size, 1024 buckets (`MIN_BUCKETS`), of which it keeps the header's
-  bytes and the buckets written, any value for the others until the
-  buckets are cleared and 0 after, so that no proof walks 4 KiB. The
+  the same code as a regrowth in one call. The maintainer accepted that
+  they are shown by the tests, on 2026-12-01. A whole pass against a
+  model in one harness, P3 over four chunks, ran past half an hour, so
+  the results of whole passes are compared with models written apart
+  from the code by the property tests instead: for P3, every key cleared
+  and every other byte as it was, and the count; for P4, every record
+  found by its keys through the new index, next to each other in their
+  chain, the count, and the chunks' bytes but the next fields as they
+  were; for P5 and P6, the filter's words, the OR of the bits of every
+  record's hash. These proofs run over a region of the proofs that keeps
+  its stores: up to four chunks of two records, and an index of the
+  least size, 1024 buckets (`MIN_BUCKETS`), of which it keeps the
+  header's bytes and the buckets written, any value for the others until
+  the buckets are cleared and 0 after, so that no proof walks 4 KiB. The
   pieces take one or two records and two or four chunks, so that these
   tables are walked in several pieces. It lives beside `AnyRegion`,
   which answers every load with any value and only shows memory safety;
