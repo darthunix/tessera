@@ -503,11 +503,12 @@ Will be:
   with the flag read through the pointer, and writes the state back.
 - **The loop**, in C. A macro runs a call in pieces to its end: the turn
   with the call's loop name, then the call, again while the call returns
-  `done` false, and last a check. The turn comes before every call, the
-  first too, so a test reaches a call in pieces through its turn even
-  when the call ends its work at once. The last check sees a cancel that
-  came during the last piece, before the work that follows. The turn and
-  the macro move to a header of the runtime,
+  `done` false, and last a check: `tess_loop_pieces(loop, done, call)`,
+  where `call` makes the call and reports its status. The turn comes
+  before every call, the first too, so a test reaches a call in pieces
+  through its turn even when the call ends its work at once. The last
+  check sees a cancel that came during the last piece, before the work
+  that follows. The turn and the macro move to a header of the runtime,
   `include/tessera/runtime_loop.h`, which the nodes, `runtime/spill.c`
   and the Parquet module include. That move is a commit of its own. L1
   to L9 take the turn at each of their turns, every 64 rows or every
@@ -1096,7 +1097,7 @@ Each step is a pull request.
 - `test/tessera_table_test.c`, `test/tessera_rows_test.c`,
   `test/tessera_kernels_module_test.c`: the C tests of the changed
   calls; `test/tessera_interrupt_test.c`: the mode that sets the flag
-  alone.
+  alone, and a call in pieces of its own run through the loop macro.
 - `.github/entry-points.txt`, `.github/scripts/check-entry-points.sh`,
   `.github/scripts/test-check-entry-points.sh`,
   `.github/workflows/ci.yml`: the list, its check and the check's test.

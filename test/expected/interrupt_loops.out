@@ -30,6 +30,118 @@ LOAD 'tessera_kernels';
 \getenv abs_srcdir PG_ABS_SRCDIR
 \set loop_watch :abs_srcdir '/sql/include/loop_watch.sql'
 \set ECHO none
+-- The loop of a call in pieces, over the test module's own call, of
+-- its pieces in all, failing at the piece fail_at, 0 for none, its last
+-- piece marking a cancel pending with cancel_last; with flag,
+-- InterruptPending set alone at every turn, so that the call stops
+-- after every piece. Each run gives its outcome, the calls and the
+-- turns it took, and whether the code right after the loop ran: a
+-- cancel of the last piece is raised by the loop's last check, before
+-- that code.
+CREATE FUNCTION interrupt_pieces(integer, integer, boolean) RETURNS integer
+AS :'interrupt_test', 'tessera_test_interrupt_pieces' LANGUAGE C STRICT;
+CREATE FUNCTION interrupt_piece_calls() RETURNS integer
+AS :'interrupt_test', 'tessera_test_interrupt_piece_calls' LANGUAGE C STRICT;
+CREATE FUNCTION interrupt_after_pieces() RETURNS integer
+AS :'interrupt_test', 'tessera_test_interrupt_after_pieces' LANGUAGE C STRICT;
+CREATE FUNCTION pieces_run(library text, pieces integer, fail_at integer,
+    cancel_last boolean, flag boolean) RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+    outcome text;
+BEGIN
+    PERFORM interrupt_loop(library, 'test pieces', 0, flag, false);
+    BEGIN
+        outcome := format('done in %s pieces', interrupt_pieces(pieces, fail_at, cancel_last));
+    EXCEPTION
+        WHEN query_canceled THEN
+            outcome := SQLSTATE;
+        WHEN others THEN
+            outcome := SQLSTATE;
+    END;
+    outcome := format('%s, %s calls, %s turns, after the loop %s', outcome,
+        interrupt_piece_calls(), interrupt_turns(), interrupt_after_pieces());
+    PERFORM interrupt_loop(library, NULL, 0, false, false);
+    RETURN outcome;
+END $$;
+-- One piece, then several in one call, then a call a piece with the
+-- flag.
+SELECT pieces_run(:'loop_module', 1, 0, false, false);
+                      pieces_run                      
+------------------------------------------------------
+ done in 1 pieces, 1 calls, 1 turns, after the loop 1
+(1 row)
+
+SELECT pieces_run(:'loop_module', 5, 0, false, false);
+                      pieces_run                      
+------------------------------------------------------
+ done in 5 pieces, 1 calls, 1 turns, after the loop 1
+(1 row)
+
+SELECT pieces_run(:'loop_module', 5, 0, false, true);
+                      pieces_run                      
+------------------------------------------------------
+ done in 5 pieces, 5 calls, 5 turns, after the loop 1
+(1 row)
+
+-- A piece that fails ends the loop at once, in the first call and in
+-- the third.
+SELECT pieces_run(:'loop_module', 5, 3, false, false);
+                pieces_run                 
+-------------------------------------------
+ XX000, 1 calls, 1 turns, after the loop 0
+(1 row)
+
+SELECT pieces_run(:'loop_module', 5, 3, false, true);
+                pieces_run                 
+-------------------------------------------
+ XX000, 3 calls, 3 turns, after the loop 0
+(1 row)
+
+-- A cancel during the last piece, of a call of one piece, of a call of
+-- several and of the last of several calls: the loop's last check
+-- raises it.
+SELECT pieces_run(:'loop_module', 1, 0, true, false);
+                pieces_run                 
+-------------------------------------------
+ 57014, 1 calls, 1 turns, after the loop 0
+(1 row)
+
+SELECT pieces_run(:'loop_module', 5, 0, true, false);
+                pieces_run                 
+-------------------------------------------
+ 57014, 1 calls, 1 turns, after the loop 0
+(1 row)
+
+SELECT pieces_run(:'loop_module', 5, 0, true, true);
+                pieces_run                 
+-------------------------------------------
+ 57014, 5 calls, 5 turns, after the loop 0
+(1 row)
+
+-- A cancel at the first turn, which the call sees after its first
+-- piece, and at the third, the flag set at the turns before it.
+SELECT loop_cancelled(:'loop_module', 'test pieces', 'SELECT interrupt_pieces(5, 0, false)');
+   loop_cancelled   
+--------------------
+ 57014 after 1 turn
+(1 row)
+
+SELECT loop_cancelled(:'loop_module', 'test pieces', 'SELECT interrupt_pieces(5, 0, false)', 3, true);
+   loop_cancelled    
+---------------------
+ 57014 after 3 turns
+(1 row)
+
+SELECT interrupt_piece_calls();
+ interrupt_piece_calls 
+-----------------------
+                     3
+(1 row)
+
+DROP FUNCTION pieces_run(text, integer, integer, boolean, boolean),
+    interrupt_after_pieces(), interrupt_piece_calls(),
+    interrupt_pieces(integer, integer, boolean);
 -- 20000 keys, each once on the inner side and twice on the outer, with
 -- text on both; and 200000 groups.
 CREATE TABLE loop_inner (k int, t text) WITH (autovacuum_enabled = off);
