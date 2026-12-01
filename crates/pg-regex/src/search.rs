@@ -122,8 +122,8 @@ fn node(tree: &Tree, budget: &mut usize, building: usize) -> Result<Node, Refusa
             Node::Capture(*group, Box::new(node(tree, budget, building)?))
         }
         Tree::Concat(left, right) => Node::Concat {
-            left_forward: Walker::new(&tree_hir(left), false, budget, building)?,
-            right_backward: Walker::new(&tree_hir(right), true, budget, building)?,
+            left_forward: Walker::build(&tree_hir(left), false, budget, building)?,
+            right_backward: Walker::build(&tree_hir(right), true, budget, building)?,
             left: Box::new(node(left, budget, building)?),
             right: Box::new(node(right, budget, building)?),
         },
@@ -149,6 +149,21 @@ fn concats(tree: &Tree) -> usize {
     }
 }
 
+/// Whether the engine walks the whole pattern forward: for the last end
+/// without `$`, and with both anchors for the check of a match that no
+/// division checks.
+fn forward(parsed: &Parsed, tree: &Tree) -> bool {
+    let divided = parsed.start && parsed.end && concat_on_top(tree);
+    !parsed.end || (parsed.start && !divided)
+}
+
+/// The automata the engine builds, among which the memory of building
+/// is shared out: the whole pattern forward, the leftmost start without
+/// `^`, and two for each concatenation.
+fn automata(parsed: &Parsed, tree: &Tree) -> usize {
+    usize::from(forward(parsed, tree)) + usize::from(!parsed.start) + 2 * concats(tree)
+}
+
 /// A compiled pattern's automata.
 #[derive(Clone, Debug)]
 pub(crate) struct Engine {
@@ -168,27 +183,24 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub(crate) fn new(parsed: &Parsed, tree: &Tree) -> Result<Engine, Refusal> {
-        let divided = parsed.start && parsed.end && concat_on_top(tree);
-        // The last end needs the whole pattern forward, and so does the
-        // check of a match tied to both ends that no division checks.
-        let forward = !parsed.end || (parsed.start && !divided);
-        let automata = usize::from(forward) + usize::from(!parsed.start) + 2 * concats(tree);
-        let building = BUILDING / automata.max(1);
+    /// Not `new`, as cargo-mutants mutates no function of that name.
+    pub(crate) fn build(parsed: &Parsed, tree: &Tree) -> Result<Engine, Refusal> {
+        let forward = forward(parsed, tree);
+        let building = BUILDING / automata(parsed, tree).max(1);
         let mut budget = MEMORY;
         let whole_hir = hir(&parsed.node);
         let whole = if forward {
-            Some(Walker::new(&whole_hir, false, &mut budget, building)?)
+            Some(Walker::build(&whole_hir, false, &mut budget, building)?)
         } else {
             None
         };
         let leftmost = if parsed.start {
             None
         } else if parsed.end {
-            Some(Walker::new(&whole_hir, true, &mut budget, building)?)
+            Some(Walker::build(&whole_hir, true, &mut budget, building)?)
         } else {
             let then_any = Hir::concat(vec![whole_hir, any_bytes()]);
-            Some(Walker::new(&then_any, true, &mut budget, building)?)
+            Some(Walker::build(&then_any, true, &mut budget, building)?)
         };
         Ok(Engine {
             end: parsed.end,
@@ -310,6 +322,45 @@ fn divide(
             };
             divide(left, hay, begin, middle, bits, captures)
                 && divide(right, hay, middle, end, bits, captures)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse::parse;
+    use crate::tree::tree;
+
+    /// The automata and the concatenations counted on the tree, by which
+    /// the memory of building is shared out, are those the engine builds
+    /// and whose divisions walk, under each pair of anchors.
+    #[test]
+    fn the_automata_counted_are_those_built() {
+        for (pattern, automata_built, concatenations) in [
+            ("a", 2, 0),
+            ("^a", 1, 0),
+            ("a$", 1, 0),
+            ("^a$", 1, 0),
+            ("(a)(b)", 4, 1),
+            ("^(a)(b)", 3, 1),
+            ("(a)(b)$", 3, 1),
+            ("^(a)(b)$", 2, 1),
+            ("^((a)(b))$", 2, 1),
+            ("(a)(b)(c)", 6, 2),
+            ("((a)(b))((c)(d))", 8, 3),
+            (r"^https?://(?:www\.)?([^/]+)/.*$", 4, 2),
+        ] {
+            let parsed = parse(pattern).unwrap();
+            let tree = tree(&parsed.node);
+            assert_eq!(automata(&parsed, &tree), automata_built, "{pattern:?}");
+            assert_eq!(concats(&tree), concatenations, "{pattern:?}");
+            let (walks, concats) = Engine::build(&parsed, &tree).unwrap().walks();
+            assert_eq!(
+                (walks, concats),
+                (automata_built as u64, concatenations as u64),
+                "{pattern:?}"
+            );
         }
     }
 }

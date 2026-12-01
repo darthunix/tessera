@@ -91,8 +91,9 @@ impl Walker {
     /// determinization within `building` for an alphabet of up to four
     /// classes of bytes and a share of it for more: each state's set is
     /// walked once a class, so the time grows as the memory times the
-    /// classes.
-    pub(crate) fn new(
+    /// classes. Not `new`, as cargo-mutants mutates no function of that
+    /// name.
+    pub(crate) fn build(
         expression: &Hir,
         reverse: bool,
         budget: &mut usize,

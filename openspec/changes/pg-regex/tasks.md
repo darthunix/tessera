@@ -92,7 +92,7 @@ evidence.
       commit with its count, then, still above, a stop for the
       maintainer's decision. Check: the counts of the plan, kept in the
       pull request's Performance item
-- [ ] 2.10 The crate's mutants all caught by its tests, the corpus
+- [x] 2.10 The crate's mutants all caught by its tests, the corpus
       among them, or named, as the mutants job of a pull request judges
       them. Check: `cargo mutants -p pg-regex --test-package pg-regex`
 

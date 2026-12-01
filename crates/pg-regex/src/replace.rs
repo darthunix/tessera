@@ -73,6 +73,12 @@ impl Replacement {
     /// The replacement of `text`, read as PostgreSQL reads it.
     #[must_use]
     pub fn new(text: &str) -> Replacement {
+        Replacement::read(text)
+    }
+
+    /// The reading of [`new`](Replacement::new), a function of its own as
+    /// cargo-mutants mutates no function named `new`.
+    fn read(text: &str) -> Replacement {
         let bytes = text.as_bytes();
         let mut parts = Vec::new();
         let mut at = 0;
