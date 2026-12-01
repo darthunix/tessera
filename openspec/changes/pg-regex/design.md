@@ -686,14 +686,15 @@ tool of the measurement plan.
   build, as 25 groups of `(.+)` joined by `/`, is refused, and
   PostgreSQL runs it.
 - [The threshold is tight] → counted: 13.4 cycles a byte for Q29's
-  pattern, above the threshold. The walk's loop is 11 instructions a
-  step, each step waiting some 5 cycles for the load of the step
-  before, and the pattern walks about 2.2 steps a byte, most of them in
-  the two walks of whole pieces by its right parts. The literals before
-  the automata, the division in PostgreSQL's order within a budget and
-  the walks that stop where every rest matches cut the steps, for every
-  pattern they apply to, not for Q29's alone; by the count of steps
-  Q29's pattern takes about 0.55 a byte.
+  pattern at the first count, 13.46 counted again beside each way, above
+  the threshold. The walk's loop is 11 instructions a step, each step
+  waiting some 5 cycles for the load of the step before, and the pattern
+  walks about 2.2 steps a byte, most of them in the two walks of whole
+  pieces by its right parts. The literals before the automata, the
+  division in PostgreSQL's order within a budget and the walks that stop
+  where every rest matches cut the steps, for every pattern they apply
+  to, not for Q29's alone; counted, Q29's pattern takes 0.51 steps a
+  byte and 2.77 cycles.
 - [Three automata a concatenation take more memory and more building
   than two, and the right part forward can be far larger than the
   right part back] → the third is built last and given up where it

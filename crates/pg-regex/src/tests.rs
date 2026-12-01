@@ -536,8 +536,9 @@ fn trees() {
         )
     );
     // PostgreSQL keeps a plain part that matches only the empty piece,
-    // `a{0}` here or the `^` the crate takes apart; the crate keeps the
-    // first and drops the second, which divides every match the same.
+    // `a{0}` here, or a `^` or `$` alone that the crate takes apart; the
+    // crate keeps the first and drops the others, which divides every
+    // match the same.
     assert_eq!(
         tree_of("a{0}(b)"),
         concat(plain("a{0}"), capture(1, plain("b")))

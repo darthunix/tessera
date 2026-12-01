@@ -11,10 +11,11 @@
 //! that does not capture, with one inside, is the tree of its contents.
 //! Every other part is plain.
 //!
-//! PostgreSQL also keeps a plain node for a prefix that matches only the
-//! empty piece, such as the `^` the crate takes apart; such a node gives
-//! itself the empty piece in every division, so the crate drops it and
-//! divides every match the same.
+//! PostgreSQL also keeps a plain node for a `^` alone before the first
+//! group and for a `$` alone after the last. The crate takes the anchors
+//! apart; such a node takes the empty piece in every division, so the
+//! crate drops it and divides every match the same. Any other part that
+//! matches only the empty piece, as `a{0}`, keeps its node.
 
 use crate::parse::Node;
 
