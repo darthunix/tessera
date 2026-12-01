@@ -912,7 +912,14 @@ in its documentation.
   header's bytes and the buckets written, any value for the others until
   the buckets are cleared and 0 after, so that no proof walks 4 KiB. The
   pieces take one or two records and two or four chunks, so that these
-  tables are walked in several pieces. It lives beside `AnyRegion`,
+  tables are walked in several pieces. Each harness unwinds its loops
+  no further than they need, three times for a walk of two records. The
+  walk's loops are nested, so their copies grow as the square of the
+  bound: at a bound of ten, which a search of the seven phases and the
+  rig's loop over a chunk's nine words asked, a proof took up to 27 GB
+  and a runner of CI has 16. So the phase of a cursor is decoded by a
+  match, and the rig has no loop longer than the walk's. It lives
+  beside `AnyRegion`,
   which answers every load with any value and only shows memory safety;
   it lives in the proofs' module, under the contract's rules "One way to
   memory" and "Unsafe code where it is proven".
