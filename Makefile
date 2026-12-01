@@ -46,6 +46,8 @@ rust-check:
 	$(CARGO) test --locked -p relhash --no-default-features
 	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --locked -p relhash --no-default-features --no-deps
 	$(CARGO) test --locked -p pmu --features serde
+	$(CARGO) clippy --locked -p pg-regex-check --all-targets --features steps -- -D warnings
+	$(CARGO) test --locked -p pg-regex-check --features steps
 	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --locked -p pmu --all-features --no-deps
 
 # Every mutant of the Rust crates (.cargo/mutants.toml): hours; CI runs
