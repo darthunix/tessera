@@ -17,6 +17,12 @@ pmu.workspace = true
 postgres.workspace = true
 tessera-pgtool.workspace = true
 
+# The crate's own count of steps for `count --steps`, by its feature
+# `model`: apart from the build that counts cycles, whose walks it would
+# slow.
+[features]
+steps = ["pg-regex/model"]
+
 [dev-dependencies]
 tempfile.workspace = true
 

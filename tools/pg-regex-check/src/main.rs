@@ -20,7 +20,10 @@
 //! The counters need root on macOS: build the tool with `cargo build
 //! --release -p pg-regex-check`, then run `sudo -n
 //! target/release/pg-regex-check count <file>`. A run stops past five
-//! minutes.
+//! minutes. `cargo run --release -p pg-regex-check --features steps --
+//! count --steps <file>` gives the crate's own count of steps instead,
+//! with no counters; a build with that feature counts no cycles, as the
+//! count of steps would slow its walks.
 
 mod compare;
 mod corpus;
@@ -75,12 +78,16 @@ enum Command {
         /// How many of its first values that are not empty.
         #[arg(long, default_value_t = 1_000_000)]
         rows: usize,
-        /// A pattern counted, the plan's three when none is given.
+        /// A pattern counted, the plan's set when none is given.
         #[arg(long = "pattern")]
         patterns: Vec<String>,
         /// The replacement.
         #[arg(long, default_value = r"\1")]
         replacement: String,
+        /// The crate's own count of steps instead of the counters, in a
+        /// build with `--features steps`.
+        #[arg(long)]
+        steps: bool,
     },
 }
 
@@ -164,6 +171,7 @@ fn main() -> Result<()> {
             rows,
             mut patterns,
             replacement,
+            steps,
         } => {
             if patterns.is_empty() {
                 patterns = count::PATTERNS
@@ -171,7 +179,7 @@ fn main() -> Result<()> {
                     .map(|&pattern| pattern.into())
                     .collect();
             }
-            count::run(&file, &column, rows, &patterns, &replacement)
+            count::run(&file, &column, rows, &patterns, &replacement, steps)
         }
     }
 }

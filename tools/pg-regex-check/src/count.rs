@@ -3,7 +3,9 @@
 //! apart, by the counters of `pmu`, over the first values of a column of
 //! a Parquet file that are not empty, as Q29's clause leaves them: by
 //! default those of `Referer` in ClickBench's `hits.parquet`, which the
-//! repository does not keep.
+//! repository does not keep. With `--steps`, in a build with the feature
+//! `steps`, it gives the crate's own count of steps instead, which needs
+//! no counters.
 
 use std::fs::File;
 use std::path::Path;
@@ -17,12 +19,24 @@ use parquet::arrow::arrow_reader::{ArrowReaderOptions, ParquetRecordBatchReaderB
 use pg_regex::{Captures, Regex, Replacement};
 use pmu::{Counters, Reading};
 
-/// The patterns of the plan: Q29's, its start alone, and one without an
-/// anchor.
+/// The patterns of the plan: Q29's; its start alone; a class without a
+/// literal; a literal without an anchor; a literal that is rare; several
+/// groups; a tail `.*` without `$`; a match from a literal to the end; a
+/// literal after `^` and further in;
+/// and two built to reach a budget, candidates that fail and a division
+/// whose right part fails from many candidates.
 pub const PATTERNS: &[&str] = &[
     r"^https?://(?:www\.)?([^/]+)/.*$",
     r"^https?://([^/]+)",
     "[0-9]+",
+    "google",
+    "wikipedia",
+    r"^(https?)://([^/]+)(/[^?]*)",
+    "http.*",
+    "google[^?]*",
+    "^http.*yandex",
+    "a.*[@#]",
+    "^(.*)a*ba*$",
 ];
 /// The strings of a batch, as Tessera's batches hold rows.
 const BATCH: usize = 64;
@@ -274,14 +288,60 @@ fn line(what: &str, readings: &[Reading], bytes: usize, strings: usize) -> Strin
     )
 }
 
+/// The crate's own count of the steps of a pattern's calls over the
+/// strings, in batches as the count of cycles takes them: the match's
+/// and the replacement's.
+#[cfg(feature = "steps")]
+fn steps(
+    pattern: &str,
+    replacement: &str,
+    strings: &Strings,
+    started: Instant,
+) -> Result<(pg_regex::count::Count, pg_regex::count::Count)> {
+    use pg_regex::count::{Count, counted};
+
+    let regex = Regex::new(pattern).with_context(|| format!("the crate refuses {pattern:?}"))?;
+    let replacing = Replacement::new(replacement);
+    let haystacks = strings.slices();
+    let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+    let mut scratch = vec![0; Regex::scratch_words(longest)];
+    let mut answers = [Captures::default(); BATCH];
+    let mut ends = [0; BATCH];
+    let mut buffer = Vec::new();
+    let (mut found, mut replaced) = (Count::default(), Count::default());
+    for chunk in haystacks.chunks(BATCH) {
+        let answers = &mut answers[..chunk.len()];
+        let (done, one) = counted(|| regex.find_batch(chunk, &mut scratch, answers));
+        done?;
+        buffer.resize(buffer.len().max(replacing.length(chunk, answers)?), 0);
+        let (done, two) = counted(|| {
+            let length = replacing.length(chunk, answers)?;
+            replacing.write(
+                chunk,
+                answers,
+                &mut buffer[..length],
+                &mut ends[..chunk.len()],
+            )
+        });
+        done?;
+        found.steps += one.steps;
+        found.words += one.words;
+        replaced.steps += two.steps;
+        within(started)?;
+    }
+    Ok((found, replaced))
+}
+
 /// Counts each pattern with `replacement` over the first `rows` values of
-/// `column` in the Parquet file `file` that are not empty.
+/// `column` in the Parquet file `file` that are not empty: its cycles and
+/// instructions, or with `steps` the crate's own count of steps.
 pub fn run(
     file: &Path,
     column: &str,
     rows: usize,
     patterns: &[String],
     replacement: &str,
+    steps: bool,
 ) -> Result<()> {
     let started = Instant::now();
     if rows == 0 {
@@ -295,6 +355,32 @@ pub fn run(
             "{} holds no value of {column} that is not empty",
             file.display()
         );
+    }
+    if steps {
+        #[cfg(not(feature = "steps"))]
+        bail!("--steps needs the build with --features steps");
+        #[cfg(feature = "steps")]
+        {
+            println!(
+                "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}: the crate's steps",
+                bytes as f64 / count as f64
+            );
+            for pattern in patterns {
+                let (found, replaced) = self::steps(pattern, replacement, &strings, started)?;
+                let a = |steps: u64| (steps as f64 / bytes as f64, steps as f64 / count as f64);
+                let (byte, string) = a(found.steps);
+                let (replaced_byte, replaced_string) = a(replaced.steps);
+                println!(
+                    "{pattern:?} by {replacement:?}: match {byte:.3} steps a byte, {string:.1} a string, {} words; replacement {replaced_byte:.3} a byte, {replaced_string:.1} a string",
+                    found.words
+                );
+            }
+            return Ok(());
+        }
+    }
+    // The crate's count of steps rides in this build's walks.
+    if cfg!(feature = "steps") {
+        bail!("this build counts steps: build without --features steps to count cycles");
     }
     let counters = Counters::open()?;
     println!(
@@ -406,6 +492,42 @@ mod tests {
                 .slices(),
             [b"ab", b"cd"]
         );
+    }
+
+    /// The steps of a set of strings are those the crate counts for the
+    /// same calls over the same batch.
+    #[cfg(feature = "steps")]
+    #[test]
+    fn the_steps_are_the_crates_count() {
+        use pg_regex::count::counted;
+
+        let values: [&[u8]; 3] = [b"http://www.example.com/a", b"ftp://x/", b""];
+        let mut strings = Strings {
+            bytes: Vec::new(),
+            ends: Vec::new(),
+        };
+        for value in values {
+            strings.bytes.extend_from_slice(value);
+            strings.ends.push(strings.bytes.len());
+        }
+        let pattern = PATTERNS[0];
+        let (found, replaced) = steps(pattern, r"\1", &strings, Instant::now()).unwrap();
+
+        let regex = Regex::new(pattern).unwrap();
+        let replacing = Replacement::new(r"\1");
+        let mut scratch = vec![0; Regex::scratch_words(24)];
+        let mut answers = [Captures::default(); 3];
+        let (done, one) = counted(|| regex.find_batch(&values, &mut scratch, &mut answers));
+        done.unwrap();
+        let mut buffer = vec![0; replacing.length(&values, &answers).unwrap()];
+        let mut ends = [0; 3];
+        let (done, two) = counted(|| {
+            let length = replacing.length(&values, &answers)?;
+            replacing.write(&values, &answers, &mut buffer[..length], &mut ends)
+        });
+        done.unwrap();
+        assert_eq!((found, replaced.steps), (one, two.steps));
+        assert!(found.steps > 0 && replaced.steps > 0);
     }
 
     #[test]

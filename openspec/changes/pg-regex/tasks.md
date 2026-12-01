@@ -94,7 +94,7 @@ evidence.
 - [x] 2.10 The crate's mutants all caught by its tests, the corpus
       among them, or named, as the mutants job of a pull request judges
       them. Check: `cargo mutants -p pg-regex --test-package pg-regex`
-- [ ] 2.11 `count` over the set of patterns of the measurement plan,
+- [x] 2.11 `count` over the set of patterns of the measurement plan,
       and `--steps`, the crate's own count of steps a byte over the
       same strings, in a build with the feature `model` apart from the
       one that counts cycles. Check: the steps of the set, and its
