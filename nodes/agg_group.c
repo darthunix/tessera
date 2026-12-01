@@ -158,13 +158,20 @@ regrow_table(TessAggState *state, uint64 groups)
 	Size		old_size;
 	Size		size;
 	void	   *index;
+	uint64		pass[TESS_TABLE_PASS_STATE_WORDS] = {0};
+	bool		done;
 
 	/* find_or_insert stopped at half the buckets, over existing chunks. */
 	Assert(groups > 0 && state->table.nchunks > 0);
 	index = new_index(state, groups * 2, &size);
 
-	check(state, state->kernels->table_regrow(&state->table, index, size,
-											  groups * 2, &state->status));
+	/* The table stays over the old index until the last call. */
+	tess_loop_pieces("regrow", done,
+					 check(state, state->kernels->table_regrow(&state->table, index, size,
+															   groups * 2, pass,
+															   TESS_TABLE_PASS_STATE_WORDS,
+															   &InterruptPending, &done,
+															   &state->status)));
 	state->table_bytes = state->table_bytes - state->table.index_len + size;
 	old_size = state->table.index_len;
 	state->table.index = index;

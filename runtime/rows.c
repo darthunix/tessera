@@ -594,13 +594,19 @@ void
 tess_rows_clear_key(TessRows *rows, int key)
 {
 	uint64		count;
+	uint64		state[TESS_TABLE_PASS_STATE_WORDS] = {0};
+	bool		done;
 
 	check_rows(rows);
 	if (rows->kernels->table_clear_key == NULL)
 		elog(ERROR, "Tessera rows require the kernel that clears a key");
 	if (rows->table.nchunks == 0)
 		return;
-	check(rows, rows->kernels->table_clear_key(&rows->table, key, &count, &rows->status));
+	tess_loop_pieces("clear key", done,
+					 check(rows, rows->kernels->table_clear_key(&rows->table, key, &count,
+																state, TESS_TABLE_PASS_STATE_WORDS,
+																&InterruptPending, &done,
+																&rows->status)));
 	if (count != rows->records)
 		elog(ERROR, "Tessera rows hold " UINT64_FORMAT " records, the key was cleared in " UINT64_FORMAT,
 			 rows->records, count);

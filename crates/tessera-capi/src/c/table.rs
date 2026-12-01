@@ -13,6 +13,7 @@ use std::slice;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
+use tessera_core::pieces::Step;
 use tessera_core::{ColumnReader, RowMask, RowMaskView, check_rows};
 use tessera_kernels::accumulate::{self, Combine, ExtremeSlot, Fold, MAX_SUMS, Slot, SumSlot};
 use tessera_kernels::column_keys::normalize_word;
@@ -20,7 +21,7 @@ use tessera_kernels::phases::{COUNTER_WORDS, Participant, SharedCounters, StopWo
 use tessera_kernels::table::{
     Appended, Batch, CHUNK_HEADER, ChunkWriter, Chunks, Cursor, FORMAT_VERSION, HEADER_SIZE,
     KEY_SLOT, KeySource, MAX_KEYS, MAX_PAYLOAD_COLUMNS, Marks, Matches, MatchesView, MergeStop,
-    Partitions, PayloadColumns, RECORD_HASH_OFFSET, RECORD_HEADER, RECORD_NEXT_OFFSET,
+    Partitions, Pass, PayloadColumns, RECORD_HASH_OFFSET, RECORD_HEADER, RECORD_NEXT_OFFSET,
     RECORD_NULL_BITS_OFFSET, RECORD_SIZE_OFFSET, Table, TableConfig, TableMut, UNIT_BITS,
     VERSION_OFFSET, bloom::SharedFilter, index_size, mark, mark_words, payload_null_words,
     record_bytes, scan_unmarked,
@@ -30,6 +31,7 @@ use super::args::reader;
 use super::column::DatumColumn;
 use super::decimal::{PartialColumn, SumColumn, SumInput};
 use super::mask::Mask;
+use super::pieces::{self, SigAtomic};
 use super::shared_spill::{SpillWeights, check_aligned};
 use super::status::{Code, Status, guard};
 use crate::{DatumInt32Column, DatumInt64Column};
@@ -382,6 +384,124 @@ pub(super) unsafe fn slots<'a, T>(
     ensure!(!pointer.is_null(), "null {what}");
     // SAFETY: the caller's contract, for `'a`.
     Ok(unsafe { slice::from_raw_parts_mut(pointer, nrows) })
+}
+
+/// `TESS_TABLE_PASS_STATE_WORDS`: the words of the state of a pass in
+/// pieces over a table, as [`PassState`] lays them out.
+pub const PASS_STATE_WORDS: usize = 5;
+
+/// Which pass a state is of, the first word of its state, so that the
+/// state of one pass fails the check of another's: the kind in the low
+/// byte, and above it the version of the state's layout, 1.
+#[derive(Clone, Copy)]
+#[repr(u64)]
+enum PassKind {
+    ClearKey = 0x101,
+    Regrow = 0x102,
+    Bloom = 0x103,
+    SharedBloom = 0x104,
+}
+
+/// The state of a pass in pieces over a table, in the caller's
+/// [`PASS_STATE_WORDS`] words: the version and the kind of the pass, the
+/// count of chunks it started on, the two words of its [`Pass`], and the
+/// count of pieces it did. Zeros start a pass.
+struct PassState {
+    chunks: usize,
+    pass: Pass,
+    pieces: u64,
+}
+
+impl PassState {
+    /// The state in `words`, for a pass of `kind` over `chunks` chunks: a
+    /// state of zeros starts the pass; any other must be of the same kind
+    /// and count of chunks. The cursor is checked by each piece.
+    fn read(words: &[u64], kind: PassKind, chunks: usize) -> Result<Self> {
+        if words.iter().all(|&word| word == 0) {
+            return Ok(Self {
+                chunks,
+                pass: Pass::start(),
+                pieces: 0,
+            });
+        }
+        let &[tag, started, place0, place1, pieces] = words else {
+            bail!("a pass's state of {} words", words.len());
+        };
+        ensure!(
+            tag == kind as u64,
+            "a pass's state of another pass or version, {tag:#x}"
+        );
+        ensure!(
+            started == chunks as u64,
+            "a pass's state over {started} chunks, given {chunks}"
+        );
+        Ok(Self {
+            chunks,
+            pass: Pass::from_raw([place0, place1]),
+            pieces,
+        })
+    }
+
+    /// Write the state back into `words`.
+    fn write(&self, words: &mut [u64], kind: PassKind) {
+        let [place0, place1] = self.pass.raw();
+        words.copy_from_slice(&[kind as u64, self.chunks as u64, place0, place1, self.pieces]);
+    }
+}
+
+/// A pass in pieces as the driver steps it: `piece` does one piece at the
+/// cursor and says whether the pass is done.
+struct PassMachine<F> {
+    pass: Pass,
+    piece: F,
+}
+
+impl<F: FnMut(&mut Pass) -> std::result::Result<bool, tessera_kernels::table::Error>> Step
+    for PassMachine<F>
+{
+    type Error = tessera_kernels::table::Error;
+
+    fn step(&mut self) -> std::result::Result<bool, Self::Error> {
+        (self.piece)(&mut self.pass)
+    }
+}
+
+/// One call of a pass in pieces of `kind` over `table`'s chunks, `piece`
+/// doing a piece, its state in the caller's words, as the spec of
+/// `bounded-calls` says; whether the pass is done is written to `done`.
+///
+/// # Safety
+///
+/// `table` must point to a valid reference; `state` to `state_words`
+/// aligned words that nothing else uses during the call; `pending` as for
+/// [`pieces::drive`]; `done` must be writable.
+unsafe fn run_pass(
+    table: *const TableRef,
+    kind: PassKind,
+    state: *mut u64,
+    state_words: usize,
+    pending: *const SigAtomic,
+    done: *mut bool,
+    piece: impl FnMut(&mut Pass) -> std::result::Result<bool, tessera_kernels::table::Error>,
+) -> Result<()> {
+    // SAFETY: the caller's contract.
+    unsafe {
+        let words = pieces::state_words(state, state_words, PASS_STATE_WORDS)?;
+        let done = output(done, "done")?;
+        let table = table.as_ref().context("a null table")?;
+        let chunks = usize::try_from(table.nchunks).context("a negative chunk count")?;
+        let mut state = PassState::read(words, kind, chunks)?;
+        let mut machine = PassMachine {
+            pass: state.pass,
+            piece,
+        };
+        let most = Pass::most_pieces(chunks);
+        let finished = pieces::drive(&mut machine, &mut state.pieces, most, pending)?;
+        state.pass = machine.pass;
+        state.write(words, kind);
+        done.write(finished);
+        Ok(())
+    }
 }
 
 /// `tess_table_size`: the bytes a table's index needs.
@@ -1471,26 +1591,47 @@ pub unsafe extern "C" fn tess_table_payloads(
 }
 
 /// `tess_table_clear_key`: write 0 into key `key` of every record, its
-/// NULL bit kept; the count of records into `count`.
+/// NULL bit kept, in pieces; the count of records into `count` by the
+/// call that ends the pass.
 ///
 /// # Safety
 ///
-/// `table` as for [`attach_mut`] during the call; `count` must be
-/// writable; `status` as for every entry point.
+/// `table` as for [`attach_mut`] during the call; `count` and `done` must
+/// be writable; `state`, `state_words` and `pending` as for [`run_pass`];
+/// `status` as for every entry point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_table_clear_key(
     table: *const TableRef,
     key: c_int,
     count: *mut u64,
+    state: *mut u64,
+    state_words: usize,
+    pending: *const SigAtomic,
+    done: *mut bool,
     status: *mut Status,
 ) -> Code {
     // SAFETY: the caller's contract.
     unsafe {
         guard(status, || {
-            let mut table = attach_mut(table)?;
+            let mut writer = attach_mut(table)?;
             let key = usize::try_from(key).context("a negative key")?;
             let count = output(count, "count")?;
-            count.write(table.clear_key(key)?);
+            let mut records = None;
+            run_pass(
+                table,
+                PassKind::ClearKey,
+                state,
+                state_words,
+                pending,
+                done,
+                |pass| {
+                    records = writer.clear_key_piece(key, pass)?;
+                    Ok(records.is_some())
+                },
+            )?;
+            if let Some(records) = records {
+                count.write(records);
+            }
             Ok(())
         })
     }
@@ -1737,26 +1878,43 @@ pub unsafe extern "C" fn tess_table_next_unmarked(
 }
 
 /// `tess_table_regrow`: move the table to a new index of `len` bytes at
-/// `index`, for `capacity` records, over the same chunks; the old index is
-/// no longer the table's.
+/// `index`, for `capacity` records, over the same chunks, in pieces; once
+/// the call that ends the pass returns, the old index is no longer the
+/// table's.
 ///
 /// # Safety
 ///
-/// `table` as for [`attach_mut`] during the call; `index` must be aligned to
-/// 8 and valid for reads and writes of `len` bytes that nothing else uses;
-/// `status` as for every entry point.
+/// `table` as for [`attach_mut`] during the call, over the old index until
+/// the pass is done; `index` must be aligned to 8 and valid for reads and
+/// writes of `len` bytes that nothing else uses, the same with the same
+/// `len` and `capacity` for every call of a pass; `state`, `state_words`,
+/// `pending` and `done` as for [`run_pass`]; `status` as for every entry
+/// point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_table_regrow(
     table: *const TableRef,
     index: *mut u8,
     len: usize,
     capacity: u64,
+    state: *mut u64,
+    state_words: usize,
+    pending: *const SigAtomic,
+    done: *mut bool,
     status: *mut Status,
 ) -> Code {
     // SAFETY: the caller's contract.
     unsafe {
         guard(status, || {
-            Ok(attach_mut(table)?.regrow(index, len, capacity)?)
+            let mut writer = attach_mut(table)?;
+            run_pass(
+                table,
+                PassKind::Regrow,
+                state,
+                state_words,
+                pending,
+                done,
+                |pass| writer.regrow_piece(index, len, capacity, pass),
+            )
         })
     }
 }
@@ -2080,26 +2238,41 @@ pub unsafe extern "C" fn tess_table_bloom_words_within(
     }
 }
 
-/// `tess_table_bloom`: fill a Bloom filter with the table's records.
+/// `tess_table_bloom`: fill a Bloom filter with the table's records, in
+/// pieces.
 ///
 /// # Safety
 ///
 /// `table` as for [`attach`] during the call, with no insertion
 /// running; `words` must point to `nwords` writable words that nothing
-/// else accesses; `status` as for every entry point.
+/// else accesses, the same for every call of a pass; `state`,
+/// `state_words`, `pending` and `done` as for [`run_pass`]; `status` as
+/// for every entry point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_table_bloom(
     table: *const TableRef,
     words: *mut u64,
     nwords: usize,
+    state: *mut u64,
+    state_words: usize,
+    pending: *const SigAtomic,
+    done: *mut bool,
     status: *mut Status,
 ) -> Code {
     // SAFETY: the caller's contract.
     unsafe {
         guard(status, || {
-            let table = attach(table)?;
+            let reader = attach(table)?;
             let words = slots(words, nwords, "filter words")?;
-            Ok(table.bloom(words)?)
+            run_pass(
+                table,
+                PassKind::Bloom,
+                state,
+                state_words,
+                pending,
+                done,
+                |pass| reader.bloom_piece(words, pass),
+            )
         })
     }
 }
@@ -2217,29 +2390,50 @@ pub unsafe extern "C" fn tess_bloom_shared_init(
 }
 
 /// `tess_table_try_build_bloom`: build a shared filter of the table's
-/// records unless another participant has claimed it.
+/// records, in pieces, unless another participant has claimed it; whether
+/// this one built it into `built` by the call that ends the pass.
 ///
 /// # Safety
 ///
 /// `table` as for [`attach`] during the call, with no insertion
 /// running; `words` as for [`tess_bloom_shared_init`], other participants
-/// using it too; `built` must point to a writable flag; `status` as for
-/// every entry point.
+/// using it too, the same for every call of a pass; `built` must point to
+/// a writable flag; `state`, `state_words`, `pending` and `done` as for
+/// [`run_pass`]; `status` as for every entry point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_table_try_build_bloom(
     table: *const TableRef,
     words: *mut u64,
     nwords: usize,
     built: *mut bool,
+    state: *mut u64,
+    state_words: usize,
+    pending: *const SigAtomic,
+    done: *mut bool,
     status: *mut Status,
 ) -> Code {
     // SAFETY: the caller's contract.
     unsafe {
         guard(status, || {
-            let table = attach(table)?;
+            let reader = attach(table)?;
             let filter = shared_filter(words, nwords)?;
             let built = output(built, "result")?;
-            built.write(table.try_build_bloom(&filter)?);
+            let mut outcome = None;
+            run_pass(
+                table,
+                PassKind::SharedBloom,
+                state,
+                state_words,
+                pending,
+                done,
+                |pass| {
+                    outcome = reader.try_build_bloom_piece(&filter, pass)?;
+                    Ok(outcome.is_some())
+                },
+            )?;
+            if let Some(outcome) = outcome {
+                built.write(outcome);
+            }
             Ok(())
         })
     }

@@ -240,7 +240,7 @@ The words used below:
       case in `.github/scripts/test-check-entry-points.sh`. Check: the
       script and its test pass, and the test's case of a volatile read
       elsewhere fails as it must
-- [ ] 4.5 The entry points of the passes in pieces, in one commit:
+- [x] 4.5 The entry points of the passes in pieces, in one commit:
       `tess_table_regrow`, `tess_table_clear_key`, `tess_table_bloom`
       and `tess_table_try_build_bloom` in `tessera-capi`, each with its
       state, its count of words, its flag and `done`, through the

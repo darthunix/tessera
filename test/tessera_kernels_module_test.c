@@ -803,10 +803,28 @@ tessera_test_kernels_module_table(PG_FUNCTION_ARGS)
 	if (duplicates != TABLE_ROWS - 16)
 		cycle_failed("build: duplicates", &status);
 
-	/* A larger index over the same chunks: the records keep their offsets. */
+	/*
+	 * A larger index over the same chunks, a piece a call, the flag of a
+	 * pending interrupt set: the records keep their offsets.
+	 */
 	index = palloc(size);
-	if (ops->table_regrow(&table, index, size, TABLE_ROWS * 16, &status) != TESS_OK)
-		cycle_failed("regrow", &status);
+	{
+		uint64		pass[TESS_TABLE_PASS_STATE_WORDS] = {0};
+		volatile sig_atomic_t stop = 1;
+		bool		done = false;
+		int			calls = 0;
+
+		do
+		{
+			if (ops->table_regrow(&table, index, size, TABLE_ROWS * 16, pass,
+								  TESS_TABLE_PASS_STATE_WORDS, &stop, &done,
+								  &status) != TESS_OK)
+				cycle_failed("regrow", &status);
+			calls++;
+		} while (!done);
+		if (calls < 2)
+			cycle_failed("regrow in pieces", &status);
+	}
 	pfree(table.index);
 	table.index = index;
 	table.index_len = size;
