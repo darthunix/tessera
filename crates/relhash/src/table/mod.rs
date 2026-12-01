@@ -778,10 +778,10 @@ impl<'a> TableMut<'a> {
     }
 
     /// Write 0 into key `key` of every record of the chunks, linked or not,
-    /// its NULL bit kept; the count of records is returned. The key then orders no two records that are
-    /// not NULL, and a probe by it no longer finds them: for records nothing
-    /// looks up by their keys, such as a sort's. It is
-    /// [`Self::clear_key_piece`] run to its end.
+    /// its NULL bit kept; the count of records is returned. The key then
+    /// orders no two records that are not NULL, and a probe by it no longer
+    /// finds them: for records nothing looks up by their keys, such as a
+    /// sort's. It is [`Self::clear_key_piece`] run to its end.
     pub fn clear_key(&mut self, key: usize) -> Result<u64> {
         let mut pass = Pass::start();
         loop {

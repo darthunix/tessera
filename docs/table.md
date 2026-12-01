@@ -8,7 +8,8 @@ several processes may do at once, is the capability
 partitions of a table that spills and the Bloom filter of its keys,
 and the phases of a shared build with the words of its spill. This
 guide keeps what other parts build on it: the aggregate states of a
-grouping and sorting records.
+grouping, the passes over the whole table in pieces and sorting
+records.
 
 ## One writer
 
@@ -87,6 +88,44 @@ records, which only the one writer changes:
   group's later rows of the batch go to `rest` too, and the caller takes
   them in order and clears pending.
 
+## Passes over the whole table in pieces
+
+Four calls go over every record of a table: the regrowth of its index
+(`tess_table_regrow`), the clearing of a sort's key
+(`tess_table_clear_key`), a join's Bloom filter (`tess_table_bloom`)
+and a parallel join's shared filter (`tess_table_try_build_bloom`).
+Each is a call in pieces, as `tessera/table.h` says: it does bounded
+pieces of its pass until the pass is done or it finds
+`InterruptPending` set after a piece, so that a cancel ends the pass
+within one piece. The caller runs it through `tess_loop_pieces` of
+`tessera/runtime_loop.h`, under a loop name of its own, which takes a
+turn before every call and checks for interrupts after the last:
+
+```c
+uint64		pass[TESS_TABLE_PASS_STATE_WORDS] = {0};
+bool		done;
+
+tess_loop_pieces("regrow", done,
+				 check(state, kernels->table_regrow(&table, index, size, capacity,
+													pass, TESS_TABLE_PASS_STATE_WORDS,
+													&InterruptPending, &done,
+													&status)));
+```
+
+The state is the caller's: words on its stack, zeroed before the
+loop, alive for the loop alone, passed unchanged to every call and
+opaque to it. Between the calls of a regrowth, a cleared key or a
+join's filter nothing else uses the table; the regrowth's table stays
+over its old index until the last call, and the caller frees the old
+index only then. A pass that an error or a cancel ends half done is
+never resumed, since the error ends the query and its memory with it:
+the regrowth leaves the old index's chains broken by the links of the
+pieces done, a cleared key is cleared in the records of those pieces
+only, and a join's filter is no filter of the table. A shared filter's
+build changes no byte of the table: the other participants probe
+without the filter while it is built, and one that its claimant left
+half built is never found ready.
+
 ## Sorting records
 
 A node that sorts keeps its rows as records whose keys are the sort keys,
@@ -135,4 +174,7 @@ find-or-insert on PMU counters against a chained table with plain
 stores. The benchmark `table_large` adds a table past the cache, where
 the groups `hit`, `miss` and `occupied` also time the Bloom filter check
 alone (`bloom_probe`) and with the probe of the rows it passes
-(`bloom_then_probe`).
+(`bloom_then_probe`). The benchmark `table_passes` times the passes
+over a whole table in one call, and its cases `table_pieces` one piece
+of each at a time; the suite `interrupt_loops` cancels each pass at its
+first, second and last piece.

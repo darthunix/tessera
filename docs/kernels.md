@@ -79,6 +79,36 @@ anything); a violated rule is an error, not undefined behavior, wherever the
 library can detect it (dimensions, null pointers, padding bits), and
 undefined behavior where it cannot (overlap, dangling pointers).
 
+## Calls in pieces
+
+Most entry points do work that their arguments bound: a batch, a chunk,
+a page. A call over a whole input instead, such as the passes over a
+hash table of `tessera/table.h`, is a call in pieces, so that a cancel
+does not wait for its end. It takes, before its status, a state of the
+words its header names, the address of PostgreSQL's
+`InterruptPending` (or `NULL` for none) and `done`. A call does bounded
+pieces until the work is done, and writes `true` to `done`; or, after a
+piece that leaves work, it reads the flag, and if the flag is set it
+writes `false` and returns, and the caller checks for interrupts and
+calls again. A call with no interrupt pending does all its work at once,
+as a call that is not in pieces does.
+
+The state is the caller's memory, like every buffer: zeroed before the
+first call, passed unchanged to every call of the work, opaque, and
+freed when the work is done or abandoned. A count of words other than
+the header's fails before any word is read, and a state that no call
+wrote fails or ends the work within a bounded count of pieces. The
+kernels read the flag only through the pointer, by a volatile read after
+a piece, never write it and never keep it; they still never call
+PostgreSQL, so the `ERROR` of a cancel comes from the caller's check.
+The caller runs every such call through `tess_loop_pieces`
+(`tessera/runtime_loop.h`), which takes a turn of its loop before every
+call, the first too, calls again while `done` is false, and checks for
+interrupts once more after the last call, so that a cancel that came
+during the last piece is raised before the work that follows. After a
+call that fails, `done` holds nothing the caller may read, and the work
+starts again only from a zeroed state.
+
 ## Errors and panics
 
 | Code | SQLSTATE | Meaning |

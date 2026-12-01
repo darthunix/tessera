@@ -277,7 +277,7 @@ The words used below:
       the work.
       Check: the counts, within the plan's bounds, written into the
       design
-- [ ] 4.7 `docs/table.md` and `docs/kernels.md`: the calls in pieces,
+- [x] 4.7 `docs/table.md` and `docs/kernels.md`: the calls in pieces,
       who holds the state and for how long, and what a pass left half
       done leaves; the review of the contract's rules "One way to work
       in pieces" and "Rust looks, C checks". Check:
