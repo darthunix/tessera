@@ -268,7 +268,7 @@ The words used below:
       cancel fails with SQLSTATE 57014; each case of the flag alone
       counts more than one turn and gives the query's result, and counts
       one with the read of the flag taken out
-- [ ] 4.6 The mode of `tessera-bench` that times one step of a
+- [x] 4.6 The mode of `tessera-bench` that times one step of a
       machine, with its test and its line in the tool's README, and the
       counts of the passes: the pieces (plan item 2),
       the families (item 4), the machine code (item 5); the count of
