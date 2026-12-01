@@ -39,6 +39,13 @@ fn a_call_takes_no_memory() {
         "(a*)(b*)c",
         "x",
         "(.)(.)(.)$",
+        // The searches of literals: one byte, a substring, several
+        // literals, with no literal held before them; the string "" and
+        // `ftp://x/` shorter than the packed search of several literals
+        // takes.
+        "w[0-9]*",
+        "example",
+        "(?:ftp|www|xyz)",
     ] {
         let regex = Regex::new(pattern).unwrap();
         let mut scratch = vec![u64::MAX; Regex::scratch_words(100)];
@@ -66,6 +73,25 @@ fn a_call_takes_no_memory() {
             quiet(|| replacement.write(&haystacks, &answers, &mut buffer, &mut ends[..3])),
             Err(CallError::TooFewSlots)
         );
+    }
+}
+
+/// A batch that drops the check of the literal every match holds after
+/// sixteen strings takes no memory either.
+#[test]
+fn a_long_batch_takes_no_memory() {
+    let mut haystacks: Vec<&[u8]> = vec![b"x google y"; 16];
+    haystacks.extend([&b"no literal"[..], b"google", b"fo"]);
+    for pattern in [
+        "[a-z]google",
+        "^x.*google",
+        "[a-z ](goo)(gle)",
+        "(?:foo|bar|baz)",
+    ] {
+        let regex = Regex::new(pattern).unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(10)];
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers)).unwrap();
     }
 }
 

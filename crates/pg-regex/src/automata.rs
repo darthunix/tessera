@@ -166,6 +166,52 @@ impl Walker {
         }
     }
 
+    /// Walks forward as [`forward`](Walker::forward), within `budget`
+    /// steps, which it lessens: false when the budget runs out before the
+    /// walk ends, the end of the piece then not fed.
+    #[inline]
+    pub(crate) fn forward_within(
+        &self,
+        hay: &[u8],
+        begin: usize,
+        end: usize,
+        budget: &mut usize,
+        mut end_at: impl FnMut(usize),
+    ) -> bool {
+        let mut state = self.start;
+        for (at, &byte) in hay[begin..end].iter().enumerate() {
+            if *budget == 0 {
+                #[cfg(any(test, feature = "model"))]
+                crate::count::add(at, 0);
+                return false;
+            }
+            *budget -= 1;
+            state = self.dfa.next_state(state, byte);
+            if self.dfa.is_special_state(state) {
+                if self.dfa.is_match_state(state) {
+                    end_at(begin + at);
+                } else if self.dfa.is_dead_state(state) {
+                    #[cfg(any(test, feature = "model"))]
+                    crate::count::add(at + 1, 0);
+                    return true;
+                }
+            }
+        }
+        if *budget == 0 {
+            #[cfg(any(test, feature = "model"))]
+            crate::count::add(end - begin, 0);
+            return false;
+        }
+        *budget -= 1;
+        #[cfg(any(test, feature = "model"))]
+        crate::count::add(end - begin + 1, 0);
+        state = self.dfa.next_eoi_state(state);
+        if self.dfa.is_match_state(state) {
+            end_at(end);
+        }
+        true
+    }
+
     /// Walks backward over `hay[begin..end]` from `end`, calling `start_at`
     /// with each position where a match up to `end` begins, from the
     /// largest down.

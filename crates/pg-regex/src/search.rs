@@ -5,10 +5,13 @@
 use core::fmt;
 use core::ops::Range;
 
+use regex_automata::Span;
+use regex_automata::util::prefilter::Prefilter;
 use regex_syntax::hir::Hir;
 
 use crate::automata::{BUILDING, MEMORY, Walker, any_bytes, hir};
 use crate::error::Refusal;
+use crate::literals;
 use crate::parse::{MAX_GROUPS, Parsed};
 use crate::tree::Tree;
 
@@ -164,11 +167,23 @@ fn automata(parsed: &Parsed, tree: &Tree) -> usize {
     usize::from(forward(parsed, tree)) + usize::from(!parsed.start) + 2 * concats(tree)
 }
 
-/// A compiled pattern's automata.
+/// A compiled pattern's automata and the searches of its literals.
 #[derive(Clone, Debug)]
 pub(crate) struct Engine {
+    /// Whether `^` ties the match to the string's start.
+    start: bool,
     /// Whether `$` ties the match to the string's end.
     end: bool,
+    /// With `^` and a held literal, the bytes every match begins with,
+    /// compared at the start before the literal's check: the common start
+    /// of the literals a match begins with.
+    prefix: Box<[u8]>,
+    /// With neither anchor, the search of the literals a match begins
+    /// with, the only places a match can start.
+    starts: Option<Prefilter>,
+    /// A literal every match holds, unless the prefix or the literals a
+    /// match begins with hold it.
+    held: Option<Prefilter>,
     /// The pattern forward from the start: for the last end without `$`,
     /// and with both anchors for the check of the match when no division
     /// checks it; else none.
@@ -188,25 +203,73 @@ impl Engine {
         let forward = forward(parsed, tree);
         let building = BUILDING / automata(parsed, tree).max(1);
         let mut budget = MEMORY;
-        let whole_hir = hir(&parsed.node);
+        let expression = hir(&parsed.node);
         let whole = if forward {
-            Some(Walker::build(&whole_hir, false, &mut budget, building)?)
+            Some(Walker::build(&expression, false, &mut budget, building)?)
         } else {
             None
         };
         let leftmost = if parsed.start {
             None
         } else if parsed.end {
-            Some(Walker::build(&whole_hir, true, &mut budget, building)?)
+            Some(Walker::build(&expression, true, &mut budget, building)?)
         } else {
-            let then_any = Hir::concat(vec![whole_hir, any_bytes()]);
+            let then_any = Hir::concat(vec![expression.clone(), any_bytes()]);
             Some(Walker::build(&then_any, true, &mut budget, building)?)
         };
+        let root = node(tree, &mut budget, building)?;
+        // The searches of the literals take what the automata left of the
+        // memory; one past it is given up, never the pattern.
+        let mut take = |search: Option<Prefilter>| {
+            search.filter(|search| match budget.checked_sub(search.memory_usage()) {
+                Some(left) => {
+                    budget = left;
+                    true
+                }
+                None => false,
+            })
+        };
+        let (prefix, starts) = if parsed.start {
+            (literals::prefix(&expression), None)
+        } else if parsed.end {
+            (Box::default(), None)
+        } else {
+            let starts = take(literals::starts(&expression));
+            // A literal every match holds that every literal a match
+            // begins with holds needs no check of its own: the search of
+            // the candidates tells as much.
+            let known = if starts.is_some() {
+                literals::prefix(&expression)
+            } else {
+                Box::default()
+            };
+            (known, starts)
+        };
+        // With `$` and no `^` the walk from the end, which comes first,
+        // stops where no match can start, mostly in a byte or two: a scan
+        // for a held literal would cost more than it spares.
+        let held = if parsed.end && !parsed.start {
+            None
+        } else {
+            take(literals::held_search(&parsed.node, &prefix))
+        };
+        // The comparison at the start pays only before the check of a
+        // held literal: alone, the walk from the start refuses a string
+        // that begins otherwise as soon.
+        let prefix = if parsed.start && held.is_some() {
+            prefix
+        } else {
+            Box::default()
+        };
         Ok(Engine {
+            start: parsed.start,
             end: parsed.end,
+            prefix,
+            starts,
+            held,
             whole,
             leftmost,
-            root: node(tree, &mut budget, building)?,
+            root,
             // At most 32 groups.
             reported: u8::try_from(parsed.groups)
                 .unwrap_or(u8::MAX)
@@ -214,10 +277,9 @@ impl Engine {
         })
     }
 
-    /// The walks of the automata over a string at most, and the
-    /// concatenations, each of which clears its piece's words once.
+    /// The automata built, and the concatenations of the tree.
     #[cfg(any(test, feature = "model"))]
-    pub(crate) fn walks(&self) -> (u64, u64) {
+    fn built(&self) -> (u64, u64) {
         fn concats(node: &Node) -> u64 {
             match node {
                 Node::Plain => 0,
@@ -230,52 +292,155 @@ impl Engine {
         (searches + 2 * concats, concats)
     }
 
-    /// The answer for one string, `bits` holding a bit for each of its
-    /// positions.
-    pub(crate) fn find(&self, hay: &[u8], bits: &mut [u64]) -> Captures {
+    /// The walks over a string at most, a scan of the literals counted as
+    /// one, and the concatenations, each of which clears its piece's
+    /// words once.
+    #[cfg(any(test, feature = "model"))]
+    pub(crate) fn walks(&self) -> (u64, u64) {
+        let (automata, concats) = self.built();
+        // The check of the held literal, and the check at the start or
+        // the search of the candidates with their walks, within a budget
+        // of one walk.
+        let scans = u64::from(self.held.is_some())
+            + u64::from(self.starts.is_some() || !self.prefix.is_empty());
+        (automata + scans, concats)
+    }
+
+    /// The match's start, and its end where the walk that found the start
+    /// gave it; none without a match.
+    fn start(&self, hay: &[u8]) -> Option<(usize, Option<usize>)> {
         let length = hay.len();
-        let start = match &self.leftmost {
-            None => 0,
-            Some(leftmost) => {
-                // Walking down, the last start seen is the leftmost.
-                let mut first = None;
-                leftmost.backward(hay, 0, length, |start| first = Some(start));
-                let Some(start) = first else {
-                    return Captures::default();
+        if self.start {
+            return Some((0, None));
+        }
+        // No match starts before `from`: the candidates before it found
+        // none, and a match begins with a literal.
+        let mut from = 0;
+        if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
+            // The candidates, from the left, and their walks, within one
+            // walk of the string in steps.
+            let mut budget = length + 1;
+            loop {
+                let limit = length.min(from + budget);
+                let Some(span) = starts.find(hay, Span::from(from..limit)) else {
+                    #[cfg(any(test, feature = "model"))]
+                    crate::count::add(limit - from, 0);
+                    if limit == length {
+                        // No literal a match begins with: no match.
+                        return None;
+                    }
+                    break;
                 };
-                start
+                // A literal that begins before the candidate and runs past
+                // the budget's end was not seen: a candidate after it is
+                // the leftmost only where no literal can run past.
+                if limit < length && span.start + starts.max_needle_len() > limit {
+                    #[cfg(any(test, feature = "model"))]
+                    crate::count::add(limit - from, 0);
+                    break;
+                }
+                #[cfg(any(test, feature = "model"))]
+                crate::count::add(span.start - from, 0);
+                budget -= span.start - from;
+                let mut last = None;
+                let ended = whole.forward_within(hay, span.start, length, &mut budget, |end| {
+                    last = Some(end);
+                });
+                match (ended, last) {
+                    (true, Some(end)) => return Some((span.start, Some(end))),
+                    // The leftmost start, as no candidate before it
+                    // matched; its end from the walk forward.
+                    (false, Some(_)) => return Some((span.start, None)),
+                    (true, None) => from = span.start + 1,
+                    (false, None) => {
+                        from = span.start;
+                        break;
+                    }
+                }
             }
+        }
+        // Walking down from the end to `from`, the last start seen is the
+        // leftmost.
+        let leftmost = self.leftmost.as_ref()?;
+        let mut first = None;
+        leftmost.backward(hay, from, length, |start| first = Some(start));
+        first.map(|start| (start, None))
+    }
+
+    /// Writes the answer for one string into `answer`, `bits` holding a
+    /// bit for each of its positions; whether the check of the literal
+    /// every match holds, made when `held`, refused the string, or none
+    /// when the check was not made: when not `held`, or when the
+    /// comparison at the start, made only before it, refused the string.
+    pub(crate) fn find(
+        &self,
+        hay: &[u8],
+        bits: &mut [u64],
+        held: bool,
+        answer: &mut Captures,
+    ) -> Option<bool> {
+        let length = hay.len();
+        // Without the check that follows it, the comparison spares
+        // nothing.
+        if held && !self.prefix.is_empty() {
+            #[cfg(any(test, feature = "model"))]
+            crate::count::add(self.prefix.len().min(length) + 1, 0);
+            if !hay.starts_with(&self.prefix) {
+                *answer = Captures::default();
+                return None;
+            }
+        }
+        let checked = if let (true, Some(literal)) = (held, &self.held) {
+            let found = literal.find(hay, Span::from(0..length));
+            #[cfg(any(test, feature = "model"))]
+            crate::count::add(found.map_or(length, |span| span.start) + 1, 0);
+            if found.is_none() {
+                *answer = Captures::default();
+                return Some(true);
+            }
+            Some(false)
+        } else {
+            None
         };
-        let end = match (&self.whole, self.end) {
+        self.answer(hay, bits, answer);
+        checked
+    }
+
+    /// Writes the answer for one string once its literals are found.
+    #[inline]
+    fn answer(&self, hay: &[u8], bits: &mut [u64], answer: &mut Captures) {
+        *answer = Captures::default();
+        let length = hay.len();
+        let Some((start, known)) = self.start(hay) else {
+            return;
+        };
+        let end = match (known, &self.whole, self.end) {
+            (Some(end), ..) => end,
             // Tied to the end, the start found backward from it or the
             // division to check the match.
-            (None, _) => length,
-            (Some(whole), true) => {
+            (None, None, _) => length,
+            (None, Some(whole), true) => {
                 let mut matched = false;
                 whole.forward(hay, 0, length, |end| matched |= end == length);
                 if !matched {
-                    return Captures::default();
+                    return;
                 }
                 length
             }
-            (Some(whole), false) => {
+            (None, Some(whole), false) => {
                 let mut last = None;
                 whole.forward(hay, start, length, |end| last = Some(end));
                 let Some(end) = last else {
-                    return Captures::default();
+                    return;
                 };
                 end
             }
         };
-        let mut captures = Captures {
-            len: self.reported,
-            ..Captures::default()
-        };
-        captures.set(0, start, end);
-        if !divide(&self.root, hay, start, end, bits, &mut captures) {
-            return Captures::default();
+        answer.len = self.reported;
+        answer.set(0, start, end);
+        if !divide(&self.root, hay, start, end, bits, answer) {
+            *answer = Captures::default();
         }
-        captures
     }
 }
 
@@ -332,6 +497,85 @@ mod tests {
     use crate::parse::parse;
     use crate::tree::tree;
 
+    fn bounds(pattern: &str, hay: &str) -> Option<core::ops::Range<usize>> {
+        let regex = crate::Regex::new(pattern).unwrap();
+        let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(hay.len())];
+        regex.find(hay.as_bytes(), &mut scratch).unwrap().get(0)
+    }
+
+    /// The literals a match begins with give its start: candidates that
+    /// overlap, `$` that leaves them out, and a search past its budget
+    /// that goes back to the walk from the end.
+    #[test]
+    fn the_start_from_the_literals() {
+        assert_eq!(bounds("aab", "aaab"), Some(1..4));
+        assert_eq!(bounds("ab$", "abXab"), Some(3..5));
+        assert_eq!(bounds("google[^?]*", "x google.ru?q"), Some(2..11));
+        let past = format!("a{}za{}y", "x".repeat(50), "x".repeat(10));
+        assert_eq!(bounds("a[^z]*y", &past), Some(52..64));
+        let none = format!("a{}a{}", "x".repeat(50), "x".repeat(50));
+        assert_eq!(bounds("a[^z]*z", &none), None);
+        // A longer literal begins before a shorter one found in the span
+        // the budget leaves, and runs past its end.
+        assert_eq!(
+            bounds(
+                "(?:xxx[^z]*Y|abcdefghijklmnop|bcd)",
+                "xxxzzabcdefghijklmnop"
+            ),
+            Some(5..21)
+        );
+    }
+
+    /// A slot that held an answer is written again on every path that
+    /// refuses a string: the start compared, the held literal, a walk.
+    #[test]
+    fn slots_written_again() {
+        for (pattern, matched, refused) in [
+            ("^http.*yandex", "http://yandex", "ftp://yandex"),
+            ("^http.*yandex", "http://yandex", "http://x"),
+            ("[a-z]google", "agoogle", "xxxx"),
+            ("(a)(b)c$", "abc", "abd"),
+            ("google", "google", "googl"),
+        ] {
+            let regex = crate::Regex::new(pattern).unwrap();
+            let mut scratch = vec![u64::MAX; 1];
+            let mut answers = [Captures::default(); 2];
+            let first: [&[u8]; 2] = [matched.as_bytes(), matched.as_bytes()];
+            regex
+                .find_batch(&first, &mut scratch, &mut answers)
+                .unwrap();
+            assert!(answers[1].matched(), "{pattern:?}");
+            let second: [&[u8]; 2] = [matched.as_bytes(), refused.as_bytes()];
+            regex
+                .find_batch(&second, &mut scratch, &mut answers)
+                .unwrap();
+            let alone = regex.find(refused.as_bytes(), &mut scratch).unwrap();
+            assert_eq!(answers[1], alone, "{pattern:?} on {refused:?}");
+            assert_eq!(alone, Captures::default(), "{pattern:?} on {refused:?}");
+        }
+    }
+
+    /// A batch whose first sixteen strings all hold the literal every
+    /// match holds drops its check, and answers each later string as
+    /// alone, one without the literal among them.
+    #[test]
+    fn a_batch_past_sixteen_strings() {
+        // Starts too many to search, so `google` is checked.
+        let regex = crate::Regex::new("[a-z ](goo)(gle)").unwrap();
+        assert!(regex.engine.held.is_some());
+        let mut haystacks: Vec<&[u8]> = vec![b"x google y"; 16];
+        haystacks.extend([&b"no literal"[..], b"goo gle", b"googoogle"]);
+        let mut scratch = vec![u64::MAX; 1];
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        regex
+            .find_batch(&haystacks, &mut scratch, &mut answers)
+            .unwrap();
+        for (hay, answer) in haystacks.iter().zip(&answers) {
+            assert_eq!(*answer, regex.find(hay, &mut scratch).unwrap(), "{hay:?}");
+        }
+        assert_eq!(answers[18].get(0), Some(2..9));
+    }
+
     /// The automata and the concatenations counted on the tree, by which
     /// the memory of building is shared out, are those the engine builds
     /// and whose divisions walk, under each pair of anchors.
@@ -355,7 +599,7 @@ mod tests {
             let tree = tree(&parsed.node);
             assert_eq!(automata(&parsed, &tree), automata_built, "{pattern:?}");
             assert_eq!(concats(&tree), concatenations, "{pattern:?}");
-            let (walks, concats) = Engine::build(&parsed, &tree).unwrap().walks();
+            let (walks, concats) = Engine::build(&parsed, &tree).unwrap().built();
             assert_eq!(
                 (walks, concats),
                 (automata_built as u64, concatenations as u64),

@@ -99,7 +99,7 @@ evidence.
       same strings, in a build with the feature `model` apart from the
       one that counts cycles. Check: the steps of the set, and its
       counts by the maintainer, the base of 2.12 to 2.14
-- [ ] 2.12 The literals before the automata: the literals a match
+- [x] 2.12 The literals before the automata: the literals a match
       begins with and a literal every match holds, by the prefilters of
       `regex-automata` with its literal features, within their limits
       and the budget of memory; the starts of a pattern with neither
