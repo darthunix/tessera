@@ -1,4 +1,4 @@
-# The fuzz targets of relhash, relspill and tessera-parquet
+# The fuzz targets of relhash, relspill, tessera-parquet and pg-regex
 # (crates/*/fuzz), under AddressSanitizer. Those of relhash: tables
 # built from the fuzzer's bytes, damaged where they choose, and the
 # crate's calls over them, with any arguments. Those of relspill: any
@@ -6,13 +6,17 @@
 # every read over it; and the machines stepped by any events and
 # numbers. That of tessera-parquet: any bytes, and streams of snap's
 # encoder with a byte changed, into the reader's decoder of Snappy
-# against snap's. A pull request that changes one of the crates runs
-# each target of all three for a minute; the nightly checks
-# (nightly.yml) for twenty minutes; a run by hand (workflow_dispatch) for
-# as long as it is given, an hour by default, before a release of a
-# crate. Each run starts from the corpus the runs before it grew, kept
-# in the cache. An input that fails is kept as an artifact, and becomes
-# a case of the crate's matrix of damage or of a machine's tests.
+# against snap's. That of pg-regex: any pattern, replacement and
+# strings, each answer held to the strings and to its bound of work,
+# and those of short strings compared with the crate's model. A pull
+# request that changes one of the crates runs each target of all four
+# for a minute; the nightly checks (nightly.yml) for twenty minutes; a
+# run by hand (workflow_dispatch) for as long as it is given, an hour
+# by default, before a release of a crate. Each run starts from the
+# corpus the runs before it grew, kept in the cache. An input that
+# fails is kept as an artifact, and becomes a case of the crate's
+# tests: of its matrix of damage, of a machine's tests or, for
+# pg-regex, of its list of patterns written by hand.
 name: Fuzz
 
 on:
@@ -21,6 +25,7 @@ on:
       - "crates/relhash/**"
       - "crates/relspill/**"
       - "crates/tessera-parquet/**"
+      - "crates/pg-regex/**"
       - ".github/workflows/fuzz.yml"
   workflow_dispatch:
     inputs:
@@ -48,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [relhash, relspill, tessera-parquet]
+        crate: [relhash, relspill, tessera-parquet, pg-regex]
     env:
       # cargo-fuzz needs a nightly: the one Miri's job pins.
       RUSTUP_TOOLCHAIN: nightly-2026-09-11

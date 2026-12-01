@@ -72,7 +72,7 @@ evidence.
       grown to the length, the writing and the buffer too short. Check:
       `make rust-check`; `RUSTFLAGS="--cfg count_allocations" cargo
       test -p pg-regex`
-- [ ] 2.7 The fuzz target `crates/pg-regex/fuzz`, with the feature
+- [x] 2.7 The fuzz target `crates/pg-regex/fuzz`, with the feature
       `model`, compared with the model on short strings of valid UTF-8,
       and its row in `.github/workflows/fuzz.yml`. Check: in
       `crates/pg-regex/fuzz`, `cargo +nightly fuzz run pattern --
