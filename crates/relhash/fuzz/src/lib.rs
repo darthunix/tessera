@@ -8,8 +8,8 @@ use core::cell::Cell;
 
 use relhash::{
     Appended, Batch, CHUNK_HEADER, ChunkWriter, Chunks, Cursor, Error, HELD, KeySource, Marks,
-    Matches, Partitions, Pass, PayloadColumns, RowMask, RowMaskView, Table, TableConfig, TableMut,
-    UNIT_BITS, bloom, index_size, mark, mark_words, ones, record_bytes, scan_unmarked,
+    Matches, Partitions, Pass, PayloadColumns, RowMask, RowMaskView, Rule, Table, TableConfig,
+    TableMut, UNIT_BITS, bloom, index_size, mark, mark_words, ones, record_bytes, scan_unmarked,
 };
 
 /// Bytes of payload of a record: one column, after its word of NULL bits.
@@ -395,6 +395,13 @@ impl World {
         self.hashes.len()
     }
 
+    /// The places a reference can name within the chunks' lengths, at most
+    /// one an 8-byte unit past the used mark: a bound whatever record size
+    /// a damaged header claims, as no record is shorter than a unit.
+    fn places(&self) -> usize {
+        self.lens.iter().map(|&len| (len - CHUNK_HEADER) / 8).sum()
+    }
+
     fn chunks(&self) -> Chunks<'_> {
         // SAFETY: the blocks live as long as the world, each in a vector
         // of its own, and are reached only through one handle at a time.
@@ -499,7 +506,8 @@ impl World {
         let nrows = self.nrows();
         // A walk down a chain may take a step for each place of the chunks,
         // as a damaged count of records lets it, and one more that fails.
-        let most_steps = (self.lens.len() << UNIT_BITS) + 1;
+        let bound = self.lens.len() << UNIT_BITS;
+        let (most_steps, places) = (bound + 1, self.places());
         match input.below(20) {
             0 => {
                 let table = self.table()?;
@@ -513,9 +521,9 @@ impl World {
                 let mut matches = Matches::new(&mut found, &mut refs)?;
                 table.probe(&self.hashes, &self.rows, &mut matches)?;
                 let group = input.byte() & 1 == 1;
-                drain(most_steps, || match group {
-                    true => table.next_in_group(&mut matches),
-                    false => table.next_match(&mut matches),
+                walk(places, bound, matches, |matches| match group {
+                    true => table.next_in_group(matches),
+                    false => table.next_match(matches),
                 })?;
             }
             3 => {
@@ -523,8 +531,8 @@ impl World {
                 let table = self.table()?;
                 let mut found = self.rows(input);
                 let mut refs: Vec<u32> = (0..nrows).map(|_| self.reference(input)).collect();
-                let mut matches = Matches::new(&mut found, &mut refs)?.with_steps(input.u64());
-                drain(most_steps, || table.next_match(&mut matches))?;
+                let matches = Matches::new(&mut found, &mut refs)?.with_steps(input.u64());
+                walk(places, bound, matches, |matches| table.next_match(matches))?;
             }
             4 => {
                 let table = self.table()?;
@@ -813,6 +821,38 @@ fn all_rows(nrows: usize) -> Vec<u64> {
         *words.last_mut().unwrap() = (1 << (nrows % 64)) - 1;
     }
     words
+}
+
+/// Step a lookup until no row is left, as a caller's loop does. A row's
+/// next place depends on its place alone, so a walk that outlasts the
+/// `places` of the chunks repeats a place in every row it keeps: a cycle,
+/// which reads nothing new. The lookup's count then moves on to the
+/// `bound` its walk is promised, never back from a count already past it,
+/// and the next step must fail as a damaged chain, without the millions
+/// of steps a damaged count allows to it.
+fn walk<'b>(
+    places: usize,
+    bound: usize,
+    mut matches: Matches<'b>,
+    mut step: impl FnMut(&mut Matches<'b>) -> Result<usize, Error>,
+) -> Result<(), Error> {
+    let start = matches.steps();
+    for calls in 1..=places as u64 {
+        if step(&mut matches)? == 0 {
+            return Ok(());
+        }
+        assert_eq!(
+            matches.steps(),
+            start + calls,
+            "a step of a lookup not counted"
+        );
+    }
+    let steps = matches.steps().max(bound as u64);
+    let mut matches = matches.with_steps(steps);
+    match step(&mut matches) {
+        Err(error) if error.rule() == Rule::Chain => Ok(()),
+        other => panic!("a cycle of a lookup not ended: {other:?}"),
+    }
 }
 
 /// Run `step` until it gives 0, as a caller's loop over a call does; past
