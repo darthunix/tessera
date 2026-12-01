@@ -10,8 +10,9 @@ not happen and why; how the code is laid out is left to the work.
 
 ### Free of Tessera and of PostgreSQL
 The crate's library depends on no crate of Tessera and on no code of
-PostgreSQL, and on `regex-automata` and `regex-syntax` alone, its tests
-on the workspace's `alloc-count` only under `cfg(count_allocations)`,
+PostgreSQL, and directly on `regex-automata` and `regex-syntax` alone,
+with the crates they bring, its tests on the workspace's `alloc-count`
+only under `cfg(count_allocations)`,
 so that it builds and ships by itself and its answers are checked with
 no code of Tessera between it and PostgreSQL.
 - **Checked by:** pending

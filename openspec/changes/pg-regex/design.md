@@ -53,7 +53,7 @@ byte at a time, which is all the division by PostgreSQL's rule needs.
 ## The whole
 
 A pattern goes through four steps once, when it is compiled; a string
-goes through two at each call.
+goes through three at each call.
 
 ```
  compile, once                          a call, each string
@@ -61,19 +61,25 @@ goes through two at each call.
  pattern text                           bytes of the string
      |                                       |
      v                                       v
- parser of the forms ---- refusal      the match: leftmost start,
-     |                                 longest end (automata of
-     v                                 the whole pattern)
+ parser of the forms ---- refusal      the literals: a string
+     |                                 without them has no match,
+     v                                 and they give the starts
  PostgreSQL's tree of parts                  |
      |                                       v
-     v                                 the division along the tree
- automata of regex-automata,           (a forward automaton of each
- dense, for the whole pattern          left part, a reverse one of
- and for both sides of each            each right part)
- concatenation                               |
-     |                                       v
-     v                                 bounds of the match and of
- compiled pattern (Sync)               each group, in bytes
+     v                                 the match: leftmost start,
+ the pattern's literals, and           longest end (automata of
+ automata of regex-automata,           the whole pattern)
+ dense, for the whole pattern                |
+ and for the sides of each                   v
+ concatenation, with their             the division along the tree
+ states from which every rest          (the left part's ends, the
+ matches                               right part checked from the
+     |                                 last; walks that stop where
+     v                                 every rest matches)
+ compiled pattern (Sync)                     |
+                                             v
+                                       bounds of the match and of
+                                       each group, in bytes
                                              |
                                              v
                                        the replacement, written
@@ -193,8 +199,12 @@ closely but not to the byte; the list of choices below says what the
 sharing costs. The
 automata are those the pattern's anchors need: the whole pattern
 forward unless `$` ties the match to the end and nothing has to check
-it, one to find the leftmost start unless `^` gives it, and two for
-each concatenation. The limits keep compiling
+it, one to find the leftmost start unless `^` gives it, and three for
+each concatenation (see "The division"). The prefilters of the
+literals are bounded too: literals of at most 16 bytes, 64 in all, and
+their memory taken from the same 4 MiB; and the states from which every
+rest matches are found over the states an automaton keeps, so within
+its bound. The limits keep compiling
 small and its recursion shallow, by three depths that each has a bound:
 the parser recurses once a level of parentheses, at most 16; the tree
 nests to the right once a group that captures, so its depth is at most
@@ -252,6 +262,50 @@ are. On `abb`, `^a?(?:ab)?(b*)$` is a concatenation of the plain part
 `ab`, and the group `b`; Perl's rule takes `a` for `a?` first and
 leaves `bb` to the group.
 
+### Literals before the automata
+
+Most strings a pattern meets do not match it, and many patterns hold
+literals every match must have. The crate takes them from the pattern
+when it is compiled, and looks for them with the searches of
+`regex-automata`'s prefilters, which run on `memchr`'s and
+`aho-corasick`'s vector code, before any automaton:
+
+- **The literals a match begins with.** `regex-syntax` extracts, from
+  the pattern's expression, the set of literals of which one begins
+  every match, when the set is finite. With `^` a string that begins
+  with none of them has no match, told at once by a comparison at its
+  start, before anything else. With neither `^` nor `$`, the positions
+  where one of them occurs are the only starts a match can have: each,
+  from the left, the next search starting a byte after the last
+  candidate, is tried by a forward walk of the whole pattern from it,
+  and the first from which a match ends is the leftmost start, with the
+  last end of that walk the match's end. The search of the candidates
+  and these walks share a budget of steps, the string's length and
+  one; a walk or a search stops where the budget runs out, and the call
+  then finds the start by the walk from the string's end, as below.
+  With `$` and no `^`, that walk, of the pattern tied to the end,
+  already stops where no match can start, and the literals give no
+  starts.
+- **A literal every match holds.** Read from the pattern's parse, the
+  longest run of characters that every match holds in that order: the
+  characters of the top concatenation's parts that every match passes
+  through once, through groups, a run broken by any other part; and the
+  run of such a part inside a part repeated at least once, as `ab` in
+  `x(?:ab)+y`. A string without it has no match. As a check that
+  rejects nothing costs a scan of the string, a batch drops the check
+  once its first sixteen strings all held the literal.
+
+The scans count as steps: a step a position they advance; a candidate
+is charged by its walk, which takes a step at least, so a first
+candidate whose walk runs to the string's end fits the budget.
+
+A prefilter is used only where `regex-automata` calls its search fast;
+a set of many short literals, such as one of ten digits, is not.
+
+Refused: a literal search of the crate's own, without vector code: some
+times slower, for a few lines saved; and the prefilters of the
+`regex` crate's whole engine, which is the crate refused above.
+
 ### The match
 
 PostgreSQL takes the leftmost start at which some match starts and,
@@ -259,7 +313,8 @@ for a pattern whose parts prefer the longest, as all the forms taken
 do, the longest match from there (`find` in `regexec.c`, which
 `pg_regexec` calls for a pattern without back references). Without
 back references the dissection that follows always succeeds, so this
-is the match. The crate finds it in two walks at most:
+is the match. Where no literal gives the start (see above), the crate
+finds the match in two walks at most:
 
 1. a reverse automaton of the pattern followed by any bytes, from the
    end of the string to its start, which stops in a state of match at
@@ -287,13 +342,32 @@ A concatenation over a piece from `b` to `e` gives its left part the
 longest piece `b..m` that the left part matches and after which the
 right part matches `m..e` (`ccondissect` in `regexec.c`, which tries
 the left part's ends from the longest down). The crate finds that `m`
-in two walks:
+as PostgreSQL does, within a budget:
 
-1. a reverse automaton of the right part, from `e` down to `b`, marks
-   in a bitmap each `m` where the right part matches `m..e`;
-2. a forward automaton of the left part, from `b`, until it dies or
-   reaches `e`, keeps the last position where the left part matches
-   that the bitmap marks.
+1. a forward automaton of the left part, from `b`, until it dies or
+   reaches `e`, marks in a bitmap each `m` where the left part matches
+   `b..m`; these are the candidates;
+2. from the last candidate down, a forward automaton of the right
+   part, from `m`, says whether the right part matches `m..e`: its walk
+   ends where the automaton dies, at `e`, or where it stands in a state
+   from which every rest matches (see "Walks that stop where every
+   rest matches"); the first candidate it accepts is `m`;
+3. the walks of step 2 share a budget, the piece's length and one in
+   steps; a walk stops where the budget runs out, and a reverse
+   automaton of the right part then walks from `e` down until the
+   first position that is both a start of the right part and a
+   candidate: that is `m`, the largest.
+
+Where the right part ends at once, as `/.*` after a domain, step 2
+takes a few steps where a walk of the whole piece took all of them;
+where it does not, step 3 bounds the cost at one walk of the piece more
+than the division cost before. Each concatenation therefore has three
+automata, the left part forward and the right part both ways.
+
+Refused: PostgreSQL's order alone, which is quadratic, as `^(.*)a*ba*$`
+over `b` and many `a` shows; and the two walks of the whole piece
+alone, which walk the right part to `b` even where it is settled after
+a few bytes, as in query 29's pattern.
 
 Then the left side and the right side are divided the same way, and a
 capture node records its piece. The bitmap holds a bit a position of
@@ -303,12 +377,41 @@ for the longest string of the batch, so that a call takes no memory.
 A division clears only the words of its piece before its first walk,
 never the whole area, so a long string followed by short ones costs no
 more than their bytes. Each concatenation walks its piece at most
-twice, and each walk takes a step a byte and one at the end of its
-piece, so the steps of a call, its words of the bitmap among them, stay
-within the bytes and the strings of the batch, times a constant of the
-pattern: twice the nodes of the tree, plus the two walks of the match.
-The replacement's work is of the bytes it writes and of the strings,
-times a constant of the replacement.
+three times, the left part once, the right part forward within the
+budget and once back, and each walk takes a step a byte and one at the
+end of its piece; the match takes at most four, the scan of the
+literal every match holds, the search of the candidates and their
+walks within their budget, the walk from the end and the walk
+forward. So the steps of a call, its
+words of the bitmap among them, stay within the bytes and the strings
+of the batch, times a constant of the pattern: three times the nodes
+of the tree and four. The replacement's work is of the bytes it writes
+and of the strings, times a constant of the replacement.
+
+### Walks that stop where every rest matches
+
+A walk that asks whether a part matches up to the end of a piece, or
+where the last match from a start ends, can stop early when its
+automaton stands in a state from which every rest of valid UTF-8
+matches: the answer is yes, and the end is the piece's end. After the
+`/` of `/.*`, every rest matches. When an automaton is built, the crate
+finds these states: those whose end of input is a match and from which
+every character, read byte by byte, leads to such a state again, the
+largest such set, computed with a list of the states left to check
+over the states the automaton can reach. A state of match is one whose
+state before matches at the end of input, as a match is seen a byte
+late; so when a walk meets a state of match it asks whether the state
+before was one of the set, and a state of the set is seen one byte
+after the walk reaches it, whatever the width of the characters, at no
+cost to the other steps. `[^/]*$` after a `/` is not of the set, as a
+rest with another `/` fails. For bytes that are not UTF-8 the answer
+may differ from what a full walk gives, which the crate does not
+promise anyway: its bounds stay within the string.
+
+Refused: a special case of a pattern that ends in `.*`, which would
+miss `.*.*`, `(?:a|[^a])*` and the like; and a look at the states every
+so many bytes, which a tail of characters of several bytes can step
+over every time.
 
 ### Characters and bytes
 
@@ -478,6 +581,12 @@ tool of the measurement plan.
 - 2026-11-30: the engine is a crate of its own, compatible with
   PostgreSQL and tested in detail, then connected to Tessera as a batch
   function; the tests put PostgreSQL in the loop as above.
+- 2026-12-01: past the threshold, the crate takes the literals before
+  the automata, the division in PostgreSQL's order within a budget and
+  the walks that stop where every rest matches, made well for every
+  pattern rather than for Q29's alone; its dependencies grow by
+  `memchr` and `aho-corasick`, through the literal searches of
+  `regex-automata`.
 
 ## Was and will be
 
@@ -522,7 +631,8 @@ tool of the measurement plan.
   runs it; with `^` the pattern is taken.
 - [The building of an automaton may need far more memory and time than
   the automaton keeps, and a pattern of 32 groups has some 130
-  automata: with a bound of building for each, 31 groups before
+  automata at two a concatenation, some 190 at three: measured at two,
+  with a bound of building for each, 31 groups before
   `(?:(?:a|b?){30}){30}` compile for two seconds, and one bracket
   expression of thirty members that tells as many bytes apart makes a
   building of 4 MiB take 0.4 s] → the building's bound is shared out
@@ -531,17 +641,18 @@ tool of the measurement plan.
   the price is that a pattern of many groups whose parts are costly to
   build, as 32 groups of `(.+)` joined by `/`, is refused, and
   PostgreSQL runs it.
-- [The threshold is tight] → Q29's pattern over 82 bytes walks about
-  174 steps, some 2.1 a byte, and a step of a dense table waits for the
-  load of the step before, some 4 to 5 cycles: about 9 to 11 cycles a
-  byte before the bitmap and the copy, an estimate, not a count. If the
-  count passes the threshold, the ways to try are a search of the
-  pattern's leading literal before the automata, and the order of
-  PostgreSQL's own search (the left part's longest end first, the
-  right part walked forward from there) within a budget of steps of the
-  piece's length, past which the two walks above take over: alone,
-  that order is quadratic, as `^(.*)a*ba*$` over `b` and many `a`
-  shows.
+- [The threshold is tight] → counted: 13.4 cycles a byte for Q29's
+  pattern, above the threshold. The walk's loop is 11 instructions a
+  step, each step waiting some 5 cycles for the load of the step
+  before, and the pattern walks about 2.2 steps a byte, most of them in
+  the two walks of whole pieces by its right parts. The literals before
+  the automata, the division in PostgreSQL's order within a budget and
+  the walks that stop where every rest matches cut the steps, for every
+  pattern they apply to, not for Q29's alone; by the count of steps
+  Q29's pattern takes about 0.55 a byte.
+- [Three automata a concatenation take more memory and more building
+  than two] → the bounds stay; a pattern of many groups whose parts
+  are costly to build is refused sooner, and PostgreSQL runs it.
 - [Compiling allocates through Rust's allocator, which aborts the
   process when memory runs out] → the bound keeps a pattern's memory
   small and compiling is rare; how Tessera calls it is settled in
@@ -551,13 +662,20 @@ tool of the measurement plan.
 
 ## Measurement plan
 
-- What: the cycles and instructions a byte and a string of a batch
-  call, match and replacement, of Q29's pattern with `\1` over a
-  million values of `Referer` of ClickBench's `hits.parquet` that are
-  not empty, as Q29's clause leaves them, the first in the file, which
-  the tool reads and the repository does not keep; and of
-  `^https?://([^/]+)` and of an unanchored pattern, `[0-9]+`, over the
-  same strings.
+- What: the cycles and instructions a byte and a string of a batch call,
+  match and replacement, with `\1`, over a million values of `Referer`
+  of ClickBench's `hits.parquet` that are not empty, as Q29's clause
+  leaves them, the first in the file, which the tool reads and the
+  repository does not keep, of a set of patterns: Q29's,
+  `^https?://([^/]+)`, `[0-9]+` without a literal, `google` without an
+  anchor, `wikipedia`, a literal that is rare, several groups,
+  `^(https?)://([^/]+)(/[^?]*)`, a tail `.*` without `$`, `http.*`, a
+  match from a literal to the end, `google[^?]*`, a literal after `^`
+  and further in, `^http.*yandex`, and two built to reach a budget:
+  `a.*[@#]`, frequent candidates that fail, and `^(.*)a*ba*$`, a
+  division whose right part fails from many candidates. Before each
+  count, the crate's own count of steps a byte over the same strings,
+  which needs no counters.
 - How: `cargo build --release -p pg-regex-check`, then `sudo -n
   target/release/pg-regex-check count <hits.parquet>`, as the counters
   of `pmu` need root on macOS; five readings after one to warm up, the
@@ -567,10 +685,13 @@ tool of the measurement plan.
   for checks of bounds in it.
 - Threshold: Q29's pattern at most 10 cycles a byte for the crate's
   call, which leaves the rest of the budget of 12 to the batch
-  function's reading of the bytes form and making of its results.
-  Above it, the two ways of the risk of the threshold are tried, each a
-  commit with its count; if the count is still above, the change stops
-  for the maintainer's decision before `regexp-replace-batch`.
+  function's reading of the bytes form and making of its results; and
+  no pattern of the set slower than its first count beyond the
+  readings' spread, but the two built to reach a budget, which may
+  take up to the walks their bound allows, twice their first count at
+  most. The first count, 13.4 cycles a byte for Q29's pattern, passed
+  it; each of the three ways, tasks 2.12 to 2.14, is a commit with its
+  count.
 
 ## Open Questions
 

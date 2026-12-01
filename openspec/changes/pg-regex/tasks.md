@@ -84,17 +84,63 @@ evidence.
       every night with bounds larger again and once in a database of a
       collation other than `C`, on that night's PostgreSQL master, in
       `nightly.yml`. Check: CI green; the nightly workflow run by hand
-- [ ] 2.9 `count` in the tool, and the count of the measurement plan on
+- [x] 2.9 `count` in the tool, and the count of the measurement plan on
       an idle machine, after the maintainer's word: Q29's pattern and
       the two others over a million values of `Referer` that are not
       empty; the machine code of the walk's loop read. Above 10 cycles
-      a byte, the two ways of the design's risk of the threshold, each a
-      commit with its count, then, still above, a stop for the
-      maintainer's decision. Check: the counts of the plan, kept in the
+      a byte, a stop for the maintainer's decision, which took the
+      ways of 2.11 to 2.14. Check: the counts of the plan, kept in the
       pull request's Performance item
 - [x] 2.10 The crate's mutants all caught by its tests, the corpus
       among them, or named, as the mutants job of a pull request judges
       them. Check: `cargo mutants -p pg-regex --test-package pg-regex`
+- [ ] 2.11 `count` over the set of patterns of the measurement plan,
+      and `--steps`, the crate's own count of steps a byte over the
+      same strings, in a build with the feature `model` apart from the
+      one that counts cycles. Check: the steps of the set, and its
+      counts by the maintainer, the base of 2.12 to 2.14
+- [ ] 2.12 The literals before the automata: the literals a match
+      begins with and a literal every match holds, by the prefilters of
+      `regex-automata` with its literal features, within their limits
+      and the budget of memory; the starts of a pattern with neither
+      `^` nor `$` from them, within a budget; the bound of steps with
+      the scans in it; the crate's documentation of its limits, its
+      README and the workspace's features. Tests: a batch of more than
+      sixteen strings where a later one lacks the literal, and the
+      batch's property test drawing such batches; the allocations of
+      calls over each kind of prefilter (one byte, a substring, several
+      literals, a span shorter than the packed search takes); `aab` on
+      `aaab`; `ab$` on `abXab`; the literal of `x(?:ab)+y`, `ab{0}c`
+      and `(?:abc){0}`; candidates past the budget; the steps of
+      `ab[^z]*` over a string that begins with `ab` and holds no `z`,
+      within one walk; the additivity of
+      a long string among short ones held as a bound; the list written
+      by hand with long strings and characters of several bytes; the
+      time of compiling 64 literals of 16 bytes, held to the tenth of a
+      second the limits promise. Check: `make rust-check`; the mutants
+      of the new code; the steps and the counts of the set
+- [ ] 2.13 The division in PostgreSQL's order within a budget: the right
+      part's forward automaton, the candidates of the left part, the
+      walk back past the budget; the limits and their examples in the
+      documentation measured again, and the bound of walks a value that
+      the roadmap's entry of the batch function cites. Tests: answers
+      past the budget, `^(.*)a*ba*$` over `b` and many `a` among them,
+      and the property test drawing long strings over few letters; the
+      steps of a division within three walks. Check: as 2.12
+- [ ] 2.14 Walks that stop in a state from which every rest of valid
+      UTF-8 matches. Tests: `^/[^/]*$` on `/a/b`, a state not of the
+      set; `^a[^é]*$` on `aXé`, `^a[^€]*$` on `aX€` and `^a[^😀]*$` on
+      `aX😀`, no match, and the same without `$`, a match that ends
+      before the character refused; `^a.?.?$` on `aXYZ`, no match,
+      `^a.?.?` on `aXYZ`, `0..3`, and `^(a)(.?.?)$` on `aXYZ`, states
+      that a single look would keep but the largest set does not; atoms
+      such as `[^é]` and `.{0,2}` among the pieces of the property
+      tests; the steps of tails of characters of one to four bytes,
+      differently aligned, as `^abc.*` over emoji, stopping early; the
+      time of compiling a pattern at the bound of memory with many
+      states that match at the end, as a wide `[^x]*` tail under a
+      count, held to the tenth of a second. Check: as 2.12; Q29's
+      pattern at most 10 cycles a byte
 
 ## 3. The spec, the design and the contract
 
