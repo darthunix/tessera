@@ -109,8 +109,9 @@ impl Walker {
     /// determinization within `building` for an alphabet of up to four
     /// classes of bytes and a share of it for more: each state's set is
     /// walked once a class, so the time grows as the memory times the
-    /// classes. Not `new`, as cargo-mutants mutates no function of that
-    /// name.
+    /// classes. The nondeterministic automaton it is built from, which
+    /// neither counts, is bounded alone by the pattern's whole memory.
+    /// Not `new`, as cargo-mutants mutates no function of that name.
     pub(crate) fn build(
         expression: &Hir,
         way: Way,
@@ -122,6 +123,8 @@ impl Walker {
                 thompson::Config::new()
                     .which_captures(WhichCaptures::None)
                     .reverse(way == Way::Backward)
+                    // Not taken from the budget: each may be as large as
+                    // the pattern's whole memory.
                     .nfa_size_limit(Some(MEMORY)),
             )
             .build_from_hir(expression)

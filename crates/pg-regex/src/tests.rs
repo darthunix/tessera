@@ -319,6 +319,15 @@ fn limits() {
     // backward, all a match tied to the end needs.
     assert!(Regex::new("(?:a|b)*a(?:a|b){10}").is_ok());
     assert!(Regex::new("(?:a|b)*a(?:a|b){20}$").is_ok());
+    // The nondeterministic automaton an automaton is built from has a
+    // bound of its own: tied to the end, `.` ten thousand times read
+    // backward passes it; a fifth of the count is taken.
+    let refusal = refused("(?:.{100}){100}$");
+    assert_eq!(
+        (refusal.kind(), refusal.place(), refusal.reason()),
+        (RefusalKind::Limit, 0, PAST_MEMORY)
+    );
+    assert!(Regex::new("(?:.{100}){20}$").is_ok());
     // The building's memory is shared out among the automata: 31 groups
     // before a part whose automata are small but costly to build, which
     // each concatenation's right side holds, are refused, where a bound
