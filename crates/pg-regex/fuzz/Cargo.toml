@@ -1,0 +1,30 @@
+# The fuzz target of pg-regex, run by cargo-fuzz under AddressSanitizer
+# (.github/workflows/fuzz.yml). A crate of its own, out of the workspace:
+# it needs a nightly compiler and builds libFuzzer's C++. It turns on the
+# crate's feature model, the reference and the count of work it checks
+# the crate by.
+[package]
+name = "pg-regex-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Out of the repository's workspace.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+
+[dependencies.pg-regex]
+path = ".."
+features = ["model"]
+
+[[bin]]
+name = "pattern"
+path = "fuzz_targets/pattern.rs"
+test = false
+doc = false
+bench = false
