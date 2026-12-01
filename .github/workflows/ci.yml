@@ -225,11 +225,12 @@ jobs:
 
   # The crate pg-regex alone, as for datum-arrow: its tests as the only
   # package, its documentation with every warning an error and its
-  # examples, a dry run of its publishing, its dependencies outside its
-  # tests, regex-automata and regex-syntax alone (the contract's rule
-  # "Free of Tessera and of PostgreSQL"), the tests of the packed crate,
-  # built from its files and its two dependencies alone, and its public
-  # API against the snapshot beside its change. It is not published.
+  # examples, a dry run of its publishing, its direct dependencies,
+  # regex-automata and regex-syntax alone, with alloc-count for its
+  # tests only under cfg(count_allocations) (the contract's rule "Free
+  # of Tessera and of PostgreSQL"), the tests of the packed crate, built
+  # from its files and the crates its manifest names, and its public API
+  # against the snapshot beside its change. It is not published.
   pg-regex:
     name: pg-regex alone (ubuntu-24.04)
     runs-on: ubuntu-24.04
@@ -258,11 +259,16 @@ jobs:
         run: cargo test --locked -p pg-regex --doc
       - name: A dry run of publishing, from the packed files
         run: cargo publish --dry-run --locked -p pg-regex
-      - name: Its dependencies outside its tests, regex-automata and regex-syntax alone
+      - name: Its dependencies, regex-automata and regex-syntax alone, alloc-count only under its cfg
         run: |
-          cargo tree --locked -p pg-regex -e normal,build --target all --depth 1 --prefix none |
-            sed 1d | cut -d' ' -f1 | sort -u > target/pg-regex-deps.txt
+          cargo tree --locked -p pg-regex -e normal,build --target all --all-features --depth 1 \
+            --prefix none | sed 1d | cut -d' ' -f1 | sort -u > target/pg-regex-deps.txt
           printf '%s\n' regex-automata regex-syntax | diff -u - target/pg-regex-deps.txt
+          # alloc-count declared once, for the tests, under its cfg alone.
+          cargo metadata --locked --format-version 1 --no-deps |
+            jq -r '.packages[] | select(.name == "pg-regex") | .dependencies[]
+              | select(.name == "alloc-count") | "\(.kind) \(.target)"' > target/pg-regex-alloc.txt
+          printf '%s\n' 'dev cfg(count_allocations)' | diff -u - target/pg-regex-alloc.txt
       - name: The tests of the packed crate
         run: |
           cargo package --locked --no-verify -p pg-regex

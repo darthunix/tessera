@@ -23,7 +23,7 @@ pub const CHARACTERS_LENGTH: usize = 4;
 /// tokens, which make the longer forms whole: groups that do not
 /// capture, bounds with a comma, ranges, and the misuses of each.
 pub const TOKENS: &[&str] = &[
-    "a", "(", "(?:", ")", "|", "*", "?", "{1,}", "{2,1}", "[a-b]", "[b-a]", "^", "$",
+    "a", "(", "(?:", ")", "|", "*", "?", "{1,}", "{1,2}", "{2,1}", "[a-b]", "[b-a]", "^", "$",
 ];
 pub const TOKENS_LENGTH: usize = 5;
 /// The characters of the strings of the world of answers.

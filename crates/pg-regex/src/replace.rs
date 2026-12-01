@@ -28,6 +28,10 @@ fn push_text(parts: &mut Vec<Part>, start: usize, end: usize) {
 /// A replacement text, parsed once, as PostgreSQL's `regexp_replace`
 /// reads it.
 ///
+/// For a string the pattern does not match, `regexp_replace` returns the
+/// string itself; for one it matches, the part before the match, the
+/// replacement, and the part after it.
+///
 /// In the text, `\1` to `\9` stand for the piece of that group, and for
 /// nothing when the pattern has no such group; `\&` stands for the whole
 /// match; `\\` for one `\`; and a `\` before any other character, or at
