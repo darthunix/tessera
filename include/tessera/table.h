@@ -4,6 +4,8 @@
 
 #include "postgres.h"
 
+#include <signal.h>
+
 #include "tessera/abi.h"
 #include "tessera/batch.h"
 #include "tessera/row_mask.h"
@@ -52,10 +54,42 @@
  * a time. Every status rule of tessera/kernels.h applies: outputs are
  * unspecified after a failure, and the caller reports the status with
  * ereport after the call returns.
+ *
+ * Four passes over a whole table are calls in pieces (the capability
+ * bounded-calls): tess_table_regrow, tess_table_clear_key,
+ * tess_table_bloom and tess_table_try_build_bloom. Each takes, before its
+ * status, a state of TESS_TABLE_PASS_STATE_WORDS words aligned to 8 that
+ * the caller zeroes before the first call and passes unchanged, with the
+ * same table and arguments, to every call of the pass; the address of
+ * InterruptPending, or NULL; and done. A call does pieces of the pass,
+ * each a bounded count of chunks or records, or the clearing of an index
+ * or a filter, until the pass is done, and writes true to done; or, after
+ * a piece that leaves work, until it finds the flag set, and writes false
+ * to done. The caller then checks for interrupts and calls again, as
+ * tess_loop_pieces (tessera/runtime_loop.h) does. A state of another
+ * count of words fails before any word is read, and a state no call wrote
+ * fails or ends the pass within a bounded count of pieces. Between two
+ * calls of a regrowth, a cleared key or a filter of one join no other call
+ * uses the table, and a pass left half done, by an error or a cancel,
+ * leaves a table no call may use; a shared filter's build changes no byte
+ * of the table, and one left half done leaves a filter no participant
+ * finds ready.
  */
 
 /* The format of the table this header describes. */
 #define TESS_TABLE_FORMAT_VERSION 2
+
+/* The words of the state of a pass in pieces over a table. */
+#define TESS_TABLE_PASS_STATE_WORDS 5
+
+/*
+ * A call in pieces reads the flag of a pending interrupt as a 32-bit int,
+ * the sig_atomic_t of the platforms Tessera builds on.
+ */
+StaticAssertDecl(sizeof(sig_atomic_t) == sizeof(int32),
+				 "a call in pieces reads sig_atomic_t as a 32-bit int");
+StaticAssertDecl(_Alignof(sig_atomic_t) == _Alignof(int32),
+				 "a call in pieces reads sig_atomic_t aligned as a 32-bit int");
 
 /*
  * Chunks: at most TESS_TABLE_MAX_CHUNKS of at most TESS_TABLE_MAX_CHUNK_LEN
@@ -830,12 +864,16 @@ extern TessStatusCode tess_table_bloom_words_within(uint64 records, Size limit,
 
 /*
  * Clear the nwords words at words and set the bits of every record of the
- * table's chunks: no append may run at the same time, and those before
- * are ordered before the call, as by a barrier, as for a walk.
+ * table's chunks, in pieces, the same words for every call of the pass:
+ * no append may run at the same time, and those before are ordered before
+ * the first call, as by a barrier, as for a walk. A pass left half done
+ * leaves words that are no filter of the table.
  */
 extern TessStatusCode tess_table_bloom(const TessTableRef *table,
 									   uint64 *words, Size nwords,
-									   TessStatus *status);
+									   uint64 *state, Size state_words,
+									   const volatile sig_atomic_t *pending,
+									   bool *done, TessStatus *status);
 
 /*
  * Set the bits of the hash of every row of rows in the filter: for the
@@ -875,15 +913,20 @@ extern TessStatusCode tess_bloom_shared_init(uint64 *words, Size nwords,
 											 TessStatus *status);
 
 /*
- * Build the shared filter from the table's records unless another
- * participant has claimed it: *built is true for the one that did. No
- * append may run at the same time, and those before are ordered before
- * the call, as by a barrier.
+ * Build the shared filter from the table's records, in pieces, unless
+ * another participant has claimed it: the call that ends the pass writes
+ * to *built whether this participant built it. The check of the chunks
+ * comes first, then the claim, then the records, then the publication:
+ * the others find the filter not ready until the last call. No append may
+ * run at the same time, and those before are ordered before the first
+ * call, as by a barrier.
  */
 extern TessStatusCode tess_table_try_build_bloom(const TessTableRef *table,
 												 uint64 *words, Size nwords,
 												 bool *built,
-												 TessStatus *status);
+												 uint64 *state, Size state_words,
+												 const volatile sig_atomic_t *pending,
+												 bool *done, TessStatus *status);
 
 /* Whether the shared filter is built. */
 extern TessStatusCode tess_bloom_shared_ready(uint64 *words, Size nwords,
@@ -1052,13 +1095,17 @@ extern TessStatusCode tess_table_payloads(const TessTableRef *table,
 										  TessStatus *status);
 
 /*
- * Write 0 into key slot key of every record, its NULL bit kept, and the
- * count of records into count: the key then orders no two records that
- * are not NULL. For records nothing looks up by their keys, such as a
- * sort's giving up a key's abbreviated values.
+ * Write 0 into key slot key of every record, its NULL bit kept, in
+ * pieces; the call that ends the pass writes the count of records into
+ * count. The key then orders no two records that are not NULL. For
+ * records nothing looks up by their keys, such as a sort's giving up a
+ * key's abbreviated values.
  */
 extern TessStatusCode tess_table_clear_key(const TessTableRef *table, int key,
-										   uint64 *count, TessStatus *status);
+										   uint64 *count,
+										   uint64 *state, Size state_words,
+										   const volatile sig_atomic_t *pending,
+										   bool *done, TessStatus *status);
 
 /*
  * Visit the records from the cursor on, chunk by chunk in the order they
@@ -1123,15 +1170,19 @@ extern TessStatusCode tess_table_next_unmarked(const TessTableRef *table,
 
 /*
  * Move the table to a new index of len bytes at index, for capacity
- * records (tess_table_size), over the same chunks: the buckets are filled
- * anew from the records, which stay where they are, and the old index is
- * no longer the table's. A capacity with fewer buckets is refused.
+ * records (tess_table_size), over the same chunks, in pieces: the buckets
+ * are filled anew from the records, which stay where they are. Every call
+ * of the pass takes the table over its old index and the same index, len
+ * and capacity; once the call that ends the pass returns, the old index
+ * is no longer the table's. A capacity with fewer buckets is refused.
  */
 extern TessStatusCode tess_table_regrow(const TessTableRef *table,
 										void *index,
 										Size len,
 										uint64 capacity,
-										TessStatus *status);
+										uint64 *state, Size state_words,
+										const volatile sig_atomic_t *pending,
+										bool *done, TessStatus *status);
 
 /*
  * A table that spills (see docs/spill.md): words that hold the bytes each

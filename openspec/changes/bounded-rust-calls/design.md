@@ -1076,7 +1076,9 @@ Each step is a pull request.
   `crates/relhash/src/error.rs`, `crates/relhash/fuzz/src/lib.rs`: the
   passes and their checks.
 - `crates/tessera-capi/src/c/sort.rs`, `table.rs`, `tests/table.rs`,
-  `benches/support/tabling_large.rs`: the entry points.
+  `benches/support/tabling_large.rs`: the entry points;
+  `crates/tessera-capi/src/c/pieces.rs`: the words of a state and the
+  one read of the flag.
 - `include/tessera/kernels.h`, `sort.h`, `table.h`, `kernel_ops.h`;
   `bridge/kernel.c`, `runtime/api.c`: the headers and the table of
   kernels.

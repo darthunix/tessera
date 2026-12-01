@@ -40,6 +40,28 @@ PG_FUNCTION_INFO_V1(tessera_test_key_bytes);
 #define MAX_TEST_CHUNKS 16
 
 /*
+ * Run call, a pass in pieces, to its end with the flag of a pending
+ * interrupt set, so that each call does one piece: code is the status of
+ * the call that failed, or TESS_OK. call names the state, done and the
+ * flag as pass_state, pass_done and pass_stop.
+ */
+#define PASS_IN_PIECES(code, call) \
+	do { \
+		uint64		pass_state[TESS_TABLE_PASS_STATE_WORDS] = {0}; \
+		bool		pass_done = false; \
+		volatile sig_atomic_t pass_stop = 1; \
+		int			pass_calls = 0; \
+		do { \
+			if (++pass_calls > 100000) \
+				elog(ERROR, "a pass in pieces did not end"); \
+			(code) = (call); \
+		} while ((code) == TESS_OK && !pass_done); \
+	} while (0)
+
+/* The state, the flag and done of PASS_IN_PIECES, as a call takes them. */
+#define PASS_ARGS pass_state, TESS_TABLE_PASS_STATE_WORDS, &pass_stop, &pass_done
+
+/*
  * A batch of NROWS int4 keys with every fifth row NULL and each value
  * held by several rows, with its hashes and the valid mask under a NULL
  * policy, and the payload of every row: its row number.
@@ -650,11 +672,14 @@ tessera_test_table_groups(PG_FUNCTION_ARGS)
 			uint64	   *filter;
 			uint64		passed[NWORDS] = {0};
 			TessRowMask passed_mask = {NROWS, passed};
+			TessStatusCode code;
 
 			if (tess_table_bloom_words(10, &nwords, &status) != TESS_OK || nwords != 4)
 				PG_RETURN_BOOL(false);
 			filter = palloc0(sizeof(uint64) * nwords);
-			if (tess_table_bloom(&table->ref, filter, nwords, &status) != TESS_OK ||
+			PASS_IN_PIECES(code, tess_table_bloom(&table->ref, filter, nwords, PASS_ARGS,
+												  &status));
+			if (code != TESS_OK ||
 				tess_bloom_probe(filter, nwords, batch->hashes, &all, &passed_mask,
 								 &status) != TESS_OK ||
 				count_bits(passed) != NROWS ||
@@ -673,6 +698,7 @@ tessera_test_table_groups(PG_FUNCTION_ARGS)
 			TessRowMask passed_mask = {NROWS, passed};
 			bool		built;
 			bool		ready;
+			TessStatusCode code;
 
 			if (tess_bloom_shared_words(10, &nwords, &status) != TESS_OK || nwords != 5)
 				PG_RETURN_BOOL(false);
@@ -682,11 +708,15 @@ tessera_test_table_groups(PG_FUNCTION_ARGS)
 				ready ||
 				tess_bloom_shared_probe(filter, nwords, batch->hashes, &all,
 										&passed_mask,
-										&status) != TESS_ERROR_INVALID_ARGUMENT ||
-				tess_table_try_build_bloom(&table->ref, filter, nwords, &built,
-										   &status) != TESS_OK || !built ||
-				tess_table_try_build_bloom(&table->ref, filter, nwords, &built,
-										   &status) != TESS_OK || built ||
+										&status) != TESS_ERROR_INVALID_ARGUMENT)
+				PG_RETURN_BOOL(false);
+			PASS_IN_PIECES(code, tess_table_try_build_bloom(&table->ref, filter, nwords, &built,
+															PASS_ARGS, &status));
+			if (code != TESS_OK || !built)
+				PG_RETURN_BOOL(false);
+			PASS_IN_PIECES(code, tess_table_try_build_bloom(&table->ref, filter, nwords, &built,
+															PASS_ARGS, &status));
+			if (code != TESS_OK || built ||
 				tess_bloom_shared_ready(filter, nwords, &ready, &status) != TESS_OK ||
 				!ready ||
 				tess_bloom_shared_probe(filter, nwords, batch->hashes, &all,
@@ -732,6 +762,7 @@ tessera_test_table_regrow(PG_FUNCTION_ARGS)
 	Size		len;
 	int			count;
 	int			total = 0;
+	TessStatusCode code;
 	int			row;
 
 	/* Every row a key of its own under the group policy: 200 groups. */
@@ -767,7 +798,9 @@ tessera_test_table_regrow(PG_FUNCTION_ARGS)
 	if (tess_table_size(1, 8, 4096, &len, &status) != TESS_OK)
 		PG_RETURN_BOOL(false);
 	index = palloc(len);
-	if (tess_table_regrow(&table->ref, index, len, 4096, &status) != TESS_OK)
+	PASS_IN_PIECES(code, tess_table_regrow(&table->ref, index, len, 4096, PASS_ARGS,
+										   &status));
+	if (code != TESS_OK)
 		PG_RETURN_BOOL(false);
 	old_index = table->ref.index;
 	table->ref.index = index;
@@ -795,11 +828,15 @@ tessera_test_table_regrow(PG_FUNCTION_ARGS)
 
 	/* A short index and fewer buckets are refused. */
 	index = palloc(len);
-	if (total != NROWS ||
-		tess_table_regrow(&table->ref, index, len - 8, 4096,
-						  &status) != TESS_ERROR_INVALID_ARGUMENT ||
-		tess_table_regrow(&table->ref, index, len, 16,
-						  &status) != TESS_ERROR_INVALID_ARGUMENT)
+	if (total != NROWS)
+		PG_RETURN_BOOL(false);
+	PASS_IN_PIECES(code, tess_table_regrow(&table->ref, index, len - 8, 4096, PASS_ARGS,
+										   &status));
+	if (code != TESS_ERROR_INVALID_ARGUMENT)
+		PG_RETURN_BOOL(false);
+	PASS_IN_PIECES(code, tess_table_regrow(&table->ref, index, len, 16, PASS_ARGS,
+										   &status));
+	if (code != TESS_ERROR_INVALID_ARGUMENT)
 		PG_RETURN_BOOL(false);
 	pfree(index);
 	free_table(table);

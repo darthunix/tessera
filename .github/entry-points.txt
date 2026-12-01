@@ -165,12 +165,12 @@ tess_table_accumulate_sums               batch     A6
 tess_table_append                        batch     A6
 tess_table_append_columns                batch     A6
 tess_table_append_partitioned_columns    batch     A6 A10
-tess_table_bloom                         whole     A1 A6
+tess_table_bloom                         pieces    A1 A6
 tess_table_bloom_words                   constant
 tess_table_bloom_words_within            constant
 tess_table_chunk_init                    constant
 tess_table_chunk_used                    constant
-tess_table_clear_key                     whole     A6
+tess_table_clear_key                     pieces    A6
 tess_table_combine                       chunk     A3 A6
 tess_table_create                        accepted  A1
 tess_table_find_or_insert                batch     A3 A6
@@ -193,7 +193,7 @@ tess_table_payloads                      batch     A6
 tess_table_probe                         batch     A3 A6
 tess_table_record                        constant  A6
 tess_table_record_size                   constant
-tess_table_regrow                        whole     A1 A3 A6
+tess_table_regrow                        pieces    A1 A3 A6
 tess_table_scan                          capacity  A6 A8
 tess_table_size                          constant
 tess_table_spill_add_bytes               accepted  A13
@@ -211,7 +211,7 @@ tess_table_spill_take_file               constant
 tess_table_spill_words                   constant
 tess_table_split                         capacity  A6 A10
 tess_table_stats                         constant  A6
-tess_table_try_build_bloom               whole     A6
+tess_table_try_build_bloom               pieces    A6
 tess_text_compare                        batch     A4
 tess_text_lengths                        batch     A4
 tess_text_like                           batch     A4

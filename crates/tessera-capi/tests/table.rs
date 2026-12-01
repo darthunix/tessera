@@ -9,6 +9,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::ffi::c_int;
 use std::mem::MaybeUninit;
 use std::ptr;
 use std::slice;
@@ -16,23 +17,23 @@ use std::slice;
 use anyhow::Result;
 use tessera_capi::c::sort_flags::{DESCENDING, NULLABLE, NULLS_FIRST};
 use tessera_capi::c::{
-    CSortKey, Code, DatumColumn, Mask, Status, TableKey, TableRecord, TableRef, TableStats,
-    TableSumArg, tess_bloom_add, tess_bloom_add_atomic, tess_bloom_probe, tess_bloom_shared_init,
-    tess_bloom_shared_probe, tess_bloom_shared_ready, tess_bloom_shared_words,
-    tess_build_add_duplicates, tess_build_counters_init, tess_build_report, tess_build_step,
-    tess_build_stop, tess_build_stopped, tess_build_take_chunk, tess_build_totals, tess_int4_hash,
-    tess_int8_hash, tess_round_step, tess_sort, tess_sort_item_words, tess_sort_items,
-    tess_sort_layout, tess_sort_merge, tess_sort_run_words, tess_table_accumulate,
-    tess_table_accumulate_sums, tess_table_append, tess_table_append_columns,
-    tess_table_append_partitioned_columns, tess_table_bloom, tess_table_bloom_words,
-    tess_table_bloom_words_within, tess_table_chunk_init, tess_table_chunk_used,
-    tess_table_clear_key, tess_table_combine, tess_table_create, tess_table_find_or_insert,
-    tess_table_fingerprint, tess_table_format_version, tess_table_gather, tess_table_gather_key,
-    tess_table_gather_words, tess_table_layout, tess_table_link, tess_table_link_grouped,
-    tess_table_mark, tess_table_mark_words, tess_table_next_in_group, tess_table_next_match,
-    tess_table_next_unmarked, tess_table_payloads, tess_table_probe, tess_table_record,
-    tess_table_record_size, tess_table_regrow, tess_table_scan, tess_table_size, tess_table_stats,
-    tess_table_try_build_bloom,
+    CSortKey, Code, DatumColumn, Mask, PASS_STATE_WORDS, Status, TableKey, TableRecord, TableRef,
+    TableStats, TableSumArg, tess_bloom_add, tess_bloom_add_atomic, tess_bloom_probe,
+    tess_bloom_shared_init, tess_bloom_shared_probe, tess_bloom_shared_ready,
+    tess_bloom_shared_words, tess_build_add_duplicates, tess_build_counters_init,
+    tess_build_report, tess_build_step, tess_build_stop, tess_build_stopped, tess_build_take_chunk,
+    tess_build_totals, tess_int4_hash, tess_int8_hash, tess_round_step, tess_sort,
+    tess_sort_item_words, tess_sort_items, tess_sort_layout, tess_sort_merge, tess_sort_run_words,
+    tess_table_accumulate, tess_table_accumulate_sums, tess_table_append,
+    tess_table_append_columns, tess_table_append_partitioned_columns, tess_table_bloom,
+    tess_table_bloom_words, tess_table_bloom_words_within, tess_table_chunk_init,
+    tess_table_chunk_used, tess_table_clear_key, tess_table_combine, tess_table_create,
+    tess_table_find_or_insert, tess_table_fingerprint, tess_table_format_version,
+    tess_table_gather, tess_table_gather_key, tess_table_gather_words, tess_table_layout,
+    tess_table_link, tess_table_link_grouped, tess_table_mark, tess_table_mark_words,
+    tess_table_next_in_group, tess_table_next_match, tess_table_next_unmarked, tess_table_payloads,
+    tess_table_probe, tess_table_record, tess_table_record_size, tess_table_regrow,
+    tess_table_scan, tess_table_size, tess_table_stats, tess_table_try_build_bloom,
 };
 use tessera_core::{ColumnView, RowMask, RowMaskView};
 use tessera_kernels::column_keys::KeyColumns;
@@ -45,6 +46,34 @@ use tessera_kernels::table::{
 
 mod support;
 use support::{unset, unset2};
+
+/// A call in pieces run to its end, as the loop macro of C runs it: from a
+/// state of zeros, again while it writes false to `done`, which comes
+/// unset, as C's variable does. With `stop` the flag of a pending
+/// interrupt is set, so that every call does one piece; without, the flag
+/// is a null pointer. The last call's status, and the count of calls.
+fn in_pieces(
+    stop: bool,
+    mut call: impl FnMut(*mut u64, usize, *const c_int, *mut bool) -> Code,
+) -> (Code, usize) {
+    let mut state = [0_u64; PASS_STATE_WORDS];
+    let flag: c_int = 1;
+    let pending = if stop { &raw const flag } else { ptr::null() };
+    for calls in 1..=10_000 {
+        let mut done = MaybeUninit::<bool>::uninit();
+        let code = call(
+            state.as_mut_ptr(),
+            PASS_STATE_WORDS,
+            pending,
+            done.as_mut_ptr(),
+        );
+        // SAFETY: a call that succeeds writes `done`.
+        if code != Code::Ok || unsafe { done.assume_init() } {
+            return (code, calls);
+        }
+    }
+    panic!("a pass in pieces did not end in 10000 calls");
+}
 
 thread_local! {
     /// The allocations this thread has made, for a test that a call makes
@@ -366,8 +395,14 @@ impl CTable {
         }
     }
 
-    /// Move the table to an index for `capacity` records.
+    /// Move the table to an index for `capacity` records, one piece a call.
     fn regrow(&mut self, capacity: u64) -> Code {
+        self.regrow_in(true, capacity).0
+    }
+
+    /// Move the table to an index for `capacity` records in pieces, as
+    /// [`in_pieces`] runs them with `stop`: the status, and the calls.
+    fn regrow_in(&mut self, stop: bool, capacity: u64) -> (Code, usize) {
         let mut status = Status::new();
         let mut size = 0;
         // SAFETY: local buffers of the declared sizes; the new index takes
@@ -382,18 +417,25 @@ impl CTable {
             );
             assert_eq!(code, Code::Ok);
             let mut index = vec![0_u64; size / 8];
-            let code = tess_table_regrow(
-                self.ptr(),
-                index.as_mut_ptr().cast(),
-                size,
-                capacity,
-                &raw mut status,
-            );
+            let table = self.ptr();
+            let (code, calls) = in_pieces(stop, |state, words, pending, done| {
+                tess_table_regrow(
+                    table,
+                    index.as_mut_ptr().cast(),
+                    size,
+                    capacity,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            });
             if code == Code::Ok {
                 self.index = index;
                 self.refresh();
             }
-            code
+            (code, calls)
         }
     }
 }
@@ -2061,13 +2103,19 @@ fn the_writer_entry_points_round_trip() -> Result<()> {
         );
         assert_eq!(code, Code::InvalidArgument);
         let mut short = vec![0_u64; size / 8 - 1];
-        let code = tess_table_regrow(
-            table.ptr(),
-            short.as_mut_ptr().cast(),
-            size - 8,
-            100,
-            &raw mut status,
-        );
+        let (code, _) = in_pieces(false, |state, words, pending, done| {
+            tess_table_regrow(
+                table.ptr(),
+                short.as_mut_ptr().cast(),
+                size - 8,
+                100,
+                state,
+                words,
+                pending,
+                done,
+                &raw mut status,
+            )
+        });
         assert_eq!(code, Code::InvalidArgument);
         let mut payload: *mut u8 = ptr::null_mut();
         let code = payload_of(
@@ -2605,7 +2653,18 @@ fn the_lookups_narrow_a_mask_in_place() -> Result<()> {
         // The sizes and the flag come unset, as C's variables do.
         let nwords = unset(|nwords| tess_table_bloom_words(64, nwords, &raw mut status));
         let mut filter = vec![0_u64; nwords];
-        let code = tess_table_bloom(table.ptr(), filter.as_mut_ptr(), nwords, &raw mut status);
+        let (code, _) = in_pieces(true, |state, words, pending, done| {
+            tess_table_bloom(
+                table.ptr(),
+                filter.as_mut_ptr(),
+                nwords,
+                state,
+                words,
+                pending,
+                done,
+                &raw mut status,
+            )
+        });
         assert_eq!(code, Code::Ok, "{}", status.message());
         let mut passed_words = [0];
         let mut passed = Mask {
@@ -2641,13 +2700,20 @@ fn the_lookups_narrow_a_mask_in_place() -> Result<()> {
         let code = tess_bloom_shared_init(shared.as_mut_ptr(), shared_words, &raw mut status);
         assert_eq!(code, Code::Ok, "{}", status.message());
         let built = unset(|built| {
-            tess_table_try_build_bloom(
-                table.ptr(),
-                shared.as_mut_ptr(),
-                shared_words,
-                built,
-                &raw mut status,
-            )
+            in_pieces(true, |state, words, pending, done| {
+                tess_table_try_build_bloom(
+                    table.ptr(),
+                    shared.as_mut_ptr(),
+                    shared_words,
+                    built,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            })
+            .0
         });
         assert!(built);
         let mut words = [u64::MAX];
@@ -3632,7 +3698,18 @@ fn outputs_are_checked_before_anything_changes() -> Result<()> {
 
         // A key cleared without a place for the count: refused, and every
         // record keeps its key.
-        let code = tess_table_clear_key(table.ptr(), 0, ptr::null_mut(), &raw mut status);
+        let (code, _) = in_pieces(false, |state, words, pending, done| {
+            tess_table_clear_key(
+                table.ptr(),
+                0,
+                ptr::null_mut(),
+                state,
+                words,
+                pending,
+                done,
+                &raw mut status,
+            )
+        });
         assert_eq!(code, Code::InvalidArgument);
         for (offset, value) in offsets.iter().zip(&values) {
             let mut record = TableRecord {
@@ -3648,7 +3725,21 @@ fn outputs_are_checked_before_anything_changes() -> Result<()> {
             assert_eq!(*record.keys, *value as i64, "the key is not cleared");
         }
         // Cleared with a count unset, as C's variable is: every record.
-        let cleared = unset(|count| tess_table_clear_key(table.ptr(), 0, count, &raw mut status));
+        let cleared = unset(|count| {
+            in_pieces(true, |state, words, pending, done| {
+                tess_table_clear_key(
+                    table.ptr(),
+                    0,
+                    count,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            })
+            .0
+        });
         assert_eq!(cleared, offsets.len() as u64);
 
         // A walk without a place for the count: refused, the cursor where
@@ -4215,7 +4306,18 @@ fn the_filter_entry_points_size_fill_and_probe() -> Result<()> {
         };
         // From the table, by adding rows, by adding them atomically.
         let mut filled = vec![0_u64; nwords];
-        let code = tess_table_bloom(table.ptr(), filled.as_mut_ptr(), nwords, &raw mut status);
+        let (code, _) = in_pieces(true, |state, words, pending, done| {
+            tess_table_bloom(
+                table.ptr(),
+                filled.as_mut_ptr(),
+                nwords,
+                state,
+                words,
+                pending,
+                done,
+                &raw mut status,
+            )
+        });
         assert_eq!(code, Code::Ok, "{}", status.message());
         assert_eq!(probe(&filled), Ok(all[0]), "every key of the table");
         let mut added = vec![0_u64; nwords];
@@ -4276,13 +4378,19 @@ fn the_filter_entry_points_size_fill_and_probe() -> Result<()> {
         );
         for expected in [true, false] {
             let mut built = !expected;
-            let code = tess_table_try_build_bloom(
-                table.ptr(),
-                shared.as_mut_ptr(),
-                shared_words,
-                &raw mut built,
-                &raw mut status,
-            );
+            let (code, _) = in_pieces(true, |state, words, pending, done| {
+                tess_table_try_build_bloom(
+                    table.ptr(),
+                    shared.as_mut_ptr(),
+                    shared_words,
+                    &raw mut built,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            });
             assert_eq!((code, built), (Code::Ok, expected), "{}", status.message());
         }
         assert!(ready(&mut shared));
@@ -4292,10 +4400,19 @@ fn the_filter_entry_points_size_fill_and_probe() -> Result<()> {
         // Shapes the calls refuse: words not a power of two, a shared
         // filter of 1 or 4 words or not aligned to 8.
         let mut three = vec![7_u64; 3];
-        assert_eq!(
-            tess_table_bloom(table.ptr(), three.as_mut_ptr(), 3, &raw mut status),
-            Code::InvalidArgument
-        );
+        let (code, _) = in_pieces(false, |state, words, pending, done| {
+            tess_table_bloom(
+                table.ptr(),
+                three.as_mut_ptr(),
+                3,
+                state,
+                words,
+                pending,
+                done,
+                &raw mut status,
+            )
+        });
+        assert_eq!(code, Code::InvalidArgument);
         for add in [tess_bloom_add, tess_bloom_add_atomic] {
             let code = add(
                 three.as_mut_ptr(),
@@ -4320,16 +4437,20 @@ fn the_filter_entry_points_size_fill_and_probe() -> Result<()> {
                 tess_bloom_shared_init(words, nwords, &raw mut status),
                 Code::InvalidArgument
             );
-            assert_eq!(
+            let (code, _) = in_pieces(false, |state, state_words, pending, done| {
                 tess_table_try_build_bloom(
                     table.ptr(),
                     words,
                     nwords,
                     &raw mut built,
-                    &raw mut status
-                ),
-                Code::InvalidArgument
-            );
+                    state,
+                    state_words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            });
+            assert_eq!(code, Code::InvalidArgument);
             let mut ready = false;
             assert_eq!(
                 tess_bloom_shared_ready(words, nwords, &raw mut ready, &raw mut status),
@@ -4985,5 +5106,357 @@ fn a_gather_of_many_words_past_the_payload_writes_nothing() {
         assert_eq!(code, Code::Ok, "{}", status.message());
         assert_eq!(output[..16], [[9]; 16]);
         assert_eq!(output[16], [999]);
+    }
+}
+
+/// A table of ten rows of [`Keys`], four records a chunk, so three chunks,
+/// linked, with an index for 16 records.
+///
+/// # Safety
+///
+/// None beyond the test's: every buffer is local.
+unsafe fn ten_rows() -> CTable {
+    const NROWS: usize = 10;
+    let keys = Keys::new(NROWS);
+    let column = keys.column();
+    let key = TableKey {
+        kind: 1,
+        column: &raw const column,
+        prepared: ptr::null(),
+    };
+    let hashes: Vec<u32> = (0..NROWS as u32).map(int32::murmurhash32).collect();
+    let mut pending_words = [(1_u64 << NROWS) - 1];
+    let mut pending = Mask {
+        nrows: NROWS as i32,
+        bits: pending_words.as_mut_ptr(),
+    };
+    let mut offsets = [0; NROWS];
+    let payload = [0_u8; 8 * NROWS];
+    // SAFETY: local buffers of the declared sizes.
+    unsafe {
+        let mut table = CTable::new(8, 16);
+        table.insert(
+            CHUNK_HEADER + 4 * 32,
+            hashes.as_ptr(),
+            &raw const key,
+            payload.as_ptr(),
+            &raw mut pending,
+            offsets.as_mut_ptr(),
+            false,
+        );
+        table
+    }
+}
+
+/// Each pass in pieces over three chunks of records, stopped after every
+/// piece by the flag of a pending interrupt, against the same pass in one
+/// call with no flag: the same filter, shared filter, index and records,
+/// and the same count. A call a piece takes as many calls as the pass's
+/// phases have pieces: the check of the chunks, the clearing or the
+/// claim, a piece a chunk of records, and the publication.
+#[test]
+fn a_pass_stopped_at_every_piece_is_the_pass_in_one_call() {
+    let mut runs = Vec::new();
+    for stop in [true, false] {
+        let mut status = Status::new();
+        // SAFETY: local buffers of the declared sizes.
+        unsafe {
+            let mut table = ten_rows();
+            let mut filter = vec![0_u64; 4];
+            let (code, filter_calls) = in_pieces(stop, |state, words, pending, done| {
+                tess_table_bloom(
+                    table.ptr(),
+                    filter.as_mut_ptr(),
+                    4,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            });
+            assert_eq!(code, Code::Ok, "{}", status.message());
+            let mut shared = vec![7_u64; 5];
+            let code = tess_bloom_shared_init(shared.as_mut_ptr(), 5, &raw mut status);
+            assert_eq!(code, Code::Ok, "{}", status.message());
+            let mut built = false;
+            let (code, shared_calls) = in_pieces(stop, |state, words, pending, done| {
+                tess_table_try_build_bloom(
+                    table.ptr(),
+                    shared.as_mut_ptr(),
+                    5,
+                    &raw mut built,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            });
+            assert_eq!((code, built), (Code::Ok, true), "{}", status.message());
+            let (code, regrow_calls) = table.regrow_in(stop, 64);
+            assert_eq!(code, Code::Ok);
+            let mut count = 0;
+            let (code, clear_calls) = in_pieces(stop, |state, words, pending, done| {
+                tess_table_clear_key(
+                    table.ptr(),
+                    0,
+                    &raw mut count,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            });
+            assert_eq!((code, count), (Code::Ok, 10), "{}", status.message());
+            let calls = [filter_calls, shared_calls, regrow_calls, clear_calls];
+            assert_eq!(
+                calls,
+                if stop { [5, 6, 5, 4] } else { [1; 4] },
+                "with the flag: {stop}"
+            );
+            runs.push((filter, shared, table.index.clone(), table.chunks.clone()));
+        }
+    }
+    assert!(runs[0] == runs[1], "the passes differ by their pieces");
+}
+
+/// The kinds of the passes in pieces, for the cases below.
+#[derive(Clone, Copy, Debug)]
+enum PassCall {
+    ClearKey,
+    Regrow,
+    Bloom,
+    SharedBloom,
+}
+
+/// One call of `pass` over `table` with the state `state` of `words`
+/// words and the flag set, so that it does at most one piece.
+///
+/// # Safety
+///
+/// `state` must point to `words` writable words, or more.
+unsafe fn pass_call(
+    pass: PassCall,
+    table: &CTable,
+    index: &mut [u64],
+    filter: &mut [u64],
+    state: *mut u64,
+    words: usize,
+    done: *mut bool,
+) -> Code {
+    let mut status = Status::new();
+    let flag: c_int = 1;
+    let pending = &raw const flag;
+    // SAFETY: the caller's contract, over local buffers.
+    unsafe {
+        match pass {
+            PassCall::ClearKey => {
+                let mut count = 0;
+                tess_table_clear_key(
+                    table.ptr(),
+                    0,
+                    &raw mut count,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            }
+            PassCall::Regrow => tess_table_regrow(
+                table.ptr(),
+                index.as_mut_ptr().cast(),
+                index.len() * 8,
+                64,
+                state,
+                words,
+                pending,
+                done,
+                &raw mut status,
+            ),
+            PassCall::Bloom => tess_table_bloom(
+                table.ptr(),
+                filter.as_mut_ptr(),
+                4,
+                state,
+                words,
+                pending,
+                done,
+                &raw mut status,
+            ),
+            PassCall::SharedBloom => {
+                let mut built = false;
+                tess_table_try_build_bloom(
+                    table.ptr(),
+                    filter.as_mut_ptr(),
+                    5,
+                    &raw mut built,
+                    state,
+                    words,
+                    pending,
+                    done,
+                    &raw mut status,
+                )
+            }
+        }
+    }
+}
+
+/// The words of a state that the cases below give a pass: of any value,
+/// or near those a pass writes, so that the checks after the first are
+/// reached too.
+fn state_words() -> impl proptest::strategy::Strategy<Value = [u64; PASS_STATE_WORDS]> {
+    use proptest::prelude::*;
+    (
+        prop_oneof![any::<u64>(), (0_u64..6).prop_map(|kind| 1 << 8 | kind)],
+        prop_oneof![any::<u64>(), 0_u64..5],
+        prop_oneof![
+            any::<u64>(),
+            (0_u64..8, 0_u64..20).prop_map(|(p, n)| n << 8 | p)
+        ],
+        prop_oneof![
+            any::<u64>(),
+            (0_u64..5, 0_u64..6).prop_map(|(c, r)| c << 32 | (CHUNK_HEADER as u64 + 32 * r))
+        ],
+        prop_oneof![any::<u64>(), 0_u64..30],
+    )
+        .prop_map(|(a, b, c, d, e)| [a, b, c, d, e])
+}
+
+proptest::proptest! {
+    /// A state of any words, and of any count of words, given to each pass
+    /// in pieces, a piece a call: the pass fails with an invalid argument
+    /// or ends, within the most pieces of its table and one call more,
+    /// reading and writing nothing but its table, its outputs and its
+    /// state, which Miri watches. A count of words other than the header's
+    /// fails at once and leaves the words as they were.
+    #[test]
+    fn a_pass_state_of_any_words_ends_or_is_refused(
+        words in state_words(),
+        count in 0_usize..8,
+        pass in proptest::prop_oneof![
+            proptest::strategy::Just(PassCall::ClearKey),
+            proptest::strategy::Just(PassCall::Regrow),
+            proptest::strategy::Just(PassCall::Bloom),
+            proptest::strategy::Just(PassCall::SharedBloom),
+        ],
+    ) {
+        // SAFETY: local buffers of the declared sizes.
+        unsafe {
+            let table = ten_rows();
+            let mut status = Status::new();
+            let mut size = 0;
+            let code = tess_table_size(1, 8, 64, &raw mut size, &raw mut status);
+            proptest::prop_assert_eq!(code, Code::Ok);
+            let mut index = vec![0_u64; size / 8];
+            let mut filter = vec![0_u64; 5];
+            let code = tess_bloom_shared_init(filter.as_mut_ptr(), 5, &raw mut status);
+            proptest::prop_assert_eq!(code, Code::Ok);
+            let mut state = [0_u64; 8];
+            state[..PASS_STATE_WORDS].copy_from_slice(&words);
+            let given = state;
+            let most = tessera_kernels::table::Pass::most_pieces(3);
+            let mut calls = 0;
+            loop {
+                calls += 1;
+                proptest::prop_assert!(calls <= most + 1, "past the most pieces");
+                let mut done = false;
+                let code = pass_call(
+                    pass,
+                    &table,
+                    &mut index,
+                    &mut filter,
+                    state.as_mut_ptr(),
+                    count,
+                    &raw mut done,
+                );
+                if count != PASS_STATE_WORDS {
+                    proptest::prop_assert_eq!(code, Code::InvalidArgument);
+                    proptest::prop_assert_eq!(state, given, "words of a wrong count changed");
+                    break;
+                }
+                if code != Code::Ok {
+                    proptest::prop_assert_eq!(code, Code::InvalidArgument);
+                    break;
+                }
+                if done {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// A state that a pass in pieces wrote, given to another pass, or to the
+/// same pass over another count of chunks: refused with an invalid
+/// argument before any piece, the words as they were. Given back to its
+/// own pass, it goes on to the end.
+#[test]
+fn a_state_of_another_pass_is_refused() {
+    // SAFETY: local buffers of the declared sizes.
+    unsafe {
+        let mut table = ten_rows();
+        let mut index = vec![0_u64; 0];
+        let mut filter = vec![0_u64; 5];
+        let mut state = [0_u64; PASS_STATE_WORDS];
+        let mut done = false;
+        let code = pass_call(
+            PassCall::Bloom,
+            &table,
+            &mut index,
+            &mut filter,
+            state.as_mut_ptr(),
+            PASS_STATE_WORDS,
+            &raw mut done,
+        );
+        assert_eq!((code, done), (Code::Ok, false), "one piece of five");
+        let written = state;
+        for other in [PassCall::ClearKey, PassCall::SharedBloom] {
+            let code = pass_call(
+                other,
+                &table,
+                &mut index,
+                &mut filter,
+                state.as_mut_ptr(),
+                PASS_STATE_WORDS,
+                &raw mut done,
+            );
+            assert_eq!(code, Code::InvalidArgument, "{other:?}");
+            assert_eq!(state, written, "{other:?}");
+        }
+        table.add_chunk(CHUNK_HEADER + 4 * 32);
+        let code = pass_call(
+            PassCall::Bloom,
+            &table,
+            &mut index,
+            &mut filter,
+            state.as_mut_ptr(),
+            PASS_STATE_WORDS,
+            &raw mut done,
+        );
+        assert_eq!(code, Code::InvalidArgument, "another count of chunks");
+        assert_eq!(state, written);
+        table.chunks.pop();
+        table.bases.pop();
+        table.lens.pop();
+        table.linked.pop();
+        table.refresh();
+        let mut calls = 0;
+        while !done {
+            calls += 1;
+            let code = pass_call(
+                PassCall::Bloom,
+                &table,
+                &mut index,
+                &mut filter,
+                state.as_mut_ptr(),
+                PASS_STATE_WORDS,
+                &raw mut done,
+            );
+            assert_eq!(code, Code::Ok);
+        }
+        assert_eq!(calls, 4, "the pieces left");
     }
 }

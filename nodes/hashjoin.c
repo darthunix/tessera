@@ -1151,6 +1151,8 @@ decide_bloom(TessHashJoinState *state, uint64 rows, uint64 found)
 {
 	double		ratio = tess_join_bloom_ratio;
 	bool		below_only;
+	uint64		pass[TESS_TABLE_PASS_STATE_WORDS] = {0};
+	bool		done;
 
 	/* A table of one outer batch's keys: no filter for the next batch. */
 	if (state->lookup_key >= 0)
@@ -1209,10 +1211,19 @@ decide_bloom(TessHashJoinState *state, uint64 rows, uint64 found)
 				return;
 			}
 		}
-		check(state, state->kernels->table_try_build_bloom(&state->table,
-														   state->bloom.bits,
-														   state->bloom.nwords,
-														   &built, &state->status));
+		/*
+		 * Between the pieces the others probe without the filter, which
+		 * they find ready only after the last.
+		 */
+		tess_loop_pieces("shared bloom", done,
+						 check(state, state->kernels->table_try_build_bloom(&state->table,
+																			state->bloom.bits,
+																			state->bloom.nwords,
+																			&built, pass,
+																			TESS_TABLE_PASS_STATE_WORDS,
+																			&InterruptPending,
+																			&done,
+																			&state->status)));
 		if (built)
 			state->counters[JOIN_BLOOM_FILTERS]++;
 		if (!below_only)
@@ -1226,9 +1237,13 @@ decide_bloom(TessHashJoinState *state, uint64 rows, uint64 found)
 											  mul_size(sizeof(uint64),
 													   state->bloom.nwords),
 											  MCXT_ALLOC_HUGE);
-	check(state, state->kernels->table_bloom(&state->table,
-											 state->bloom.bits, state->bloom.nwords,
-											 &state->status));
+	tess_loop_pieces("bloom", done,
+					 check(state, state->kernels->table_bloom(&state->table,
+															  state->bloom.bits,
+															  state->bloom.nwords, pass,
+															  TESS_TABLE_PASS_STATE_WORDS,
+															  &InterruptPending, &done,
+															  &state->status)));
 	hand_down_bloom(state);
 	if (below_only && !state->bloom.below)
 	{

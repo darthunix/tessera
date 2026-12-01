@@ -142,6 +142,40 @@ SELECT interrupt_piece_calls();
 DROP FUNCTION pieces_run(text, integer, integer, boolean, boolean),
     interrupt_after_pieces(), interrupt_piece_calls(),
     interrupt_pieces(integer, integer, boolean);
+-- A call in pieces of a kernel in a query, a turn of its loop a call:
+-- the query run with InterruptPending set alone at every turn, which
+-- stops each call after one piece, against a run without, by its result
+-- and its turns; then cancelled at the first turn, at the second, whose
+-- call does one piece, and at the last, whose call ends the last pass,
+-- which the loop's last check raises. The last turn is the count of
+-- turns of the run with the flag.
+CREATE FUNCTION pieces_cases(library text, loop text, query text) RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    plain text;
+    plain_turns integer;
+    flagged text;
+    turns integer;
+    last text;
+BEGIN
+    PERFORM interrupt_loop(library, loop, 0, false, false);
+    EXECUTE format('SELECT q::text FROM (%s) AS q', query) INTO plain;
+    plain_turns := interrupt_turns();
+    PERFORM interrupt_loop(library, loop, 0, true, false);
+    EXECUTE format('SELECT q::text FROM (%s) AS q', query) INTO flagged;
+    turns := interrupt_turns();
+    PERFORM interrupt_loop(library, NULL, 0, false, false);
+    RETURN NEXT CASE
+        WHEN flagged = plain AND plain_turns > 0 AND turns > plain_turns
+            THEN 'flag alone: the same result in more turns'
+        ELSE format('flag alone: %s in %s turns, flagged %s in %s turns',
+            plain, plain_turns, flagged, turns) END;
+    RETURN NEXT 'first: ' || loop_cancelled(library, loop, query);
+    RETURN NEXT 'one piece: ' || loop_cancelled(library, loop, query, 2, true);
+    last := loop_cancelled(library, loop, query, turns, true);
+    RETURN NEXT 'last: ' || CASE WHEN last = format('57014 after %s turns', turns)
+        THEN '57014 after the last turn' ELSE last END;
+END $$;
 -- 20000 keys, each once on the inner side and twice on the outer, with
 -- text on both; and 200000 groups.
 CREATE TABLE loop_inner (k int, t text) WITH (autovacuum_enabled = off);
@@ -1071,9 +1105,88 @@ SELECT loop_cancelled(:'loop_module', 'index candidates', $$SELECT count(*) FROM
 RESET tessera.index_min_rows;
 RESET enable_bitmapscan;
 DROP TABLE loop_points, loop_keys, loop_parts;
+-- The passes in pieces over a whole table, each in memory: the regrowth
+-- of a grouping's index, the planner expecting few groups of a table
+-- analyzed before it was filled, and of a DISTINCT set's; the clearing of
+-- a sort's key, whose abbreviated values under an ICU collation tell no
+-- row apart; a join's Bloom filter, wanted at once at a ratio of 1; and
+-- the shared filter of a parallel join, with no worker started, so that
+-- the leader claims and builds it.
+SET work_mem = '64MB';
+CREATE TABLE loop_unknown (k int, v int) WITH (autovacuum_enabled = off);
+ANALYZE loop_unknown;
+INSERT INTO loop_unknown SELECT g, g % 7 FROM generate_series(1, 200000) AS g;
+SELECT pieces_cases(:'loop_module', 'regrow', $$SELECT count(*), sum(s) FROM (SELECT k % 100000 AS g, sum(v) AS s FROM loop_unknown GROUP BY k % 100000) AS q$$);
+               pieces_cases                
+-------------------------------------------
+ flag alone: the same result in more turns
+ first: 57014 after 1 turn
+ one piece: 57014 after 2 turns
+ last: 57014 after the last turn
+(4 rows)
+
+CREATE TABLE loop_dset AS SELECT 0 AS g, i AS v FROM generate_series(1, 20000) AS i;
+ANALYZE loop_dset;
+SELECT pieces_cases(:'loop_module', 'distinct regrow', $$SELECT g, count(DISTINCT v) FROM loop_dset GROUP BY g$$);
+               pieces_cases                
+-------------------------------------------
+ flag alone: the same result in more turns
+ first: 57014 after 1 turn
+ one piece: 57014 after 2 turns
+ last: 57014 after the last turn
+(4 rows)
+
+CREATE TABLE loop_prefix AS
+SELECT 'customer#' || lpad((i * 7919 % 3000)::text, 9, '0') AS p, i AS v
+FROM generate_series(1, 3000) AS i;
+ANALYZE loop_prefix;
+SELECT pieces_cases(:'loop_module', 'clear key', $$SELECT md5(string_agg(v::text, ',')) FROM (SELECT v FROM loop_prefix ORDER BY p COLLATE "und-x-icu", v OFFSET 0) AS s$$);
+               pieces_cases                
+-------------------------------------------
+ flag alone: the same result in more turns
+ first: 57014 after 1 turn
+ one piece: 57014 after 2 turns
+ last: 57014 after the last turn
+(4 rows)
+
+SET tessera.join_bloom_ratio = 1;
+SELECT pieces_cases(:'loop_module', 'bloom', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+               pieces_cases                
+-------------------------------------------
+ flag alone: the same result in more turns
+ first: 57014 after 1 turn
+ one piece: 57014 after 2 turns
+ last: 57014 after the last turn
+(4 rows)
+
+SET max_parallel_workers_per_gather = 2;
+SET max_parallel_workers = 0;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET tessera.scan_parallel_setup_cost = 0;
+SET tessera.scan_worker_page_cost = 0;
+SELECT pieces_cases(:'loop_module', 'shared bloom', $$SELECT count(*), sum(length(i.t)), sum(length(o.t)) FROM loop_outer o JOIN loop_inner i ON o.k = i.k$$);
+               pieces_cases                
+-------------------------------------------
+ flag alone: the same result in more turns
+ first: 57014 after 1 turn
+ one piece: 57014 after 2 turns
+ last: 57014 after the last turn
+(4 rows)
+
+RESET tessera.scan_worker_page_cost;
+RESET tessera.scan_parallel_setup_cost;
+RESET min_parallel_table_scan_size;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+RESET max_parallel_workers;
+RESET tessera.join_bloom_ratio;
+DROP TABLE loop_prefix, loop_dset, loop_unknown;
 RESET work_mem;
 RESET max_parallel_workers_per_gather;
 DROP TABLE loop_skew, loop_groups, loop_outer, loop_inner;
+DROP FUNCTION pieces_cases(text, text, text);
 DROP FUNCTION workers_launched(text), loop_cancelled_everywhere(text, text, text),
     loop_flagged(text, text, text), loop_cancelled(text, text, text, integer, boolean),
     loop_turns(text, text, text);

@@ -134,7 +134,10 @@ extern bool tess_rows_selected_null(const TessRowMask *mask, const bool *isnull)
 /*
  * Write 0 into key key of every record, its NULL bit kept: the key then
  * orders no two records that are not NULL. A sort that gives up a key's
- * abbreviated values does this to the records it holds.
+ * abbreviated values does this to the records it holds. The pass runs in
+ * pieces through the loop "clear key" (tessera/runtime_loop.h), so a
+ * cancel can end it with an ERROR, leaving the key cleared in some of the
+ * records only: the rows are then of no use, and the query ends.
  */
 extern void tess_rows_clear_key(TessRows *rows, int key);
 

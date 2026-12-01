@@ -182,9 +182,16 @@ distinct_regrow(TessAggState *state, DistinctSet *set, uint64 records)
 	Size		old_size = set->table.index_len;
 	Size		size;
 	void	   *index = distinct_index(state, set, records * 2, &size);
+	uint64		pass[TESS_TABLE_PASS_STATE_WORDS] = {0};
+	bool		done;
 
-	check(state, state->kernels->table_regrow(&set->table, index, size,
-											  records * 2, &state->status));
+	/* The set stays over the old index until the last call. */
+	tess_loop_pieces("distinct regrow", done,
+					 check(state, state->kernels->table_regrow(&set->table, index, size,
+															   records * 2, pass,
+															   TESS_TABLE_PASS_STATE_WORDS,
+															   &InterruptPending, &done,
+															   &state->status)));
 	set->bytes = set->bytes - old_size + size;
 	set->table.index = index;
 	set->table.index_len = size;
