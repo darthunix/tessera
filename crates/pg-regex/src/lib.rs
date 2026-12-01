@@ -42,6 +42,17 @@ pub struct Regex {
     engine: Engine,
 }
 
+#[cfg(test)]
+impl Regex {
+    /// The pattern compiled without the right sides forward.
+    pub(crate) fn without_forwards(self) -> Regex {
+        Regex {
+            parsed: self.parsed,
+            engine: self.engine.without_forwards(),
+        }
+    }
+}
+
 impl Regex {
     /// Compiles `pattern`, or refuses it.
     ///
@@ -107,8 +118,15 @@ impl Regex {
     ///   automaton that finds its leftmost start keeps, while it is built,
     ///   sets of states that grow as the square of the count, and
     ///   `^(?:a{100}){100}` is taken; a pattern of many groups has many
-    ///   automata, each with a small share, so 32 groups of `(.+)` joined
-    ///   by `/` are refused, and 24 taken.
+    ///   automata, each with a small share, so 25 groups of `(.+)` joined
+    ///   by `/` are refused, and 24 taken. Each concatenation also gets,
+    ///   where it fits in what the others left and within the share it
+    ///   would have among them all, a third automaton that spares walks,
+    ///   and goes without it where it does not, as the root of
+    ///   `^x(.*)(y[a-z]{30})$`, whose right side forward keeps where each
+    ///   `y` of the last 31 bytes was; so the memory their buildings may
+    ///   use grows by a third at most, to some 21 MiB in all, and the
+    ///   third automata refuse no pattern.
     ///
     /// The memory is counted as `regex-automata` counts it, closely but
     /// not to the byte.

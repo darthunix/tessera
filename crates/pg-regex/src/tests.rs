@@ -330,6 +330,15 @@ fn limits() {
         (RefusalKind::Limit, 0, PAST_MEMORY)
     );
     assert!(Regex::new("^(?:(?:a|b?){30}){30}").is_ok());
+    // Many groups, many automata, each with a small share: 24 groups of
+    // `(.+)` joined by `/` are taken, 25 refused.
+    let joined = |count| vec!["(.+)"; count].join("/");
+    assert!(Regex::new(&joined(24)).is_ok());
+    let refusal = refused(&joined(25));
+    assert_eq!(
+        (refusal.kind(), refusal.place(), refusal.reason()),
+        (RefusalKind::Limit, 0, PAST_MEMORY)
+    );
     // A bracket expression that tells many bytes apart gives the
     // automaton's alphabet many classes, each a walk over every state's
     // set while it is built: its share of the building is smaller.

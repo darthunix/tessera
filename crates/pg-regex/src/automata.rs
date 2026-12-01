@@ -17,9 +17,10 @@ use crate::parse::Node;
 /// The memory all the automata of one pattern may keep.
 pub(crate) const MEMORY: usize = 4 << 20;
 
-/// The memory the determinizations of one pattern's automata may use,
-/// shared out among them equally and lessened for alphabets of many
-/// classes of bytes, which bounds the time of compiling.
+/// The memory the determinizations of one pattern's needed automata may
+/// use, shared out among them equally and lessened for alphabets of many
+/// classes of bytes, which bounds the time of compiling; the third
+/// automata of the concatenations may use a third more.
 pub(crate) const BUILDING: usize = 16 << 20;
 
 /// The expression of a parsed part: its language, without groups, which
@@ -214,24 +215,29 @@ impl Walker {
 
     /// Walks backward over `hay[begin..end]` from `end`, calling `start_at`
     /// with each position where a match up to `end` begins, from the
-    /// largest down.
+    /// largest down, until it returns true.
     #[inline]
     pub(crate) fn backward(
         &self,
         hay: &[u8],
         begin: usize,
         end: usize,
-        mut start_at: impl FnMut(usize),
+        mut start_at: impl FnMut(usize) -> bool,
     ) {
         let mut state = self.start;
         for (at, &byte) in hay[begin..end].iter().enumerate().rev() {
             state = self.dfa.next_state(state, byte);
             if self.dfa.is_special_state(state) {
                 if self.dfa.is_match_state(state) {
-                    start_at(begin + at + 1);
+                    if start_at(begin + at + 1) {
+                        // The bytes from the last read to the end.
+                        #[cfg(any(test, feature = "model"))]
+                        crate::count::add(end - (begin + at), 0);
+                        return;
+                    }
                 } else if self.dfa.is_dead_state(state) {
                     #[cfg(any(test, feature = "model"))]
-                    crate::count::add(end - begin - at, 0);
+                    crate::count::add(end - (begin + at), 0);
                     return;
                 }
             }

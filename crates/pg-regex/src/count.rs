@@ -1,6 +1,7 @@
 //! The count of a call's work, in the tests and under the feature
 //! `model`: the steps of the automata and the words of the scratch area
-//! cleared, so that the tests hold a call to the bound the crate promises.
+//! cleared or passed looking down them for candidates, so that the tests
+//! hold a call to the bound the crate promises.
 //! A build without either counts nothing and has none of this module.
 
 use core::cell::Cell;
@@ -12,7 +13,8 @@ use crate::{Regex, Replacement};
 pub struct Count {
     /// Steps of the automata: a byte read, or the end of a piece.
     pub steps: u64,
-    /// Words of the scratch area cleared.
+    /// Words of the scratch area cleared, and passed looking down them
+    /// for candidates.
     pub words: u64,
 }
 
@@ -52,11 +54,12 @@ pub fn counted<T>(calls: impl FnOnce() -> T) -> (T, Count) {
 
 /// The most work the crate promises for a call of `regex` over
 /// `haystacks`: each of its walks over a string takes a step a byte and
-/// one at the end, and each concatenation clears the words of a string's
-/// bits once.
+/// one at the end, and each concatenation passes twice at most over the
+/// words of a string's bits, to clear them and to look down them for
+/// candidates.
 #[must_use]
 pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
-    let (walks, concats) = regex.engine.walks();
+    let (walks, passes) = regex.engine.walks();
     let bytes: u64 = haystacks.iter().map(|hay| hay.len() as u64 + 1).sum();
     let words: u64 = haystacks
         .iter()
@@ -64,7 +67,7 @@ pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
         .sum();
     Count {
         steps: walks * bytes,
-        words: concats * words,
+        words: passes * words,
     }
 }
 
@@ -127,9 +130,11 @@ mod tests {
         // `^ab.*c` over `abc`, the comparison of `ab`, 3, `c` found at 2,
         // 3, and the walk, 4, past two walks of the string.
         assert_eq!(work("^ab.*c", &[b"abc"]).steps, 10);
-        // Both anchors and a concatenation on top: its two walks over
-        // the string, and the word of its bits cleared.
-        assert_eq!(work("^(a)(b)$", &[b"ab"]), Count { steps: 6, words: 1 });
+        // Both anchors and a concatenation on top: its left side forward
+        // over the string and the end, 3, the right side from the one
+        // candidate, 1, over a byte and the end, 2; the word of its bits
+        // cleared.
+        assert_eq!(work("^(a)(b)$", &[b"ab"]), Count { steps: 5, words: 1 });
         // A string of 64 bytes has 65 positions, two words.
         let long = [b'a'; 64];
         assert_eq!(work("^(a*)(a*)$", &[&long]).words, 2);
@@ -138,28 +143,22 @@ mod tests {
         // holds is there; the walk from the candidate over 2 and the end,
         // 3, which gives the end.
         assert_eq!(work("ab", &[b"xxab"]), Count { steps: 5, words: 0 });
-        // A division of a piece from 1 to 3, both its walks to the
-        // piece's other end: the search to the candidate, 1, and its walk,
-        // 3; the right side back to 1, 3; the left side forward to 3, 3.
-        assert_eq!(
-            work("(a)(b)", &[b"xab"]),
-            Count {
-                steps: 10,
-                words: 1
-            }
-        );
+        // A division of a piece from 1 to 3: the search to the
+        // candidate, 1, and its walk, 3; the left side forward to 3, 3;
+        // the right side from the candidate at 2, 2.
+        assert_eq!(work("(a)(b)", &[b"xab"]), Count { steps: 9, words: 1 });
         // Pieces that start past 0, a match seen a byte late: the
         // literal every match holds, `x`, found at 0, 1; the two
-        // searches, 6 steps each; the root's right side back over all 5
-        // bytes and the start, 6, its left side forward over `xaa`, dead
-        // at the third byte, 3; the inner concatenation over 1 to 5, its
-        // right side back over `baa`, dead at the third, 3, its left side
-        // over all 4 bytes and the end, 5; a word cleared by each
-        // concatenation.
+        // searches, 6 steps each; the root's left side forward over `xaa`,
+        // dead at the third byte, 3, its right side from the candidate at
+        // 1 over all 4 bytes and the end, 5; the inner concatenation over
+        // 1 to 5, its left side over all 4 bytes and the end, 5, its right
+        // side from the last candidate, 4, over `b` and the end, 2; a word
+        // cleared by each concatenation.
         assert_eq!(
             work("x(a*)(b)", &[b"xaaab"]),
             Count {
-                steps: 30,
+                steps: 28,
                 words: 2
             }
         );
@@ -246,6 +245,110 @@ mod tests {
         assert_eq!(work(pattern, &[b"xxxzzabcdefghijklmnop"]).steps, 60);
     }
 
+    /// A division tries the right side from the candidates down, as
+    /// PostgreSQL does, its walks within one walk of the piece, each
+    /// charged four steps more for its start, and past it walks the right
+    /// side back from the end. `^(.*)a*ba*$` over `b` and 1 000 `a`,
+    /// which PostgreSQL's order alone walks in steps of the square of the
+    /// length: the literal `b` found at 0, 1; the left side forward over
+    /// the 1 001 bytes and the end, 1 002; the right side from the
+    /// candidates down, 40 walks of 1, 2 and on to 40, and 22 steps of the
+    /// 41st, where the 1 006 steps are spent with the charges; back from
+    /// the end to 0, the one start of the right side, 1 002. The 16 words
+    /// of the piece cleared.
+    #[test]
+    fn a_division_past_its_budget() {
+        let hay = format!("b{}", "a".repeat(1000));
+        assert_eq!(
+            work("^(.*)a*ba*$", &[hay.as_bytes()]),
+            Count {
+                steps: 1 + 1002 + 820 + 22 + 1002,
+                words: 16
+            }
+        );
+        let regex = Regex::new("^(.*)a*ba*$").unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(hay.len())];
+        let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+        assert_eq!((answer.get(0), answer.get(1)), (Some(0..1001), Some(0..0)));
+    }
+
+    /// A division of a piece that begins past 0, past its budget, whose
+    /// walk back stops at a candidate inside the piece: `^xxxxx(.*)a*ba*$`
+    /// over 5 `x`, 20 `c`, `b` and 100 `a`, 126 bytes. The comparison of
+    /// the 5 `x`, 6, and `b` found at 25, 26; the root's left side dead at
+    /// the seventh byte, 7, its right side from 5 over the 121 bytes and
+    /// the end, 122; the inner piece from 5, its left side over the 121
+    /// bytes and the end, 122, its right side from the candidates down,
+    /// 12 walks of 1, 2 and on to 12, 78, which spend the 126 steps with
+    /// their charges, and back from the end over the `a`, the `b` and a
+    /// `c`, where the start at 25, a candidate, is seen, 102. Two words
+    /// cleared by each division.
+    #[test]
+    fn a_division_inside_the_string_past_its_budget() {
+        let pattern = "^xxxxx(.*)a*ba*$";
+        let hay = format!("xxxxx{}b{}", "c".repeat(20), "a".repeat(100));
+        assert_eq!(
+            work(pattern, &[hay.as_bytes()]),
+            Count {
+                steps: 6 + 26 + 7 + 122 + 122 + 78 + 102,
+                words: 4
+            }
+        );
+        let regex = Regex::new(pattern).unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(hay.len())];
+        let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+        assert_eq!((answer.get(0), answer.get(1)), (Some(0..126), Some(5..25)));
+    }
+
+    /// A concatenation whose right side forward does not fit divides by
+    /// two walks: `^x(.*)(y[a-z]{30})$`, whose root's right side forward
+    /// would keep where each `y` of the last 31 bytes was, over `x`, 40
+    /// `a`, `y` and 30 `a`, 72 bytes. The comparison of `x`, 2, and `y`
+    /// found at 41, 42; the root's right side back from the end to the
+    /// start, 73, its left side `x` dead at the third byte, 3; the inner
+    /// piece from 1 in order, its left side over the 71 bytes and the
+    /// end, 72, its right side from 72 down to 58, a step each and four
+    /// for its start, 15, till the 76 steps are spent, and back from the
+    /// end to the start at 41, a candidate, 32. Two words cleared by each
+    /// division, and one passed looking down.
+    #[test]
+    fn a_division_by_two_walks() {
+        let hay = format!("x{}y{}", "a".repeat(40), "a".repeat(30));
+        assert_eq!(
+            work("^x(.*)(y[a-z]{30})$", &[hay.as_bytes()]),
+            Count {
+                steps: 2 + 42 + 73 + 3 + 72 + 15 + 32,
+                words: 5
+            }
+        );
+    }
+
+    /// The right side's walks from the candidates down, within their
+    /// budget, look down the words of the bits: `^(.*)(x.{10})$` over 120
+    /// `a`, `x` and 10 `a`, the literal `x` found at 120, 121; the left
+    /// side over the 131 bytes and the end, 132; the right side from 131
+    /// down to 121, a step each, 11, and from 120 over the 11 bytes and
+    /// the end, 12, within the 136 steps with the charges. Three words
+    /// cleared, one passed looking down from 128 to 127.
+    #[test]
+    fn candidates_looked_for_down_the_words() {
+        let hay = format!("{}x{}", "a".repeat(120), "a".repeat(10));
+        assert_eq!(
+            work("^(.*)(x.{10})$", &[hay.as_bytes()]),
+            Count {
+                steps: 121 + 132 + 11 + 12,
+                words: 4
+            }
+        );
+        let regex = Regex::new("^(.*)(x.{10})$").unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(hay.len())];
+        let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+        assert_eq!(
+            (answer.get(1), answer.get(2)),
+            (Some(0..120), Some(120..131))
+        );
+    }
+
     /// A match from a literal to the end takes one walk: `ab[^z]*` over
     /// `ab` and 20 bytes, the search of the candidates, which tells the
     /// literal every match holds, at 0, 0, and the walk from the
@@ -264,14 +367,28 @@ mod tests {
 
     /// Strings with nothing to read cost a step a walk each. Where every
     /// part matches the empty string, every walk and every division is
-    /// made, and the count is the bound: two and three concatenations,
-    /// one of them in a left side.
+    /// made but the walk back of each division, as the right side's walk
+    /// from the one candidate takes it, and each division clears its word
+    /// and looks down none: the bound less a walk and a word for each
+    /// concatenation, of three, three and two, one in a left side.
     #[test]
     fn a_batch_of_empty_strings() {
         let empty: [&[u8]; 64] = [b""; 64];
-        for pattern in ["(a*)(b*)(c*)(d*)", "((a*)(b*))((c*)(d*))", "^(a*)(b*)(c*)$"] {
+        for (pattern, concats) in [
+            ("(a*)(b*)(c*)(d*)", 3),
+            ("((a*)(b*))((c*)(d*))", 3),
+            ("^(a*)(b*)(c*)$", 2),
+        ] {
             let regex = Regex::new(pattern).expect("a pattern the crate takes");
-            assert_eq!(work(pattern, &empty), bound(&regex, &empty), "{pattern:?}");
+            let most = bound(&regex, &empty);
+            assert_eq!(
+                work(pattern, &empty),
+                Count {
+                    steps: most.steps - concats * 64,
+                    words: most.words - concats * 64
+                },
+                "{pattern:?}"
+            );
         }
         for pattern in [
             r"^https?://(?:www\.)?([^/]+)/.*$",

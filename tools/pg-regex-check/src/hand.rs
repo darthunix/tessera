@@ -94,6 +94,41 @@ pub fn taken() -> Vec<(&'static str, Vec<String>)> {
                 "abcdefghijklmnop".into(),
             ],
         ),
+        // Divisions from the last candidate down, their walks past the
+        // budget and back from the end, and candidates looked for down
+        // the words of the bits.
+        (
+            "^(.*)a*ba*$",
+            vec![
+                format!("b{}", a(200)),
+                format!("{}b{}", a(100), a(100)),
+                format!("{}b", a(130)),
+                "b".into(),
+                a(70),
+            ],
+        ),
+        (
+            "^(.*)(x.{70})$",
+            vec![
+                format!("{}x{}", a(100), a(70)),
+                format!("x{}", a(70)),
+                format!("{}x{}", a(100), a(69)),
+            ],
+        ),
+        // A root whose right side forward does not fit, divided by two
+        // walks, over an inner piece divided in order.
+        (
+            "^x(.*)(y[a-z]{30})$",
+            vec![
+                format!("x{}y{}", a(40), a(30)),
+                format!("xy{}y{}", a(30), a(30)),
+                format!("x{}y{}", a(40), a(29)),
+            ],
+        ),
+        (
+            "(a*)(a*b)(a*)",
+            vec![format!("{}b{}", a(150), a(150)), format!("x{}", a(150))],
+        ),
         ("(?:a){1}(b)", strings(&["ab", "b"])),
         ("(?:ab){1}c", strings(&["abc", "ababc"])),
         ("^a{254,255}$", vec![a(254), a(255), a(256)]),
