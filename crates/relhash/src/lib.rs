@@ -115,8 +115,9 @@
 //!   one bounded piece a call, its place kept in a [`Pass`] that the
 //!   caller holds between the calls, so that the caller can do other
 //!   work, such as checking whether its user cancelled, between two
-//!   pieces: [`TableMut::regrow_piece`] and [`TableMut::clear_key_piece`].
-//!   The pass in one call is its pieces run to their end.
+//!   pieces: [`TableMut::regrow_piece`], [`TableMut::clear_key_piece`],
+//!   [`Table::bloom_piece`] and [`Table::try_build_bloom_piece`]. The
+//!   pass in one call is its pieces run to their end.
 //! - **Masks and errors.** [`RowMask`] and [`RowMaskView`]; [`Error`],
 //!   [`Kind`] and [`Rule`].
 //!

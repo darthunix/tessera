@@ -231,6 +231,7 @@ pub unsafe fn relhash::Table<'a>::append<K: relhash::KeySource + ?core::marker::
 pub unsafe fn relhash::Table<'a>::append_columns<K: relhash::KeySource + ?core::marker::Sized>(&self, chunk: usize, columns: &relhash::PayloadColumns<'_>, batch: &mut relhash::Batch<'_, K>) -> core::result::Result<usize, relhash::Error>
 pub unsafe fn relhash::Table<'a>::attach(index: *mut u8, len: usize, chunks: relhash::Chunks<'a>) -> core::result::Result<Self, relhash::Error>
 pub fn relhash::Table<'a>::bloom(&self, words: &mut [u64]) -> core::result::Result<(), relhash::Error>
+pub fn relhash::Table<'a>::bloom_piece(&self, words: &mut [u64], pass: &mut relhash::Pass) -> core::result::Result<bool, relhash::Error>
 pub fn relhash::Table<'a>::check_config(&self, config: &relhash::TableConfig) -> core::result::Result<(), relhash::Error>
 pub fn relhash::Table<'a>::config(&self) -> relhash::TableConfig
 pub fn relhash::Table<'a>::fingerprint(&self) -> u64
@@ -251,6 +252,7 @@ pub fn relhash::Table<'a>::records(&self) -> relhash::RecordCursor<'_>
 pub fn relhash::Table<'a>::scan_unmarked(&self, cursor: &mut relhash::Cursor, marks: core::option::Option<&impl relhash::Marks>, out: &mut [u32]) -> core::result::Result<usize, relhash::Error>
 pub fn relhash::Table<'a>::stats(&self) -> relhash::Stats
 pub fn relhash::Table<'a>::try_build_bloom(&self, filter: &relhash::bloom::SharedFilter<'_>) -> core::result::Result<bool, relhash::Error>
+pub fn relhash::Table<'a>::try_build_bloom_piece(&self, filter: &relhash::bloom::SharedFilter<'_>, pass: &mut relhash::Pass) -> core::result::Result<core::option::Option<bool>, relhash::Error>
 pub struct relhash::TableConfig
 pub relhash::TableConfig::nkeys: usize
 pub relhash::TableConfig::payload_size: usize

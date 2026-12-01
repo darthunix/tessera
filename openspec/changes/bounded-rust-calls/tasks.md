@@ -214,15 +214,15 @@ The words used below:
       openspec/specs/relhash/public-api.txt target/public-api.txt` as CI
       runs it; `tessera-bench --base <base> --disasm --module kernels`,
       no loop of a chunk's records longer than the base's
-- [ ] 4.2 `relhash`: the resumable forms of the filling of a Bloom
+- [x] 4.2 `relhash`: the resumable forms of the filling of a Bloom
       filter and of the shared build, with its claim and its
       publication; the one-call forms as they run to their end; their
       documentation, the every-call checks and the fuzz target as in
       4.1; the loom model of a build in two pieces of different hashes
       against a probing participant, and of a claimant that stops; the
-      proofs of the two passes against the model. Check: `make
-      rust-loom`; the proofs for `relhash`; `cargo test --locked -p
-      relhash`; the diff of the public API; the listing as in 4.1
+      proofs of the pieces of the two passes against the model. Check:
+      `make rust-loom`; the proofs for `relhash`; `cargo test --locked
+      -p relhash`; the diff of the public API; the listing as in 4.1
 - [ ] 4.3 The loop macro in `tessera/runtime_loop.h`: the turn with
       its loop name before every call, the call again while it writes
       `false` to `done`, a check after the last, and an end at a status

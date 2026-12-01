@@ -455,7 +455,8 @@ pub(super) fn clear_key_piece<R: Region>(
                 Ok(())
             },
         )?,
-        Phase::Zero | Phase::Done => {}
+        // The cursor's check refuses the phases of other passes.
+        _ => {}
     }
     Ok(pass.done().then(|| pass.count()))
 }
@@ -542,7 +543,8 @@ pub(super) fn regrow_piece<R: Region>(
             let grown = grown(Header::load(to), to, layout)?;
             link_piece(to, &grown, chunks, sizes, pass)?;
         }
-        Phase::Done => {}
+        // The cursor's check refuses the phases of other passes.
+        _ => {}
     }
     if !pass.done() {
         return Ok(None);

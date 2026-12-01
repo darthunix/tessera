@@ -56,8 +56,9 @@ use core::sync::atomic::AtomicU64;
 use crate::error::{Error, Result, Rule, ensure};
 use crate::{RowMask, RowMaskView, check_rows, ones};
 
-use super::header::{CHUNK_HEADER, Layout};
-use super::record::{Access, records};
+use super::header::Layout;
+use super::pass::{BLOOM, Pass, Phase, SHARED, Sizes, check_piece, records_piece};
+use super::record::Access;
 use super::region::{Region, order};
 
 /// The words of a filter as a check reads them.
@@ -303,54 +304,106 @@ pub(super) fn place(hash: u32, shift: u32) -> (usize, u64) {
     (word, mask)
 }
 
-/// Clear the filter and set the bits of every record of the table.
-pub(super) fn fill<R: Region>(region: &R, layout: &Layout, words: &mut [u64]) -> Result<()> {
+/// One piece of the filling of `words` with the hash of every record of
+/// the table, at `pass`: the chunks checked, then the words cleared in
+/// one piece, then the bits of the records set, `sizes` bounding a piece.
+/// True once the pass is done.
+pub(super) fn fill_piece<R: Region>(
+    region: &R,
+    layout: &Layout,
+    words: &mut [u64],
+    pass: &mut Pass,
+    sizes: Sizes,
+) -> Result<bool> {
     let shift = shift_for(words.len())?;
-    let access = Access::new(region, layout);
-    access.check_chunks()?;
-    words.fill(0);
-    each_hash(&access, region.chunks(), |hash| {
-        let (word, mask) = place(hash, shift);
-        words[word] |= mask;
-    })
-}
-
-/// Call `f` with the hash of every record of the table's `chunks` chunks,
-/// chunk by chunk.
-#[inline(always)]
-fn each_hash<R: Region>(
-    access: &Access<'_, R>,
-    chunks: usize,
-    mut f: impl FnMut(u32),
-) -> Result<()> {
-    for chunk in 0..chunks {
-        for record in records(access, chunk, CHUNK_HEADER)? {
-            f(record?.1);
+    let mut access = Access::new(region, layout);
+    let chunks = region.chunks();
+    match pass.check(BLOOM, chunks)? {
+        Phase::Check => check_piece(&access, chunks, sizes, pass, Phase::Zero)?,
+        Phase::Zero => {
+            words.fill(0);
+            pass.enter(Phase::Records, chunks);
         }
+        Phase::Records => records_piece(
+            &mut access,
+            chunks,
+            sizes,
+            pass,
+            Phase::Done,
+            |_, _, hash| {
+                let (word, mask) = place(hash, shift);
+                words[word] |= mask;
+                Ok(())
+            },
+        )?,
+        // The cursor's check refuses the phases of other passes.
+        _ => {}
     }
-    Ok(())
+    Ok(pass.done())
 }
 
-/// Build a shared filter from the table's records unless another
-/// participant has claimed it: true for the one that built it. The table
-/// takes no insertions meanwhile.
+/// One piece of the build of a shared filter from the table's records,
+/// at `pass`: the chunks checked, then the claim, which a participant
+/// that loses it ends its work with, then the bits of the records set,
+/// then the filter published, `sizes` bounding a piece. `Some(true)` once
+/// this participant built it, `Some(false)` once another one has claimed
+/// it, `None` before. The table takes no insertions meanwhile.
+pub(super) fn try_build_piece<R: Region, F: FilterShared + ?Sized>(
+    region: &R,
+    layout: &Layout,
+    filter: &F,
+    pass: &mut Pass,
+    sizes: Sizes,
+) -> Result<Option<bool>> {
+    let shift = shift_for(filter.nwords())?;
+    let mut access = Access::new(region, layout);
+    let chunks = region.chunks();
+    match pass.check(SHARED, chunks)? {
+        Phase::Check => check_piece(&access, chunks, sizes, pass, Phase::Claim)?,
+        Phase::Claim => {
+            let next = if filter.claim() {
+                Phase::Records
+            } else {
+                Phase::Lost
+            };
+            pass.enter(next, chunks);
+        }
+        Phase::Records => records_piece(
+            &mut access,
+            chunks,
+            sizes,
+            pass,
+            Phase::Publish,
+            |_, _, hash| {
+                let (word, mask) = place(hash, shift);
+                filter.or(word, mask);
+                Ok(())
+            },
+        )?,
+        Phase::Publish => {
+            filter.publish();
+            pass.enter(Phase::Done, chunks);
+        }
+        // The cursor's check refuses the phases of other passes.
+        _ => {}
+    }
+    Ok(pass.done().then(|| !pass.lost()))
+}
+
+/// The build of a shared filter in one call: [`try_build_piece`] run to
+/// its end.
 pub(super) fn try_build<R: Region, F: FilterShared + ?Sized>(
     region: &R,
     layout: &Layout,
     filter: &F,
 ) -> Result<bool> {
-    let shift = shift_for(filter.nwords())?;
-    let access = Access::new(region, layout);
-    access.check_chunks()?;
-    if !filter.claim() {
-        return Ok(false);
+    let mut pass = Pass::start();
+    loop {
+        if let Some(built) = try_build_piece(region, layout, filter, &mut pass, super::pass::SIZES)?
+        {
+            return Ok(built);
+        }
     }
-    each_hash(&access, region.chunks(), |hash| {
-        let (word, mask) = place(hash, shift);
-        filter.or(word, mask);
-    })?;
-    filter.publish();
-    Ok(true)
 }
 
 /// Keep in `rows` the rows whose hash has all its bits in the filter: the

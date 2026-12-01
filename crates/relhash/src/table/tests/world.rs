@@ -703,6 +703,55 @@ pub(super) const CALLS: &[Call] = &[
         world.answers.extend(rows);
         result.map(drop)
     }),
+    ("bloom in pieces", |world| {
+        let mut rows = all_rows(world.nrows());
+        // SAFETY: the filter's words, reached only through this slice
+        // while it lives.
+        let filter = unsafe {
+            core::slice::from_raw_parts_mut(world.filter.base().cast::<u64>(), world.filter.len / 8)
+        };
+        let result = (|| {
+            let mut raw = [0; 2];
+            for _ in 0..MOST_STEPS {
+                let mut pass = Pass::from_raw(raw);
+                let done = quiet(|| world.table()?.bloom_piece(filter, &mut pass))?;
+                raw = pass.raw();
+                if done {
+                    let mut rows = RowMask::try_new(world.nrows(), &mut rows)?;
+                    return quiet(|| bloom::probe(filter, &world.hashes, &mut rows));
+                }
+            }
+            panic!("a loop over a call without end");
+        })();
+        world.answers.extend(rows);
+        result.map(drop)
+    }),
+    ("shared bloom in pieces", |world| {
+        let mut rows = all_rows(world.nrows());
+        let result = (|| {
+            let nwords = world.shared.len / 8;
+            // SAFETY: the block's words, reached only through this filter.
+            let filter = quiet(|| unsafe {
+                bloom::SharedFilter::attach(world.shared.base().cast(), nwords)
+            })?;
+            quiet(|| filter.init());
+            let mut raw = [0; 2];
+            for _ in 0..MOST_STEPS {
+                let mut pass = Pass::from_raw(raw);
+                let built = quiet(|| world.table()?.try_build_bloom_piece(&filter, &mut pass))?;
+                raw = pass.raw();
+                if let Some(built) = built {
+                    assert!(built, "the one participant lost the claim");
+                    let mut rows = RowMask::try_new(world.nrows(), &mut rows)?;
+                    return quiet(|| bloom::probe_shared(&filter, &world.hashes, &mut rows));
+                }
+                assert!(!filter.ready(), "a filter ready before its last piece");
+            }
+            panic!("a loop over a call without end");
+        })();
+        world.answers.extend(rows);
+        result.map(drop)
+    }),
     ("payloads", |world| {
         let rows = all_rows(world.refs.len());
         let mut out = vec![core::ptr::null_mut(); world.refs.len()];

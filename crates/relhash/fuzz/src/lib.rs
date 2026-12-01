@@ -456,6 +456,16 @@ impl World {
         }
     }
 
+    /// The cursor of a pass in pieces: the start, or when the calls are
+    /// wild, any words the bytes give, some of the time.
+    fn pass(&self, input: &mut Input<'_>) -> Pass {
+        if self.wild && input.byte() < 64 {
+            Pass::from_raw([input.u64(), input.u64()])
+        } else {
+            Pass::start()
+        }
+    }
+
     /// The rows of a call: every row, or those the bytes pick.
     fn rows(&self, input: &mut Input<'_>) -> Vec<u64> {
         let mut rows = all_rows(self.nrows());
@@ -559,8 +569,24 @@ impl World {
                 }
             }
             9 => {
+                // In one call or in pieces, from a cursor of any words when
+                // the calls are wild; the most pieces end the loop.
+                let pieces = input.byte() & 1 != 0;
+                let mut pass = self.pass(input);
+                let most = Pass::most_pieces(self.lens.len());
                 let mut filter = core::mem::take(&mut self.filter);
-                let built = self.table().and_then(|table| table.bloom(&mut filter));
+                let built = self.table().and_then(|table| {
+                    if !pieces {
+                        return table.bloom(&mut filter).map(|()| true);
+                    }
+                    for _ in 0..most {
+                        if table.bloom_piece(&mut filter, &mut pass)? {
+                            return Ok(true);
+                        }
+                    }
+                    Ok(false)
+                });
+                assert!(built != Ok(false), "a filter past the most pieces");
                 if built.is_ok() {
                     let mut rows = self.rows(input);
                     let mut rows = RowMask::try_new(nrows, &mut rows)?;
@@ -575,7 +601,20 @@ impl World {
                     bloom::SharedFilter::attach(self.shared.base.cast(), self.shared.len / 8)
                 }?;
                 filter.init();
-                self.table()?.try_build_bloom(&filter)?;
+                if input.byte() & 1 == 0 {
+                    self.table()?.try_build_bloom(&filter)?;
+                } else {
+                    let mut pass = self.pass(input);
+                    let most = Pass::most_pieces(self.lens.len());
+                    let mut built = None;
+                    for _ in 0..most {
+                        built = self.table()?.try_build_bloom_piece(&filter, &mut pass)?;
+                        if built.is_some() {
+                            break;
+                        }
+                    }
+                    assert!(built.is_some(), "a shared filter past the most pieces");
+                }
                 let mut rows = self.rows(input);
                 let mut rows = RowMask::try_new(nrows, &mut rows)?;
                 bloom::probe_shared(&filter, &self.hashes, &mut rows)?;
@@ -718,11 +757,7 @@ impl World {
                 // caller in C makes them, from a cursor of any words when
                 // the calls are wild; the most pieces end the loop.
                 let pieces = input.byte() & 2 != 0;
-                let mut pass = if self.wild && input.byte() < 64 {
-                    Pass::from_raw([input.u64(), input.u64()])
-                } else {
-                    Pass::start()
-                };
+                let mut pass = self.pass(input);
                 let most = Pass::most_pieces(self.lens.len());
                 if input.byte() & 1 == 0 {
                     let key = if self.wild { input.below(4) } else { 0 };

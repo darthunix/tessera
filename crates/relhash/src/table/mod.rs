@@ -442,9 +442,26 @@ impl<'a> Table<'a> {
     /// chunk, linked or not, after clearing it: a probe row it rejects has
     /// no record with its hash. It reads every chunk's used mark, so over a
     /// shared table it runs once every writer's appends are done, as
-    /// [`Table::attach`] says.
+    /// [`Table::attach`] says. It is [`Self::bloom_piece`] run to its end.
     pub fn bloom(&self, words: &mut [u64]) -> Result<()> {
-        bloom::fill(&self.region, &self.layout, words)
+        let mut pass = Pass::start();
+        while !self.bloom_piece(words, &mut pass)? {}
+        Ok(())
+    }
+
+    /// One piece of [`Self::bloom`] at `pass`, as [`Pass`] says: true once
+    /// the pass is done. The check of the chunks comes first, then the
+    /// words cleared in one piece, then the bits of the records set.
+    /// Between two pieces the caller passes the same words, and no call
+    /// changes the table or the words. A pass left half done, by an error
+    /// or by its caller, leaves words that are no filter of the table: the
+    /// caller does not probe with them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::bloom`], and a cursor as [`Pass`] says.
+    pub fn bloom_piece(&self, words: &mut [u64], pass: &mut Pass) -> Result<bool> {
+        bloom::fill_piece(&self.region, &self.layout, words, pass, pass::SIZES)
     }
 
     /// Build a shared filter of this table's records unless another
@@ -452,9 +469,33 @@ impl<'a> Table<'a> {
     /// it, like [`Table::bloom`], once every writer's appends are done.
     /// A build that fails after it claimed the filter, at a damaged record,
     /// leaves it building: it never reads ready, the probes refuse it, and
-    /// nobody waits for it.
+    /// nobody waits for it. It is [`Self::try_build_bloom_piece`] run to its
+    /// end.
     pub fn try_build_bloom(&self, filter: &bloom::SharedFilter<'_>) -> Result<bool> {
         bloom::try_build(&self.region, &self.layout, filter)
+    }
+
+    /// One piece of [`Self::try_build_bloom`] at `pass`, as [`Pass`] says:
+    /// `Some(true)` once this participant built the filter, `Some(false)`
+    /// once another one claimed it first, `None` before. The check of the
+    /// chunks comes first, then the claim, then the bits of the records
+    /// set, then the filter published, by a store with release.
+    ///
+    /// Between two pieces the other participants may read the table and
+    /// probe it, and no one changes it; they find the filter not ready
+    /// until the piece that publishes it, and go on without it. A build
+    /// left half done after its claim, by an error or by its caller, leaves
+    /// the filter building: no participant ever finds it ready.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::try_build_bloom`], and a cursor as [`Pass`] says.
+    pub fn try_build_bloom_piece(
+        &self,
+        filter: &bloom::SharedFilter<'_>,
+        pass: &mut Pass,
+    ) -> Result<Option<bool>> {
+        bloom::try_build_piece(&self.region, &self.layout, filter, pass, pass::SIZES)
     }
 
     /// Set the marks of the records at `refs`, as [`mark`] does, over this

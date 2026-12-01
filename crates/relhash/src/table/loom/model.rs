@@ -106,8 +106,19 @@ pub(super) fn append(
     chunk: usize,
     keys: &[i32],
 ) -> Result<usize> {
+    append_hashed(region, layout, chunk, keys, HASH)
+}
+
+/// As [`append`], every row of hash `hash`.
+pub(super) fn append_hashed(
+    region: &LoomRegion,
+    layout: &Layout,
+    chunk: usize,
+    keys: &[i32],
+    hash: u32,
+) -> Result<usize> {
     let nrows = keys.len();
-    let hashes = vec![HASH; nrows];
+    let hashes = vec![hash; nrows];
     let columns = IntKeys(keys);
     let mut pending = [(1u64 << nrows) - 1];
     let mut refs = vec![0; nrows];
