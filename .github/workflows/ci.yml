@@ -765,6 +765,19 @@ jobs:
           name: crosscheck-findings-${{ matrix.postgres }}
           path: target/bench-runs/crosscheck
           if-no-files-found: ignore
+      # pg-regex against each core (tools/pg-regex-check): the files of
+      # PostgreSQL's answers its tests read, made again on this core and
+      # compared with the files kept, then the crate compared with the
+      # core past their worlds, with no file. The tool's own cluster and
+      # files, in target/, from nothing. It needs the core alone, so it
+      # runs after a failure of Tessera's steps too.
+      - name: pg-regex against the core
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-24.04' && matrix.rust_profile == 'release' }}
+        run: |
+          rm -rf target/pg-regex-check target/pg-regex-corpus
+          cargo run --release --locked -p pg-regex-check -- corpus --out target/pg-regex-corpus
+          diff -ru crates/pg-regex/tests/corpus target/pg-regex-corpus
+          cargo run --release --locked -p pg-regex-check -- compare
       - name: Differences and the server's log
         if: failure()
         run: |

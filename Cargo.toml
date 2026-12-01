@@ -73,6 +73,7 @@ tempfile = "3"
 # own decoder of pages is checked against.
 snap = "1.1.2"
 tpchgen = "3.0"
+pg-regex = { path = "crates/pg-regex" }
 pmu = { path = "tools/pmu" }
 relhash = { path = "crates/relhash", version = "0.1.0", default-features = false }
 relspill = { path = "crates/relspill" }

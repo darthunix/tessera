@@ -43,6 +43,7 @@ pub fn taken() -> Vec<(&'static str, Vec<String>)> {
             strings(&["abcdefghij", "xabcdefghijx", "abcdefghi"]),
         ),
         ("a{0}(b)", strings(&["b", "ab", ""])),
+        ("((a{0}))(b*)", strings(&["b", "", "ab"])),
         ("(?:a){1}(b)", strings(&["ab", "b"])),
         ("(?:ab){1}c", strings(&["abc", "ababc"])),
         ("^a{254,255}$", vec![a(254), a(255), a(256)]),

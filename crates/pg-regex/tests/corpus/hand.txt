@@ -1122,6 +1122,45 @@ replace	a{0}(b)	\-	\\é	\-
 replace	a{0}(b)	b	x\\	x\\
 replace	a{0}(b)	ab	x\\	ax\\
 replace	a{0}(b)	\-	x\\	\-
+match	((a{0}))(b*)	b	0,1;0,0;0,0;0,1
+match	((a{0}))(b*)	\-	0,0;0,0;0,0;0,0
+match	((a{0}))(b*)	ab	0,0;0,0;0,0;0,0
+replace	((a{0}))(b*)	b	\\1	\-
+replace	((a{0}))(b*)	\-	\\1	\-
+replace	((a{0}))(b*)	ab	\\1	ab
+replace	((a{0}))(b*)	b	\\2\\1	\-
+replace	((a{0}))(b*)	\-	\\2\\1	\-
+replace	((a{0}))(b*)	ab	\\2\\1	ab
+replace	((a{0}))(b*)	b	[\\&]	[b]
+replace	((a{0}))(b*)	\-	[\\&]	[]
+replace	((a{0}))(b*)	ab	[\\&]	[]ab
+replace	((a{0}))(b*)	b	\\&\\&	bb
+replace	((a{0}))(b*)	\-	\\&\\&	\-
+replace	((a{0}))(b*)	ab	\\&\\&	ab
+replace	((a{0}))(b*)	b	\\\\	\\
+replace	((a{0}))(b*)	\-	\\\\	\\
+replace	((a{0}))(b*)	ab	\\\\	\\ab
+replace	((a{0}))(b*)	b	\\\\1	\\1
+replace	((a{0}))(b*)	\-	\\\\1	\\1
+replace	((a{0}))(b*)	ab	\\\\1	\\1ab
+replace	((a{0}))(b*)	b	\\0	\\0
+replace	((a{0}))(b*)	\-	\\0	\\0
+replace	((a{0}))(b*)	ab	\\0	\\0ab
+replace	((a{0}))(b*)	b	\\9	\-
+replace	((a{0}))(b*)	\-	\\9	\-
+replace	((a{0}))(b*)	ab	\\9	ab
+replace	((a{0}))(b*)	b	\\10	0
+replace	((a{0}))(b*)	\-	\\10	0
+replace	((a{0}))(b*)	ab	\\10	0ab
+replace	((a{0}))(b*)	b	\\x	\\x
+replace	((a{0}))(b*)	\-	\\x	\\x
+replace	((a{0}))(b*)	ab	\\x	\\xab
+replace	((a{0}))(b*)	b	\\é	\\é
+replace	((a{0}))(b*)	\-	\\é	\\é
+replace	((a{0}))(b*)	ab	\\é	\\éab
+replace	((a{0}))(b*)	b	x\\	x\\
+replace	((a{0}))(b*)	\-	x\\	x\\
+replace	((a{0}))(b*)	ab	x\\	x\\ab
 match	(?:a){1}(b)	ab	0,2;1,2
 match	(?:a){1}(b)	b	-
 replace	(?:a){1}(b)	ab	\\1	b

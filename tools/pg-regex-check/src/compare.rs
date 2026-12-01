@@ -1,0 +1,447 @@
+//! The live comparison: the crate against a running server, without a
+//! file, over patterns and strings drawn past the bounds of the small
+//! worlds, and over fixed patterns: at each of the crate's limits, and
+//! those of the list written by hand, so that the nights compare them
+//! with that night's master too. For every pattern the crate takes,
+//! PostgreSQL's match, groups and replaced strings must be the crate's; a
+//! drawn pattern PostgreSQL finds too complex is counted and shown, as
+//! the crate does not follow that measure.
+
+use std::collections::HashSet;
+use std::fmt::Write as _;
+
+use anyhow::{Result, bail};
+use pg_regex::{Captures, RefusalKind, Regex, Replacement};
+use postgres::Client;
+use tessera_pgtool::run::splitmix;
+
+use crate::corpus::{Verdict, answers, verdicts, verdicts_function};
+use crate::forms::recognize;
+use crate::hand::{self, REPLACEMENTS};
+
+/// The bounds of what is drawn.
+#[derive(Clone, Copy, Debug, clap::Args)]
+pub struct Bounds {
+    /// The seed of the draw.
+    #[arg(long, default_value_t = 1)]
+    pub seed: u64,
+    /// How many patterns are drawn.
+    #[arg(long, default_value_t = 2000)]
+    pub patterns: usize,
+    /// How many strings each pattern is matched against.
+    #[arg(long, default_value_t = 30)]
+    pub strings: usize,
+    /// The longest string drawn, in characters.
+    #[arg(long, default_value_t = 12)]
+    pub length: usize,
+    /// The most groups that capture in a pattern.
+    #[arg(long, default_value_t = 3)]
+    pub groups: usize,
+    /// The deepest nesting of parentheses in a pattern.
+    #[arg(long, default_value_t = 3)]
+    pub depth: usize,
+    /// The most parts side by side inside a pair of parentheses, or at
+    /// the top of a pattern.
+    #[arg(long, default_value_t = 3)]
+    pub parts: usize,
+}
+
+/// The atoms of the patterns drawn: characters of one to four bytes, a
+/// `.`, escapes and bracket expressions; `a` and `b` twice, so that
+/// patterns match the strings drawn often.
+const ATOMS: &[&str] = &[
+    "a",
+    "a",
+    "b",
+    "b",
+    "é",
+    "€",
+    "😀",
+    "/",
+    ".",
+    r"\n",
+    r"\.",
+    "[ab]",
+    "[^a]",
+    "[a-c]",
+    "[^/]",
+    "[é€😀]",
+];
+/// The quantifiers, none most often.
+const QUANTIFIERS: &[&str] = &[
+    "", "", "", "", "?", "*", "+", "{0}", "{1}", "{2}", "{1,}", "{0,2}",
+];
+/// The characters of the strings drawn: of one to four bytes, and a
+/// newline.
+const CHARACTERS: &[&str] = &["a", "a", "b", "b", "c", "é", "€", "😀", "/", ".", "\n"];
+/// The differences shown, at most.
+const SHOWN: usize = 20;
+
+/// A draw of SplitMix64.
+struct Draw(u64);
+
+impl Draw {
+    fn below(&mut self, count: usize) -> usize {
+        // A count of a few thousand at most: the bias of the modulus is
+        // nothing to a draw of test cases.
+        usize::try_from(splitmix(&mut self.0) % count as u64).unwrap_or(0)
+    }
+
+    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[self.below(items.len())]
+    }
+
+    /// A pattern: anchors or not around parts, or two or three branches
+    /// of a `|` outside every group, with no anchor and no group in them.
+    fn pattern(&mut self, bounds: &Bounds) -> String {
+        if self.below(8) == 0 {
+            return self.branches(bounds, 0);
+        }
+        let start = if self.below(3) == 0 { "^" } else { "" };
+        let end = if self.below(3) == 0 { "$" } else { "" };
+        let parts = self.parts(bounds, 0, &mut 0, bounds.groups);
+        format!("{start}{parts}{end}")
+    }
+
+    /// One to `bounds.parts` parts side by side, inside `depth` pairs of
+    /// parentheses, with up to `most` groups that capture in the
+    /// pattern, `groups` counting them.
+    fn parts(&mut self, bounds: &Bounds, depth: usize, groups: &mut usize, most: usize) -> String {
+        let mut text = String::new();
+        let deeper = depth < bounds.depth;
+        for _ in 0..=self.below(bounds.parts.max(1)) {
+            match self.below(8) {
+                // A group that captures, never quantified, around parts or
+                // around branches of a `|` with no group in them.
+                0 | 1 if deeper && *groups < most => {
+                    *groups += 1;
+                    let inner = if self.below(4) == 0 {
+                        self.branches(bounds, depth + 1)
+                    } else {
+                        self.parts(bounds, depth + 1, groups, most)
+                    };
+                    text.push('(');
+                    text.push_str(&inner);
+                    text.push(')');
+                }
+                // A group that does not capture, quantified when no group
+                // that captures lies in it.
+                2 if deeper => {
+                    let before = *groups;
+                    let inner = self.parts(bounds, depth + 1, groups, most);
+                    text.push_str("(?:");
+                    text.push_str(&inner);
+                    text.push(')');
+                    if *groups == before {
+                        text.push_str(self.pick(QUANTIFIERS));
+                    }
+                }
+                // A `|` in a group that does not capture, with no group
+                // that captures in its branches.
+                3 if deeper => {
+                    let branches = self.branches(bounds, depth + 1);
+                    text.push_str("(?:");
+                    text.push_str(&branches);
+                    text.push(')');
+                    text.push_str(self.pick(QUANTIFIERS));
+                }
+                _ => {
+                    text.push_str(self.pick(ATOMS));
+                    text.push_str(self.pick(QUANTIFIERS));
+                }
+            }
+        }
+        text
+    }
+
+    /// Two or three branches of a `|`, inside `depth` pairs of
+    /// parentheses, with no group that captures in them.
+    fn branches(&mut self, bounds: &Bounds, depth: usize) -> String {
+        let count = 2 + self.below(2);
+        let branches: Vec<String> = (0..count)
+            .map(|_| self.parts(bounds, depth, &mut 0, 0))
+            .collect();
+        branches.join("|")
+    }
+
+    /// A string of up to `length` characters.
+    fn string(&mut self, length: usize) -> String {
+        (0..self.below(length + 1))
+            .map(|_| self.pick(CHARACTERS))
+            .collect()
+    }
+}
+
+/// Patterns at each of the crate's limits, which it takes, with strings
+/// for each.
+fn at_the_limits() -> Vec<(String, Vec<String>)> {
+    let a = |count: usize| "a".repeat(count);
+    let segments = |count: usize| vec!["é€"; count].join("/");
+    vec![
+        // 1 000 characters.
+        (
+            format!("(a*){}", "b?".repeat(498)),
+            vec![String::new(), a(3), format!("aa{}", "b".repeat(600))],
+        ),
+        // Parentheses 16 deep, each a group that captures.
+        (
+            format!("{}a{}", "(".repeat(16), ")".repeat(16)),
+            vec![String::new(), "a".into(), "ba".into()],
+        ),
+        // 32 groups.
+        ("(a?)".repeat(32), vec![a(0), a(5), a(32), a(40)]),
+        // A size of 10 000.
+        (
+            "^((?:a{100}){100})$".into(),
+            vec![a(9_999), a(10_000), a(10_001)],
+        ),
+        // The largest count.
+        ("(a{255})(a*)".into(), vec![a(254), a(255), a(300)]),
+        // Many automata near the bound of memory.
+        (
+            vec!["(.+)"; 24].join("/"),
+            vec![segments(23), segments(24), segments(30)],
+        ),
+    ]
+}
+
+/// What a comparison found.
+#[derive(Default)]
+struct Report {
+    patterns: usize,
+    refused: usize,
+    too_complex: Vec<String>,
+    strings: usize,
+    differences: Vec<String>,
+}
+
+/// An answer as `answers` writes one: `-` without a match, else the
+/// bounds of the match and of each group, `start,end` joined by `;`.
+fn written(captures: &Captures, groups: usize) -> String {
+    if !captures.matched() {
+        return "-".into();
+    }
+    let mut text = String::new();
+    for group in 0..=groups {
+        if group > 0 {
+            text.push(';');
+        }
+        if let Some(piece) = captures.get(group) {
+            let _ = write!(text, "{},{}", piece.start, piece.end);
+        }
+    }
+    text
+}
+
+/// For each string, the strings `regexp_replace` without flags returns
+/// for `pattern` and each replacement, in their order.
+fn replaced_all(
+    client: &mut Client,
+    pattern: &str,
+    strings: &[String],
+) -> Result<Vec<Vec<String>>> {
+    let rows = client.query(
+        "SELECT ARRAY(SELECT regexp_replace(s, $1, r) FROM unnest($3::text[]) WITH ORDINALITY AS u(r, j) ORDER BY j) \
+         FROM unnest($2::text[]) WITH ORDINALITY AS t(s, i) ORDER BY i",
+        &[&pattern, &strings, &REPLACEMENTS],
+    )?;
+    Ok(rows.iter().map(|row| row.get(0)).collect())
+}
+
+/// Compares the crate's answers and replaced strings for one pattern it
+/// takes with PostgreSQL's.
+fn compare_one(
+    client: &mut Client,
+    pattern: &str,
+    regex: &Regex,
+    strings: &[String],
+    report: &mut Report,
+) -> Result<()> {
+    let expected = answers(client, pattern, regex.groups(), strings)?;
+    let haystacks: Vec<&[u8]> = strings.iter().map(|string| string.as_bytes()).collect();
+    let longest = strings.iter().map(String::len).max().unwrap_or(0);
+    let mut scratch = vec![0; Regex::scratch_words(longest)];
+    let mut found = vec![Captures::default(); strings.len()];
+    regex.find_batch(&haystacks, &mut scratch, &mut found)?;
+    for ((string, expected), found) in strings.iter().zip(&expected).zip(&found) {
+        let found = written(found, regex.groups());
+        if found != *expected {
+            report.differences.push(format!(
+                "{pattern:?} on {string:?}: PostgreSQL {expected}, the crate {found}"
+            ));
+        }
+    }
+    let replaced = replaced_all(client, pattern, strings)?;
+    for (index, replacement) in REPLACEMENTS.iter().enumerate() {
+        let replacing = Replacement::new(replacement);
+        let mut buffer = vec![0; replacing.length(&haystacks, &found)?];
+        let mut ends = vec![0; strings.len()];
+        replacing.write(&haystacks, &found, &mut buffer, &mut ends)?;
+        let mut start = 0;
+        for ((string, &end), expected) in strings.iter().zip(&ends).zip(&replaced) {
+            let ours = String::from_utf8_lossy(&buffer[start..end]);
+            if ours != expected[index] {
+                report.differences.push(format!(
+                    "{pattern:?} on {string:?} by {replacement:?}: PostgreSQL {:?}, the crate {ours:?}",
+                    expected[index]
+                ));
+            }
+            start = end;
+        }
+    }
+    report.strings += strings.len();
+    Ok(())
+}
+
+/// Compares the crate with the server `client` is connected to, over the
+/// fixed patterns and those drawn within `bounds`, and fails on any
+/// difference.
+pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
+    verdicts_function(client)?;
+    // The fixed patterns, which the crate must take and PostgreSQL
+    // compile, then those drawn.
+    let mut cases = at_the_limits();
+    cases.extend(
+        hand::taken()
+            .into_iter()
+            .map(|(pattern, strings)| (pattern.to_string(), strings)),
+    );
+    let fixed = cases.len();
+    let mut draw = Draw(bounds.seed);
+    let mut seen = HashSet::new();
+    for _ in 0..bounds.patterns {
+        let pattern = draw.pattern(bounds);
+        let strings = (0..bounds.strings)
+            .map(|_| draw.string(bounds.length))
+            .collect();
+        if seen.insert(pattern.clone()) {
+            cases.push((pattern, strings));
+        }
+    }
+
+    let mut report = Report::default();
+    let mut taken = Vec::new();
+    for (index, (pattern, strings)) in cases.iter().enumerate() {
+        let is_fixed = index < fixed;
+        // Every pattern is of the forms, by the tool's recognizer, written
+        // apart from the crate's parser: the crate may refuse a drawn one
+        // for a limit alone, and must count its groups as the recognizer
+        // does.
+        let Some(groups) = recognize(pattern) else {
+            bail!("{pattern:?} is not of the forms: a fault of the draw");
+        };
+        match Regex::new(pattern) {
+            Ok(regex) if regex.groups() == groups => {
+                taken.push((pattern.clone(), strings, regex, is_fixed));
+            }
+            Ok(regex) => bail!(
+                "the crate counts {} groups in {pattern:?}, the forms {groups}",
+                regex.groups()
+            ),
+            Err(refusal) if is_fixed || refusal.kind() == RefusalKind::Form => {
+                bail!("the crate refuses {pattern:?}: {refusal}")
+            }
+            Err(_) => report.refused += 1,
+        }
+    }
+    let patterns: Vec<String> = taken.iter().map(|(pattern, ..)| pattern.clone()).collect();
+    for ((pattern, strings, regex, is_fixed), verdict) in
+        taken.iter().zip(verdicts(client, &patterns)?)
+    {
+        match verdict {
+            Verdict::Compiles => compare_one(client, pattern, regex, strings, &mut report)?,
+            Verdict::TooComplex if *is_fixed => {
+                bail!("PostgreSQL finds {pattern:?}, a fixed pattern, too complex")
+            }
+            Verdict::TooComplex => report.too_complex.push(pattern.clone()),
+            Verdict::Syntax => bail!("the crate takes {pattern:?}, which PostgreSQL rejects"),
+        }
+        report.patterns += 1;
+    }
+
+    println!(
+        "seed {}: {} patterns, {} refused by the crate; {} taken, of which {} too complex for PostgreSQL; {} strings compared, {} differences",
+        bounds.seed,
+        cases.len(),
+        report.refused,
+        report.patterns,
+        report.too_complex.len(),
+        report.strings,
+        report.differences.len()
+    );
+    for pattern in &report.too_complex {
+        println!("too complex for PostgreSQL: {pattern:?}");
+    }
+    if report.differences.is_empty() {
+        return Ok(());
+    }
+    for difference in report.differences.iter().take(SHOWN) {
+        eprintln!("{difference}");
+    }
+    bail!(
+        "{} answers differ from PostgreSQL's",
+        report.differences.len()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The draw makes mostly patterns the crate takes, with groups, and
+    /// strings of every width of character.
+    #[test]
+    fn the_draw_reaches_what_it_is_for() {
+        let bounds = Bounds {
+            seed: 1,
+            patterns: 1000,
+            strings: 30,
+            length: 12,
+            groups: 3,
+            depth: 3,
+            parts: 3,
+        };
+        let mut draw = Draw(bounds.seed);
+        let mut taken = 0;
+        let mut deep = 0;
+        for _ in 0..bounds.patterns {
+            let pattern = draw.pattern(&bounds);
+            assert!(recognize(&pattern).is_some(), "{pattern:?}");
+            match Regex::new(&pattern) {
+                Ok(regex) => {
+                    taken += 1;
+                    deep += usize::from(regex.groups() == 3);
+                }
+                Err(refusal) => assert_eq!(refusal.kind(), RefusalKind::Limit, "{pattern:?}"),
+            }
+        }
+        assert!(taken > 900, "{taken} taken");
+        assert!(deep > 50, "{deep} of three groups");
+        let text: String = (0..100).map(|_| draw.string(12)).collect();
+        assert!(text.contains('😀') && text.contains('€') && text.contains('é'));
+    }
+
+    /// The patterns at the limits are of the forms and taken, so that
+    /// a refusal fails the run, not a comparison that compares nothing.
+    #[test]
+    fn the_crate_takes_the_patterns_at_its_limits() {
+        for (pattern, _) in at_the_limits() {
+            let groups = recognize(&pattern).expect("of the forms");
+            assert_eq!(
+                Regex::new(&pattern).expect("taken").groups(),
+                groups,
+                "{pattern:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_answer_is_written_as_answers_writes_it() {
+        let regex = Regex::new("(a)(b)").unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(3)];
+        let found = regex.find(b"xab", &mut scratch).unwrap();
+        assert_eq!(written(&found, 2), "1,3;1,2;2,3");
+        let found = regex.find(b"x", &mut scratch).unwrap();
+        assert_eq!(written(&found, 2), "-");
+    }
+}
