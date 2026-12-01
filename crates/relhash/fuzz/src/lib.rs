@@ -9,12 +9,8 @@ use core::cell::Cell;
 use relhash::{
     Appended, Batch, CHUNK_HEADER, ChunkWriter, Chunks, Cursor, Error, HELD, KeySource, Marks,
     Matches, Partitions, Pass, PayloadColumns, RowMask, RowMaskView, Table, TableConfig, TableMut,
-    bloom, index_size, mark, mark_words, ones, record_bytes, scan_unmarked,
+    UNIT_BITS, bloom, index_size, mark, mark_words, ones, record_bytes, scan_unmarked,
 };
-
-/// Steps of a loop over a call, past which the loop is taken for one
-/// without end.
-const MOST_STEPS: usize = 100_000;
 
 /// Bytes of payload of a record: one column, after its word of NULL bits.
 const PAYLOAD: usize = 16;
@@ -501,6 +497,9 @@ impl World {
 
     fn try_call(&mut self, input: &mut Input<'_>) -> Result<(), Error> {
         let nrows = self.nrows();
+        // A walk down a chain may take a step for each place of the chunks,
+        // as a damaged count of records lets it, and one more that fails.
+        let most_steps = (self.lens.len() << UNIT_BITS) + 1;
         match input.below(20) {
             0 => {
                 let table = self.table()?;
@@ -514,7 +513,7 @@ impl World {
                 let mut matches = Matches::new(&mut found, &mut refs)?;
                 table.probe(&self.hashes, &self.rows, &mut matches)?;
                 let group = input.byte() & 1 == 1;
-                drain(|| match group {
+                drain(most_steps, || match group {
                     true => table.next_in_group(&mut matches),
                     false => table.next_match(&mut matches),
                 })?;
@@ -525,7 +524,7 @@ impl World {
                 let mut found = self.rows(input);
                 let mut refs: Vec<u32> = (0..nrows).map(|_| self.reference(input)).collect();
                 let mut matches = Matches::new(&mut found, &mut refs)?.with_steps(input.u64());
-                drain(|| table.next_match(&mut matches))?;
+                drain(most_steps, || table.next_match(&mut matches))?;
             }
             4 => {
                 let table = self.table()?;
@@ -536,14 +535,16 @@ impl World {
             5 => {
                 let table = self.table_mut()?;
                 let (mut cursor, mut out) = (Cursor::start(), vec![0; 1 + input.below(70)]);
-                drain(|| table.scan(&mut cursor, &mut out))?;
+                drain(most_steps, || table.scan(&mut cursor, &mut out))?;
             }
             6 => {
                 let table = self.table()?;
                 let (mut cursor, mut out) = (Cursor::start(), vec![0; 1 + input.below(70)]);
-                drain(|| table.scan_unmarked(&mut cursor, Some(&self.marks), &mut out))?;
+                drain(most_steps, || {
+                    table.scan_unmarked(&mut cursor, Some(&self.marks), &mut out)
+                })?;
                 let (mut cursor, chunks) = (Cursor::start(), self.chunks());
-                drain(|| {
+                drain(most_steps, || {
                     scan_unmarked(
                         &chunks,
                         self.record_size,
@@ -741,7 +742,7 @@ impl World {
                 let mut from = self.from(input, CHUNK_HEADER);
                 let (mut copies, mut hashes) = (vec![0; 1 + input.below(20)], vec![0; 20]);
                 let ncopies = copies.len();
-                drain(|| {
+                drain(most_steps, || {
                     let split = writer.split(
                         &partitions,
                         source,
@@ -814,9 +815,10 @@ fn all_rows(nrows: usize) -> Vec<u64> {
     words
 }
 
-/// Run `step` until it gives 0, as a caller's loop over a call does.
-fn drain(mut step: impl FnMut() -> Result<usize, Error>) -> Result<(), Error> {
-    for _ in 0..MOST_STEPS {
+/// Run `step` until it gives 0, as a caller's loop over a call does; past
+/// `most` steps the loop is taken for one without end.
+fn drain(most: usize, mut step: impl FnMut() -> Result<usize, Error>) -> Result<(), Error> {
+    for _ in 0..most {
         if step()? == 0 {
             return Ok(());
         }
