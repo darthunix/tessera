@@ -14,7 +14,10 @@
 # or bound is not one of these.
 # It fails too on a function of an object of a crate of the workspace
 # whose name is neither mangled by Rust nor starts with tess_: a C entry
-# point the list's names would not show.
+# point the list's names would not show. And it fails on a volatile
+# read in a source file of crates/ other than the one of tessera-capi
+# that reads the flag of a pending interrupt, which the contract's rule
+# "Rust looks, C checks" keeps there.
 # NM names the nm to run, `nm` by default: one that reads the objects of
 # rustc's LLVM, as Xcode's may not; a library it cannot read fails the
 # check, since an entry point there would go unseen. Run from the root
@@ -33,6 +36,19 @@ done | tr - _ | tr '\n' ' ')
 # macOS puts an underscore before every C name; Linux does not.
 underscore=0
 [ "$(uname -s)" = Darwin ] && underscore=1
+
+# A volatile read outside the file of the flag, comments aside.
+flag_file=crates/tessera-capi/src/c/pieces.rs
+failed=0
+volatile=$(find crates -name target -prune -o -name '*.rs' \
+        -exec grep -nE 'read_volatile|volatile_load' /dev/null {} + |
+    grep -v "^$flag_file:" | grep -vE '^[^:]*:[0-9]+:[[:space:]]*//' || true)
+if [ -n "$volatile" ]; then
+    echo "$volatile" |
+        sed "s|^\([^:]*:[0-9]*\):.*|check-entry-points: \1: a volatile read outside $flag_file|" >&2
+    failed=1
+fi
+
 defined=$(mktemp)
 trap 'rm -f "$defined" "$defined.nm" "$defined.err"' EXIT
 for library; do
@@ -92,4 +108,5 @@ awk -v list="$list" '
         exit failed
     }
 ' "$defined" "$list"
+[ "$failed" -eq 0 ] || exit 1
 echo "check-entry-points: $(sort -u "$defined" | wc -l | tr -d ' ') entry points listed"

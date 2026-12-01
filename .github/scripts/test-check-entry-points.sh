@@ -4,7 +4,8 @@
 # of the list, built by the C compiler, so that nm reads the names as it
 # reads those of the Rust libraries: the copy as it is passes, and each
 # fault put into the list fails the check with a message that names the
-# entry point.
+# entry point; so do a C function of a crate under another name and a
+# volatile read in a crate's source outside the file of the flag.
 #   test-check-entry-points.sh
 # CC names the compiler, cc by default; NM as for the check. Run from
 # the root of the repository.
@@ -75,6 +76,26 @@ if (cd "$root" && sh "$script" libwith_other.a > out 2>&1); then
     failures=$((failures + 1))
 elif ! grep -q "other_entry: a C function of the crate relhash, not named tess_" "$root/out"; then
     echo "test-check-entry-points: a function not named tess_: no message in:"
+    cat "$root/out"
+    failures=$((failures + 1))
+fi
+
+# A volatile read in a crate's file fails the check, and passes in the
+# file of tessera-capi that reads the flag of a pending interrupt.
+mkdir -p "$root/crates/relhash/src" "$root/crates/tessera-capi/src/c"
+read='    unsafe { core::ptr::read_volatile(pending) }'
+printf '%s\n' "$read" > "$root/crates/relhash/src/lib.rs"
+if check; then
+    echo "test-check-entry-points: a volatile read elsewhere: the check passed"
+    failures=$((failures + 1))
+elif ! grep -q "crates/relhash/src/lib.rs:1: a volatile read outside" "$root/out"; then
+    echo "test-check-entry-points: a volatile read elsewhere: no message in:"
+    cat "$root/out"
+    failures=$((failures + 1))
+fi
+mv "$root/crates/relhash/src/lib.rs" "$root/crates/tessera-capi/src/c/pieces.rs"
+if ! check; then
+    echo "test-check-entry-points: a volatile read in the file of the flag fails:"
     cat "$root/out"
     failures=$((failures + 1))
 fi
