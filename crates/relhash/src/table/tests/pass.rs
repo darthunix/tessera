@@ -298,7 +298,9 @@ fn a_shared_filter_built_in_pieces_is_the_model() -> Result<()> {
 /// A cursor of any two words given to each of the four passes over a
 /// world's table:
 /// the pass fails with a wrong call, or ends within the most pieces;
-/// no call takes memory or writes past a block.
+/// no call takes memory or writes past a block. A regrowth's new index is
+/// new, or has its header from the pass's own first pieces, its buckets
+/// cleared or of any bytes, as an index an earlier pass left.
 #[test]
 fn a_cursor_of_any_value_ends_or_fails() {
     let words = (
@@ -311,84 +313,149 @@ fn a_cursor_of_any_value_ends_or_fails() {
         cases: if cfg!(miri) { 4 } else { 256 },
         ..Config::default()
     });
-    let outcome = runner.run(&(cases(), words), |(case, (phase, count, chunk, byte))| {
-        let raw = [count << 8 | phase, (chunk as u64) << 32 | byte as u64];
-        let world = World::build(&case);
-        let chunks = world.lens.len();
-        let most = Pass::most_pieces(chunks);
-        let mut pass = Pass::from_raw(raw);
-        let mut pieces = 0;
-        let cleared = loop {
-            let piece = quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass));
-            pieces += 1;
-            match piece {
-                Ok(None) if pieces <= most => {}
-                Ok(None) => break Err(None),
-                Ok(Some(_)) => break Ok(()),
-                Err(error) => break Err(Some(error)),
+    let outcome = runner.run(
+        &(cases(), words, 0..3_u8, any::<u8>()),
+        |(case, (phase, count, chunk, byte), index, fill)| {
+            let raw = [count << 8 | phase, (chunk as u64) << 32 | byte as u64];
+            let world = World::build(&case);
+            let chunks = world.lens.len();
+            let most = Pass::most_pieces(chunks);
+            let mut pass = Pass::from_raw(raw);
+            let mut pieces = 0;
+            let cleared = loop {
+                let piece = quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass));
+                pieces += 1;
+                match piece {
+                    Ok(None) if pieces <= most => {}
+                    Ok(None) => break Err(None),
+                    Ok(Some(_)) => break Ok(()),
+                    Err(error) => break Err(Some(error)),
+                }
+            };
+            prop_assert!(!matches!(cleared, Err(None)), "past the most pieces");
+            if let Err(Some(error)) = cleared {
+                prop_assert!(
+                    error.kind() == Kind::WrongCall || error.kind() == Kind::Damaged,
+                    "{error:?}"
+                );
             }
-        };
-        prop_assert!(!matches!(cleared, Err(None)), "past the most pieces");
-        if let Err(Some(error)) = cleared {
-            prop_assert!(
-                error.kind() == Kind::WrongCall || error.kind() == Kind::Damaged,
-                "{error:?}"
-            );
-        }
-        prop_assert!(world.guarded(), "a write past a block");
+            prop_assert!(world.guarded(), "a write past a block");
 
-        let world = World::build(&case);
-        let capacity = 2 * world.capacity;
-        let grown = Guarded::new(index_size(&world.config, capacity).unwrap());
-        let mut pass = Pass::from_raw(raw);
-        let mut pieces = 0;
-        loop {
-            let piece = quiet(|| {
-                world.table_mut().and_then(|mut table| {
-                    // SAFETY: the new index is ours alone.
-                    unsafe { table.regrow_piece(grown.base(), grown.len, capacity, &mut pass) }
-                })
-            });
-            pieces += 1;
-            match piece {
-                Ok(false) => prop_assert!(pieces <= most, "past the most pieces"),
-                Ok(true) | Err(_) => break,
+            let world = World::build(&case);
+            let capacity = 2 * world.capacity;
+            let grown = Guarded::new(index_size(&world.config, capacity).unwrap());
+            if index > 0 {
+                // The pieces of the check and of the new index, from the start.
+                let mut start = Pass::start();
+                for _ in 0..Pass::most_pieces(chunks) {
+                    let piece = world.table_mut().and_then(|mut table| {
+                        // SAFETY: the new index is ours alone.
+                        unsafe { table.regrow_piece(grown.base(), grown.len, capacity, &mut start) }
+                    });
+                    if start.raw()[0] & 0xff == 2 || !matches!(piece, Ok(false)) {
+                        break;
+                    }
+                }
+                if index == 2 {
+                    // SAFETY: the buckets past the header lie inside the block.
+                    unsafe {
+                        std::ptr::write_bytes(
+                            grown.base().add(HEADER_SIZE),
+                            fill,
+                            grown.len - HEADER_SIZE,
+                        );
+                    }
+                }
             }
-        }
-        prop_assert!(world.guarded() && grown.guarded(), "a write past a block");
+            let mut pass = Pass::from_raw(raw);
+            let mut pieces = 0;
+            loop {
+                let piece = quiet(|| {
+                    world.table_mut().and_then(|mut table| {
+                        // SAFETY: the new index is ours alone.
+                        unsafe { table.regrow_piece(grown.base(), grown.len, capacity, &mut pass) }
+                    })
+                });
+                pieces += 1;
+                match piece {
+                    Ok(false) => prop_assert!(pieces <= most, "past the most pieces"),
+                    Ok(true) | Err(_) => break,
+                }
+            }
+            prop_assert!(world.guarded() && grown.guarded(), "a write past a block");
 
-        let world = World::build(&case);
-        let mut words = vec![0; bloom::words_for(64).unwrap()];
-        let mut pass = Pass::from_raw(raw);
-        let mut pieces = 0;
-        loop {
-            let piece = quiet(|| world.table()?.bloom_piece(&mut words, &mut pass));
-            pieces += 1;
-            match piece {
-                Ok(false) => prop_assert!(pieces <= most, "past the most pieces"),
-                Ok(true) | Err(_) => break,
+            let world = World::build(&case);
+            let mut words = vec![0; bloom::words_for(64).unwrap()];
+            let mut pass = Pass::from_raw(raw);
+            let mut pieces = 0;
+            loop {
+                let piece = quiet(|| world.table()?.bloom_piece(&mut words, &mut pass));
+                pieces += 1;
+                match piece {
+                    Ok(false) => prop_assert!(pieces <= most, "past the most pieces"),
+                    Ok(true) | Err(_) => break,
+                }
             }
-        }
 
-        let mut shared = vec![0; bloom::shared_words_for(64).unwrap()];
-        let filter = bloom::SharedFilter::from_mut(&mut shared).unwrap();
-        filter.init();
-        let mut pass = Pass::from_raw(raw);
-        let mut pieces = 0;
-        loop {
-            let piece = quiet(|| world.table()?.try_build_bloom_piece(&filter, &mut pass));
-            pieces += 1;
-            match piece {
-                Ok(None) => prop_assert!(pieces <= most, "past the most pieces"),
-                Ok(Some(_)) | Err(_) => break,
+            let mut shared = vec![0; bloom::shared_words_for(64).unwrap()];
+            let filter = bloom::SharedFilter::from_mut(&mut shared).unwrap();
+            filter.init();
+            let mut pass = Pass::from_raw(raw);
+            let mut pieces = 0;
+            loop {
+                let piece = quiet(|| world.table()?.try_build_bloom_piece(&filter, &mut pass));
+                pieces += 1;
+                match piece {
+                    Ok(None) => prop_assert!(pieces <= most, "past the most pieces"),
+                    Ok(Some(_)) | Err(_) => break,
+                }
             }
-        }
-        prop_assert!(world.guarded(), "a write past a block");
-        Ok(())
-    });
+            prop_assert!(world.guarded(), "a write past a block");
+            Ok(())
+        },
+    );
     if let Err(failure) = outcome {
         panic!("{failure}");
     }
+}
+
+/// The most pieces of a pass over one chunk of the most bytes, full of
+/// records of the least size, one key and no payload, bound the pieces of
+/// the longest pass over it, a shared filter's, and are at most three
+/// more: no looser than the pieces the count adds for the phases a pass
+/// may not have.
+#[test]
+#[cfg_attr(miri, ignore = "inserts 43 thousand rows")]
+fn the_most_pieces_bound_a_full_chunk_closely() -> Result<()> {
+    let config = TableConfig {
+        nkeys: 1,
+        payload_size: 0,
+    };
+    let nrows = (MAX_CHUNK_LEN - CHUNK_HEADER) / record_bytes(&config)?;
+    let mut table = OwnedTable::new(&config, nrows as u64, MAX_CHUNK_LEN)?;
+    let keys: Vec<i32> = (0..nrows).map(key_of).collect();
+    let hashes: Vec<u32> = keys.iter().map(|&key| hash_i32(key)).collect();
+    let columns = [Column::new(&keys, None)];
+    insert_all(&mut table, &hashes, &Keys(&columns), None)?;
+    ensure!(table.chunks() == 1, "{} chunks", table.chunks());
+    let mut shared = vec![0; bloom::shared_words_for(nrows as u64)?];
+    let filter = bloom::SharedFilter::from_mut(&mut shared)?;
+    filter.init();
+    let mut pass = Pass::start();
+    let mut pieces = 1;
+    while table
+        .table()?
+        .try_build_bloom_piece(&filter, &mut pass)?
+        .is_none()
+    {
+        pieces += 1;
+    }
+    let most = Pass::most_pieces(1);
+    ensure!(
+        pieces <= most && most <= pieces + 3,
+        "{pieces} pieces, the most {most}"
+    );
+    Ok(())
 }
 
 /// The most pieces of a pass grow with its chunks and stop at the largest

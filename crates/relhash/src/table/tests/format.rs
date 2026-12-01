@@ -251,6 +251,28 @@ fn a_corrupt_header_is_refused() -> Result<()> {
         ("last reserved word", Rule::Reserved, &|w| {
             set_u64(w, RESERVED + 16, 1)
         }),
+        // Two neighbours of the same value, whose bits an exclusive or of
+        // the words would clear.
+        (
+            "the reserved word and the next, equal",
+            Rule::Reserved,
+            &|w| {
+                set_u64(w, RESERVED_USED, 5);
+                set_u64(w, RESERVED, 5)
+            },
+        ),
+        (
+            "the first two of the last reserved words, equal",
+            Rule::Reserved,
+            &|w| {
+                set_u64(w, RESERVED, 5);
+                set_u64(w, RESERVED + 8, 5)
+            },
+        ),
+        ("the last two reserved words, equal", Rule::Reserved, &|w| {
+            set_u64(w, RESERVED + 8, 5);
+            set_u64(w, RESERVED + 16, 5)
+        }),
         ("buckets not a power of two", Rule::BucketCount, &|w| {
             set_u32(w, NBUCKETS, 1000)
         }),

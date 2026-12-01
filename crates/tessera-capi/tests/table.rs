@@ -5305,8 +5305,9 @@ unsafe fn pass_call(
 }
 
 /// The words of a state that the cases below give a pass: of any value,
-/// or near those a pass writes, so that the checks after the first are
-/// reached too.
+/// or near those a pass writes; the case below takes the first two from a
+/// state its pass wrote half the time, so that the checks after the
+/// first are reached too.
 fn state_words() -> impl proptest::strategy::Strategy<Value = [u64; PASS_STATE_WORDS]> {
     use proptest::prelude::*;
     (
@@ -5335,6 +5336,8 @@ proptest::proptest! {
     #[test]
     fn a_pass_state_of_any_words_ends_or_is_refused(
         words in state_words(),
+        own in proptest::prelude::any::<bool>(),
+        before in 0_usize..3,
         count in 0_usize..8,
         pass in proptest::prop_oneof![
             proptest::strategy::Just(PassCall::ClearKey),
@@ -5354,9 +5357,30 @@ proptest::proptest! {
             let mut filter = vec![0_u64; 5];
             let code = tess_bloom_shared_init(filter.as_mut_ptr(), 5, &raw mut status);
             proptest::prop_assert_eq!(code, Code::Ok);
-            let mut state = [0_u64; 8];
-            state[..PASS_STATE_WORDS].copy_from_slice(&words);
-            let given = state;
+            // A state its pass wrote in its first pieces, which also give a
+            // regrowth's new index its header, with any words for the rest.
+            let mut written = [0_u64; PASS_STATE_WORDS];
+            if own {
+                for _ in 0..before {
+                    let mut done = false;
+                    let code = pass_call(
+                        pass,
+                        &table,
+                        &mut index,
+                        &mut filter,
+                        written.as_mut_ptr(),
+                        PASS_STATE_WORDS,
+                        &raw mut done,
+                    );
+                    proptest::prop_assert_eq!((code, done), (Code::Ok, false));
+                }
+            }
+            // Exactly the words given, so that Miri finds a read past them.
+            let mut state = words[..].iter().copied().cycle().take(count).collect::<Vec<_>>();
+            if own && count == PASS_STATE_WORDS {
+                state[..2].copy_from_slice(&written[..2]);
+            }
+            let given = state.clone();
             let most = tessera_kernels::table::Pass::most_pieces(3);
             let mut calls = 0;
             loop {
@@ -5389,7 +5413,8 @@ proptest::proptest! {
     }
 }
 
-/// A state that a pass in pieces wrote, given to another pass, or to the
+/// A state that a pass in pieces wrote, in the walk of the records that
+/// a cleared key and a shared filter have too, given to either, or to the
 /// same pass over another count of chunks: refused with an invalid
 /// argument before any piece, the words as they were. Given back to its
 /// own pass, it goes on to the end.
@@ -5402,16 +5427,18 @@ fn a_state_of_another_pass_is_refused() {
         let mut filter = vec![0_u64; 5];
         let mut state = [0_u64; PASS_STATE_WORDS];
         let mut done = false;
-        let code = pass_call(
-            PassCall::Bloom,
-            &table,
-            &mut index,
-            &mut filter,
-            state.as_mut_ptr(),
-            PASS_STATE_WORDS,
-            &raw mut done,
-        );
-        assert_eq!((code, done), (Code::Ok, false), "one piece of five");
+        for _ in 0..2 {
+            let code = pass_call(
+                PassCall::Bloom,
+                &table,
+                &mut index,
+                &mut filter,
+                state.as_mut_ptr(),
+                PASS_STATE_WORDS,
+                &raw mut done,
+            );
+            assert_eq!((code, done), (Code::Ok, false), "the check, then the words");
+        }
         let written = state;
         for other in [PassCall::ClearKey, PassCall::SharedBloom] {
             let code = pass_call(
@@ -5457,6 +5484,49 @@ fn a_state_of_another_pass_is_refused() {
             );
             assert_eq!(code, Code::Ok);
         }
-        assert_eq!(calls, 4, "the pieces left");
+        assert_eq!(calls, 3, "the pieces of the records left");
+    }
+}
+
+/// The count of a cleared key and whether this participant built a shared
+/// filter are written by the call that ends the pass alone: a call that
+/// leaves work to do leaves them as they were.
+#[test]
+fn only_the_last_call_writes_the_results() {
+    let mut status = Status::new();
+    let flag: c_int = 1;
+    // SAFETY: local buffers of the declared sizes.
+    unsafe {
+        let table = ten_rows();
+        let mut state = [0_u64; PASS_STATE_WORDS];
+        let (mut count, mut done) = (77_u64, true);
+        let code = tess_table_clear_key(
+            table.ptr(),
+            0,
+            &raw mut count,
+            state.as_mut_ptr(),
+            PASS_STATE_WORDS,
+            &raw const flag,
+            &raw mut done,
+            &raw mut status,
+        );
+        assert_eq!((code, done, count), (Code::Ok, false, 77));
+        let mut shared = vec![0_u64; 5];
+        let code = tess_bloom_shared_init(shared.as_mut_ptr(), 5, &raw mut status);
+        assert_eq!(code, Code::Ok);
+        let mut state = [0_u64; PASS_STATE_WORDS];
+        let mut built = true;
+        let code = tess_table_try_build_bloom(
+            table.ptr(),
+            shared.as_mut_ptr(),
+            5,
+            &raw mut built,
+            state.as_mut_ptr(),
+            PASS_STATE_WORDS,
+            &raw const flag,
+            &raw mut done,
+            &raw mut status,
+        );
+        assert_eq!((code, done, built), (Code::Ok, false, true));
     }
 }

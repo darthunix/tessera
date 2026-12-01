@@ -283,6 +283,50 @@ const WRONGS: &[Wrong] = &[
         },
     ),
     (
+        "a filter's cursor in the publication of a shared filter",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let mut words = vec![0; bloom::words_for(4)?];
+            let chunks = world.lens.len() as u64;
+            let mut pass = Pass::from_raw([5, chunks << 32 | CHUNK_HEADER as u64]);
+            quiet(|| world.table()?.bloom_piece(&mut words, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a cleared key's cursor in the publication of a shared filter",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let chunks = world.lens.len() as u64;
+            let mut pass = Pass::from_raw([5, chunks << 32 | CHUNK_HEADER as u64]);
+            quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a cleared key's cursor in the end of a lost claim",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let mut pass = Pass::from_raw([6, CHUNK_HEADER as u64]);
+            quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a regrowth's cursor in the claim of a shared filter",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let capacity = 2 * world.capacity;
+            let grown = Guarded::new(index_size(&world.config, capacity)?);
+            let mut pass = Pass::from_raw([4, CHUNK_HEADER as u64]);
+            let mut table = quiet(|| world.table_mut())?;
+            // SAFETY: the new index is ours alone.
+            quiet(|| unsafe { table.regrow_piece(grown.base(), grown.len, capacity, &mut pass) })
+                .map(drop)
+        },
+    ),
+    (
         "a shared filter's cursor in the phase of a new index",
         Rule::Phase,
         Leaves::Unchanged,
@@ -293,6 +337,54 @@ const WRONGS: &[Wrong] = &[
                 bloom::SharedFilter::attach(world.shared.base().cast(), nwords)
             })?;
             let mut pass = Pass::from_raw([1, CHUNK_HEADER as u64]);
+            quiet(|| world.table()?.try_build_bloom_piece(&filter, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a walk's cursor past the chunks",
+        Rule::Cursor,
+        Leaves::Unchanged,
+        |world| {
+            let chunks = world.lens.len() as u64;
+            let mut pass = Pass::from_raw([2, (chunks + 1) << 32 | CHUNK_HEADER as u64]);
+            quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a walk's cursor past the last chunk, off its end",
+        Rule::Cursor,
+        Leaves::Unchanged,
+        |world| {
+            let chunks = world.lens.len() as u64;
+            let mut pass = Pass::from_raw([2, chunks << 32 | (CHUNK_HEADER as u64 + 8)]);
+            quiet(|| world.table_mut()?.clear_key_piece(0, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a new index's cursor in a chunk",
+        Rule::Cursor,
+        Leaves::Unchanged,
+        |world| {
+            let capacity = 2 * world.capacity;
+            let grown = Guarded::new(index_size(&world.config, capacity)?);
+            let mut pass = Pass::from_raw([1, 1 << 32 | CHUNK_HEADER as u64]);
+            let mut table = quiet(|| world.table_mut())?;
+            // SAFETY: the new index is ours alone.
+            quiet(|| unsafe { table.regrow_piece(grown.base(), grown.len, capacity, &mut pass) })
+                .map(drop)
+        },
+    ),
+    (
+        "a publication's cursor at the first chunk",
+        Rule::Cursor,
+        Leaves::Unchanged,
+        |world| {
+            let nwords = world.shared.len / 8;
+            // SAFETY: the block's words, reached only through this filter.
+            let filter = quiet(|| unsafe {
+                bloom::SharedFilter::attach(world.shared.base().cast(), nwords)
+            })?;
+            let mut pass = Pass::from_raw([5, CHUNK_HEADER as u64]);
             quiet(|| world.table()?.try_build_bloom_piece(&filter, &mut pass)).map(drop)
         },
     ),

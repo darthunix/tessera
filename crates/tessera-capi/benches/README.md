@@ -282,7 +282,10 @@ or a piece of a call in pieces, is registered with
 takes `setup` outside the counters, which puts the machine where the
 step starts, and counts `step` alone, the two reads of the counters
 around it included; a step that returns `false`, having done no work,
-stops the run. The check mode runs `setup` and `step` once, so `cargo
+stops the run. Its record also holds `step_cycles_max`, the cycles of
+the longest step of each block, so that a bound on every step, such as
+the longest piece of a call, is read from it rather than from the mean
+of a block. The check mode runs `setup` and `step` once, so `cargo
 test --benches` shows a case whose machine cannot step.
 
 ## How an operation is measured

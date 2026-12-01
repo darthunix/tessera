@@ -388,9 +388,10 @@ impl<F: FnMut(&mut Pass) -> Result<bool>> Stepper<F> {
         Ok(())
     }
 
-    /// One piece.
+    /// One piece, its result kept alive, so that the work of a reference
+    /// that only reads is not optimized out.
     fn step(&mut self) -> Result<bool> {
-        self.again = (self.piece)(&mut self.pass)? || self.once;
+        self.again = black_box((self.piece)(&mut self.pass)?) || self.once;
         Ok(true)
     }
 }
@@ -430,10 +431,10 @@ fn measure_pieces(runner: &mut Runner, setup: &mut Setup, records: usize) -> Res
         group.op_steps("relhash", &mut stepper, Stepper::setup, Stepper::step)?;
         let blocks = vec![vec![1_u64; CHECK_CHUNK_LEN / 8]; PASS_CHUNKS];
         let mut plain = Stepper::new(0, true, EVICT, |_: &mut Pass| {
-            Ok(blocks
+            let sum = blocks
                 .iter()
-                .fold(0, |sum: u64, block| sum.wrapping_add(block[0]))
-                == 0)
+                .fold(0, |sum: u64, block| sum.wrapping_add(block[0]));
+            Ok(black_box(sum) == 0)
         });
         group.op_steps("reference", &mut plain, Stepper::setup, Stepper::step)?;
     }

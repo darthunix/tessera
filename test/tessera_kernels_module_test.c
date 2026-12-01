@@ -11,6 +11,7 @@
 
 #include "tessera/bridge.h"
 #include "tessera/kernel_ops.h"
+#include "tessera/runtime_loop.h"
 
 PG_MODULE_MAGIC;
 
@@ -804,24 +805,22 @@ tessera_test_kernels_module_table(PG_FUNCTION_ARGS)
 		cycle_failed("build: duplicates", &status);
 
 	/*
-	 * A larger index over the same chunks, a piece a call, the flag of a
-	 * pending interrupt set: the records keep their offsets.
+	 * A larger index over the same chunks, through the runtime's loop, a
+	 * piece a call with a flag of its own always set: the records keep
+	 * their offsets.
 	 */
 	index = palloc(size);
 	{
 		uint64		pass[TESS_TABLE_PASS_STATE_WORDS] = {0};
 		volatile sig_atomic_t stop = 1;
-		bool		done = false;
+		bool		done;
 		int			calls = 0;
 
-		do
-		{
-			if (ops->table_regrow(&table, index, size, TABLE_ROWS * 16, pass,
-								  TESS_TABLE_PASS_STATE_WORDS, &stop, &done,
-								  &status) != TESS_OK)
-				cycle_failed("regrow", &status);
-			calls++;
-		} while (!done);
+		tess_loop_pieces("test regrow", done,
+						 if (calls++, ops->table_regrow(&table, index, size, TABLE_ROWS * 16,
+														pass, TESS_TABLE_PASS_STATE_WORDS,
+														&stop, &done, &status) != TESS_OK)
+						 cycle_failed("regrow", &status));
 		if (calls < 2)
 			cycle_failed("regrow in pieces", &status);
 	}

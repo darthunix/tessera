@@ -1146,7 +1146,8 @@ fn left(
 }
 
 /// The count of pieces, P3 to P6: over blocks of up to two chunks
-/// whose chunks pass their check, a piece of the check or of the walk,
+/// whose chunks pass their check, a piece of the check, of one chunk or
+/// of two, or of the walk,
 /// the pieces that every pass takes, from any of their cursors, with or
 /// without a piece before the walk and one after it, leaves one piece
 /// fewer by the model, and none when it ends the pass; the model's count
@@ -1171,7 +1172,11 @@ fn a_pass_ends_within_the_most_pieces() {
             kani::assume(byte >= used || size_field(&stores, chunk, byte) as usize * 8 == record);
         }
     }
-    let sizes = any_sizes();
+    // A piece of one chunk too, so that a check of two chunks takes two.
+    let sizes = Sizes {
+        chunks: if kani::any() { 1 } else { 2 },
+        records: if kani::any() { 1 } else { 2 },
+    };
     let pre: bool = kani::any();
     let post: bool = kani::any();
     let walk: bool = kani::any();
@@ -1213,6 +1218,7 @@ fn a_pass_ends_within_the_most_pieces() {
     assert!(after + 1 == before);
     kani::cover!(after > 2);
     kani::cover!(after == 0);
+    kani::cover!(phase == Phase::Check as u64);
 }
 
 /// A piece of a cleared key from a cursor of any two words over any
@@ -1237,7 +1243,8 @@ fn a_cleared_key_from_any_cursor_stays_in_its_blocks() {
 }
 
 /// A piece of a regrowth from a cursor of any two words over any blocks:
-/// every read and write stays inside the blocks.
+/// every read and write stays inside the blocks. Its new index is new, so
+/// the pieces of the records refuse it; the harness below takes them.
 #[kani::proof]
 #[kani::unwind(10)]
 fn a_regrowth_from_any_cursor_stays_in_its_blocks() {
@@ -1410,6 +1417,99 @@ fn a_shared_filter_is_claimed_and_published_in_one_piece_each() {
     assert!(!stores.written.get() && !region.written.get());
 }
 
+/// The check in a pass, P3 to P6, `kind` naming the pass: from a cursor of
+/// the check at any chunk over any blocks of up to two chunks, a piece of
+/// the pass writes nothing, not the chunks, the new index, the filter's
+/// words or a shared filter, fails exactly when a chunk of its own fails
+/// the model's check, and moves the cursor as the model of the check
+/// does, past the last chunk to the pass's next phase: the walk of a
+/// cleared key, the clearing of a new index or of a join's filter, the
+/// claim of a shared filter. With the proofs of the check and of each
+/// later phase, a pass from its start checks every chunk before its
+/// first change.
+fn a_pass_checks_its_chunks_before_any_change(kind: u8) {
+    let stores = Stores::any(2);
+    let region = StoreRegion::new(&stores);
+    let to = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, 1);
+    let sizes = Sizes {
+        chunks: if kani::any() { 1 } else { 2 },
+        records: 1,
+    };
+    let first = kani::any_where(|&first| first <= stores.nchunks);
+    let mut pass = Pass::from_raw([Phase::Check as u64, (first as u64) << 32]);
+    let mut words = [0_u64; 2];
+    let state: u64 = kani::any();
+    let filter = ProofFilter {
+        state: Cell::new(state),
+        words: [Cell::new(0), Cell::new(0)],
+    };
+    let (checked, next) = match kind {
+        0 => (
+            clear_key_piece(&region, &layout, 0, &mut pass, sizes).map(drop),
+            Phase::Records,
+        ),
+        1 => (
+            regrow_piece(&region, &to, &layout, kani::any(), &mut pass, sizes).map(drop),
+            Phase::Zero,
+        ),
+        2 => (
+            fill_piece(&region, &layout, &mut words, &mut pass, sizes).map(drop),
+            Phase::Zero,
+        ),
+        _ => (
+            try_build_piece(&region, &layout, &filter, &mut pass, sizes).map(drop),
+            Phase::Claim,
+        ),
+    };
+    assert!(!stores.written.get() && !region.written.get() && !to.written.get());
+    assert!(words[0] == 0 && words[1] == 0);
+    assert!(filter.state.get() == state);
+    assert!(filter.words[0].get() == 0 && filter.words[1].get() == 0);
+    let end = stores.nchunks.min(first + sizes.chunks);
+    let fits = (first..end).all(|chunk| stores.used(chunk, layout.record_size).is_some());
+    assert!(checked.is_ok() == fits);
+    if fits {
+        let want = if end == stores.nchunks {
+            (next as u64, 0, CHUNK_HEADER, 0)
+        } else {
+            (Phase::Check as u64, end, 0, 0)
+        };
+        assert!(parts(pass) == want);
+    }
+    kani::cover!(fits && end == stores.nchunks);
+    kani::cover!(fits && end < stores.nchunks);
+    kani::cover!(!fits);
+}
+
+/// [`a_pass_checks_its_chunks_before_any_change`] for a cleared key.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_cleared_key_checks_its_chunks_before_any_change() {
+    a_pass_checks_its_chunks_before_any_change(0);
+}
+
+/// [`a_pass_checks_its_chunks_before_any_change`] for a regrowth.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_regrowth_checks_its_chunks_before_any_change() {
+    a_pass_checks_its_chunks_before_any_change(1);
+}
+
+/// [`a_pass_checks_its_chunks_before_any_change`] for a join's filter.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_filter_checks_its_chunks_before_any_change() {
+    a_pass_checks_its_chunks_before_any_change(2);
+}
+
+/// [`a_pass_checks_its_chunks_before_any_change`] for a shared filter.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_shared_filter_checks_its_chunks_before_any_change() {
+    a_pass_checks_its_chunks_before_any_change(3);
+}
+
 /// A piece of a join's filter from a cursor of any two words over any
 /// blocks: every read and write stays inside the blocks and the words.
 #[kani::proof]
@@ -1460,12 +1560,19 @@ fn a_cursor_that_passes_its_check_lies_in_its_phase() {
         (place >> 32) as usize,
         (place & u64::from(u32::MAX)) as usize,
     );
-    let checked = if kani::any() {
+    let regrow: bool = kani::any();
+    let checked = if regrow {
         pass.check(super::pass::REGROW, chunks)
     } else {
         pass.check(super::pass::SHARED, chunks)
     };
     if let Ok(phase) = checked {
+        let phases = if regrow {
+            super::pass::REGROW
+        } else {
+            super::pass::SHARED
+        };
+        assert!(phase == Phase::Done || phases.contains(&phase));
         match phase {
             Phase::Check => {
                 assert!(byte == 0 && chunk <= chunks);
@@ -1479,7 +1586,10 @@ fn a_cursor_that_passes_its_check_lies_in_its_phase() {
             Phase::Publish => {
                 assert!(chunk == chunks && byte == CHUNK_HEADER);
             }
-            Phase::Done | Phase::Lost | Phase::Claim => {}
+            Phase::Claim => {
+                assert!(chunk == 0 && byte == CHUNK_HEADER);
+            }
+            Phase::Done | Phase::Lost => {}
         }
         kani::cover!(phase == Phase::Records);
     }
