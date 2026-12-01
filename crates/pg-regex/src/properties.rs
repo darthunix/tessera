@@ -199,14 +199,32 @@ proptest! {
 
     /// A batch gives each string the answer of a call over it alone, its
     /// scratch area left as earlier strings left it, and its work stays
-    /// within the bound.
+    /// within the bound; in half the batches sixteen strings that pass
+    /// every check the engine can make come first, so the batch drops its
+    /// check for the strings drawn: the common start of the literals a
+    /// match begins with, the literal every match holds, and the one it
+    /// holds past that start.
     #[test]
-    fn a_batch_answers_each_string_alone(pattern in pattern(), texts in prop::collection::vec(text(), 0..8)) {
+    fn a_batch_answers_each_string_alone(pattern in pattern(), drawn in prop::collection::vec(text(), 0..8), first in 0..2usize) {
         let Some(regex) = compiled(&pattern)? else {
             return Ok(());
         };
-        let haystacks: Vec<&[u8]> = texts.iter().map(|text| text.as_bytes()).collect();
-        let longest = texts.iter().map(String::len).max().unwrap_or(0);
+        let node = crate::parse::parse(&pattern).expect("taken").node;
+        let prefix = crate::literals::prefix(&crate::automata::hir(&node));
+        // Bytes, as the common start may end inside a character.
+        let passing = [
+            &prefix[..],
+            crate::literals::held(&node, b"").unwrap_or_default().as_bytes(),
+            crate::literals::held(&node, &prefix).unwrap_or_default().as_bytes(),
+        ]
+        .concat();
+        let mut bits = vec![0; Regex::scratch_words(passing.len())];
+        let mut passed = crate::Captures::default();
+        prop_assert_ne!(regex.engine.find(&passing, &mut bits, true, &mut passed), Some(true));
+        let mut texts = vec![passing; 16 * first];
+        texts.extend(drawn.into_iter().map(String::into_bytes));
+        let haystacks: Vec<&[u8]> = texts.iter().map(Vec::as_slice).collect();
+        let longest = texts.iter().map(Vec::len).max().unwrap_or(0);
         let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
         let mut answers = vec![crate::Captures::default(); texts.len()];
         let (done, count) = crate::count::counted(|| regex.find_batch(&haystacks, &mut scratch, &mut answers));
@@ -215,7 +233,7 @@ proptest! {
         prop_assert!(count.steps <= most.steps && count.words <= most.words, "{:?} past {:?}", count, most);
         for (text, batched) in texts.iter().zip(&answers) {
             let mut alone = vec![0; Regex::scratch_words(text.len())];
-            prop_assert_eq!(regex.find(text.as_bytes(), &mut alone).expect("room enough"), *batched);
+            prop_assert_eq!(regex.find(text, &mut alone).expect("room enough"), *batched);
         }
     }
 }

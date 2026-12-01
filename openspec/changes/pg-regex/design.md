@@ -272,28 +272,39 @@ when it is compiled, and looks for them with the searches of
 
 - **The literals a match begins with.** `regex-syntax` extracts, from
   the pattern's expression, the set of literals of which one begins
-  every match, when the set is finite. With `^` a string that begins
-  with none of them has no match, told at once by a comparison at its
-  start, before anything else. With neither `^` nor `$`, the positions
-  where one of them occurs are the only starts a match can have: each,
-  from the left, the next search starting a byte after the last
-  candidate, is tried by a forward walk of the whole pattern from it,
-  and the first from which a match ends is the leftmost start, with the
-  last end of that walk the match's end. The search of the candidates
-  and these walks share a budget of steps, the string's length and
-  one; a walk or a search stops where the budget runs out, and the call
-  then finds the start by the walk from the string's end, as below.
-  With `$` and no `^`, that walk, of the pattern tied to the end,
-  already stops where no match can start, and the literals give no
+  every match, when the set is finite. With `^` a string that does not
+  begin with their common start has no match, told by a comparison at
+  its start, made before the check of a literal every match holds
+  (below), whose scan it spares, and dropped with it: alone it gains
+  nothing, as the walk from the start refuses such a string as soon.
+  With neither `^` nor `$`, the positions where one of them occurs are
+  the only starts a match can have: each, from the left, the next search
+  starting a byte after the last candidate, is tried by a forward walk
+  of the whole pattern from it, and the first from which a match ends is
+  the leftmost start, with the last end of that walk the match's end.
+  The search of the candidates and these walks share a budget of steps,
+  the string's length and one; a walk or a search stops where the budget
+  runs out, and the call then finds the start by the walk from the
+  string's end, as below, down to the first candidate not refused, as no
+  match starts before it; so it does where a literal longer than the
+  room left could begin before the candidate found and run past the span
+  searched. With `$` and no `^`, that walk, of the pattern tied to the
+  end, already stops where no match can start, and the literals give no
   starts.
 - **A literal every match holds.** Read from the pattern's parse, the
-  longest run of characters that every match holds in that order: the
-  characters of the top concatenation's parts that every match passes
-  through once, through groups, a run broken by any other part; and the
-  run of such a part inside a part repeated at least once, as `ab` in
-  `x(?:ab)+y`. A string without it has no match. As a check that
-  rejects nothing costs a scan of the string, a batch drops the check
-  once its first sixteen strings all held the literal.
+  longest run of characters that every match holds in that order and
+  whose first 16 bytes, those searched, the common start of the literals
+  a match begins with does not hold: the characters of the top
+  concatenation's parts that every match passes through once, through
+  groups, a run broken by any other part; and the run of such a part
+  inside a part repeated at least once, as `ab` in `x(?:ab)+y`. A string
+  without it has no match. A run the common start holds is told by the
+  comparison at the start or by the search of the candidates, so
+  `google.*yandex` looks for `yandex`. As a check that rejects nothing
+  costs a scan of the string, a batch drops the check once it refused
+  none of the first sixteen strings it was made on. With `$` and no `^`
+  there is no check: the walk from the end, which comes first, mostly
+  stops in a byte or two, less than a scan.
 
 The scans count as steps: a step a position they advance; a candidate
 is charged by its walk, which takes a step at least, so a first
@@ -587,6 +598,9 @@ tool of the measurement plan.
   pattern rather than for Q29's alone; its dependencies grow by
   `memchr` and `aho-corasick`, through the literal searches of
   `regex-automata`.
+- 2026-12-01: the set of the count gains a pattern of candidates every
+  few bytes, `[./][a-z]+[0-9]`, whose cost is in the searches rather
+  than in the steps.
 
 ## Was and will be
 
@@ -671,11 +685,12 @@ tool of the measurement plan.
   anchor, `wikipedia`, a literal that is rare, several groups,
   `^(https?)://([^/]+)(/[^?]*)`, a tail `.*` without `$`, `http.*`, a
   match from a literal to the end, `google[^?]*`, a literal after `^`
-  and further in, `^http.*yandex`, and two built to reach a budget:
-  `a.*[@#]`, frequent candidates that fail, and `^(.*)a*ba*$`, a
-  division whose right part fails from many candidates. Before each
-  count, the crate's own count of steps a byte over the same strings,
-  which needs no counters.
+  and further in, `^http.*yandex`, and three built to reach a budget:
+  `a.*[@#]`, frequent candidates that fail, `^(.*)a*ba*$`, a division
+  whose right part fails from many candidates, and `[./][a-z]+[0-9]`,
+  candidates every few bytes whose walks stop at once, a search of the
+  literals for every few steps. Before each count, the crate's own
+  count of steps a byte over the same strings, which needs no counters.
 - How: `cargo build --release -p pg-regex-check`, then `sudo -n
   target/release/pg-regex-check count <hits.parquet>`, as the counters
   of `pmu` need root on macOS; five readings after one to warm up, the
@@ -687,7 +702,7 @@ tool of the measurement plan.
   call, which leaves the rest of the budget of 12 to the batch
   function's reading of the bytes form and making of its results; and
   no pattern of the set slower than its first count beyond the
-  readings' spread, but the two built to reach a budget, which may
+  readings' spread, but the three built to reach a budget, which may
   take up to the walks their bound allows, twice their first count at
   most. The first count, 13.4 cycles a byte for Q29's pattern, passed
   it; each of the three ways, tasks 2.12 to 2.14, is a commit with its

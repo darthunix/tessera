@@ -31,7 +31,9 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   constant of the pattern; a replacement's with the bytes it writes and
   the strings, times a constant of the replacement.
 - **No PostgreSQL needed.** The crate is plain Rust, with no unsafe
-  code, and depends on `regex-automata` and `regex-syntax` alone.
+  code, and depends directly on `regex-automata` and `regex-syntax`
+  alone, with `memchr` and `aho-corasick`, which they bring, for the
+  searches of literals.
 
 The answers are those of a PostgreSQL server whose encoding is UTF-8,
 under a deterministic collation, for strings a `text` of such a server

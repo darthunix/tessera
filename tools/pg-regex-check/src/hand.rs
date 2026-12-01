@@ -44,6 +44,56 @@ pub fn taken() -> Vec<(&'static str, Vec<String>)> {
         ),
         ("a{0}(b)", strings(&["b", "ab", ""])),
         ("((a{0}))(b*)", strings(&["b", "", "ab"])),
+        // The literals before the automata: a literal far in a long
+        // string and among characters of several bytes, a search past its
+        // budget, and a match from a literal to the end.
+        (
+            "wiki",
+            vec![
+                format!("{}wiki", "x".repeat(100)),
+                "викиwiki".into(),
+                "wik".into(),
+                String::new(),
+            ],
+        ),
+        (
+            "a[^z]*y",
+            vec![
+                format!("a{}za{}y", "x".repeat(50), "x".repeat(10)),
+                "ay".into(),
+                "az".into(),
+                "xaxy".into(),
+            ],
+        ),
+        (
+            "google[^?]*",
+            strings(&["https://www.google.ru/search?q=пример", "googl", "google"]),
+        ),
+        // A longer literal that begins before a shorter one and runs past
+        // the span the budget leaves.
+        (
+            "(?:xxx[^z]*Y|abcdefghijklmnop|bcd)",
+            vec![
+                "xxxzzabcdefghijklmnop".into(),
+                "bcd".into(),
+                "xxxY".into(),
+                // Long enough for the packed search of every machine: a
+                // candidate refused, then a match past byte 34.
+                format!("xxxz{}bcd{}", "q".repeat(40), "q".repeat(30)),
+                format!("xxxz{}abcdefghijklmnop{}", "q".repeat(40), "q".repeat(20)),
+            ],
+        ),
+        (
+            "[a-h][a-h]cdefghijklmnop",
+            vec![
+                format!(
+                    "abcdefghijklmnoX{}hhcdefghijklmnop{}",
+                    "q".repeat(30),
+                    "q".repeat(20)
+                ),
+                "abcdefghijklmnop".into(),
+            ],
+        ),
         ("(?:a){1}(b)", strings(&["ab", "b"])),
         ("(?:ab){1}c", strings(&["abc", "ababc"])),
         ("^a{254,255}$", vec![a(254), a(255), a(256)]),

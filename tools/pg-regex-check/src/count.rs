@@ -23,8 +23,9 @@ use pmu::{Counters, Reading};
 /// literal; a literal without an anchor; a literal that is rare; several
 /// groups; a tail `.*` without `$`; a match from a literal to the end; a
 /// literal after `^` and further in;
-/// and two built to reach a budget, candidates that fail and a division
-/// whose right part fails from many candidates.
+/// and three built to reach a budget, candidates that fail, a division
+/// whose right part fails from many candidates, and candidates every few
+/// bytes whose walks stop at once.
 pub const PATTERNS: &[&str] = &[
     r"^https?://(?:www\.)?([^/]+)/.*$",
     r"^https?://([^/]+)",
@@ -37,6 +38,7 @@ pub const PATTERNS: &[&str] = &[
     "^http.*yandex",
     "a.*[@#]",
     "^(.*)a*ba*$",
+    "[./][a-z]+[0-9]",
 ];
 /// The strings of a batch, as Tessera's batches hold rows.
 const BATCH: usize = 64;

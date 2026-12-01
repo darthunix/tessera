@@ -435,6 +435,19 @@ fn tree_of(pattern: &str) -> Tree {
     tree(&parse(pattern).unwrap().node)
 }
 
+/// A pattern whose 64 literals of 16 bytes make the largest search of
+/// the literals a match begins with compiles within the tenth of a
+/// second the limits promise, in a build that optimizes.
+#[test]
+fn the_literals_compile_fast() {
+    let started = std::time::Instant::now();
+    assert!(Regex::new("[a-h][a-h]cdefghijklmnop").is_ok());
+    let elapsed = started.elapsed();
+    // Unoptimized, as the packed crate's tests build it, a guard only.
+    let most = if cfg!(debug_assertions) { 5_000 } else { 100 };
+    assert!(elapsed.as_millis() < most, "{elapsed:?}");
+}
+
 #[test]
 fn trees() {
     assert_eq!(

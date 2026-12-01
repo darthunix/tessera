@@ -10,6 +10,7 @@ mod automata;
 #[doc(hidden)]
 pub mod count;
 mod error;
+mod literals;
 #[cfg(any(test, feature = "model"))]
 #[doc(hidden)]
 pub mod model;
@@ -111,6 +112,12 @@ impl Regex {
     ///
     /// The memory is counted as `regex-automata` counts it, closely but
     /// not to the byte.
+    ///
+    /// Beside the automata, a compiled pattern keeps the searches of its
+    /// literals, which a call makes before any automaton: of the literals
+    /// a match begins with, up to 64 of up to 16 bytes, and of a literal
+    /// every match holds. Their memory comes from what the automata left
+    /// of the 4 MiB; a search past it is given up, never the pattern.
     ///
     /// # Errors
     ///
@@ -236,8 +243,19 @@ impl Regex {
         if answers.len() < haystacks.len() {
             return Err(CallError::TooFewSlots);
         }
+        // The check of the literal every match holds costs a scan of each
+        // string: once it refused none of the first sixteen strings it was
+        // made on, the rest of the batch goes without it, as the answers
+        // are the same.
+        let mut held = true;
+        let mut checked = 0;
+        let mut refused = false;
         for (hay, answer) in haystacks.iter().zip(answers) {
-            *answer = self.engine.find(hay, scratch);
+            if let Some(refusal) = self.engine.find(hay, scratch, held, answer) {
+                checked += 1;
+                refused |= refusal;
+                held = refused || checked < 16;
+            }
         }
         Ok(())
     }
