@@ -144,16 +144,16 @@ impl Regex {
     /// taken, PostgreSQL's errors of syntax among them, and
     /// [`RefusalKind::Limit`] for one past a limit. Of several reasons the
     /// refusal gives the first met reading the pattern from its start, the
-    /// limits of size and of memory last. Its [`place`](Refusal::place) is the byte where
-    /// the reason was met, from 0 to the pattern's length: where the form
-    /// not taken was read, such as the quantifier of a group that
-    /// captures, the first end of a range the forms leave out, a `-` that
-    /// is neither a member nor makes a range, the `(` or `[` of a group or
-    /// a bracket expression not closed, or the pattern's length after an
-    /// empty last branch; where a limit of a count is passed, the first
-    /// character past 1 000, the parenthesis past 16 deep, the group past
-    /// 32; and 0 for the limits of size and of memory, which measure the
-    /// whole pattern.
+    /// limits of size and of memory last. Its [`place`](Refusal::place) is
+    /// the byte where the reason was met, from 0 to the pattern's length:
+    /// where the form not taken was read, such as the quantifier of a group
+    /// that captures, the first end of a range the forms leave out, a `-`
+    /// that is neither a member nor makes a range, the `(` or `[` of a
+    /// group or a bracket expression not closed, or the pattern's length
+    /// after an empty last branch; where a limit of a count is passed, the
+    /// first character past 1 000, the parenthesis past 16 deep, the group
+    /// past 32; and 0 for the limits of size and of memory, which measure
+    /// the whole pattern.
     ///
     /// PostgreSQL also rejects some patterns it finds too complex for its
     /// own automata, "regular expression is too complex"; the crate does
@@ -214,7 +214,10 @@ impl Regex {
     /// leftmost start and of the matches there the longest, divided among
     /// the pattern's groups by PostgreSQL's tree of the pattern, each
     /// concatenation giving its left side the longest piece that lets the
-    /// right side match the rest; or no match.
+    /// right side match the rest, before the parts inside either side are
+    /// divided, and each group covering the piece its part was given; or
+    /// no match. An empty match is a match, at the leftmost position it
+    /// can start.
     ///
     /// The answers are PostgreSQL's for strings of valid UTF-8 without the
     /// character U+0000, the strings a `text` of a server in UTF-8 can

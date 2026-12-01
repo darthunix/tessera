@@ -144,7 +144,7 @@ ends there. Each automaton is built:
 - within the bounds of the size of its expression, of its automaton
   without its states and of the states made (`nfa_size_limit`,
   `dfa_size_limit`, `determinize_size_limit`), which make the bound of
-  memory of the spec.
+  memory that `Regex::new` names.
 
 Refused:
 
@@ -158,11 +158,11 @@ Refused:
 
 ### The forms taken, the rest refused
 
-The parser takes the forms the spec lists and refuses everything else,
-PostgreSQL's errors among them: a pattern it refuses goes to
+The parser takes the forms `Regex::new` lists and refuses everything
+else, PostgreSQL's errors among them: a pattern it refuses goes to
 PostgreSQL, which gives the answer or the error itself. A refusal is
-therefore always safe, and the parser is strict where it is not sure;
-a mistake that takes a pattern PostgreSQL reads otherwise is the one
+therefore always safe, and the parser is strict where it is not sure; a
+mistake that takes a pattern PostgreSQL reads otherwise is the one
 danger. The forms left out, and why:
 
 - Back references: the language is not regular, and the engine has a
@@ -183,42 +183,40 @@ danger. The forms left out, and why:
 
 ### Limits
 
-A pattern of the forms is refused past the limits of the spec: 1 000
-characters, parentheses 16 deep, 32 groups that capture, a size of
+A pattern of the forms is refused past the limits `Regex::new` names:
+1 000 characters, parentheses 16 deep, 32 groups that capture, a size of
 10 000 once its counts are written out, and the bound of memory of its
 automata. The bound, 4 MiB, is of the automata kept, all of a pattern's
-together, and of the bits of "Walks that stop where every rest
-matches". Another, 16 MiB, bounds the memory of their building, which
-can be far more than an automaton keeps: it is shared out among the
-automata equally, and an automaton whose alphabet has more than four
-classes of bytes gets its share divided by a quarter of their number, as
-its building walks every state's set once a class, so that its time
-grows as the memory times the classes. The third automata of "The
-division" may use a third more. The limit of size bounds each
-expression before it is compiled. The bounds keep compiling within
-about a tenth of a second, as `regex-automata` counts the memory
-closely but not to the byte; the list of choices below says what the
-sharing costs. The
-automata are those the pattern's anchors need: the whole pattern
-forward unless `$` ties the match to the end and nothing has to check
-it, one to find the leftmost start unless `^` gives it, and two for
-each concatenation, with a third where the memory left allows it (see
-"The division"). The prefilters of the
-literals are bounded too: literals of at most 16 bytes, 64 in all, and
-their memory taken from the same 4 MiB; and the states from which every
-rest matches are found over the states an automaton keeps, so within
-its bound. The limits keep compiling
-small and its recursion shallow, by three depths that each has a bound:
-the parser recurses once a level of parentheses, at most 16; the tree
-nests to the right once a group that captures, so its depth is at most
-twice 32 and the 16 levels; and the compiler of `regex-automata`
-recurses once a level of its expression, whose depth is that of the
-parentheses and the quantifiers, at most about twice 16. The division
-recurses along the tree. Every concatenation has automata of its sides,
-so their number and size grow with the groups, which the bound of
-memory takes in. A refusal for a limit is an error of its own kind,
-apart from a form not taken, so that the tests can tell the two; the
-tests check the depths with 32 groups side by side as well as nested.
+together, and of the bits of "Walks that stop where every rest matches".
+Another, 16 MiB, bounds the memory of their building, which can be far
+more than an automaton keeps: it is shared out among the automata
+equally, and an automaton whose alphabet has more than four classes of
+bytes gets its share divided by a quarter of their number, as its
+building walks every state's set once a class, so that its time grows as
+the memory times the classes. The third automata of "The division" may
+use a third more. The limit of size bounds each expression before it is
+compiled. The bounds keep compiling within about a tenth of a second, as
+`regex-automata` counts the memory closely but not to the byte; the list
+of choices below says what the sharing costs. The automata are those the
+pattern's anchors need: the whole pattern forward unless `$` ties the
+match to the end and nothing has to check it, one to find the leftmost
+start unless `^` gives it, and two for each concatenation, with a third
+where the memory left allows it (see "The division"). The prefilters of
+the literals are bounded too: literals of at most 16 bytes, 64 in all,
+and their memory taken from the same 4 MiB; and the states from which
+every rest matches are found over the states an automaton keeps, so
+within its bound. The limits keep compiling small and its recursion
+shallow, by three depths that each has a bound: the parser recurses once
+a level of parentheses, at most 16; the tree nests to the right once a
+group that captures, so its depth is at most twice 32 and the 16 levels;
+and the compiler of `regex-automata` recurses once a level of its
+expression, whose depth is that of the parentheses and the quantifiers,
+at most about twice 16. The division recurses along the tree. Every
+concatenation has automata of its sides, so their number and size grow
+with the groups, which the bound of memory takes in. A refusal for a
+limit is an error of its own kind, apart from a form not taken, so that
+the tests can tell the two; the tests check the depths with 32 groups
+side by side as well as nested.
 
 PostgreSQL bounds a pattern otherwise: it refuses one whose automaton
 needs more than the room of 500 000 states of four arcs each
@@ -510,14 +508,14 @@ with PostgreSQL itself as the oracle:
    strings:
    - two worlds of refusals: every pattern of up to four of 22
      characters, which reach PostgreSQL's lexer one by one, and every
-     pattern of up to five of 13 tokens, such as `(?:`, `{1,}`, `{2,1}`
+     pattern of up to five of 14 tokens, such as `(?:`, `{1,}`, `{1,2}`
      and `[b-a]`, which make the longer forms whole; for each, whether
-     PostgreSQL compiles it and whether it is of the forms. The forms are
-     judged by a recognizer of the tool written apart from the crate's
-     parser; the tool stops where it calls a form a pattern PostgreSQL
-     rejects, and where PostgreSQL finds a pattern too complex, which
-     short patterns never are. The crate must refuse each one rejected,
-     take each one of the forms, and take no other;
+     PostgreSQL compiles it and whether it is of the forms. The forms
+     are judged by a recognizer of the tool written apart from the
+     crate's parser; the tool stops where it calls a form a pattern
+     PostgreSQL rejects, and where PostgreSQL finds a pattern too
+     complex, which short patterns never are. The crate must refuse each
+     one rejected, take each one of the forms, and take no other;
    - the world of answers, the patterns of the tool's generator: one to
      three pieces with every shape of up to two groups that capture,
      with both anchors and none; one or two pieces with one anchor

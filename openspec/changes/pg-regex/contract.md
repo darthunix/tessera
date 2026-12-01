@@ -12,16 +12,19 @@ not happen and why; how the code is laid out is left to the work.
 The crate's library depends on no crate of Tessera and on no code of
 PostgreSQL, and directly on `regex-automata` and `regex-syntax` alone,
 with the crates they bring, its tests on the workspace's `alloc-count`
-only under `cfg(count_allocations)`,
-so that it builds and ships by itself and its answers are checked with
-no code of Tessera between it and PostgreSQL.
-- **Checked by:** pending
+only under `cfg(count_allocations)`, so that it builds and ships by
+itself and its answers are checked with no code of Tessera between it
+and PostgreSQL.
+- **Checked by:**
+  `.github/workflows/ci.yml::printf '%s\n' regex-automata regex-syntax`;
+  `.github/workflows/ci.yml::'dev cfg(count_allocations)'`;
+  `.github/workflows/ci.yml::--no-verify -p pg-regex`
 
 ### No unsafe code
 The crate has no unsafe code, so that a fault in its parser or its
 walks is a wrong answer or an error, never a fault of memory in the
 process that calls it.
-- **Checked by:** pending
+- **Checked by:** `crates/pg-regex/src/lib.rs::#![forbid(unsafe_code)]`
 
 ### PostgreSQL's answer or a refusal
 No pattern the crate takes that PostgreSQL compiles has, for a string of
@@ -29,14 +32,20 @@ valid UTF-8 without U+0000, a match or a group other than PostgreSQL's
 in a server in UTF-8 under a deterministic collation, so that a caller
 that leaves every refused pattern to PostgreSQL gives PostgreSQL's
 answers everywhere.
-- **Checked by:** pending
+- **Checked by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_answers`;
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`
 
 ### No memory in a call
 Once a pattern and its replacement are compiled, no call over strings
 takes memory, also when it fails, so that a caller can make it inside
 a loop over rows, or over memory it owns, without a cost a row and
 without the abort of Rust's allocator when memory runs out.
-- **Checked by:** pending
+- **Checked by:**
+  `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
+  `.github/workflows/ci.yml::-p pg-regex --test alloc`
 
 ### A reference apart from the engine
 The model the property tests compare the crate with shares no code

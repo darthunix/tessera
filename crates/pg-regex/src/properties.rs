@@ -272,7 +272,9 @@ fn shared_and_small() {
 fn room_too_small() {
     let regex = Regex::new("(a*)").expect("a pattern of the forms");
     let long = [b'a'; 64];
-    let marked = crate::Captures::default();
+    // A slot that holds an earlier match, unlike any answer to `long`.
+    let marked = regex.find(b"aa", &mut [0; 1]).expect("room enough");
+    assert_ne!(marked, crate::Captures::default());
     let mut answers = [marked; 1];
     let mut scratch = [u64::MAX; 1];
     assert_eq!(
