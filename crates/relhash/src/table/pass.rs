@@ -46,19 +46,38 @@ pub(super) const SIZES: Sizes = Sizes {
 pub(super) enum Phase {
     /// The chunks' headers, before any change.
     Check = 0,
-    /// The new index, cleared in one go.
+    /// The new index or the filter, cleared in one go.
     Zero = 1,
     /// The records, chunk by chunk.
     Records = 2,
     /// The work is done.
     Done = 3,
+    /// The claim of a shared filter, which another participant may win.
+    Claim = 4,
+    /// The publication of a shared filter, once every record is in.
+    Publish = 5,
+    /// The work is done by another participant, which won the claim.
+    Lost = 6,
 }
 
 impl Phase {
     fn of(raw: u8) -> Option<Self> {
-        [Self::Check, Self::Zero, Self::Records, Self::Done]
-            .into_iter()
-            .find(|phase| *phase as u8 == raw)
+        [
+            Self::Check,
+            Self::Zero,
+            Self::Records,
+            Self::Done,
+            Self::Claim,
+            Self::Publish,
+            Self::Lost,
+        ]
+        .into_iter()
+        .find(|phase| *phase as u8 == raw)
+    }
+
+    /// Whether the phase ends a pass.
+    fn ends(self) -> bool {
+        matches!(self, Self::Done | Self::Lost)
     }
 }
 
@@ -68,20 +87,38 @@ pub(super) const CLEAR_KEY: &[Phase] = &[Phase::Check, Phase::Records];
 /// The phases of a regrowth.
 pub(super) const REGROW: &[Phase] = &[Phase::Check, Phase::Zero, Phase::Records];
 
+/// The phases of the filling of a join's filter.
+pub(super) const BLOOM: &[Phase] = &[Phase::Check, Phase::Zero, Phase::Records];
+
+/// The phases of the build of a shared filter.
+/// A participant that loses the claim ends its pass lost.
+pub(super) const SHARED: &[Phase] = &[
+    Phase::Check,
+    Phase::Claim,
+    Phase::Records,
+    Phase::Publish,
+    Phase::Lost,
+];
+
 /// Where a pass over a whole table stands between two of its pieces: its
 /// phase, its place, a chunk and a byte of it, and the records it visited.
 ///
-/// A pass in pieces, such as [`TableMut::clear_key_piece`] or
-/// [`TableMut::regrow_piece`], does one piece a call and keeps its place
-/// here. Its phases come in this order, each pass taking those it needs:
+/// A pass in pieces, [`TableMut::clear_key_piece`],
+/// [`TableMut::regrow_piece`], [`Table::bloom_piece`] or
+/// [`Table::try_build_bloom_piece`], does one piece a call and keeps its
+/// place here. Its phases come in this order, each pass taking those it
+/// needs:
 ///
 /// 1. the check of every chunk's header, [`PASS_CHUNKS`] chunks a piece,
 ///    before the pass changes anything: a wrong chunk fails the pass
 ///    there, with the table as it was;
-/// 2. the clearing of a new index, in one piece;
+/// 2. the clearing of a new index or of a filter, in one piece; or the
+///    claim of a shared filter, which a participant that loses it ends
+///    its pass with;
 /// 3. the records, at most [`PASS_RECORDS`] of one chunk a piece, in the
 ///    order they were appended; a chunk with no records is a piece of its
-///    own.
+///    own;
+/// 4. the publication of a shared filter, in one piece.
 ///
 /// The caller starts a pass with [`Pass::start`], or with two words of
 /// zeros stored as [`Pass::raw`] gives them, and passes the cursor back
@@ -98,6 +135,8 @@ pub(super) const REGROW: &[Phase] = &[Phase::Check, Phase::Zero, Phase::Records]
 ///
 /// [`TableMut::clear_key_piece`]: super::TableMut::clear_key_piece
 /// [`TableMut::regrow_piece`]: super::TableMut::regrow_piece
+/// [`Table::bloom_piece`]: super::Table::bloom_piece
+/// [`Table::try_build_bloom_piece`]: super::Table::try_build_bloom_piece
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Pass {
     phase: u8,
@@ -162,19 +201,26 @@ impl Pass {
         let (chunk, byte) = (self.place.chunk(), self.place.byte());
         let fits = match phase {
             Phase::Check => byte == 0 && chunk <= chunks,
-            Phase::Zero => chunk == 0 && byte == CHUNK_HEADER,
+            Phase::Zero | Phase::Claim => chunk == 0 && byte == CHUNK_HEADER,
             Phase::Records => {
                 byte >= CHUNK_HEADER && (chunk < chunks || chunk == chunks && byte == CHUNK_HEADER)
             }
-            Phase::Done => true,
+            Phase::Publish => chunk == chunks && byte == CHUNK_HEADER,
+            Phase::Done | Phase::Lost => true,
         };
         ensure!(fits, Error::wrong_call(Rule::Cursor).with(chunk).and(byte));
         Ok(phase)
     }
 
-    /// Whether the pass is done.
+    /// Whether the pass is done, by this participant or by another.
     pub(super) fn done(self) -> bool {
-        self.phase == Phase::Done as u8
+        Phase::of(self.phase).is_some_and(Phase::ends)
+    }
+
+    /// Whether the pass is done by another participant, which won the
+    /// claim of a shared filter.
+    pub(super) fn lost(self) -> bool {
+        self.phase == Phase::Lost as u8
     }
 
     /// The records the pass visited.
@@ -183,11 +229,11 @@ impl Pass {
     }
 
     /// Go on to `phase`, at the first record of the first chunk, or past
-    /// the last chunk, `chunks`, for the end.
+    /// the last chunk, `chunks`, for a publication and the end.
     pub(super) fn enter(&mut self, phase: Phase, chunks: usize) {
         self.phase = phase as u8;
-        let chunk = if phase == Phase::Done { chunks } else { 0 };
-        self.place = Cursor::at(chunk, CHUNK_HEADER);
+        let past = phase.ends() || phase == Phase::Publish;
+        self.place = Cursor::at(if past { chunks } else { 0 }, CHUNK_HEADER);
     }
 }
 

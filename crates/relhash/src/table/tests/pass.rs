@@ -212,13 +212,97 @@ fn a_regrowth_in_pieces_is_the_model() -> Result<()> {
     Ok(())
 }
 
-/// A cursor of any two words given to each pass over a world's table:
+/// The filter of `nrows` rows of [`key_of`] that adds every row's hash
+/// at once: the model of a filter filled from the table's records.
+fn filter_of(nrows: usize) -> Result<Vec<u64>> {
+    let hashes: Vec<u32> = (0..nrows).map(|row| hash_i32(key_of(row))).collect();
+    let mut words = vec![0; bloom::words_for(nrows as u64)?];
+    let rows = all_rows(nrows);
+    bloom::add(&mut words, &hashes, &RowMaskView::try_new(nrows, &rows)?)?;
+    Ok(words)
+}
+
+/// A join's filter filled in pieces, one a call from the cursor's words,
+/// over words that held anything: the filter of every row's hash added at
+/// once, within the most pieces.
+#[test]
+fn a_filter_filled_in_pieces_is_the_model() -> Result<()> {
+    for nrows in sizes() {
+        for empty in [false, true] {
+            let table = table_of(nrows, empty)?;
+            let model = filter_of(nrows)?;
+            let mut words = vec![u64::MAX; model.len()];
+            let (mut raw, mut pieces) = ([0; 2], 0);
+            loop {
+                let mut pass = Pass::from_raw(raw);
+                let done = quiet(|| table.table()?.bloom_piece(&mut words, &mut pass))?;
+                raw = pass.raw();
+                pieces += 1;
+                if done {
+                    break;
+                }
+            }
+            ensure!(words == model, "{nrows} rows: the filter");
+            ensure!(pieces <= Pass::most_pieces(table.chunks()), "past the most");
+        }
+    }
+    Ok(())
+}
+
+/// A shared filter built in pieces, one a call from the cursor's words:
+/// it is not ready until the last piece, then it is the filter of every
+/// row's hash added at once; a second participant that comes after the
+/// claim ends its pass having built nothing.
+#[test]
+fn a_shared_filter_built_in_pieces_is_the_model() -> Result<()> {
+    for nrows in sizes() {
+        for empty in [false, true] {
+            let table = table_of(nrows, empty)?;
+            let model = filter_of(nrows)?;
+            let mut shared = vec![u64::MAX; 1 + model.len()];
+            {
+                let filter = bloom::SharedFilter::from_mut(&mut shared)?;
+                filter.init();
+                let (mut raw, mut pieces, mut other) = ([0; 2], 0, None);
+                let built = loop {
+                    let mut pass = Pass::from_raw(raw);
+                    let built = quiet(|| table.table()?.try_build_bloom_piece(&filter, &mut pass))?;
+                    raw = pass.raw();
+                    pieces += 1;
+                    if let Some(built) = built {
+                        break built;
+                    }
+                    ensure!(!filter.ready(), "{nrows} rows: ready before the last piece");
+                    // Past the claim, the second piece of a table of at
+                    // most PASS_CHUNKS chunks, a second participant's pass.
+                    if pieces == 2 {
+                        let mut late = Pass::start();
+                        other = loop {
+                            let piece = table.table()?.try_build_bloom_piece(&filter, &mut late)?;
+                            if piece.is_some() {
+                                break piece;
+                            }
+                        };
+                    }
+                };
+                ensure!(built && filter.ready(), "{nrows} rows: not built");
+                ensure!(pieces <= Pass::most_pieces(table.chunks()), "past the most");
+                ensure!(other == Some(false), "{nrows} rows: the second built");
+            }
+            ensure!(shared[1..] == model[..], "{nrows} rows: the filter");
+        }
+    }
+    Ok(())
+}
+
+/// A cursor of any two words given to each of the four passes over a
+/// world's table:
 /// the pass fails with a wrong call, or ends within the most pieces;
 /// no call takes memory or writes past a block.
 #[test]
 fn a_cursor_of_any_value_ends_or_fails() {
     let words = (
-        0..6_u64,
+        0..8_u64,
         any::<u64>(),
         0..6_usize,
         prop_oneof![Just(0), Just(CHUNK_HEADER), 0..512_usize],
@@ -272,6 +356,34 @@ fn a_cursor_of_any_value_ends_or_fails() {
             }
         }
         prop_assert!(world.guarded() && grown.guarded(), "a write past a block");
+
+        let world = World::build(&case);
+        let mut words = vec![0; bloom::words_for(64).unwrap()];
+        let mut pass = Pass::from_raw(raw);
+        let mut pieces = 0;
+        loop {
+            let piece = quiet(|| world.table()?.bloom_piece(&mut words, &mut pass));
+            pieces += 1;
+            match piece {
+                Ok(false) => prop_assert!(pieces <= most, "past the most pieces"),
+                Ok(true) | Err(_) => break,
+            }
+        }
+
+        let mut shared = vec![0; bloom::shared_words_for(64).unwrap()];
+        let filter = bloom::SharedFilter::from_mut(&mut shared).unwrap();
+        filter.init();
+        let mut pass = Pass::from_raw(raw);
+        let mut pieces = 0;
+        loop {
+            let piece = quiet(|| world.table()?.try_build_bloom_piece(&filter, &mut pass));
+            pieces += 1;
+            match piece {
+                Ok(None) => prop_assert!(pieces <= most, "past the most pieces"),
+                Ok(Some(_)) | Err(_) => break,
+            }
+        }
+        prop_assert!(world.guarded(), "a write past a block");
         Ok(())
     });
     if let Err(failure) = outcome {

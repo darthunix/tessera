@@ -497,6 +497,9 @@ fn a_walk_over_marks_reads_words_within_them() {
 
 use core::cell::{Cell, UnsafeCell};
 
+use super::bloom::{
+    BUILDING, FilterOr, FilterRead, FilterShared, NONE, READY, fill_piece, try_build_piece,
+};
 use super::header::{HEADER_SIZE, MIN_BUCKETS};
 use super::pass::{Pass, Phase, Sizes, check_piece, most_pieces, records_piece};
 use super::writer::{clear_key_piece, regrow_piece};
@@ -1098,15 +1101,18 @@ fn a_regrowth_clears_its_new_index_in_one_piece() {
 
 /// The pieces a pass has left by the model, from a cursor in `phase` at
 /// chunk `chunk` and byte `byte` over blocks whose every chunk passes its
-/// check: those of the check, one for a new index when the pass has
-/// one, then one for each started `sizes.records` records of each chunk
-/// from the cursor's, or one for a chunk of none, and one for the walk
-/// past the last chunk when there is none.
+/// check: those of the check, one for a new index, a filter or a claim
+/// when the pass has one (`pre`), then one for each started
+/// `sizes.records` records of each chunk from the cursor's, or one for a
+/// chunk of none, and one for the walk past the last chunk when there is
+/// none, and one for a publication when the pass has one (`post`).
+#[allow(clippy::too_many_arguments)]
 fn left(
     stores: &Stores,
     record: usize,
     sizes: Sizes,
-    zero: bool,
+    pre: bool,
+    post: bool,
     phase: u64,
     chunk: usize,
     byte: usize,
@@ -1124,26 +1130,29 @@ fn left(
         }
         pieces
     };
+    let post = u64::from(post);
     match phase {
         0 => {
             (n - chunk).div_ceil(sizes.chunks).max(1) as u64
-                + u64::from(zero)
+                + u64::from(pre)
                 + walk(0, CHUNK_HEADER)
+                + post
         }
-        1 => 1 + walk(0, CHUNK_HEADER),
-        2 => walk(chunk, byte),
+        1 | 4 => 1 + walk(0, CHUNK_HEADER) + post,
+        2 => walk(chunk, byte) + post,
+        5 => 1,
         _ => 0,
     }
 }
 
 /// The count of pieces, P3 to P6: over blocks of up to two chunks
 /// whose chunks pass their check, a piece of the check or of the walk,
-/// the pieces that every pass takes, from any of their cursors, leaves
-/// one piece fewer by the model when it leaves work to do, and none when
-/// it ends the pass; the model's count of any cursor, the start's among
-/// them, is within the most pieces. A pass's own pieces are these, but
-/// the one that clears a new index, which goes on to the first record
-/// ([`a_regrowth_clears_its_new_index_in_one_piece`]), and its work on a
+/// the pieces that every pass takes, from any of their cursors, with or
+/// without a piece before the walk and one after it, leaves one piece
+/// fewer by the model, and none when it ends the pass; the model's count
+/// of any cursor, the start's among them, is within the most pieces. A
+/// pass's other pieces, which clear a new index or a filter, claim a
+/// filter or publish it, each go on to the next phase, and its work on a
 /// record moves no cursor. So no pass passes the count of [`most_pieces`].
 #[kani::proof]
 #[kani::unwind(10)]
@@ -1163,7 +1172,8 @@ fn a_pass_ends_within_the_most_pieces() {
         }
     }
     let sizes = any_sizes();
-    let zero: bool = kani::any();
+    let pre: bool = kani::any();
+    let post: bool = kani::any();
     let walk: bool = kani::any();
     let chunk = kani::any_where(|&chunk| chunk <= stores.nchunks);
     let byte: usize = if walk { kani::any() } else { 0 };
@@ -1178,9 +1188,9 @@ fn a_pass_ends_within_the_most_pieces() {
         }
     }
     let phase = if walk { Phase::Records } else { Phase::Check } as u64;
-    let before = left(&stores, record, sizes, zero, phase, chunk, byte);
+    let before = left(&stores, record, sizes, pre, post, phase, chunk, byte);
     assert!(before <= most_pieces(stores.nchunks, sizes, PASS_CHUNK_RECORDS));
-    let start = left(&stores, record, sizes, zero, Phase::Check as u64, 0, 0);
+    let start = left(&stores, record, sizes, pre, post, Phase::Check as u64, 0, 0);
     assert!(start <= most_pieces(stores.nchunks, sizes, PASS_CHUNK_RECORDS));
     let mut pass = Pass::from_raw([phase, (chunk as u64) << 32 | byte as u64]);
     let access = Access::new(&region, &layout);
@@ -1190,16 +1200,16 @@ fn a_pass_ends_within_the_most_pieces() {
             stores.nchunks,
             sizes,
             &mut pass,
-            Phase::Done,
+            if post { Phase::Publish } else { Phase::Done },
             |_, _, _| Ok(()),
         )
     } else {
-        let next = if zero { Phase::Zero } else { Phase::Records };
+        let next = if pre { Phase::Zero } else { Phase::Records };
         check_piece(&access, stores.nchunks, sizes, &mut pass, next)
     };
     assert!(piece.is_ok());
     let (phase, chunk, byte, _) = parts(pass);
-    let after = left(&stores, record, sizes, zero, phase, chunk, byte);
+    let after = left(&stores, record, sizes, pre, post, phase, chunk, byte);
     assert!(after + 1 == before);
     kani::cover!(after > 2);
     kani::cover!(after == 0);
@@ -1249,10 +1259,199 @@ fn a_regrowth_from_any_cursor_stays_in_its_blocks() {
     );
 }
 
+/// A shared filter of the proofs: its state and two words, which one
+/// participant changes.
+struct ProofFilter {
+    state: Cell<u64>,
+    words: [Cell<u64>; 2],
+}
+
+impl FilterRead for ProofFilter {
+    fn nwords(&self) -> usize {
+        2
+    }
+
+    fn load(&self, word: usize) -> u64 {
+        self.words[word].get()
+    }
+}
+
+impl FilterOr for ProofFilter {
+    fn or(&self, word: usize, mask: u64) {
+        self.words[word].set(self.words[word].get() | mask);
+    }
+}
+
+impl FilterShared for ProofFilter {
+    fn claim(&self) -> bool {
+        let won = self.state.get() == NONE;
+        if won {
+            self.state.set(BUILDING);
+        }
+        won
+    }
+
+    fn publish(&self) {
+        self.state.set(READY);
+    }
+
+    fn ready(&self) -> bool {
+        self.state.get() == READY
+    }
+}
+
+/// The piece of a join's filter that clears its words, P5: from the
+/// cursor of that phase, it clears every word, writes no block, and goes
+/// on to the records.
+#[kani::proof]
+fn a_filter_clears_its_words_in_one_piece() {
+    let stores = Stores::any(2);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, 1);
+    let mut words: [u64; 2] = kani::any();
+    let mut pass = Pass::from_raw([Phase::Zero as u64, CHUNK_HEADER as u64]);
+    let done = fill_piece(&region, &layout, &mut words, &mut pass, any_sizes());
+    assert!(done == Ok(false) && words == [0, 0]);
+    assert!(parts(pass) == (Phase::Records as u64, 0, CHUNK_HEADER, 0));
+    assert!(!stores.written.get() && !region.written.get());
+}
+
+/// A piece of the records of a join's filter, P5: from any cursor of the
+/// records of a chunk of records of two hashes, it sets in the words the
+/// bits of each record it walks, and no other, writing no block.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_piece_of_a_filter_sets_the_bits_of_its_records() {
+    let stores = Stores::any(1);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, 1);
+    let record = layout.record_size;
+    let sizes = any_sizes();
+    let from = kani::any_where(|&from| from <= PASS_STORE);
+    let before: [u64; 2] = kani::any();
+    let mut words = before;
+    let mut pass = records_at(0, from, 0);
+    let filled = fill_piece(&region, &layout, &mut words, &mut pass, sizes);
+    assert!(!stores.written.get() && !region.written.get());
+    let Some(used) = (stores.nchunks == 1)
+        .then(|| stores.used(0, record))
+        .flatten()
+        .filter(|&used| {
+            from >= CHUNK_HEADER && from <= used && (from - CHUNK_HEADER) % record == 0
+        })
+    else {
+        return;
+    };
+    let end = walk_end(from, used, record, sizes);
+    let records = (end - from) / record;
+    let whole =
+        (0..records).all(|at| size_field(&stores, 0, from + at * record) as usize * 8 == record);
+    if !whole {
+        assert!(filled.is_err());
+        return;
+    }
+    // Two hashes, each a record's: the hash of a record and its product
+    // read two ways are circuits the solver cannot match in an hour, and
+    // which records' bits a piece sets does not hang on their values.
+    for at in 0..records {
+        let hash = hash_field(&stores, 0, from + at * record);
+        kani::assume(hash == 1 || hash == 2);
+    }
+    // The bits of a hash are the filter's own, whose word another proof
+    // keeps inside the filter.
+    let shift = shift_for(2).unwrap();
+    let mut want = before;
+    for at in 0..records {
+        let (word, mask) = place(hash_field(&stores, 0, from + at * record), shift);
+        want[word] |= mask;
+    }
+    // Word by word: an array compared whole is a memcmp to unwind.
+    assert!(filled.is_ok() && words[0] == want[0] && words[1] == want[1]);
+    kani::cover!(records == 2);
+}
+
+/// The claim and the publication of a shared filter, P6: a claim of a
+/// filter no one claimed takes it and goes on to the records; a claim of
+/// one claimed or ready ends the pass, lost, changing nothing; the
+/// publication makes the filter ready and ends the pass, built. Neither
+/// writes a block.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_shared_filter_is_claimed_and_published_in_one_piece_each() {
+    let stores = Stores::any(2);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, 1);
+    let state = kani::any_where(|&state| state <= READY);
+    let words: [u64; 2] = kani::any();
+    let filter = ProofFilter {
+        state: Cell::new(state),
+        words: words.map(Cell::new),
+    };
+    let sizes = any_sizes();
+    if kani::any() {
+        let mut pass = Pass::from_raw([Phase::Claim as u64, CHUNK_HEADER as u64]);
+        let claimed = try_build_piece(&region, &layout, &filter, &mut pass, sizes);
+        if state == NONE {
+            assert!(claimed == Ok(None) && filter.state.get() == BUILDING);
+            assert!(parts(pass) == (Phase::Records as u64, 0, CHUNK_HEADER, 0));
+        } else {
+            assert!(claimed == Ok(Some(false)) && filter.state.get() == state);
+            assert!(parts(pass).0 == Phase::Lost as u64);
+        }
+    } else {
+        let past = (stores.nchunks as u64) << 32 | CHUNK_HEADER as u64;
+        let mut pass = Pass::from_raw([Phase::Publish as u64, past]);
+        let published = try_build_piece(&region, &layout, &filter, &mut pass, sizes);
+        assert!(published == Ok(Some(true)) && filter.ready());
+        assert!(parts(pass).0 == Phase::Done as u64);
+    }
+    // Word by word: an array compared whole is a memcmp to unwind.
+    assert!(filter.words[0].get() == words[0] && filter.words[1].get() == words[1]);
+    assert!(!stores.written.get() && !region.written.get());
+}
+
+/// A piece of a join's filter from a cursor of any two words over any
+/// blocks: every read and write stays inside the blocks and the words.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_filter_from_any_cursor_stays_in_its_blocks() {
+    let stores = Stores::any(1);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, 1);
+    let mut pass = Pass::from_raw(kani::any());
+    let mut words: [u64; 2] = kani::any();
+    let sizes = Sizes {
+        chunks: 2,
+        records: 1,
+    };
+    let _ = fill_piece(&region, &layout, &mut words, &mut pass, sizes);
+}
+
+/// A piece of a shared filter from a cursor of any two words over any
+/// blocks: every read and write stays inside the blocks and the words.
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_shared_filter_from_any_cursor_stays_in_its_blocks() {
+    let stores = Stores::any(1);
+    let region = StoreRegion::new(&stores);
+    let layout = pass_layout(&region, 1);
+    let mut pass = Pass::from_raw(kani::any());
+    let filter = ProofFilter {
+        state: Cell::new(kani::any()),
+        words: [Cell::new(0), Cell::new(0)],
+    };
+    let sizes = Sizes {
+        chunks: 2,
+        records: 1,
+    };
+    let _ = try_build_piece(&region, &layout, &filter, &mut pass, sizes);
+}
+
 /// The check of a cursor reads nothing of the table: any two words and
 /// any count of chunks fail, or give a phase of the pass with a place in
 /// it.
 #[kani::proof]
+#[kani::unwind(10)]
 fn a_cursor_that_passes_its_check_lies_in_its_phase() {
     let pass = Pass::from_raw(kani::any());
     let chunks = kani::any();
@@ -1261,7 +1460,12 @@ fn a_cursor_that_passes_its_check_lies_in_its_phase() {
         (place >> 32) as usize,
         (place & u64::from(u32::MAX)) as usize,
     );
-    if let Ok(phase) = pass.check(super::pass::REGROW, chunks) {
+    let checked = if kani::any() {
+        pass.check(super::pass::REGROW, chunks)
+    } else {
+        pass.check(super::pass::SHARED, chunks)
+    };
+    if let Ok(phase) = checked {
         match phase {
             Phase::Check => {
                 assert!(byte == 0 && chunk <= chunks);
@@ -1272,7 +1476,10 @@ fn a_cursor_that_passes_its_check_lies_in_its_phase() {
             Phase::Records => {
                 assert!(chunk <= chunks && byte >= CHUNK_HEADER);
             }
-            Phase::Done => {}
+            Phase::Publish => {
+                assert!(chunk == chunks && byte == CHUNK_HEADER);
+            }
+            Phase::Done | Phase::Lost | Phase::Claim => {}
         }
         kani::cover!(phase == Phase::Records);
     }

@@ -848,9 +848,16 @@ in its documentation.
   cursor and the count as the model says. A piece of P3 changes nothing
   but the key of the records it walks, which it clears. The piece of P4
   that clears the new index stores the header for the new capacity and
-  writes no chunk. From any cursor of a pass, a piece that leaves work
-  to do leaves one piece fewer by a model of the pieces left, and that
-  model's count of any cursor is within the most. By induction over the
+  writes no chunk. The piece of P5 that clears the filter clears its
+  words, and a piece of its records sets the bits of the records it
+  walks, by the filter's formula written apart, and no other. The claim
+  of P6 takes a filter no one claimed and goes on to the records, or
+  ends the pass lost, changing nothing; its publication makes the
+  filter ready and ends the pass. From any cursor of a pass, a piece of
+  the check or of the walk that leaves work to do leaves one piece fewer
+  by a model of the pieces left, with or without a piece before the walk
+  and one after it, and that model's count of any cursor is within the
+  most. By induction over the
   pieces, a pass from its start checks every chunk before its first
   change, visits every record once and in order, and ends within the
   most pieces. A piece from a cursor of any value reads and writes only

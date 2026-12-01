@@ -263,6 +263,40 @@ const WRONGS: &[Wrong] = &[
         },
     ),
     (
+        "a filter's cursor in the phase of a shared filter's claim",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let mut words = vec![0; bloom::words_for(4)?];
+            let mut pass = Pass::from_raw([4, CHUNK_HEADER as u64]);
+            quiet(|| world.table()?.bloom_piece(&mut words, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a filter's cursor in the end of a lost claim",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let mut words = vec![0; bloom::words_for(4)?];
+            let mut pass = Pass::from_raw([6, CHUNK_HEADER as u64]);
+            quiet(|| world.table()?.bloom_piece(&mut words, &mut pass)).map(drop)
+        },
+    ),
+    (
+        "a shared filter's cursor in the phase of a new index",
+        Rule::Phase,
+        Leaves::Unchanged,
+        |world| {
+            let nwords = world.shared.len / 8;
+            // SAFETY: the block's words, reached only through this filter.
+            let filter = quiet(|| unsafe {
+                bloom::SharedFilter::attach(world.shared.base().cast(), nwords)
+            })?;
+            let mut pass = Pass::from_raw([1, CHUNK_HEADER as u64]);
+            quiet(|| world.table()?.try_build_bloom_piece(&filter, &mut pass)).map(drop)
+        },
+    ),
+    (
         "a pass's cursor past the chunks",
         Rule::Cursor,
         Leaves::Unchanged,
