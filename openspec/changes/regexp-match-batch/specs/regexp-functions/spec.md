@@ -27,31 +27,41 @@ collation that is not deterministic SHALL be as the requirement
   `^https?://(www\.)?`, and of `|` over a group that captures; and by
   `~` and `!~` of a `char(n)` column
 - **THEN** they keep the rows the core keeps
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/A filter of URLs`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/A filter of URLs`
 
 #### Scenario: SIMILAR TO and conditions around a filter
 - **WHEN** queries filter by `SIMILAR TO` and `NOT SIMILAR TO` with
   `%`, `_`, `|` and parentheses, by `~ ANY` of a constant array of
   patterns, and by `~` under `NOT`, `OR` and `CASE`
 - **THEN** they keep the rows the core keeps
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/SIMILAR TO and
+  conditions around a filter`
 
 #### Scenario: Filters with patterns refused or that change
 - **WHEN** a query filters by `~` with a pattern of a form the crate
   does not take, such as a back reference, and a prepared query by 40
   patterns given by a parameter in turns
 - **THEN** they keep the rows the core keeps
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Filters with patterns
+  refused or that change`
 
 #### Scenario: The core's errors of a filter
-- **WHEN** a query filters by `~` with an invalid pattern, once over
-  rows and once over a table with no row; under a collation that is not
-  deterministic; and with no collation, a column of collation `"C"`
-  against a pattern that a subquery takes from a column of collation
-  `"POSIX"`
+- **WHEN** a query filters by `~` with an invalid pattern that a
+  subquery gives, once over rows and once over a table with no row; by
+  `~` with an invalid constant pattern over a table with no row; under a
+  collation that is not deterministic; and with no collation, a column
+  of collation `"C"` against a pattern that a subquery takes from a
+  column of collation `"POSIX"`
 - **THEN** the first raises the core's error and SQLSTATE, the second
-  raises none, and the others the core's errors
-- **Verified by:** pending
+  raises none, the constant pattern raises the core's error as the
+  core's planner estimates the filter, with Tessera on and off alike,
+  and the others the core's errors
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The core's errors of a filter`
 
 #### Scenario: A filter in a server not in UTF-8
 - **WHEN** a database whose encoding is not UTF-8 filters a column by

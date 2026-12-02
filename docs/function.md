@@ -144,7 +144,16 @@ replacement that are not columns, as a text value under
 core's `textregexreplace_noopt` has computed its first
 `tessera.regexp_compile_rows` rows in the process, and the core's
 function a row at a time computes what the crate does not take, a
-pattern it refuses among them ([kernels.md](kernels.md), "Text");
+pattern it refuses among them ([kernels.md](kernels.md), "Text"); and
+under the same flag, as predicates with a column and a pattern that is
+not a column, `textregexeq` and `textregexne` (`~` and `!~` of text, so
+`SIMILAR TO` and `NOT SIMILAR TO` too), `bpcharregexeq` and
+`bpcharregexne` (of a bpchar with its trailing spaces) and
+`regexp_like(text, text)`: the crate compiles the pattern as the core
+compiles a filter's, its groups read as groups that do not capture, so
+that `(www\.)?` is taken, once the call's own core function has computed
+the setting's rows of the pattern as a filter, counted apart from its
+rows of `regexp_replace`, and narrows the rows a word at a time;
 the date functions in every shape: `date_pli`, `date_mii` (a date plus or
 minus days, an infinite date kept, 22008 "date out of range" past the
 dates) and `date_mi` (the days between, "cannot subtract infinite dates")

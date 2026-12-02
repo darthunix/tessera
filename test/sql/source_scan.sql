@@ -270,10 +270,11 @@ SELECT tessera_test_scan_sources(ARRAY[]::text[]);
 
 -- spec: source-scan/Clauses in batches and by rows
 -- The source checks neither clause: TessFilter checks the one the
--- compiler takes in batches, the regular expression by rows.
+-- compiler takes in batches, the one over md5, which it does not take,
+-- by rows.
 SELECT tessera_test_scan_sources(ARRAY['reader']);
-EXPLAIN (COSTS OFF) SELECT a, d FROM ft_t WHERE b = 3 AND d ~ '1';
-SELECT source_same('SELECT a, d FROM ft_t WHERE b = 3 AND d ~ ''1''');
+EXPLAIN (COSTS OFF) SELECT a, d FROM ft_t WHERE b = 3 AND md5(d) < '8';
+SELECT source_same('SELECT a, d FROM ft_t WHERE b = 3 AND md5(d) < ''8''');
 
 -- spec: source-scan/A source that checks every clause
 -- Every clause checked exactly, one on a column the query does not
@@ -816,6 +817,40 @@ DROP FUNCTION regexp_crate_rows();
 SELECT tessera_test_scan_source_asks();
 SELECT source_same('SELECT regexp_replace(s, ''^([0-9]+)(x*)$'', ''<\1>'') AS k, count(*)
                     FROM ft_bytes GROUP BY 1');
+SELECT tessera_test_scan_source_asks();
+-- spec: regexp-functions/A filter of URLs
+-- The filters ~, !~ and regexp_like read s and n in the bytes form, the
+-- strings of s of up to 10 000 bytes and its empty ones, and the NULL
+-- rows of n: patterns at the start and at the end, of a quantified group
+-- that captures and of | over a group that captures, which match empty,
+-- and one that matches no string. Each pattern is first computed over the
+-- table of one row, so that the crate computes the source's rows. The
+-- rows kept, grouped by the length of s, are the heap's, and no Datum
+-- value is asked.
+SELECT count(*) FROM regexp_warm WHERE u ~ '^4[0-9]?x';
+SELECT count(*) FROM regexp_warm WHERE u !~ 'x{200}$';
+SELECT count(*) FROM regexp_warm WHERE regexp_like(u, '^(1|2)?[0-9]x');
+SELECT count(*) FROM regexp_warm WHERE u ~ '(2|3)0x|5x{3}';
+SELECT count(*) FROM regexp_warm WHERE u ~ 'x*';
+SELECT count(*) FROM regexp_warm WHERE u ~ '^1[0-2]?$';
+SELECT count(*) FROM regexp_warm WHERE u ~ 'zzz';
+SELECT tessera_test_scan_source_asks();
+EXPLAIN (COSTS OFF) SELECT length(s), count(*) FROM ft_bytes WHERE s ~ '^4[0-9]?x' AND n ~ '^1[0-2]?$'
+                    GROUP BY 1;
+CREATE FUNCTION regexp_crate_rows() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
+LANGUAGE C STRICT;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE s ~ ''^4[0-9]?x'' GROUP BY 1');
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE s !~ ''x{200}$'' GROUP BY 1');
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(s, ''^(1|2)?[0-9]x'')
+                    GROUP BY 1');
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE s ~ ''(2|3)0x|5x{3}'' AND s ~ ''x*''
+                    GROUP BY 1');
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE n ~ ''^1[0-2]?$'' OR s ~ ''zzz''
+                    GROUP BY 1');
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+DROP FUNCTION regexp_crate_rows();
 SELECT tessera_test_scan_source_asks();
 DROP TABLE regexp_warm;
 RESET tessera.regexp_compile_rows;

@@ -48,6 +48,11 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_filter()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_filter'
+LANGUAGE C STRICT;
+
 CREATE FUNCTION tessera_test_kernels_module_regexp_bound()
 RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_bound'
@@ -76,15 +81,27 @@ SELECT tessera_test_kernels_module_table() AS table_ops \gset
 SET tessera.regexp_compile_rows = 300;
 SELECT tessera_test_kernels_module_regexp() AS regexp_rows \gset
 \echo :regexp_rows
+-- The filters ~ and !~ of text and of char(n) and regexp_like, which
+-- share the entry of a pattern compiled for a filter, over the same
+-- column against the core's functions: the core computes a pattern's
+-- rows until they pass the setting, and the crate every row of a pattern
+-- it compiled, by each filter and in either form, a pattern with a
+-- quantified group that captures among them, which regexp_replace's use
+-- of the same pattern gets a new entry for and refuses; and none of a
+-- pattern it refused.
+SELECT tessera_test_kernels_module_regexp_filter() AS regexp_filter_rows \gset
+\echo :regexp_filter_rows
 -- With the cache's bound lowered for the test, patterns whose entries
 -- are made first and gain their compiled values after, past the bound:
--- the memory kept stays within it, and the entry in use never leaves.
+-- the memory kept stays within it, and the entry in use never leaves,
+-- of regexp_replace and of a filter.
 SET tessera.regexp_compile_rows = 1;
 SELECT tessera_test_kernels_module_regexp_bound() AS regexp_bound \gset
 \echo :regexp_bound
 RESET tessera.regexp_compile_rows;
 
 DROP FUNCTION tessera_test_kernels_module_regexp_bound();
+DROP FUNCTION tessera_test_kernels_module_regexp_filter();
 DROP FUNCTION tessera_test_kernels_module_regexp();
 DROP FUNCTION tessera_test_kernels_module_table();
 DROP FUNCTION tessera_test_kernels_module_int8();

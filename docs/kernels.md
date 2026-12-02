@@ -512,32 +512,36 @@ time:
 A call over a word given a scratch area or bounds too short fails and
 writes nothing.
 
-The batch function of `regexp_replace(text, text, text)`
-(`kernels/regexp.c`, [function.md](function.md)) keeps the compiled
-patterns for the process in a cache found by the call's collation, the
-use of the pattern, which says how the crate compiles it and which calls
-it serves (a filter, a match, or `regexp_replace` with its replacement),
-and the bytes of the pattern and of the replacement, empty but for
-`regexp_replace`'s use, looked up at each call, bounded by 64 MiB of its
-entries' memory (an entry, its key's bytes and its compiled value's
-`*memory`), the least recently used out first, when an entry is made and
-when it gains its compiled value, never the entry of the call. An
-entry's first rows in a process, so those of each use of a pattern,
+The batch functions of `regexp_replace(text, text, text)` and of the
+filters `~`, `!~` and `regexp_like` (`kernels/regexp.c`,
+[function.md](function.md)) keep the compiled patterns for the process
+in a cache found by the call's collation, the use of the pattern, which
+says how the crate compiles it and which calls it serves (a filter, a
+match, or `regexp_replace` with its replacement), and the bytes of the
+pattern and of the replacement, empty but for `regexp_replace`'s use,
+looked up at each call, bounded by 64 MiB of its entries' memory (an
+entry, its key's bytes and its compiled value's `*memory`), the least
+recently used out first, when an entry is made and when it gains its
+compiled value, never the entry of the call. An entry's first rows in a
+process, so those of each use of a pattern,
 `tessera.regexp_compile_rows` of them (1024 by default, a setting of
 [nodes.md](nodes.md) the step reads by its name), are computed by the
-core's `textregexreplace_noopt` a row at a time, which compiles the
-pattern and raises its errors; then the crate compiles it, and computes
-its rows a word at a time, the scratch area sized by the word's longest
-string in place and the buffer by the length found, both in the call's
-context, a text value made of each result as for the pieces. The core's
-function computes every row of a call in a server not in UTF-8, of a
-call without a collation, of a pattern or a replacement past 4 000
-bytes and of a pattern the crate refused; and a word with a string
-longer than 268 435 454 bytes, which the core refuses, or whose results
-pass 1 GB together. A compressed or external value is detoasted for its
-row and computed as a column of that one row. A build with assertions
-compares each row the crate computed with the core's function, but a
-string that is not valid UTF-8 or holds a zero byte.
+call's own core function, `textregexreplace_noopt`, `textregexeq`,
+`textregexne` or `regexp_like_no_flags`, a row at a time, which compiles
+the pattern and raises its errors; then the crate compiles it, and
+computes its rows a word at a time, the scratch area sized by the word's
+longest string in place and, for `regexp_replace`, the buffer by the
+length found, both in the call's context and freed after the word, a
+text value made of each result as for the pieces; a filter narrows its
+word of rows. The core's function computes every row of a call in a
+server not in UTF-8, of a call without a collation, of a pattern or a
+replacement past 4 000 bytes and of a pattern the crate refused; and a
+word with a string longer than 268 435 454 bytes, which the core
+refuses, or, of `regexp_replace`, whose results pass 1 GB together. A
+compressed or external value is detoasted for its row and computed as a
+column of that one row. A build with assertions compares each row the
+crate computed with the core's function, but a string that is not valid
+UTF-8 or holds a zero byte.
 
 ## Proofs by Kani
 

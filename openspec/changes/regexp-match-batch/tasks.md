@@ -111,7 +111,7 @@
       `.github/scripts/check-specs.sh`; the review the contract of
       bounded calls asks of each new line of the list of entry points;
       the mutants of the diff
-- [ ] 2.6 `kernels/regexp.c`: `~` and `!~` of `text` and `char(n)` and
+- [x] 2.6 `kernels/regexp.c`: `~` and `!~` of `text` and `char(n)` and
       `regexp_like(text, text)` registered as predicates over the use
       "a filter", compiled by `tess_regex_compile_filter`: the crate a
       word at a time once the entry is compiled, the core's functions

@@ -476,7 +476,7 @@ _PG_init(void)
 	 * not marked for EXPLAIN (SETTINGS).
 	 */
 	DefineCustomIntVariable("tessera.regexp_compile_rows",
-							"Rows of a pattern of regexp_replace the core's function computes in a process before the crate pg-regex compiles it.",
+							"Rows of a pattern of a regular expression, for each use of it, the core's function computes in a process before the crate pg-regex compiles it.",
 							"The crate then computes the pattern's rows in batches; at least 1, so the core computes a row of each pattern first and raises its errors.",
 							&tess_regexp_compile_rows, 1024, 1, INT_MAX,
 							PGC_USERSET, 0, NULL, NULL, NULL);
