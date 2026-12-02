@@ -17,4 +17,8 @@ beside them; a replacement's SHALL grow with the length of its text.
 - **THEN** each number is above zero, the large pattern's is above the
   small one's and under the documented ceiling, and the long
   replacement's is above the short one's
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/tests.rs::the_memory_of_a_compiled_pattern`;
+  `crates/pg-regex/src/tests.rs::the_memory_of_a_parsed_pattern`;
+  `crates/pg-regex/src/search.rs::the_memory_an_engine_holds`;
+  `crates/pg-regex/src/replace.rs::the_memory_of_a_replacement`

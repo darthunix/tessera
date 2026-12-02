@@ -27,7 +27,7 @@
       the base of the count. Check: each case run once on a local
       cluster with `EXPLAIN`, its plan computing `regexp_replace` a row
       at a time, as at the base; no count
-- [ ] 2.2 `pg-regex`: `Regex::memory_usage` and
+- [x] 2.2 `pg-regex`: `Regex::memory_usage` and
       `Replacement::memory_usage`, the bytes a compiled pattern and a
       replacement hold, documented and tested; the snapshot of the
       public API made again. Check: `make rust-check`; `cargo public-api

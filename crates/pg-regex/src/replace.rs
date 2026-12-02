@@ -74,6 +74,24 @@ pub struct Replacement {
 }
 
 impl Replacement {
+    /// The bytes of memory the replacement holds beside the value itself:
+    /// its text and its parts, which grow with the text's length.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::Replacement;
+    ///
+    /// let short = Replacement::new(r"\1");
+    /// let long = Replacement::new(&r"x\1".repeat(100));
+    /// assert!(short.memory_usage() > 0);
+    /// assert!(long.memory_usage() > short.memory_usage());
+    /// ```
+    #[must_use]
+    pub fn memory_usage(&self) -> usize {
+        self.text.len() + size_of_val(&*self.parts)
+    }
+
     /// The replacement of `text`, read as PostgreSQL reads it.
     #[must_use]
     pub fn new(text: &str) -> Replacement {
@@ -230,6 +248,17 @@ impl Replacement {
 mod tests {
     use super::Replacement;
     use crate::{CallError, Captures, Regex};
+
+    /// A replacement's memory is that of its text and its parts, exactly.
+    #[test]
+    fn the_memory_of_a_replacement() {
+        assert_eq!(Replacement::new("").memory_usage(), 0);
+        // The text and two parts: a piece of the text and group 1.
+        assert_eq!(
+            Replacement::new(r"x\1").memory_usage(),
+            3 + 2 * size_of::<super::Part>()
+        );
+    }
 
     /// The strings written for `haystacks` matched by `pattern`, its length
     /// asked first.

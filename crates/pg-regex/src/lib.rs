@@ -191,6 +191,35 @@ impl Regex {
         self.parsed.groups as usize
     }
 
+    /// The bytes of memory the compiled pattern holds beside the value
+    /// itself: its automata and the bits of their settled states, the
+    /// searches of its literals, and the parsed pattern and its tree.
+    ///
+    /// At most 5 MiB: the automata, their bits and the searches of the
+    /// literals within the 4 MiB that the limits of [`new`](Regex::new)
+    /// name, and a pattern of at most 1 000 characters with its tree
+    /// within some hundreds of kilobytes.
+    /// A caller that keeps compiled patterns, as a cache, can bound their
+    /// memory by it. The searches of the literals count as
+    /// `regex-automata` counts them, without the small blocks, some
+    /// hundreds of bytes, that hold them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::Regex;
+    ///
+    /// let literal = Regex::new("google")?;
+    /// let domain = Regex::new(r"^https?://(?:www\.)?([^/]+)/.*$")?;
+    /// assert!(literal.memory_usage() > 0);
+    /// assert!(domain.memory_usage() < 5 << 20);
+    /// # Ok::<(), pg_regex::Refusal>(())
+    /// ```
+    #[must_use]
+    pub fn memory_usage(&self) -> usize {
+        self.parsed.node.memory_usage() + self.engine.memory_usage()
+    }
+
     /// The words of the scratch area a call over strings of up to
     /// `longest` bytes needs: a bit for each position of the longest
     /// string, its end among them, in 64-bit words.

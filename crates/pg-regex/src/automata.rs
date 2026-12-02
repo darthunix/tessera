@@ -104,6 +104,13 @@ pub(crate) struct Walker {
 }
 
 impl Walker {
+    /// The bytes of memory the walker holds beside itself: its automaton
+    /// and the bits of its settled states.
+    #[cfg(test)]
+    pub(crate) fn memory_usage(&self) -> usize {
+        self.dfa.memory_usage() + size_of_val(&*self.settled)
+    }
+
     /// Builds the automaton of `expression` within what is left of the
     /// pattern's memory, `budget`, which it then lessens, its
     /// determinization within `building` for an alphabet of up to four
