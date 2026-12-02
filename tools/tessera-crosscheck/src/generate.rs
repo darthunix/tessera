@@ -67,6 +67,93 @@ const REGEXP_PATTERNS: [&str; 14] = [
 /// The replacements of `regexp_replace`: plain text, a group, the match,
 /// two groups, and a backslash.
 const REGEXP_REPLACEMENTS: [&str; 7] = ["", "#", "\u{df}", r"\1", r"\&", r"<\2\1>", r"\\"];
+/// Patterns the crate pg-regex takes for a filter alone, which the core
+/// compiles without its groups: quantified groups and `|` over a branch
+/// with a group. A match leaves them to the core's function.
+const FILTER_PATTERNS: [&str; 4] = [
+    "(caf)?\u{e9}",
+    "(a|\u{df})+e",
+    "(p|P)+(le|LE)$",
+    "(\u{65e5}|z)z|_",
+];
+/// The patterns of `SIMILAR TO` and of `substring` by one, each with its
+/// escape: `\`, which `SIMILAR TO` writes as no ESCAPE clause, or `#` for
+/// the form of the standard, whose escaped double quotes mark the piece
+/// `substring` returns, and which the crate leaves to the core, as it
+/// leaves `\d`.
+const SIMILAR_PATTERNS: [(&str, &str); 12] = [
+    ("%a%", "\\"),
+    ("(a|A)pple", "\\"),
+    ("a%|%e", "\\"),
+    ("%(\u{e9}|\u{df})%", "\\"),
+    ("[a-f]*", "\\"),
+    ("caf_%", "\\"),
+    ("\u{65e5}\u{672c}%", "\\"),
+    ("%\\%%", "\\"),
+    ("_", "\\"),
+    ("%\\d%", "\\"),
+    ("%#\"a_#\"%", "#"),
+    ("caf#\"_#\"", "#"),
+];
+/// The subscripts of `regexp_match`'s array: the match or a group, 0 and
+/// -1, which are no element, and 3, past the pieces of every pattern.
+const SUBSCRIPTS: [i32; 5] = [-1, 0, 1, 2, 3];
+
+/// A pattern of `~`, `!~`, `regexp_like` and `regexp_match`: one of
+/// `regexp_replace`'s or one a filter alone takes.
+fn match_pattern() -> BoxedStrategy<Expr> {
+    let patterns: Vec<&str> = REGEXP_PATTERNS
+        .iter()
+        .chain(&FILTER_PATTERNS)
+        .copied()
+        .collect();
+    select(patterns)
+        .prop_map(|pattern| Expr::literal(quote(pattern)))
+        .boxed()
+}
+
+/// `regexp_match` of a text expression, an array of text, its argument
+/// under a deterministic collation now and then.
+fn regexp_match(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
+    (collated(text, &DETERMINISTIC), match_pattern())
+        .prop_map(|(arg, pattern)| Expr::Call {
+            name: "regexp_match",
+            args: vec![arg, pattern],
+        })
+        .boxed()
+}
+
+/// A piece of a match as text: an element of `regexp_match`'s array, or
+/// `substring` by a pattern, POSIX's or SIMILAR's with its escape.
+fn regexp_piece(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
+    let element =
+        (regexp_match(text.clone()), select(SUBSCRIPTS.to_vec())).prop_map(|(array, index)| {
+            Expr::Subscript {
+                arg: boxed(array),
+                index,
+            }
+        });
+    let posix =
+        (collated(text.clone(), &DETERMINISTIC), match_pattern()).prop_map(|(arg, pattern)| {
+            Expr::Call {
+                name: "substring",
+                args: vec![arg, pattern],
+            }
+        });
+    let similar = (
+        collated(text, &DETERMINISTIC),
+        select(SIMILAR_PATTERNS.to_vec()),
+    )
+        .prop_map(|(arg, (pattern, escape))| Expr::Call {
+            name: "substring",
+            args: vec![
+                arg,
+                Expr::literal(quote(pattern)),
+                Expr::literal(quote(escape)),
+            ],
+        });
+    prop_oneof![3 => element, 2 => posix, 1 => similar].boxed()
+}
 
 /// A text expression as it is, or under one of `collations`: as it is
 /// first, so that shrinking drops the collation. One collation an
@@ -402,6 +489,7 @@ fn composites(
                     })
                     .boxed(),
             ));
+            options.push((2, regexp_piece(same())));
             options.push((1, cast_from(Ty::Int4)));
         }
         Ty::Date => {
@@ -540,6 +628,53 @@ fn predicates(
             negated,
         })
         .boxed();
+    // A filter by a regular expression, its argument under a deterministic
+    // collation now and then: the core refuses the nondeterministic one.
+    let text = || collated(below[&Ty::Text].clone(), &DETERMINISTIC);
+    let posix = (
+        select(vec!["~", "!~", "regexp_like"]),
+        text(),
+        match_pattern(),
+    )
+        .prop_map(|(op, arg, pattern)| match op {
+            "regexp_like" => Expr::Call {
+                name: op,
+                args: vec![arg, pattern],
+            },
+            _ => Expr::Binary {
+                op,
+                left: boxed(arg),
+                right: boxed(pattern),
+            },
+        });
+    let similar = (any::<bool>(), text(), select(SIMILAR_PATTERNS.to_vec())).prop_map(
+        |(negated, arg, (pattern, escape))| Expr::Binary {
+            op: if negated {
+                "NOT SIMILAR TO"
+            } else {
+                "SIMILAR TO"
+            },
+            left: boxed(arg),
+            right: boxed(Expr::literal(match escape {
+                "\\" => quote(pattern),
+                _ => format!("{} ESCAPE {}", quote(pattern), quote(escape)),
+            })),
+        },
+    );
+    let regexp = prop_oneof![3 => posix, 2 => similar].boxed();
+    // regexp_match, an element of it or substring under IS [NOT] NULL.
+    let matched = (
+        prop_oneof![
+            regexp_match(below[&Ty::Text].clone()),
+            regexp_piece(below[&Ty::Text].clone()),
+        ],
+        any::<bool>(),
+    )
+        .prop_map(|(arg, negated)| Expr::IsNull {
+            arg: boxed(arg),
+            negated,
+        })
+        .boxed();
     let bools = || below[&Ty::Bool].clone();
     let connective = (select(vec!["AND", "OR"]), bools(), bools())
         .prop_map(|(op, left, right)| Expr::Binary {
@@ -560,6 +695,8 @@ fn predicates(
         (1, between),
         (2, in_list),
         (2, like),
+        (2, regexp),
+        (1, matched),
         (3, connective),
         (1, not),
     ]
@@ -907,8 +1044,11 @@ fn select_query() -> impl Strategy<Value = Select> {
         // representative of equal values. A grouping's are already.
         // A text output under a deterministic collation now and then,
         // which an order or a limit then follows.
+        // regexp_match's array now and then, as text: it stands for
+        // equal values as text does, and takes a collation as text does.
+        let array = regexp_match(exprs[&Ty::Text].clone()).prop_map(|array| (Ty::Text, array));
         let output = (
-            any_expr(&exprs),
+            Union::new_weighted(vec![(18, any_expr(&exprs)), (1, array.boxed())]),
             proptest::option::weighted(0.25, select(DETERMINISTIC.to_vec())),
         )
             .prop_map(|((ty, item), collation)| match (ty, collation) {
@@ -1219,6 +1359,34 @@ mod tests {
             .map(|_| query().new_tree(&mut runner).unwrap().current().sql())
             .collect();
         for wanted in ["regexp_replace(", r"'\d+'", r"'\1'"] {
+            assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
+        }
+    }
+
+    /// The filters and the matches are drawn: with a pattern a filter alone
+    /// takes, the subscripts that are no element, SIMILAR's form of the
+    /// standard, and a match under IS NULL.
+    #[test]
+    fn regexp_matches_are_drawn() {
+        let mut runner = runner(13);
+        let queries: Vec<String> = (0..500)
+            .map(|_| query().new_tree(&mut runner).unwrap().current().sql())
+            .collect();
+        for wanted in [
+            " ~ '",
+            " !~ '",
+            "regexp_like(",
+            " SIMILAR TO '",
+            " NOT SIMILAR TO '",
+            "' ESCAPE '#'",
+            "regexp_match(",
+            ")[0]",
+            ")[-1]",
+            ")[3]",
+            "substring(",
+            "'(caf)?\u{e9}'",
+            "') IS NULL)",
+        ] {
             assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
         }
     }

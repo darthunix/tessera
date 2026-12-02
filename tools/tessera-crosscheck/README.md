@@ -66,6 +66,23 @@ A query is a typed tree, drawn by proptest:
   and `\d+`, which the crate refuses, so that the core's function
   computes it. The replacements are plain text, a group (`\1`), the
   match (`\&`), two groups, and a backslash.
+- **Filters and matches.** `~`, `!~`, `regexp_like`, `SIMILAR TO` and
+  `NOT SIMILAR TO` are conditions, as often as LIKE. `regexp_match` is
+  an output now and then, and its subscript and `substring` are text
+  expressions, twice as often as `regexp_replace`; each of the three is
+  also drawn under `IS [NOT] NULL`. Their argument is under a
+  deterministic collation now and then: the core refuses the
+  nondeterministic one. The patterns of the filters and of the matches
+  are those of `regexp_replace` and four that the crate takes for a
+  filter alone, without their groups, as the core compiles a filter:
+  quantified groups, as `(caf)?é`, and `|` over a branch with a group; a
+  match leaves them to the core's function. The subscripts are 1 and 2,
+  0 and -1, which are no element, and 3, past the pieces of every
+  pattern. `SIMILAR TO` and `substring(text, text, text)`, the function
+  behind `substring(s SIMILAR p ESCAPE e)`, take SIMILAR's patterns:
+  without an ESCAPE clause, which the crate takes but for `\d`, and in
+  the form of the standard, with `ESCAPE '#'` and the piece to return
+  between `#"`, which the crate leaves to the core.
 - **FROM.** One to three tables, joined inner, left, right or full on
   integer or text keys, with an extra join condition at times.
 - **Conditions.** An expression, a semi or anti join (`[NOT] EXISTS`), or
@@ -91,10 +108,10 @@ parallel.
 
 The runs with Tessera on, and the files of findings, set
 `tessera.regexp_compile_rows` to 1: the crate `pg-regex` compiles a
-pattern of `regexp_replace` once the core's function has computed its
-first call, and computes its rows from the second, where the default of
-1 024 rows would leave most of them to the core. The runs with Tessera
-off set only `tessera.enable`.
+pattern of a filter, a match or `regexp_replace` once the core's
+function has computed its first call, and computes its rows from the
+second, where the default of 1 024 rows would leave most of them to the
+core. The runs with Tessera off set only `tessera.enable`.
 
 - **Over the Parquet twin.** `words` has a twin, `words_pq`, a foreign
   table of `tessera_parquet`: its rows, read back from the heap table, are
