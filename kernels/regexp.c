@@ -9,8 +9,9 @@
  * TessRegex, then, for each word of 64 rows, a find into the compiled value
  * and a write of the results into a buffer, copied here into text values
  * of the call's context. The compiled values are kept for the process in
- * a cache of entries found by the collation and the bytes of the pattern
- * and of the replacement, bounded by the memory of its entries.
+ * a cache of entries found by the collation, the use of the pattern (the
+ * calls it serves) and the bytes of the pattern and of the replacement,
+ * bounded by the memory of its entries.
  *
  * The core's function, textregexreplace_noopt under the call's collation,
  * computes rows a row at a time: all of a call when the server is not in
@@ -20,12 +21,19 @@
  * tessera.regexp_compile_rows says; and a word with a string longer than
  * the core takes, or whose results pass one allocation together. So the
  * core compiles every pattern first, and raises its errors at the first
- * row it evaluates.
+ * row it evaluates. It runs through a call frame of the step's own, in a
+ * scratch context reset after each row, and its result is copied into the
+ * call's context.
  *
  * A compressed or external value the crate leaves: it is detoasted here
  * for its row and computed as a column of that one row. In builds with
  * assertions each row the crate computes is compared with the core's
  * function.
+ *
+ * The lookup of a call's entry (regex_step_start), the step's scratch
+ * context (step_scratch), the rows of the core (core_call, core_reset,
+ * core_row, core_word, core_rows) and the unpacking of a compressed value
+ * (unpacked_rows) are the parts every step of a regular expression shares.
  */
 #include "postgres.h"
 
@@ -35,6 +43,7 @@
 #include "mb/pg_wchar.h"
 #include "port/pg_bitutils.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
 #include "utils/guc.h"
@@ -66,15 +75,32 @@
 /* A batch's rows whose mask the call keeps on its stack. */
 #define REGEXP_STACK_ROWS 1024
 
+/* The most arguments of a call whose core's function a step calls. */
+#define REGEXP_CORE_ARGS 3
+
 /*
- * The key of an entry: the call's collation and the bytes of the pattern
- * and of the replacement, of the caller for a lookup and the entry's own
+ * The use of a pattern, a part of an entry's key: which way the crate
+ * compiles the pattern and which calls the entry serves. The core compiles
+ * a pattern with the flags of the call's function, so each use counts its
+ * own rows of the core before the crate compiles the pattern for it.
+ */
+typedef enum RegexUse
+{
+	/* regexp_replace: the pattern with the call's replacement. */
+	REGEX_USE_REPLACE
+} RegexUse;
+
+/*
+ * The key of an entry: the call's collation, the use of the pattern, and
+ * the bytes of the pattern and of the replacement, empty but for a
+ * replacement's use; of the caller for a lookup, and the entry's own
  * copies, in one allocation, in the cache.
  */
 typedef struct RegexKey
 {
 	uint32		hash;
 	Oid			collation;
+	RegexUse	use;
 	uint32		pattern_len;
 	uint32		replacement_len;
 	const char *pattern;
@@ -95,6 +121,40 @@ typedef struct RegexEntry
 	/* The entry itself, the bytes of its key and its compiled value's. */
 	Size		memory;
 } RegexEntry;
+
+/*
+ * A step's state over one call, on the step's stack. regex_step_start
+ * fills it: the call and its column, the entry of its pattern, the copies
+ * of its scalars it detoasted into the current context, and the core's
+ * function with its count of arguments, the call's own, which a step whose
+ * core path differs sets after the start. step_scratch makes the scratch
+ * context, a child of the call's context, at the first row that needs it;
+ * core_call finds the core's function at the first row of the core.
+ * regex_step_end frees the copies and deletes the scratch context before
+ * the call returns; an error raised in between frees the scratch context
+ * with the call's context, its parent. The entry belongs to the cache, and
+ * the arena's blocks are the call's results.
+ */
+typedef struct RegexStep
+{
+	TessFunctionCall *call;
+	TessTextArg arg;
+	/* The entry, or NULL: the crate's answers are not the core's here. */
+	RegexEntry *entry;
+	struct varlena *pattern_copy;
+	struct varlena *replacement_copy;
+	/* Text results, in blocks of the call's context. */
+	TextArena	arena;
+	/* NULL until step_scratch. */
+	MemoryContext scratch;
+	/* The core's function, over the column's row and the first scalars. */
+	Oid			core_function;
+	int			core_nargs;
+	/* Found at the first row of the core: fn_addr is NULL until then. */
+	FmgrInfo	core;
+	/* The value core_call made of a row of the bytes form, until core_reset. */
+	struct varlena *made;
+} RegexStep;
 
 /*
  * The counts of the cache: its entries and their memory, and, since the
@@ -161,7 +221,7 @@ regex_key_match(const void *left, const void *right, Size keysize)
 	const RegexKey *a = left;
 	const RegexKey *b = right;
 
-	return a->hash != b->hash || a->collation != b->collation ||
+	return a->hash != b->hash || a->collation != b->collation || a->use != b->use ||
 		a->pattern_len != b->pattern_len || a->replacement_len != b->replacement_len ||
 		memcmp(a->pattern, b->pattern, a->pattern_len) != 0 ||
 		memcmp(a->replacement, b->replacement, a->replacement_len) != 0;
@@ -194,13 +254,13 @@ regex_evict(RegexEntry *keep)
 }
 
 /*
- * The entry of a pattern and a replacement under a collation, made when
- * missing, the most recently used now. The copies of its key come first
- * and are freed if the hash table cannot take the entry, so a failure
- * leaks nothing.
+ * The entry of a pattern and a replacement for a use under a collation,
+ * made when missing, the most recently used now. The copies of its key
+ * come first and are freed if the hash table cannot take the entry, so a
+ * failure leaks nothing.
  */
 static RegexEntry *
-regex_entry(Oid collation, const char *pattern, int pattern_len,
+regex_entry(Oid collation, RegexUse use, const char *pattern, int pattern_len,
 			const char *replacement, int replacement_len)
 {
 	RegexKey	key;
@@ -216,14 +276,15 @@ regex_entry(Oid collation, const char *pattern, int pattern_len,
 		ctl.hash = regex_key_hash;
 		ctl.match = regex_key_match;
 		ctl.hcxt = TopMemoryContext;
-		regex_cache = hash_create("Tessera regexp_replace patterns", 64, &ctl,
+		regex_cache = hash_create("Tessera patterns of regular expressions", 64, &ctl,
 								  HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
 	}
-	key.hash = hash_combine(murmurhash32(collation),
+	key.hash = hash_combine(hash_combine(murmurhash32(collation), murmurhash32(use)),
 							hash_combine(hash_bytes((const unsigned char *) pattern, pattern_len),
 										 hash_bytes((const unsigned char *) replacement,
 													replacement_len)));
 	key.collation = collation;
+	key.use = use;
 	key.pattern_len = pattern_len;
 	key.replacement_len = replacement_len;
 	key.pattern = pattern;
@@ -302,56 +363,225 @@ regex_compile_rows(void)
 	return *end == '\0' && rows >= 1 ? rows : REGEXP_COMPILE_ROWS;
 }
 
-/* The core's function over a value of a row, in the current memory context. */
-static Datum
-regexp_core(const TessFunctionCall *call, Datum value)
+/*
+ * Start a step over a call whose column is argument 0 and pattern argument
+ * 1, and, for a replacement's use, whose replacement is argument 2: the
+ * entry of the pattern for the use, made when missing, and compiled once
+ * the core has computed the setting's rows of it. No entry where the
+ * crate's answers are not the core's, a server not in UTF-8 or a call
+ * without a collation, nor for a key past REGEXP_KEY_LONGEST bytes. A
+ * failure to compile is the code returned, with the call's status;
+ * regex_step_end follows in either case.
+ */
+static TessStatusCode
+regex_step_start(RegexStep *step, TessFunctionCall *call, RegexUse use)
 {
-	return DirectFunctionCall3Coll(textregexreplace_noopt, call->inputcollid, value,
-								   call->args[1].scalar, call->args[2].scalar);
+	const char *pattern;
+	const char *replacement = "";
+	int			pattern_len;
+	int			replacement_len = 0;
+
+	*step = (RegexStep) {.call = call, .arg = tess_text_column(call, 0)};
+	step->arena.context = call->context;
+	step->core_function = call->function->funcid;
+	step->core_nargs = call->nargs;
+	step->pattern_copy = tess_string_bytes(call->args[1].scalar, &pattern, &pattern_len);
+	if (use == REGEX_USE_REPLACE)
+		step->replacement_copy = tess_string_bytes(call->args[2].scalar, &replacement,
+												   &replacement_len);
+	if (GetDatabaseEncoding() != PG_UTF8 || !OidIsValid(call->inputcollid) ||
+		pattern_len > REGEXP_KEY_LONGEST || replacement_len > REGEXP_KEY_LONGEST)
+		return TESS_OK;
+	step->entry = regex_entry(call->inputcollid, use, pattern, pattern_len, replacement,
+							  replacement_len);
+	if (step->entry->regex == NULL && !step->entry->refused &&
+		step->entry->core_rows >= regex_compile_rows())
+		return regex_compile(step->entry, call->status);
+	return TESS_OK;
+}
+
+/* The end of a step's call: its scratch context deleted, its copies freed. */
+static void
+regex_step_end(RegexStep *step)
+{
+	if (step->scratch != NULL)
+		MemoryContextDelete(step->scratch);
+	tess_string_free(step->pattern_copy);
+	tess_string_free(step->replacement_copy);
+}
+
+/* The step's scratch context, a child of the call's, made at its first use. */
+static MemoryContext
+step_scratch(RegexStep *step)
+{
+	if (step->scratch == NULL)
+		step->scratch = AllocSetContextCreate(step->call->context, "Tessera regexp scratch",
+											  ALLOCSET_DEFAULT_SIZES);
+	return step->scratch;
 }
 
 /*
- * The selected rows of word `word` of a column computed by the core's
- * function, a row at a time, into the call's values from base on, in the
- * call's context; word `word` of non_nulls gets those without NULL. The
- * rows computed.
+ * The step's core function over row `row` of arg, the call's first
+ * scalars after it, core_nargs arguments in all, through a call frame of
+ * the step's own, which reads into *isnull whether the result is NULL
+ * (DirectFunctionCall raises an error on a NULL). It runs in the step's
+ * scratch context. Its result, which may be the row's value itself, lives
+ * until core_reset, which follows each call: a step reads or copies what
+ * it needs of the result first. The core's errors are raised here.
+ */
+static Datum
+core_call(RegexStep *step, const TessTextArg *arg, int row, bool *isnull)
+{
+	TessFunctionCall *call = step->call;
+	LOCAL_FCINFO(fcinfo, REGEXP_CORE_ARGS);
+	MemoryContext old;
+	Datum		result;
+
+	Assert(step->core_nargs <= Min(call->nargs, REGEXP_CORE_ARGS) && step->made == NULL);
+	if (step->core.fn_addr == NULL)
+		fmgr_info_cxt(step->core_function, &step->core, call->context);
+	InitFunctionCallInfoData(*fcinfo, &step->core, step->core_nargs, call->inputcollid, NULL,
+							 NULL);
+	fcinfo->args[0].value = tess_core_value(arg, row, call, &step->made);
+	fcinfo->args[0].isnull = false;
+	for (int position = 1; position < step->core_nargs; position++)
+	{
+		fcinfo->args[position].value = call->args[position].scalar;
+		fcinfo->args[position].isnull = false;
+	}
+	old = MemoryContextSwitchTo(step_scratch(step));
+	result = FunctionCallInvoke(fcinfo);
+	MemoryContextSwitchTo(old);
+	*isnull = fcinfo->isnull;
+	return result;
+}
+
+/* The end of a row of core_call: its value freed, the scratch context reset. */
+static void
+core_reset(RegexStep *step)
+{
+	tess_string_free(step->made);
+	step->made = NULL;
+	MemoryContextReset(step->scratch);
+}
+
+/*
+ * A row of the core (core_call), the scratch context reset after it: a
+ * predicate's result is a bool; a value's, by reference, is copied first
+ * into the call's context, where the call's results live.
+ */
+static Datum
+core_row(RegexStep *step, const TessTextArg *arg, int row, bool *isnull)
+{
+	Datum		result = core_call(step, arg, row, isnull);
+
+	if (!*isnull && step->call->function->kind != TESS_FUNCTION_PREDICATE)
+	{
+		MemoryContext old = MemoryContextSwitchTo(step->call->context);
+
+		result = datumCopy(result, false, -1);
+		MemoryContextSwitchTo(old);
+	}
+	core_reset(step);
+	return result;
+}
+
+/*
+ * The selected rows of word `word` of arg that are not NULL computed by
+ * the core's function, a row at a time (core_row): a predicate's rows
+ * where it is true stay in word `word` of out; a value's results go into
+ * the call's values from base on, and its rows whose result is not NULL
+ * into word `word` of out. The rows computed.
  */
 static int
-core_word(TessFunctionCall *call, const TessTextArg *arg, uint64 selected, int word,
-		  int base, TessRowMask *non_nulls)
+core_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, int base,
+		  TessRowMask *out)
 {
-	Datum	   *values = (Datum *) call->values + base;
+	TessFunctionCall *call = step->call;
 	uint64		present = 0;
-	MemoryContext old = MemoryContextSwitchTo(call->context);
+	int			computed = 0;
 
 	for (uint64 look = selected; look != 0; look &= look - 1)
 	{
 		int			bit = pg_rightmost_one_pos64(look);
 		int			row = word * 64 + bit;
-		struct varlena *made;
+		Datum		result;
+		bool		isnull;
 
 		if (tess_text_row_null(arg, row))
 			continue;
-		values[row] = regexp_core(call, tess_core_value(arg, row, call, &made));
-		tess_string_free(made);
+		result = core_row(step, arg, row, &isnull);
+		computed++;
+		if (isnull)
+			continue;
+		if (call->function->kind == TESS_FUNCTION_PREDICATE)
+		{
+			if (!DatumGetBool(result))
+				continue;
+		}
+		else
+			((Datum *) call->values)[base + row] = result;
 		present |= UINT64CONST(1) << bit;
 	}
-	MemoryContextSwitchTo(old);
-	non_nulls->bits[word] = present;
-	return pg_popcount64(present);
+	out->bits[word] = present;
+	return computed;
+}
+
+/*
+ * Every selected row of the call computed by the core's function, out
+ * written as core_word writes it, a predicate's out its call's rows; the
+ * rows computed are counted to the entry, if any.
+ */
+static void
+core_rows(RegexStep *step, TessRowMask *out)
+{
+	const TessRowMask *rows = step->call->rows;
+	int			nwords = tess_row_mask_word_count(rows->nrows);
+	int64		computed = 0;
+
+	for (int word = 0; word < nwords; word++)
+		computed += core_word(step, &step->arg, rows->bits[word], word, 0, out);
+	if (step->entry != NULL)
+		step->entry->core_rows += computed;
+}
+
+/* A step's computing of row `row` as a column of its one row. */
+typedef TessStatusCode (*RegexOneRow) (RegexStep *step, OneRow *one, int row);
+
+/*
+ * The rows of word `word` in rest, whose strings the crate left
+ * compressed or external: each detoasted, given to compute as a column of
+ * its one row, which puts the row's result in its place, and its copy
+ * freed after. The first failure stops them and is returned.
+ */
+static TessStatusCode
+unpacked_rows(RegexStep *step, int word, uint64 rest, RegexOneRow compute)
+{
+	TessStatusCode code = TESS_OK;
+
+	for (uint64 look = rest; code == TESS_OK && look != 0; look &= look - 1)
+	{
+		int			row = word * 64 + pg_rightmost_one_pos64(look);
+		OneRow		one;
+
+		tess_one_row_of(&one, &step->arg, row, step->call);
+		code = compute(step, &one, row);
+		tess_one_row_free(&one);
+	}
+	return code;
 }
 
 #ifdef USE_ASSERT_CHECKING
 /*
  * The rows done of word `word` of a column, which the crate computed,
- * against the core's function, but a string that is not valid UTF-8 or
- * holds a zero byte, for which the crate does not promise the core's
- * answer; a difference raises an internal error naming the row.
+ * against the core's function (core_call), but a string that is not valid
+ * UTF-8 or holds a zero byte, for which the crate does not promise the
+ * core's answer; a difference raises an internal error naming the row.
  */
 static void
-check_word(TessFunctionCall *call, const TessTextArg *arg, int word, uint64 done, int base)
+check_word(RegexStep *step, const TessTextArg *arg, int word, uint64 done, int base)
 {
-	Datum	   *values = (Datum *) call->values + base;
+	Datum	   *values = (Datum *) step->call->values + base;
 
 	for (uint64 look = done; look != 0; look &= look - 1)
 	{
@@ -359,7 +589,8 @@ check_word(TessFunctionCall *call, const TessTextArg *arg, int word, uint64 done
 		text	   *ours = (text *) DatumGetPointer(values[row]);
 		const char *data;
 		int			len;
-		struct varlena *made;
+		Datum		result;
+		bool		isnull;
 		text	   *core;
 
 		if (arg->bytes != NULL)
@@ -374,30 +605,32 @@ check_word(TessFunctionCall *call, const TessTextArg *arg, int word, uint64 done
 		}
 		if (!pg_verifymbstr(data, len, true))
 			continue;
-		core = DatumGetTextPP(regexp_core(call, tess_core_value(arg, row, call, &made)));
-		if (VARSIZE_ANY_EXHDR(core) != VARSIZE_ANY_EXHDR(ours) ||
+		result = core_call(step, arg, row, &isnull);
+		core = isnull ? NULL : (text *) DatumGetPointer(result);
+		if (core == NULL || VARSIZE_ANY_EXHDR(core) != VARSIZE_ANY_EXHDR(ours) ||
 			memcmp(VARDATA_ANY(core), VARDATA_ANY(ours), VARSIZE_ANY_EXHDR(ours)) != 0)
 			elog(ERROR, "regexp_replace of row %d by the crate pg-regex differs from the core's function",
 				 base + row);
-		pfree(core);
-		tess_string_free(made);
+		core_reset(step);
 	}
 }
 #endif
 
 /*
- * Word `word` of a column computed by the crate with a compiled value, the
- * results made text values into the call's values from base on; word
- * `word` of non_nulls gets the selected rows without NULL, and that of rest
- * those of them the crate leaves, compressed or external. *to_core, with
- * nothing computed, for a word the core's function takes: a string longer
- * than it takes, or results that pass one allocation together.
+ * Word `word` of a column computed by the crate with the entry's compiled
+ * value, the results made text values into the call's values from base
+ * on; word `word` of non_nulls gets the selected rows without NULL, and
+ * that of rest those of them the crate leaves, compressed or external.
+ * *to_core, with nothing computed, for a word the core's function takes: a
+ * string longer than it takes, or results that pass one allocation
+ * together.
  */
 static TessStatusCode
-crate_word(TessFunctionCall *call, TessRegex *regex, const TessTextArg *arg,
-		   const TessRowMask *rows, int word, int base, TessRowMask *non_nulls,
-		   TessRowMask *rest, TextArena *arena, bool *to_core)
+crate_word(RegexStep *step, const TessTextArg *arg, const TessRowMask *rows, int word,
+		   int base, TessRowMask *non_nulls, TessRowMask *rest, bool *to_core)
 {
+	TessFunctionCall *call = step->call;
+	TessRegex  *regex = step->entry->regex;
 	Datum	   *values = (Datum *) call->values + base;
 	Size		longest = 0;
 	Size		nscratch;
@@ -451,7 +684,7 @@ crate_word(TessFunctionCall *call, TessRegex *regex, const TessTextArg *arg,
 	{
 		int			bit = pg_rightmost_one_pos64(look);
 
-		values[word * 64 + bit] = PointerGetDatum(tess_arena_text(arena, buffer + start,
+		values[word * 64 + bit] = PointerGetDatum(tess_arena_text(&step->arena, buffer + start,
 																  ends[bit] - start));
 		start = ends[bit];
 	}
@@ -460,9 +693,37 @@ crate_word(TessFunctionCall *call, TessRegex *regex, const TessTextArg *arg,
 		return code;
 	regex_counts[REGEX_CRATE_ROWS] += pg_popcount64(done);
 #ifdef USE_ASSERT_CHECKING
-	check_word(call, arg, word, done, base);
+	check_word(step, arg, word, done, base);
 #endif
 	return TESS_OK;
+}
+
+/*
+ * Word `word` of a column replaced by the crate (crate_word), or, for a
+ * word the core's function takes, by the core's function, which leaves no
+ * row in rest.
+ */
+static TessStatusCode
+replace_word(RegexStep *step, const TessTextArg *arg, const TessRowMask *rows, int word,
+			 int base, TessRowMask *non_nulls, TessRowMask *rest)
+{
+	bool		to_core;
+	TessStatusCode code;
+
+	code = crate_word(step, arg, rows, word, base, non_nulls, rest, &to_core);
+	if (code == TESS_OK && to_core)
+	{
+		rest->bits[word] = 0;
+		core_word(step, arg, rows->bits[word], word, base, non_nulls);
+	}
+	return code;
+}
+
+/* A value the crate left, detoasted, replaced as a column of its one row. */
+static TessStatusCode
+replace_one(RegexStep *step, OneRow *one, int row)
+{
+	return replace_word(step, &one->arg, &one->rows, 0, row, &one->result, &one->rest);
 }
 
 /*
@@ -473,18 +734,10 @@ crate_word(TessFunctionCall *call, TessRegex *regex, const TessTextArg *arg,
 static TessStatusCode
 regexp_replace_evaluate(TessFunctionCall *call)
 {
-	TessTextArg arg;
-	const char *pattern;
-	const char *replacement;
-	int			pattern_len;
-	int			replacement_len;
-	struct varlena *pattern_copy;
-	struct varlena *replacement_copy;
-	RegexEntry *entry = NULL;
-	TextArena	arena = {0};
+	RegexStep	step;
 	uint64		rest_local[REGEXP_STACK_ROWS / 64];
 	TessRowMask rest;
-	TessStatusCode code = TESS_OK;
+	TessStatusCode code;
 	int			nwords;
 
 	if (call == NULL || call->struct_size < TESS_FUNCTION_CALL_MIN_SIZE || call->nargs != 3 ||
@@ -495,67 +748,25 @@ regexp_replace_evaluate(TessFunctionCall *call)
 		if (call->args[position].struct_size < TESS_FUNCTION_ARG_MIN_SIZE ||
 			tess_text_is_column(call, position) != (position == 0))
 			return tess_call_invalid(call, "regexp_replace takes a column, a pattern and a replacement");
-	arg = tess_text_column(call, 0);
-	arena.context = call->context;
-	nwords = tess_row_mask_word_count(call->rows->nrows);
-	pattern_copy = tess_string_bytes(call->args[1].scalar, &pattern, &pattern_len);
-	replacement_copy = tess_string_bytes(call->args[2].scalar, &replacement, &replacement_len);
-	/* The crate's answers are the core's for UTF-8 and under a collation. */
-	if (GetDatabaseEncoding() == PG_UTF8 && OidIsValid(call->inputcollid) &&
-		pattern_len <= REGEXP_KEY_LONGEST && replacement_len <= REGEXP_KEY_LONGEST)
-	{
-		entry = regex_entry(call->inputcollid, pattern, pattern_len, replacement,
-							replacement_len);
-		if (entry->regex == NULL && !entry->refused &&
-			entry->core_rows >= regex_compile_rows())
-			code = regex_compile(entry, call->status);
-	}
-	if (code == TESS_OK && (entry == NULL || entry->regex == NULL))
-	{
-		int64		computed = 0;
-
-		for (int word = 0; word < nwords; word++)
-			computed += core_word(call, &arg, call->rows->bits[word], word, 0, call->non_nulls);
-		if (entry != NULL)
-			entry->core_rows += computed;
-	}
+	code = regex_step_start(&step, call, REGEX_USE_REPLACE);
+	if (code == TESS_OK && (step.entry == NULL || step.entry->regex == NULL))
+		core_rows(&step, call->non_nulls);
 	else if (code == TESS_OK)
 	{
+		nwords = tess_row_mask_word_count(call->rows->nrows);
 		rest = tess_scratch_mask(rest_local, sizeof(rest_local), call->rows->nrows);
 		for (int word = 0; code == TESS_OK && word < nwords; word++)
 		{
-			bool		to_core;
-
 			call->non_nulls->bits[word] = 0;
 			if (call->rows->bits[word] == 0)
 				continue;
-			code = crate_word(call, entry->regex, &arg, call->rows, word, 0, call->non_nulls,
-							  &rest, &arena, &to_core);
-			if (code == TESS_OK && to_core)
-			{
-				core_word(call, &arg, call->rows->bits[word], word, 0, call->non_nulls);
-				continue;
-			}
-			/* A value the crate left, detoasted, as a column of its one row. */
-			for (uint64 look = code == TESS_OK ? rest.bits[word] : 0; look != 0; look &= look - 1)
-			{
-				int			row = word * 64 + pg_rightmost_one_pos64(look);
-				OneRow		one;
-
-				tess_one_row_of(&one, &arg, row, call);
-				code = crate_word(call, entry->regex, &one.arg, &one.rows, 0, row, &one.result,
-								  &one.rest, &arena, &to_core);
-				if (code == TESS_OK && to_core)
-					core_word(call, &one.arg, one.selected, 0, row, &one.result);
-				tess_one_row_free(&one);
-				if (code != TESS_OK)
-					break;
-			}
+			code = replace_word(&step, &step.arg, call->rows, word, 0, call->non_nulls, &rest);
+			if (code == TESS_OK)
+				code = unpacked_rows(&step, word, rest.bits[word], replace_one);
 		}
 		tess_scratch_release(rest.bits, rest_local);
 	}
-	tess_string_free(pattern_copy);
-	tess_string_free(replacement_copy);
+	regex_step_end(&step);
 	return code;
 }
 
