@@ -148,31 +148,6 @@ text_call_valid(const TessFunctionCall *call, int nargs)
 }
 
 /*
- * A string's bytes: in place, or of a detoasted copy when compressed or
- * external, which the caller frees after the row (string_free): the
- * call's context lives as long as the expression.
- */
-static inline struct varlena *
-string_bytes(Datum value, const char **data, int *len)
-{
-	struct varlena *string = (struct varlena *) DatumGetPointer(value);
-	struct varlena *copy = NULL;
-
-	if (VARATT_IS_COMPRESSED(string) || VARATT_IS_EXTERNAL(string))
-		string = copy = pg_detoast_datum_packed(string);
-	*data = VARDATA_ANY(string);
-	*len = VARSIZE_ANY_EXHDR(string);
-	return copy;
-}
-
-static inline void
-string_free(struct varlena *copy)
-{
-	if (copy != NULL)
-		pfree(copy);
-}
-
-/*
  * How the kernels count the database encoding's characters, or -1 for a
  * multibyte encoding other than UTF-8, whose characters the core counts.
  */
@@ -197,33 +172,13 @@ typedef struct TextScratch
 	int32		lengths[SCRATCH_ROWS];
 } TextScratch;
 
-/*
- * A row's string detoasted, as a column of that one row for the kernels,
- * with the masks of a call over it; the copy is freed by one_row_free.
- */
-typedef struct OneRow
-{
-	Datum		value;
-	bool		isnull;
-	uint64		selected;
-	uint64		out;
-	uint64		other;
-	TessDatumColumn column;
-	/* The column as the kernels' argument. */
-	TessTextArg arg;
-	TessRowMask rows;
-	TessRowMask result;
-	TessRowMask rest;
-	struct varlena *copy;
-} OneRow;
-
 static void
 one_row(OneRow *one, Datum value)
 {
 	const char *data;
 	int			len;
 
-	one->copy = string_bytes(value, &data, &len);
+	one->copy = tess_string_bytes(value, &data, &len);
 	one->value = one->copy != NULL ? PointerGetDatum(one->copy) : value;
 	one->isnull = false;
 	one->selected = 1;
@@ -239,32 +194,10 @@ one_row(OneRow *one, Datum value)
 	one->rest = (TessRowMask) {1, &one->other};
 }
 
-static void
-one_row_free(OneRow *one)
+void
+tess_one_row_free(OneRow *one)
 {
-	string_free(one->copy);
-}
-
-/* Whether argument arg of a call is a column: of Datums or in the bytes form. */
-static inline bool
-arg_is_column(const TessFunctionCall *call, int arg)
-{
-	return call->args[arg].column != NULL || tess_function_bytes_arg(call, arg) != NULL;
-}
-
-/* A column argument as the kernels take it: its Datums or its bytes form. */
-static TessTextArg
-column_arg(const TessFunctionCall *call, int arg)
-{
-	if (call->args[arg].column != NULL)
-		return (TessTextArg) {.column = call->args[arg].column};
-	return (TessTextArg) {.bytes = tess_function_bytes_arg(call, arg)};
-}
-
-static inline bool
-arg_row_null(const TessTextArg *arg, int row)
-{
-	return arg->column != NULL ? arg->column->isnull[row] : arg->bytes->isnull[row];
+	tess_string_free(one->copy);
 }
 
 /*
@@ -278,9 +211,9 @@ text_arg(const TessFunctionCall *call, int arg, struct varlena **copy)
 	int			len;
 
 	*copy = NULL;
-	if (arg_is_column(call, arg))
-		return column_arg(call, arg);
-	*copy = string_bytes(call->args[arg].scalar, &data, &len);
+	if (tess_text_is_column(call, arg))
+		return tess_text_column(call, arg);
+	*copy = tess_string_bytes(call->args[arg].scalar, &data, &len);
 	return (TessTextArg) {.scalar = *copy != NULL ? PointerGetDatum(*copy) :
 						  call->args[arg].scalar};
 }
@@ -306,10 +239,10 @@ bytes_value(const TessBytesColumn *bytes, int row, const TessFunctionCall *call)
  * A row of an argument as a column of that one row, for the rows the
  * kernels leave and those the core's functions take: a Datum's value,
  * detoasted, a scalar's, or, of the bytes form, a value made from the
- * row's bytes; the copy is freed by one_row_free.
+ * row's bytes; the copy is freed by tess_one_row_free.
  */
-static void
-one_row_of(OneRow *one, const TessTextArg *arg, int row, const TessFunctionCall *call)
+void
+tess_one_row_of(OneRow *one, const TessTextArg *arg, int row, const TessFunctionCall *call)
 {
 	struct varlena *value;
 
@@ -328,9 +261,9 @@ one_row_of(OneRow *one, const TessTextArg *arg, int row, const TessFunctionCall 
  * the function detoasts as far as it needs, or, of the bytes form, a
  * value made from its bytes, which *made holds for the caller to free.
  */
-static Datum
-core_value(const TessTextArg *arg, int row, const TessFunctionCall *call,
-		   struct varlena **made)
+Datum
+tess_core_value(const TessTextArg *arg, int row, const TessFunctionCall *call,
+				struct varlena **made)
 {
 	*made = NULL;
 	if (arg->bytes == NULL)
@@ -361,7 +294,7 @@ text_compare_evaluate(TessFunctionCall *call)
 
 	if (!text_call_valid(call, 2))
 		return tess_call_invalid(call, "a string comparison takes two arguments");
-	if (!arg_is_column(call, 0) && !arg_is_column(call, 1))
+	if (!tess_text_is_column(call, 0) && !tess_text_is_column(call, 1))
 		return tess_call_invalid(call, "a string comparison needs a column argument");
 	op = text_op(call);
 	bpchar = op == BPCHAR_EQ || op == BPCHAR_NE;
@@ -382,8 +315,8 @@ text_compare_evaluate(TessFunctionCall *call)
 			TessTextArg one_left = left;
 			TessTextArg one_right = right;
 
-			one_row_of(&left_row, &left, row, call);
-			one_row_of(&right_row, &right, row, call);
+			tess_one_row_of(&left_row, &left, row, call);
+			tess_one_row_of(&right_row, &right, row, call);
 			if (left.column != NULL || left.bytes != NULL)
 				one_left = left_row.arg;
 			if (right.column != NULL || right.bytes != NULL)
@@ -393,13 +326,13 @@ text_compare_evaluate(TessFunctionCall *call)
 									 &left_row.rest, call->status);
 			if (left_row.out != 0)
 				call->rows->bits[word] |= UINT64CONST(1) << bit;
-			one_row_free(&left_row);
-			one_row_free(&right_row);
+			tess_one_row_free(&left_row);
+			tess_one_row_free(&right_row);
 		}
 	}
 	tess_scratch_release(rest.bits, space.words[0]);
-	string_free(left_copy);
-	string_free(right_copy);
+	tess_string_free(left_copy);
+	tess_string_free(right_copy);
 	return code;
 }
 
@@ -426,11 +359,11 @@ text_pattern_evaluate(TessFunctionCall *call)
 
 	if (!text_call_valid(call, 2))
 		return tess_call_invalid(call, "a string pattern takes two arguments");
-	if (!arg_is_column(call, 0) || arg_is_column(call, 1))
+	if (!tess_text_is_column(call, 0) || tess_text_is_column(call, 1))
 		return tess_call_invalid(call, "a string pattern takes a column and a constant");
-	arg = column_arg(call, 0);
+	arg = tess_text_column(call, 0);
 	op = text_op(call);
-	pattern_copy = string_bytes(call->args[1].scalar, &pattern, &plen);
+	pattern_copy = tess_string_bytes(call->args[1].scalar, &pattern, &plen);
 	pattern_datum = pattern_copy != NULL ? PointerGetDatum(pattern_copy) : call->args[1].scalar;
 	rest = tess_scratch_mask(space.words[0], sizeof(space.words[0]), call->rows->nrows);
 	nwords = tess_row_mask_word_count(call->rows->nrows);
@@ -456,9 +389,9 @@ text_pattern_evaluate(TessFunctionCall *call)
 			OneRow		one;
 			bool		result;
 
-			if (arg_row_null(&arg, row))
+			if (tess_text_row_null(&arg, row))
 				continue;
-			one_row_of(&one, &arg, row, call);
+			tess_one_row_of(&one, &arg, row, call);
 			if (simple)
 			{
 				one.out = 1;
@@ -473,13 +406,13 @@ text_pattern_evaluate(TessFunctionCall *call)
 				result = DatumGetBool(DirectFunctionCall2Coll(op == TEXT_LIKE ? textlike : textnlike,
 															  call->inputcollid, one.value,
 															  pattern_datum));
-			one_row_free(&one);
+			tess_one_row_free(&one);
 			if (result)
 				call->rows->bits[word] |= UINT64CONST(1) << bit;
 		}
 	}
 	tess_scratch_release(rest.bits, space.words[0]);
-	string_free(pattern_copy);
+	tess_string_free(pattern_copy);
 	return code;
 }
 
@@ -503,9 +436,9 @@ text_length_evaluate(TessFunctionCall *call)
 
 	if (!text_call_valid(call, 1) || call->values == NULL || call->non_nulls == NULL)
 		return tess_call_invalid(call, "a string length takes one argument");
-	if (!arg_is_column(call, 0))
+	if (!tess_text_is_column(call, 0))
 		return tess_call_invalid(call, "a string length takes a column");
-	arg = column_arg(call, 0);
+	arg = tess_text_column(call, 0);
 	op = text_op(call);
 	values = (int32 *) call->values;
 	length = op == TEXT_OCTETS ? TESS_LENGTH_OCTETS :
@@ -524,12 +457,12 @@ text_length_evaluate(TessFunctionCall *call)
 				struct varlena *made;
 				Datum		value;
 
-				if (arg_row_null(&arg, row))
+				if (tess_text_row_null(&arg, row))
 					continue;
-				value = core_value(&arg, row, call, &made);
+				value = tess_core_value(&arg, row, call, &made);
 				values[row] = DatumGetInt32(DirectFunctionCall1(op == BPCHAR_CHARS ? bpcharlen : textlen,
 																value));
-				string_free(made);
+				tess_string_free(made);
 				present |= UINT64CONST(1) << bit;
 			}
 			call->non_nulls->bits[word] = present;
@@ -558,47 +491,15 @@ text_length_evaluate(TessFunctionCall *call)
 				values[row] = toast_raw_datum_size(arg.column->values[row]) - VARHDRSZ;
 				continue;
 			}
-			one_row_of(&one, &arg, row, call);
+			tess_one_row_of(&one, &arg, row, call);
 			code = tess_text_lengths(length, chars, &one.arg, &one.rows, &one_value,
 									 &one_present, &one.rest, call->status);
 			values[row] = one_value;
-			one_row_free(&one);
+			tess_one_row_free(&one);
 		}
 	}
 	tess_scratch_release(rest.bits, space.words[0]);
 	return code;
-}
-
-/*
- * Memory for a batch's text results, carved from blocks of the call's
- * context: a palloc per row costs as much as the piece.
- */
-typedef struct TextArena
-{
-	MemoryContext context;
-	char	   *next;
-	Size		left;
-} TextArena;
-
-static text *
-arena_text(TextArena *arena, const char *data, int len)
-{
-	Size		size = MAXALIGN(VARHDRSZ + len);
-	text	   *result;
-
-	if (size > arena->left)
-	{
-		Size		block = Max(size, 8192);
-
-		arena->next = MemoryContextAlloc(arena->context, block);
-		arena->left = block;
-	}
-	result = (text *) arena->next;
-	arena->next += size;
-	arena->left -= size;
-	SET_VARSIZE(result, VARHDRSZ + len);
-	memcpy(VARDATA(result), data, len);
-	return result;
 }
 
 /* A piece of the core's function, for the characters the kernels do not count. */
@@ -652,9 +553,9 @@ text_piece_evaluate(TessFunctionCall *call)
 		return tess_call_invalid(call, "a string piece takes a column and constants");
 	for (int arg = 0; arg < call->nargs; arg++)
 		if (call->args[arg].struct_size < TESS_FUNCTION_ARG_MIN_SIZE ||
-			arg_is_column(call, arg) != (arg == 0))
+			tess_text_is_column(call, arg) != (arg == 0))
 			return tess_call_invalid(call, "a string piece takes a column and constants");
-	string = column_arg(call, 0);
+	string = tess_text_column(call, 0);
 	op = text_op(call);
 	if (call->nargs != (op == TEXT_SUBSTR ? Max(call->nargs, 2) :
 						op == TEXT_LEFT || op == TEXT_RIGHT ? 2 : 1))
@@ -683,11 +584,11 @@ text_piece_evaluate(TessFunctionCall *call)
 				struct varlena *made;
 				Datum		value;
 
-				if (arg_row_null(&string, row))
+				if (tess_text_row_null(&string, row))
 					continue;
-				value = core_value(&string, row, call, &made);
+				value = tess_core_value(&string, row, call, &made);
 				values[row] = piece_core(op, call, value);
-				string_free(made);
+				tess_string_free(made);
 				present |= UINT64CONST(1) << bit;
 			}
 			call->non_nulls->bits[word] = present;
@@ -711,7 +612,7 @@ text_piece_evaluate(TessFunctionCall *call)
 			const char *data = string.bytes != NULL ? string.bytes->data[row] :
 				VARDATA_ANY(DatumGetPointer(string.column->values[row]));
 
-			values[row] = PointerGetDatum(arena_text(&arena, data + starts[row], lengths[row]));
+			values[row] = PointerGetDatum(tess_arena_text(&arena, data + starts[row], lengths[row]));
 		}
 		for (uint64 look = rest.bits[word]; code == TESS_OK && look != 0; look &= look - 1)
 		{
@@ -722,15 +623,15 @@ text_piece_evaluate(TessFunctionCall *call)
 			uint64		present = 0;
 			TessRowMask one_present = {1, &present};
 
-			one_row_of(&one, &string, row, call);
+			tess_one_row_of(&one, &string, row, call);
 			code = tess_text_pieces(pieces[op], first, second, call->nargs == 3,
 									chars < 0 ? TESS_CHARS_BYTES : chars, &one.arg, &one.rows,
 									&start, &len, &one_present, &one.rest, call->status);
 			if (code == TESS_OK)
-				values[row] = PointerGetDatum(arena_text(&arena,
-														 VARDATA_ANY(DatumGetPointer(one.value)) + start,
-														 len));
-			one_row_free(&one);
+				values[row] = PointerGetDatum(tess_arena_text(&arena,
+															  VARDATA_ANY(DatumGetPointer(one.value)) + start,
+															  len));
+			tess_one_row_free(&one);
 		}
 	}
 	tess_scratch_release(lengths, space.lengths);

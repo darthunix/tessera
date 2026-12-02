@@ -2,9 +2,13 @@
 #ifndef TESSERA_KERNELS_INTERNAL_H
 #define TESSERA_KERNELS_INTERNAL_H
 
+#include "fmgr.h"
+#include "varatt.h"
+
 #include "tessera/function.h"
 #include "tessera/kernel_ops.h"
 #include "tessera/row_mask.h"
+#include "tessera/text.h"
 
 /* The entry points of the linked Rust kernels, installed in the bridge. */
 extern const TessKernelOps tess_kernel_ops;
@@ -84,6 +88,117 @@ tess_scratch_mask(uint64 *local, Size local_size, int nrows)
 	for (int word = 0; word < nwords; word++)
 		words[word] = 0;
 	return (TessRowMask) {nrows, words};
+}
+
+/*
+ * The strings of the text functions (text.c), shared with the other
+ * functions of strings.
+ *
+ * A string's bytes: in place, or of a detoasted copy when compressed or
+ * external, which the caller frees after the row (tess_string_free): the
+ * call's context lives as long as the expression.
+ */
+static inline struct varlena *
+tess_string_bytes(Datum value, const char **data, int *len)
+{
+	struct varlena *string = (struct varlena *) DatumGetPointer(value);
+	struct varlena *copy = NULL;
+
+	if (VARATT_IS_COMPRESSED(string) || VARATT_IS_EXTERNAL(string))
+		string = copy = pg_detoast_datum_packed(string);
+	*data = VARDATA_ANY(string);
+	*len = VARSIZE_ANY_EXHDR(string);
+	return copy;
+}
+
+static inline void
+tess_string_free(struct varlena *copy)
+{
+	if (copy != NULL)
+		pfree(copy);
+}
+
+/* Whether argument arg of a call is a column: of Datums or in the bytes form. */
+static inline bool
+tess_text_is_column(const TessFunctionCall *call, int arg)
+{
+	return call->args[arg].column != NULL || tess_function_bytes_arg(call, arg) != NULL;
+}
+
+/* A column argument as the kernels take it: its Datums or its bytes form. */
+static inline TessTextArg
+tess_text_column(const TessFunctionCall *call, int arg)
+{
+	if (call->args[arg].column != NULL)
+		return (TessTextArg) {.column = call->args[arg].column};
+	return (TessTextArg) {.bytes = tess_function_bytes_arg(call, arg)};
+}
+
+static inline bool
+tess_text_row_null(const TessTextArg *arg, int row)
+{
+	return arg->column != NULL ? arg->column->isnull[row] : arg->bytes->isnull[row];
+}
+
+/*
+ * A row's string detoasted, as a column of that one row for the kernels,
+ * with the masks of a call over it; the copy is freed by tess_one_row_free.
+ */
+typedef struct OneRow
+{
+	Datum		value;
+	bool		isnull;
+	uint64		selected;
+	uint64		out;
+	uint64		other;
+	TessDatumColumn column;
+	/* The column as the kernels' argument. */
+	TessTextArg arg;
+	TessRowMask rows;
+	TessRowMask result;
+	TessRowMask rest;
+	struct varlena *copy;
+} OneRow;
+
+/* A row of an argument as a column of that one row (text.c). */
+extern void tess_one_row_of(OneRow *one, const TessTextArg *arg, int row,
+							const TessFunctionCall *call);
+extern void tess_one_row_free(OneRow *one);
+
+/* A row of a column for the core's function (text.c). */
+extern Datum tess_core_value(const TessTextArg *arg, int row, const TessFunctionCall *call,
+							 struct varlena **made);
+
+/*
+ * Memory for a batch's text results, carved from blocks of the call's
+ * context: a palloc per row costs as much as the piece.
+ */
+typedef struct TextArena
+{
+	MemoryContext context;
+	char	   *next;
+	Size		left;
+} TextArena;
+
+static inline text *
+tess_arena_text(TextArena *arena, const char *data, int len)
+{
+	Size		size = MAXALIGN(VARHDRSZ + len);
+	text	   *result;
+
+	if (size > arena->left)
+	{
+		Size		block = Max(size, 8192);
+
+		arena->next = MemoryContextAlloc(arena->context, block);
+		arena->left = block;
+	}
+	result = (text *) arena->next;
+	arena->next += size;
+	arena->left -= size;
+	SET_VARSIZE(result, VARHDRSZ + len);
+	memcpy(VARDATA(result), data, len);
+	return result;
 }
 
 #endif							/* TESSERA_KERNELS_INTERNAL_H */
