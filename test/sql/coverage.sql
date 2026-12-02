@@ -72,6 +72,7 @@ FROM unnest(ARRAY[
     $$t COLLATE "C" > 'name 5'$$, $$t LIKE 'name 1%'$$, $$t LIKE '%99'$$,
     $$t LIKE '%9%'$$, $$t NOT LIKE '%9%'$$, $$t ILIKE 'NAME 1%'$$, $$t ~ '^name 1'$$,
     $$length(t) > 8$$, $$substring(t FROM 1 FOR 4) = 'name'$$, $$starts_with(t, 'name 1')$$,
+    $$substring(t FROM 'e ([0-9]+)') = '15'$$,
     $$upper(t) = 'NAME 5'$$, $$t || 'x' = 'name 5x'$$,
     $$vc = 'v5'$$, $$vc LIKE 'v1%'$$, $$bc = 'c1'$$,
     $$d > date '2021-01-01'$$, $$d BETWEEN date '2021-01-01' AND date '2021-12-31'$$,

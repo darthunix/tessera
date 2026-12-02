@@ -160,7 +160,18 @@ the pattern with its groups once `regexp_match_no_flags` has computed
 the setting's rows of it as a match, counted apart from its other uses,
 and gives a word's bounds of the pieces, from which the step makes each
 matched row's array by `construct_md_array`, as the core makes it, and
-`NULL` for a row without a match;
+`NULL` for a row without a match; `substring(text, text)`, written
+`substring(s FROM p)`, with a column and a pattern that is not a
+column, as a value of `text` under the same flag, over the entry of the
+pattern it shares with `regexp_match`, as the core compiles both alike:
+the step copies the text of the first piece of each matched row, the
+group 1 or the match of a pattern without groups, once into the call's
+memory, with no array, and gives `NULL` without a match or where the
+group takes no part, the core's `textregexsubstr` computing the rows the
+crate does not; `substring(s SIMILAR p ESCAPE e)` is that call once the
+planner has put the body of its function of SQL in its place, and the
+crate refuses the translation of a double quote after the escape, which
+the core's function computes;
 the date functions in every shape: `date_pli`, `date_mii` (a date plus or
 minus days, an infinite date kept, 22008 "date out of range" past the
 dates) and `date_mi` (the days between, "cannot subtract infinite dates")

@@ -47,9 +47,10 @@ concatenation, `md5`, `date_trunc` of a date, `round` of a numeric,
 interval comparisons, and text ordering comparisons under a collation;
 the suite's `row` lines list those it checks. Of the regular
 expressions, only `~`, `!~`, `SIMILAR TO`, `NOT SIMILAR TO`,
-`regexp_like(text, text)` and `regexp_match(text, text)` of a column by
-a pattern that is not a column, and `regexp_replace(text, text, text)`
-of a column by a pattern and a replacement that are not columns, run in
+`regexp_like(text, text)`, `regexp_match(text, text)` and
+`substring(text FROM text)`, with `SIMILAR` too, of a column by a
+pattern that is not a column, and `regexp_replace(text, text, text)` of
+a column by a pattern and a replacement that are not columns, run in
 batches ([function.md](function.md)).
 
 ## Aggregation
@@ -183,9 +184,9 @@ named below.
   `timestamptz`, and clauses on strings under a nondeterministic
   collation (case "Clauses left to the filter"); `TessFilter` computes
   `~`, `!~`, `SIMILAR TO`, `NOT SIMILAR TO`, `regexp_like(text, text)`,
-  `regexp_match(text, text)` and `regexp_replace(text, text, text)` of a
-  column in batches over its bytes, the other regular expressions row
-  by row.
+  `regexp_match(text, text)`, `substring(text FROM text)` and
+  `regexp_replace(text, text, text)` of a column in batches over its
+  bytes, the other regular expressions row by row.
 - **Skipping by the footer** is by whole groups of rows only: no page
   index, no Bloom filter, no row skipped inside a group. Of strings only
   the emptiness of the least and greatest values is used, for `= ''`

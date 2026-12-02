@@ -156,7 +156,7 @@
       `regexp_match` in "The same results at any value", and
       `regexp_match` among the functions of a Parquet column. The
       documents of 2.6 say so. Check: as for 2.6
-- [ ] 2.8 `substring(text, text)` registered as a value of `text` over
+- [x] 2.8 `substring(text, text)` registered as a value of `text` over
       the use "a match": the step of a match giving the text of piece 1
       of each row that matched, copied once, with no array, `NULL`
       otherwise; its core path `textregexsubstr` through the rows of
