@@ -195,7 +195,7 @@
       and patterns only a filter takes; its README says so. Check:
       `cargo test --locked -p tessera-crosscheck`; `make crosscheck
       SEED=1 QUERIES=2000`
-- [ ] 2.11 `pg-regex-check count` reads its strings from a file, one a
+- [x] 2.11 `pg-regex-check count` reads its strings from a file, one a
       line, as well as from a column of a Parquet file; compiles the
       patterns as a filter does where asked, with
       `Regex::new_without_groups`; and gives a count split by the

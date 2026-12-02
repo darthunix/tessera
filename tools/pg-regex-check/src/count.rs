@@ -3,7 +3,12 @@
 //! apart, by the counters of `pmu`, over the first values of a column of
 //! a Parquet file that are not empty, as Q29's clause leaves them: by
 //! default those of `Referer` in ClickBench's `hits.parquet`, which the
-//! repository does not keep. With `--steps`, in a build with the feature
+//! repository does not keep. With `--lines`, over the first lines of a
+//! file that are not empty instead. With `--filter`, the patterns are
+//! compiled as a filter's, without their groups, and the match is
+//! counted alone. The match is also counted split by its answer: over
+//! the strings it finds a match in, then over the others, each part in
+//! batches of its own. With `--steps`, in a build with the feature
 //! `steps`, it gives the crate's own count of steps instead, which needs
 //! no counters. With `--compile`, the cycles and instructions of
 //! compiling each pattern and the replacement as Tessera compiles them,
@@ -11,6 +16,7 @@
 
 use std::fs::File;
 use std::hint::black_box;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -67,6 +73,21 @@ struct Strings {
 }
 
 impl Strings {
+    /// Takes `value` after the others unless it is empty. A value a `text`
+    /// cannot hold, not of UTF-8 or with U+0000, is an error.
+    fn push(&mut self, value: &[u8]) -> Result<()> {
+        if value.is_empty() {
+            return Ok(());
+        }
+        std::str::from_utf8(value)?;
+        if value.contains(&0) {
+            bail!("it holds U+0000, which a text cannot");
+        }
+        self.bytes.extend_from_slice(value);
+        self.ends.push(self.bytes.len());
+        Ok(())
+    }
+
     fn slices(&self) -> Vec<&[u8]> {
         let mut start = 0;
         self.ends
@@ -122,23 +143,89 @@ fn strings(path: &Path, column: &str, rows: usize, started: Instant) -> Result<S
             bail!("{column} is not a column of bytes: {}", array.data_type());
         };
         for value in values.into_iter().flatten() {
-            if value.is_empty() {
-                continue;
-            }
             let at = out.ends.len();
-            std::str::from_utf8(value)
+            out.push(value)
                 .with_context(|| format!("value {at} of {column} that is not empty"))?;
-            if value.contains(&0) {
-                bail!("value {at} of {column} that is not empty holds U+0000, which a text cannot");
-            }
-            out.bytes.extend_from_slice(value);
-            out.ends.push(out.bytes.len());
             if out.ends.len() == rows {
                 return Ok(out);
             }
         }
     }
     Ok(out)
+}
+
+/// The first `rows` lines of the file `path` that are not empty, in the
+/// file's order. A line is its bytes up to `\n`, or up to the file's end
+/// for a last line without one, as they are, with no unescaping: so a
+/// line that holds a backslash is an error, as `\copy ... TO` in the text
+/// format writes one only for a byte it escapes or for a null, and the
+/// line would not be the value. A line a `text` cannot hold is an error,
+/// and so is a reading past the longest a run may take from `started`.
+fn lines(path: &Path, rows: usize, started: Instant) -> Result<Strings> {
+    let file = File::open(path).with_context(|| format!("{}", path.display()))?;
+    let mut out = Strings {
+        bytes: Vec::new(),
+        ends: Vec::new(),
+    };
+    for (at, line) in BufReader::new(file).split(b'\n').enumerate() {
+        within(started)?;
+        let line = line?;
+        let place = || format!("line {} of {}", at + 1, path.display());
+        if line.contains(&b'\\') {
+            bail!(
+                "{} holds a backslash, which the text format of \\copy writes for an escape",
+                place()
+            );
+        }
+        out.push(&line).with_context(place)?;
+        if out.ends.len() == rows {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// `pattern` compiled as Tessera compiles it for `regexp_replace`, with
+/// `Regex::new`, or with `filter` as for a filter, `~` or `regexp_like`,
+/// with `Regex::new_without_groups`. A pattern the crate refuses so is an
+/// error.
+fn regex(pattern: &str, filter: bool) -> Result<Regex> {
+    let compiled = if filter {
+        Regex::new_without_groups(pattern)
+    } else {
+        Regex::new(pattern)
+    };
+    compiled.with_context(|| format!("the crate refuses {pattern:?}"))
+}
+
+/// The strings of a part of the split.
+type Part<'a> = Vec<&'a [u8]>;
+
+/// The strings divided by the answer of `find_batch` over them in
+/// batches as the count takes them: those it finds a match in, and the
+/// others, each part in the order of `haystacks`.
+fn split<'a>(
+    regex: &Regex,
+    haystacks: &[&'a [u8]],
+    started: Instant,
+) -> Result<(Part<'a>, Part<'a>)> {
+    let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+    let mut scratch = vec![0; Regex::scratch_words(longest)];
+    let mut answers = [Captures::default(); BATCH];
+    let (mut matching, mut others) = (Vec::new(), Vec::new());
+    for chunk in haystacks.chunks(BATCH) {
+        let answers = &mut answers[..chunk.len()];
+        regex.find_batch(chunk, &mut scratch, answers)?;
+        for (&hay, answer) in chunk.iter().zip(answers.iter()) {
+            if answer.matched() {
+                matching.push(hay);
+            } else {
+                others.push(hay);
+            }
+        }
+        within(started)?;
+    }
+    Ok((matching, others))
 }
 
 /// The median of `values`, which is not empty.
@@ -185,27 +272,34 @@ fn within(started: Instant) -> Result<()> {
     Ok(())
 }
 
-/// Three reads with nothing between them, the two blocks together, read
-/// until neither reads zero, and the tries that read zero.
-fn reads(counters: &Counters) -> Result<(Reading, usize)> {
+/// The reads of `blocks` blocks with nothing in them, as a batch's
+/// blocks are read, the blocks together, read until none reads zero, and
+/// the tries that read zero.
+fn reads(counters: &Counters, blocks: usize) -> Result<(Reading, usize)> {
     for retries in 0..TRIES {
-        let start = counters.read()?;
-        let middle = counters.read()?;
-        let end = counters.read()?;
-        let blocks = [middle.since(start), end.since(middle)];
-        if read(&blocks) {
-            return Ok((blocks[0] + blocks[1], retries));
+        let mut last = counters.read()?;
+        let (mut sum, mut each) = (Reading::default(), true);
+        for _ in 0..blocks {
+            let next = counters.read()?;
+            let block = next.since(last);
+            each &= read(&[block]);
+            sum += block;
+            last = next;
+        }
+        if each {
+            return Ok((sum, retries));
         }
     }
     bail!("the counters read zero {TRIES} times running")
 }
 
-/// The counts of one batch, the match and the replacement, read until
-/// neither block reads zero, and the tries that read zero.
+/// The counts of one batch, the match and the replacement, or the match
+/// alone without `replacing`, read until no block reads zero, and the
+/// tries that read zero.
 fn batch(
     counters: &Counters,
     regex: &Regex,
-    replacing: &Replacement,
+    replacing: Option<&Replacement>,
     strings: &[&[u8]],
     room: &mut Room,
 ) -> Result<(Reading, Reading, usize)> {
@@ -215,10 +309,17 @@ fn batch(
         let start = counters.read()?;
         regex.find_batch(strings, &mut room.scratch, answers)?;
         let middle = counters.read()?;
+        let found = middle.since(start);
+        let Some(replacing) = replacing else {
+            if read(&[found]) {
+                return Ok((found, Reading::default(), retries));
+            }
+            continue;
+        };
         let length = replacing.length(strings, answers)?;
         replacing.write(strings, answers, &mut room.buffer[..length], ends)?;
         let end = counters.read()?;
-        let (found, replaced) = (middle.since(start), end.since(middle));
+        let replaced = end.since(middle);
         if read(&[found, replaced]) {
             return Ok((found, replaced, retries));
         }
@@ -226,17 +327,16 @@ fn batch(
     bail!("the counters read zero {TRIES} times running")
 }
 
-/// The passes of one pattern, after one to warm up.
+/// The passes of a compiled pattern over `haystacks`, the match and
+/// the replacement, or the match alone without `replacing`, after one to
+/// warm up.
 fn passes(
     counters: &Counters,
-    pattern: &str,
-    replacement: &str,
-    strings: &Strings,
+    regex: &Regex,
+    replacing: Option<&Replacement>,
+    haystacks: &[&[u8]],
     started: Instant,
 ) -> Result<Vec<Pass>> {
-    let regex = Regex::new(pattern).with_context(|| format!("the crate refuses {pattern:?}"))?;
-    let replacing = Replacement::new(replacement);
-    let haystacks = strings.slices();
     let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
     let mut room = Room {
         scratch: vec![0; Regex::scratch_words(longest)],
@@ -246,13 +346,17 @@ fn passes(
     };
     // The longest replaced batch, so that no block of counts allocates.
     let mut most = 0;
-    for chunk in haystacks.chunks(BATCH) {
-        let answers = &mut room.answers[..chunk.len()];
-        regex.find_batch(chunk, &mut room.scratch, answers)?;
-        most = most.max(replacing.length(chunk, answers)?);
-        within(started)?;
+    if let Some(replacing) = replacing {
+        for chunk in haystacks.chunks(BATCH) {
+            let answers = &mut room.answers[..chunk.len()];
+            regex.find_batch(chunk, &mut room.scratch, answers)?;
+            most = most.max(replacing.length(chunk, answers)?);
+            within(started)?;
+        }
     }
     room.buffer = vec![0; most];
+    // A block a batch without the replacement, two with it.
+    let blocks = 1 + usize::from(replacing.is_some());
     let mut all = Vec::with_capacity(READINGS + 1);
     for _ in 0..=READINGS {
         let begin = pmu::cpu_number();
@@ -264,10 +368,10 @@ fn passes(
             cores: (begin, None),
         };
         for chunk in haystacks.chunks(BATCH) {
-            let (found, replaced, retries) = batch(counters, &regex, &replacing, chunk, &mut room)?;
+            let (found, replaced, retries) = batch(counters, regex, replacing, chunk, &mut room)?;
             pass.found += found;
             pass.replaced += replaced;
-            let (reads, retried) = reads(counters)?;
+            let (reads, retried) = reads(counters, blocks)?;
             pass.reads += reads;
             pass.retries += retries + retried;
             within(started)?;
@@ -344,34 +448,40 @@ fn steps(
 }
 
 /// Counts each pattern with `replacement` over the first `rows` values of
-/// `column` in the Parquet file `file` that are not empty: its cycles and
-/// instructions, or with `steps` the crate's own count of steps.
+/// `column` in the Parquet file `file` that are not empty, or over its
+/// first lines that are not empty without `column`: its cycles and
+/// instructions, or with `steps` the crate's own count of steps. Without
+/// `replacement` each pattern is compiled as a filter's and its match is
+/// counted alone. The match is also counted split by its answer.
 pub fn run(
     file: &Path,
-    column: &str,
+    column: Option<&str>,
     rows: usize,
     patterns: &[String],
-    replacement: &str,
+    replacement: Option<&str>,
     steps: bool,
 ) -> Result<()> {
     let started = Instant::now();
     if rows == 0 {
         bail!("no rows to count");
     }
-    let strings = strings(file, column, rows, started)?;
+    let strings = match column {
+        Some(column) => strings(file, column, rows, started)?,
+        None => lines(file, rows, started)?,
+    };
     within(started)?;
     let (bytes, count) = (strings.bytes.len(), strings.ends.len());
     if count == 0 {
-        bail!(
-            "{} holds no value of {column} that is not empty",
-            file.display()
-        );
+        bail!("{} holds no value that is not empty", file.display());
     }
     if steps {
         #[cfg(not(feature = "steps"))]
         bail!("--steps needs the build with --features steps");
         #[cfg(feature = "steps")]
         {
+            let Some(replacement) = replacement else {
+                bail!("--steps counts a replacement, not a filter");
+            };
             println!(
                 "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}: the crate's steps",
                 bytes as f64 / count as f64
@@ -398,22 +508,69 @@ pub fn run(
         "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}; the medians of {READINGS} readings after one",
         bytes as f64 / count as f64
     );
+    let haystacks = strings.slices();
+    let pick =
+        |passes: &[Pass], part: fn(&Pass) -> Reading| passes.iter().map(part).collect::<Vec<_>>();
+    let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
     for pattern in patterns {
-        let passes = passes(&counters, pattern, replacement, &strings, started)?;
-        let pick = |part: fn(&Pass) -> Reading| passes.iter().map(part).collect::<Vec<_>>();
-        let calls = pick(|pass| pass.found + pass.replaced);
-        println!("{pattern:?} by {replacement:?}:");
-        println!("{}", line("match", &pick(|pass| pass.found), bytes, count));
+        let regex = regex(pattern, replacement.is_none())?;
+        let replacing = replacement.map(Replacement::new);
+        let all = passes(&counters, &regex, replacing.as_ref(), &haystacks, started)?;
+        let calls = pick(&all, |pass| pass.found + pass.replaced);
+        match replacement {
+            Some(replacement) => println!("{pattern:?} by {replacement:?}:"),
+            None => println!("{pattern:?} as a filter:"),
+        }
         println!(
             "{}",
-            line("replacement", &pick(|pass| pass.replaced), bytes, count)
+            line("match", &pick(&all, |pass| pass.found), bytes, count)
         );
-        println!("{}", line("the call", &calls, bytes, count));
+        if replacing.is_some() {
+            println!(
+                "{}",
+                line(
+                    "replacement",
+                    &pick(&all, |pass| pass.replaced),
+                    bytes,
+                    count
+                )
+            );
+            println!("{}", line("the call", &calls, bytes, count));
+        }
         println!(
             "{}",
-            line("the reads", &pick(|pass| pass.reads), bytes, count)
+            line("the reads", &pick(&all, |pass| pass.reads), bytes, count)
         );
-        let each: Vec<String> = passes
+        let mut retries: usize = all.iter().map(|pass| pass.retries).sum();
+        // The match alone over the strings it finds a match in, then over
+        // the others, each part in batches of its own.
+        let (matching, others) = split(&regex, &haystacks, started)?;
+        println!(
+            "  split by the match: {} strings of {} bytes match, {} of {} do not",
+            matching.len(),
+            size(&matching),
+            others.len(),
+            size(&others)
+        );
+        for (what, part, bound) in [
+            ("matching", &matching, true),
+            ("not matching", &others, false),
+        ] {
+            // A part without strings has nothing to count.
+            if part.is_empty() {
+                continue;
+            }
+            let passes = passes(&counters, &regex, None, part, started)?;
+            retries += passes.iter().map(|pass| pass.retries).sum::<usize>();
+            let found = pick(&passes, |pass| pass.found);
+            println!("{}", line(what, &found, size(part), part.len()));
+            if bound {
+                // The part's match over all the strings: a bound from above
+                // of what a call that answers only "matches" saves.
+                println!("{}", line("bound", &found, bytes, count));
+            }
+        }
+        let each: Vec<String> = all
             .iter()
             .zip(&calls)
             .map(|(pass, call)| {
@@ -425,7 +582,6 @@ pub fn run(
                 )
             })
             .collect();
-        let retries: usize = passes.iter().map(|pass| pass.retries).sum();
         println!(
             "  the call's readings, cycles a byte: {}; {retries} blocks run again",
             each.join(", ")
@@ -611,6 +767,87 @@ mod tests {
                 .slices(),
             [b"ab", b"cd"]
         );
+    }
+
+    /// A line is its bytes up to `\n`, a carriage return among them, the
+    /// last one with or without it; an empty line is skipped, and a
+    /// trailing `\n` makes none. A line with a backslash, one not of UTF-8
+    /// or with U+0000, and a file not there are errors.
+    #[test]
+    fn the_strings_are_the_lines_not_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |name: &str, content: &[u8], rows| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, content).unwrap();
+            lines(&path, rows, Instant::now())
+        };
+        let file = "http://é.рф/\n\nab\r\n\ncd".as_bytes();
+        assert_eq!(
+            read("u.txt", file, 10).unwrap().slices(),
+            ["http://é.рф/".as_bytes(), b"ab\r", b"cd"]
+        );
+        assert_eq!(
+            read("u.txt", file, 2).unwrap().slices(),
+            ["http://é.рф/".as_bytes(), b"ab\r"]
+        );
+        assert_eq!(read("x.txt", b"a\nb\n", 10).unwrap().slices(), [b"a", b"b"]);
+        assert!(read("empty.txt", b"\n\n", 10).unwrap().ends.is_empty());
+        // `\copy` writes a backslash as `\\` and a null as `\N`.
+        assert!(read("escaped.txt", b"a\\\\b\n", 10).is_err());
+        assert!(read("null.txt", b"a\n\\N\n", 10).is_err());
+        assert!(read("nul.txt", b"a\0b\n", 10).is_err());
+        assert!(read("latin1.txt", b"caf\xe9\n", 10).is_err());
+        assert!(lines(&dir.path().join("missing.txt"), 10, Instant::now()).is_err());
+    }
+
+    /// The patterns of the family's filters compile as a filter's; the one
+    /// whose quantified group captures is refused as `regexp_replace`'s,
+    /// and a back reference either way.
+    #[test]
+    fn a_filter_takes_what_only_a_filter_takes() {
+        let capture = r"^https?://(www\.)?site1[0-9]{2}\.ru/";
+        for pattern in [
+            r"^https?://(?:www\.)?site1[0-9]{2}\.ru/",
+            capture,
+            "/(?:photo|video)/",
+            "[0-9]{3}",
+            r"^https?://(?:www\.)?([^/]+)/.*$",
+        ] {
+            assert_eq!(regex(pattern, true).unwrap().groups(), 0, "{pattern:?}");
+        }
+        assert!(regex(capture, false).is_err());
+        assert!(regex(r"(a)\1", true).is_err());
+    }
+
+    /// The parts are the strings with a match and the others, each in the
+    /// order of the strings, over several batches; together they are all
+    /// the strings and all their bytes.
+    #[test]
+    fn the_split_divides_the_strings_by_the_match() {
+        let values: Vec<String> = (0..150)
+            .map(|at| {
+                if at % 3 == 0 {
+                    format!("x{at}a")
+                } else {
+                    format!("y{at}")
+                }
+            })
+            .collect();
+        let haystacks: Vec<&[u8]> = values.iter().map(String::as_bytes).collect();
+        let (matching, others) =
+            split(&regex("a", true).unwrap(), &haystacks, Instant::now()).unwrap();
+        let with = |a: bool| -> Vec<&[u8]> {
+            haystacks
+                .iter()
+                .copied()
+                .filter(|hay| hay.contains(&b'a') == a)
+                .collect()
+        };
+        assert_eq!((matching.len(), others.len()), (50, 100));
+        assert_eq!(matching, with(true));
+        assert_eq!(others, with(false));
+        let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
+        assert_eq!(size(&matching) + size(&others), size(&haystacks));
     }
 
     /// The steps of a set of strings are those the crate counts for the
