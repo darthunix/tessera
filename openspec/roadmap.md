@@ -89,7 +89,7 @@ with PostgreSQL's answers as a crate of its own, and placed
 `regexp-replace-batch`, Tessera's batch function on it, after it; the
 first was done as the capability pg-regex, and the second as the
 capability regexp-functions. On 2026-12-02 he placed
-`regexp-match-batch`, `regexp-replace-forms` and
+`regexp-match-batch` (done), `regexp-replace-forms` and
 `regexp-case-insensitive` after `regexp-replace-batch`, in this order.
 The queue:
 
@@ -234,6 +234,8 @@ is wanted; several wait for a measured case. `greengage-port` and
   a setting
 - `parquet-pattern-clauses`: LIKE and regular expressions checked by
   the Parquet source through one mechanism
+- `pg-regex-test-call`: A call of `pg-regex` that answers only whether
+  a string holds a match
 
 From the review of 2026-11-01 of what more can move from C to Rust and
 what else would make Tessera more reliable, in the order the review
@@ -278,36 +280,6 @@ faults, and S3R makes each race a case with a name.
 
 ## Entries
 
-### regexp-match-batch
-
-`~`, `!~`, `regexp_like` and `regexp_match` as batch functions of
-Tessera, on `pg-regex`. It is the change `regexp-match-batch`.
-
-- **What:** The operators `~` and `!~` of `text` and `char(n)` and
-  `regexp_like(text, text)` as batch filters, `SIMILAR TO` with them,
-  their patterns compiled by a second way of the crate without their
-  groups, as the core compiles them, so that `(www\.)?` is taken;
-  `regexp_match(text, text)` as a value, its array made on the C side;
-  its subscript by a constant and `substring(text FROM pattern)` as
-  values of `text`, with no array made, through a flag of the C API of
-  batch functions; with a pattern that is not a column, over the cache
-  of compiled patterns of regexp-functions, whose entries a use of a
-  pattern keys too. The change's design rules where it differs from
-  this entry.
-- **Why:** Queries filter by `~` far more often than they replace; the
-  maintainer placed this after `regexp-replace-batch` on 2026-12-02,
-  and approved its plan and decided its questions the same day.
-- **Known:** The crate gives the first match and its groups already,
-  and its corpus already holds the core's answers for `regexp_match`
-  and `substring`; the core's answers of `~` for the patterns only a
-  filter takes come with the change. A filter needs only whether a
-  string matches; the change reads it from the crate's call over a
-  batch as it is, and a call of the crate that answers only that waits
-  for a count whose bound passes 5 per cent of a filter case's cycles.
-- **Depends on:** nothing.
-- **Capabilities:** regexp-functions, string-bytes, pg-regex
-- **Size:** an OpenSpec change.
-
 ### regexp-replace-forms
 
 The flag `g` and the forms with a start and a count of
@@ -341,8 +313,8 @@ The flag `i`, and `~*` and `!~*`, under the collations `C` and
 - **Known:** Under other collations the core pairs cases by the
   collation's rules of characters, as the Turkish `i` with `İ`, which
   the crate's forms do not follow.
-- **Depends on:** `regexp-match-batch` for `~*`,
-  `regexp-replace-forms` for the flags of `regexp_replace`.
+- **Depends on:** `regexp-replace-forms` for the flags of
+  `regexp_replace`.
 - **Capabilities:** regexp-functions, pg-regex
 - **Size:** an OpenSpec change.
 
@@ -376,7 +348,7 @@ mechanism. Asked by the maintainer on 2026-12-02.
   other objects, so that its rule "The reader's memory is the query's"
   holds. ClickBench and TPC-H filter by no regular expression, so the
   count needs a family of its own.
-- **Depends on:** `regexp-match-batch`.
+- **Depends on:** nothing.
 - **Capabilities:** parquet-fdw, regexp-functions
 - **Size:** an OpenSpec change, with a measurement plan.
 
@@ -417,8 +389,10 @@ forecast of its contract.
   callers in Tessera has worn: the crate now says the memory a compiled
   pattern and a replacement hold (`Regex::memory_usage`,
   `Replacement::memory_usage`), and its engine keeps what its building
-  charged, for the cache of regexp-functions. Simplify it where it has,
-  before the next change of the batch functions adds to it.
+  charged, for the cache of regexp-functions; and it compiles a pattern
+  a second way, without its groups (`Regex::new_without_groups`), for
+  the filters of regexp-functions. Simplify it where it has, before the
+  next change of the batch functions adds to it.
 - **Why:** The rules of contracts: a change that touches a part its
   forecast did not name opens an entry for simplifying that part,
   naming the boundary it crossed; a second departure over the same
@@ -427,7 +401,7 @@ forecast of its contract.
   tell the memory its compiled values hold, which a cache bounded by
   memory needs. The forecast now names what a caller that keeps
   compiled values needs. A second departure over the same boundary
-  comes with the change `regexp-match-batch`: a second way to compile,
+  came with the change `regexp-match-batch`: a second way to compile,
   `Regex::new_without_groups`, for a filter, which touches the parser,
   its forms and the corpus, where the forecast named new calls over the
   same compiled pattern. Its task of the crate made this entry's
@@ -457,7 +431,11 @@ forecast of its contract.
   caller's use rather than a rule of PostgreSQL, or a call shaped by
   Tessera's word of 64 rows, calls for the diagnosis again.
   `regexp-replace-forms` will add to the crate's API too, as its
-  forecast of flags and other functions says.
+  forecast of flags and other functions says, and so would
+  `pg-regex-test-call`, a call that answers only whether a string holds
+  a match: the forecast of other functions names such a call in the
+  search of the match, but as the third change of the API that
+  Tessera's needs bring, it comes after this diagnosis again.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
 - **Size:** small.
@@ -485,9 +463,66 @@ regexp-functions.
   kept in a batch function's call. The flag keeps the compiler free of
   regular expressions: it reads a flag of the description, as it reads
   the others, and any function whose result is an array can take it.
+  The forecast now names a subscript or another form of a call's
+  result: the flag in `tessera/function.h`, the lookup of a call in
+  `runtime/expr.c`, and the steps; not the cache or the entry points.
+  The rest of the forecast held for the change: the crate's API and
+  corpus, the steps, the entry points and the cache's key by the use of
+  a pattern, not the bound of its memory. A second departure over this
+  boundary calls for this entry's diagnosis.
 - **Depends on:** nothing.
 - **Capabilities:** regexp-functions
 - **Size:** small.
+
+### pg-regex-test-call
+
+A call of `pg-regex` that answers only whether a string holds a match.
+A finding of the count of the change `regexp-match-batch`.
+
+- **What:** A call over a batch, such as `Regex::is_match_batch`, that
+  answers for each string whether it holds a match and stops at the
+  first proof of one: the first start found walking back from the
+  string's end, or the first end walking forward from a start. The
+  filters of regexp-functions, `~`, `!~` and `regexp_like`, would call
+  it in place of `Regex::find_batch`, whose answer they read only for
+  whether each string matched.
+- **Why:** On a string that matches, the find goes on past what a test
+  needs: to the leftmost start, where the literals a match begins with
+  give none; and to the longest end of the match. A filter's pattern is
+  compiled without its groups, so there is no division to save. On a
+  string without a match it saves nothing. The count bounded that saving
+  from above over the family `regexp`'s filters: the find's cycles over
+  the strings that match, spread over all the strings, against the end's
+  cycles a row of each case
+  (`docs/benchmarks/2026-12-02-regexp-match-batch`):
+  - `regexp_filter_host`, 4 000 of 200 000 strings matching: 2.2 of
+    102.6 cycles a row, 2 per cent;
+  - `regexp_filter_capture`, the same with `(www\.)?`: 2.3 of 101.5,
+    2 per cent;
+  - `regexp_filter_path`, 19 873 matching: 11.7 of 119.2, 10 per cent;
+  - `regexp_like_q29`, every string matching: 97.8 of 159.6, 61 per
+    cent;
+  - `regexp_filter_not_digits`, 159 610 matching: 142.3 of 205.8, 69
+    per cent.
+
+  Three pass the line of 5 per cent of a filter case's cycles that the
+  maintainer set on 2026-12-02, so the call is an entry with these
+  numbers.
+- **Known:** The bound is from above: it counts all of the find's work
+  on a string that matches, the walk a test needs too, and it counts it
+  in batches of matching strings alone. Only the call's own count shows
+  the saving, which may be far below the bound. The call changes the
+  crate's public API: a requirement of its spec, its documentation, the
+  snapshot of its API, and tests against its model and its corpus,
+  whose world of tests already holds PostgreSQL's answers of a test.
+  The contract's forecast of other functions names a call for whether a
+  match exists, in the search of the match; as the third change of the
+  API that Tessera's needs bring, it waits for the diagnosis of
+  `pg-regex-boundary` again. `pg-regex-check count` already splits a
+  count by the match, so the call's count needs only a mode of its own.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change, with a measurement plan.
 
 ### parquet-scan-readers
 
@@ -3138,6 +3173,43 @@ Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
 
+- **The rows of the core through the step's own call frame, accepted**
+  (`regexp-match-batch`). The rows the core's function computes inside
+  a step of a regular expression go through a call frame of the step's
+  own, in a scratch context reset after each row, and a value's result
+  is copied into the call's memory, so that `regexp_match` and
+  `substring` may return `NULL` and a row's work is freed at once. The
+  family `regexp` counted the cost on `guard_refused`, a pattern the
+  crate refuses, every row the core's: 1.028 to 1.038 of the base's
+  cycles and 1.039 of its instructions, against a control of 0.999,
+  some 42 cycles and 229 instructions a row, 3 to 4 per cent of a row
+  over strings of some 12 bytes and under 1 per cent of a row of URLs
+  (`docs/benchmarks/2026-12-02-regexp-match-batch`); a filter's rows of
+  the core kept their cycles and took some 67 instructions a row more.
+  The maintainer accepted the cost on 2026-12-02. The way not taken:
+  count where the 42 cycles go, the copy of the result or the reset of
+  the scratch context, and, if the reset, reset the context once a
+  word rather than once a row. The maintainer may still place it.
+- **Anchors beside a `|` outside a group, and `^$`, refused by
+  `pg-regex`** (`regexp-match-batch`). The crate takes `^` only as the
+  first character of a pattern with no `|` outside a group, and `$`
+  only as its last, around a pattern that is not empty. So `^a|^b`,
+  which PostgreSQL reads as `^a` or `^b`, and `^$`, a test of an empty
+  string, are refused, and a filter by either stays with the core's
+  function a row at a time; the suites of the filters use patterns the
+  crate takes. Suggested: count how often such patterns appear in
+  filters before adding forms of them, each with its corpus of
+  PostgreSQL's answers.
+- **A filter's pattern refused without its groups near a limit**
+  (`regexp-match-batch`). `Regex::new_without_groups` may refuse for its
+  bound of memory a pattern that `Regex::new` takes, as
+  `^(.*)a(?:a|b){20}$`, whose automaton of the whole pattern is far
+  larger than the sides of its first division. A filter with such a
+  pattern stays with the core's function, though the crate could answer
+  it from the pattern compiled with its groups, as the match does not
+  depend on them. Suggested: a filter whose pattern the second way
+  refuses for a limit alone compiles it with `Regex::new`, once a case
+  shows such a pattern in a filter.
 - **The rows before a pattern is compiled, 1 024 by default**
   (`regexp-replace-batch`). The default of
   `tessera.regexp_compile_rows` was set before compiling was counted.

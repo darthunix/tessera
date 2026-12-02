@@ -304,6 +304,79 @@ automata, and no limit of size could promise that PostgreSQL compiles a
 pattern the crate takes. A caller that must give PostgreSQL's errors
 compiles each pattern in PostgreSQL as well, as `Regex::new` says.
 
+## A pattern compiled without its groups
+
+PostgreSQL compiles a pattern without its groups whenever its caller
+asks for no piece of the match: for `~`, `!~` and `regexp_like`, for
+`regexp_count`, for `regexp_instr` and `regexp_substr` without a
+subexpression, and for `regexp_split_to_table` and
+`regexp_split_to_array`. Its flag `REG_NOSUB` turns every group that
+captures into one that does not, but those a back reference names
+(`removecaptures` in `regcomp.c`). The answer of such a call does not
+depend on how a match would be divided among groups. So the patterns
+the crate refuses only for that division, a quantified group that
+captures, as `(www\.)?`, and `|` over a group that captures, as
+`(a|b)+c` or `(a)|b`, have an answer the crate can give.
+
+[`Regex::new_without_groups`](../../../crates/pg-regex/src/lib.rs) is
+the crate's second way to compile, and its documentation holds its
+rules. Its parser reads each `(` that does not begin `(?:` as `(?:`, so
+the pattern has no group that captures. Its forms are those of
+`Regex::new` with every group not capturing; a back reference stays
+refused, as PostgreSQL keeps the group it names. The value is an
+ordinary `Regex`: its `groups` is 0, `get(0)` holds the bounds of the
+match, and a `Replacement` may read it as it reads any pattern without
+groups. Its tree is one plain part, so a call divides nothing: the
+walks of "The match" answer it.
+
+PostgreSQL decides to drop the groups when it compiles, and the
+decision changes which forms a pattern may take. So the crate makes it
+where it compiles, in the parser beside its forms. The automata, the
+tree and the division do not change: a pattern without groups is a
+plain part, which they already serve.
+
+The limits are those of `Regex::new` but the count of groups: of the
+characters as written, so `(a)` counts three, of the depth of the
+parentheses, and, on the pattern so read, of its size and of the
+memory of its automata and of their building. The two ways build
+other automata, so near a bound of memory one may take what the other
+refuses:
+
+- Without groups, a pattern needs two automata at most, the one of the
+  whole pattern and the one that finds the leftmost start, where
+  `Regex::new` builds two or three more for each concatenation. So 25
+  groups of `(.+)` joined by `/`, which `Regex::new` refuses, are
+  taken.
+- With both anchors, `Regex::new` may check a match by the sides of
+  its tree's first concatenation, where the second way needs the
+  automaton of the whole pattern. So `^(.*)a(?:a|b){20}$` is taken by
+  `Regex::new` and refused without its groups, as the automaton of the
+  whole pattern read forward needs some 2^21 states; the list written
+  by hand holds two more such patterns, `^(.*)(x.{70})$` and
+  `^x(.*)(y[a-z]{30})$`.
+
+A caller that compiles a pattern both ways gets each way's answer or a
+refusal, and leaves a refused pattern to PostgreSQL, as any other.
+
+Refused:
+
+- **A flag of `Regex::new`**, or a call that skips the division over a
+  pattern compiled with its groups. The forms a pattern may take
+  depend on the reading, so a pattern compiled with its groups would
+  still refuse `(www\.)?`.
+- **A type of its own for a test.** The value answers as any pattern
+  without groups, and a second type would double the API for no rule
+  of its own.
+- **A call that answers only whether a string holds a match**, such as
+  `is_match_batch`. It would stop at the first proof of a match: the
+  first start found walking back from the end, or the first end
+  walking forward. Its saving is bounded from above by the find's work
+  on the strings that match: counted over a caller's filters, 2 to 10
+  per cent of their cycles where a tenth of the strings or fewer
+  match, and 61 to 69 per cent where most or all do. Only the call's
+  own count would show the saving itself, and it would be one more item
+  of the public API.
+
 ## PostgreSQL's tree
 
 The crate builds the tree as PostgreSQL's parser does for the forms it
@@ -630,9 +703,11 @@ right by definition.
      characters, and every pattern of up to five of 14 tokens, such as
      `(?:`, `{1,}` and `[b-a]`. For each, PostgreSQL says whether it
      compiles it, and a recognizer of the forms, written apart from the
-     crate's parser, says whether it is of the forms. The crate must
-     refuse each one rejected, take each one of the forms, and take no
-     other;
+     crate's parser, says whether it is of the forms, read with its
+     groups and read with every group not capturing. PostgreSQL drops
+     the groups after it parses, so its verdict holds for both readings.
+     Each way to compile must refuse each one rejected, take each one
+     of the forms by its reading, and take no other;
    - the world of answers. A generator of the tool makes it, written
      beside the recognizer and apart from the crate's parser. Its base
      is every pattern of one to three parts with every shape of up to
@@ -643,7 +718,15 @@ right by definition.
      do not, a `|` outside every group, one anchor alone, and plain
      parts before, between and after two groups. Each pattern is matched
      against every string of up to three characters of `a`, `b`, `é` and
-     a newline, for the bounds of the match and of each group;
+     a newline, for the bounds of the match and of each group. Each
+     pattern `Regex::new` takes is compiled without its groups too, and
+     its match compared with the same answers;
+   - the world of tests, made by the same generator with its groups
+     that capture quantified or under `|`, which only the second way to
+     compile takes, over the same strings, for whether each matches and
+     the bounds of the match. The tool asks them of `regexp_instr` with
+     the subexpression 0, so that PostgreSQL compiles the pattern
+     without its groups, as for `~`;
    - the world of replacements, made by the same generator: one or two
      parts of `a` and `b`, with a group that captures, with both anchors
      and without. Each goes with a dozen replacement texts that cover
@@ -655,13 +738,14 @@ right by definition.
      chosen for each. Among them are query 29's pattern over addresses,
      three groups and more side by side and nested, counts near the
      limit, the edges of brackets, divisions past their budget, and
-     settled states after characters of two to four bytes. As its
-     patterns must be taken, a crate that refuses everything cannot
-     pass.
+     settled states after characters of two to four bytes, and
+     patterns taken for a test alone, as `^https?://(www\.)?([^/]+)/`.
+     Its patterns are compiled both ways where taken. As its patterns
+     must be taken, a crate that refuses everything cannot pass.
 
    The bounds come from `regexp_instr`, converted from characters to
    bytes. The answers are written into files of the crate's tests,
-   under six megabytes, which Rust tests read with no server. So they
+   under seven megabytes, which Rust tests read with no server. So they
    also judge the crate's **mutants**, copies of the code with one
    change each, which the tests must catch. A job of CI makes the files
    again on PostgreSQL 18, 19 and master and fails when they differ
@@ -683,26 +767,34 @@ right by definition.
    from the parsed pattern by code of its own. It decides whether a
    part matches a piece by a table of every part and every piece. It
    divides by trying every `m` of every concatenation: PostgreSQL's rule
-   written as plainly as it can be. It shares only the parser with the
-   crate, as the contract's rule "A reference apart from the engine"
-   asks, and is itself checked against the corpus. Property tests
-   compare the crate with it on patterns and strings drawn past the
-   small worlds, long strings over few letters among them, where the
-   divisions run past their budget. It is compiled for the unit tests
-   and under the feature `model`, off by default and outside the public
-   API, which the fuzz target turns on. The mutants leave it out, as an
-   oracle is not the code under test.
-4. **Fuzzing.** A fuzz target compiles any text as a pattern and walks
-   the patterns taken over any bytes, so that nothing may panic. It
-   compares them with the model over short strings of valid UTF-8.
+   written as plainly as it can be. For a pattern compiled without its
+   groups it decides a test and gives the match's bounds by the same
+   table, from the parsed pattern read so. It shares only the parser
+   with the crate, as the contract's rule "A reference apart from the
+   engine" asks, and is itself checked against the corpus. Property
+   tests compare the crate with it on patterns and strings drawn past
+   the small worlds, long strings over few letters among them, where
+   the divisions run past their budget. It is compiled for the unit
+   tests and under the feature `model`, off by default and outside the
+   public API, which the fuzz target turns on. The mutants leave it out,
+   as an oracle is not the code under test.
+4. **Fuzzing.** A fuzz target compiles any text as a pattern, both
+   ways, and walks the patterns taken over any bytes, so that nothing
+   may panic. It compares them with the model over short strings of
+   valid UTF-8.
 
 ## The tool
 
 `tools/pg-regex-check`, not published, has three commands. `corpus`
 writes the files of answers. `compare` compares the crate with a running
 server. `count` counts the cycles and instructions a byte of a batch
-call, over the strings of a column of a Parquet file. It reads the
-processor's counters with the crate `pmu`. Built with its feature
+call, over the strings of a column of a Parquet file or of a file of
+lines. It reads the processor's counters with the crate `pmu`. With
+`--filter` it compiles the patterns without their groups and counts the
+match alone. Every count of calls is also split by the match: the
+strings are divided by the answer of `find_batch` first, then each part
+is counted apart, which bounds from above what a call that answers only
+whether a string matches could save. Built with its feature
 `steps`, the tool's `count --steps` gives the crate's own count of steps
 instead, which needs no counters. That build refuses to count cycles, as
 counting steps costs time.
@@ -727,9 +819,15 @@ bound was set for these three: twice their earlier cost at most.
 - **Flags, quantifiers that prefer the shortest, back references,
   classes of the locale.** Left to PostgreSQL; each later form comes
   with its corpus of answers.
-- **Other functions of PostgreSQL**, such as `~`, `regexp_match` and
-  `substring` by a pattern. They can share the compiled pattern later;
-  the crate gives the match and the replacement of `regexp_replace`.
+- **Other functions of PostgreSQL that need more than the first
+  match**, such as `regexp_count`, `regexp_matches` and
+  `regexp_split_to_table`, and the forms with a start. The crate gives
+  the first match, its groups and the replacement of `regexp_replace`;
+  `~`, `regexp_like`, `regexp_match` and `substring` by a pattern read
+  them, compiled with or without the groups as PostgreSQL compiles
+  them.
+- **A call that answers only whether a string holds a match**, as
+  above.
 - **Encodings other than UTF-8.**
 - **A C API.** It belongs to the caller, beside its cache of compiled
   patterns.
@@ -754,8 +852,8 @@ bound was set for these three: twice their earlier cost at most.
 - **`crates/pg-regex/README.md`**: the crate's page.
 - **`crates/pg-regex/src/lib.rs`**: the public API, Regex, and the
   crate's documentation.
-- **`crates/pg-regex/src/parse.rs`**: the parser of the forms and the
-  limits of counts and of size.
+- **`crates/pg-regex/src/parse.rs`**: the parser of the forms, its
+  reading without groups, and the limits of counts and of size.
 - **`crates/pg-regex/src/tree.rs`**: PostgreSQL's tree.
 - **`crates/pg-regex/src/literals.rs`**: the literals and their
   searches.
@@ -766,7 +864,8 @@ bound was set for these three: twice their earlier cost at most.
   and CallError.
 - **`crates/pg-regex/src/replace.rs`**: Replacement.
 - **`crates/pg-regex/src/error.rs`**: Refusal.
-- **`crates/pg-regex/src/model.rs`**: the model.
+- **`crates/pg-regex/src/model.rs`**: the model, of a match and of a
+  test.
 - **`crates/pg-regex/src/count.rs`**: the count of a call's work and its
   bound.
 - **`crates/pg-regex/src/properties.rs`**: the property tests.
@@ -798,21 +897,25 @@ bound was set for these three: twice their earlier cost at most.
 
 - **`crates/pg-regex/tests/corpus.rs`**: the refusals and the answers
   against the files of PostgreSQL's answers: the two worlds of
-  refusals, the worlds of answers and of replacements, and the list
-  written by hand.
+  refusals, the worlds of answers, of tests and of replacements, and
+  the list written by hand, each pattern compiled both ways where
+  taken, and the patterns refused by one way alone for a limit
+  bounded.
 - **`crates/pg-regex/src/model.rs`**: the model against the files of
-  answers, of replacements and of the list written by hand.
+  answers, of replacements and of the list written by hand, of a match
+  and of a test.
 - **`crates/pg-regex/src/properties.rs`**: the crate against the model
-  over drawn patterns and strings, a batch against each string alone
-  within the bound of work, calls refused for their room, and the
-  compiled values shared by threads, and a refusal and an answer that
-  own no memory, checked by the compiler.
+  over drawn patterns and strings, of a match and of a test, a batch
+  against each string alone within the bound of work, calls refused for
+  their room, and the compiled values shared by threads, and a refusal
+  and an answer that own no memory, checked by the compiler.
 - **`crates/pg-regex/src/count.rs`**: the work of calls against its
   bound, exactly for small cases: patterns slow for backtracking,
   batches of empty strings, a long string among short ones, divisions
   past their budget, settled states, and replacements.
 - **`crates/pg-regex/src/tests.rs`**: the forms taken, the forms
-  refused and their places, the limits, the time of compiling the
+  refused and their places, both ways, the limits and where the two
+  ways part, the time of compiling the
   largest set of literals, and PostgreSQL's tree.
 - The tests beside the modules: in `automata.rs`, the time of finding
   the settled states, in the release build, and a walker refused for
@@ -822,7 +925,7 @@ bound was set for these three: twice their earlier cost at most.
   candidates down the words, and the automata built; in `replace.rs`,
   the replacement.
 - **`crates/pg-regex/tests/alloc.rs`**: no allocation in a call, under
-  `--cfg count_allocations`.
+  `--cfg count_allocations`, with a pattern compiled either way.
 - **`crates/pg-regex/fuzz/`**: any text and any bytes, in the fuzz
   workflow.
 - **`tools/pg-regex-check/`**: the tool's own tests, which
