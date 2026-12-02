@@ -94,8 +94,9 @@ The entry points `tess_regex_compile`, `tess_regex_free`,
 `pg-regex`. `tess_regex_compile` SHALL compile a pattern and a
 replacement into a value the caller owns until it gives it to
 `tess_regex_free`, or say that the crate refuses the pattern, or that
-the pattern or the replacement is not UTF-8; it SHALL take memory of
-Rust's allocator only, within the crate's limits.
+the pattern or the replacement is longer than 4 000 bytes or is not
+UTF-8; it SHALL take memory of Rust's allocator only, within that
+bound and the crate's limits.
 `tess_text_regexp_find` SHALL find the matches of the selected rows of
 one word of 64 rows of a mask into that value, with a scratch area the
 caller gives of at least a bit for each byte of the longest string,
@@ -103,8 +104,8 @@ return the length of their results, and leave a compressed or external
 value in `rest`. `tess_text_regexp_write` SHALL write the results of
 those rows one after another into a buffer the caller gives of that
 length, and the end of each at the row's place in the word. Finding and
-writing SHALL take no memory. None of the four SHALL raise ERROR or
-call PostgreSQL.
+writing that succeed SHALL take no memory. None of the four SHALL raise
+ERROR or call PostgreSQL.
 
 #### Scenario: A word found and written
 - **WHEN** a test compiles Q29's pattern and `\1`, and finds and writes
@@ -113,17 +114,21 @@ call PostgreSQL.
 - **THEN** each selected string that is not `NULL` gets the crate's
   result, the compressed one is in `rest`, and no call but compiling
   allocates
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::a_word_of_regexp_replace_found_and_written`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_found_and_written_without_memory`
 
 #### Scenario: Patterns refused
 - **WHEN** a test compiles a pattern the crate does not take, and a
   pattern that is not UTF-8
 - **THEN** each is reported refused, and nothing stays allocated
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_patterns_refused`
 
 #### Scenario: Too little room
 - **WHEN** a test finds a word with a scratch area too short for its
   longest string, or writes it into a buffer shorter than the length
   found
 - **THEN** the call fails with a status and writes nothing
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_with_too_little_room`

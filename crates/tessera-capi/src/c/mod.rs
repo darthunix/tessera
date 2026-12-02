@@ -20,6 +20,7 @@ mod float;
 mod int;
 mod mask;
 mod pieces;
+mod regex;
 mod set;
 mod shared_spill;
 mod sort;
@@ -60,6 +61,9 @@ pub use int::{
     tess_kernels_probe, tess_kernels_test_panic,
 };
 pub use mask::Mask;
+pub use regex::{
+    TessRegex, tess_regex_compile, tess_regex_free, tess_text_regexp_find, tess_text_regexp_write,
+};
 pub use set::{tess_int4_in_set, tess_int8_in_set};
 pub use shared_spill::{
     SpillWeights, tess_bloom_add_atomic, tess_round_step, tess_table_spill_add_bytes,

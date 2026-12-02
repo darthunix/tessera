@@ -47,7 +47,7 @@ pub struct TextArg {
 
 /// A column's strings behind their Datums, read through raw pointers
 /// behind one check of the row against the row count.
-struct Datums<'a> {
+pub(super) struct Datums<'a> {
     values: *const u64,
     isnull: *const u8,
     nrows: usize,
@@ -75,7 +75,7 @@ impl Strings for Datums<'_> {
 
 /// A column's strings in the bytes form, read through raw pointers behind
 /// one check of the row against the row count: every string is in place.
-struct Bytes<'a> {
+pub(super) struct Bytes<'a> {
     isnull: *const u8,
     data: *const *const u8,
     lengths: *const u32,
@@ -115,7 +115,7 @@ impl Strings for Constant<&[u8]> {
 }
 
 /// A column of strings in either form.
-enum Column<'a> {
+pub(super) enum Column<'a> {
     Datums(Datums<'a>),
     Bytes(Bytes<'a>),
 }
@@ -125,17 +125,19 @@ enum Column<'a> {
 macro_rules! with_column {
     ($column:expr, |$source:ident| $body:expr) => {
         match $column {
-            Column::Datums(column) => {
+            $crate::c::text::Column::Datums(column) => {
                 let $source = &column;
                 $body
             }
-            Column::Bytes(column) => {
+            $crate::c::text::Column::Bytes(column) => {
                 let $source = &column;
                 $body
             }
         }
     };
 }
+
+pub(super) use with_column;
 
 /// A call's argument: a column of either form or a scalar's bytes, a loop
 /// for each.
@@ -236,7 +238,7 @@ unsafe fn input<'a>(arg: *const TextArg, nrows: usize) -> Result<Input<'a>> {
 ///
 /// As the module documentation says of an argument.
 #[inline]
-unsafe fn column<'a>(arg: *const TextArg, nrows: usize) -> Result<Column<'a>> {
+pub(super) unsafe fn column<'a>(arg: *const TextArg, nrows: usize) -> Result<Column<'a>> {
     // SAFETY: the caller's contract.
     unsafe {
         let arg = arg.as_ref().context("a null text argument")?;
@@ -256,7 +258,7 @@ unsafe fn column<'a>(arg: *const TextArg, nrows: usize) -> Result<Column<'a>> {
 /// `bytes` must point to `len` bytes, unchanged for `'a`, or be anything
 /// when `len` is 0.
 #[inline]
-unsafe fn bytes<'a>(bytes: *const c_char, len: usize) -> Result<&'a [u8]> {
+pub(super) unsafe fn bytes<'a>(bytes: *const c_char, len: usize) -> Result<&'a [u8]> {
     if len == 0 {
         return Ok(&[]);
     }

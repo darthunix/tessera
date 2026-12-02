@@ -9,7 +9,7 @@
       `parquet-pattern-clauses`, and the preamble's sentence of the
       order; the contract of the new part. Check: `openspec validate
       regexp-replace-batch --strict`; `.github/scripts/check-specs.sh`
-- [ ] 1.2 In a pull request of its own, before the code, by the
+- [x] 1.2 In a pull request of its own, before the code, by the
       maintainer's decision of 2026-12-02: the accepted bound A4 of the
       open change `bounded-rust-calls` gains a regular expression of
       `pg-regex` over one value, its compiling within the crate's limits
@@ -32,7 +32,7 @@
       replacement hold, documented and tested; the snapshot of the
       public API made again. Check: `make rust-check`; `cargo public-api
       -p pg-regex -sss` against the snapshot, as CI runs it
-- [ ] 2.3 The entry points of `tessera-capi` over `pg-regex`:
+- [x] 2.3 The entry points of `tessera-capi` over `pg-regex`:
       `tess_regex_compile`, `tess_regex_free`, `tess_text_regexp_find`
       and `tess_text_regexp_write`, declared in `tessera/text.h`; their
       lines in `.github/entry-points.txt`; the exception of the compiled

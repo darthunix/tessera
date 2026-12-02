@@ -109,6 +109,8 @@ tess_parquet_text                        batch     A4
 tess_parquet_text_size                   batch     A2 A4
 tess_parquet_values                      batch     A2
 tess_parquet_window_test                 batch     A2 A4
+tess_regex_compile                       constant  A4
+tess_regex_free                          constant
 tess_round_step                          constant
 tess_rows_init                           constant
 tess_rows_layout                         constant
@@ -216,6 +218,8 @@ tess_text_compare                        batch     A4
 tess_text_lengths                        batch     A4
 tess_text_like                           batch     A4
 tess_text_pieces                         batch     A4
+tess_text_regexp_find                    batch     A4
+tess_text_regexp_write                   batch     A4
 tess_text_sort_words                     batch
 tess_text_starts_with                    batch     A4
 tess_timestamp_add_interval              batch

@@ -1,6 +1,8 @@
 /*
  * Strings as the text functions read them: the C entry points of the Rust
- * kernels (tessera_kernels::text) for kernels/text.c. A string is read in
+ * kernels (tessera_kernels::text) for kernels/text.c, and those of
+ * regexp_replace over the crate pg-regex for kernels/regexp.c, a word of
+ * 64 rows a call. A string is read in
  * place behind its Datum, a varlena of either header, or from a column in
  * the bytes form (tessera/batch.h), whose strings are all in place; a
  * compressed or external value is left in rest, for the caller to unpack
@@ -12,7 +14,7 @@
  * PostgreSQL, and return a status. They read the selected rows alone,
  * whose NULL flags and non-NULL values must be initialized; a scalar
  * argument must be read in place (unpacked by the caller). Every mask has
- * the selection's row count, and so has every array.
+ * the selection's row count, and so has every array but those of a word.
  */
 #ifndef TESSERA_TEXT_H
 #define TESSERA_TEXT_H
@@ -151,5 +153,74 @@ extern TessStatusCode tess_text_sort_words(const TessTextArg *column,
 										   TessRowMask *non_nulls,
 										   TessRowMask *rest,
 										   TessStatus *status);
+
+/*
+ * A pattern and a replacement of regexp_replace(text, text, text)
+ * compiled by the crate pg-regex, with the room of the answers of one
+ * word's strings: memory of Rust's allocator, not of a memory context.
+ */
+typedef struct TessRegex TessRegex;
+
+/*
+ * Compile pattern_len bytes of pattern and replacement_len bytes of
+ * replacement into *regex, which the caller owns until it gives it to
+ * tess_regex_free, and the bytes it holds into *memory; a NULL *regex
+ * and a *memory of 0 when either is longer than 4 000 bytes or is not
+ * UTF-8, or the crate refuses the pattern. The one call of these that
+ * allocates, once a pattern: Rust's allocator aborts the process when
+ * memory runs out, and the bound of 4 000 bytes and the crate's limits
+ * bound what compiling asks.
+ */
+extern TessStatusCode tess_regex_compile(const char *pattern,
+										 Size pattern_len,
+										 const char *replacement,
+										 Size replacement_len,
+										 TessRegex **regex,
+										 Size *memory,
+										 TessStatus *status);
+
+/* Free a value of tess_regex_compile; NULL does nothing. */
+extern void tess_regex_free(TessRegex *regex);
+
+/*
+ * The answers of the strings of word `word` of rows, its rows 64 * word
+ * to 64 * word + 63, put into regex, and the bytes of all their results
+ * into *length. Word `word` of non_nulls gets the selected rows without
+ * NULL, and that of rest those of them whose string is not in place; the
+ * other words of both masks are left as they were. scratch holds
+ * scratch_words words, written before the call to any value: one for
+ * each 64 bytes of the longest string in place, and one more. A shorter
+ * scratch, or a word past the mask, fails the call, which then writes
+ * nothing. A call that succeeds takes no memory.
+ */
+extern TessStatusCode tess_text_regexp_find(TessRegex *regex,
+											const TessTextArg *column,
+											const TessRowMask *rows,
+											uint32 word,
+											uint64 *scratch,
+											Size scratch_words,
+											Size *length,
+											TessRowMask *non_nulls,
+											TessRowMask *rest,
+											TessStatus *status);
+
+/*
+ * The results of the rows the last tess_text_regexp_find of regex found,
+ * with the same column, rows and word, written one after another into
+ * buffer, buffer_len bytes written before the call to any value, and the
+ * end of each, in bytes from the buffer's start, into ends[i], i the
+ * row's place in the word: ends has 64 slots, and those of the other rows
+ * are left as they were. A buffer shorter than the length found, or a
+ * word past the mask, fails the call, which then writes nothing. A
+ * call that succeeds takes no memory.
+ */
+extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
+											 const TessTextArg *column,
+											 const TessRowMask *rows,
+											 uint32 word,
+											 char *buffer,
+											 Size buffer_len,
+											 Size *ends,
+											 TessStatus *status);
 
 #endif							/* TESSERA_TEXT_H */
