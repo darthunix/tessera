@@ -1,0 +1,58 @@
+{
+  "meta": {
+    "id": "TKVoye",
+    "command": "check",
+    "modes": [
+      "off",
+      "on",
+      "duckdb"
+    ],
+    "files": [
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet"
+    ],
+    "rows": 99997496,
+    "workers": 0,
+    "work_mem": "2GB",
+    "timeout_s": 300,
+    "deadline_s": 0,
+    "tries": 1,
+    "head": "edfaa5495f44",
+    "postgres": "PostgreSQL 19rc2",
+    "duckdb": "1.2.0",
+    "started": "2026-12-02 14:37:32.287036+07",
+    "power": "AC Power",
+    "counters": false,
+    "duckdb_threads": 1
+  },
+  "checks": [
+    {
+      "query": 29,
+      "answers": [
+        {
+          "mode": "off",
+          "verdict": "reference",
+          "rows": 25,
+          "seconds": 166.671253083,
+          "contained": false
+        },
+        {
+          "mode": "on",
+          "verdict": "same",
+          "rows": 25,
+          "seconds": 22.891153625,
+          "contained": false
+        },
+        {
+          "mode": "duckdb",
+          "verdict": {
+            "known": "DuckDB's regular expressions match no newline with '.', PostgreSQL's do, and some values of Referer hold one"
+          },
+          "rows": 25,
+          "seconds": 35.497834458,
+          "contained": true
+        }
+      ]
+    }
+  ],
+  "times": []
+}

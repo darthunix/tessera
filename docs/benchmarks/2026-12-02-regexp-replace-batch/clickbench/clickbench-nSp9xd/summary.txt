@@ -1,0 +1,4 @@
+nSp9xd on w0 (1 file), counts
+query   cycles G instructions G   spread   workers
+Q29      103.801        411.563    0.1 %         -
+sum      103.801        411.563   over 1 of 1 queries; medians of 5 readings a query, each after one that warms up

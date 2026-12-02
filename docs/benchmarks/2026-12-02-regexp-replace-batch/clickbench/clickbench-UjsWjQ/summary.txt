@@ -1,0 +1,4 @@
+UjsWjQ duckdb w0 t1 (1 file), counts
+query   cycles G instructions G   spread   workers
+Q29      156.990       1038.748    0.4 %         -
+sum      156.990       1038.748   over 1 of 1 queries; medians of 5 readings a query, each after one that warms up

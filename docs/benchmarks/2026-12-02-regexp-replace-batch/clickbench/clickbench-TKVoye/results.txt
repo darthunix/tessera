@@ -1,0 +1,4 @@
+tessera-clickbench check, off,on,duckdb w0 t1 (1 file), modes off,on,duckdb, timeout 300 s
+Q29  off           25 rows   166.671 s  reference
+Q29  on            25 rows    22.891 s  same
+Q29  duckdb        25 rows    35.498 s  same under DuckDB's rule: DuckDB's regular expressions match no newline with '.', PostgreSQL's do, and some values of Referer hold one, rows past the cut among the full result's

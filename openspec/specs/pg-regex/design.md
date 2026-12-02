@@ -596,9 +596,14 @@ and over drawn patterns and batches in a property test.
 ## Errors
 
 Compiling takes memory, for the parser's tree, the expressions and the
-automata, within the limits. It allocates through Rust's allocator,
-which aborts the process when memory runs out, rather than return an
-error. A refusal is a small value, a
+automata, within the limits. A compiled pattern and a replacement say
+how many bytes they keep,
+[`Regex::memory_usage`](../../../crates/pg-regex/src/lib.rs) and
+[`Replacement::memory_usage`](../../../crates/pg-regex/src/replace.rs),
+so that a caller that keeps them, as in a cache of compiled patterns,
+can bound the memory they hold together. Compiling allocates through
+Rust's allocator, which aborts the process when memory runs out,
+rather than return an error. A refusal is a small value, a
 [`Refusal`](../../../crates/pg-regex/src/error.rs), whose kind and
 place [`Regex::new`](../../../crates/pg-regex/src/lib.rs) describes. A
 call takes no memory: its walks read the automata and write only what

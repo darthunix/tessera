@@ -70,7 +70,8 @@ so that a fault of the tree or the division cannot hide in both.
   by a pattern.** New calls over the same compiled pattern; the match
   without the division where no group is asked for.
 - **A C API.** Entry points in the C API of Tessera over this crate's
-  calls; not this crate.
+  calls; of this crate, only what a caller that keeps compiled values
+  needs to bound them, as the memory they hold.
 - **A new major version of `regex-automata`.** The building and the
   walks of the automata and the snapshot of the public API; not the
   parser, the tree or the division.

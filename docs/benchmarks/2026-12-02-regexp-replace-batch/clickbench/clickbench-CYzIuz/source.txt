@@ -1,0 +1,37 @@
+HEAD edfaa5495f44
+command check
+modes off,on
+workers 0
+work_mem 2GB
+timeout 300 s
+deadline 0 s
+tries 1
+counters false
+duckdb threads Some(1)
+pg_config /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/bin/pg_config
+postgres PostgreSQL 20devel
+pg_duckdb none
+started 2026-12-02 14:47:32.286245+07
+power AC Power
+load average { 3.10 3.25 2.82 }
+rows 10000000
+files:
+     122446530  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_0.parquet
+     101513258  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_10.parquet
+      85766533  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_20.parquet
+     124187913  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_30.parquet
+     142508647  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_40.parquet
+     245339079  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_50.parquet
+     143594342  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_60.parquet
+     128851017  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_70.parquet
+     135714790  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_80.parquet
+     179154543  /Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_90.parquet
+sha256:
+  7f75d11be7d9c37eebbdd966802fbfff47274cd255cf971a6902ccfcdec8861a  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/lib/postgresql/tessera.dylib
+  a5e8448738a352a4e3d06160f65d8b2f11e7d7f0a00e0ffccddcb363eb0a5afd  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/lib/postgresql/tessera_nodes.dylib
+  40a86543ce310aa289cf384310eb7ac3d03b3bbfe1408b74982684c7986c85d7  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/lib/postgresql/tessera_kernels.dylib
+  9f15991140e7914ceb06be9502b0aabac48b85067585d3f9576384888f97cb94  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/lib/postgresql/libtessera_runtime.a
+  063e52ce31475679d6f666150a2d99fcaf4485f8e44113eb4564090fa2439ef6  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/bin/postgres
+  9f09697f7e7864d8eccb39b14bbc51aae57a73cc4102a7f2d9340341481c3082  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/lib/postgresql/tessera_parquet.dylib
+  missing  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/lib/postgresql/pg_duckdb.dylib
+  missing  /Users/darthunix/git/tessera-regexp-replace-batch/target/pg/master/lib/postgresql/pg_pmu.dylib

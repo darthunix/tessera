@@ -1,0 +1,3 @@
+tessera-clickbench check, off,on w0 (10 files), modes off,on, timeout 300 s
+Q29  off           14 rows    27.605 s  reference
+Q29  on            14 rows    25.513 s  same
