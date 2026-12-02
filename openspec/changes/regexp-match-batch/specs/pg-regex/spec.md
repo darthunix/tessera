@@ -26,16 +26,21 @@ bounds for a group.
   up to three characters of `a`, `b`, `é` and a newline
 - **THEN** whether each string holds a match, and the bounds of the
   match, are what PostgreSQL gives, read from its corpus of answers
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_tests`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Every pattern of Regex::new
 - **WHEN** every pattern of the world of answers and of the list
   written by hand that `Regex::new` takes is compiled for a test too
   and matched against the same strings
-- **THEN** it is taken, its answers have no group, and whether each
-  string holds a match and the bounds of the match are those of the
-  corpus of answers
-- **Verified by:** pending
+- **THEN** it is taken, unless it passes a limit of the second way
+  alone, its answers have no group, and whether each string holds a
+  match and the bounds of the match are those of the corpus of answers
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_answers`;
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: The forms of a test over the worlds of refusals
 - **WHEN** every pattern of the two worlds of refusals is compiled for
@@ -44,7 +49,10 @@ bounds for a group.
   one that the recognizer of the forms, reading its groups as groups
   that do not capture, calls a form is taken unless it passes a limit,
   and each one taken is one it calls a form
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_refusals_by_characters`;
+  `crates/pg-regex/tests/corpus.rs::the_world_of_refusals_by_tokens`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Patterns taken for a test alone
 - **WHEN** the patterns `^https?://(www\.)?([^/]+)/`, `(a|b)+c`,
@@ -55,7 +63,9 @@ bounds for a group.
   back reference, and whether each string holds a match and the bounds
   of the match are what PostgreSQL gives, read from its corpus of
   answers
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: A test as the model
 - **WHEN** patterns of the forms of a test, drawn at random past the

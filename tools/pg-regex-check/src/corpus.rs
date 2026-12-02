@@ -9,7 +9,9 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use postgres::Client;
 
-use crate::forms::{answers_world, recognize, replacement_world};
+use crate::forms::{
+    answers_world, recognize, recognize_without_groups, replacement_world, tests_world,
+};
 use crate::hand;
 
 /// The first world of refusals: every pattern of up to four of these
@@ -249,6 +251,7 @@ pub fn write(client: &mut Client, out: &Path) -> Result<()> {
             refusals(client, TOKENS, TOKENS_LENGTH)?,
         ),
         ("answers.txt", answers_file(client)?),
+        ("tests.txt", tests_file(client)?),
         ("replacements.txt", replacements_file(client)?),
         ("hand.txt", hand_file(client)?),
     ];
@@ -261,25 +264,33 @@ pub fn write(client: &mut Client, out: &Path) -> Result<()> {
 
 /// A file of a world of refusals: a letter for each pattern, in the order
 /// of [`strings`]: `T`, PostgreSQL compiles it and it is of the forms;
-/// `O`, PostgreSQL compiles it and it is not; `S`, PostgreSQL rejects it
-/// for its syntax.
+/// `W`, PostgreSQL compiles it and it is of the forms only with its
+/// groups read as groups that do not capture; `O`, PostgreSQL compiles
+/// it and it is of neither; `S`, PostgreSQL rejects it for its syntax.
+/// PostgreSQL reads a pattern's syntax before it drops the groups of a
+/// caller that asks for none, so its verdict is one for both readings.
 fn refusals(client: &mut Client, tokens: &[&str], length: usize) -> Result<String> {
     let patterns = strings(tokens, length);
     let verdicts = verdicts(client, &patterns)?;
     let mut letters = String::with_capacity(patterns.len());
     for (pattern, verdict) in patterns.iter().zip(&verdicts) {
         let taken = recognize(pattern).is_some();
-        letters.push(match (verdict, taken) {
-            (Verdict::Compiles, true) => 'T',
-            (Verdict::Compiles, false) => 'O',
-            (Verdict::Syntax, false) => 'S',
-            (Verdict::Syntax, true) => {
-                bail!("{pattern:?} is of the forms, and PostgreSQL rejects it")
+        let tested = recognize_without_groups(pattern);
+        letters.push(match (verdict, taken, tested) {
+            (Verdict::Compiles, true, true) => 'T',
+            (Verdict::Compiles, false, true) => 'W',
+            (Verdict::Compiles, false, false) => 'O',
+            (Verdict::Compiles, true, false) => {
+                bail!("{pattern:?} is of the forms with its groups and not without them")
+            }
+            (Verdict::Syntax, false, false) => 'S',
+            (Verdict::Syntax, ..) => {
+                bail!("{pattern:?} is of the forms, with or without its groups, and PostgreSQL rejects it")
             }
             // Short patterns never reach PostgreSQL's measure; one that
             // did would need a letter of its own, the crate not following
             // that measure.
-            (Verdict::TooComplex, _) => bail!("PostgreSQL finds {pattern:?} too complex"),
+            (Verdict::TooComplex, ..) => bail!("PostgreSQL finds {pattern:?} too complex"),
         });
     }
     let mut text = header(
@@ -297,14 +308,43 @@ fn refusals(client: &mut Client, tokens: &[&str], length: usize) -> Result<Strin
 /// pattern, then the answer for each string of the world, in the order of
 /// [`strings`], joined by tabs.
 fn answers_file(client: &mut Client) -> Result<String> {
-    let strings = strings(STRING_ALPHABET, ANSWER_LENGTH);
-    let mut text = header(
+    matches_file(
+        client,
         "the match and the groups of every pattern of the world of answers on every string",
-        &world(STRING_ALPHABET, ANSWER_LENGTH),
-    );
-    for pattern in answers_world() {
-        let Some(groups) = recognize(&pattern) else {
-            bail!("{pattern:?} of the world is not of the forms");
+        answers_world(),
+        recognize,
+    )
+}
+
+/// `tests.txt`: as `answers.txt`, for the world of tests, whose patterns
+/// are of the forms only without their groups: the bounds of the match
+/// alone, asked of `regexp_instr` with the subexpression 0, for which
+/// PostgreSQL compiles a pattern without its groups, as for `~`.
+fn tests_file(client: &mut Client) -> Result<String> {
+    matches_file(
+        client,
+        "the match of every pattern of the world of tests, compiled without its groups, on every string",
+        tests_world(),
+        |pattern| (recognize(pattern).is_none() && recognize_without_groups(pattern)).then_some(0),
+    )
+}
+
+/// A file of matches over the strings of the world of answers: its
+/// header, then a line for each of `patterns`, the pattern, then the
+/// answer for each string, in the order of [`strings`], joined by tabs.
+/// `groups` gives the groups asked of a pattern, none for one not of the
+/// world.
+fn matches_file(
+    client: &mut Client,
+    what: &str,
+    patterns: Vec<String>,
+    groups: impl Fn(&str) -> Option<usize>,
+) -> Result<String> {
+    let strings = strings(STRING_ALPHABET, ANSWER_LENGTH);
+    let mut text = header(what, &world(STRING_ALPHABET, ANSWER_LENGTH));
+    for pattern in patterns {
+        let Some(groups) = groups(&pattern) else {
+            bail!("{pattern:?} of the world is not of its forms");
         };
         text.push_str(&escape(&pattern));
         for answer in answers(client, &pattern, groups, &strings)? {
@@ -343,7 +383,9 @@ fn replacements_file(client: &mut Client) -> Result<String> {
 /// `hand.txt`: the list written by hand. A line `refuse`, then a pattern
 /// that must be refused; a line `match`, then a pattern, a string and the
 /// answer; a line `replace`, then a pattern, a string, a replacement and
-/// the replaced string.
+/// the replaced string; a line `test`, then a pattern taken only without
+/// its groups, a string and the bounds of the match, asked as for
+/// `tests.txt`.
 fn hand_file(client: &mut Client) -> Result<String> {
     let mut text = header("the list written by hand", &[]);
     for pattern in hand::REFUSED {
@@ -374,6 +416,20 @@ fn hand_file(client: &mut Client) -> Result<String> {
                     escape(result)
                 )?;
             }
+        }
+    }
+    for (pattern, strings) in hand::tested() {
+        if !recognize_without_groups(&pattern) {
+            bail!("{pattern:?} of the list is not of the forms of a test");
+        }
+        let answers = answers(client, &pattern, 0, &strings)?;
+        for (string, answer) in strings.iter().zip(&answers) {
+            writeln!(
+                text,
+                "test\t{}\t{}\t{answer}",
+                escape(&pattern),
+                escape(string)
+            )?;
         }
     }
     Ok(text)

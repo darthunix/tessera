@@ -13,6 +13,19 @@ const SPECIAL: &[char] = &[
 /// aside, which short patterns never reach), and how many groups capture
 /// in it.
 pub fn recognize(pattern: &str) -> Option<usize> {
+    read(pattern, true)
+}
+
+/// Whether `pattern` is made of the forms the crate takes for a test of
+/// a match, its limits aside: every group read as a group that does not
+/// capture, as PostgreSQL reads it when its caller asks for no group.
+pub fn recognize_without_groups(pattern: &str) -> bool {
+    read(pattern, false).is_some()
+}
+
+/// The recognizer: with `capture` false, a `(` not followed by `?:` is
+/// read as `(?:`.
+fn read(pattern: &str, capture: bool) -> Option<usize> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut body = &chars[..];
     let start = body.first() == Some(&'^');
@@ -39,6 +52,7 @@ pub fn recognize(pattern: &str) -> Option<usize> {
         chars: body,
         at: 0,
         groups: 0,
+        capture,
     };
     let bars = reader.alternation()?.1;
     if reader.at != body.len() || ((start || end) && bars) {
@@ -51,6 +65,8 @@ struct Reader<'c> {
     chars: &'c [char],
     at: usize,
     groups: usize,
+    /// Whether a `(` not followed by `?:` captures.
+    capture: bool,
 }
 
 impl Reader<'_> {
@@ -156,8 +172,8 @@ impl Reader<'_> {
                     self.at += 2;
                     false
                 } else {
-                    self.groups += 1;
-                    true
+                    self.groups += usize::from(self.capture);
+                    self.capture
                 };
                 let (inside, _) = self.alternation()?;
                 if self.peek() != Some(')') {
@@ -253,12 +269,6 @@ fn range(low: char, high: char) -> bool {
 /// longer patterns, so that the world stays small.
 pub fn answers_world() -> Vec<String> {
     let mut patterns = Vec::new();
-    let pieces = |atoms: &[&str], quantifiers: &[&str]| -> Vec<String> {
-        atoms
-            .iter()
-            .flat_map(|atom| quantifiers.iter().map(move |q| format!("{atom}{q}")))
-            .collect()
-    };
     let short = pieces(
         &["a", "b", ".", "[^a]", "(?:ab)", "(?:a|b)"],
         &["", "?", "*", "+"],
@@ -268,7 +278,7 @@ pub fn answers_world() -> Vec<String> {
     for (count, pieces) in [(1, &short), (2, &middle), (3, &long)] {
         for sequence in sequences(pieces, count) {
             for groups in group_sets(count) {
-                let body = render(&sequence, &groups);
+                let body = render(&sequence, &groups, None);
                 patterns.push(body.clone());
                 patterns.push(format!("^{body}$"));
             }
@@ -282,7 +292,7 @@ pub fn answers_world() -> Vec<String> {
                 .into_iter()
                 .filter(|groups| groups.len() < 2)
             {
-                let body = render(&sequence, &groups);
+                let body = render(&sequence, &groups, None);
                 patterns.push(format!("^{body}"));
                 patterns.push(format!("{body}$"));
             }
@@ -365,6 +375,66 @@ pub fn answers_world() -> Vec<String> {
     patterns
 }
 
+/// The patterns of the world of tests, which the crate takes only with
+/// their groups read as groups that do not capture: the shapes of the
+/// world of answers with a group that captures quantified or under a
+/// `|`. One piece, or two of fewer atoms, with up to two groups, one of
+/// them quantified, with and without both anchors; a `|` over one or two
+/// groups; a quantified group that holds a `|`, with and without both
+/// anchors; and a group under a `|` inside a group, before a piece, with
+/// and without both anchors.
+pub fn tests_world() -> Vec<String> {
+    let mut patterns = Vec::new();
+    let short = pieces(
+        &["a", "b", ".", "[^a]", "(?:ab)", "(?:a|b)"],
+        &["", "?", "*", "+"],
+    );
+    let long = pieces(&["a", "b"], &["", "*"]);
+    let small = pieces(&["a", "b", "(?:ab)"], &["", "?", "*"]);
+    for (count, pieces) in [(1, &short), (2, &long)] {
+        for sequence in sequences(pieces, count) {
+            for groups in group_sets(count) {
+                for quantified in 0..groups.len() {
+                    for quantifier in ["?", "*", "+"] {
+                        let body = render(&sequence, &groups, Some((quantified, quantifier)));
+                        patterns.push(body.clone());
+                        patterns.push(format!("^{body}$"));
+                    }
+                }
+            }
+        }
+    }
+    for x in &small {
+        for y in &small {
+            // Anchors with a `|` outside every group are not of the forms.
+            patterns.push(format!("({x})|{y}"));
+            patterns.push(format!("{x}|({y})"));
+            patterns.push(format!("({x})|({y})"));
+            let mut bodies: Vec<String> = ["?", "*", "+"]
+                .iter()
+                .map(|q| format!("({x}|{y}){q}"))
+                .collect();
+            for z in ["a", "b*"] {
+                bodies.push(format!("(?:({x})|{y}){z}"));
+                bodies.push(format!("({x}|({y})){z}"));
+            }
+            for body in bodies {
+                patterns.push(body.clone());
+                patterns.push(format!("^{body}$"));
+            }
+        }
+    }
+    patterns
+}
+
+/// Every piece of one of `atoms` and one of `quantifiers`.
+fn pieces(atoms: &[&str], quantifiers: &[&str]) -> Vec<String> {
+    atoms
+        .iter()
+        .flat_map(|atom| quantifiers.iter().map(move |q| format!("{atom}{q}")))
+        .collect()
+}
+
 /// The patterns of the world of replacements: one or two pieces of `a`
 /// and `b`, with at least one group that captures, with and without both
 /// anchors.
@@ -380,7 +450,7 @@ pub fn replacement_world() -> Vec<String> {
                 .into_iter()
                 .filter(|groups| !groups.is_empty())
             {
-                let body = render(&sequence, &groups);
+                let body = render(&sequence, &groups, None);
                 patterns.push(body.clone());
                 patterns.push(format!("^{body}$"));
             }
@@ -429,15 +499,32 @@ fn group_sets(count: usize) -> Vec<Vec<(usize, usize)>> {
 }
 
 /// The pattern of `sequence` with a `(` before and a `)` after each run,
-/// the longer of two runs that start or end together outside.
-fn render(sequence: &[String], groups: &[(usize, usize)]) -> String {
+/// the longer of two runs that start or end together outside, and with
+/// `quantified`, a quantifier after the `)` of one of the runs, by its
+/// index in `groups`; of two over one run, the first is inside.
+fn render(
+    sequence: &[String],
+    groups: &[(usize, usize)],
+    quantified: Option<(usize, &str)>,
+) -> String {
     let mut text = String::new();
     for (i, piece) in sequence.iter().enumerate() {
         let opens = groups.iter().filter(|&&(first, _)| first == i).count();
         text.push_str(&"(".repeat(opens));
         text.push_str(piece);
-        let closes = groups.iter().filter(|&&(_, last)| last == i).count();
-        text.push_str(&")".repeat(closes));
+        // The inner run closes first: the one that starts later.
+        let mut closes: Vec<usize> = (0..groups.len())
+            .filter(|&run| groups[run].1 == i)
+            .collect();
+        closes.sort_by_key(|&run| (std::cmp::Reverse(groups[run].0), run));
+        for run in closes {
+            text.push(')');
+            if let Some((quantified, quantifier)) = quantified
+                && quantified == run
+            {
+                text.push_str(quantifier);
+            }
+        }
     }
     text
 }
@@ -473,6 +560,23 @@ mod tests {
         ] {
             assert!(recognize(pattern).is_none(), "{pattern:?}");
         }
+        // Without groups: the forms refused only for a group that
+        // captures are taken, a back reference and the rest are not.
+        for pattern in [
+            r"^https?://(www\.)?([^/]+)/",
+            "(a)*",
+            "(a)|b",
+            "a|(b)",
+            "((a)|b)*",
+            "(a|b)+c",
+            "^(a|b)?$",
+        ] {
+            assert!(recognize(pattern).is_none(), "{pattern:?}");
+            assert!(recognize_without_groups(pattern), "{pattern:?}");
+        }
+        for pattern in [r"(a)\1", "^(a)|b", "(a)|b$", "(a)**", "(?=a)", "()", "(a"] {
+            assert!(!recognize_without_groups(pattern), "{pattern:?}");
+        }
     }
 
     #[test]
@@ -481,9 +585,15 @@ mod tests {
         assert_eq!(group_sets(2).len(), 10);
         assert_eq!(group_sets(3).len(), 27);
         assert_eq!(
-            render(&["a".into(), "b".into()], &[(0, 1), (0, 0)]),
+            render(&["a".into(), "b".into()], &[(0, 1), (0, 0)], None),
             "((a)b)"
         );
+        let ab = ["a".into(), "b".into()];
+        assert_eq!(render(&ab, &[(0, 1), (0, 0)], Some((1, "*"))), "((a)*b)");
+        assert_eq!(render(&ab, &[(0, 1), (0, 0)], Some((0, "?"))), "((a)b)?");
+        assert_eq!(render(&ab, &[(0, 0), (0, 0)], Some((0, "+"))), "((a)+)b");
+        assert_eq!(render(&ab, &[(0, 0), (0, 0)], Some((1, "+"))), "((a))+b");
+        assert_eq!(render(&ab, &[(0, 0), (1, 1)], Some((1, "?"))), "(a)(b)?");
     }
 
     #[test]
@@ -510,8 +620,19 @@ mod tests {
             let mut seen = std::collections::HashSet::new();
             for pattern in world {
                 assert!(recognize(&pattern).is_some(), "{pattern:?}");
+                assert!(recognize_without_groups(&pattern), "{pattern:?}");
                 assert!(seen.insert(pattern.clone()), "{pattern:?} twice");
             }
+        }
+        // The world of tests holds only the forms of a test alone.
+        let mut seen = std::collections::HashSet::new();
+        for pattern in tests_world() {
+            assert!(recognize(&pattern).is_none(), "{pattern:?}");
+            assert!(recognize_without_groups(&pattern), "{pattern:?}");
+            assert!(seen.insert(pattern.clone()), "{pattern:?} twice");
+        }
+        for pattern in ["(a*)?", "^((a)b*)+$", "(?:(b)|a?)b*", "(a|(?:ab)*)+"] {
+            assert!(seen.contains(pattern), "{pattern:?}");
         }
     }
 }
