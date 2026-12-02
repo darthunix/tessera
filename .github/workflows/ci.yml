@@ -286,7 +286,7 @@ jobs:
       - name: The public API against its snapshot
         run: |
           cargo +"$API_TOOLCHAIN" public-api -p pg-regex -sss > target/pg-regex-public-api.txt
-          diff -u openspec/changes/pg-regex/public-api.txt target/pg-regex-public-api.txt
+          diff -u openspec/specs/pg-regex/public-api.txt target/pg-regex-public-api.txt
 
   # The crate pmu alone, as its contract asks ("Free of Tessera", "A small
   # surface"), in the cells a runner can reach. Its tests as the only

@@ -86,8 +86,8 @@ change's finding of the clause pass next, done as
 `parquet-clause-pass`. On 2026-11-30, after a profile of ClickBench's
 Q29, he took `pg-regex` out of turn, an engine of regular expressions
 with PostgreSQL's answers as a crate of its own, and placed
-`regexp-replace-batch`, Tessera's batch function on it, after it. The
-queue:
+`regexp-replace-batch`, Tessera's batch function on it, after it; the
+first was done as the capability pg-regex. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -264,27 +264,6 @@ faults, and S3R makes each race a case with a name.
 
 ## Entries
 
-### pg-regex
-
-An engine of regular expressions with PostgreSQL's answers, a crate of
-its own. It is the change `pg-regex`.
-
-- **What:** The crate `pg-regex`, meant for use outside Tessera, which
-  compiles a pattern of PostgreSQL's advanced syntax when it is made of
-  the forms it takes and refuses every other, finds over a batch of
-  strings the match and the groups PostgreSQL finds, and writes the
-  string `regexp_replace` returns, with no memory taken by a call; a
-  tool that puts PostgreSQL's answers into its tests.
-- **Why:** ClickBench's Q29 groups by a `regexp_replace` of `Referer`
-  and took 178.5 s with Tessera on 2026-11-30, about 800 billion
-  cycles against pg_duckdb's 156.5 billion; 87 per cent of it is the
-  core's function, a row at a time. The engines of the Rust ecosystem
-  divide a match among its groups by Perl's rule, not PostgreSQL's.
-- **Known:** The design of the change.
-- **Depends on:** nothing.
-- **Capabilities:** a new one, pg-regex
-- **Size:** an OpenSpec change, with a measurement plan.
-
 ### regexp-replace-batch
 
 `regexp_replace` as a batch function of Tessera, on `pg-regex`.
@@ -311,11 +290,12 @@ its own. It is the change `pg-regex`.
 - **Known:** The kernels' calls keep nothing from one batch to the
   next, so the compiled patterns need a cache of their own, which the
   "Not placed" item of LIKE's searchers made anew each call would share.
-  Compiling a pattern takes memory through Rust's allocator. Under the
-  rules of bounded calls its entry point is of the class `batch`, and
-  the work on each value rests on a bound that the list of accepted
-  bounds of `bounded-calls` gains, a regular expression of pg-regex over
-  one value, beside LIKE over one value: the crate's steps grow with the
+  Compiling a pattern takes memory through Rust's allocator, which
+  aborts the process when memory runs out. Under the rules of bounded
+  calls its entry point is of the class `batch`, and the work on each
+  value rests on a bound that the list of accepted bounds of
+  `bounded-calls` gains, a regular expression of pg-regex over one
+  value, beside LIKE over one value: the crate's steps grow with the
   value's bytes, times a constant of the pattern, and a replacement's
   with the bytes it writes, so the node checks for interrupts once a
   batch, as it does for LIKE. A value of `text` reaches 1 GB out of
@@ -327,7 +307,7 @@ its own. It is the change `pg-regex`.
   call, the crate's limits: its automata within 4 MiB and their
   building within some 21 MiB, about a tenth of a second at most. The
   strings of Q29 are some 80 bytes.
-- **Depends on:** `pg-regex`.
+- **Depends on:** nothing.
 - **Capabilities:** string-bytes
 - **Size:** an OpenSpec change, with a measurement plan.
 
@@ -2970,6 +2950,30 @@ Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
 
+- **pg-regex refuses patterns by the bound of a step of building**
+  (`pg-regex`). Each of the crate's automata is built from a
+  nondeterministic automaton, which the crate bounds apart, each at the
+  pattern's whole 4 MiB, outside its budget. That bound alone refuses
+  `(?:.{100}){100}$`, which compiles in some 60 ms without it; the
+  crate's documentation lists it among its limits. Suggested: take
+  that memory from the share of the building, or leave such patterns
+  to the core's function.
+- **A full join past the time of the random queries under the
+  sanitizers** (the nightly run by hand on the branch of `pg-regex`,
+  46777634545, seed 20261202). With two parallel workers and
+  `work_mem` of 64 kB, `SELECT count(*) FROM dim AS t0 FULL JOIN dim AS
+  t1 ON t1.id = t0.a AND t1.c = t0.c WHERE abs(t1.m) IS NULL AND NOT
+  EXISTS (SELECT 1 FROM tiny AS t2 WHERE t2.id = t1.id)` ran past the
+  time a query is allowed with Tessera off, the core alone, and gave
+  its answer, a count of 212, with Tessera on. Suggested: its plan and
+  time with Tessera off, with the sanitizers and without them, before
+  deciding whether the core is slow there or the limit is short.
+- **pg-regex's tests in every mutant's run** (`pg-regex`). They run
+  second, by the packages' names, and add 4 to 5 s to a mutant of each
+  crate after them, though they catch none of its mutants
+  (`.cargo/mutants.toml`). Suggested: a list of test packages of its
+  own for the crate, which needs a run of its own in each shard of the
+  mutants' job.
 - **TessAgg loses a tie of costs on a small estimate**
   (`parquet-forward-gaps`). Where the input's cost is most of a
   grouping's, as a scan whose clauses the planner estimates to pass 867

@@ -596,7 +596,9 @@ and over drawn patterns and batches in a property test.
 ## Errors
 
 Compiling takes memory, for the parser's tree, the expressions and the
-automata, within the limits. A refusal is a small value, a
+automata, within the limits. It allocates through Rust's allocator,
+which aborts the process when memory runs out, rather than return an
+error. A refusal is a small value, a
 [`Refusal`](../../../crates/pg-regex/src/error.rs), whose kind and
 place [`Regex::new`](../../../crates/pg-regex/src/lib.rs) describes. A
 call takes no memory: its walks read the automata and write only what
@@ -782,6 +784,10 @@ bound was set for these three: twice their earlier cost at most.
   a change's lines.
 - **`.cargo/mutants.toml`**: the crate among the packages whose tests
   judge mutants, its model left out.
+- **`openspec/specs/pg-regex/contract.md`**: the rules of the crate's
+  build.
+- **`openspec/specs/pg-regex/public-api.txt`**: the snapshot of the
+  public API that CI compares the crate's with.
 
 ## Tests
 

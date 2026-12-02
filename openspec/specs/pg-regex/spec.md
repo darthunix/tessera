@@ -1,7 +1,6 @@
-# Spec Delta
+# pg-regex Specification
 
 ## Purpose
-
 `pg-regex` finds matches of regular expressions with PostgreSQL's
 answers, fast and over many strings at once. A **regular expression**,
 or **pattern**, describes a set of strings; it **matches** a string when
@@ -27,7 +26,7 @@ takes, the match and its groups, the replacement, the calls over a batch
 and the errors; the crate's documentation holds their rules and limits,
 and [design.md](design.md) explains the whole and the reasons.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A crate of its own
 The engine SHALL be the Rust crate
