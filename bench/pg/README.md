@@ -249,18 +249,30 @@ query down, and where it can, does it speed one up.
   shows most; guards (`guard_*`) that search nothing: a prefix, an
   exact pattern, a suffix, and a pattern with `_`, which the core
   matches. A ratio below one is the win.
-- **regexp** (`regexp.sql`): `regexp_replace(text, text, text)` with a
-  pattern and a replacement that are not columns, over the family's own
-  table `bench_regexp` of 200 000 rows, few enough that a run where the
+- **regexp** (`regexp.sql`): regular expressions whose pattern, and
+  replacement, are not columns, over the family's own table
+  `bench_regexp` of 200 000 rows, few enough that a run where the
   core's function computes every row stays within five minutes: URLs
   of 60 to 100 bytes, 73 on average, as ClickBench's `Referer`, http or
-  https, with `www.` or without, and strings of 8 to 16 characters. Cases
-  (`regexp_*`): query 29's key by `\1`, grouped; the host by `\1` in an
-  output; digits without a literal over the short strings; and 40
-  patterns that take turns, given by the outer side of a nested loop as
-  a parameter of the inner, 128 rows a turn, twenty turns each; a guard (`guard_refused`) of a pattern the crate
-  `pg-regex` refuses, which the core's function computes in every mode.
-  A ratio below one is the win.
+  https, with `www.` or without, and strings of 8 to 16 characters.
+  Cases of `regexp_replace(text, text, text)` (`regexp_*`): query 29's
+  key by `\1`, grouped; the host by `\1` in an output; digits without
+  a literal over the short strings; and 40 patterns that take turns,
+  given by the outer side of a nested loop as a parameter of the inner,
+  128 rows a turn, twenty turns each. Filters, each counting the rows
+  it keeps (`regexp_filter_*`, `regexp_like_q29`): a host by `^` and a
+  literal start, some 2 per cent of the rows kept, by `~`; the same
+  with `(www\.)?`, a quantified group that captures; a word of the
+  path without an anchor, some 10 per cent kept; three digits running,
+  negated by `!~`, over the short strings; and `regexp_like` by query
+  29's pattern, which keeps every row. Matches as a grouping's key
+  (`regexp_match_*`, `regexp_substring_host`): the array of
+  `regexp_match` of the scheme and the first word of the path, its
+  piece 2 by a subscript, and the host by `substring(u FROM pattern)`.
+  Guards of a pattern the crate `pg-regex` refuses, a class escape,
+  which the core's function computes in every mode: in
+  `regexp_replace` (`guard_refused`) and in a filter by `~`
+  (`guard_filter_refused`). A ratio below one is the win.
 - **anyagg** (`anyagg.sql`): aggregates that `TessAgg` computes through
   the core's transition and final functions over the batches, or folds
   itself: without `GROUP BY`, `max` of text, `sum` and `avg` of int8,

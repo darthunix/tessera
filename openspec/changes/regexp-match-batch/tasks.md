@@ -11,7 +11,7 @@
 
 ## 2. The functions
 
-- [ ] 2.1 `bench/pg/regexp.sql` gains the design's nine cases over the
+- [x] 2.1 `bench/pg/regexp.sql` gains the design's nine cases over the
       family's table, and their names join the two lists of cases whose
       plans the family writes to `plans.txt`, with Tessera on and off;
       `bench/pg/README.md` describes them. No code changes: this commit

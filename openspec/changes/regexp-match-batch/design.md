@@ -795,8 +795,11 @@ and of a match.
     - `regexp_like_q29`: where `regexp_like(u,
       '^https?://(?:www\.)?([^/]+)/.*$')`, every row kept;
     - `regexp_match_host`: `regexp_match(u,
-      '^https?://(?:www\.)?([^/]+)/([a-z]+)')`, the array, as a
-      grouping's key, counted, as query 29's case groups its key;
+      '^(https?)://(?:www\.)?[^/]+/([a-z]+)')`, the array of the scheme
+      and the first word of the path, a walk over the host between
+      them, as a grouping's key of 40 groups, few enough that neither
+      side spills at the default `work_mem`, counted, as query 29's
+      case groups its key;
     - `regexp_match_piece`: piece 2 of the same, the first word of the
       path, as a grouping's key;
     - `regexp_substring_host`: `substring(u FROM

@@ -1,9 +1,10 @@
 -- The regexp family: regexp_replace(text, text, text) with a pattern and
 -- a replacement that are not columns, over URLs as ClickBench's Referer
 -- and short strings; one case of 40 patterns that take turns, given by
--- the outer side of a nested loop; and a guard whose pattern the crate
--- pg-regex refuses, which the core's function computes in every mode. A
--- ratio below one is the win.
+-- the outer side of a nested loop; filters by ~, !~ and regexp_like;
+-- regexp_match, a piece of it and substring by a pattern as a grouping's
+-- key; and guards whose pattern the crate pg-regex refuses, which the
+-- core's function computes in every mode. A ratio below one is the win.
 \set ON_ERROR_STOP on
 \if :{?repetitions}
 \else
@@ -111,6 +112,47 @@ SELECT pg_temp.measure_pair('regexp_turns',
 -- strings, so the core's function computes it in every mode.
 SELECT pg_temp.measure_pair('guard_refused',
     $q$SELECT max(regexp_replace(x, '\d+', '#')) FROM bench_regexp$q$, :repetitions);
+-- Filters, each counting the rows it keeps. The host by ^ and a literal
+-- start, some 2 per cent of the rows kept.
+SELECT pg_temp.measure_pair('regexp_filter_host',
+    $q$SELECT count(*) FROM bench_regexp
+       WHERE u ~ '^https?://(?:www\.)?site1[0-9]{2}\.ru/'$q$, :repetitions);
+-- The same with (www\.)?, a quantified group that captures.
+SELECT pg_temp.measure_pair('regexp_filter_capture',
+    $q$SELECT count(*) FROM bench_regexp
+       WHERE u ~ '^https?://(www\.)?site1[0-9]{2}\.ru/'$q$, :repetitions);
+-- A word of the path, without an anchor, some 10 per cent kept.
+SELECT pg_temp.measure_pair('regexp_filter_path',
+    $q$SELECT count(*) FROM bench_regexp WHERE u ~ '/(?:photo|video)/'$q$, :repetitions);
+-- Three digits running, without a literal, negated, over the short
+-- strings.
+SELECT pg_temp.measure_pair('regexp_filter_not_digits',
+    $q$SELECT count(*) FROM bench_regexp WHERE x !~ '[0-9]{3}'$q$, :repetitions);
+-- regexp_like by query 29's pattern, which keeps every row.
+SELECT pg_temp.measure_pair('regexp_like_q29',
+    $q$SELECT count(*) FROM bench_regexp
+       WHERE regexp_like(u, '^https?://(?:www\.)?([^/]+)/.*$')$q$, :repetitions);
+-- Matches as a grouping's key, as query 29's key is grouped: the array
+-- of the scheme and the first word of the path, a walk over the host
+-- between them, 40 groups, so that neither side spills.
+SELECT pg_temp.measure_pair('regexp_match_host',
+    $q$SELECT count(*) FROM (SELECT regexp_match(u, '^(https?)://(?:www\.)?[^/]+/([a-z]+)') AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
+-- Piece 2 of the same, the first word of the path.
+SELECT pg_temp.measure_pair('regexp_match_piece',
+    $q$SELECT count(*) FROM (SELECT (regexp_match(u, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'))[2] AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
+-- The host by substring.
+SELECT pg_temp.measure_pair('regexp_substring_host',
+    $q$SELECT count(*) FROM (SELECT substring(u FROM '^https?://(?:www\.)?([^/]+)/') AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
+-- A guard of a filter: a class escape, which the crate refuses, so the
+-- core's function computes it in every mode.
+SELECT pg_temp.measure_pair('guard_filter_refused',
+    $q$SELECT count(*) FROM bench_regexp WHERE x ~ '\d{3}'$q$, :repetitions);
 
 \copy timings TO 'timings.csv' CSV HEADER
 
@@ -129,11 +171,17 @@ ORDER BY test, mode DESC;
 \o plans.txt
 SET tessera.enable = on;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE on_%s', name)
-FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 'guard_refused']) AS name
+FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 'guard_refused',
+                  'regexp_filter_host', 'regexp_filter_capture', 'regexp_filter_path',
+                  'regexp_filter_not_digits', 'regexp_like_q29', 'regexp_match_host',
+                  'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 SET tessera.enable = off;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE off_%s', name)
-FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 'guard_refused']) AS name
+FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 'guard_refused',
+                  'regexp_filter_host', 'regexp_filter_capture', 'regexp_filter_path',
+                  'regexp_filter_not_digits', 'regexp_like_q29', 'regexp_match_host',
+                  'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 \o
 DEALLOCATE ALL;
