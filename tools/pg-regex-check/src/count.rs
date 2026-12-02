@@ -1,4 +1,4 @@
-//! The count of the measurement plan: the cycles and instructions of the
+//! The count: the cycles and instructions of the
 //! crate's calls over batches of strings, the match and the replacement
 //! apart, by the counters of `pmu`, over the first values of a column of
 //! a Parquet file that are not empty, as Q29's clause leaves them: by
@@ -19,10 +19,10 @@ use parquet::arrow::arrow_reader::{ArrowReaderOptions, ParquetRecordBatchReaderB
 use pg_regex::{Captures, Regex, Replacement};
 use pmu::{Counters, Reading};
 
-/// The patterns of the plan: Q29's; its start alone; a class without a
-/// literal; a literal without an anchor; a literal that is rare; several
-/// groups; a tail `.*` without `$`; a match from a literal to the end; a
-/// literal after `^` and further in;
+/// The patterns counted by default: Q29's; its start alone; a class
+/// without a literal; a literal without an anchor; a literal that is
+/// rare; several groups; a tail `.*` without `$`; a match from a literal
+/// to the end; a literal after `^` and further in;
 /// and three built to reach a budget, candidates that fail, a division
 /// whose right part fails from many candidates, and candidates every few
 /// bytes whose walks stop at once.

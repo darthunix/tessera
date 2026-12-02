@@ -14,8 +14,8 @@
 //!
 //! `cargo pg-regex-check count <hits.parquet>` counts the cycles and
 //! instructions of the crate's calls over values of a column of a Parquet
-//! file, by the processor's counters, with no server: the count of the
-//! measurement plan, by docs/measuring.md: on an idle machine on mains
+//! file, by the processor's counters, with no server, as
+//! docs/measuring.md asks: on an idle machine on mains
 //! power, after the maintainer's word, with no other program counting.
 //! The counters need root on macOS: build the tool with `cargo build
 //! --release -p pg-regex-check`, then run `sudo -n
@@ -70,7 +70,7 @@ enum Command {
     /// Count the crate's calls over values of a Parquet file, by the
     /// counters.
     Count {
-        /// The Parquet file, ClickBench's `hits.parquet` for the plan.
+        /// The Parquet file, ClickBench's `hits.parquet` for Q29's values.
         file: PathBuf,
         /// The column of strings.
         #[arg(long, default_value = "Referer")]
@@ -78,7 +78,7 @@ enum Command {
         /// How many of its first values that are not empty.
         #[arg(long, default_value_t = 1_000_000)]
         rows: usize,
-        /// A pattern counted, the plan's set when none is given.
+        /// A pattern counted, the default set when none is given.
         #[arg(long = "pattern")]
         patterns: Vec<String>,
         /// The replacement.
