@@ -235,21 +235,25 @@ slot                  holds
 - **THEN** each selected string that is not `NULL` gets the crate's
   answer, its bounds at the slots drawn above, the compressed one is in
   `rest`, and no call but compiling allocates
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::a_word_filtered_and_matched`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_filtered_and_matched_without_memory`
 
 #### Scenario: Too little room for a filter or a match
 - **WHEN** a test filters or matches a word with a scratch area too
   short for its longest string, or matches it into an array of bounds
   too short for its pieces
 - **THEN** the call fails with a status and writes nothing
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_filter_and_match_with_too_little_room`
 
 #### Scenario: Patterns refused for a filter
 - **WHEN** a test compiles for a filter a pattern with a back
   reference, a pattern that is not UTF-8, and one longer than 4 000
   bytes
 - **THEN** each is reported refused, and nothing stays allocated
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_filter_patterns_refused`
 
 ## MODIFIED Requirements
 

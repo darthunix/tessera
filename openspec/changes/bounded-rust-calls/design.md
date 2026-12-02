@@ -246,7 +246,7 @@ whole as the code changes.
   checks, but Tessera's text kernels take deterministic collations
   only.
   A regular expression of the crate `pg-regex` over one value, as the
-  batch function of `regexp_replace` computes it, rests here too: the
+  batch functions of regular expressions compute it, rests here too: the
   crate's walks of the value, the string that replaces its match, and
   the compiling of its pattern, a value of up to 4 000 bytes, within
   the crate's limits. Its reason is not the one above: the core's

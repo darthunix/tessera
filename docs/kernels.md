@@ -79,14 +79,15 @@ anything); a violated rule is an error, not undefined behavior, wherever the
 library can detect it (dimensions, null pointers, padding bits), and
 undefined behavior where it cannot (overlap, dangling pointers).
 
-One entry point is an exception: `tess_regex_compile` (see Text below)
-returns a compiled pattern that the caller owns until it gives it to
-`tess_regex_free`. It is memory of Rust's allocator, outside
-PostgreSQL's memory contexts, kept between calls, and Rust's allocator
-aborts the process when memory runs out, where `palloc` raises an
-error; a bound of 4 000 bytes on the pattern and the replacement and
-the crate's limits bound what compiling asks. The calls over a word
-that use the compiled pattern take no memory when they succeed.
+Two entry points are exceptions: `tess_regex_compile` and
+`tess_regex_compile_filter` (see Text below) return a compiled pattern
+that the caller owns until it gives it to `tess_regex_free`. It is
+memory of Rust's allocator, outside PostgreSQL's memory contexts, kept
+between calls, and Rust's allocator aborts the process when memory runs
+out, where `palloc` raises an error; a bound of 4 000 bytes on the
+pattern and the replacement and the crate's limits bound what compiling
+asks. The calls over a word that use the compiled pattern take no
+memory when they succeed.
 
 ## Calls in pieces
 
@@ -461,16 +462,24 @@ value detoasted and the other side's made from its bytes.
   by Kani shows that order is the strings' unsigned bytes', for strings
   of up to 16 bytes (`text/proofs.rs`).
 
-`regexp_replace(text, text, text)` is computed by the crate `pg-regex`
-through four more entry points, which `kernels/regexp.c` calls a word of
-64 rows at a time:
+`regexp_replace(text, text, text)`, and the filters and the matches of
+regular expressions, are computed by the crate `pg-regex` through seven
+more entry points, which `kernels/regexp.c` calls a word of 64 rows at a
+time:
 
 - `tess_regex_compile(pattern, pattern_len, replacement,
   replacement_len, regex, memory, status)`: the pattern and the
   replacement compiled into `*regex`, owned by the caller, and the bytes
   it holds into `*memory`; a NULL `*regex` when either is longer than
-  4 000 bytes or is not UTF-8, or the crate refuses the pattern. The only entry point that allocates,
-  as "Ownership and aliasing" says.
+  4 000 bytes or is not UTF-8, or the crate refuses the pattern. It
+  allocates, as "Ownership and aliasing" says.
+- `tess_regex_compile_filter(pattern, pattern_len, regex, memory,
+  status)`: the pattern compiled for a filter, its groups read as groups
+  that do not capture, as the core compiles the pattern of `~`, `!~` and
+  `regexp_like`, with an empty replacement; otherwise as
+  `tess_regex_compile`, and it allocates as that one does. A match
+  compiles its pattern by `tess_regex_compile` with an empty
+  replacement.
 - `tess_regex_free(regex)`: frees a compiled pattern; NULL does nothing.
 - `tess_text_regexp_find(regex, column, rows, word, scratch,
   scratch_words, length, non_nulls, rest, status)`: the answers of the
@@ -483,15 +492,37 @@ through four more entry points, which `kernels/regexp.c` calls a word of
   buffer_len, ends, status)`: the results of the same rows written one
   after another into a buffer of that length, and the end of each into
   `ends` at the row's place in the word.
+- `tess_text_regexp_filter(regex, column, negate, rows, word, scratch,
+  scratch_words, rest, status)`: word `word` of `rows` narrowed to the
+  rows whose string holds a match, or, `negate`, holds none; a NULL row
+  leaves, and a string not in place leaves and is set in that word of
+  `rest`. The scratch area as for the find.
+- `tess_text_regexp_match(regex, column, rows, word, scratch,
+  scratch_words, bounds, bounds_len, pieces, matched, rest, status)`:
+  the pieces `regexp_match` returns, `*pieces` of them, `p`, the
+  pattern's groups or 1 without groups; word `word` of `matched` gets
+  the rows that match, and `rest` as above. The start and the end of
+  piece `k` of the row at place `i` of the word go to the slots
+  `2 * (p * i + k)` and the next of `bounds`, both `SIZE_MAX` for a
+  group that takes no part, as the spec of regexp-functions draws them;
+  `bounds` holds at least `128 * p` slots, and the slots of the other
+  rows are left as they were. A piece is the match for a pattern without
+  groups, else the group of its number, from 1.
+
+A call over a word given a scratch area or bounds too short fails and
+writes nothing.
 
 The batch function of `regexp_replace(text, text, text)`
 (`kernels/regexp.c`, [function.md](function.md)) keeps the compiled
-patterns for the process in a cache found by the call's collation and
-the bytes of the pattern and of the replacement, looked up at each call,
-bounded by 64 MiB of its entries' memory (an entry, its key's bytes and
-its compiled value's `*memory`), the least recently used out first, when
-an entry is made and when it gains its compiled value, never the entry
-of the call. A pattern's first rows in a process,
+patterns for the process in a cache found by the call's collation, the
+use of the pattern, which says how the crate compiles it and which calls
+it serves (a filter, a match, or `regexp_replace` with its replacement),
+and the bytes of the pattern and of the replacement, empty but for
+`regexp_replace`'s use, looked up at each call, bounded by 64 MiB of its
+entries' memory (an entry, its key's bytes and its compiled value's
+`*memory`), the least recently used out first, when an entry is made and
+when it gains its compiled value, never the entry of the call. An
+entry's first rows in a process, so those of each use of a pattern,
 `tessera.regexp_compile_rows` of them (1024 by default, a setting of
 [nodes.md](nodes.md) the step reads by its name), are computed by the
 core's `textregexreplace_noopt` a row at a time, which compiles the

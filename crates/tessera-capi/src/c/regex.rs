@@ -1,28 +1,36 @@
 //! The entry points of regular expressions, declared in
-//! `include/tessera/text.h`: `regexp_replace(text, text, text)` computed
-//! by the crate `pg-regex` over one word of 64 rows of a mask, each string
-//! read in place as the text entry points read it ([`super::text`]), a
-//! compressed or external one left to the caller.
+//! `include/tessera/text.h`: `regexp_replace(text, text, text)`, the
+//! filters `~`, `!~` and `regexp_like`, and the pieces of
+//! `regexp_match`, computed by the crate `pg-regex` over one word of 64
+//! rows of a mask, each string read in place as the text entry points
+//! read it ([`super::text`]), a compressed or external one left to the
+//! caller.
 //!
 //! A pattern and its replacement are compiled once into a [`TessRegex`],
 //! the one value an entry point of this library gives the caller to keep:
 //! memory of Rust's allocator, which the caller owns until it hands the
-//! value to [`tess_regex_free`]. A word is then computed in two calls.
-//! [`tess_text_regexp_find`] puts the answer of each string into the
-//! compiled value and gives the bytes of all the results, so that the
-//! caller can give a buffer of that size, and [`tess_text_regexp_write`]
-//! writes the results into it one after another. Neither call takes
-//! memory when it succeeds: the strings of a word are gathered on the
-//! stack, the answers lie in the compiled value between the two calls, and
-//! the scratch area and the buffer are the caller's; a failure makes its
-//! message, as every entry point does.
+//! value to [`tess_regex_free`]. A filter's pattern is compiled by
+//! [`tess_regex_compile_filter`], its groups read as groups that do not
+//! capture, and a match's by [`tess_regex_compile`]; both with an empty
+//! replacement, which nothing reads. A word of `regexp_replace` is then
+//! computed in two calls. [`tess_text_regexp_find`] puts the answer of
+//! each string into the compiled value and gives the bytes of all the
+//! results, so that the caller can give a buffer of that size, and
+//! [`tess_text_regexp_write`] writes the results into it one after
+//! another. A word of a filter is one call, [`tess_text_regexp_filter`],
+//! which narrows the word of the mask, and a word of a match one,
+//! [`tess_text_regexp_match`], which gives the bounds of the pieces. No
+//! call over a word takes memory when it succeeds: the strings of a word
+//! are gathered on the stack, the answers lie in the compiled value, and
+//! the scratch area, the buffer and the bounds are the caller's; a
+//! failure makes its message, as every entry point does.
 
 use std::ffi::c_char;
 use std::mem::MaybeUninit;
 use std::{ptr, str};
 
-use anyhow::{Context, Result};
-use pg_regex::{Captures, Regex, Replacement};
+use anyhow::{Context, Result, ensure};
+use pg_regex::{Captures, Refusal, Regex, Replacement};
 use tessera_core::{check_rows, ones};
 use tessera_kernels::text::{Strings, Text};
 
@@ -42,9 +50,12 @@ const WORD: usize = 64;
 const LONGEST: usize = 4_000;
 
 /// `TessRegex`, opaque to C: a pattern and a replacement compiled by
-/// [`tess_regex_compile`], and the room of the answers of one word's
-/// strings, which [`tess_text_regexp_find`] fills and
-/// [`tess_text_regexp_write`] reads.
+/// [`tess_regex_compile`], or a pattern compiled for a filter by
+/// [`tess_regex_compile_filter`], and the room of the answers of one word's
+/// strings, which [`tess_text_regexp_find`], [`tess_text_regexp_filter`]
+/// and [`tess_text_regexp_match`] fill and [`tess_text_regexp_write`]
+/// reads. A filter and a match compile an empty replacement, which
+/// nothing reads.
 pub struct TessRegex {
     regex: Regex,
     replacement: Replacement,
@@ -52,17 +63,22 @@ pub struct TessRegex {
 }
 
 impl TessRegex {
-    /// `pattern` and `replacement` compiled, or `None` when either is
-    /// longer than [`LONGEST`] or not UTF-8, or the crate refuses the
-    /// pattern.
-    fn compile(pattern: &[u8], replacement: &[u8]) -> Option<Box<TessRegex>> {
+    /// `pattern`, compiled by `way`, `Regex::new` or
+    /// `Regex::new_without_groups`, and `replacement`, or `None` when
+    /// either is longer than [`LONGEST`] or not UTF-8, or the crate
+    /// refuses the pattern.
+    fn compile(
+        pattern: &[u8],
+        replacement: &[u8],
+        way: fn(&str) -> Result<Regex, Refusal>,
+    ) -> Option<Box<TessRegex>> {
         if pattern.len().max(replacement.len()) > LONGEST {
             return None;
         }
         let pattern = str::from_utf8(pattern).ok()?;
         let replacement = str::from_utf8(replacement).ok()?;
         Some(Box::new(TessRegex {
-            regex: Regex::new(pattern).ok()?,
+            regex: way(pattern).ok()?,
             replacement: Replacement::new(replacement),
             answers: [Captures::default(); WORD],
         }))
@@ -142,6 +158,119 @@ fn write(
     Ok(())
 }
 
+/// The answers of the strings in place of the selected rows of word
+/// `word`, found into the compiled value's room in the order of their
+/// rows: the rows of those strings, and the rows whose string is not in
+/// place.
+fn search(
+    compiled: &mut TessRegex,
+    source: &impl Strings,
+    word: usize,
+    selected: u64,
+    scratch: &mut [u64],
+) -> Result<(u64, u64)> {
+    let mut strings: [&[u8]; WORD] = [&[]; WORD];
+    let (present, other, count) = gather(source, word, selected, &mut strings);
+    compiled
+        .regex
+        .find_batch(&strings[..count], scratch, &mut compiled.answers[..count])?;
+    Ok((present & !other, other))
+}
+
+/// [`tess_text_regexp_filter`] over a column of either form: the rows the
+/// word keeps, and those whose string is not in place.
+fn filter(
+    compiled: &mut TessRegex,
+    source: &impl Strings,
+    word: usize,
+    selected: u64,
+    negate: bool,
+    scratch: &mut [u64],
+) -> Result<(u64, u64)> {
+    let (found, other) = search(compiled, source, word, selected, scratch)?;
+    let mut matched = 0;
+    for (bit, answer) in ones(found).zip(&compiled.answers) {
+        if answer.matched() {
+            matched |= 1 << bit;
+        }
+    }
+    Ok((if negate { found & !matched } else { matched }, other))
+}
+
+/// [`tess_text_regexp_match`] over a column of either form: the pieces of
+/// the pattern, the rows that match, whose bounds go to `bounds`, and the
+/// rows whose string is not in place. Fewer than `128 * pieces` slots of
+/// bounds fail the call before it writes any.
+fn matches(
+    compiled: &mut TessRegex,
+    source: &impl Strings,
+    word: usize,
+    selected: u64,
+    scratch: &mut [u64],
+    bounds: &mut [MaybeUninit<usize>],
+) -> Result<(usize, u64, u64)> {
+    let groups = compiled.regex.groups();
+    let count = groups.max(1);
+    ensure!(
+        bounds.len() >= 2 * WORD * count,
+        "an array of bounds shorter than 128 slots a piece"
+    );
+    let (found, other) = search(compiled, source, word, selected, scratch)?;
+    let mut matched = 0;
+    for (bit, answer) in ones(found).zip(&compiled.answers) {
+        if answer.matched() {
+            write_bounds(answer, groups, count, bit, bounds);
+            matched |= 1 << bit;
+        }
+    }
+    Ok((count, matched, other))
+}
+
+/// The bounds of the `pieces` pieces of a match at row `place` of a word,
+/// at the slots the spec of `tess_text_regexp_match` draws: piece `k` is
+/// the match for a pattern without groups, else group `k + 1`, and a piece
+/// without bounds, a group that takes no part, gets `usize::MAX` twice.
+fn write_bounds(
+    answer: &Captures,
+    groups: usize,
+    pieces: usize,
+    place: usize,
+    bounds: &mut [MaybeUninit<usize>],
+) {
+    for piece in 0..pieces {
+        let (start, end) = answer
+            .get(piece + usize::from(groups > 0))
+            .map_or((usize::MAX, usize::MAX), |range| (range.start, range.end));
+        let slot = 2 * (pieces * place + piece);
+        bounds[slot].write(start);
+        bounds[slot + 1].write(end);
+    }
+}
+
+/// The body of the entry points that compile: the value `compile` gives
+/// into `*regex`, and the bytes it holds into `*memory`, a null value and
+/// 0 for a pattern refused.
+///
+/// # Safety
+///
+/// `regex` and `memory` must point to writable places, or be null.
+unsafe fn give(
+    regex: *mut *mut TessRegex,
+    memory: *mut usize,
+    compile: impl FnOnce() -> Result<Option<Box<TessRegex>>>,
+) -> Result<()> {
+    let regex = place(regex, "compiled pattern")?;
+    let memory = place(memory, "memory")?;
+    let compiled = compile()?;
+    // No step can fail past the compiling, so the value never leaks.
+    // SAFETY: the caller's contract; both places checked above.
+    unsafe {
+        memory.write(compiled.as_ref().map_or(0, |compiled| compiled.memory()));
+        regex.write(compiled.map_or(ptr::null_mut(), Box::into_raw));
+    }
+    Ok(())
+}
+
 /// `tess_regex_compile`: `pattern` and `replacement`, of `pattern_len` and
 /// `replacement_len` bytes, compiled into `*regex`, which the caller owns
 /// until it gives it to [`tess_regex_free`], and the bytes the value holds
@@ -169,31 +298,62 @@ pub unsafe extern "C" fn tess_regex_compile(
     // SAFETY: the caller's contract.
     unsafe {
         guard(status, || {
-            let regex = place(regex, "compiled pattern")?;
-            let memory = place(memory, "memory")?;
-            let pattern = text::bytes(pattern, pattern_len)?;
-            let replacement = text::bytes(replacement, replacement_len)?;
-            let compiled = TessRegex::compile(pattern, replacement);
-            // No step can fail past the compiling, so the value never leaks.
-            memory.write(compiled.as_ref().map_or(0, |compiled| compiled.memory()));
-            regex.write(compiled.map_or(ptr::null_mut(), Box::into_raw));
-            Ok(())
+            give(regex, memory, || {
+                let pattern = text::bytes(pattern, pattern_len)?;
+                let replacement = text::bytes(replacement, replacement_len)?;
+                Ok(TessRegex::compile(pattern, replacement, Regex::new))
+            })
         })
     }
 }
 
-/// `tess_regex_free`: frees a value of [`tess_regex_compile`]; null does
-/// nothing.
+/// `tess_regex_compile_filter`: `pattern`, of `pattern_len` bytes,
+/// compiled for a filter, its groups read as groups that do not capture
+/// (`Regex::new_without_groups`), with an empty replacement, into
+/// `*regex`, as [`tess_regex_compile`] compiles a pattern: a value the
+/// caller owns until it gives it to [`tess_regex_free`], the bytes it
+/// holds in `*memory`, and a null `*regex` and a `*memory` of 0 when the
+/// pattern is longer than 4 000 bytes or is not UTF-8, or the crate
+/// refuses it. It allocates as [`tess_regex_compile`] does.
 ///
 /// # Safety
 ///
-/// `regex` must be null or a value of [`tess_regex_compile`] not freed
-/// yet, which nothing accesses after the call.
+/// `pattern` must point to `pattern_len` bytes, or be anything for a
+/// length of 0, and `regex` and `memory` to writable places; `status` as
+/// for every entry point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_regex_compile_filter(
+    pattern: *const c_char,
+    pattern_len: usize,
+    regex: *mut *mut TessRegex,
+    memory: *mut usize,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            give(regex, memory, || {
+                let pattern = text::bytes(pattern, pattern_len)?;
+                Ok(TessRegex::compile(pattern, b"", Regex::new_without_groups))
+            })
+        })
+    }
+}
+
+/// `tess_regex_free`: frees a value of [`tess_regex_compile`] or of
+/// [`tess_regex_compile_filter`]; null does nothing.
+///
+/// # Safety
+///
+/// `regex` must be null or a value of [`tess_regex_compile`] or of
+/// [`tess_regex_compile_filter`] not freed yet, which nothing accesses
+/// after the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_regex_free(regex: *mut TessRegex) {
     if !regex.is_null() {
-        // SAFETY: the caller's contract: a box of `tess_regex_compile`,
-        // freed once. Dropping it frees memory alone, which cannot panic.
+        // SAFETY: the caller's contract: a box of `tess_regex_compile` or
+        // of `tess_regex_compile_filter`, freed once. Dropping it frees
+        // memory alone, which cannot panic.
         drop(unsafe { Box::from_raw(regex) });
     }
 }
@@ -302,5 +462,176 @@ pub unsafe extern "C" fn tess_text_regexp_write(
                 compiled, source, word, selected, buffer, ends
             ))
         })
+    }
+}
+
+/// `tess_text_regexp_filter`: word `word` of `rows`, its rows `64 * word`
+/// to `64 * word + 63`, narrowed to the rows whose string holds a match
+/// of `regex`, or, `negate`, holds none: a row with NULL leaves, and a row
+/// whose string is not in place leaves and is set in word `word` of
+/// `rest`, whose other bits in that word are cleared. The other words of
+/// both masks are left as they were. A string in place is read as the
+/// text entry points read it, its answer put into `regex`, and a call
+/// that succeeds takes no memory.
+///
+/// A word past the mask, or a scratch area shorter than the crate's
+/// `Regex::scratch_words` of the longest string in place, fails the call,
+/// which then writes nothing.
+///
+/// # Safety
+///
+/// `regex` must be a value of [`tess_regex_compile_filter`] or
+/// [`tess_regex_compile`]; `column` a valid argument of `rows`' row
+/// count, a column of either form, as the text entry points take it;
+/// `rows` and `rest` point to valid masks, and `scratch` to
+/// `scratch_words` initialized words, of any value, none of them, nor
+/// `regex`, accessed by anything else for the call; `status` as for every
+/// entry point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_text_regexp_filter(
+    regex: *mut TessRegex,
+    column: *const TextArg,
+    negate: bool,
+    rows: *mut Mask,
+    word: u32,
+    scratch: *mut u64,
+    scratch_words: usize,
+    rest: *mut Mask,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let compiled = regex.as_mut().context("a null compiled pattern")?;
+            let mut rows = output(rows)?;
+            let word = word as usize;
+            let selected = rows
+                .as_view()
+                .get_word(word)
+                .context("a word past the row mask")?;
+            let column = text::column(column, rows.as_view().nrows())?;
+            let scratch = initialized(scratch, scratch_words, "scratch area")?;
+            let mut rest = output(rest)?;
+            check_rows(rows.as_view().nrows(), &[rest.as_view().nrows()])?;
+            let (kept, other) = with_column!(column, |source| filter(
+                compiled, source, word, selected, negate, scratch
+            ))?;
+            // The masks have the same words, and the bits are of selected
+            // rows: neither word can fail.
+            rows.set_word(word, kept)?;
+            rest.set_word(word, other)?;
+            Ok(())
+        })
+    }
+}
+
+/// `tess_text_regexp_match`: the pieces `regexp_match` returns for the
+/// strings of word `word` of `rows`, `regex` a value of
+/// [`tess_regex_compile`] with an empty replacement. `*pieces` gets the
+/// pattern's pieces, `p`: its groups, or 1 without groups. Word `word` of
+/// `matched` gets the selected rows whose string holds a match, and that
+/// of `rest` those whose string is not in place; the other words of both
+/// masks are left as they were. The bounds of the pieces of the row at
+/// place `i` of the word that matched go to `bounds`, at least `128 * p`
+/// slots: the start of piece `k` at `2 * (p * i + k)` and its end at the
+/// next, both `usize::MAX` for a group that takes no part; the slots of
+/// the other rows are left as they were. A string in place is read as the
+/// text entry points read it, its answer put into `regex`, and a call
+/// that succeeds takes no memory.
+///
+/// A word past the mask, a scratch area shorter than the crate's
+/// `Regex::scratch_words` of the longest string in place, or fewer than
+/// `128 * p` slots of bounds fail the call, which then writes nothing.
+///
+/// # Safety
+///
+/// `regex` must be a value of [`tess_regex_compile`]; `column` a valid
+/// argument of `rows`' row count, a column of either form, as the text
+/// entry points take it; `rows` point to a valid mask, `matched` and
+/// `rest` to valid masks, `scratch` to `scratch_words` initialized words,
+/// of any value, `bounds` to `bounds_len` writable slots, and `pieces` to
+/// a writable place, none of them, nor `regex`, accessed by anything else
+/// for the call; `status` as for every entry point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_text_regexp_match(
+    regex: *mut TessRegex,
+    column: *const TextArg,
+    rows: *const Mask,
+    word: u32,
+    scratch: *mut u64,
+    scratch_words: usize,
+    bounds: *mut usize,
+    bounds_len: usize,
+    pieces: *mut u32,
+    matched: *mut Mask,
+    rest: *mut Mask,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let compiled = regex.as_mut().context("a null compiled pattern")?;
+            let rows = selection(rows)?;
+            let word = word as usize;
+            let selected = rows.get_word(word).context("a word past the row mask")?;
+            let column = text::column(column, rows.nrows())?;
+            let scratch = initialized(scratch, scratch_words, "scratch area")?;
+            let bounds = slots(bounds, bounds_len)?;
+            let pieces = place(pieces, "pieces")?;
+            let (mut matched, mut rest) = (output(matched)?, output(rest)?);
+            check_rows(
+                rows.nrows(),
+                &[matched.as_view().nrows(), rest.as_view().nrows()],
+            )?;
+            let (count, matching, other) = with_column!(column, |source| matches(
+                compiled, source, word, selected, scratch, bounds
+            ))?;
+            // At most 32 groups.
+            pieces.write(count as u32);
+            // The masks have the selection's words, and the bits are of
+            // selected rows: neither word can fail.
+            matched.set_word(word, matching)?;
+            rest.set_word(word, other)?;
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::MaybeUninit;
+
+    use pg_regex::{Captures, Regex};
+
+    use super::write_bounds;
+
+    /// A piece without bounds, a group that takes no part, which the
+    /// crate's forms never give, gets `usize::MAX` at both its slots, and
+    /// the slots of the pieces of other rows are left alone.
+    #[test]
+    fn a_piece_without_bounds_is_marked() {
+        let mut scratch = [0; Regex::scratch_words(8)];
+        let regex = Regex::new("(b)(c)").unwrap();
+        let answer = regex.find(b"abc", &mut scratch).unwrap();
+        let mut bounds = [MaybeUninit::new(7); 8];
+        write_bounds(&answer, 2, 2, 1, &mut bounds);
+        write_bounds(&Captures::default(), 2, 2, 0, &mut bounds[..4]);
+        // SAFETY: every slot is initialized.
+        let bounds = bounds.map(|slot| unsafe { slot.assume_init() });
+        assert_eq!(
+            bounds,
+            [usize::MAX, usize::MAX, usize::MAX, usize::MAX, 1, 2, 2, 3]
+        );
+        let mut bounds = [MaybeUninit::new(7); 4];
+        let whole = Regex::new("b+")
+            .unwrap()
+            .find(b"abbc", &mut scratch)
+            .unwrap();
+        write_bounds(&whole, 0, 1, 1, &mut bounds);
+        // SAFETY: every slot is initialized.
+        assert_eq!(
+            bounds.map(|slot| unsafe { slot.assume_init() }),
+            [7, 7, 1, 3]
+        );
     }
 }
