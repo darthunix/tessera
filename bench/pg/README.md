@@ -249,6 +249,18 @@ query down, and where it can, does it speed one up.
   shows most; guards (`guard_*`) that search nothing: a prefix, an
   exact pattern, a suffix, and a pattern with `_`, which the core
   matches. A ratio below one is the win.
+- **regexp** (`regexp.sql`): `regexp_replace(text, text, text)` with a
+  pattern and a replacement that are not columns, over the family's own
+  table `bench_regexp` of 200 000 rows, few enough that a run where the
+  core's function computes every row stays within five minutes: URLs
+  of 60 to 100 bytes, 73 on average, as ClickBench's `Referer`, http or
+  https, with `www.` or without, and strings of 8 to 16 characters. Cases
+  (`regexp_*`): query 29's key by `\1`, grouped; the host by `\1` in an
+  output; digits without a literal over the short strings; and 40
+  patterns that take turns, given by the outer side of a nested loop as
+  a parameter of the inner, 128 rows a turn, twenty turns each; a guard (`guard_refused`) of a pattern the crate
+  `pg-regex` refuses, which the core's function computes in every mode.
+  A ratio below one is the win.
 - **anyagg** (`anyagg.sql`): aggregates that `TessAgg` computes through
   the core's transition and final functions over the batches, or folds
   itself: without `GROUP BY`, `max` of text, `sum` and `avg` of int8,

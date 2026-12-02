@@ -21,7 +21,7 @@
 
 ## 2. The batch function
 
-- [ ] 2.1 `bench/pg/regexp.sql`, the family of the design's measurement
+- [x] 2.1 `bench/pg/regexp.sql`, the family of the design's measurement
       plan, over a table of its own of 200 000 strings;
       `bench/pg/README.md` describes it. No code changes: this commit is
       the base of the count. Check: each case run once on a local
