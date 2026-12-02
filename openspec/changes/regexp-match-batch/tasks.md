@@ -63,7 +63,7 @@
       pg-regex -sss` against the snapshot, as CI runs it; `cargo
       publish --dry-run --locked -p pg-regex`;
       `.github/scripts/check-specs.sh`; the mutants of the diff
-- [ ] 2.4 `pg-regex-check`: the recognizer of the forms gains the
+- [x] 2.4 `pg-regex-check`: the recognizer of the forms gains the
       reading of a pattern whose groups do not capture; the worlds of
       refusals record its verdict beside the other; a world of tests,
       the generator's patterns with groups that capture quantified or

@@ -35,6 +35,7 @@ answers everywhere.
 - **Checked by:**
   `crates/pg-regex/tests/corpus.rs::the_world_of_answers`;
   `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `crates/pg-regex/tests/corpus.rs::the_world_of_tests`;
   `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
   `.github/workflows/ci.yml::-p pg-regex-check -- compare`
 

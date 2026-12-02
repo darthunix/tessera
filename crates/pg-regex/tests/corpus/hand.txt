@@ -4307,3 +4307,44 @@ replace	(a*)((?:ab)*)(b*)	aab	x\\	x\\
 replace	(a*)((?:ab)*)(b*)	abab	x\\	x\\
 replace	(a*)((?:ab)*)(b*)	bbb	x\\	x\\
 replace	(a*)((?:ab)*)(b*)	aabb	x\\	x\\
+test	^https?://(www\\.)?([^/]+)/	http://www.ex.com/a	0,18
+test	^https?://(www\\.)?([^/]+)/	https://ex.com/	0,15
+test	^https?://(www\\.)?([^/]+)/	http://www./x	0,12
+test	^https?://(www\\.)?([^/]+)/	http://x/	0,9
+test	^https?://(www\\.)?([^/]+)/	https://www.www.x/y/z	0,18
+test	^https?://(www\\.)?([^/]+)/	ftp://x/	-
+test	^https?://(www\\.)?([^/]+)/	http://ex.com	-
+test	^https?://(www\\.)?([^/]+)/	http:///	-
+test	^https?://(www\\.)?([^/]+)/	\-	-
+test	^https?://(www\\.)?([^/]+)/	http://пример.рф/путь	0,25
+test	(a|b)+c	abc	0,3
+test	(a|b)+c	c	-
+test	(a|b)+c	ac	0,2
+test	(a|b)+c	bbac	0,4
+test	(a|b)+c	ab	-
+test	(a|b)+c	xabcx	1,4
+test	(a|b)+c	aacbc	0,3
+test	(a|b)+c	\-	-
+test	(a)|b	\-	-
+test	(a)|b	a	0,1
+test	(a)|b	b	0,1
+test	(a)|b	ab	0,1
+test	(a)|b	ba	0,1
+test	(a)|b	abb	0,1
+test	(a)|b	aab	0,1
+test	(a)|b	abab	0,1
+test	(a)|b	bbb	0,1
+test	(a)|b	aabb	0,1
+test	(a)*	\-	0,0
+test	(a)*	a	0,1
+test	(a)*	b	0,0
+test	(a)*	ab	0,1
+test	(a)*	ba	0,0
+test	(a)*	abb	0,1
+test	(a)*	aab	0,2
+test	(a)*	abab	0,1
+test	(a)*	bbb	0,0
+test	(a)*	aabb	0,2
+test	(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	-
+test	(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	0,40
+test	(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)	baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	1,41

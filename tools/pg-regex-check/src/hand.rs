@@ -20,10 +20,13 @@ const AB: &[&str] = &[
     "", "a", "b", "ab", "ba", "abb", "aab", "abab", "bbb", "aabb",
 ];
 
+fn strings(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_string()).collect()
+}
+
 /// The patterns that must be taken, each with the strings it is matched
 /// against.
 pub fn taken() -> Vec<(&'static str, Vec<String>)> {
-    let strings = |list: &[&str]| list.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
     let a = |count: usize| "a".repeat(count);
     vec![
         (r"^https?://(?:www\.)?([^/]+)/.*$", strings(URLS)),
@@ -188,7 +191,29 @@ pub fn taken() -> Vec<(&'static str, Vec<String>)> {
     ]
 }
 
-/// The patterns that must be refused, whatever PostgreSQL makes of them.
+/// The patterns taken only for a test of a match, their groups read as
+/// groups that do not capture, each with the strings it is matched
+/// against: a quantified group, a `|` over a group, and more groups than
+/// the crate takes. Those of them in [`REFUSED`] are the ones it refuses
+/// with their groups and takes without.
+pub fn tested() -> Vec<(String, Vec<String>)> {
+    let a = |count: usize| "a".repeat(count);
+    vec![
+        (r"^https?://(www\.)?([^/]+)/".into(), strings(URLS)),
+        (
+            "(a|b)+c".into(),
+            strings(&["abc", "c", "ac", "bbac", "ab", "xabcx", "aacbc", ""]),
+        ),
+        ("(a)|b".into(), strings(AB)),
+        ("(a)*".into(), strings(AB)),
+        // Forty groups side by side, past the crate's limit of groups.
+        ("(a)".repeat(40), vec![a(39), a(40), format!("b{}", a(41))]),
+    ]
+}
+
+/// The patterns that must be refused, whatever PostgreSQL makes of them;
+/// with their groups read as groups that do not capture too, but for
+/// those of [`tested`].
 pub const REFUSED: &[&str] = &[
     "",
     "^a|b",
@@ -218,15 +243,21 @@ pub const REPLACEMENTS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forms::recognize;
+    use crate::forms::{recognize, recognize_without_groups};
 
     #[test]
     fn the_list_is_of_the_forms() {
         for (pattern, _) in taken() {
             assert!(recognize(pattern).is_some(), "{pattern:?}");
         }
+        let tested = tested();
+        for (pattern, _) in &tested {
+            assert!(recognize_without_groups(pattern), "{pattern:?}");
+        }
         for pattern in REFUSED {
             assert!(recognize(pattern).is_none(), "{pattern:?}");
+            let is_tested = tested.iter().any(|(tested, _)| tested == pattern);
+            assert_eq!(recognize_without_groups(pattern), is_tested, "{pattern:?}");
         }
     }
 }

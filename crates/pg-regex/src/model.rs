@@ -515,7 +515,8 @@ mod tests {
     }
 
     /// The model against PostgreSQL's answers over the list written by
-    /// hand, each string matched once for its answer and its replacements.
+    /// hand, each string matched once for its answer and its replacements,
+    /// and the patterns taken only for a test, without their groups.
     #[test]
     fn the_list_written_by_hand() {
         type Found = Option<Vec<Option<(usize, usize)>>>;
@@ -553,6 +554,12 @@ mod tests {
                         unescape(expected),
                         "{pattern:?} {replacement:?} on {text:?}"
                     );
+                }
+                ["test", pattern, text, expected] => {
+                    let (pattern, text) = (unescape(pattern), unescape(text));
+                    let model = Model::new_without_groups(&pattern).expect("a form of a test");
+                    let found = answer(model.find(&text).as_deref());
+                    assert_eq!(found, *expected, "{pattern:?} on {text:?}");
                 }
                 other => panic!("a bad line {other:?}"),
             }
