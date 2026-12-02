@@ -50,7 +50,7 @@
       calls asks of each new line of the list of entry points, its class
       with the loop or the argument that bounds it; the mutants of the
       diff
-- [ ] 2.4 `kernels/regexp.c`: `regexp_replace(text, text, text)`
+- [x] 2.4 `kernels/regexp.c`: `regexp_replace(text, text, text)`
       registered; the cache bounded by 64 MiB of its entries' memory,
       each made in an order that leaks nothing on an error; the core's
       function for an entry's first rows, as many as the setting says,

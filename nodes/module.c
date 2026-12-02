@@ -73,6 +73,8 @@ double		tess_join_spill_resident_share = 0.25;
 double		tess_join_spill_split_room = 2.0 / 3.0;
 double		tess_join_spill_split_key_share = 0.9;
 int			tess_join_shared_spill_evictions = 1;
+/* Read by its name by the kernels' module (kernels/regexp.c), which loads after this one. */
+static int	tess_regexp_compile_rows = 1024;
 
 /*
  * The module registers its node kinds and scan methods. The pack and heap
@@ -467,6 +469,17 @@ _PG_init(void)
 							"The others write their chunks of them at their next batch.",
 							&tess_join_shared_spill_evictions, 1, 0, 1024,
 							PGC_USERSET, GUC_EXPLAIN, NULL, NULL, NULL);
+	/*
+	 * Defined here, before the prefix is reserved, so that a value of the
+	 * configuration file or of ALTER SYSTEM is kept: the kernels' module,
+	 * which reads it, loads after this one. It changes no plan, so it is
+	 * not marked for EXPLAIN (SETTINGS).
+	 */
+	DefineCustomIntVariable("tessera.regexp_compile_rows",
+							"Rows of a pattern of regexp_replace the core's function computes in a process before the crate pg-regex compiles it.",
+							"The crate then computes the pattern's rows in batches; at least 1, so the core computes a row of each pattern first and raises its errors.",
+							&tess_regexp_compile_rows, 1024, 1, INT_MAX,
+							PGC_USERSET, 0, NULL, NULL, NULL);
 
 	/*
 	 * Every tessera.* setting is defined now (tessera.enable by the bridge,

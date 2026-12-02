@@ -24,7 +24,8 @@ LOAD 'tessera_kernels';
 SELECT module_name, version FROM pg_get_loaded_modules()
 WHERE module_name LIKE 'tessera%' ORDER BY module_name;
 -- Every setting changes plans: EXPLAIN (SETTINGS) lists the ones not at
--- their defaults, tessera.enable among them.
+-- their defaults, tessera.enable among them. All but one: the rows of a
+-- pattern of regexp_replace the core computes, which no plan depends on.
 SELECT name FROM pg_settings
 WHERE name LIKE 'tessera.%'
   AND (NOT 'EXPLAIN' = ANY (pg_settings_get_flags(name))

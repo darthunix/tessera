@@ -24,13 +24,15 @@ The memory this part keeps past a call is only the entries of one
 cache, within a bound of memory that counts their keys and their
 compiled values, so that what it keeps outside the memory contexts has
 a bound that no query can raise.
-- **Checked by:** pending
+- **Checked by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_bound()`
 
 ### The crate computes a taken pattern
 Once a pattern the crate takes has passed the rows the core computes
 first, the crate computes its rows, not the core's function, so that
 a fault cannot leave a taken pattern's rows to the core unseen.
-- **Checked by:** pending
+- **Checked by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp()`
 
 ### The automata in one library
 Of the crates that Tessera's libraries are built from, only

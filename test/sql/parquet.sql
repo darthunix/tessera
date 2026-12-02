@@ -995,6 +995,23 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- more pieces than the kernels' matcher holds go to the core's function
 -- a row, with values made from the bytes. The scans make no value of s,
 -- for a FILTER alone too: the values decoded are those of i.
+-- regexp_replace among the pieces: query 29's key, a pattern of letters
+-- and digits, and \d, which the crate pg-regex refuses and the core's
+-- function computes; with tessera.regexp_compile_rows at 1 and each
+-- pattern computed first over a table of one row, so that the crate
+-- computes the file's rows.
+SET tessera.regexp_compile_rows = 1;
+CREATE TABLE regexp_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
+SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'),
+                             regexp_replace(u, '([a-zé]+)([0-9]+)', '\2-\1'),
+                             regexp_replace(u, '\d', '#'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3) AS q;
+-- The crate computed rows of the files: its count of rows grew.
+\set kernels_module_test :libdir '/tessera_kernels_module_test' :dlsuffix
+CREATE FUNCTION regexp_crate_rows() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
+LANGUAGE C STRICT;
+SELECT regexp_crate_rows() AS crate_before \gset
 SELECT tbl, kind, e AS expression,
        differ_off(format(CASE kind
            WHEN 'value' THEN 'SELECT i %% 4 AS g, sum(%s) FROM %s GROUP BY 1'
@@ -1015,12 +1032,21 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('piece', 'substr(s, 2)'), ('piece', 'substr(s, 1, 2)'), ('piece', 'left(s, 1)'),
              ('piece', 'right(s, 1)'), ('piece', 'ltrim(s)'), ('piece', 'rtrim(s)'),
              ('piece', 'btrim(s)'),
+             ('piece', 'regexp_replace(s, ''^https?://(?:www\.)?([^/]+)/.*$'', ''\1'')'),
+             ('piece', 'regexp_replace(s, ''([a-zé]+)([0-9]+)'', ''\2-\1'')'),
+             ('piece', 'regexp_replace(s, ''\d'', ''#'')'),
              ('predicate', 's LIKE ''s1%'''), ('predicate', 's NOT LIKE ''%é%'''),
              ('predicate', 'starts_with(s, ''s1'')'), ('predicate', 's = ''s3'''),
              ('predicate', 's <> ''s3'''), ('predicate', 's IN (''s1'', ''é2'', '''')'),
              ('predicate', 's LIKE ''s_'''), ('predicate', 's LIKE ''\s1%'''),
              ('predicate', 's NOT LIKE repeat(''%s'', 33)')) x(kind, e)
 ORDER BY tbl, kind, e;
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+DROP FUNCTION regexp_crate_rows();
+DROP TABLE regexp_warm;
+RESET tessera.regexp_compile_rows;
+SELECT explain_lines('ANALYZE', 'SELECT i % 4, sum(octet_length(regexp_replace(s, ''([a-zé]+)([0-9]+)'', ''\2-\1'')))
+                                 FROM t_bytes_dict GROUP BY 1', 'TessAgg|Decoded');
 SELECT explain_lines('ANALYZE', format('SELECT i %% 4, sum(length(s)),
                                                count(*) FILTER (WHERE s LIKE ''s_'')
                                         FROM %s GROUP BY 1', tbl), 'TessAgg|Decoded')

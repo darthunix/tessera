@@ -484,6 +484,30 @@ through four more entry points, which `kernels/regexp.c` calls a word of
   after another into a buffer of that length, and the end of each into
   `ends` at the row's place in the word.
 
+The batch function of `regexp_replace(text, text, text)`
+(`kernels/regexp.c`, [function.md](function.md)) keeps the compiled
+patterns for the process in a cache found by the call's collation and
+the bytes of the pattern and of the replacement, looked up at each call,
+bounded by 64 MiB of its entries' memory (an entry, its key's bytes and
+its compiled value's `*memory`), the least recently used out first, when
+an entry is made and when it gains its compiled value, never the entry
+of the call. A pattern's first rows in a process,
+`tessera.regexp_compile_rows` of them (1024 by default, a setting of
+[nodes.md](nodes.md) the step reads by its name), are computed by the
+core's `textregexreplace_noopt` a row at a time, which compiles the
+pattern and raises its errors; then the crate compiles it, and computes
+its rows a word at a time, the scratch area sized by the word's longest
+string in place and the buffer by the length found, both in the call's
+context, a text value made of each result as for the pieces. The core's
+function computes every row of a call in a server not in UTF-8, of a
+call without a collation, of a pattern or a replacement past 4 000
+bytes and of a pattern the crate refused; and a word with a string
+longer than 268 435 454 bytes, which the core refuses, or whose results
+pass 1 GB together. A compressed or external value is detoasted for its
+row and computed as a column of that one row. A build with assertions
+compares each row the crate computed with the core's function, but a
+string that is not valid UTF-8 or holds a zero byte.
+
 ## Proofs by Kani
 
 Kani, a model checker for Rust, proves some kernels and their checks

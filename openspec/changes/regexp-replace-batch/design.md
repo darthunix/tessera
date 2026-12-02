@@ -152,16 +152,19 @@ its compiled value, the value is compiled first and its pointer is
 stored after, with no call that can fail between.
 
 A compiled value holds the crate's compiled pattern, its replacement,
-and room for the answers of 64 strings, some 34 kB; its automata take
-at most 4 MiB, and the crate says how much the compiled pattern and the
+and room for the answers of 64 strings, some 34 kB; its automata take at
+most 4 MiB, and the crate says how much the compiled pattern and the
 replacement hold (`Regex::memory_usage` and `Replacement::memory_usage`,
 new items of its API). Query 29's takes some tens of kilobytes, so the
 cache holds a thousand such patterns, and fewer than twenty of the
 largest. An entry that has no compiled value yet holds its key alone.
-The bound is a constant for now; a setting, by the maintainer's
-decision of 2026-12-02, comes with the roadmap's `rust-memory-quota`.
-Where the compiled values' memory comes from is the section "Memory"
-below.
+The bound counts an entry's own fields, its key's bytes and its compiled
+value; the blocks of the hash table and of the key's copy, which the
+table keeps for later entries, are not counted, so a stream of patterns
+that never compile holds somewhat more than the bound. The bound is a
+constant for now; a setting, by the maintainer's decision of 2026-12-02,
+comes with the roadmap's `rust-memory-quota`. Where the compiled values'
+memory comes from is the section "Memory" below.
 
 Refused: an array of 32 entries, as the core keeps: the core's entry is
 small, ours can hold megabytes, and more than 32 patterns that take

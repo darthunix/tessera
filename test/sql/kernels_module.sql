@@ -1,4 +1,6 @@
 CREATE EXTENSION tessera;
+-- The nodes' module defines tessera.regexp_compile_rows.
+LOAD 'tessera_nodes';
 LOAD 'tessera_kernels';
 
 \getenv libdir PG_LIBDIR
@@ -41,6 +43,16 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_table'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp'
+LANGUAGE C STRICT;
+
+CREATE FUNCTION tessera_test_kernels_module_regexp_bound()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_bound'
+LANGUAGE C STRICT;
+
 SELECT tessera_test_kernels_module_registry() AS registry \gset
 \echo :registry
 SELECT tessera_test_kernels_module_arithmetic() AS arithmetic \gset
@@ -55,7 +67,25 @@ SELECT tessera_test_kernels_module_int8() AS int8 \gset
 \echo :int8
 SELECT tessera_test_kernels_module_table() AS table_ops \gset
 \echo :table_ops
+-- regexp_replace's step over a column built in C of 200 rows, four
+-- words, against the core's function at each row, and the counts of its
+-- cache, which the kernels' library gives the test module: the core
+-- computes a pattern's rows until they pass the setting, and the crate
+-- computes every row of a pattern it compiled, a compressed value and
+-- the bytes form among them, and none of a pattern it refused.
+SET tessera.regexp_compile_rows = 300;
+SELECT tessera_test_kernels_module_regexp() AS regexp_rows \gset
+\echo :regexp_rows
+-- With the cache's bound lowered for the test, patterns whose entries
+-- are made first and gain their compiled values after, past the bound:
+-- the memory kept stays within it, and the entry in use never leaves.
+SET tessera.regexp_compile_rows = 1;
+SELECT tessera_test_kernels_module_regexp_bound() AS regexp_bound \gset
+\echo :regexp_bound
+RESET tessera.regexp_compile_rows;
 
+DROP FUNCTION tessera_test_kernels_module_regexp_bound();
+DROP FUNCTION tessera_test_kernels_module_regexp();
 DROP FUNCTION tessera_test_kernels_module_table();
 DROP FUNCTION tessera_test_kernels_module_int8();
 DROP FUNCTION tessera_test_kernels_module_aggregates();
