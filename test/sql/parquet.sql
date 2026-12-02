@@ -997,20 +997,30 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- for a FILTER alone too: the values decoded are those of i.
 -- regexp_replace among the pieces: query 29's key, a pattern of letters
 -- and digits, and \d, which the crate pg-regex refuses and the core's
--- function computes; with tessera.regexp_compile_rows at 1 and each
--- pattern computed first over a table of one row, so that the crate
--- computes the file's rows.
+-- function computes; and the filters ~, !~ and regexp_like among the
+-- predicates, of a multibyte character, of a quantified group that
+-- captures and of | over a group that captures; with
+-- tessera.regexp_compile_rows at 1 and each pattern computed first over a
+-- table of one row, so that the crate computes the file's rows, the
+-- filters' among them.
 SET tessera.regexp_compile_rows = 1;
 CREATE TABLE regexp_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
 SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'),
                              regexp_replace(u, '([a-zé]+)([0-9]+)', '\2-\1'),
                              regexp_replace(u, '\d', '#'), count(*)
                       FROM regexp_warm GROUP BY 1, 2, 3) AS q;
--- The crate computed rows of the files: its count of rows grew.
+SELECT count(*) FILTER (WHERE u ~ '(s|é)1|é4'), count(*) FILTER (WHERE u !~ 'é[0-4]$'),
+       count(*) FILTER (WHERE regexp_like(u, '^s(1)?[0-9]$'))
+FROM regexp_warm;
+-- The crate computed rows of the files: its count of rows grew, for a
+-- filter alone too.
 \set kernels_module_test :libdir '/tessera_kernels_module_test' :dlsuffix
 CREATE FUNCTION regexp_crate_rows() RETURNS int8
 AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
 LANGUAGE C STRICT;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT count(*) FROM t_bytes_plain WHERE regexp_like(s, '^s(1)?[0-9]$') OR i < 0;
+SELECT regexp_crate_rows() > :crate_before AS filter_crate_computed;
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT tbl, kind, e AS expression,
        differ_off(format(CASE kind
@@ -1039,7 +1049,9 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('predicate', 'starts_with(s, ''s1'')'), ('predicate', 's = ''s3'''),
              ('predicate', 's <> ''s3'''), ('predicate', 's IN (''s1'', ''é2'', '''')'),
              ('predicate', 's LIKE ''s_'''), ('predicate', 's LIKE ''\s1%'''),
-             ('predicate', 's NOT LIKE repeat(''%s'', 33)')) x(kind, e)
+             ('predicate', 's NOT LIKE repeat(''%s'', 33)'),
+             ('predicate', 's ~ ''(s|é)1|é4'''), ('predicate', 's !~ ''é[0-4]$'''),
+             ('predicate', 'regexp_like(s, ''^s(1)?[0-9]$'')')) x(kind, e)
 ORDER BY tbl, kind, e;
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 DROP FUNCTION regexp_crate_rows();

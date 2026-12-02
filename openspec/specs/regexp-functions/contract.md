@@ -33,7 +33,8 @@ Once a pattern the crate takes has passed the rows the core computes
 first, the crate computes its rows, not the core's function, so that
 a fault cannot leave a taken pattern's rows to the core unseen.
 - **Checked by:**
-  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp()`
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp()`;
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_filter()`
 
 ### The automata in one library
 Of the crates that Tessera's libraries are built from, only

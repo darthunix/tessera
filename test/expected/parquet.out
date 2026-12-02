@@ -1885,9 +1885,12 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- for a FILTER alone too: the values decoded are those of i.
 -- regexp_replace among the pieces: query 29's key, a pattern of letters
 -- and digits, and \d, which the crate pg-regex refuses and the core's
--- function computes; with tessera.regexp_compile_rows at 1 and each
--- pattern computed first over a table of one row, so that the crate
--- computes the file's rows.
+-- function computes; and the filters ~, !~ and regexp_like among the
+-- predicates, of a multibyte character, of a quantified group that
+-- captures and of | over a group that captures; with
+-- tessera.regexp_compile_rows at 1 and each pattern computed first over a
+-- table of one row, so that the crate computes the file's rows, the
+-- filters' among them.
 SET tessera.regexp_compile_rows = 1;
 CREATE TABLE regexp_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
 SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'),
@@ -1899,11 +1902,33 @@ SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$'
      1
 (1 row)
 
--- The crate computed rows of the files: its count of rows grew.
+SELECT count(*) FILTER (WHERE u ~ '(s|é)1|é4'), count(*) FILTER (WHERE u !~ 'é[0-4]$'),
+       count(*) FILTER (WHERE regexp_like(u, '^s(1)?[0-9]$'))
+FROM regexp_warm;
+ count | count | count 
+-------+-------+-------
+     0 |     1 |     0
+(1 row)
+
+-- The crate computed rows of the files: its count of rows grew, for a
+-- filter alone too.
 \set kernels_module_test :libdir '/tessera_kernels_module_test' :dlsuffix
 CREATE FUNCTION regexp_crate_rows() RETURNS int8
 AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
 LANGUAGE C STRICT;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT count(*) FROM t_bytes_plain WHERE regexp_like(s, '^s(1)?[0-9]$') OR i < 0;
+ count 
+-------
+    65
+(1 row)
+
+SELECT regexp_crate_rows() > :crate_before AS filter_crate_computed;
+ filter_crate_computed 
+-----------------------
+ t
+(1 row)
+
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT tbl, kind, e AS expression,
        differ_off(format(CASE kind
@@ -1932,7 +1957,9 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('predicate', 'starts_with(s, ''s1'')'), ('predicate', 's = ''s3'''),
              ('predicate', 's <> ''s3'''), ('predicate', 's IN (''s1'', ''é2'', '''')'),
              ('predicate', 's LIKE ''s_'''), ('predicate', 's LIKE ''\s1%'''),
-             ('predicate', 's NOT LIKE repeat(''%s'', 33)')) x(kind, e)
+             ('predicate', 's NOT LIKE repeat(''%s'', 33)'),
+             ('predicate', 's ~ ''(s|é)1|é4'''), ('predicate', 's !~ ''é[0-4]$'''),
+             ('predicate', 'regexp_like(s, ''^s(1)?[0-9]$'')')) x(kind, e)
 ORDER BY tbl, kind, e;
       tbl      |   kind    |                         expression                         | in_aggregate | in_filter | in_output 
 ---------------+-----------+------------------------------------------------------------+--------------+-----------+-----------
@@ -1946,6 +1973,8 @@ ORDER BY tbl, kind, e;
  t_bytes_dict  | piece     | rtrim(s)                                                   |            0 |         0 |         0
  t_bytes_dict  | piece     | substr(s, 1, 2)                                            |            0 |         0 |         0
  t_bytes_dict  | piece     | substr(s, 2)                                               |            0 |         0 |         0
+ t_bytes_dict  | predicate | regexp_like(s, '^s(1)?[0-9]$')                             |            0 |         0 |         0
+ t_bytes_dict  | predicate | s !~ 'é[0-4]$'                                             |            0 |         0 |         0
  t_bytes_dict  | predicate | s <> 's3'                                                  |            0 |         0 |         0
  t_bytes_dict  | predicate | s = 's3'                                                   |            0 |         0 |         0
  t_bytes_dict  | predicate | s IN ('s1', 'é2', '')                                      |            0 |         0 |         0
@@ -1954,6 +1983,7 @@ ORDER BY tbl, kind, e;
  t_bytes_dict  | predicate | s LIKE 's_'                                                |            0 |         0 |         0
  t_bytes_dict  | predicate | s NOT LIKE '%é%'                                           |            0 |         0 |         0
  t_bytes_dict  | predicate | s NOT LIKE repeat('%s', 33)                                |            0 |         0 |         0
+ t_bytes_dict  | predicate | s ~ '(s|é)1|é4'                                            |            0 |         0 |         0
  t_bytes_dict  | predicate | starts_with(s, 's1')                                       |            0 |         0 |         0
  t_bytes_dict  | value     | char_length(s)                                             |            0 |         0 |         0
  t_bytes_dict  | value     | length(s)                                                  |            0 |         0 |         0
@@ -1968,6 +1998,8 @@ ORDER BY tbl, kind, e;
  t_bytes_plain | piece     | rtrim(s)                                                   |            0 |         0 |         0
  t_bytes_plain | piece     | substr(s, 1, 2)                                            |            0 |         0 |         0
  t_bytes_plain | piece     | substr(s, 2)                                               |            0 |         0 |         0
+ t_bytes_plain | predicate | regexp_like(s, '^s(1)?[0-9]$')                             |            0 |         0 |         0
+ t_bytes_plain | predicate | s !~ 'é[0-4]$'                                             |            0 |         0 |         0
  t_bytes_plain | predicate | s <> 's3'                                                  |            0 |         0 |         0
  t_bytes_plain | predicate | s = 's3'                                                   |            0 |         0 |         0
  t_bytes_plain | predicate | s IN ('s1', 'é2', '')                                      |            0 |         0 |         0
@@ -1976,11 +2008,12 @@ ORDER BY tbl, kind, e;
  t_bytes_plain | predicate | s LIKE 's_'                                                |            0 |         0 |         0
  t_bytes_plain | predicate | s NOT LIKE '%é%'                                           |            0 |         0 |         0
  t_bytes_plain | predicate | s NOT LIKE repeat('%s', 33)                                |            0 |         0 |         0
+ t_bytes_plain | predicate | s ~ '(s|é)1|é4'                                            |            0 |         0 |         0
  t_bytes_plain | predicate | starts_with(s, 's1')                                       |            0 |         0 |         0
  t_bytes_plain | value     | char_length(s)                                             |            0 |         0 |         0
  t_bytes_plain | value     | length(s)                                                  |            0 |         0 |         0
  t_bytes_plain | value     | octet_length(s)                                            |            0 |         0 |         0
-(44 rows)
+(50 rows)
 
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
  crate_computed 

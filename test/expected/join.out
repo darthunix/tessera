@@ -2093,9 +2093,11 @@ SELECT join_same($$SELECT jprobe.v, jbuild.w FROM jprobe JOIN jbuild ON jprobe.k
 
 RESET work_mem;
 -- A key hashed from a text value: the TessFilter has the value, not the
--- hash the filter holds, and the join keeps its filter.
+-- hash the filter holds, and the join keeps its filter. The TessFilter
+-- keeps a clause by rows, md5 of the key, as one of batch clauses alone
+-- refuses the filter for another reason.
 SET tessera.join_bloom_ratio = 1;
-SELECT join_explain($$SELECT count(*) FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND jf.note ~ '^f'$$);
+SELECT join_explain($$SELECT count(*) FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND md5(jf.note) <> ''$$);
                                       join_explain                                       
 -----------------------------------------------------------------------------------------
  Custom Scan (TessAgg) (actual rows=1.00 loops=1)
@@ -2116,7 +2118,7 @@ SELECT join_explain($$SELECT count(*) FROM jf JOIN jd ON jf.note = jd.label WHER
          Matches: 0
          Bloom Filters: 1
          ->  Custom Scan (TessFilter) on public.jf (actual rows=1000.00 loops=1)
-               Filter: (jf.note ~ '^f'::text)
+               Filter: (md5(jf.note) <> ''::text)
                Batch Filter: (jf.v > 0)
                Rows Removed by Batch Filter: 0
                Rows Removed by Residual Filter: 0
@@ -2137,7 +2139,7 @@ SELECT join_explain($$SELECT count(*) FROM jf JOIN jd ON jf.note = jd.label WHER
                Restarted Datums: 0
 (37 rows)
 
-SELECT join_same($$SELECT jf.v, jd.label FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND jf.note ~ '^f'$$);
+SELECT join_same($$SELECT jf.v, jd.label FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND md5(jf.note) <> ''$$);
                    join_same                   
 -----------------------------------------------
  0 rows, hash d41d8cd98f00b204e9800998ecf8427e

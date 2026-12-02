@@ -124,7 +124,7 @@ ORDER BY o;
  batch | t LIKE '%9%'
  batch | t NOT LIKE '%9%'
  row   | t ILIKE 'NAME 1%'
- row   | t ~ '^name 1'
+ batch | t ~ '^name 1'
  batch | length(t) > 8
  batch | substring(t FROM 1 FOR 4) = 'name'
  batch | starts_with(t, 'name 1')

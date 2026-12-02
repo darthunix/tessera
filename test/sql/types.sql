@@ -343,7 +343,8 @@ DROP TABLE types_t;
 -- patterns the crate refuses, \d and a back reference, which the core's
 -- function computes inside the step; 40 patterns given by a parameter of
 -- a prepared statement's generic plan, in turns; and a new pattern at the
--- setting's default, whose first rows the core's function computes.
+-- setting's default, whose first rows the core's function computes, of
+-- regexp_replace and of a filter by ~.
 CREATE TABLE types_re AS
 SELECT i AS id,
        CASE WHEN i = 1004 THEN 'https://www.long.ru/' || repeat('ab', 5000)
@@ -445,6 +446,7 @@ RESET plan_cache_mode;
 -- function computes its first 1024 rows, the crate the rest.
 RESET tessera.regexp_compile_rows;
 SELECT types_same($$SELECT regexp_replace(u, '^https?://(?:www[.])?([^/]+)/.*$', '\1') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
+SELECT types_same($$SELECT id FROM types_re WHERE u ~ '^https?://(www[.])?site[0-9]'$$);
 SET tessera.regexp_compile_rows = 1;
 -- spec: regexp-functions/The core's errors
 -- The core's errors, with Tessera on and then off: an invalid pattern at
@@ -480,6 +482,154 @@ SELECT sum(length(regexp_replace(u, (SELECT p FROM types_re_posix), '#'))) FROM 
 \echo :LAST_ERROR_SQLSTATE
 RESET tessera.enable;
 \set VERBOSITY default
+-- spec: regexp-functions/A filter of URLs
+-- spec: regexp-functions/SIMILAR TO and conditions around a filter
+-- spec: regexp-functions/Filters with patterns refused or that change
+-- The filters ~ and !~ of text and of char(n), and regexp_like, in
+-- batches over Datum values, the setting at 1 and each condition first
+-- computed over a table of two rows, so that the crate computes the rows
+-- under test, which a build with assertions compares with the core's
+-- function: over the same 3000 rows, patterns that match at the start,
+-- inside and at the end, match empty, match no string, and match
+-- multibyte UTF-8; a quantified group that captures and | over a group
+-- that captures, which only a filter's way to compile takes; ~ and !~ of
+-- a char(n) column, its trailing spaces read as the core reads them;
+-- SIMILAR TO and NOT SIMILAR TO, which the parser makes ~ and !~ of a
+-- translated pattern, with %, _, | and parentheses; ~ ANY and !~ ALL of
+-- a constant array, and ~ under NOT, OR and CASE; a back reference, which
+-- the crate refuses and the core's function computes inside the step;
+-- and 40 patterns given by a parameter of a generic plan, in turns. The
+-- crate's count of rows grows over each list of conditions.
+CREATE TABLE types_re_f AS SELECT id, u, left(u, 30)::char(30) AS c FROM types_re;
+-- Two rows, so that a branch of OR, ANY or CASE after one that keeps
+-- the first row gets the second.
+CREATE TABLE types_re_fwarm AS
+SELECT u, u::char(30) AS c FROM (VALUES ('https://www.warm.ru/x'), ('')) AS v(u);
+ANALYZE types_re_f, types_re_fwarm;
+-- Each condition over that table, then the rows it keeps with Tessera on
+-- and off: the conditions whose rows differ, or same.
+CREATE FUNCTION types_filters_same(conditions text[]) RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+    condition text;
+    failures text := '';
+BEGIN
+    FOREACH condition IN ARRAY conditions LOOP
+        EXECUTE format('SELECT count(*) FROM types_re_fwarm WHERE %s', condition);
+        IF types_same(format('SELECT id FROM types_re_f WHERE %s', condition)) <> 'same' THEN
+            failures := failures || condition || ' ';
+        END IF;
+    END LOOP;
+    RETURN CASE WHEN failures = '' THEN 'same' ELSE failures END;
+END $$;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re_f WHERE u ~ '^https?://(www\.)?site1' AND c !~ ' $' AND regexp_like(u, '(ru|рф)/|no url') AND u SIMILAR TO 'http_://%';
+CREATE FUNCTION regexp_crate_rows() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
+LANGUAGE C STRICT;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_filters_same(ARRAY[
+    $$u ~ '^https://'$$, $$regexp_like(u, '^http://www\.')$$,
+    $$u ~ 'site1[0-9]\.ru'$$, $$u !~ '/[0-9a-f]{4}'$$,
+    $$u ~ '=[0-9]*7$'$$, $$u !~ '\.ru$'$$,
+    $$u !~ '.'$$, $$u ~ 'x*'$$, $$u ~ 'zzz'$$, $$u !~ 'zzz'$$,
+    $$u ~ 'пример[0-9]\.рф/'$$, $$regexp_like(u, 'ключ-[0-3]/путь')$$,
+    $$u ~ '^https?://(www\.)?site[0-9]+\.ru/'$$, $$u !~ '^https?://(www\.)?'$$,
+    $$regexp_like(u, '(ru|рф)/[0-9a-f]|no url')$$,
+    $$c ~ ' +$'$$, $$c !~ ' $'$$, $$c ~ '^https?://(www\.)?site1'$$, $$c !~ '^(no|ключ)'$$]);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_filters_same(ARRAY[
+    $$u SIMILAR TO 'https://(www.)?site1%'$$, $$u SIMILAR TO '%.ru/%'$$,
+    $$u NOT SIMILAR TO 'http_://%'$$, $$u SIMILAR TO '%(ru|рф)/[0-9]%'$$,
+    $$u SIMILAR TO 'no url _%'$$,
+    $$NOT (u ~ 'site1')$$, $$u ~ '^http://' OR u ~ 'рф/'$$,
+    $$CASE WHEN u ~ '^https' THEN 1 WHEN u ~ 'рф' THEN 2 ELSE 0 END = 1$$]);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+-- ~ ANY and !~ ALL of a constant array, whose elements the expressions
+-- give the filter one at a time, each over the rows the earlier left.
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_filters_same(ARRAY[
+    $$u ~ ANY (ARRAY['^https://www', 'ключ', 'zzz'])$$,
+    $$u !~ ALL (ARRAY['^http://', 'рф/'])$$]);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+SELECT types_filters_same(ARRAY[$$u ~ '([a-z])\1'$$, $$u !~ '(.)\1'$$]);
+-- The 40 patterns given by a parameter, twice each in turns, by a generic
+-- plan made with Tessera on and one made with it off.
+SET plan_cache_mode = force_generic_plan;
+PREPARE types_ref_turn_on(text) AS
+SELECT string_agg(id::text, ',' ORDER BY id) FROM types_re WHERE id <= 400 AND u ~ $1;
+PREPARE types_ref_turn_off(text) AS
+SELECT string_agg(id::text, ',' ORDER BY id) FROM types_re WHERE id <= 400 AND u ~ $1;
+EXPLAIN (COSTS OFF) EXECUTE types_ref_turn_on('');
+CREATE FUNCTION types_filter_turns() RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+    pattern text;
+    with_tessera text;
+    without_tessera text;
+    failures text := '';
+BEGIN
+    FOR turn IN 1..2 LOOP
+        FOR n IN 1..40 LOOP
+            pattern := '^https?://(www\.)?site' || n || '\.ru';
+            PERFORM set_config('tessera.enable', 'on', true);
+            EXECUTE format('EXECUTE types_ref_turn_on(%L)', pattern) INTO with_tessera;
+            PERFORM set_config('tessera.enable', 'off', true);
+            EXECUTE format('EXECUTE types_ref_turn_off(%L)', pattern) INTO without_tessera;
+            PERFORM set_config('tessera.enable', 'on', true);
+            IF with_tessera IS DISTINCT FROM without_tessera THEN
+                failures := failures || pattern || ' ';
+            END IF;
+        END LOOP;
+    END LOOP;
+    RETURN CASE WHEN failures = '' THEN 'same' ELSE failures END;
+END $$;
+SELECT types_filter_turns();
+DROP FUNCTION types_filter_turns();
+DEALLOCATE types_ref_turn_on;
+DEALLOCATE types_ref_turn_off;
+RESET plan_cache_mode;
+-- spec: regexp-functions/The core's errors of a filter
+-- The core's errors of a filter, with Tessera on and then off: an invalid
+-- pattern a subquery gives, and one of regexp_like, raise the core's error
+-- at the first row, and none over a table of no row. A constant pattern
+-- of ~ the core's planner compiles for its estimate of the rows kept, so
+-- it raises the error over a table of no row too, on and off alike. A
+-- nondeterministic collation leaves the condition to the core; and no
+-- collation, a column of collation "C" against a pattern a subquery takes
+-- from a column of collation "POSIX", leaves the step's rows to the core's
+-- function.
+SELECT explain_neutral($$SELECT count(*) FROM types_re WHERE u ~ (SELECT '(')$$, 'COSTS OFF');
+SELECT explain_neutral($$SELECT count(*) FROM types_re_c WHERE u ~ (SELECT p FROM types_re_posix)$$, 'COSTS OFF, VERBOSE');
+\set VERBOSITY terse
+SELECT count(*) FROM types_re WHERE u ~ (SELECT '(');
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_none WHERE u ~ (SELECT '(');
+SELECT count(*) FROM types_re WHERE regexp_like(u, '(');
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_none WHERE regexp_like(u, '(');
+SELECT count(*) FROM types_re_none WHERE u ~ '(';
+SELECT count(*) FROM types_re WHERE u COLLATE types_re_ci ~ 'a';
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_c WHERE u ~ (SELECT p FROM types_re_posix);
+\echo :LAST_ERROR_SQLSTATE
+SET tessera.enable = off;
+SELECT count(*) FROM types_re WHERE u ~ (SELECT '(');
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_none WHERE u ~ (SELECT '(');
+SELECT count(*) FROM types_re WHERE regexp_like(u, '(');
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_none WHERE regexp_like(u, '(');
+SELECT count(*) FROM types_re_none WHERE u ~ '(';
+SELECT count(*) FROM types_re WHERE u COLLATE types_re_ci ~ 'a';
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_c WHERE u ~ (SELECT p FROM types_re_posix);
+\echo :LAST_ERROR_SQLSTATE
+RESET tessera.enable;
+\set VERBOSITY default
+DROP FUNCTION regexp_crate_rows();
+DROP FUNCTION types_filters_same(text[]);
+DROP TABLE types_re_f, types_re_fwarm;
 RESET tessera.regexp_compile_rows;
 DROP COLLATION types_re_ci;
 DROP TABLE types_re_none, types_re_c, types_re_posix;

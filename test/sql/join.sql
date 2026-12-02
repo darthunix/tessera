@@ -408,10 +408,12 @@ SELECT join_explain($$SELECT count(*), sum(jbuild.w) FROM jprobe JOIN jbuild ON 
 SELECT join_same($$SELECT jprobe.v, jbuild.w FROM jprobe JOIN jbuild ON jprobe.k = jbuild.k WHERE jprobe.v > 0 AND jprobe.v::text LIKE '%1%'$$);
 RESET work_mem;
 -- A key hashed from a text value: the TessFilter has the value, not the
--- hash the filter holds, and the join keeps its filter.
+-- hash the filter holds, and the join keeps its filter. The TessFilter
+-- keeps a clause by rows, md5 of the key, as one of batch clauses alone
+-- refuses the filter for another reason.
 SET tessera.join_bloom_ratio = 1;
-SELECT join_explain($$SELECT count(*) FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND jf.note ~ '^f'$$);
-SELECT join_same($$SELECT jf.v, jd.label FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND jf.note ~ '^f'$$);
+SELECT join_explain($$SELECT count(*) FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND md5(jf.note) <> ''$$);
+SELECT join_same($$SELECT jf.v, jd.label FROM jf JOIN jd ON jf.note = jd.label WHERE jf.v > 0 AND md5(jf.note) <> ''$$);
 RESET tessera.join_bloom_ratio;
 -- A partitioned outer side: TessAppend hands the filter to every partition
 -- in the partition's own columns (the second's columns in another order),
