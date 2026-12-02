@@ -522,10 +522,14 @@ The filter and the match gather the selected strings of the word in
 place, as the find does, call `find_batch` into the compiled value's
 room, and write only what the caller gave. The C step sizes the
 scratch area by the longest selected string of the word in place, a
-bit a byte, and the bounds for 32 pieces, the most a pattern has. It
-takes both from the call's memory and frees them when the word is
-done, as the step of `regexp_replace` frees its own: a filter's call
-memory lives for the whole query. The negation of `!~` is applied in
+bit a byte, takes it from the call's memory and frees it when the word
+is done, as the step of `regexp_replace` frees its own: a filter's call
+memory lives for the whole query. It sizes the bounds of a match for 32
+pieces, the most a pattern has, and takes them from the call's memory
+once a call, at its first word, and frees them when the call ends:
+32 KiB is past the largest piece the call's memory hands out from its
+blocks, so each word would allocate them anew, and a match's call
+memory lives for a batch anyway. The negation of `!~` is applied in
 Rust, as `tess_text_like` applies NOT LIKE's, so that the C step
 handles both the same way. A group that takes no part has no piece in
 the crate's answer; the crate's forms never give one today, and the

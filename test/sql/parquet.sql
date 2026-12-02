@@ -997,12 +997,14 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- for a FILTER alone too: the values decoded are those of i.
 -- regexp_replace among the pieces: query 29's key, a pattern of letters
 -- and digits, and \d, which the crate pg-regex refuses and the core's
--- function computes; and the filters ~, !~ and regexp_like among the
+-- function computes; the filters ~, !~ and regexp_like among the
 -- predicates, of a multibyte character, of a quantified group that
--- captures and of | over a group that captures; with
+-- captures and of | over a group that captures; and regexp_match, of two
+-- groups, of a multibyte one and without groups, an array grouped by,
+-- under IS NULL in a filter and in an output column; with
 -- tessera.regexp_compile_rows at 1 and each pattern computed first over a
 -- table of one row, so that the crate computes the file's rows, the
--- filters' among them.
+-- filters' and the matches' among them.
 SET tessera.regexp_compile_rows = 1;
 CREATE TABLE regexp_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
 SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'),
@@ -1012,8 +1014,11 @@ SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$'
 SELECT count(*) FILTER (WHERE u ~ '(s|é)1|é4'), count(*) FILTER (WHERE u !~ 'é[0-4]$'),
        count(*) FILTER (WHERE regexp_like(u, '^s(1)?[0-9]$'))
 FROM regexp_warm;
+SELECT count(*) FROM (SELECT regexp_match(u, '^([sé])([0-9]+)$'), regexp_match(u, 'é([0-4])'),
+                             regexp_match(u, '[0-9]'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3) AS q;
 -- The crate computed rows of the files: its count of rows grew, for a
--- filter alone too.
+-- filter alone and for regexp_match alone too.
 \set kernels_module_test :libdir '/tessera_kernels_module_test' :dlsuffix
 CREATE FUNCTION regexp_crate_rows() RETURNS int8
 AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
@@ -1022,15 +1027,20 @@ SELECT regexp_crate_rows() AS crate_before \gset
 SELECT count(*) FROM t_bytes_plain WHERE regexp_like(s, '^s(1)?[0-9]$') OR i < 0;
 SELECT regexp_crate_rows() > :crate_before AS filter_crate_computed;
 SELECT regexp_crate_rows() AS crate_before \gset
+SELECT count(*) FROM (SELECT regexp_match(s, '^([sé])([0-9]+)$'), count(*) FROM t_bytes_dict GROUP BY 1) AS q;
+SELECT regexp_crate_rows() > :crate_before AS match_crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
 SELECT tbl, kind, e AS expression,
        differ_off(format(CASE kind
            WHEN 'value' THEN 'SELECT i %% 4 AS g, sum(%s) FROM %s GROUP BY 1'
            WHEN 'piece' THEN 'SELECT i %% 4 AS g, sum(octet_length(%s)) FROM %s GROUP BY 1'
+           WHEN 'array' THEN 'SELECT %s AS g, count(*) FROM %s GROUP BY 1'
            ELSE 'SELECT i %% 4 AS g, count(*) FILTER (WHERE %s) FROM %s GROUP BY 1' END,
          e, tbl)) AS in_aggregate,
        differ_off(format(CASE kind
            WHEN 'value' THEN 'SELECT i FROM %2$s WHERE %1$s > 1'
            WHEN 'piece' THEN 'SELECT i FROM %2$s WHERE %1$s <> ''s1'''
+           WHEN 'array' THEN 'SELECT i FROM %2$s WHERE %1$s IS NULL'
            ELSE 'SELECT i FROM %2$s WHERE (%1$s) OR i < 0' END, e, tbl)) AS in_filter,
        differ_off(format(CASE kind
            WHEN 'predicate' THEN 'SELECT * FROM (SELECT i, CASE WHEN %s THEN 1 ELSE 0 END AS x
@@ -1051,7 +1061,9 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('predicate', 's LIKE ''s_'''), ('predicate', 's LIKE ''\s1%'''),
              ('predicate', 's NOT LIKE repeat(''%s'', 33)'),
              ('predicate', 's ~ ''(s|é)1|é4'''), ('predicate', 's !~ ''é[0-4]$'''),
-             ('predicate', 'regexp_like(s, ''^s(1)?[0-9]$'')')) x(kind, e)
+             ('predicate', 'regexp_like(s, ''^s(1)?[0-9]$'')'),
+             ('array', 'regexp_match(s, ''^([sé])([0-9]+)$'')'),
+             ('array', 'regexp_match(s, ''é([0-4])'')'), ('array', 'regexp_match(s, ''[0-9]'')')) x(kind, e)
 ORDER BY tbl, kind, e;
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 DROP FUNCTION regexp_crate_rows();

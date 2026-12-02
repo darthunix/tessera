@@ -850,6 +850,29 @@ SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE s ~ ''(2|3)0x
 SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE n ~ ''^1[0-2]?$'' OR s ~ ''zzz''
                     GROUP BY 1');
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+SELECT tessera_test_scan_source_asks();
+-- spec: regexp-functions/Arrays of groups
+-- regexp_match reads s and n in the bytes form, the strings of s of up to
+-- 10 000 bytes and its empty ones, and the NULL rows of n: patterns of
+-- one and two groups and without groups, as a grouping's keys, and ones
+-- that match empty and that match no string, under IS NULL. Each pattern
+-- is first computed over the table of one row, so that the crate computes
+-- the source's rows. The groups and the rows kept are the heap's, and no
+-- Datum value is asked.
+SELECT count(*) FROM (SELECT regexp_match(u, '^([0-9]+)(x*)$'), regexp_match(u, '([0-9])x{3}'),
+                             regexp_match(u, '^1([0-2]?)$'), regexp_match(u, '^4[0-9]?x'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3, 4) AS q;
+SELECT count(*) FROM regexp_warm WHERE regexp_match(u, 'x*') IS NOT NULL AND regexp_match(u, 'zzz') IS NULL;
+SELECT tessera_test_scan_source_asks();
+EXPLAIN (COSTS OFF) SELECT regexp_match(s, '^([0-9]+)(x*)$') AS k, count(*) FROM ft_bytes GROUP BY 1;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT source_same('SELECT regexp_match(s, ''^([0-9]+)(x*)$'') AS k, count(*) FROM ft_bytes GROUP BY 1');
+SELECT source_same('SELECT regexp_match(s, ''([0-9])x{3}''), regexp_match(n, ''^1([0-2]?)$''),
+                           regexp_match(s, ''^4[0-9]?x''), count(*) FROM ft_bytes GROUP BY 1, 2, 3');
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes
+                    WHERE regexp_match(s, ''x*'') IS NOT NULL AND regexp_match(n, ''zzz'') IS NULL
+                    GROUP BY 1');
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 DROP FUNCTION regexp_crate_rows();
 SELECT tessera_test_scan_source_asks();
 DROP TABLE regexp_warm;

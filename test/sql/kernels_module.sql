@@ -53,6 +53,11 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_filter'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_match()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_match'
+LANGUAGE C STRICT;
+
 CREATE FUNCTION tessera_test_kernels_module_regexp_bound()
 RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_bound'
@@ -91,16 +96,25 @@ SELECT tessera_test_kernels_module_regexp() AS regexp_rows \gset
 -- pattern it refused.
 SELECT tessera_test_kernels_module_regexp_filter() AS regexp_filter_rows \gset
 \echo :regexp_filter_rows
+-- regexp_match over the same column against the core's function, its
+-- NULL rows and the bytes of its arrays: the core computes a pattern's
+-- rows until they pass the setting, and the crate every row of a pattern
+-- it compiled, in either form, of one to ten groups and without groups; a
+-- pattern a filter has computed past the setting starts with the core's
+-- function in an entry of its own; and none of a pattern it refused.
+SELECT tessera_test_kernels_module_regexp_match() AS regexp_match_rows \gset
+\echo :regexp_match_rows
 -- With the cache's bound lowered for the test, patterns whose entries
 -- are made first and gain their compiled values after, past the bound:
 -- the memory kept stays within it, and the entry in use never leaves,
--- of regexp_replace and of a filter.
+-- of regexp_replace, of a filter and of regexp_match.
 SET tessera.regexp_compile_rows = 1;
 SELECT tessera_test_kernels_module_regexp_bound() AS regexp_bound \gset
 \echo :regexp_bound
 RESET tessera.regexp_compile_rows;
 
 DROP FUNCTION tessera_test_kernels_module_regexp_bound();
+DROP FUNCTION tessera_test_kernels_module_regexp_match();
 DROP FUNCTION tessera_test_kernels_module_regexp_filter();
 DROP FUNCTION tessera_test_kernels_module_regexp();
 DROP FUNCTION tessera_test_kernels_module_table();
