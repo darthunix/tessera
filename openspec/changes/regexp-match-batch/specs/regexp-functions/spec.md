@@ -152,15 +152,23 @@ batches" states, with no replacement.
   groups, that match empty and that match no string, in an output
   column, in a grouping's key and in a filter by `=`
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Pieces by a subscript
+  and by substring`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Pieces by a
+  subscript and by substring`
 
 #### Scenario: Subscripts left to the core
 - **WHEN** queries compute `regexp_match`'s array with a slice `[1:2]`,
-  a subscript taken from a column, a subscript given by a parameter of
-  a generic plan and a `NULL` subscript, and `substring` with a pattern
-  the crate does not take whose group 1 may take no part, `(a)?b`
+  two subscripts `[1][1]`, a subscript taken from a column, a subscript
+  given by a parameter of a generic plan and a `NULL` subscript; a
+  subscript of `string_to_array`'s array, which no batch function
+  makes; and `substring` with a pattern the crate does not take whose
+  group 1 may take no part, `(a)?b`
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Subscripts left to the
+  core`
 
 #### Scenario: substring by SIMILAR
 - **WHEN** queries compute `substring(col SIMILAR p ESCAPE '#')` with a
@@ -186,11 +194,15 @@ is `NULL`, and an assignment to an element.
 
 #### Scenario: A subscript and substring in batches
 - **WHEN** the coverage suite lists the level of the conditions
-  `(regexp_match(t, p))[1] = c` and `substring(t FROM p) = c`, and of
-  `(regexp_match(t, p))[1:1] = a`
-- **THEN** the first two are computed in batches, and the slice by the
-  core's interpreter a row
-- **Verified by:** pending
+  `(regexp_match(t, p))[1] = c` and `substring(t FROM p) = c`, of
+  `(regexp_match(t, p))[1:1] = a` and of
+  `(string_to_array(t, d))[2] = c`
+- **THEN** the first two are computed in batches, and the slice and the
+  subscript of `string_to_array`'s array by the core's interpreter a
+  row
+- **Verified by:**
+  `test/sql/coverage.sql::-- spec: regexp-functions/A subscript and
+  substring in batches`
 
 #### Scenario: The step of a subscript
 - **WHEN** the kernels' test module calls `regexp_match`'s step with a
@@ -198,7 +210,8 @@ is `NULL`, and an assignment to an element.
   over its column of 200 rows built in C
 - **THEN** each row gets the core's element, and the crate computes
   the rows after the setting's
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_match()`
 
 ### Requirement: The entry points of a filter and of a match
 The entry points `tess_regex_compile_filter`, `tess_text_regexp_filter`

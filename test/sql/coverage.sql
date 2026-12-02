@@ -54,6 +54,10 @@ END $$;
 
 -- Conditions: integers, int2, bool, NULLs and choices, floats and
 -- numeric, text, dates and times, subexpressions without a column.
+-- spec: regexp-functions/A subscript and substring in batches
+-- Of text, a subscript of regexp_match by a constant and substring by a
+-- pattern run in batches, and a slice of regexp_match's array and a
+-- subscript of an array no batch function makes row by row.
 SELECT cov_where(c) AS level, c AS condition
 FROM unnest(ARRAY[
     $$i4 > 10$$, $$i4 BETWEEN 10 AND 20$$, $$i4 IN (1, 5, 9)$$, $$i4 NOT IN (1, 5, 9)$$,
@@ -72,7 +76,8 @@ FROM unnest(ARRAY[
     $$t COLLATE "C" > 'name 5'$$, $$t LIKE 'name 1%'$$, $$t LIKE '%99'$$,
     $$t LIKE '%9%'$$, $$t NOT LIKE '%9%'$$, $$t ILIKE 'NAME 1%'$$, $$t ~ '^name 1'$$,
     $$length(t) > 8$$, $$substring(t FROM 1 FOR 4) = 'name'$$, $$starts_with(t, 'name 1')$$,
-    $$substring(t FROM 'e ([0-9]+)') = '15'$$,
+    $$substring(t FROM 'e ([0-9]+)') = '15'$$, $$(regexp_match(t, 'e ([0-9]+)'))[1] = '15'$$,
+    $$(regexp_match(t, 'e ([0-9]+)'))[1:1] = '{15}'$$, $$(string_to_array(t, ' '))[2] = '15'$$,
     $$upper(t) = 'NAME 5'$$, $$t || 'x' = 'name 5x'$$,
     $$vc = 'v5'$$, $$vc LIKE 'v1%'$$, $$bc = 'c1'$$,
     $$d > date '2021-01-01'$$, $$d BETWEEN date '2021-01-01' AND date '2021-12-31'$$,

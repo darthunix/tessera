@@ -92,15 +92,18 @@ t
 SELECT tessera_test_kernels_module_regexp_filter() AS regexp_filter_rows \gset
 \echo :regexp_filter_rows
 t
--- regexp_match and substring, which share the entry of a pattern, over
--- the same column against the core's functions, their NULL rows and the
--- bytes of their arrays and texts: the core computes a pattern's rows
--- until they pass the setting, and the crate every row of a pattern it
--- compiled, by either function and in either form, of one to ten groups
--- and without groups; a pattern substring has computed past the setting
--- is the crate's for regexp_match at once; a pattern a filter has
--- computed past the setting starts with the core's function in an entry
--- of its own; and none of a pattern it refused.
+-- regexp_match, its subscript and substring, which share the entry of a
+-- pattern, over the same column against the core's functions, their NULL
+-- rows and the bytes of their arrays and texts: the core computes a
+-- pattern's rows until they pass the setting, and the crate every row of
+-- a pattern it compiled, by each form of the call and in either form of
+-- the column, of one to ten groups and without groups, the subscript by
+-- 1, by the pattern's pieces, by 0, by -1 and by one past them, against
+-- the core's element; a pattern the subscript brings past the setting
+-- gets the core's elements until then; a pattern substring has computed
+-- past the setting is the crate's for regexp_match at once; a pattern a
+-- filter has computed past the setting starts with the core's function
+-- in an entry of its own; and none of a pattern it refused.
 SELECT tessera_test_kernels_module_regexp_match() AS regexp_match_rows \gset
 \echo :regexp_match_rows
 t

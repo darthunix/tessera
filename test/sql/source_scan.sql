@@ -875,26 +875,35 @@ SELECT source_same('SELECT length(s), count(*) FROM ft_bytes
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 SELECT tessera_test_scan_source_asks();
 -- spec: regexp-functions/Pieces by a subscript and by substring
--- substring by a pattern reads s and n in the bytes form, the strings of
--- s of up to 10 000 bytes and its empty ones, and the NULL rows of n: the
--- group 1 of patterns of one and two groups and the match of one without
--- groups, as a grouping's keys, of one that matches empty and one that
--- matches no string, and in a filter by =. Each pattern is first computed
--- over the table of one row, so that the crate computes the source's
--- rows. The groups and the rows kept are the heap's, and no Datum value
--- is asked.
+-- substring by a pattern and the subscript of regexp_match by a constant
+-- read s and n in the bytes form, the strings of s of up to 10 000 bytes
+-- and its empty ones, and the NULL rows of n: the group 1, or the piece
+-- n from 0 to one past the pieces, of patterns of one and two groups and
+-- the match of one without groups, as a grouping's keys, of one that
+-- matches empty and one that matches no string, and in a filter by =.
+-- Each pattern is first computed over the table of one row, so that the
+-- crate computes the source's rows. The groups and the rows kept are the
+-- heap's, and no Datum value is asked.
 SELECT count(*) FROM (SELECT substring(u FROM '^([0-9]+)x'), substring(u FROM '^([0-9])([0-9]?)$'),
                              substring(u FROM '[0-9]x{2}'), substring(u FROM 'y*'),
                              substring(u FROM 'zzz'), count(*)
                       FROM regexp_warm GROUP BY 1, 2, 3, 4, 5) AS q;
 SELECT tessera_test_scan_source_asks();
 EXPLAIN (COSTS OFF) SELECT substring(s FROM '^([0-9]+)x') AS k, count(*) FROM ft_bytes GROUP BY 1;
+EXPLAIN (COSTS OFF) SELECT (regexp_match(s, '^([0-9]+)x'))[1] AS k, count(*) FROM ft_bytes GROUP BY 1;
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT source_same('SELECT substring(s FROM ''^([0-9]+)x'') AS k, count(*) FROM ft_bytes GROUP BY 1');
 SELECT source_same('SELECT substring(n FROM ''^([0-9])([0-9]?)$''), substring(s FROM ''[0-9]x{2}''),
                            substring(s FROM ''y*''), substring(n FROM ''zzz''), count(*)
                     FROM ft_bytes GROUP BY 1, 2, 3, 4');
 SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE substring(s FROM ''^([0-9]+)x'') = ''4''
+                    GROUP BY 1');
+SELECT source_same('SELECT (regexp_match(s, ''^([0-9]+)x''))[1] AS k, count(*) FROM ft_bytes GROUP BY 1');
+SELECT source_same('SELECT (regexp_match(n, ''^([0-9])([0-9]?)$''))[2], (regexp_match(n, ''^([0-9])([0-9]?)$''))[3],
+                           (regexp_match(s, ''[0-9]x{2}''))[1], (regexp_match(s, ''[0-9]x{2}''))[0],
+                           (regexp_match(s, ''y*''))[1], (regexp_match(n, ''zzz''))[1], count(*)
+                    FROM ft_bytes GROUP BY 1, 2, 3, 4, 5, 6');
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE (regexp_match(s, ''^([0-9]+)x''))[1] = ''4''
                     GROUP BY 1');
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 DROP FUNCTION regexp_crate_rows();

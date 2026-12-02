@@ -274,12 +274,45 @@ scalar_leaf(const Node *node)
 		!contain_volatile_functions((Node *) node);
 }
 
-/* The registered implementation behind an operator or function call. */
+/*
+ * The registered implementation behind an operator or function call; or
+ * behind a subscript of a call of an implementation with
+ * TESS_FUNCTION_SUBSCRIPT, (f(args))[n], taken as a call of f whose
+ * arguments are a new list of f's and the subscript after them, made the
+ * same way at each lookup, so that every caller finds the column at the
+ * same index. The subscript is a fetch, not an assignment, of one element,
+ * not a slice, of a plain array that is f's own result, by a constant int4
+ * that is not NULL; the call's type is then the node's, the element's.
+ * Any other subscript stays with the core, its call with it.
+ */
 static const TessFunction *
 call_of(Node *node, List **args, Oid *opno, Oid *inputcollid)
 {
 	const TessFunctionRegistryOps *functions = tess_runtime_api()->functions;
 
+	if (IsA(node, SubscriptingRef))
+	{
+		SubscriptingRef *ref = (SubscriptingRef *) node;
+		Const	   *subscript = list_length(ref->refupperindexpr) == 1 ?
+			linitial(ref->refupperindexpr) : NULL;
+		const TessFunction *function;
+
+		if (ref->refassgnexpr != NULL || ref->reflowerindexpr != NIL || subscript == NULL ||
+			!IsA(subscript, Const) || subscript->consttype != INT4OID || subscript->constisnull ||
+			exprType((Node *) ref->refexpr) != ref->refcontainertype ||
+			!OidIsValid(ref->refelemtype) ||
+			get_element_type(ref->refcontainertype) != ref->refelemtype ||
+			ref->refrestype != ref->refelemtype)
+			return NULL;
+		function = call_of((Node *) ref->refexpr, args, opno, inputcollid);
+		if (function == NULL || function->kind != TESS_FUNCTION_VALUE ||
+			(function->flags & TESS_FUNCTION_SUBSCRIPT) == 0)
+			return NULL;
+		*args = lappend(list_copy(*args), subscript);
+		/* No commutator moves the column of a call with a subscript. */
+		*opno = InvalidOid;
+		return function;
+	}
 	if (IsA(node, OpExpr))
 	{
 		OpExpr	   *op = (OpExpr *) node;

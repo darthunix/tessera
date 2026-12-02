@@ -36,6 +36,14 @@ An expression is supported when it is built from
   arguments that are themselves supported; a by-reference result
   (`substring(t, 1, 2)`, a text) lives in the expression's memory for
   the bound batch, reset at the next;
+- a subscript of such a call whose function has
+  `TESS_FUNCTION_SUBSCRIPT` ([function.md](function.md)),
+  `(regexp_match(t, p))[2]`: a fetch of one element by one subscript,
+  not a slice or an assignment, of a plain array that is the function's
+  own result, by a constant `int4` that is not `NULL`, compiled as a
+  call of the function with the subscript as one more scalar argument
+  after its own, a value of the element's type; any other subscript, its
+  call with it, stays with the executor;
 - numeric chains of decimals: a step of `TESS_FUNCTION_DECIMALS` whose
   result's display scale the plan fixes writes its rows as int64 values of
   that scale, which the next such step reads without a numeric in between:

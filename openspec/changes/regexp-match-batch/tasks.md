@@ -168,7 +168,7 @@
       at any value" and among the functions of a Parquet column, and
       `test/sql/coverage.sql` its condition; the documents of 2.6 say
       so. Check: as for 2.6
-- [ ] 2.9 The subscript, a change of the C API of batch functions: the
+- [x] 2.9 The subscript, a change of the C API of batch functions: the
       flag `TESS_FUNCTION_SUBSCRIPT`, `0x40`, in `tessera/function.h`,
       whose comment says a flagged function takes at most two arguments
       of its own and tells a subscript by the count of its call's,
