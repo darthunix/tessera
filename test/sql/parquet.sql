@@ -999,12 +999,14 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- and digits, and \d, which the crate pg-regex refuses and the core's
 -- function computes; the filters ~, !~ and regexp_like among the
 -- predicates, of a multibyte character, of a quantified group that
--- captures and of | over a group that captures; and regexp_match, of two
+-- captures and of | over a group that captures; regexp_match, of two
 -- groups, of a multibyte one and without groups, an array grouped by,
--- under IS NULL in a filter and in an output column; with
--- tessera.regexp_compile_rows at 1 and each pattern computed first over a
--- table of one row, so that the crate computes the file's rows, the
--- filters' and the matches' among them.
+-- under IS NULL in a filter and in an output column; and substring by a
+-- pattern among the pieces, the group 1 of a pattern and the multibyte
+-- match of one without groups; with tessera.regexp_compile_rows at 1 and
+-- each pattern computed first over a table of one row, so that the crate
+-- computes the file's rows, the filters', the matches' and the pieces'
+-- among them.
 SET tessera.regexp_compile_rows = 1;
 CREATE TABLE regexp_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
 SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'),
@@ -1017,8 +1019,10 @@ FROM regexp_warm;
 SELECT count(*) FROM (SELECT regexp_match(u, '^([sé])([0-9]+)$'), regexp_match(u, 'é([0-4])'),
                              regexp_match(u, '[0-9]'), count(*)
                       FROM regexp_warm GROUP BY 1, 2, 3) AS q;
+SELECT count(*) FROM (SELECT substring(u FROM '^[sé]([0-9]+)$'), substring(u FROM 'é[0-4]'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2) AS q;
 -- The crate computed rows of the files: its count of rows grew, for a
--- filter alone and for regexp_match alone too.
+-- filter alone, for regexp_match alone and for substring alone too.
 \set kernels_module_test :libdir '/tessera_kernels_module_test' :dlsuffix
 CREATE FUNCTION regexp_crate_rows() RETURNS int8
 AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
@@ -1029,6 +1033,9 @@ SELECT regexp_crate_rows() > :crate_before AS filter_crate_computed;
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT count(*) FROM (SELECT regexp_match(s, '^([sé])([0-9]+)$'), count(*) FROM t_bytes_dict GROUP BY 1) AS q;
 SELECT regexp_crate_rows() > :crate_before AS match_crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT count(*) FROM (SELECT substring(s FROM '^[sé]([0-9]+)$'), count(*) FROM t_bytes_plain GROUP BY 1) AS q;
+SELECT regexp_crate_rows() > :crate_before AS substring_crate_computed;
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT tbl, kind, e AS expression,
        differ_off(format(CASE kind
@@ -1055,6 +1062,7 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('piece', 'regexp_replace(s, ''^https?://(?:www\.)?([^/]+)/.*$'', ''\1'')'),
              ('piece', 'regexp_replace(s, ''([a-zé]+)([0-9]+)'', ''\2-\1'')'),
              ('piece', 'regexp_replace(s, ''\d'', ''#'')'),
+             ('piece', 'substring(s FROM ''^[sé]([0-9]+)$'')'), ('piece', 'substring(s FROM ''é[0-4]'')'),
              ('predicate', 's LIKE ''s1%'''), ('predicate', 's NOT LIKE ''%é%'''),
              ('predicate', 'starts_with(s, ''s1'')'), ('predicate', 's = ''s3'''),
              ('predicate', 's <> ''s3'''), ('predicate', 's IN (''s1'', ''é2'', '''')'),

@@ -167,7 +167,8 @@ batches" states, with no replacement.
   pattern without the escape before a double quote, and with two
   escapes before double quotes
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/substring by SIMILAR`
 
 ### Requirement: A subscript computed by a batch function
 A batch function described with the flag `TESS_FUNCTION_SUBSCRIPT`,

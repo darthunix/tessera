@@ -344,7 +344,7 @@ DROP TABLE types_t;
 -- function computes inside the step; 40 patterns given by a parameter of
 -- a prepared statement's generic plan, in turns; and a new pattern at the
 -- setting's default, whose first rows the core's function computes, of
--- regexp_replace, of a filter by ~ and of regexp_match.
+-- regexp_replace, of a filter by ~, of regexp_match and of substring.
 CREATE TABLE types_re AS
 SELECT i AS id,
        CASE WHEN i = 1004 THEN 'https://www.long.ru/' || repeat('ab', 5000)
@@ -448,6 +448,7 @@ RESET tessera.regexp_compile_rows;
 SELECT types_same($$SELECT regexp_replace(u, '^https?://(?:www[.])?([^/]+)/.*$', '\1') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
 SELECT types_same($$SELECT id FROM types_re WHERE u ~ '^https?://(www[.])?site[0-9]'$$);
 SELECT types_same($$SELECT regexp_match(u, '^https?://(?:www[.])?([^/]+)/') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
+SELECT types_same($$SELECT substring(u FROM '^https?://(?:www[.])?([a-z]+)[0-9]') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
 SET tessera.regexp_compile_rows = 1;
 -- spec: regexp-functions/The core's errors
 -- The core's errors, with Tessera on and then off: an invalid pattern at
@@ -740,6 +741,89 @@ SELECT count(*) FROM types_re_c WHERE regexp_match(u, (SELECT p FROM types_re_po
 \echo :LAST_ERROR_SQLSTATE
 RESET tessera.enable;
 \set VERBOSITY default
+-- spec: regexp-functions/Pieces by a subscript and by substring
+-- spec: regexp-functions/Subscripts left to the core
+-- substring(text FROM text) in batches over Datum values, the setting at
+-- 1 and each pattern first computed over the table of one row, so that
+-- the crate computes the rows under test, which a build with assertions
+-- compares with the core's function, textregexsubstr, whether each row is
+-- NULL and the bytes of its text: over the same 3000 rows, the group 1 of
+-- patterns of one and three groups, the match of patterns without groups,
+-- of multibyte UTF-8, one that matches empty and one that matches no
+-- string, in an output column, in a grouping's key and in a filter by =;
+-- a group 1 that matches empty, an empty string where the core gives one;
+-- a pattern the crate refuses whose group 1 may take no part, (a)?b,
+-- NULL for b; and the core's errors of substring, with Tessera on and
+-- then off: an invalid pattern at the first row, and none over a table of
+-- no row. substring shares the entry of a pattern with regexp_match, so
+-- ключ-([0-6]), x* and zzz, which regexp_match computed above, are
+-- compiled already. The crate's count of rows grows.
+SELECT count(*) FROM (SELECT substring(u FROM '^https?://(?:www\.)?([a-zа-я]+)[0-9]'),
+                             substring(u FROM '([0-9]+)\.(ru|рф)/([0-9a-f]*)'),
+                             substring(u FROM '/[0-9a-f]+/'), substring(u FROM 'ключ-[0-6]'),
+                             substring(u FROM 'ключ-([0-6])'), substring(u FROM '([а-я]+)[0-9]\.рф'),
+                             substring(u FROM 'x*'), substring(u FROM 'zzz'),
+                             substring(u FROM '^https?://(w*)'), count(*)
+                      FROM types_re_warm GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9) AS q;
+EXPLAIN (COSTS OFF) SELECT substring(u FROM '([0-9]+)\.(ru|рф)/([0-9a-f]*)') AS k, count(*) FROM types_re GROUP BY 1;
+EXPLAIN (COSTS OFF, VERBOSE) SELECT id, substring(u FROM '^https?://(?:www\.)?([a-zа-я]+)[0-9]') FROM types_re OFFSET 0;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re WHERE substring(u FROM 'ключ-([0-6])') = '3';
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT id, substring(u FROM '^https?://(?:www\.)?([a-zа-я]+)[0-9]'), substring(u FROM '/[0-9a-f]+/') FROM types_re OFFSET 0$$);
+-- The crate computed rows of the output columns alone, then of the
+-- other queries.
+SELECT regexp_crate_rows() > :crate_before AS output_crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT substring(u FROM '([0-9]+)\.(ru|рф)/([0-9a-f]*)') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
+SELECT types_same($$SELECT substring(u FROM 'ключ-[0-6]'), substring(u FROM 'x*'), substring(u FROM 'zzz'), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT types_same($$SELECT id FROM types_re WHERE substring(u FROM 'ключ-([0-6])') = '3'$$);
+SELECT types_same($$SELECT id FROM types_re WHERE substring(u FROM '([а-я]+)[0-9]\.рф') = 'пример'$$);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+-- A group 1 that matches empty: an empty string for the URLs without
+-- www., by the crate.
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT substring(u FROM '^https?://(w*)') AS k, count(*) FROM types_re GROUP BY 1 ORDER BY 1;
+SELECT types_same($$SELECT substring(u FROM '^https?://(w*)') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
+SELECT regexp_crate_rows() > :crate_before AS empty_crate_computed;
+-- (a)?b, which the crate refuses: the core's function computes it inside
+-- the step, NULL for b, whose group 1 takes no part.
+CREATE TABLE types_re_ab AS SELECT s FROM (VALUES ('ab'), ('b'), ('xbx'), ('c'), (''), (NULL)) AS v(s);
+ANALYZE types_re_ab;
+EXPLAIN (COSTS OFF, VERBOSE) SELECT s, substring(s FROM '(a)?b') FROM types_re_ab OFFSET 0;
+SELECT * FROM (SELECT s, substring(s FROM '(a)?b') AS m FROM types_re_ab OFFSET 0) AS q ORDER BY s;
+SELECT types_same($$SELECT s, substring(s FROM '(a)?b') FROM types_re_ab OFFSET 0$$);
+SELECT types_same($$SELECT substring(u FROM '(a)?b') AS k, count(*) FROM types_re GROUP BY 1$$);
+DROP TABLE types_re_ab;
+-- The core's errors of substring, with Tessera on and then off.
+\set VERBOSITY terse
+SELECT substring(u FROM '(') AS k, count(*) FROM types_re GROUP BY 1;
+\echo :LAST_ERROR_SQLSTATE
+SELECT substring(u FROM '(') AS k, count(*) FROM types_re_none GROUP BY 1;
+SET tessera.enable = off;
+SELECT substring(u FROM '(') AS k, count(*) FROM types_re GROUP BY 1;
+\echo :LAST_ERROR_SQLSTATE
+SELECT substring(u FROM '(') AS k, count(*) FROM types_re_none GROUP BY 1;
+RESET tessera.enable;
+\set VERBOSITY default
+-- spec: regexp-functions/substring by SIMILAR
+-- substring(text SIMILAR text ESCAPE text), which the planner makes
+-- substring(text, text) of the translated pattern: one without the
+-- escape before a double quote, whose translation the crate takes, gives
+-- the whole string where it matches, and the crate computes its rows; the
+-- form of the standard, with two such escapes around the piece to give,
+-- translated to {1,1}?, which the crate refuses, gives the piece, and the
+-- core's function computes its rows inside the step: the crate's count of
+-- rows stays.
+SELECT count(*) FROM (SELECT substring(u SIMILAR 'http_://%(ru|рф)/%' ESCAPE '#'),
+                             substring(u SIMILAR '%#"site[0-9]+#".ru%' ESCAPE '#'), count(*)
+                      FROM types_re_warm GROUP BY 1, 2) AS q;
+EXPLAIN (COSTS OFF, VERBOSE) SELECT id, substring(u SIMILAR 'http_://%(ru|рф)/%' ESCAPE '#'), substring(u SIMILAR '%#"site[0-9]+#".ru%' ESCAPE '#') FROM types_re OFFSET 0;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT substring(u SIMILAR 'http_://%(ru|рф)/%' ESCAPE '#') AS k, count(*) FROM types_re GROUP BY 1$$);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT substring(u SIMILAR '%#"site[0-9]+#".ru%' ESCAPE '#') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
+SELECT regexp_crate_rows() = :crate_before AS core_computed;
 DROP FUNCTION types_match_warm(text[]);
 DROP FUNCTION regexp_crate_rows();
 DROP FUNCTION types_filters_same(text[]);

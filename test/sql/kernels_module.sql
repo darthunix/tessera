@@ -96,12 +96,15 @@ SELECT tessera_test_kernels_module_regexp() AS regexp_rows \gset
 -- pattern it refused.
 SELECT tessera_test_kernels_module_regexp_filter() AS regexp_filter_rows \gset
 \echo :regexp_filter_rows
--- regexp_match over the same column against the core's function, its
--- NULL rows and the bytes of its arrays: the core computes a pattern's
--- rows until they pass the setting, and the crate every row of a pattern
--- it compiled, in either form, of one to ten groups and without groups; a
--- pattern a filter has computed past the setting starts with the core's
--- function in an entry of its own; and none of a pattern it refused.
+-- regexp_match and substring, which share the entry of a pattern, over
+-- the same column against the core's functions, their NULL rows and the
+-- bytes of their arrays and texts: the core computes a pattern's rows
+-- until they pass the setting, and the crate every row of a pattern it
+-- compiled, by either function and in either form, of one to ten groups
+-- and without groups; a pattern substring has computed past the setting
+-- is the crate's for regexp_match at once; a pattern a filter has
+-- computed past the setting starts with the core's function in an entry
+-- of its own; and none of a pattern it refused.
 SELECT tessera_test_kernels_module_regexp_match() AS regexp_match_rows \gset
 \echo :regexp_match_rows
 -- With the cache's bound lowered for the test, patterns whose entries

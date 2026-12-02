@@ -934,11 +934,11 @@ tessera_test_kernels_module_table(PG_FUNCTION_ARGS)
 }
 
 /*
- * regexp_replace(text, text, text), regexp_match(text, text) and the
- * filters of kernels/regexp.c, called over a column of 200 rows, four
- * words of the mask: URLs, other strings, multibyte UTF-8, empty strings,
- * NULL rows and one compressed value, the rows of row % 7 == 3 not
- * selected, as Datum values and in the bytes form.
+ * regexp_replace(text, text, text), regexp_match(text, text),
+ * substring(text, text) and the filters of kernels/regexp.c, called over a
+ * column of 200 rows, four words of the mask: URLs, other strings,
+ * multibyte UTF-8, empty strings, NULL rows and one compressed value, the
+ * rows of row % 7 == 3 not selected, as Datum values and in the bytes form.
  */
 #define REGEXP_ROWS 200
 #define REGEXP_WORDS ((REGEXP_ROWS + 63) / 64)
@@ -1061,11 +1061,12 @@ init_regexp_column(RegexpColumn *c)
 #define REGEXP_COMPUTED 154
 
 /*
- * regexp_match_no_flags over a string and a pattern, its result NULL
- * without a match, which DirectFunctionCall would take for a fault.
+ * The core's function of a match, regexp_match_no_flags or
+ * textregexsubstr, over a string and a pattern, its result NULL without a
+ * match, which DirectFunctionCall would take for a fault.
  */
 static Datum
-core_match(Datum string, Datum pattern, bool *isnull)
+core_match(PGFunction core, Datum string, Datum pattern, bool *isnull)
 {
 	LOCAL_FCINFO(fcinfo, 2);
 	Datum		result;
@@ -1075,7 +1076,7 @@ core_match(Datum string, Datum pattern, bool *isnull)
 	fcinfo->args[0].isnull = false;
 	fcinfo->args[1].value = pattern;
 	fcinfo->args[1].isnull = false;
-	result = regexp_match_no_flags(fcinfo);
+	result = core(fcinfo);
 	*isnull = fcinfo->isnull;
 	return result;
 }
@@ -1084,8 +1085,8 @@ core_match(Datum string, Datum pattern, bool *isnull)
  * One call of a step over the column, of either form, against the core's
  * function at every row; an error names what differs: regexp_replace with
  * its replacement; or, its replacement NULL, a filter, which keeps the rows
- * the core's function finds true, or regexp_match, whose arrays have the
- * bytes of the core's.
+ * the core's function finds true, or regexp_match and substring, whose
+ * arrays and texts have the bytes of the core's.
  */
 static void
 regexp_call(const TessFunction *function, const RegexpColumn *c, bool bytes,
@@ -1149,17 +1150,20 @@ regexp_call(const TessFunction *function, const RegexpColumn *c, bool bytes,
 		set = (present[row / 64] >> (row % 64) & 1) != 0;
 		if (match)
 		{
+			bool		substring = function->funcid == F_SUBSTRING_TEXT_TEXT;
+			Oid			out = substring ? F_TEXTOUT : F_ARRAY_OUT;
 			bool		core_null = true;
-			Datum		array = taken ? core_match(c->values[row], pattern_datum, &core_null) :
-				(Datum) 0;
+			Datum		result = taken ?
+				core_match(substring ? textregexsubstr : regexp_match_no_flags, c->values[row],
+						   pattern_datum, &core_null) : (Datum) 0;
 
 			if (set == core_null ||
-				(set && (VARSIZE(DatumGetPointer(values[row])) != VARSIZE(DatumGetPointer(array)) ||
-						 memcmp(DatumGetPointer(values[row]), DatumGetPointer(array),
-								VARSIZE(DatumGetPointer(array))) != 0)))
+				(set && (VARSIZE(DatumGetPointer(values[row])) != VARSIZE(DatumGetPointer(result)) ||
+						 memcmp(DatumGetPointer(values[row]), DatumGetPointer(result),
+								VARSIZE(DatumGetPointer(result))) != 0)))
 				elog(ERROR, "regexp test: %s, row %d: %s against the core's %s", pattern, row,
-					 set ? OidOutputFunctionCall(F_ARRAY_OUT, values[row]) : "NULL",
-					 core_null ? "NULL" : OidOutputFunctionCall(F_ARRAY_OUT, array));
+					 set ? OidOutputFunctionCall(out, values[row]) : "NULL",
+					 core_null ? "NULL" : OidOutputFunctionCall(out, result));
 			computed += taken;
 			continue;
 		}
@@ -1196,18 +1200,22 @@ regexp_function(void)
 	return function;
 }
 
-/* regexp_match(text, text) of kernels/regexp.c, a value of text[]. */
+/*
+ * A match of kernels/regexp.c, by the OID of its function:
+ * regexp_match(text, text), a value of text[], or substring(text, text), a
+ * value of text.
+ */
 static const TessFunction *
-regexp_match_function(void)
+regexp_match_function(Oid funcid)
 {
-	const TessFunction *function = registry()->find(F_REGEXP_MATCH_TEXT_TEXT);
+	const TessFunction *function = registry()->find(funcid);
 
 	if (function == NULL || function->kind != TESS_FUNCTION_VALUE ||
 		function->result_format != TESS_RESULT_DATUM ||
 		function->flags != (TESS_FUNCTION_STRICT | TESS_FUNCTION_DETERMINISTIC_COLLATION |
 							TESS_FUNCTION_BYTES) ||
 		function->evaluate == NULL)
-		elog(ERROR, "regexp test: regexp_match is not registered as a value of text[]");
+		elog(ERROR, "regexp test: function %u is not registered as a value", funcid);
 	return function;
 }
 
@@ -1228,7 +1236,7 @@ regexp_filter_function(Oid funcid)
 /*
  * Calls of a pattern over the Datum values until the crate compiles it,
  * each against the core's function, replacement NULL for a filter and for
- * regexp_match (regexp_call): the core computes its rows until it has
+ * a match (regexp_call): the core computes its rows until it has
  * computed the setting's rows, tessera.regexp_compile_rows, set by the
  * suite; the crate then compiles the pattern, or refuses it, and
  * computes the call's rows, or leaves them to the core. The calls made.
@@ -1383,22 +1391,27 @@ tessera_test_kernels_module_regexp_filter(PG_FUNCTION_ARGS)
 
 /*
  * The contract's rule "The crate computes a taken pattern" for
- * regexp_match. With the setting at 300, each pattern is computed by the
- * core's function over two calls and compiled at the third, whose rows the
- * crate computes, the compressed value among them, as it computes those of
- * the bytes form after: patterns of one, two, three and ten groups, without
- * groups, of multibyte UTF-8, that match empty and that match no string.
- * Then a pattern that ~ has computed past the setting's rows, compiled for
- * a filter without its groups, starts with the core's function for
- * regexp_match, in an entry of its own whose rows of the core are counted
- * apart, until the crate compiles it with its groups at the third call. A
- * pattern the crate refuses whose group may take no part stays with the
- * core.
+ * regexp_match and substring, which share the entry of a pattern. With the
+ * setting at 300, each pattern is computed by the core's function over two
+ * calls and compiled at the third, whose rows the crate computes, the
+ * compressed value among them, as it computes those of the bytes form
+ * after, and those of substring in either form, against textregexsubstr:
+ * patterns of one, two, three and ten groups, without groups, of
+ * multibyte UTF-8, that match empty and that match no string. A pattern
+ * substring has computed past the setting's rows is compiled at its third
+ * call, and regexp_match of it is the crate's at once. Then a pattern that
+ * ~ has computed past the setting's rows, compiled for a filter without
+ * its groups, starts with the core's function for regexp_match, in an
+ * entry of its own whose rows of the core are counted apart, until the
+ * crate compiles it with its groups at the third call. A pattern the crate
+ * refuses whose group may take no part stays with the core, for substring
+ * too, whose group 1 is NULL where it takes no part.
  */
 Datum
 tessera_test_kernels_module_regexp_match(PG_FUNCTION_ARGS)
 {
-	const TessFunction *function = regexp_match_function();
+	const TessFunction *function = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT);
+	const TessFunction *substring = regexp_match_function(F_SUBSTRING_TEXT_TEXT);
 	static const char *const taken[] = {
 		"^https?://(?:www\\.)?([^/]+)/",
 		"^(https?)://(?:www\\.)?[a-z]+([0-9]+)",
@@ -1409,6 +1422,7 @@ tessera_test_kernels_module_regexp_match(PG_FUNCTION_ARGS)
 		"zzz",
 	};
 	const char *filtered = "site([0-9]+)\\.(ru|com)";
+	const char *piece = "//([^/.]+)\\.([a-z]+)";
 	RegexpColumn c;
 	int64		before[REGEXP_COUNTS];
 	int64		after[REGEXP_COUNTS];
@@ -1423,11 +1437,23 @@ tessera_test_kernels_module_regexp_match(PG_FUNCTION_ARGS)
 		regexp_counts(before);
 		regexp_call(function, &c, true, taken[i], NULL);
 		regexp_call(function, &c, false, taken[i], NULL);
+		regexp_call(substring, &c, true, taken[i], NULL);
+		regexp_call(substring, &c, false, taken[i], NULL);
 		regexp_counts(after);
-		if (after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] + 2 * REGEXP_COMPUTED ||
+		if (after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] + 4 * REGEXP_COMPUTED ||
 			after[REGEXP_COMPILED] != before[REGEXP_COMPILED])
 			elog(ERROR, "regexp test: %s, a compiled match left rows to the core", taken[i]);
 	}
+	/* The entry shared: a pattern substring compiled, then matched. */
+	calls = regexp_until_compiled(substring, &c, piece, NULL, true);
+	if (calls != 3)
+		elog(ERROR, "regexp test: %s compiled by substring at call %d", piece, calls);
+	regexp_counts(before);
+	regexp_call(function, &c, true, piece, NULL);
+	regexp_counts(after);
+	if (after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] + REGEXP_COMPUTED ||
+		after[REGEXP_COMPILED] != before[REGEXP_COMPILED])
+		elog(ERROR, "regexp test: %s, regexp_match after substring compiled again", piece);
 	/* The use in the key: a pattern a filter compiled, then matched. */
 	calls = regexp_until_compiled(regexp_filter_function(F_TEXTREGEXEQ), &c, filtered, NULL, true);
 	if (calls != 3)
@@ -1439,6 +1465,7 @@ tessera_test_kernels_module_regexp_match(PG_FUNCTION_ARGS)
 	regexp_until_compiled(function, &c, "(ru)|(ключ)", NULL, false);
 	regexp_counts(before);
 	regexp_call(function, &c, true, "(ru)|(ключ)", NULL);
+	regexp_call(substring, &c, true, "(ru)|(ключ)", NULL);
 	regexp_counts(after);
 	if (after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] ||
 		after[REGEXP_REFUSED] != before[REGEXP_REFUSED])
@@ -1463,7 +1490,7 @@ tessera_test_kernels_module_regexp_bound(PG_FUNCTION_ARGS)
 {
 	const TessFunction *function = regexp_function();
 	const TessFunction *filter = regexp_filter_function(F_TEXTREGEXEQ);
-	const TessFunction *match = regexp_match_function();
+	const TessFunction *match = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT);
 	RegexpColumn c;
 	int64		before[REGEXP_COUNTS];
 	int64		after[REGEXP_COUNTS];

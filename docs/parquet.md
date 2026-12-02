@@ -215,10 +215,11 @@ strings under a nondeterministic collation. `EXPLAIN` shows the
 clauses the source checks as `Source Exact` and those left as the
 filter's `Filter`. Of the regular expressions, `~`, `!~`, `SIMILAR TO`,
 `NOT SIMILAR TO` and `regexp_like(text, text)` of a column by a pattern
-that is not a column, in a clause, `regexp_match(text, text)` of a
-column by such a pattern, and `regexp_replace(text, text, text)` of a
-column by a pattern and a replacement that are not columns, both in a
-clause as in an output, are computed in batches over the column's bytes
+that is not a column, in a clause, `regexp_match(text, text)` and
+`substring(text FROM text)` of a column by such a pattern, and
+`regexp_replace(text, text, text)` of a column by a pattern and a
+replacement that are not columns, all three in a clause as in an
+output, are computed in batches over the column's bytes
 ([function.md](function.md)); the others row by row.
 
 ## Groups of rows skipped
