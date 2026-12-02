@@ -25,6 +25,28 @@
 //! with no counters; a build with that feature counts no cycles, as the
 //! count of steps would slow its walks.
 //!
+//! `count --lines <file>` reads the strings from a file, one a line,
+//! instead of a Parquet column. A line is its bytes up to `\n`, as they
+//! are, with no unescaping; an empty line is skipped, as an empty value
+//! is, and a line that holds a backslash is refused, as the text format
+//! of `\copy ... TO` writes one only for a byte it escapes. The columns
+//! of the family `regexp` of `bench/pg` hold no such byte, and psql
+//! writes one to a file so: `\copy (SELECT u FROM bench_regexp) TO
+//! 'u.txt'`. `count --filter` compiles the patterns as a filter does,
+//! `~`, `!~` or `regexp_like`, with `Regex::new_without_groups`, and
+//! counts the match alone, with no replacement.
+//!
+//! Every count of calls is also split by the match. The strings are
+//! first divided by the answer of `find_batch`; then the match alone is
+//! counted over the batches of each part apart, the strings that match
+//! and the others, each part's line a byte and a string of its own. The
+//! line `bound` spreads the cycles of the part that matches over all
+//! the strings: a bound from above of what a call that answers only
+//! "matches" could save a string, since it saves nothing on a string
+//! without a match. For the family's filters, `sudo -n
+//! target/release/pg-regex-check count --lines --filter --pattern
+//! '/(?:photo|video)/' u.txt`, a `--pattern` for each pattern.
+//!
 //! `count --compile` counts instead the cycles and instructions of
 //! compiling each pattern with the replacement as Tessera compiles them,
 //! `Regex::new` and `Replacement::new`, the medians of 21 compilings after
@@ -75,16 +97,20 @@ enum Command {
         #[command(flatten)]
         bounds: compare::Bounds,
     },
-    /// Count the crate's calls over values of a Parquet file, or its
-    /// compiling of each pattern, by the counters.
+    /// Count the crate's calls over values of a Parquet file or lines of
+    /// a file, or its compiling of each pattern, by the counters.
     Count {
-        /// The Parquet file, ClickBench's `hits.parquet` for Q29's values;
-        /// none with `--compile`.
+        /// The Parquet file, ClickBench's `hits.parquet` for Q29's values,
+        /// or with `--lines` a file of strings; none with `--compile`.
         #[arg(required_unless_present = "compile")]
         file: Option<PathBuf>,
         /// The column of strings.
         #[arg(long, default_value = "Referer")]
         column: String,
+        /// The file holds the strings one a line, as `\copy ... TO` writes
+        /// a column in the text format, not as a Parquet file's column.
+        #[arg(long, conflicts_with = "column")]
+        lines: bool,
         /// How many of its first values that are not empty.
         #[arg(long, default_value_t = 1_000_000)]
         rows: usize,
@@ -94,13 +120,17 @@ enum Command {
         /// The replacement.
         #[arg(long, default_value = r"\1")]
         replacement: String,
+        /// Compile the patterns as a filter does, with
+        /// `Regex::new_without_groups`, and count the match alone.
+        #[arg(long, conflicts_with_all = ["replacement", "steps", "compile"])]
+        filter: bool,
         /// The crate's own count of steps instead of the counters, in a
         /// build with `--features steps`.
         #[arg(long)]
         steps: bool,
         /// The cycles and instructions of compiling each pattern with the
         /// replacement instead, with no file.
-        #[arg(long, conflicts_with_all = ["file", "steps"])]
+        #[arg(long, conflicts_with_all = ["file", "lines", "steps"])]
         compile: bool,
     },
 }
@@ -182,9 +212,11 @@ fn main() -> Result<()> {
         Command::Count {
             file,
             column,
+            lines,
             rows,
             mut patterns,
             replacement,
+            filter,
             steps,
             compile,
         } => {
@@ -197,7 +229,14 @@ fn main() -> Result<()> {
             }
             // The file is there unless `--compile` is, which takes none.
             match file {
-                Some(file) => count::run(&file, &column, rows, &patterns, &replacement, steps),
+                Some(file) => count::run(
+                    &file,
+                    (!lines).then_some(column.as_str()),
+                    rows,
+                    &patterns,
+                    (!filter).then_some(replacement.as_str()),
+                    steps,
+                ),
                 None => count::compile(&patterns, &replacement),
             }
         }
