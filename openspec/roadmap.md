@@ -87,7 +87,10 @@ change's finding of the clause pass next, done as
 Q29, he took `pg-regex` out of turn, an engine of regular expressions
 with PostgreSQL's answers as a crate of its own, and placed
 `regexp-replace-batch`, Tessera's batch function on it, after it; the
-first was done as the capability pg-regex. The queue:
+first was done as the capability pg-regex. On 2026-12-02 he placed
+`regexp-match-batch`, `regexp-replace-forms` and
+`regexp-case-insensitive` after `regexp-replace-batch`, in this order.
+The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -220,6 +223,10 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `mutants-of-other-crates`: The mutants that survive in the crates
   beside `relhash`
 - `relhash-on-crates-io`: The crate `relhash` published on crates.io
+- `rust-memory-quota`: A quota of the memory Rust holds in a process, by
+  a setting
+- `parquet-pattern-clauses`: LIKE and regular expressions checked by
+  the Parquet source through one mechanism
 
 From the review of 2026-11-01 of what more can move from C to Rust and
 what else would make Tessera more reliable, in the order the review
@@ -266,20 +273,22 @@ faults, and S3R makes each race a case with a name.
 
 ### regexp-replace-batch
 
-`regexp_replace` as a batch function of Tessera, on `pg-regex`.
+`regexp_replace` as a batch function of Tessera, on `pg-regex`. It is
+the change `regexp-replace-batch`.
 
 - **What:** A batch function of `regexp_replace(text, text, text)` with
   a constant pattern and replacement: the patterns compiled once and
-  kept for the session, as the core keeps its own, and compiled by the
-  core too, once, at the first row the core would evaluate, so that its
-  errors, "too complex" among them, stay the core's, and a query of no
-  row raises none; the string read in the bytes form; a pattern the
-  crate refuses, a collation that is not deterministic and a server not
-  in UTF-8 left to the core's function a row. Its checks: every row of
-  the suites checked against the core's function in builds with
-  assertions, random queries of `tessera-crosscheck` with patterns of
-  the crate's forms, and the values of Q29 over all of `hits.parquet`
-  compared with the core's a row. Then Q29 counted against pg_duckdb.
+  kept for the process in a cache bounded by its memory; the first 1 024
+  rows of each pattern computed by the core's function, which compiles
+  it, so that its errors, "too complex" among them, stay the core's, and
+  a query of no row raises none; the string read in the bytes form; a
+  pattern the crate refuses, a collation that is not deterministic and a
+  server not in UTF-8 left to the core's function. The change's design
+  rules where it differs from this entry. Its checks: every row of the
+  suites checked against the core's function in builds with assertions,
+  random queries of `tessera-crosscheck` with patterns of the crate's
+  forms, and the values of Q29 over all of `hits.parquet` compared with
+  the core's a row. Then Q29 counted against pg_duckdb.
 - **Why:** The profile of Q29 of 2026-11-30: the core's function is 87
   per cent of the query, some 8 600 cycles a row. The query reads
   `Referer` twice too, once for the core's function as `Datum` values,
@@ -298,17 +307,113 @@ faults, and S3R makes each race a case with a name.
   value, beside LIKE over one value: the crate's steps grow with the
   value's bytes, times a constant of the pattern, and a replacement's
   with the bytes it writes, so the node checks for interrupts once a
-  batch, as it does for LIKE. A value of `text` reaches 1 GB out of
-  line: Q29's pattern walks it about twice where its host is the whole
-  of it, and a pattern of 32 groups up to some 190 times, some three
-  minutes at a nanosecond a step without a check, where the core's
-  engine checks inside a value.
-  Compiling a pattern, once a query, is bounded by a constant of the
-  call, the crate's limits: its automata within 4 MiB and their
+  batch, as it does for LIKE. A value the crate takes reaches some
+  256 MB, past which the core's function refuses it: Q29's pattern
+  walks it about twice where its host is the whole of it, and a
+  pattern of 32 groups up to some 190 times, some 50 s at a nanosecond
+  a step without a check, where the core's engine checks inside a
+  value.
+  Compiling a pattern, once in a process, is bounded by a constant of
+  the call, the crate's limits: its automata within 4 MiB and their
   building within some 21 MiB, about a tenth of a second at most. The
   strings of Q29 are some 80 bytes.
 - **Depends on:** nothing.
-- **Capabilities:** string-bytes
+- **Capabilities:** regexp-functions, a new one; string-bytes
+- **Size:** an OpenSpec change, with a measurement plan.
+
+
+### regexp-match-batch
+
+`~`, `!~`, `regexp_like` and `regexp_match` as batch functions of
+Tessera, on `pg-regex`.
+
+- **What:** The operators `~` and `!~` and `regexp_like(text, text)` as
+  batch filters, and `regexp_match(text, text)` as a value, with a
+  pattern that is not a column, over the cache of compiled patterns of
+  `regexp-replace-batch`; the array of `regexp_match` made on the C
+  side.
+- **Why:** Queries filter by `~` far more often than they replace; the
+  maintainer placed this after `regexp-replace-batch` on 2026-12-02.
+- **Known:** The crate gives the first match and its groups already. A
+  filter needs only whether a string matches, which a walk of the
+  automaton of the whole pattern answers without dividing the match.
+  The crate's corpus needs the core's answers for these calls:
+  `regexp_match` gives `NULL` without a match and the whole match for a
+  pattern without groups.
+- **Depends on:** `regexp-replace-batch`.
+- **Capabilities:** regexp-functions, pg-regex
+- **Size:** an OpenSpec change.
+
+### regexp-replace-forms
+
+The flag `g` and the forms with a start and a count of
+`regexp_replace`.
+
+- **What:** `regexp_replace(text, text, text, text)` with the flag `g`
+  alone, every match replaced, and the forms with a start and the
+  number of the match to replace, `regexp_replace(text, text, text,
+  int, int)` and its forms with flags, in batches on `pg-regex`.
+- **Why:** The maintainer placed it after `regexp-match-batch` on
+  2026-12-02, for everyday queries.
+- **Known:** The crate needs a search from a place inside a string
+  where `^` still marks the string's start, and the empty match's step
+  of one character. A string's matches are no longer one, so the length
+  and the writing of its result change. The start counts characters,
+  not bytes. The corpus needs the core's answers for these forms.
+- **Depends on:** `regexp-replace-batch`.
+- **Capabilities:** regexp-functions, pg-regex
+- **Size:** an OpenSpec change.
+
+### regexp-case-insensitive
+
+The flag `i`, and `~*` and `!~*`, under the collations `C` and
+`POSIX`.
+
+- **What:** Matching without regard to case where the call's collation
+  is `C` or `POSIX`, under which the core pairs the cases of ASCII
+  letters alone; every other collation left to the core.
+- **Why:** The maintainer placed it after `regexp-replace-forms` on
+  2026-12-02.
+- **Known:** Under other collations the core pairs cases by the
+  collation's rules of characters, as the Turkish `i` with `İ`, which
+  the crate's forms do not follow.
+- **Depends on:** `regexp-match-batch` for `~*`,
+  `regexp-replace-forms` for the flags of `regexp_replace`.
+- **Capabilities:** regexp-functions, pg-regex
+- **Size:** an OpenSpec change.
+
+### parquet-pattern-clauses
+
+LIKE and regular expressions checked by the Parquet source through one
+mechanism. Asked by the maintainer on 2026-12-02.
+
+- **What:** The Parquet source checks a clause of a regular expression
+  on a string column, `~`, `!~` or `regexp_like`, as it checks LIKE:
+  over the values of a chunk's dictionary once, which also skips a
+  group whose dictionary holds no value that passes, and in the clause
+  pass, before the query's other columns are read. Both kinds of
+  pattern go through one mechanism of the reader: a pattern compiled
+  once a scan and checked over a dictionary or over a window of
+  values, so that a third kind would add only its matcher.
+- **Why:** A clause of a regular expression is checked today by
+  `TessFilter` after the scan has decoded every column the query reads
+  for every row. The source's way saves that work for the rows that
+  fail: checking the clauses first cut ClickBench's Q23 by 64 per cent
+  of its cycles (`parquet-clause-pass`), and a dictionary's value is
+  checked once for all its rows.
+- **Known:** The reader takes `Like` from `tessera-kernels`, the one
+  exception of the contract of parquet-fdw, and the "Not placed" item
+  on LIKE's pattern proposes a crate of its own that both take; a
+  mechanism shared with regular expressions would live there. The
+  reader depending on `pg-regex` crosses the rule "The automata in one
+  library" of the contract of regexp-functions, which this entry would
+  change, by a pull request of contracts and designs alone. The reader
+  compiles a pattern once a scan and frees it with the scan, as its
+  other objects, so that its rule "The reader's memory is the query's"
+  holds. ClickBench and TPC-H filter by no regular expression, so the
+  count needs a family of its own.
+- **Depends on:** `regexp-match-batch`.
+- **Capabilities:** parquet-fdw, regexp-functions
 - **Size:** an OpenSpec change, with a measurement plan.
 
 ### parquet-reader-boundary
@@ -1937,9 +2042,11 @@ From plan 4.21 and 4.23, lines 989, 1165, 1241–1242, 1313–1314,
   `date_trunc('month', d) = date`, `iv > interval`; with the core are
   `sum(DISTINCT numeric)`, `string_agg(… ORDER BY …)`,
   `percentile_cont`, ROLLUP, and `ORDER BY f8 LIMIT`. The log's "what we
-  do not do" keeps regular expressions, ILIKE, upper/lower outside
-  ASCII, md5, JSON, GROUPING SETS with the core or the row path (lines
-  982, 1012–1013), so those are not part of this entry.
+  do not do" keeps ILIKE, upper/lower outside ASCII, md5, JSON,
+  GROUPING SETS with the core or the row path (lines 982, 1012–1013),
+  so those are not part of this entry; regular expressions left that
+  list on 2026-11-30 and 2026-12-02, for `regexp-replace-batch` and the
+  entries after it.
 - **Depends on:** nothing.
 - **Capabilities:** batch-expressions, batch-functions, aggregate, type-support
 - **Size:** small per form; the log does not say which are wanted.
@@ -2626,6 +2733,39 @@ taken. From the review of 2026-11-01.
 - **Depends on:** nothing.
 - **Capabilities:** kernel-abi, batch-functions
 - **Size:** medium: mechanical over many files.
+
+### rust-memory-quota
+
+A quota of the memory Rust holds in a process, by a setting. Asked by
+the maintainer on 2026-12-02, when `regexp-replace-batch` kept compiled
+patterns in Rust's memory.
+
+- **What:** A global allocator in each library of Rust that Tessera
+  links, `libtessera_capi` and `libtessera_parquet`, that wraps the
+  system's allocator and counts the bytes Rust holds in the process; a
+  setting of the quota, which a reload of the configuration changes
+  through its hook; the parts that keep memory past a call check the
+  count against the quota before they allocate: the cache of compiled
+  regular expressions, bounded by a constant of 64 MiB until then,
+  leaves a new pattern to the core's function, and
+  the Parquet reader's cache of footers drops its oldest; the count
+  shown for the process.
+- **Why:** Rust's memory is outside PostgreSQL's memory contexts:
+  `pg_backend_memory_contexts` does not show it, and no setting bounds
+  it. The cache of `regexp-replace-batch` holds up to 64 MiB a
+  process, the footers' cache up to 1 000 files.
+- **Known:** The allocator only counts: a null from it aborts the
+  process, by Rust's rule for its collections, so the quota is checked
+  by the parts before the work that allocates. The count is atomic, as
+  Rust's allocator must serve any thread. PostgreSQL's `palloc` is not
+  used under it: it serves one thread, and an object of Rust could
+  outlive the context it came from. Each library has an allocator of
+  its own.
+- **Depends on:** nothing; it bounds the cache of
+  `regexp-replace-batch` once that is done, and meets
+  `contracts-of-the-c-path`.
+- **Capabilities:** parquet-fdw, regexp-functions
+- **Size:** one pull request.
 
 ### bounded-rust-calls
 
@@ -3514,8 +3654,11 @@ fact.
   5319–5320); a Gather with one copy (6.4в, line 5981).
 - A hash join payload wider than 64 inner columns (4.27, lines
   2105–2106; line 6001).
-- GROUPING SETS, regular expressions, ILIKE, upper and lower outside
-  ASCII, md5, JSON (4.21, lines 982, 1012–1013).
+- GROUPING SETS, ILIKE, upper and lower outside ASCII, md5, JSON (4.21,
+  lines 982, 1012–1013). Regular expressions left this list on
+  2026-11-30 and 2026-12-02, when the maintainer took `pg-regex` and
+  queued the batch functions on it; what they leave to the core is
+  written in their entries.
 - Float sums in another order of addition than the core's (4.21, lines
   1306–1308).
 - A general rule that narrows a constant against a widened column (4.20,
