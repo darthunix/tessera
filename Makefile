@@ -14,6 +14,7 @@ $(SUBDIRS):
 # Modules link the runtime archive and the tests link it and the Rust
 # library, so a parallel make must build those first.
 nodes: runtime
+parquet: runtime
 test: runtime kernels nodes parquet
 
 clean:
