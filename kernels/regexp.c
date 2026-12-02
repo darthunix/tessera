@@ -44,8 +44,9 @@
  * The lookup of a call's entry (regex_step_start), the step's scratch
  * context (step_scratch), the rows of the core (core_call, core_reset,
  * core_row, core_word, core_rows), the longest string of a word
- * (longest_in_place) and the unpacking of a compressed value
- * (unpacked_rows) are the parts every step of a regular expression shares.
+ * (longest_in_place), the unpacking of a compressed value (unpacked_rows)
+ * and the rows of a value's call (value_rows) are the parts every step of a
+ * regular expression shares.
  */
 #include "postgres.h"
 
@@ -645,6 +646,22 @@ longest_in_place(const TessTextArg *arg, uint64 selected, int word, uint64 *in_p
 	return longest;
 }
 
+/* The bytes of row `row` of arg, a string in place. */
+static inline void
+row_string(const TessTextArg *arg, int row, const char **data, int *len)
+{
+	if (arg->bytes != NULL)
+	{
+		*data = arg->bytes->data[row];
+		*len = arg->bytes->lengths[row];
+	}
+	else
+	{
+		*data = VARDATA_ANY(DatumGetPointer(arg->column->values[row]));
+		*len = VARSIZE_ANY_EXHDR(DatumGetPointer(arg->column->values[row]));
+	}
+}
+
 #ifdef USE_ASSERT_CHECKING
 /*
  * The rows done of word `word` of a column, which the crate computed,
@@ -671,16 +688,7 @@ check_word(RegexStep *step, const TessTextArg *arg, int word, uint64 done, uint6
 		bool		isnull;
 		bool		differs;
 
-		if (arg->bytes != NULL)
-		{
-			data = arg->bytes->data[row];
-			len = arg->bytes->lengths[row];
-		}
-		else
-		{
-			data = VARDATA_ANY(DatumGetPointer(arg->column->values[row]));
-			len = VARSIZE_ANY_EXHDR(DatumGetPointer(arg->column->values[row]));
-		}
+		row_string(arg, row, &data, &len);
 		if (!pg_verifymbstr(data, len, true))
 			continue;
 		result = core_call(step, arg, row, &isnull);
@@ -804,6 +812,46 @@ replace_one(RegexStep *step, OneRow *one, int row)
 	return replace_word(step, &one->arg, &one->rows, 0, row, &one->result, &one->rest);
 }
 
+/* A step's computing of word `word` of a value's column, from base on. */
+typedef TessStatusCode (*RegexWord) (RegexStep *step, const TessTextArg *arg,
+									 const TessRowMask *rows, int word, int base,
+									 TessRowMask *non_nulls, TessRowMask *rest);
+
+/*
+ * The rows of a value's call, once its step has started: by the core's
+ * function, a row at a time, where the crate does not apply; else by
+ * compute a word at a time, and the values it leaves in rest by one, each
+ * as a column of its one row.
+ */
+static TessStatusCode
+value_rows(RegexStep *step, RegexWord compute, RegexOneRow one)
+{
+	TessFunctionCall *call = step->call;
+	uint64		rest_local[REGEXP_STACK_ROWS / 64];
+	TessRowMask rest;
+	TessStatusCode code = TESS_OK;
+	int			nwords;
+
+	if (step->entry == NULL || step->entry->regex == NULL)
+	{
+		core_rows(step, call->non_nulls);
+		return TESS_OK;
+	}
+	nwords = tess_row_mask_word_count(call->rows->nrows);
+	rest = tess_scratch_mask(rest_local, sizeof(rest_local), call->rows->nrows);
+	for (int word = 0; code == TESS_OK && word < nwords; word++)
+	{
+		call->non_nulls->bits[word] = 0;
+		if (call->rows->bits[word] == 0)
+			continue;
+		code = compute(step, &step->arg, call->rows, word, 0, call->non_nulls, &rest);
+		if (code == TESS_OK)
+			code = unpacked_rows(step, word, rest.bits[word], one);
+	}
+	tess_scratch_release(rest.bits, rest_local);
+	return code;
+}
+
 /*
  * regexp_replace of a string column by a pattern and a replacement that
  * are scalars: by the crate, a word at a time, once the entry's pattern is
@@ -813,10 +861,7 @@ static TessStatusCode
 regexp_replace_evaluate(TessFunctionCall *call)
 {
 	RegexStep	step;
-	uint64		rest_local[REGEXP_STACK_ROWS / 64];
-	TessRowMask rest;
 	TessStatusCode code;
-	int			nwords;
 
 	if (call == NULL || call->struct_size < TESS_FUNCTION_CALL_MIN_SIZE || call->nargs != 3 ||
 		call->args == NULL || call->rows == NULL || call->values == NULL ||
@@ -827,23 +872,8 @@ regexp_replace_evaluate(TessFunctionCall *call)
 			tess_text_is_column(call, position) != (position == 0))
 			return tess_call_invalid(call, "regexp_replace takes a column, a pattern and a replacement");
 	code = regex_step_start(&step, call, REGEX_USE_REPLACE);
-	if (code == TESS_OK && (step.entry == NULL || step.entry->regex == NULL))
-		core_rows(&step, call->non_nulls);
-	else if (code == TESS_OK)
-	{
-		nwords = tess_row_mask_word_count(call->rows->nrows);
-		rest = tess_scratch_mask(rest_local, sizeof(rest_local), call->rows->nrows);
-		for (int word = 0; code == TESS_OK && word < nwords; word++)
-		{
-			call->non_nulls->bits[word] = 0;
-			if (call->rows->bits[word] == 0)
-				continue;
-			code = replace_word(&step, &step.arg, call->rows, word, 0, call->non_nulls, &rest);
-			if (code == TESS_OK)
-				code = unpacked_rows(&step, word, rest.bits[word], replace_one);
-		}
-		tess_scratch_release(rest.bits, rest_local);
-	}
+	if (code == TESS_OK)
+		code = value_rows(&step, replace_word, replace_one);
 	regex_step_end(&step);
 	return code;
 }
