@@ -2,7 +2,7 @@
 
 use crate::parse::{MAX_CHARS, Node, parse};
 use crate::tree::{Tree, tree};
-use crate::{Refusal, RefusalKind, Regex};
+use crate::{Refusal, RefusalKind, Regex, Replacement};
 
 fn refused(pattern: &str) -> Refusal {
     match Regex::new(pattern) {
@@ -546,5 +546,49 @@ fn trees() {
     assert_eq!(
         tree_of("^(a)b$"),
         concat(capture(1, plain("a")), plain("b"))
+    );
+}
+
+/// A compiled pattern and a replacement say how much memory they hold:
+/// more for a larger one, and a pattern never past the ceiling of 5 MiB
+/// its documentation names, at the bound of its automata or with the
+/// most literals its searches take, 64 of 16 bytes; a pattern's is that
+/// of its parsed pattern and of its engine.
+#[test]
+fn the_memory_of_a_compiled_pattern() {
+    const CEILING: usize = 5 << 20;
+    let groups = Regex::new("^a(b(c))(d)$").unwrap();
+    assert!(groups.parsed.node.memory_usage() > 0);
+    assert_eq!(
+        groups.memory_usage(),
+        groups.parsed.node.memory_usage() + groups.engine.memory_usage()
+    );
+    let small = Regex::new("a").unwrap().memory_usage();
+    let large = Regex::new(".*a.{0,11}").unwrap().memory_usage();
+    let literals = Regex::new("[ab][ab][ab][ab][ab][ab]0123456789abcdefx")
+        .unwrap()
+        .memory_usage();
+    assert!(small > 0);
+    assert!(large > small && large > (4 << 20) / 2, "{large}");
+    assert!(large < CEILING && literals < CEILING, "{large} {literals}");
+    let short = Replacement::new(r"\1").memory_usage();
+    let long = Replacement::new(&r"x\1".repeat(100)).memory_usage();
+    assert!(short > 0 && long > short, "{short} {long}");
+}
+
+/// A parsed pattern's memory is that of its vectors and boxes, exactly.
+#[test]
+fn the_memory_of_a_parsed_pattern() {
+    let node = size_of::<Node>();
+    let memory = |pattern: &str| parse(pattern).unwrap().node.memory_usage();
+    assert_eq!(memory("a"), 0);
+    assert_eq!(memory("a(b)"), 2 * node + node);
+    assert_eq!(memory("((a))"), 2 * node);
+    assert_eq!(memory("[a-cx]"), 2 * size_of::<(char, char)>());
+    // Two branches, the boxes of the count and of the group, and a range
+    // of one for each member.
+    assert_eq!(
+        memory("(?:[ab]){2}|c"),
+        2 * node + 2 * node + 2 * size_of::<(char, char)>()
     );
 }

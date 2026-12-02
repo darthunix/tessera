@@ -49,6 +49,20 @@ pub(crate) enum Node {
 }
 
 impl Node {
+    /// The bytes of memory the part holds beside itself.
+    pub(crate) fn memory_usage(&self) -> usize {
+        match self {
+            Node::Char(_) | Node::Any => 0,
+            Node::Class { ranges, .. } => size_of_val(ranges.as_slice()),
+            Node::Concat(nodes) | Node::Alt(nodes) => {
+                size_of_val(nodes.as_slice()) + nodes.iter().map(Node::memory_usage).sum::<usize>()
+            }
+            Node::Group { node, .. } | Node::Repeat { node, .. } => {
+                size_of::<Node>() + node.memory_usage()
+            }
+        }
+    }
+
     /// Whether a group that captures lies in this part.
     pub(crate) fn captures(&self) -> bool {
         match self {
@@ -213,6 +227,9 @@ impl Parser {
                     Some(only) if branches.is_empty() => only,
                     Some(last) => {
                         branches.push(last);
+                        // Kept for the pattern's life: no room past its
+                        // branches, which its memory counts.
+                        branches.shrink_to_fit();
                         Node::Alt(branches)
                     }
                     None => return Err(form(self.place(), "an empty branch")),
@@ -262,6 +279,7 @@ impl Parser {
             Some(only) if parts.is_empty() => only,
             Some(last) => {
                 parts.push(last);
+                parts.shrink_to_fit();
                 Node::Concat(parts)
             }
             None => return Err(self.empty_branch()?),
@@ -434,6 +452,7 @@ impl Parser {
                 ranges.push((lo, lo));
             }
         }
+        ranges.shrink_to_fit();
         Ok(Node::Class { ranges, negated })
     }
 

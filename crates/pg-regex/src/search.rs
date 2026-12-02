@@ -226,9 +226,33 @@ pub(crate) struct Engine {
     root: Node,
     /// One more than the pattern's groups.
     reported: u8,
+    /// The memory the building charged to the pattern's: the automata,
+    /// the bits of their settled states and the searches of the literals.
+    charged: usize,
+}
+
+impl Node {
+    /// The bytes of the boxes of the node's children; their automata are
+    /// counted in what the building charged.
+    fn boxes(&self) -> usize {
+        match self {
+            Node::Plain => 0,
+            Node::Capture(_, node) => size_of::<Node>() + node.boxes(),
+            Node::Concat { left, right, .. } => {
+                2 * size_of::<Node>() + left.boxes() + right.boxes()
+            }
+        }
+    }
 }
 
 impl Engine {
+    /// The bytes of memory the engine holds beside itself: what its
+    /// building charged to the pattern's memory, the prefix, and the
+    /// boxes of its tree.
+    pub(crate) fn memory_usage(&self) -> usize {
+        self.charged + self.prefix.len() + self.root.boxes()
+    }
+
     /// Not `new`, as cargo-mutants mutates no function of that name.
     pub(crate) fn build(parsed: &Parsed, tree: &Tree) -> Result<Engine, Refusal> {
         let forward = forward(parsed, tree);
@@ -325,6 +349,7 @@ impl Engine {
             reported: u8::try_from(parsed.groups)
                 .unwrap_or(u8::MAX)
                 .saturating_add(1),
+            charged: MEMORY - budget,
         })
     }
 
@@ -675,6 +700,66 @@ mod tests {
     use super::*;
     use crate::parse::parse;
     use crate::tree::tree;
+
+    /// The memory a building charged is that of its automata, the bits
+    /// of their settled states and the searches of its literals; an
+    /// engine adds its prefix and the boxes of its tree to it.
+    #[test]
+    fn the_memory_an_engine_holds() {
+        fn walkers(node: &Node) -> usize {
+            match node {
+                Node::Plain => 0,
+                Node::Capture(_, node) => walkers(node),
+                Node::Concat {
+                    left,
+                    right,
+                    left_forward,
+                    right_backward,
+                    right_forward,
+                } => {
+                    walkers(left)
+                        + walkers(right)
+                        + left_forward.memory_usage()
+                        + right_backward.memory_usage()
+                        + right_forward.as_ref().map_or(0, Walker::memory_usage)
+                }
+            }
+        }
+        for pattern in [
+            "^(a)(b)$",
+            "^abc(x+)y",
+            "google(x)",
+            "(a)b$",
+            "[ab][ab]0123(.*)",
+        ] {
+            let parsed = parse(pattern).unwrap();
+            let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();
+            let searches = engine.starts.as_ref().map_or(0, Prefilter::memory_usage)
+                + engine.held.as_ref().map_or(0, Prefilter::memory_usage);
+            let automata = engine.whole.as_ref().map_or(0, Walker::memory_usage)
+                + engine.leftmost.as_ref().map_or(0, Walker::memory_usage)
+                + walkers(&engine.root);
+            assert_eq!(engine.charged, automata + searches, "{pattern}");
+            assert_eq!(
+                engine.memory_usage(),
+                engine.charged + engine.prefix.len() + engine.root.boxes(),
+                "{pattern}"
+            );
+        }
+        // A concatenation of two groups: its two boxes and one a group.
+        let parsed = parse("^(a)(b)$").unwrap();
+        let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();
+        assert_eq!(engine.root.boxes(), 4 * size_of::<Node>());
+        // Groups over concatenations: the two concatenations' four boxes
+        // and a box for each of the two groups.
+        let parsed = parse("^a(b(c))$").unwrap();
+        let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();
+        assert_eq!(engine.root.boxes(), 6 * size_of::<Node>());
+        // A prefix kept, so that the engine's sum counts it.
+        let parsed = parse("^abc(x+)y").unwrap();
+        let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();
+        assert!(!engine.prefix.is_empty());
+    }
 
     fn bounds(pattern: &str, hay: &str) -> Option<core::ops::Range<usize>> {
         let regex = crate::Regex::new(pattern).unwrap();
