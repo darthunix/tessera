@@ -48,8 +48,10 @@ The accepted bounds SHALL be only these:
   selection and the pages of one row group;
 - the chain of one bucket of a hash table, for one row or one record;
 - one value of a row: a comparison or a LIKE over it, its length in
-  characters, its substring, its left and right parts, and its
-  trimming;
+  characters, its substring, its left and right parts, its trimming,
+  and a regular expression of the crate `pg-regex` over it, the string
+  that replaces its match, and the compiling of its pattern within the
+  crate's limits;
 - a few words for each record chunk of a table, for at most 32,768
   chunks;
 - a few words for each partition of a level of a spill, for at most
