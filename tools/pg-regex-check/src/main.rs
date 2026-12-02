@@ -24,6 +24,14 @@
 //! count --steps <file>` gives the crate's own count of steps instead,
 //! with no counters; a build with that feature counts no cycles, as the
 //! count of steps would slow its walks.
+//!
+//! `count --compile` counts instead the cycles and instructions of
+//! compiling each pattern with the replacement as Tessera compiles them,
+//! `Regex::new` and `Replacement::new`, the medians of 21 compilings after
+//! one, with no file: the default set, with the pattern of the family
+//! `regexp` of `bench/pg` whose forms take turns, or the patterns of
+//! `--pattern`. Run it as the count of calls, `sudo -n
+//! target/release/pg-regex-check count --compile`.
 
 mod compare;
 mod corpus;
@@ -67,11 +75,13 @@ enum Command {
         #[command(flatten)]
         bounds: compare::Bounds,
     },
-    /// Count the crate's calls over values of a Parquet file, by the
-    /// counters.
+    /// Count the crate's calls over values of a Parquet file, or its
+    /// compiling of each pattern, by the counters.
     Count {
-        /// The Parquet file, ClickBench's `hits.parquet` for Q29's values.
-        file: PathBuf,
+        /// The Parquet file, ClickBench's `hits.parquet` for Q29's values;
+        /// none with `--compile`.
+        #[arg(required_unless_present = "compile")]
+        file: Option<PathBuf>,
         /// The column of strings.
         #[arg(long, default_value = "Referer")]
         column: String,
@@ -88,6 +98,10 @@ enum Command {
         /// build with `--features steps`.
         #[arg(long)]
         steps: bool,
+        /// The cycles and instructions of compiling each pattern with the
+        /// replacement instead, with no file.
+        #[arg(long, conflicts_with_all = ["file", "steps"])]
+        compile: bool,
     },
 }
 
@@ -172,14 +186,20 @@ fn main() -> Result<()> {
             mut patterns,
             replacement,
             steps,
+            compile,
         } => {
             if patterns.is_empty() {
                 patterns = count::PATTERNS
                     .iter()
+                    .chain(compile.then_some(&count::TURNS))
                     .map(|&pattern| pattern.into())
                     .collect();
             }
-            count::run(&file, &column, rows, &patterns, &replacement, steps)
+            // The file is there unless `--compile` is, which takes none.
+            match file {
+                Some(file) => count::run(&file, &column, rows, &patterns, &replacement, steps),
+                None => count::compile(&patterns, &replacement),
+            }
         }
     }
 }
