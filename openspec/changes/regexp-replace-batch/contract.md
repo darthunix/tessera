@@ -1,0 +1,57 @@
+# regexp-functions: the architecture contract
+
+The batch function of `regexp_replace` computes a function of the core
+with a crate of Rust that builds automata, and keeps what it compiled
+for the process in memory that PostgreSQL's memory contexts do not
+see. These rules keep that memory bounded and out of the calls over a
+batch, and keep the crate's automata in the one library that needs
+them. Each rule says what must not happen and why; how the code is laid
+out is left to the work.
+
+## Rules
+
+### No memory in a call over a batch
+A call that finds or writes the results of a batch takes no memory of
+its own, so that the work a query does for each row can never abort
+the process for want of memory, and the memory Rust holds grows only
+when a pattern is compiled.
+- **Checked by:** pending
+
+### Kept memory within a bound
+The memory this part keeps past a call is only the entries of one
+cache, within a bound of memory that counts their keys and their
+compiled values, so that what it keeps outside the memory contexts has
+a bound that no query can raise.
+- **Checked by:** pending
+
+### The crate computes a taken pattern
+Once a pattern the crate takes has passed the rows the core computes
+first, the crate computes its rows, not the core's function, so that
+a fault cannot leave a taken pattern's rows to the core unseen.
+- **Checked by:** pending
+
+### The automata in one library
+Of the crates that Tessera's libraries are built from, only
+`tessera-capi` depends on `pg-regex`, not `tessera-kernels` nor the
+Parquet reader, so that the reader's build and the kernels that other
+crates share do not take the crate's automata and their dependencies.
+- **Checked by:** pending
+
+## Forecast
+
+- **The flags and the other functions of regular expressions**, such
+  as `~`, `regexp_match`, `g` or `i`: answers the crate does not give
+  yet, its API and corpus; the steps and the entry points; the cache's
+  key and compiled value, for a call without a replacement and for
+  flags; not the bound of the cache's memory.
+- **A handle kept in a batch function's call**, in place of the lookup
+  by the pattern's bytes: `tessera/function.h` and the expressions'
+  steps, a change of the C API; the cache, which LIKE's searchers could
+  then share.
+- **A quota of Rust's memory by a setting**: a counting allocator of
+  the library and a setting, the cache's bound among the quota; the
+  cache's making of an entry, which checks the quota first; not the
+  calls over a batch.
+- **A clause of a regular expression checked by the Parquet source**:
+  the reader would depend on `pg-regex`, across the rule above; the
+  clauses of the source and their spec.
