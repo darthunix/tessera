@@ -56,6 +56,11 @@ crates share do not take the crate's automata and their dependencies.
   by the pattern's bytes: `tessera/function.h` and the expressions'
   steps, a change of the C API; the cache, which LIKE's searchers could
   then share.
+- **A subscript or another form of a call's result**, computed by the
+  step with no array made, as the subscript of `regexp_match` is: a
+  flag of the description in `tessera/function.h`, a change of the C
+  API, and the lookup of a call in `runtime/expr.c` that sees the form;
+  the steps; not the cache.
 - **A quota of Rust's memory by a setting**: a counting allocator of
   the library and a setting, the cache's bound among the quota; the
   cache's making of an entry, which checks the quota first; not the

@@ -416,8 +416,11 @@ under it, and the arguments `s`, `p` and `n`, the last a scalar.
 
 `call_of` builds a new list of arguments for a subscript, the call's
 arguments and then the constant, the same way at each lookup, since its
-three callers, `analyze_value`, `init_step` and `compile_value`, each
-index the list by the argument that holds the column. The compiler
+callers each look the call up again and index the list by the argument
+that holds the column: `analyze_value`, `analyze_filter`,
+`numeric_scale`, `init_step`, `compile_value`,
+`tess_expr_compile_filter` and the array clauses of `compile_cond`;
+`expand` calls it too. The compiler
 takes at most three arguments (`MAX_ARGS` of `runtime/expr.c`), so a
 flagged function with three arguments of its own is refused, and the
 comment of the flag in `tessera/function.h` says a flagged function
@@ -944,8 +947,9 @@ and of a match.
 - `openspec/specs/regexp-functions/contract.md`: the new checks of its
   rules; the forecast at the close.
 - `docs/function.md`, `docs/kernels.md`, `docs/limitations.md`,
-  `docs/parquet.md`, `docs/nodes.md`: the functions taken, the flag of
-  a subscript, the entry points, the setting's rows for each use.
+  `docs/parquet.md`, `docs/nodes.md`, `docs/expr.md`: the functions
+  taken, the flag of a subscript and the subscripts the compiler takes,
+  the entry points, the setting's rows for each use.
 - `tools/tessera-crosscheck/src/generate.rs`,
   `tools/tessera-crosscheck/README.md`: the new calls drawn.
 - `tools/pg-regex-check/src/count.rs`,

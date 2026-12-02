@@ -160,7 +160,14 @@ the pattern with its groups once `regexp_match_no_flags` has computed
 the setting's rows of it as a match, counted apart from its other uses,
 and gives a word's bounds of the pieces, from which the step makes each
 matched row's array by `construct_md_array`, as the core makes it, and
-`NULL` for a row without a match; `substring(text, text)`, written
+`NULL` for a row without a match; with `TESS_FUNCTION_SUBSCRIPT`, its
+subscript by a constant, `(regexp_match(s, p))[n]`, as a value of
+`text`, for which the step copies the text of piece `n` of each matched
+row once into the call's memory, with no array, and gives `NULL` without
+a match, for an `n` outside 1 to the pattern's pieces and where the
+group takes no part, the core's `regexp_match_no_flags` and the element
+`array_get_element` takes of its array computing the rows the crate does
+not; `substring(text, text)`, written
 `substring(s FROM p)`, with a column and a pattern that is not a
 column, as a value of `text` under the same flag, over the entry of the
 pattern it shares with `regexp_match`, as the core compiles both alike:
@@ -283,6 +290,17 @@ other types and from other extensions use the same structure.
   give it with the argument's `column` `NULL` and its pointer in the
   call's `bytes` set (see "Calling"). Without the flag, a function gets
   `Datum`s, whatever the batch offers.
+- **Subscript.** `TESS_FUNCTION_SUBSCRIPT` says a value whose result is
+  an array of one dimension, and that takes at most two arguments of its
+  own, also computes the subscript `(f(args))[n]`: called with `n` as
+  its last argument, after its own, a scalar of `int4`, it writes in its
+  `result_format` the element of the array's element type that the
+  core's subscript gives, `NULL` outside the array's bounds. It tells
+  the two forms by the call's `nargs`. The expression compiler gives it
+  so only a fetch of one element by one subscript, not a slice or an
+  assignment, of a plain array that is the function's own result, by a
+  constant `int4` that is not `NULL`; any other subscript, its call with
+  it, stays with the executor.
 - **Shape.** With `TESS_FUNCTION_ANY_SHAPE` every combination of column and
   scalar arguments is accepted. Without it, `args[0]` is the only column and
   the others are scalars: the consumer moves the column first through the
