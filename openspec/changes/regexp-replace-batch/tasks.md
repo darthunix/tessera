@@ -85,7 +85,7 @@
       compiling each pattern, the median of several compilings; the
       tool's guide, the documentation of its `main.rs`, says so. Check:
       `cargo test --locked -p pg-regex-check`; `make rust-check`
-- [ ] 2.6 `tessera-crosscheck` sets `tessera.regexp_compile_rows` to 1
+- [x] 2.6 `tessera-crosscheck` sets `tessera.regexp_compile_rows` to 1
       in its runs with Tessera on, and draws `regexp_replace` of a text
       column with patterns of the crate's forms, one it refuses, and
       replacements with and without references to groups; its README
