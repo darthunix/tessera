@@ -57,6 +57,8 @@ pub enum Expr {
     },
     /// `arg::ty`.
     Cast { arg: Box<Expr>, ty: Ty },
+    /// `(arg)[index]`, an element of an array by a constant.
+    Subscript { arg: Box<Expr>, index: i32 },
     /// `arg COLLATE "collation"`, a text expression under a collation.
     Collate {
         arg: Box<Expr>,
@@ -119,6 +121,7 @@ impl Expr {
             Expr::Prefix { arg, .. }
             | Expr::IsNull { arg, .. }
             | Expr::Cast { arg, .. }
+            | Expr::Subscript { arg, .. }
             | Expr::Collate { arg, .. }
             | Expr::Like { arg, .. } => vec![arg],
             Expr::Binary { left, right, .. } => vec![left, right],
@@ -175,6 +178,7 @@ impl Expr {
             Expr::Prefix { arg, .. }
             | Expr::IsNull { arg, .. }
             | Expr::Cast { arg, .. }
+            | Expr::Subscript { arg, .. }
             | Expr::Collate { arg, .. } => {
                 arg.filter_aggregates();
             }
@@ -308,6 +312,11 @@ impl Expr {
                 out.push('(');
                 arg.write(out, depth);
                 let _ = write!(out, ")::{}", ty.sql());
+            }
+            Expr::Subscript { arg, index } => {
+                out.push('(');
+                arg.write(out, depth);
+                let _ = write!(out, ")[{index}]");
             }
             Expr::Collate { arg, collation } => {
                 out.push('(');

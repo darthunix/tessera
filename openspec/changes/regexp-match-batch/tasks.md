@@ -188,7 +188,7 @@
       conditions and their expected levels, a subscript in "The same
       results at any value" and among the functions of a Parquet
       column; the documents of 2.6 say so. Check: as for 2.6
-- [ ] 2.10 `tessera-crosscheck` draws `~`, `!~`, `regexp_like`,
+- [x] 2.10 `tessera-crosscheck` draws `~`, `!~`, `regexp_like`,
       `SIMILAR TO` and `NOT SIMILAR TO` in conditions, and
       `regexp_match`, its subscripts and `substring` in outputs and
       under `IS NULL`, with the patterns it draws for `regexp_replace`
