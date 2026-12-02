@@ -19,7 +19,7 @@
       local cluster with `EXPLAIN`, its function computed by the core's
       interpreter a row at a time, as at the base, and the case's plan
       a batch node's, as the count needs; no count
-- [ ] 2.2 `kernels/regexp.c`: the cache's key gains the use of the
+- [x] 2.2 `kernels/regexp.c`: the cache's key gains the use of the
       pattern, `regexp_replace` its one use for now, and the hash
       table's name says patterns of regular expressions; the step's
       lookup, its rows of the core and its unpacking of a compressed
