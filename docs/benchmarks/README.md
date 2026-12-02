@@ -7,6 +7,13 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-02, filters and matches by a pattern in batches,
+  `regexp-match-batch`](2026-12-02-regexp-match-batch/README.md):
+  the family `regexp`'s filters by `~`, `!~` and `regexp_like`, its
+  `regexp_match`, piece and `substring`, and its cases of
+  `regexp_replace` against their base, cycles and instructions, and the
+  bound of a call of `pg-regex` that answers only "matches"; Apple M5
+  Pro, PostgreSQL 19rc2.
 - [2026-12-02, `regexp_replace` in batches,
   `regexp-replace-batch`](2026-12-02-regexp-replace-batch/README.md):
   ClickBench's Q29 over `hits.parquet` with Tessera and pg_duckdb, the

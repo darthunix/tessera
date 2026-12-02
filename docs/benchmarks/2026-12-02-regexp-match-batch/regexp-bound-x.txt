@@ -1,0 +1,9 @@
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64; the medians of 5 readings after one
+"[0-9]{3}" as a filter:
+  match         12.84 cycles and  37.91 instructions a byte,   154.1 cycles and   455.0 instructions a string
+  the reads      0.26 cycles and   0.27 instructions a byte,     3.2 cycles and     3.3 instructions a string
+  split by the match: 159610 strings of 1958134 bytes match, 40390 of 441861 do not
+  matching      14.53 cycles and  40.14 instructions a byte,   178.2 cycles and   492.5 instructions a string
+  bound         11.85 cycles and  32.75 instructions a byte,   142.3 cycles and   393.0 instructions a string
+  not matching   5.54 cycles and  28.04 instructions a byte,    60.6 cycles and   306.7 instructions a string
+  the call's readings, cycles a byte: 12.96 (cores Some(13) to Some(14)), 13.06 (cores Some(14) to Some(16)), 12.84 (cores Some(16) to Some(13)), 12.66 (cores Some(13) to Some(14)), 12.82 (cores Some(14) to Some(15)); 0 blocks run again

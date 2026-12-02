@@ -325,12 +325,13 @@ offset size field
 ### Requirement: String functions over bytes
 The kernels of `length`, `char_length`, `octet_length`, `LIKE`,
 `NOT LIKE`, `starts_with`, `=`, `<>`, `substr`, `left`, `right`,
-`ltrim`, `rtrim`, `btrim` and `regexp_replace` over `text` SHALL take a
-string argument in the bytes form as well as a column of `Datum`
-values, and SHALL give for it the results they give for the same
-values as `Datum`s. An expression of Tessera SHALL pass a column it
-reads unchanged from its input to such a kernel in the bytes form where
-the input offers it.
+`ltrim`, `rtrim`, `btrim`, `regexp_replace`, `~`, `!~`, `regexp_like`,
+`regexp_match`, a subscript of `regexp_match` and `substring` by a
+pattern over `text` SHALL take a string argument in the bytes form as
+well as a column of `Datum` values, and SHALL give for it the results
+they give for the same values as `Datum`s. An expression of Tessera
+SHALL pass a column it reads unchanged from its input to such a kernel
+in the bytes form where the input offers it.
 
 #### Scenario: Functions of a Parquet column
 - **WHEN** queries over the Parquet table compute each of these
