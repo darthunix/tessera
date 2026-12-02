@@ -149,7 +149,11 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
-  a compiled pattern crossed beside the forecast
+  a compiled pattern and a second way to compile crossed beside the
+  forecast
+- `regexp-functions-boundary`: the boundary between the batch functions
+  of regular expressions and the compiler of expressions, which the
+  subscript of `regexp_match` crossed beside the forecast
 - `parquet-scan-readers`: the boundary between the Parquet node's pass
   over its clauses and the scan's making of readers, which the pass a
   column at a time crossed beside the forecast
@@ -277,22 +281,31 @@ faults, and S3R makes each race a case with a name.
 ### regexp-match-batch
 
 `~`, `!~`, `regexp_like` and `regexp_match` as batch functions of
-Tessera, on `pg-regex`.
+Tessera, on `pg-regex`. It is the change `regexp-match-batch`.
 
-- **What:** The operators `~` and `!~` and `regexp_like(text, text)` as
-  batch filters, and `regexp_match(text, text)` as a value, with a
-  pattern that is not a column, over the cache of compiled patterns of
-  regexp-functions; the array of `regexp_match` made on the C side.
+- **What:** The operators `~` and `!~` of `text` and `char(n)` and
+  `regexp_like(text, text)` as batch filters, `SIMILAR TO` with them,
+  their patterns compiled by a second way of the crate without their
+  groups, as the core compiles them, so that `(www\.)?` is taken;
+  `regexp_match(text, text)` as a value, its array made on the C side;
+  its subscript by a constant and `substring(text FROM pattern)` as
+  values of `text`, with no array made, through a flag of the C API of
+  batch functions; with a pattern that is not a column, over the cache
+  of compiled patterns of regexp-functions, whose entries a use of a
+  pattern keys too. The change's design rules where it differs from
+  this entry.
 - **Why:** Queries filter by `~` far more often than they replace; the
-  maintainer placed this after `regexp-replace-batch` on 2026-12-02.
-- **Known:** The crate gives the first match and its groups already. A
-  filter needs only whether a string matches, which a walk of the
-  automaton of the whole pattern answers without dividing the match.
-  The crate's corpus needs the core's answers for these calls:
-  `regexp_match` gives `NULL` without a match and the whole match for a
-  pattern without groups.
+  maintainer placed this after `regexp-replace-batch` on 2026-12-02,
+  and approved its plan and decided its questions the same day.
+- **Known:** The crate gives the first match and its groups already,
+  and its corpus already holds the core's answers for `regexp_match`
+  and `substring`; the core's answers of `~` for the patterns only a
+  filter takes come with the change. A filter needs only whether a
+  string matches; the change reads it from the crate's call over a
+  batch as it is, and a call of the crate that answers only that waits
+  for a count whose bound passes 5 per cent of a filter case's cycles.
 - **Depends on:** nothing.
-- **Capabilities:** regexp-functions, pg-regex
+- **Capabilities:** regexp-functions, string-bytes, pg-regex
 - **Size:** an OpenSpec change.
 
 ### regexp-replace-forms
@@ -413,11 +426,44 @@ forecast of its contract.
 - **Known:** The forecast said "not this crate"; only the crate can
   tell the memory its compiled values hold, which a cache bounded by
   memory needs. The forecast now names what a caller that keeps
-  compiled values needs. The changes queued after regexp-functions,
-  `regexp-match-batch` and `regexp-replace-forms`, will add to the
-  crate's API too, as its forecast of flags and other functions says.
+  compiled values needs. A second departure over the same boundary
+  comes with the change `regexp-match-batch`: a second way to compile,
+  `Regex::new_without_groups`, for a filter, which touches the parser,
+  its forms and the corpus, where the forecast named new calls over the
+  same compiled pattern. Its task of the crate makes this entry's
+  diagnosis first, and either simplifies, after the maintainer's word,
+  or corrects the forecast with the evidence; the outcome is written
+  here. `regexp-replace-forms` will add to the crate's API too, as its
+  forecast of flags and other functions says.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
+- **Size:** small.
+
+### regexp-functions-boundary
+
+The boundary between the batch functions of regular expressions and
+the compiler of expressions. Opened by the change `regexp-match-batch`,
+which crossed it beside the forecast of the contract of
+regexp-functions.
+
+- **What:** Find whether the boundary between regexp-functions and the
+  compiler of expressions has worn: the C API of batch functions gained
+  the flag `TESS_FUNCTION_SUBSCRIPT`, and `runtime/expr.c` takes a
+  subscript by a constant of a flagged function's call as a call with
+  one more argument, so that `(regexp_match(s, p))[n]` makes no array.
+  Simplify it where it has, before the next change of the batch
+  functions or of the expressions adds to it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed; a second departure over the same
+  boundary calls for a diagnosis.
+- **Known:** The forecast of regexp-functions named
+  `tessera/function.h` and the expressions' steps only for a handle
+  kept in a batch function's call. The flag keeps the compiler free of
+  regular expressions: it reads a flag of the description, as it reads
+  the others, and any function whose result is an array can take it.
+- **Depends on:** nothing.
+- **Capabilities:** regexp-functions
 - **Size:** small.
 
 ### parquet-scan-readers
