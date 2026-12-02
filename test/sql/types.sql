@@ -344,7 +344,7 @@ DROP TABLE types_t;
 -- function computes inside the step; 40 patterns given by a parameter of
 -- a prepared statement's generic plan, in turns; and a new pattern at the
 -- setting's default, whose first rows the core's function computes, of
--- regexp_replace and of a filter by ~.
+-- regexp_replace, of a filter by ~ and of regexp_match.
 CREATE TABLE types_re AS
 SELECT i AS id,
        CASE WHEN i = 1004 THEN 'https://www.long.ru/' || repeat('ab', 5000)
@@ -447,6 +447,7 @@ RESET plan_cache_mode;
 RESET tessera.regexp_compile_rows;
 SELECT types_same($$SELECT regexp_replace(u, '^https?://(?:www[.])?([^/]+)/.*$', '\1') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
 SELECT types_same($$SELECT id FROM types_re WHERE u ~ '^https?://(www[.])?site[0-9]'$$);
+SELECT types_same($$SELECT regexp_match(u, '^https?://(?:www[.])?([^/]+)/') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
 SET tessera.regexp_compile_rows = 1;
 -- spec: regexp-functions/The core's errors
 -- The core's errors, with Tessera on and then off: an invalid pattern at
@@ -627,6 +628,119 @@ SELECT count(*) FROM types_re_c WHERE u ~ (SELECT p FROM types_re_posix);
 \echo :LAST_ERROR_SQLSTATE
 RESET tessera.enable;
 \set VERBOSITY default
+-- spec: regexp-functions/Arrays of groups
+-- spec: regexp-functions/Matches with patterns refused or that change
+-- regexp_match(text, text) in batches over Datum values, the setting at 1
+-- and each pattern first computed over the table of one row, so that the
+-- crate computes the rows under test, which a build with assertions
+-- compares with the core's function, whether each row is NULL and the
+-- bytes of its array: over the same 3000 rows, patterns of one, two and
+-- ten groups, without groups, of multibyte UTF-8, that match empty and
+-- that match no string, in an output column, in a grouping's key and in
+-- a filter by IS NULL; a pattern the crate refuses whose group may take
+-- no part, (a)|b, which gives {NULL} for b; and 40 patterns given by a
+-- parameter of a generic plan, in turns. The crate's count of rows grows.
+CREATE FUNCTION types_match_warm(patterns text[]) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    pattern text;
+BEGIN
+    FOREACH pattern IN ARRAY patterns LOOP
+        PERFORM regexp_match(u, pattern), count(*) FROM types_re_warm GROUP BY 1;
+    END LOOP;
+END $$;
+SELECT types_match_warm(ARRAY['^https?://(?:www\.)?([^/]+)/', '^(https?)://(?:www\.)?[^/]+/([0-9a-f]+)',
+                              '^(h)(t)(t)(p)(s?)(:)(/)(/)(w*)(\.?)', 'site[0-9]+\.ru',
+                              '([а-я]+)([0-9])\.рф/', 'ключ-([0-6])', 'x*', 'zzz']);
+EXPLAIN (COSTS OFF) SELECT regexp_match(u, '^(https?)://(?:www\.)?[^/]+/([0-9a-f]+)') AS k, count(*) FROM types_re GROUP BY 1;
+EXPLAIN (COSTS OFF, VERBOSE) SELECT id, regexp_match(u, '^https?://(?:www\.)?([^/]+)/') FROM types_re OFFSET 0;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re WHERE regexp_match(u, 'site[0-9]+\.ru') IS NULL;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT id, regexp_match(u, '^https?://(?:www\.)?([^/]+)/'), regexp_match(u, '^(h)(t)(t)(p)(s?)(:)(/)(/)(w*)(\.?)') FROM types_re OFFSET 0$$);
+-- The crate computed rows of the output columns alone, then of the
+-- other queries.
+SELECT regexp_crate_rows() > :crate_before AS output_crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT regexp_match(u, '^(https?)://(?:www\.)?[^/]+/([0-9a-f]+)') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
+SELECT types_same($$SELECT regexp_match(u, '([а-я]+)([0-9])\.рф/'), regexp_match(u, 'ключ-([0-6])'), regexp_match(u, 'x*'), regexp_match(u, 'zzz'), count(*) FROM types_re GROUP BY 1, 2, 3, 4$$);
+SELECT types_same($$SELECT id FROM types_re WHERE regexp_match(u, 'site[0-9]+\.ru') IS NULL$$);
+SELECT types_same($$SELECT id FROM types_re WHERE regexp_match(u, '^(h)(t)(t)(p)(s?)(:)(/)(/)(w*)(\.?)') IS NOT NULL AND regexp_match(u, 'zzz') IS NULL$$);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+-- (a)|b, which the crate refuses: the core's function computes it inside
+-- the step, a NULL element for the group that takes no part.
+CREATE TABLE types_re_ab AS SELECT s FROM (VALUES ('a'), ('b'), ('xbx'), ('c'), (''), (NULL)) AS v(s);
+ANALYZE types_re_ab;
+EXPLAIN (COSTS OFF, VERBOSE) SELECT s, regexp_match(s, '(a)|b') FROM types_re_ab OFFSET 0;
+SELECT * FROM (SELECT s, regexp_match(s, '(a)|b') AS m FROM types_re_ab OFFSET 0) AS q ORDER BY s;
+SELECT types_same($$SELECT s, regexp_match(s, '(a)|b') FROM types_re_ab OFFSET 0$$);
+SELECT types_same($$SELECT regexp_match(u, '(a)|b') AS k, count(*) FROM types_re GROUP BY 1$$);
+DROP TABLE types_re_ab;
+-- The 40 patterns given by a parameter, twice each in turns, by a generic
+-- plan made with Tessera on and one made with it off.
+SET plan_cache_mode = force_generic_plan;
+PREPARE types_rem_turn_on(text) AS
+SELECT string_agg(coalesce(k::text, '(null)') || ':' || c, ',' ORDER BY k)
+FROM (SELECT regexp_match(u, $1) AS k, count(*) AS c FROM types_re WHERE id <= 400 GROUP BY 1) AS q;
+PREPARE types_rem_turn_off(text) AS
+SELECT string_agg(coalesce(k::text, '(null)') || ':' || c, ',' ORDER BY k)
+FROM (SELECT regexp_match(u, $1) AS k, count(*) AS c FROM types_re WHERE id <= 400 GROUP BY 1) AS q;
+EXPLAIN (COSTS OFF) EXECUTE types_rem_turn_on('');
+CREATE FUNCTION types_match_turns() RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+    pattern text;
+    with_tessera text;
+    without_tessera text;
+    failures text := '';
+BEGIN
+    FOR turn IN 1..2 LOOP
+        FOR n IN 1..40 LOOP
+            pattern := '^(https?)://(?:www\.)?site' || n || '([0-9]*)\.ru/';
+            PERFORM set_config('tessera.enable', 'on', true);
+            EXECUTE format('EXECUTE types_rem_turn_on(%L)', pattern) INTO with_tessera;
+            PERFORM set_config('tessera.enable', 'off', true);
+            EXECUTE format('EXECUTE types_rem_turn_off(%L)', pattern) INTO without_tessera;
+            PERFORM set_config('tessera.enable', 'on', true);
+            IF with_tessera IS DISTINCT FROM without_tessera THEN
+                failures := failures || pattern || ' ';
+            END IF;
+        END LOOP;
+    END LOOP;
+    RETURN CASE WHEN failures = '' THEN 'same' ELSE failures END;
+END $$;
+SELECT types_match_turns();
+DROP FUNCTION types_match_turns();
+DEALLOCATE types_rem_turn_on;
+DEALLOCATE types_rem_turn_off;
+RESET plan_cache_mode;
+-- spec: regexp-functions/The core's errors of a match
+-- The core's errors of regexp_match, with Tessera on and then off: an
+-- invalid pattern at the first row, and none over a table of no row; a
+-- nondeterministic collation, which leaves the expression to the core;
+-- and no collation, a column of collation "C" against a pattern a
+-- subquery takes from a column of collation "POSIX", which the step
+-- leaves to the core's function: under IS NULL, as a grouping by the
+-- array would need the collation the parser cannot choose.
+SELECT explain_neutral($$SELECT count(*) FROM types_re_c WHERE regexp_match(u, (SELECT p FROM types_re_posix)) IS NULL$$, 'COSTS OFF, VERBOSE');
+\set VERBOSITY terse
+SELECT regexp_match(u, '(') AS k, count(*) FROM types_re GROUP BY 1;
+\echo :LAST_ERROR_SQLSTATE
+SELECT regexp_match(u, '(') AS k, count(*) FROM types_re_none GROUP BY 1;
+SELECT regexp_match(u COLLATE types_re_ci, 'a') AS k, count(*) FROM types_re GROUP BY 1;
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_c WHERE regexp_match(u, (SELECT p FROM types_re_posix)) IS NULL;
+\echo :LAST_ERROR_SQLSTATE
+SET tessera.enable = off;
+SELECT regexp_match(u, '(') AS k, count(*) FROM types_re GROUP BY 1;
+\echo :LAST_ERROR_SQLSTATE
+SELECT regexp_match(u, '(') AS k, count(*) FROM types_re_none GROUP BY 1;
+SELECT regexp_match(u COLLATE types_re_ci, 'a') AS k, count(*) FROM types_re GROUP BY 1;
+\echo :LAST_ERROR_SQLSTATE
+SELECT count(*) FROM types_re_c WHERE regexp_match(u, (SELECT p FROM types_re_posix)) IS NULL;
+\echo :LAST_ERROR_SQLSTATE
+RESET tessera.enable;
+\set VERBOSITY default
+DROP FUNCTION types_match_warm(text[]);
 DROP FUNCTION regexp_crate_rows();
 DROP FUNCTION types_filters_same(text[]);
 DROP TABLE types_re_f, types_re_fwarm;

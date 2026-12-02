@@ -2292,11 +2292,82 @@ SELECT regexp_crate_rows() > :crate_before AS crate_computed;
  t
 (1 row)
 
-DROP FUNCTION regexp_crate_rows();
 SELECT tessera_test_scan_source_asks();
              tessera_test_scan_source_asks              
 --------------------------------------------------------
  datum 0, bytes 192, checked 80, through a projection 0
+(1 row)
+
+-- spec: regexp-functions/Arrays of groups
+-- regexp_match reads s and n in the bytes form, the strings of s of up to
+-- 10 000 bytes and its empty ones, and the NULL rows of n: patterns of
+-- one and two groups and without groups, as a grouping's keys, and ones
+-- that match empty and that match no string, under IS NULL. Each pattern
+-- is first computed over the table of one row, so that the crate computes
+-- the source's rows. The groups and the rows kept are the heap's, and no
+-- Datum value is asked.
+SELECT count(*) FROM (SELECT regexp_match(u, '^([0-9]+)(x*)$'), regexp_match(u, '([0-9])x{3}'),
+                             regexp_match(u, '^1([0-2]?)$'), regexp_match(u, '^4[0-9]?x'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3, 4) AS q;
+ count 
+-------
+     1
+(1 row)
+
+SELECT count(*) FROM regexp_warm WHERE regexp_match(u, 'x*') IS NOT NULL AND regexp_match(u, 'zzz') IS NULL;
+ count 
+-------
+     1
+(1 row)
+
+SELECT tessera_test_scan_source_asks();
+            tessera_test_scan_source_asks            
+-----------------------------------------------------
+ datum 0, bytes 0, checked 0, through a projection 0
+(1 row)
+
+EXPLAIN (COSTS OFF) SELECT regexp_match(s, '^([0-9]+)(x*)$') AS k, count(*) FROM ft_bytes GROUP BY 1;
+                      QUERY PLAN                      
+------------------------------------------------------
+ Custom Scan (TessAgg)
+   Group Key: regexp_match(s, '^([0-9]+)(x*)$'::text)
+   ->  Custom Scan (TessTestSource) on ft_bytes
+         Foreign Path: first
+(4 rows)
+
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT source_same('SELECT regexp_match(s, ''^([0-9]+)(x*)$'') AS k, count(*) FROM ft_bytes GROUP BY 1');
+  source_same  
+---------------
+ same, 50 rows
+(1 row)
+
+SELECT source_same('SELECT regexp_match(s, ''([0-9])x{3}''), regexp_match(n, ''^1([0-2]?)$''),
+                           regexp_match(s, ''^4[0-9]?x''), count(*) FROM ft_bytes GROUP BY 1, 2, 3');
+  source_same   
+----------------
+ same, 107 rows
+(1 row)
+
+SELECT source_same('SELECT length(s), count(*) FROM ft_bytes
+                    WHERE regexp_match(s, ''x*'') IS NOT NULL AND regexp_match(n, ''zzz'') IS NULL
+                    GROUP BY 1');
+  source_same  
+---------------
+ same, 50 rows
+(1 row)
+
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+ crate_computed 
+----------------
+ t
+(1 row)
+
+DROP FUNCTION regexp_crate_rows();
+SELECT tessera_test_scan_source_asks();
+              tessera_test_scan_source_asks              
+---------------------------------------------------------
+ datum 0, bytes 112, checked 48, through a projection 32
 (1 row)
 
 DROP TABLE regexp_warm;

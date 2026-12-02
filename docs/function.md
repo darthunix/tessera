@@ -154,6 +154,13 @@ compiles a filter's, its groups read as groups that do not capture, so
 that `(www\.)?` is taken, once the call's own core function has computed
 the setting's rows of the pattern as a filter, counted apart from its
 rows of `regexp_replace`, and narrows the rows a word at a time;
+`regexp_match(text, text)` with a column and a pattern that is not a
+column, as a value of `text[]` under the same flag: the crate compiles
+the pattern with its groups once `regexp_match_no_flags` has computed
+the setting's rows of it as a match, counted apart from its other uses,
+and gives a word's bounds of the pieces, from which the step makes each
+matched row's array by `construct_md_array`, as the core makes it, and
+`NULL` for a row without a match;
 the date functions in every shape: `date_pli`, `date_mii` (a date plus or
 minus days, an infinite date kept, 22008 "date out of range" past the
 dates) and `date_mi` (the days between, "cannot subtract infinite dates")

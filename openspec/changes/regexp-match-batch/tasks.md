@@ -138,7 +138,7 @@
       the check of builds with assertions and the kernels' module tests
       stand for the mutants, which judge Rust alone;
       `.github/scripts/check-specs.sh`
-- [ ] 2.7 `kernels/regexp.c`: `regexp_match(text, text)` registered as a
+- [x] 2.7 `kernels/regexp.c`: `regexp_match(text, text)` registered as a
       value of `text[]` over the use "a match": the crate's bounds a
       word at a time, each row's array made by `construct_md_array` in
       the call's memory from text values of its pieces made in the

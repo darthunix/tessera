@@ -92,7 +92,9 @@ no replacement.
   match no string, in an output column, in a grouping's key and in a
   filter by `IS NULL`
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Arrays of groups`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Arrays of groups`
 
 #### Scenario: Matches with patterns refused or that change
 - **WHEN** a query computes `regexp_match` with a pattern the crate
@@ -100,7 +102,9 @@ no replacement.
   `b`, and a prepared query with 40 patterns given by a parameter in
   turns
 - **THEN** their results are those of the core, `{NULL}` for `b`
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Matches with patterns
+  refused or that change`
 
 #### Scenario: The core's errors of a match
 - **WHEN** a query computes `regexp_match` with an invalid pattern,
@@ -108,7 +112,8 @@ no replacement.
   that is not deterministic; and with no collation
 - **THEN** the first raises the core's error and SQLSTATE, the second
   raises none, and the others the core's errors
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The core's errors of a match`
 
 #### Scenario: A match in a server not in UTF-8
 - **WHEN** a database whose encoding is not UTF-8 computes
