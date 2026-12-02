@@ -30,11 +30,12 @@ fn quiet<T>(calls: impl FnOnce() -> T) -> T {
 }
 
 /// Matching and replacing take no memory, for calls that succeed and calls
-/// refused for a scratch area, slots or a buffer too small.
+/// refused for a scratch area, slots or a buffer too small, with patterns
+/// compiled either way.
 #[test]
 fn a_call_takes_no_memory() {
     let haystacks: [&[u8]; 4] = [b"http://www.example.com/a", b"", b"ftp://x/", &[0xff; 100]];
-    for pattern in [
+    let with_groups = [
         r"^https?://(?:www\.)?([^/]+)/.*$",
         "(a*)(b*)c",
         "x",
@@ -46,8 +47,12 @@ fn a_call_takes_no_memory() {
         "w[0-9]*",
         "example",
         "(?:ftp|www|xyz)",
-    ] {
-        let regex = Regex::new(pattern).unwrap();
+    ]
+    .map(|pattern| Regex::new(pattern).unwrap());
+    // For a test of a match: quantified groups and a `|` over one.
+    let without_groups = [r"^https?://(www\.)?([^/]+)/", "(a|b)+c", "(x)|(w+)"]
+        .map(|pattern| Regex::new_without_groups(pattern).unwrap());
+    for regex in with_groups.iter().chain(&without_groups) {
         let mut scratch = vec![u64::MAX; Regex::scratch_words(100)];
         let mut answers = [Captures::default(); 4];
         quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers)).unwrap();

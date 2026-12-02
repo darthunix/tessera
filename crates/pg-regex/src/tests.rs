@@ -1,6 +1,6 @@
 //! Unit tests of the parser and of PostgreSQL's tree.
 
-use crate::parse::{MAX_CHARS, Node, parse};
+use crate::parse::{MAX_CHARS, Node, parse, parse_without_groups};
 use crate::tree::{Tree, tree};
 use crate::{Refusal, RefusalKind, Regex, Replacement};
 
@@ -11,65 +11,114 @@ fn refused(pattern: &str) -> Refusal {
     }
 }
 
+fn refused_without_groups(pattern: &str) -> Refusal {
+    match Regex::new_without_groups(pattern) {
+        Ok(_) => panic!("{pattern:?} was taken without groups"),
+        Err(refusal) => refusal,
+    }
+}
+
+/// The kind, the place and the reason of a refusal.
+fn verdict(refusal: Refusal) -> (RefusalKind, usize, &'static str) {
+    (refusal.kind(), refusal.place(), refusal.reason())
+}
+
+/// Patterns of the forms.
+const FORMS: &[&str] = &[
+    r"^https?://(?:www\.)?([^/]+)/.*$",
+    "a",
+    "é",
+    "^a",
+    "a$",
+    "^a$",
+    "[]a]",
+    "[^]a]",
+    "[a-]",
+    "[-a]",
+    "[^-a]",
+    "[--]",
+    "[]-]",
+    "[^]-]",
+    "[-a-z]",
+    "[a-z-]",
+    "[a-z0-9_]",
+    "[A-Z]",
+    "[a-a]",
+    "[^/]",
+    "[é-]",
+    "[a^]",
+    "a{0}",
+    "a{0,0}",
+    "a{2,2}",
+    "a{1,255}",
+    "a{3,}",
+    "a{255}",
+    "(?:a|b)",
+    "a|b",
+    "(a|b)",
+    "((a))",
+    r"a\$",
+    r"a\\$",
+    r"\.",
+    r"\_",
+    r"\n\r\t",
+    r"\ ",
+    "(?:ab)*",
+    "(?:(a)b)c",
+    "(?:a|b)(c)",
+    "x(a)(b)y",
+    "^(?:a|b)$",
+    "^(a|b)$",
+    "^a?(?:ab)?((b*)(b*))$",
+];
+
 #[test]
 fn forms_taken() {
-    for pattern in [
-        r"^https?://(?:www\.)?([^/]+)/.*$",
-        "a",
-        "é",
-        "^a",
-        "a$",
-        "^a$",
-        "[]a]",
-        "[^]a]",
-        "[a-]",
-        "[-a]",
-        "[^-a]",
-        "[--]",
-        "[]-]",
-        "[^]-]",
-        "[-a-z]",
-        "[a-z-]",
-        "[a-z0-9_]",
-        "[A-Z]",
-        "[a-a]",
-        "[^/]",
-        "[é-]",
-        "[a^]",
-        "a{0}",
-        "a{0,0}",
-        "a{2,2}",
-        "a{1,255}",
-        "a{3,}",
-        "a{255}",
-        "(?:a|b)",
-        "a|b",
-        "(a|b)",
-        "((a))",
-        r"a\$",
-        r"a\\$",
-        r"\.",
-        r"\_",
-        r"\n\r\t",
-        r"\ ",
-        "(?:ab)*",
-        "(?:(a)b)c",
-        "(?:a|b)(c)",
-        "x(a)(b)y",
-        "^(?:a|b)$",
-        "^(a|b)$",
-        "^a?(?:ab)?((b*)(b*))$",
-    ] {
+    for pattern in FORMS {
         if let Err(refusal) = Regex::new(pattern) {
             panic!("{pattern:?} refused: {refusal}");
         }
     }
 }
 
+/// Compiled without groups, every pattern of the forms is taken with no
+/// group, and so is each one refused only for its groups that capture.
 #[test]
-fn forms_refused() {
+fn forms_taken_without_groups() {
+    let forty = "(a)".repeat(40);
+    for pattern in FORMS.iter().copied().chain([
+        r"^https?://(www\.)?([^/]+)/",
+        "(a|b)+c",
+        "(a)|b",
+        "(?:(a)|b)",
+        "((a)|b)",
+        "a|(b)",
+        "(?:a|b(?:c(d)))",
+        "(a)*",
+        "(?:(a))?",
+        "(b){1}",
+        "^(a|(b))*$",
+        forty.as_str(),
+    ]) {
+        match Regex::new_without_groups(pattern) {
+            Ok(regex) => assert_eq!(regex.groups(), 0, "{pattern:?}"),
+            Err(refusal) => panic!("{pattern:?} refused: {refusal}"),
+        }
+    }
+}
+
+/// The reasons of a refusal for a group that captures.
+const FOR_GROUPS: [&str; 3] = [
+    "a quantified group that captures",
+    "a | over a group that captures",
+    "a group that captures under a |",
+];
+
+/// Patterns not of the forms, each with the place and the reason of its
+/// refusal.
+fn refusals() -> Vec<(&'static str, usize, &'static str)> {
     let quantifier_after = "a quantifier after a quantifier";
-    let quantified = "a quantified group that captures";
+    let [quantified, bar_over, under_bar] = FOR_GROUPS;
     let nothing_before = "a quantifier with nothing before it";
     let bound = "a bound the forms leave out";
     let escape = "an escape the forms leave out";
@@ -84,9 +133,7 @@ fn forms_refused() {
     let inside = "an anchor inside the pattern";
     let group = "a group the forms leave out";
     let character = "a character the forms leave out";
-    let bar_over = "a | over a group that captures";
-    let under_bar = "a group that captures under a |";
-    for (pattern, place, reason) in [
+    vec![
         ("", 0, "the empty pattern"),
         ("^", 1, around_nothing),
         ("$", 0, around_nothing),
@@ -190,10 +237,14 @@ fn forms_refused() {
         ("a$$", 1, inside),
         ("]", 0, character),
         ("}", 0, character),
-    ] {
-        let refusal = refused(pattern);
+    ]
+}
+
+#[test]
+fn forms_refused() {
+    for (pattern, place, reason) in refusals() {
         assert_eq!(
-            (refusal.kind(), refusal.place(), refusal.reason()),
+            verdict(refused(pattern)),
             (RefusalKind::Form, place, reason),
             "{pattern:?}"
         );
@@ -201,6 +252,35 @@ fn forms_refused() {
     assert_eq!(
         refused("^a|b").to_string(),
         "^ with a | outside a group at byte 2 of the pattern"
+    );
+}
+
+/// Compiled without groups, each pattern refused for another reason
+/// than its groups that capture is refused the same.
+#[test]
+fn forms_refused_without_groups() {
+    let mut same = 0;
+    for (pattern, place, reason) in refusals() {
+        if !FOR_GROUPS.contains(&reason) {
+            assert_eq!(
+                verdict(refused_without_groups(pattern)),
+                (RefusalKind::Form, place, reason),
+                "{pattern:?}"
+            );
+            same += 1;
+        }
+    }
+    assert!(same > 90, "{same}");
+    // Read as `(?:b){x`, a bound the forms leave out, which `Regex::new`
+    // does not read past the quantified group.
+    assert_eq!(
+        verdict(refused_without_groups("(b){x")),
+        (RefusalKind::Form, 3, "a bound the forms leave out")
+    );
+    // A back reference: PostgreSQL keeps the group it names.
+    assert_eq!(
+        verdict(refused_without_groups(r"(a)\1")),
+        (RefusalKind::Form, 3, "an escape the forms leave out")
     );
 }
 
@@ -241,6 +321,10 @@ fn nodes() {
             negated: true,
         }
     );
+    // Without groups, `(` is read as `(?:`, and no group is counted.
+    let parsed = parse_without_groups("^(a)(?:b)(c|d)*$").unwrap();
+    assert_eq!(parsed.node, parse("^(?:a)(?:b)(?:c|d)*$").unwrap().node);
+    assert_eq!((parsed.groups, parsed.start, parsed.end), (0, true, true));
 }
 
 /// The reason of a refusal for the bounds of memory.
@@ -381,6 +465,81 @@ fn limits() {
     // A size of 0 that PostgreSQL may find too complex is taken: the
     // crate does not follow that measure.
     assert!(Regex::new("(?:(?:(?:a{0}){255}){255}){255}").is_ok());
+}
+
+/// Compiled without groups, the limits of `Regex::new` hold, but that of
+/// the groups, over the pattern read without them.
+#[test]
+fn limits_without_groups() {
+    let long = "a".repeat(MAX_CHARS);
+    assert!(Regex::new_without_groups(&long).is_ok());
+    assert_eq!(
+        verdict(refused_without_groups(&format!("{long}a"))),
+        (RefusalKind::Limit, 1_000, "more than 1 000 characters")
+    );
+    // The characters as written: `(a)` counts three, though read as
+    // `(?:a)`.
+    let groups = format!("{}a", "(a)".repeat(333));
+    assert!(Regex::new_without_groups(&groups).is_ok());
+    assert_eq!(
+        verdict(refused_without_groups(&format!("{groups}a"))),
+        (RefusalKind::Limit, 1_000, "more than 1 000 characters")
+    );
+    // Groups are parentheses still, nested no more than 16 deep.
+    let nested = format!("{}a{}", "(".repeat(16), ")".repeat(16));
+    assert_eq!(
+        Regex::new_without_groups(&nested).map(|regex| regex.groups()),
+        Ok(0)
+    );
+    let deeper = format!("{}a{}", "(".repeat(17), ")".repeat(17));
+    assert_eq!(
+        verdict(refused_without_groups(&deeper)),
+        (RefusalKind::Limit, 16, "parentheses more than 16 deep")
+    );
+    // No limit of the groups: 33 side by side, and the 33rd under a `|`.
+    for many in ["(a)".repeat(33), format!("{}(?:b|(c))", "(a)".repeat(32))] {
+        assert!(Regex::new(&many).is_err());
+        assert_eq!(
+            Regex::new_without_groups(&many).map(|regex| regex.groups()),
+            Ok(0),
+            "{many:?}"
+        );
+    }
+    // The size of a quantified group, as of one that does not capture.
+    assert!(Regex::new_without_groups("^(a{100}){100}").is_ok());
+    for past in ["(a{100}){100}a", "(a{100}){100}|b", "(ab{100}){100}"] {
+        assert_eq!(
+            verdict(refused_without_groups(past)),
+            (RefusalKind::Limit, 0, "a size past 10 000"),
+            "{past:?}"
+        );
+    }
+    // The memory of the automata, as for the same pattern written with
+    // `(?:`: the automaton that finds the leftmost start, and the one of
+    // the whole pattern.
+    for past in ["(a{100}){100}", "(a|b)*a(a|b){20}"] {
+        assert_eq!(
+            verdict(refused_without_groups(past)),
+            (RefusalKind::Limit, 0, PAST_MEMORY),
+            "{past:?}"
+        );
+    }
+    assert!(Regex::new_without_groups("(a|b)*a(a|b){10}").is_ok());
+    // Two automata at most, each with a larger share of the building:
+    // 25 groups of `(.+)` joined by `/`, which `Regex::new` refuses, are
+    // taken.
+    let joined = vec!["(.+)"; 25].join("/");
+    assert_eq!(verdict(refused(&joined)).2, PAST_MEMORY);
+    assert!(Regex::new_without_groups(&joined).is_ok());
+    // With both anchors, the automaton of the whole pattern checks the
+    // match, where `Regex::new` checks it by the sides of the first
+    // concatenation: past the bound of memory here, taken there.
+    let anchored = "^(.*)a(?:a|b){20}$";
+    assert!(Regex::new(anchored).is_ok());
+    assert_eq!(
+        verdict(refused_without_groups(anchored)),
+        (RefusalKind::Limit, 0, PAST_MEMORY)
+    );
 }
 
 #[test]
@@ -546,6 +705,12 @@ fn trees() {
     assert_eq!(
         tree_of("^(a)b$"),
         concat(capture(1, plain("a")), plain("b"))
+    );
+    // Without groups, a pattern is one plain part, which no division
+    // walks.
+    assert_eq!(
+        tree(&parse_without_groups("x(a)(b|c)*y").unwrap().node),
+        plain("x(?:a)(?:b|c)*y")
     );
 }
 

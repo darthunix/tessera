@@ -256,7 +256,11 @@ The checks are the crate's, as for its other forms:
 - The patterns of the world of answers and of the list written by hand
   that `Regex::new` takes are compiled the second way too, and their
   matches compared with the same corpus: the second way takes every
-  pattern the first does.
+  form the first does. Near a limit of memory the two may part, as the
+  second way checks a match with both anchors by the automaton of the
+  whole pattern where the first walks the two sides of its first
+  division: `^(.*)a(?:a|b){20}$` is taken the first way and refused the
+  second, and the crate's documentation says so.
 - The list written by hand gains such patterns, as
   `^https?://(www\.)?([^/]+)/`, with strings chosen for each.
 - The model, the reference apart from the engine, decides a test and

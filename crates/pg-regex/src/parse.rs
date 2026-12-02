@@ -130,6 +130,9 @@ struct Parser {
     levels: Vec<Level>,
     /// Whether the pattern began with `^`.
     start: bool,
+    /// Whether a `(` not followed by `?:` is a group that captures; else
+    /// it is read as `(?:`.
+    capturing: bool,
 }
 
 fn form(place: usize, reason: &'static str) -> Refusal {
@@ -142,6 +145,17 @@ fn limit(place: usize, reason: &'static str) -> Refusal {
 
 /// Parses `pattern`, or refuses it with the first reason met.
 pub(crate) fn parse(pattern: &str) -> Result<Parsed, Refusal> {
+    read(pattern, true)
+}
+
+/// Parses `pattern` with every `(` read as `(?:`, as PostgreSQL compiles
+/// a pattern whose caller asks for no group, or refuses it with the first
+/// reason met.
+pub(crate) fn parse_without_groups(pattern: &str) -> Result<Parsed, Refusal> {
+    read(pattern, false)
+}
+
+fn read(pattern: &str, capturing: bool) -> Result<Parsed, Refusal> {
     if pattern.is_empty() {
         return Err(form(0, "the empty pattern"));
     }
@@ -154,6 +168,7 @@ pub(crate) fn parse(pattern: &str) -> Result<Parsed, Refusal> {
         groups: 0,
         levels: vec![Level::default()],
         start: false,
+        capturing,
     };
     if parser.peek()? == Some('^') {
         parser.at += 1;
@@ -467,6 +482,8 @@ impl Parser {
             if self.bump()? != Some(':') {
                 return Err(form(place, "a group the forms leave out"));
             }
+            None
+        } else if !self.capturing {
             None
         } else {
             if self.groups == MAX_GROUPS {

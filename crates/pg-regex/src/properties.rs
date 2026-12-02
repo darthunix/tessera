@@ -82,6 +82,39 @@ fn pattern() -> impl Strategy<Value = String> {
         })
 }
 
+/// A part of a pattern for a test of a match: pieces, and groups that
+/// capture or do not around them, quantified or not, with a `|` inside
+/// or not.
+fn tested_part() -> impl Strategy<Value = String> {
+    piece().prop_recursive(3, 8, 3, |inner| {
+        let sequence = prop::collection::vec(inner, 1..3).prop_map(|parts| parts.concat());
+        let open = prop_oneof![Just("("), Just("(?:")];
+        let quantifier = prop_oneof![Just(""), Just("?"), Just("*"), Just("+"), Just("{1,2}")];
+        prop_oneof![
+            (open.clone(), sequence.clone(), quantifier.clone())
+                .prop_map(|(open, body, q)| format!("{open}{body}){q}")),
+            (open, sequence.clone(), sequence, quantifier)
+                .prop_map(|(open, left, right, q)| format!("{open}{left}|{right}){q}")),
+        ]
+    })
+}
+
+/// A pattern for a test of a match: one or two parts, with or without
+/// anchors, or two branches of a `|` outside every group.
+fn tested() -> impl Strategy<Value = String> {
+    let parts = || prop::collection::vec(tested_part(), 1..3).prop_map(|parts| parts.concat());
+    prop_oneof![
+        (any::<bool>(), parts(), any::<bool>()).prop_map(|(start, body, end)| {
+            format!(
+                "{}{body}{}",
+                if start { "^" } else { "" },
+                if end { "$" } else { "" }
+            )
+        }),
+        (parts(), parts()).prop_map(|(left, right)| format!("{left}|{right}")),
+    ]
+}
+
 /// A string of characters of one to four bytes, newlines among them.
 fn text() -> impl Strategy<Value = String> {
     prop::collection::vec(
@@ -166,11 +199,14 @@ fn answer(regex: &Regex, text: &str) -> Option<Vec<Option<(usize, usize)>>> {
     })
 }
 
-/// The compiled pattern, or none when it is past a limit, rare at these
-/// sizes; a refusal of form fails, as the generator makes only patterns of
-/// the forms.
-fn compiled(pattern: &str) -> Result<Option<Regex>, TestCaseError> {
-    match Regex::new(pattern) {
+/// The pattern compiled by `compile`, or none when it is past a limit,
+/// rare at these sizes; a refusal of form fails, as the generators make
+/// only patterns of the forms.
+fn compiled(
+    pattern: &str,
+    compile: fn(&str) -> Result<Regex, crate::Refusal>,
+) -> Result<Option<Regex>, TestCaseError> {
+    match compile(pattern) {
         Ok(regex) => Ok(Some(regex)),
         Err(refusal) => {
             prop_assert_eq!(
@@ -196,7 +232,7 @@ proptest! {
         texts in prop::collection::vec(any_text(), 1..4),
         replacement in replacement(),
     ) {
-        let Some(regex) = compiled(&pattern)? else {
+        let Some(regex) = compiled(&pattern, Regex::new)? else {
             return Ok(());
         };
         let model = Model::new(&pattern).expect("the model takes what the crate takes");
@@ -214,6 +250,34 @@ proptest! {
         }
     }
 
+    /// Compiled without groups, the crate gives the model's match, which
+    /// is PostgreSQL's rule, and no group, and a replacement reads its
+    /// answers as those of any pattern without groups. A pattern past a
+    /// limit is skipped: counted once over 20 000 drawn, 56 were, some
+    /// 0.3 per cent, long ones with a `|` outside every group.
+    #[test]
+    fn a_test_answers_as_the_model(
+        pattern in tested(),
+        texts in prop::collection::vec(any_text(), 1..4),
+        replacement in replacement(),
+    ) {
+        let Some(regex) = compiled(&pattern, Regex::new_without_groups)? else {
+            return Ok(());
+        };
+        prop_assert_eq!(regex.groups(), 0, "{:?}", pattern);
+        let model = Model::new_without_groups(&pattern).expect("the model takes what the crate takes");
+        let replacing = crate::Replacement::new(&replacement);
+        for text in &texts {
+            let found = model.find(text);
+            prop_assert_eq!(answer(&regex, text), found.clone(), "{:?} on {:?}", pattern, text);
+            prop_assert_eq!(
+                replaced(&regex, &replacing, text),
+                Model::replaced(text, found.as_deref(), &replacement),
+                "{:?} {:?} on {:?}", pattern, replacement, text
+            );
+        }
+    }
+
     /// A batch gives each string the answer of a call over it alone, its
     /// scratch area left as earlier strings left it, and its work stays
     /// within the bound; in half the batches sixteen strings that pass
@@ -223,7 +287,7 @@ proptest! {
     /// holds past that start.
     #[test]
     fn a_batch_answers_each_string_alone(pattern in pattern(), drawn in prop::collection::vec(any_text(), 0..8), first in 0..2usize) {
-        let Some(regex) = compiled(&pattern)? else {
+        let Some(regex) = compiled(&pattern, Regex::new)? else {
             return Ok(());
         };
         let node = crate::parse::parse(&pattern).expect("taken").node;

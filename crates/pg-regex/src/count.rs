@@ -89,12 +89,18 @@ mod tests {
     /// full as it can be, held to the bound.
     fn work(pattern: &str, haystacks: &[&[u8]]) -> Count {
         let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        bounded(&regex, pattern, haystacks)
+    }
+
+    /// The work of one call of `regex`, compiled from `pattern`, as
+    /// [`work`].
+    fn bounded(regex: &Regex, pattern: &str, haystacks: &[&[u8]]) -> Count {
         let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
         let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
         let mut answers = vec![crate::Captures::default(); haystacks.len()];
         let (done, count) = counted(|| regex.find_batch(haystacks, &mut scratch, &mut answers));
         done.expect("room enough");
-        let most = bound(&regex, haystacks);
+        let most = bound(regex, haystacks);
         assert!(
             count.steps <= most.steps && count.words <= most.words,
             "{pattern:?}: {count:?} past {most:?}"
@@ -552,6 +558,44 @@ mod tests {
         );
         let long = b"ab".repeat(2048);
         replacing("(a)(b)", r"\2\1\&\&x", &[&long, b"ab", b""]);
+    }
+
+    /// A pattern compiled without groups has no concatenation: a call
+    /// walks the whole pattern and clears no word. A test of a domain
+    /// over a URL: the comparison of `http`, 5, and `://` found at 4, 5,
+    /// as for Q29's pattern; then the walk of the whole pattern from 0,
+    /// which sees the end of the match at 14 a byte late and dies at the
+    /// byte after, 16. Patterns slow for backtracking, their groups
+    /// quantified, stay within the bound.
+    #[test]
+    fn a_test_of_a_match() {
+        let tested = |pattern: &str, haystacks: &[&[u8]]| {
+            let regex = Regex::new_without_groups(pattern).expect("a pattern of a test");
+            bounded(&regex, pattern, haystacks)
+        };
+        assert_eq!(
+            tested(
+                r"^https?://(www\.)?([^/]+)/",
+                &[b"http://ex.com/path/to/page"]
+            ),
+            Count {
+                steps: 5 + 5 + 16,
+                words: 0
+            }
+        );
+        for length in [16, 256, 4096] {
+            let a = b"a".repeat(length);
+            let x = b"x".repeat(length);
+            for (pattern, hay) in [
+                ("(a+)+b", &a),
+                ("(a|aa)*c", &a),
+                ("(a*)*b", &a),
+                ("(a*)(a*)(a*)b", &a),
+                ("(x+x+)+y", &x),
+            ] {
+                assert_eq!(tested(pattern, &[hay]).words, 0, "{pattern:?}");
+            }
+        }
     }
 
     /// Patterns and strings that make engines that backtrack take time

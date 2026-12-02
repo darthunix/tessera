@@ -30,8 +30,10 @@ pub use search::{CallError, Captures};
 use parse::Parsed;
 use search::Engine;
 
-/// A compiled pattern of PostgreSQL's advanced regular expressions, read
-/// as `regexp_replace` without flags reads it.
+/// A compiled pattern of PostgreSQL's advanced regular expressions: read
+/// as `regexp_replace` without flags reads it, by [`new`](Regex::new), or
+/// without its groups, as `~` reads it, by
+/// [`new_without_groups`](Regex::new_without_groups).
 ///
 /// A compiled pattern is read-only: it serves any number of calls, from
 /// several threads at once, and a call takes no memory (see
@@ -179,7 +181,83 @@ impl Regex {
     /// # Ok::<(), pg_regex::Refusal>(())
     /// ```
     pub fn new(pattern: &str) -> Result<Regex, Refusal> {
-        let parsed = parse::parse(pattern)?;
+        Regex::compile(parse::parse(pattern)?)
+    }
+
+    /// Compiles `pattern` for a test of a match, or refuses it: every
+    /// group in it is read as a group that does not capture, as PostgreSQL
+    /// compiles a pattern whose caller asks for no group, such as the
+    /// pattern of `~`, of `regexp_like`, or of `regexp_instr` with the
+    /// subexpression 0.
+    ///
+    /// # The forms taken
+    ///
+    /// The forms of [`new`](Regex::new), with every `(` not followed by
+    /// `?:` read as `(?:`. So the forms that `new` refuses only for its
+    /// groups that capture are taken: a quantified group, as `(www\.)?`,
+    /// and a `|` over a group or inside one, as `(a|b)+c` or `(a)|b`. A
+    /// back reference, as `(a)\1`, is refused, as by `new`.
+    ///
+    /// # Limits
+    ///
+    /// The limits of [`new`](Regex::new) but that of the groups: of its
+    /// characters as written, so `(a)` counts three, and of the depth of
+    /// its parentheses of either kind; and, on the pattern so read, of its
+    /// size and of the memory of its automata and of their building. A
+    /// pattern without groups has no concatenation of PostgreSQL's tree,
+    /// so it needs two automata at most: the one of the whole pattern, and
+    /// the one that finds the leftmost start. So a pattern that `new`
+    /// refuses for their memory may be taken, as 25 groups of `(.+)`
+    /// joined by `/`. The reverse is rare, near the bound of memory: with
+    /// both anchors, `new` may check a match by the sides of its tree's
+    /// first concatenation, where this way needs the automaton of the
+    /// whole pattern. So `^(.*)a(?:a|b){20}$` is taken by `new`, and
+    /// refused here as past a limit, as the automaton of the whole pattern
+    /// forward needs some 2^21 states.
+    ///
+    /// # The value
+    ///
+    /// An ordinary [`Regex`] with no group: [`groups`](Regex::groups)
+    /// gives 0. For each string, [`find_batch`](Regex::find_batch) and
+    /// [`find`](Regex::find) give whether it holds a match, and in
+    /// [`Captures::get`] of 0 the bounds of the match: the leftmost start
+    /// and the longest match there, PostgreSQL's for the pattern compiled
+    /// without its groups, on the terms `find_batch` states. `get` of 1
+    /// and on gives none. A [`Replacement`] may read these answers as it
+    /// reads those of any pattern without groups: `\&` copies the match,
+    /// and `\1` to `\9` copy nothing.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`], of the kinds and places [`new`](Regex::new) names,
+    /// none of them for a group that captures.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::{Regex, RefusalKind};
+    ///
+    /// // A quantified group: refused by `new`, read here as `(?:www\.)?`.
+    /// let site = r"^https?://(www\.)?([^/]+)/";
+    /// assert!(Regex::new(site).is_err());
+    /// let site = Regex::new_without_groups(site)?;
+    /// assert_eq!(site.groups(), 0);
+    /// let mut scratch = [0; Regex::scratch_words(24)];
+    /// let found = site.find(b"http://www.example.com/a", &mut scratch)?;
+    /// assert_eq!((found.get(0), found.get(1)), (Some(0..23), None));
+    ///
+    /// // Back references are PostgreSQL's alone, either way.
+    /// let refusal = Regex::new_without_groups(r"(a)\1").unwrap_err();
+    /// assert_eq!(refusal.kind(), RefusalKind::Form);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn new_without_groups(pattern: &str) -> Result<Regex, Refusal> {
+        Regex::compile(parse::parse_without_groups(pattern)?)
+    }
+
+    /// The engine of a parsed pattern, or the refusal of its limits of
+    /// memory.
+    fn compile(parsed: Parsed) -> Result<Regex, Refusal> {
         let engine = Engine::build(&parsed, &tree::tree(&parsed.node))?;
         Ok(Regex { parsed, engine })
     }

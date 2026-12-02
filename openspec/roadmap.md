@@ -430,10 +430,33 @@ forecast of its contract.
   comes with the change `regexp-match-batch`: a second way to compile,
   `Regex::new_without_groups`, for a filter, which touches the parser,
   its forms and the corpus, where the forecast named new calls over the
-  same compiled pattern. Its task of the crate makes this entry's
-  diagnosis first, and either simplifies, after the maintainer's word,
-  or corrects the forecast with the evidence; the outcome is written
-  here. `regexp-replace-forms` will add to the crate's API too, as its
+  same compiled pattern. Its task of the crate made this entry's
+  diagnosis first: the boundary has not worn. Each public item of the
+  crate, called by `tessera-capi`, the tool `pg-regex-check` and the
+  crate's tests, serves a database in Rust that wants PostgreSQL's
+  answers, and none names a concept of Tessera: a word of 64 rows, a
+  mask, a memory context, the cache or a use of a pattern, which stay
+  in `tessera-capi` and the kernels. `memory_usage` serves any cache
+  bounded by memory, as PostgreSQL keeps one of its own. What the
+  engine keeps of its building is one private number, the bytes the
+  building charged to the pattern's budget of memory: only
+  `memory_usage` reads it, in its sum, and it names nothing of
+  Tessera, as the cache's bound and entries are added in
+  `tessera-capi`. `new_without_groups` gives an ordinary `Regex`
+  compiled as PostgreSQL compiles a pattern with `REG_NOSUB`: for `~`
+  and `regexp_like`, for `regexp_count`, for `regexp_instr` and
+  `regexp_substr` without a subexpression, and for
+  `regexp_split_to_table` and `regexp_split_to_array`. The two
+  departures came from two items of the forecast that put a need in
+  the wrong place: the C API's "nothing of this crate", and the other
+  functions' "new calls over the same compiled pattern", where
+  PostgreSQL decides the reading without groups when it compiles. The
+  forecast now names that reading in the parser, its forms, the
+  recognizer and the corpus, and the other functions' new calls in the
+  search of the match. A third departure, an item whose rules name a
+  caller's use rather than a rule of PostgreSQL, or a call shaped by
+  Tessera's word of 64 rows, calls for the diagnosis again.
+  `regexp-replace-forms` will add to the crate's API too, as its
   forecast of flags and other functions says.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
