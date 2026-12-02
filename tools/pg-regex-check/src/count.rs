@@ -5,9 +5,12 @@
 //! default those of `Referer` in ClickBench's `hits.parquet`, which the
 //! repository does not keep. With `--steps`, in a build with the feature
 //! `steps`, it gives the crate's own count of steps instead, which needs
-//! no counters.
+//! no counters. With `--compile`, the cycles and instructions of
+//! compiling each pattern and the replacement as Tessera compiles them,
+//! which needs no file.
 
 use std::fs::File;
+use std::hint::black_box;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -40,10 +43,16 @@ pub const PATTERNS: &[&str] = &[
     "^(.*)a*ba*$",
     "[./][a-z]+[0-9]",
 ];
+/// The pattern of the family `regexp` of `bench/pg` whose 40 forms take
+/// turns, at its longest number: `--compile` counts it besides the
+/// patterns above, so that every pattern of the family is counted.
+pub const TURNS: &str = r"^https?://(?:www\.)?site40([0-9]*)\.ru/";
 /// The strings of a batch, as Tessera's batches hold rows.
 const BATCH: usize = 64;
 /// The readings kept, after one to warm up.
 const READINGS: usize = 5;
+/// The compilings of a pattern kept, after one to warm up.
+const COMPILINGS: usize = 21;
 /// The tries of a batch whose block of counts reads zero, which Apple's
 /// counters give now and then although the code ran.
 const TRIES: usize = 5;
@@ -425,6 +434,114 @@ pub fn run(
     Ok(())
 }
 
+/// The counts of a compiling and the core it began on.
+type Compiling = (Reading, Option<usize>);
+
+/// One compiling of `pattern` and `replacement`, `Regex::new` and
+/// `Replacement::new` as Tessera compiles them, read until its block of
+/// counts reads something, and the core it began on; `retries` counts
+/// the tries that read zero.
+fn compiling(
+    counters: &Counters,
+    pattern: &str,
+    replacement: &str,
+    retries: &mut usize,
+) -> Result<Compiling> {
+    for _ in 0..TRIES {
+        let core = pmu::cpu_number();
+        let start = counters.read()?;
+        let compiled = black_box((
+            Regex::new(black_box(pattern)),
+            Replacement::new(black_box(replacement)),
+        ));
+        let end = counters.read()?;
+        // Freed past the block: the count is of compiling alone.
+        drop(compiled);
+        let reading = end.since(start);
+        if read(&[reading]) {
+            return Ok((reading, core));
+        }
+        *retries += 1;
+    }
+    bail!("the counters read zero {TRIES} times running")
+}
+
+/// The compiling of `pattern` and `replacement` that warms up, the
+/// compilings after it, each with the core it began on, and the tries
+/// that read zero.
+fn compilings(
+    counters: &Counters,
+    pattern: &str,
+    replacement: &str,
+    started: Instant,
+) -> Result<(Compiling, Vec<Compiling>, usize)> {
+    Regex::new(pattern).with_context(|| format!("the crate refuses {pattern:?}"))?;
+    let mut retries = 0;
+    let mut all = Vec::with_capacity(COMPILINGS + 1);
+    for _ in 0..=COMPILINGS {
+        all.push(compiling(counters, pattern, replacement, &mut retries)?);
+        within(started)?;
+    }
+    // The first warms the caches and the predictors up. It is printed
+    // apart: a pattern compiles once in a process, without a warm-up.
+    let first = all.remove(0);
+    Ok((first, all, retries))
+}
+
+/// The lines of a pattern's compilings, `readings` not empty: the medians
+/// of a compiling's cycles and instructions, the least and the most
+/// cycles, and each reading's cycles with the core it began on, after
+/// those of the `first`, which warmed up.
+fn compiled(
+    pattern: &str,
+    replacement: &str,
+    first: &Compiling,
+    readings: &[Compiling],
+    retries: usize,
+) -> String {
+    let cycles: Vec<u64> = readings.iter().map(|(reading, _)| reading.cycles).collect();
+    let instructions = readings.iter().map(|(reading, _)| reading.instructions);
+    let (least, most) = (cycles.iter().min(), cycles.iter().max());
+    let each: Vec<String> = readings
+        .iter()
+        .map(|(reading, core)| format!("{} (core {core:?})", reading.cycles))
+        .collect();
+    format!(
+        "{pattern:?} by {replacement:?}:\n  \
+         compiling    {} cycles and {} instructions, the medians; cycles from {} to {}\n  \
+         the readings, cycles: {} (core {:?}) to warm up, then {}; {retries} blocks run again",
+        median(cycles.clone()),
+        median(instructions.collect()),
+        least.copied().unwrap_or_default(),
+        most.copied().unwrap_or_default(),
+        first.0.cycles,
+        first.1,
+        each.join(", ")
+    )
+}
+
+/// Counts the cycles and instructions of compiling each pattern with
+/// `replacement` as Tessera compiles them, with no file.
+pub fn compile(patterns: &[String], replacement: &str) -> Result<()> {
+    let started = Instant::now();
+    // The crate's count of steps rides in this build's code.
+    if cfg!(feature = "steps") {
+        bail!("this build counts steps: build without --features steps to count cycles");
+    }
+    let counters = Counters::open()?;
+    println!(
+        "Regex::new and Replacement::new as Tessera compiles them; the medians of {COMPILINGS} readings after one"
+    );
+    for pattern in patterns {
+        let (first, readings, retries) = compilings(&counters, pattern, replacement, started)?;
+        println!(
+            "{}",
+            compiled(pattern, replacement, &first, &readings, retries)
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -537,9 +654,35 @@ mod tests {
         assert_eq!(median(vec![5, 1, 4, 2, 3]), 3);
     }
 
+    /// The lines of a pattern's compilings: the medians of the readings
+    /// after the first, the least and the most cycles, and each reading
+    /// with its core.
+    #[test]
+    fn the_lines_of_compiling() {
+        let reading = |cycles, instructions, core| {
+            let reading = Reading {
+                cycles,
+                instructions,
+                ..Reading::default()
+            };
+            (reading, core)
+        };
+        let readings = [
+            reading(300, 70, Some(4)),
+            reading(100, 90, Some(5)),
+            reading(200, 80, None),
+        ];
+        assert_eq!(
+            compiled("a+", r"\1", &reading(900, 99, Some(1)), &readings, 2),
+            r#""a+" by "\\1":
+  compiling    200 cycles and 80 instructions, the medians; cycles from 100 to 300
+  the readings, cycles: 900 (core Some(1)) to warm up, then 300 (core Some(4)), 100 (core Some(5)), 200 (core None); 2 blocks run again"#
+        );
+    }
+
     #[test]
     fn the_crate_takes_the_patterns_of_the_plan() {
-        for pattern in PATTERNS {
+        for pattern in PATTERNS.iter().chain([&TURNS]) {
             assert!(Regex::new(pattern).is_ok(), "{pattern:?}");
         }
     }

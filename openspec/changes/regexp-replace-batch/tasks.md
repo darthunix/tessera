@@ -81,7 +81,7 @@
       say so. Check: `make && make install`; `make installcheck
       EXTRA_REGRESS_OPTS="--temp-instance=$PWD/test/tmp_check"` on
       PostgreSQL master with assertions; the mutants of the diff
-- [ ] 2.5 `pg-regex-check count` gains a count of the cycles of
+- [x] 2.5 `pg-regex-check count` gains a count of the cycles of
       compiling each pattern, the median of several compilings; the
       tool's guide, the documentation of its `main.rs`, says so. Check:
       `cargo test --locked -p pg-regex-check`; `make rust-check`
