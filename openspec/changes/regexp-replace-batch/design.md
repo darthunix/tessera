@@ -236,12 +236,13 @@ Four entry points of `tessera-capi`, declared in `tessera/text.h`:
 ```c
 typedef struct TessRegex TessRegex;
 
-/* *regex is NULL when the crate refuses the pattern. */
+/* *regex is NULL, and *memory 0, when the crate refuses the pattern. */
 extern TessStatusCode tess_regex_compile(const char *pattern,
                                          Size pattern_len,
                                          const char *replacement,
                                          Size replacement_len,
                                          TessRegex **regex,
+                                         Size *memory,
                                          TessStatus *status);
 extern void tess_regex_free(TessRegex *regex);
 /* The rows of word `word` of the mask, at most 64. */
@@ -266,7 +267,11 @@ extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
 ```
 
 `tess_regex_compile` reads the pattern and the replacement as UTF-8, and
-reports a pattern refused when either is not. `tess_text_regexp_find`
+reports a pattern refused when either is not. Into `*memory` it gives
+the bytes the compiled value holds: the crate's `Regex::memory_usage`
+and `Replacement::memory_usage` and the size of the value itself, its
+room of answers among them. The cache adds them to its entries' memory,
+which its bound counts. `tess_text_regexp_find`
 reads the selected strings of one word of the mask in place, as the
 other text kernels do, gathers them in an array of 64 on its stack, puts
 each string's answer into the compiled value's room, and returns the

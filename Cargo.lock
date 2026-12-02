@@ -1521,7 +1521,9 @@ dependencies = [
 name = "tessera-capi"
 version = "0.1.0"
 dependencies = [
+ "alloc-count",
  "anyhow",
+ "pg-regex",
  "pmu",
  "proptest",
  "relspill",

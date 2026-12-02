@@ -79,6 +79,15 @@ anything); a violated rule is an error, not undefined behavior, wherever the
 library can detect it (dimensions, null pointers, padding bits), and
 undefined behavior where it cannot (overlap, dangling pointers).
 
+One entry point is an exception: `tess_regex_compile` (see Text below)
+returns a compiled pattern that the caller owns until it gives it to
+`tess_regex_free`. It is memory of Rust's allocator, outside
+PostgreSQL's memory contexts, kept between calls, and Rust's allocator
+aborts the process when memory runs out, where `palloc` raises an
+error; a bound of 4 000 bytes on the pattern and the replacement and
+the crate's limits bound what compiling asks. The calls over a word
+that use the compiled pattern take no memory when they succeed.
+
 ## Calls in pieces
 
 Most entry points do work that their arguments bound: a batch, a chunk,
@@ -451,6 +460,29 @@ value detoasted and the other side's made from its bytes.
   words order by the bytes after the eighth and then by length. A proof
   by Kani shows that order is the strings' unsigned bytes', for strings
   of up to 16 bytes (`text/proofs.rs`).
+
+`regexp_replace(text, text, text)` is computed by the crate `pg-regex`
+through four more entry points, which `kernels/regexp.c` calls a word of
+64 rows at a time:
+
+- `tess_regex_compile(pattern, pattern_len, replacement,
+  replacement_len, regex, memory, status)`: the pattern and the
+  replacement compiled into `*regex`, owned by the caller, and the bytes
+  it holds into `*memory`; a NULL `*regex` when either is longer than
+  4 000 bytes or is not UTF-8, or the crate refuses the pattern. The only entry point that allocates,
+  as "Ownership and aliasing" says.
+- `tess_regex_free(regex)`: frees a compiled pattern; NULL does nothing.
+- `tess_text_regexp_find(regex, column, rows, word, scratch,
+  scratch_words, length, non_nulls, rest, status)`: the answers of the
+  strings of word `word` of `rows`, gathered on the stack, kept in the
+  compiled pattern, and the bytes of all their results in `*length`;
+  `non_nulls` and `rest` as above, in that word alone. The scratch area
+  holds `longest / 64 + 1` words, a bit for each byte of the longest
+  string in place and one for its end.
+- `tess_text_regexp_write(regex, column, rows, word, buffer,
+  buffer_len, ends, status)`: the results of the same rows written one
+  after another into a buffer of that length, and the end of each into
+  `ends` at the row's place in the word.
 
 ## Proofs by Kani
 

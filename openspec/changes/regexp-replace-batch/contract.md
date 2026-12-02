@@ -11,11 +11,13 @@ out is left to the work.
 ## Rules
 
 ### No memory in a call over a batch
-A call that finds or writes the results of a batch takes no memory of
-its own, so that the work a query does for each row can never abort
-the process for want of memory, and the memory Rust holds grows only
-when a pattern is compiled.
-- **Checked by:** pending
+A call that finds or writes the results of a batch, and succeeds,
+takes no memory of its own, so that the work a query does for each row
+can never abort the process for want of memory, and the memory Rust
+holds grows only when a pattern is compiled.
+- **Checked by:**
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_found_and_written_without_memory`;
+  `.github/workflows/ci.yml::-p tessera-capi --test regexp_alloc`
 
 ### Kept memory within a bound
 The memory this part keeps past a call is only the entries of one
@@ -35,7 +37,8 @@ Of the crates that Tessera's libraries are built from, only
 `tessera-capi` depends on `pg-regex`, not `tessera-kernels` nor the
 Parquet reader, so that the reader's build and the kernels that other
 crates share do not take the crate's automata and their dependencies.
-- **Checked by:** pending
+- **Checked by:**
+  `.github/workflows/ci.yml::printf '%s\n' pg-regex-check tessera-capi`
 
 ## Forecast
 
