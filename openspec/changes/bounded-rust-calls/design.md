@@ -245,6 +245,17 @@ whole as the code changes.
   check nothing; its LIKE under a collation that is not deterministic
   checks, but Tessera's text kernels take deterministic collations
   only.
+  A regular expression of the crate `pg-regex` over one value, as the
+  batch function of `regexp_replace` computes it, rests here too: the
+  crate's walks of the value, the string that replaces its match, and
+  the compiling of its pattern, a value of up to 4 000 bytes, within
+  the crate's limits. Its reason is not the one above: the core's
+  engine of regular expressions checks while it compiles and while it
+  walks, and the crate's calls have no place to stop and resume. A
+  value of up to some 256 MB, the core's function taking the longer
+  ones, holds a query up to some 50 s for a pattern of 32 groups, and
+  compiling holds it up to a tenth of a second, past the threshold of
+  a long region. The maintainer accepted both.
 - **A5. Calls of PostgreSQL or of the C library.** The core's
   `qsort_interruptible`, which checks in its scans but not in its
   swaps, as the core's own ANALYZE uses it. File input and
