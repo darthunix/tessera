@@ -84,7 +84,7 @@
       `cargo test --locked -p pg-regex-check`; `make rust-check`;
       `.github/scripts/check-specs.sh`; no mutants, which leave the
       tool and the crate's tests out
-- [ ] 2.5 The entry points `tess_regex_compile_filter`,
+- [x] 2.5 The entry points `tess_regex_compile_filter`,
       `tess_text_regexp_filter` and `tess_text_regexp_match` of
       `tessera-capi`, declared in `tessera/text.h`, with the comment of
       `TessRegex` saying a filter and a match compile an empty

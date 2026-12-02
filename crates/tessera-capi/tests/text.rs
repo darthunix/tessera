@@ -4,8 +4,9 @@
 //! forms of the same strings, a column of `Datum` values and a column in
 //! the bytes form, compared by a property test and, under Miri, which is
 //! too slow for it, by fixed cases of every entry point. The entry points
-//! of regular expressions over a word of both forms, against the crate
-//! `pg-regex` called directly, with patterns small enough for Miri.
+//! of regular expressions, of a replacement, a filter and a match, over a
+//! word of both forms, against the crate `pg-regex` called directly, with
+//! patterns small enough for Miri.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,8 +20,9 @@ use pg_regex::{Regex, Replacement};
 use proptest::prelude::*;
 use tessera_capi::c::{
     BytesColumn, Code, DatumColumn, Mask, Status, TessRegex, TextArg, tess_regex_compile,
-    tess_regex_free, tess_text_compare, tess_text_lengths, tess_text_like, tess_text_pieces,
-    tess_text_regexp_find, tess_text_regexp_write, tess_text_sort_words, tess_text_starts_with,
+    tess_regex_compile_filter, tess_regex_free, tess_text_compare, tess_text_lengths,
+    tess_text_like, tess_text_pieces, tess_text_regexp_filter, tess_text_regexp_find,
+    tess_text_regexp_match, tess_text_regexp_write, tess_text_sort_words, tess_text_starts_with,
 };
 use tessera_testing::{property, words};
 
@@ -1048,6 +1050,25 @@ fn compile(pattern: &[u8], replacement: &[u8]) -> (Compiled, usize) {
     (Compiled(regex), memory)
 }
 
+/// `tess_regex_compile_filter` of a pattern, as [`compile`] calls
+/// `tess_regex_compile`.
+fn compile_filter(pattern: &[u8]) -> (Compiled, usize) {
+    let mut status = Status::new();
+    // SAFETY: a local byte string and status.
+    let (regex, memory) = unsafe {
+        unset2(|regex, memory| {
+            tess_regex_compile_filter(
+                pattern.as_ptr().cast(),
+                pattern.len(),
+                regex,
+                memory,
+                &raw mut status,
+            )
+        })
+    };
+    (Compiled(regex), memory)
+}
+
 /// A first word of a mask before a call over its second, which the call
 /// must keep.
 const UNTOUCHED_MASK: u64 = 0x5a5a_a5a5_0f0f_f0f0;
@@ -1150,16 +1171,87 @@ fn replaced(regex: &Regex, replacement: &Replacement, string: &[u8]) -> Vec<u8> 
     out
 }
 
+/// A mask of 128 rows of URLs, a column of `Datum` values of both headers
+/// with a compressed value and the same strings in the bytes form: rows
+/// not selected, `NULL` rows, strings that match the patterns of the
+/// tests, an empty one, one that matches none of them. The calls read its
+/// second word.
+struct Urls {
+    strings: Vec<Option<Vec<u8>>>,
+    selected: Vec<bool>,
+    forms: Forms,
+    /// The values of the column of `Datum`s, the compressed one among them.
+    values: Vec<u64>,
+    _compressed: Strings,
+}
+
+/// The row of [`Urls`] compressed among the `Datum`s, a string in the
+/// bytes form.
+const COMPRESSED: usize = 70;
+
+/// The strings of [`Urls`], row `r` holding `SAMPLES[r % 6]`.
+const SAMPLES: [&[u8]; 6] = [
+    b"http://www.example.com/a",
+    b"ftp://x/",
+    b"",
+    "https://h\u{e9}llo.org/path".as_bytes(),
+    b"https://www./",
+    b"http://z.ru/a/b?c",
+];
+
+impl Urls {
+    fn new() -> Self {
+        let nrows = 128;
+        let strings: Vec<Option<Vec<u8>>> = (0..nrows)
+            .map(|row| (row % 11 != 1).then(|| SAMPLES[row % SAMPLES.len()].to_vec()))
+            .collect();
+        let selected: Vec<bool> = (0..nrows).map(|row| row < 64 || row % 7 != 3).collect();
+        let long: Vec<bool> = (0..nrows).map(|row| row % 2 == 1).collect();
+        let forms = Forms::new(&strings, &long, &selected);
+        assert!(selected[COMPRESSED] && strings[COMPRESSED].is_some());
+        let mut compressed = Strings(Vec::new());
+        let mut values = forms.values.clone();
+        values[COMPRESSED] = compressed.compressed();
+        Urls {
+            strings,
+            selected,
+            forms,
+            values,
+            _compressed: compressed,
+        }
+    }
+
+    fn datums(&self) -> DatumColumn {
+        column(&self.values, &self.forms.isnull)
+    }
+
+    /// The second word's selected rows without `NULL`, the rows of them
+    /// not in place in a form, and the strings of the others, each with
+    /// its place in the word.
+    fn second_word(&self, as_bytes: bool) -> (u64, u64, Vec<(usize, &[u8])>) {
+        let (mut present, mut other, mut strings) = (0, 0, Vec::new());
+        for place in 0..64 {
+            let row = 64 + place;
+            let Some(string) = self.strings[row].as_deref().filter(|_| self.selected[row]) else {
+                continue;
+            };
+            present |= 1 << place;
+            if row == COMPRESSED && !as_bytes {
+                other |= 1 << place;
+            } else {
+                strings.push((place, string));
+            }
+        }
+        (present, other, strings)
+    }
+}
+
 /// Query 29's pattern by `\1`, or under Miri, which takes minutes to
-/// compile it, one of a smaller automaton, over the second word of a mask
-/// of 128 rows,
-/// a column of `Datum` values of both headers with a compressed value and
-/// the same strings in the bytes form: rows not selected, `NULL` rows,
-/// strings that match, an empty one, one that does not; each result is
-/// the crate's, at its row's place in `ends`, the compressed value is in
-/// `rest`, and the first word of the masks, the slots of the other rows
-/// and the first word's strings are left alone. The memory reported is
-/// the crate's.
+/// compile it, one of a smaller automaton, over the second word of
+/// [`Urls`]: each result is the crate's, at its row's place in `ends`,
+/// the compressed value is in `rest`, and the first word of the masks,
+/// the slots of the other rows and the first word's strings are left
+/// alone. The memory reported is the crate's.
 #[test]
 fn a_word_of_regexp_replace_found_and_written() {
     let pattern = if cfg!(miri) {
@@ -1168,30 +1260,9 @@ fn a_word_of_regexp_replace_found_and_written() {
         r"^https?://(?:www\.)?([^/]+)/.*$"
     };
     let replacement = r"\1";
-    let samples: [&[u8]; 6] = [
-        b"http://www.example.com/a",
-        b"ftp://x/",
-        b"",
-        "https://h\u{e9}llo.org/path".as_bytes(),
-        b"https://www./",
-        b"http://z.ru/a/b?c",
-    ];
-    let nrows = 128;
-    let strings: Vec<Option<Vec<u8>>> = (0..nrows)
-        .map(|row| (row % 11 != 1).then(|| samples[row % samples.len()].to_vec()))
-        .collect();
-    let selected: Vec<bool> = (0..nrows).map(|row| row < 64 || row % 7 != 3).collect();
-    let long: Vec<bool> = (0..nrows).map(|row| row % 2 == 1).collect();
-    let forms = Forms::new(&strings, &long, &selected);
-    // Row 70, a string in the bytes form, is compressed among the Datums.
-    let compressed = 70;
-    assert!(selected[compressed] && strings[compressed].is_some());
-    let mut extra = Strings(Vec::new());
-    let mut values = forms.values.clone();
-    values[compressed] = extra.compressed();
-    let datums = column(&values, &forms.isnull);
-    let bytes = forms.bytes();
-    let rows = Rows::of(&selected);
+    let urls = Urls::new();
+    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
+    let rows = Rows::of(&urls.selected);
     let (compiled, memory) = compile(pattern.as_bytes(), replacement.as_bytes());
     assert!(!compiled.0.is_null());
     let regex = Regex::new(pattern).unwrap();
@@ -1204,20 +1275,11 @@ fn a_word_of_regexp_replace_found_and_written() {
         let column = arg_of(&datums, &bytes, as_bytes);
         let found = regexp_find(&compiled, &column, &rows, 1, Regex::scratch_words(64));
         assert_eq!(found.code, Code::Ok, "{}", found.message);
-        let (mut present, mut other) = (0_u64, 0_u64);
-        let mut results = Vec::new();
-        for place in 0..64 {
-            let row = 64 + place;
-            let Some(string) = strings[row].as_deref().filter(|_| selected[row]) else {
-                continue;
-            };
-            present |= 1 << place;
-            if row == compressed && !as_bytes {
-                other |= 1 << place;
-                continue;
-            }
-            results.push((place, replaced(&regex, &replacement, string)));
-        }
+        let (present, other, strings) = urls.second_word(as_bytes);
+        let results: Vec<(usize, Vec<u8>)> = strings
+            .iter()
+            .map(|&(place, string)| (place, replaced(&regex, &replacement, string)))
+            .collect();
         assert_eq!(found.non_nulls, [UNTOUCHED_MASK, present]);
         assert_eq!(found.rest, [UNTOUCHED_MASK, other], "bytes form {as_bytes}");
         let length: usize = results.iter().map(|(_, result)| result.len()).sum();
@@ -1355,4 +1417,327 @@ fn regexp_with_too_little_room() {
     };
     assert_eq!(code, Code::InvalidArgument);
     assert_eq!(length, usize::MAX);
+}
+
+/// A pieces count before a match, which a failed call must keep.
+const UNTOUCHED_PIECES: u32 = u32::MAX - 7;
+
+/// What a filter or a match of a word gave: its code and message; the
+/// mask a filter narrows, the selection, or the mask of the rows a match
+/// matched, its first word [`UNTOUCHED_MASK`] before the call; `rest`,
+/// its first word the same; and of a match the pieces and the bounds,
+/// [`UNTOUCHED_PIECES`] and [`UNTOUCHED_END`] before the call.
+struct Searched {
+    code: Code,
+    message: String,
+    rows: Vec<u64>,
+    rest: Vec<u64>,
+    pieces: u32,
+    bounds: Vec<usize>,
+}
+
+/// `rest` before a call over the second word: every row set, its first
+/// word [`UNTOUCHED_MASK`].
+fn rest_before(rows: &Rows) -> Vec<u64> {
+    let mut rest = rows.full();
+    rest[0] &= UNTOUCHED_MASK;
+    rest
+}
+
+/// `tess_text_regexp_filter` of word `word` of `rows`, `negate`, with a
+/// scratch area of `scratch_words` words filled with a value of no
+/// meaning, and masks of `rest_rows` rows for `rest`.
+fn regexp_filter(
+    compiled: &Compiled,
+    column: &TextArg,
+    rows: &Rows,
+    word: u32,
+    negate: bool,
+    scratch_words: usize,
+    rest_rows: usize,
+) -> Searched {
+    let mut scratch = vec![u64::MAX; scratch_words];
+    let mut selection = rows.words.clone();
+    let mut rest = rest_before(rows);
+    let mut status = Status::new();
+    // SAFETY: a compiled value, local arguments, masks, scratch area and
+    // status.
+    let code = unsafe {
+        tess_text_regexp_filter(
+            compiled.0,
+            column,
+            negate,
+            &mut mask(rows.nrows, &mut selection),
+            word,
+            scratch.as_mut_ptr(),
+            scratch.len(),
+            &mut mask(rest_rows, &mut rest),
+            &raw mut status,
+        )
+    };
+    Searched {
+        code,
+        message: status.message(),
+        rows: selection,
+        rest,
+        pieces: UNTOUCHED_PIECES,
+        bounds: Vec::new(),
+    }
+}
+
+/// `tess_text_regexp_match` of word `word` of `rows`, with a scratch area
+/// of `scratch_words` words, `bounds_len` slots of bounds, and masks of
+/// `mask_rows` rows for `matched` and `rest`.
+fn regexp_match(
+    compiled: &Compiled,
+    column: &TextArg,
+    rows: &Rows,
+    word: u32,
+    scratch_words: usize,
+    bounds_len: usize,
+    mask_rows: usize,
+) -> Searched {
+    let mut scratch = vec![u64::MAX; scratch_words];
+    let mut bounds = vec![UNTOUCHED_END; bounds_len];
+    let mut pieces = UNTOUCHED_PIECES;
+    let (mut matched, mut rest) = (rest_before(rows), rest_before(rows));
+    let mut status = Status::new();
+    // SAFETY: a compiled value, local arguments, masks, scratch area,
+    // slots and status.
+    let code = unsafe {
+        tess_text_regexp_match(
+            compiled.0,
+            column,
+            &mask(rows.nrows, &mut rows.words.clone()),
+            word,
+            scratch.as_mut_ptr(),
+            scratch.len(),
+            bounds.as_mut_ptr(),
+            bounds.len(),
+            &raw mut pieces,
+            &mut mask(mask_rows, &mut matched),
+            &mut mask(mask_rows, &mut rest),
+            &raw mut status,
+        )
+    };
+    Searched {
+        code,
+        message: status.message(),
+        rows: matched,
+        rest,
+        pieces,
+        bounds,
+    }
+}
+
+/// The bounds of the pieces of a match of each of [`SAMPLES`] by the
+/// crate called directly, once a string, as Miri is slow: the match for a
+/// pattern without groups, else each group's; none without a match.
+fn pieces_of(regex: &Regex) -> [Option<Vec<(usize, usize)>>; 6] {
+    let mut scratch = [0; Regex::scratch_words(64)];
+    SAMPLES.map(|string| {
+        let answer = regex.find(string, &mut scratch).unwrap();
+        answer.matched().then(|| {
+            let first = usize::from(regex.groups() > 0);
+            (first..=regex.groups())
+                .map(|index| {
+                    let range = answer.get(index).unwrap();
+                    (range.start, range.end)
+                })
+                .collect()
+        })
+    })
+}
+
+/// The answer of [`pieces_of`] for one of [`SAMPLES`].
+fn answer_of<'a>(
+    answers: &'a [Option<Vec<(usize, usize)>>; 6],
+    string: &[u8],
+) -> &'a Option<Vec<(usize, usize)>> {
+    &answers[SAMPLES.iter().position(|&sample| sample == string).unwrap()]
+}
+
+/// Over the second word of [`Urls`] in both forms: Q29's pattern and
+/// `^https?://(www\.)?[a-z]+`, whose quantified group only a filter
+/// takes, compiled for a filter, filtered and filtered negated; and Q29's
+/// pattern, one of three groups and one without groups, compiled with an
+/// empty replacement, matched, into bounds of 32 pieces as the C step
+/// gives. Under Miri, which takes minutes to compile Q29's pattern, one
+/// of a smaller automaton stands for it. A filter keeps the rows the
+/// crate finds a match in, or, negated, the others; a match gives the
+/// rows that match, the pieces, and the crate's bounds at the slots the
+/// spec draws, `2 * (p * i + k)` and the next; the compressed value is in
+/// `rest`, the first words of the masks and every other slot are left
+/// alone, and the memory reported is the crate's.
+#[test]
+fn a_word_filtered_and_matched() {
+    let q29 = if cfg!(miri) {
+        r"^https?://([a-z.]+)/"
+    } else {
+        r"^https?://(?:www\.)?([^/]+)/.*$"
+    };
+    let urls = Urls::new();
+    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
+    let rows = Rows::of(&urls.selected);
+    let empty = Replacement::new("").memory_usage() + size_of::<TessRegex>();
+    for pattern in [q29, r"^https?://(www\.)?[a-z]+"] {
+        let (compiled, memory) = compile_filter(pattern.as_bytes());
+        assert!(!compiled.0.is_null(), "{pattern}");
+        let regex = Regex::new_without_groups(pattern).unwrap();
+        assert_eq!(memory, regex.memory_usage() + empty);
+        let answers = pieces_of(&regex);
+        for as_bytes in [false, true] {
+            let column = arg_of(&datums, &bytes, as_bytes);
+            let (present, other, strings) = urls.second_word(as_bytes);
+            let matching = strings
+                .iter()
+                .filter(|(_, string)| answer_of(&answers, string).is_some())
+                .fold(0_u64, |rows, (place, _)| rows | 1 << place);
+            assert!(matching != 0 && matching != present & !other, "{pattern}");
+            for negate in [false, true] {
+                let kept = if negate {
+                    present & !other & !matching
+                } else {
+                    matching
+                };
+                let filtered = regexp_filter(&compiled, &column, &rows, 1, negate, 2, 128);
+                assert_eq!(filtered.code, Code::Ok, "{}", filtered.message);
+                assert_eq!(filtered.rows, [rows.words[0], kept], "{pattern} {negate}");
+                assert_eq!(
+                    filtered.rest,
+                    [UNTOUCHED_MASK, other],
+                    "bytes form {as_bytes}"
+                );
+            }
+        }
+    }
+    // Three groups, the last empty for some strings; `(.*)$` or `([^/]*)`
+    // in its place would take Miri more than a minute to compile.
+    for pattern in [q29, r"^([a-z]+)://([a-z.]+)/([a-z]*)", r"[a-z]+\.[a-z]+"] {
+        let (compiled, memory) = compile(pattern.as_bytes(), b"");
+        assert!(!compiled.0.is_null(), "{pattern}");
+        let regex = Regex::new(pattern).unwrap();
+        assert_eq!(memory, regex.memory_usage() + empty);
+        let pieces = regex.groups().max(1);
+        let answers = pieces_of(&regex);
+        for as_bytes in [false, true] {
+            let column = arg_of(&datums, &bytes, as_bytes);
+            let (_, other, strings) = urls.second_word(as_bytes);
+            let matched = regexp_match(&compiled, &column, &rows, 1, 2, 128 * 32, 128);
+            assert_eq!(matched.code, Code::Ok, "{}", matched.message);
+            assert_eq!(matched.pieces as usize, pieces);
+            assert_eq!(
+                matched.rest,
+                [UNTOUCHED_MASK, other],
+                "bytes form {as_bytes}"
+            );
+            let mut expected = vec![UNTOUCHED_END; 128 * 32];
+            let mut matching = 0_u64;
+            for (place, string) in strings {
+                let Some(bounds) = answer_of(&answers, string) else {
+                    continue;
+                };
+                matching |= 1 << place;
+                for (piece, &(start, end)) in bounds.iter().enumerate() {
+                    expected[2 * (pieces * place + piece)] = start;
+                    expected[2 * (pieces * place + piece) + 1] = end;
+                }
+            }
+            assert!(matching != 0, "{pattern}");
+            assert_eq!(matched.rows, [UNTOUCHED_MASK, matching], "{pattern}");
+            assert_eq!(matched.bounds, expected, "{pattern}");
+        }
+    }
+}
+
+/// A scratch area too short for the longest string in place, an array of
+/// bounds too short for the pattern's pieces, a word past the mask, a null
+/// compiled value and masks of another row count fail a filter and a
+/// match, which write nothing; a NULL row and a row not selected need no
+/// room, and an array of `128 * p` slots is enough.
+#[test]
+fn regexp_filter_and_match_with_too_little_room() {
+    let long = "b".repeat(70);
+    let strings = vec![
+        Some(format!("a{long}c").into_bytes()),
+        None,
+        Some(b"abc".to_vec()),
+        Some("x".repeat(200).into_bytes()),
+    ];
+    let selected = [true, true, true, false];
+    let forms = Forms::new(&strings, &[false; 4], &selected);
+    let (datums, bytes) = (forms.datums(), forms.bytes());
+    let rows = Rows::of(&selected);
+    let (filter, _) = compile_filter(b"(b)+c");
+    let (pieces, _) = compile(b"(b+)(c)", b"");
+    let null = Compiled(ptr::null_mut());
+    let rest = [UNTOUCHED_MASK & 0b1111];
+    let nothing = vec![UNTOUCHED_END; 256];
+    for as_bytes in [false, true] {
+        let column = arg_of(&datums, &bytes, as_bytes);
+        // The longest string in place has 72 bytes: two words.
+        for (compiled, word, scratch, mask_rows, what) in [
+            (&filter, 0, 1, 4, "scratch"),
+            (&filter, 1, 2, 4, "past"),
+            (&null, 0, 2, 4, "null"),
+            (&filter, 0, 2, 3, "row counts"),
+        ] {
+            for negate in [false, true] {
+                let failed =
+                    regexp_filter(compiled, &column, &rows, word, negate, scratch, mask_rows);
+                assert_eq!(failed.code, Code::InvalidArgument, "{what}");
+                assert!(failed.message.contains(what), "{}", failed.message);
+                assert_eq!(
+                    (&failed.rows[..], &failed.rest[..]),
+                    (&rows.words[..], &rest[..])
+                );
+            }
+        }
+        let filtered = regexp_filter(&filter, &column, &rows, 0, false, 2, 4);
+        assert_eq!(filtered.code, Code::Ok, "{}", filtered.message);
+        assert_eq!((filtered.rows[0], filtered.rest[0]), (0b101, 0));
+        let negated = regexp_filter(&filter, &column, &rows, 0, true, 2, 4);
+        assert_eq!((negated.rows[0], negated.rest[0]), (0, 0));
+        for (compiled, word, scratch, bounds, mask_rows, what) in [
+            (&pieces, 0, 1, 256, 4, "scratch"),
+            (&pieces, 0, 2, 255, 4, "bounds"),
+            (&pieces, 1, 2, 256, 4, "past"),
+            (&null, 0, 2, 256, 4, "null"),
+            (&pieces, 0, 2, 256, 3, "row counts"),
+        ] {
+            let failed = regexp_match(compiled, &column, &rows, word, scratch, bounds, mask_rows);
+            assert_eq!(failed.code, Code::InvalidArgument, "{what}");
+            assert!(failed.message.contains(what), "{}", failed.message);
+            assert_eq!((&failed.rows[..], &failed.rest[..]), (&rest[..], &rest[..]));
+            assert_eq!(failed.pieces, UNTOUCHED_PIECES);
+            assert_eq!(failed.bounds, nothing[..bounds]);
+        }
+        let matched = regexp_match(&pieces, &column, &rows, 0, 2, 256, 4);
+        assert_eq!(matched.code, Code::Ok, "{}", matched.message);
+        assert_eq!(
+            (matched.rows[0], matched.rest[0], matched.pieces),
+            (0b101, 0, 2)
+        );
+        let mut expected = nothing.clone();
+        expected[..4].copy_from_slice(&[1, 71, 71, 72]);
+        expected[8..12].copy_from_slice(&[1, 2, 2, 3]);
+        assert_eq!(matched.bounds, expected);
+    }
+}
+
+/// A back reference, a pattern that is not UTF-8 and one past 4 000
+/// bytes, compiled for a filter: a null value and no memory, and the call
+/// succeeds. A group that captures under `|` is refused by
+/// `tess_regex_compile` and taken for a filter.
+#[test]
+fn regexp_filter_patterns_refused() {
+    for pattern in [&br"(a)\1"[..], &b"a\xff"[..], &[b'a'; 4_001][..]] {
+        let (compiled, memory) = compile_filter(pattern);
+        assert!(compiled.0.is_null(), "{pattern:?}");
+        assert_eq!(memory, 0);
+    }
+    let (compiled, memory) = compile(b"(a)|b", b"");
+    assert!(compiled.0.is_null() && memory == 0);
+    let (compiled, memory) = compile_filter(b"(a)|b");
+    assert!(!compiled.0.is_null() && memory > 0);
 }

@@ -1,8 +1,8 @@
 /*
  * Strings as the text functions read them: the C entry points of the Rust
  * kernels (tessera_kernels::text) for kernels/text.c, and those of
- * regexp_replace over the crate pg-regex for kernels/regexp.c, a word of
- * 64 rows a call. A string is read in
+ * regular expressions over the crate pg-regex for kernels/regexp.c, a
+ * word of 64 rows a call. A string is read in
  * place behind its Datum, a varlena of either header, or from a column in
  * the bytes form (tessera/batch.h), whose strings are all in place; a
  * compressed or external value is left in rest, for the caller to unpack
@@ -157,7 +157,8 @@ extern TessStatusCode tess_text_sort_words(const TessTextArg *column,
 /*
  * A pattern and a replacement of regexp_replace(text, text, text)
  * compiled by the crate pg-regex, with the room of the answers of one
- * word's strings: memory of Rust's allocator, not of a memory context.
+ * word's strings: memory of Rust's allocator, not of a memory context. A
+ * filter and a match compile an empty replacement, which nothing reads.
  */
 typedef struct TessRegex TessRegex;
 
@@ -179,7 +180,25 @@ extern TessStatusCode tess_regex_compile(const char *pattern,
 										 Size *memory,
 										 TessStatus *status);
 
-/* Free a value of tess_regex_compile; NULL does nothing. */
+/*
+ * Compile pattern_len bytes of pattern for a filter, its groups read as
+ * groups that do not capture, as the core compiles the pattern of ~, !~
+ * and regexp_like, with an empty replacement, into *regex, which the
+ * caller owns until it gives it to tess_regex_free, and the bytes it
+ * holds into *memory; a NULL *regex and a *memory of 0 when the pattern
+ * is longer than 4 000 bytes or is not UTF-8, or the crate refuses it.
+ * It allocates as tess_regex_compile does.
+ */
+extern TessStatusCode tess_regex_compile_filter(const char *pattern,
+												Size pattern_len,
+												TessRegex **regex,
+												Size *memory,
+												TessStatus *status);
+
+/*
+ * Free a value of tess_regex_compile or of tess_regex_compile_filter;
+ * NULL does nothing.
+ */
 extern void tess_regex_free(TessRegex *regex);
 
 /*
@@ -221,6 +240,58 @@ extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
 											 char *buffer,
 											 Size buffer_len,
 											 Size *ends,
+											 TessStatus *status);
+
+/*
+ * Narrow word `word` of rows, its rows 64 * word to 64 * word + 63, to
+ * the rows whose string holds a match of regex, a value of
+ * tess_regex_compile_filter, or, negate, holds none: a row with NULL
+ * leaves, and a row whose string is not in place leaves too. Word `word`
+ * of rest gets the rows whose string is not in place; the other words of
+ * both masks are left as they were. scratch as for
+ * tess_text_regexp_find; a shorter scratch, or a word past the mask,
+ * fails the call, which then writes nothing. The answers are put into
+ * regex. A call that succeeds takes no memory.
+ */
+extern TessStatusCode tess_text_regexp_filter(TessRegex *regex,
+											  const TessTextArg *column,
+											  bool negate,
+											  TessRowMask *rows,
+											  uint32 word,
+											  uint64 *scratch,
+											  Size scratch_words,
+											  TessRowMask *rest,
+											  TessStatus *status);
+
+/*
+ * The pieces regexp_match returns for the strings of word `word` of rows,
+ * regex a value of tess_regex_compile with an empty replacement:
+ * *pieces gets the pattern's pieces, p, its groups or 1 without groups.
+ * Word `word` of matched gets the selected rows whose string holds a
+ * match, and that of rest those whose string is not in place; the other
+ * words of both masks are left as they were. The bounds of the pieces of
+ * each row that matched go to bounds, of bounds_len slots, at least
+ * 128 * p, as the spec of regexp-functions draws them: for the row at
+ * place i of the word, the start of piece k, in bytes of its string, at
+ * slot 2 * (p * i + k) and its end at the next, both SIZE_MAX for a
+ * group that takes no part in the match; the slots of the other rows are
+ * left as they were. A piece is the match for a pattern without groups,
+ * else the group of its number, from 1. scratch as for
+ * tess_text_regexp_find; a shorter scratch, fewer slots of bounds, or a
+ * word past the mask fails the call, which then writes nothing. The
+ * answers are put into regex. A call that succeeds takes no memory.
+ */
+extern TessStatusCode tess_text_regexp_match(TessRegex *regex,
+											 const TessTextArg *column,
+											 const TessRowMask *rows,
+											 uint32 word,
+											 uint64 *scratch,
+											 Size scratch_words,
+											 Size *bounds,
+											 Size bounds_len,
+											 uint32 *pieces,
+											 TessRowMask *matched,
+											 TessRowMask *rest,
 											 TessStatus *status);
 
 #endif							/* TESSERA_TEXT_H */

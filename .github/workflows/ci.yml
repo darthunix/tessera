@@ -56,10 +56,11 @@ jobs:
           printf '%s\n' datum-arrow tessera-kernels | diff -u - target/tessera-parquet-deps.txt
           grep -rh tessera_kernels crates/tessera-parquet/src |
             diff -u - <(echo 'use tessera_kernels::text::Like;')
-      # The find and the write of a word of regular expressions, each call
-      # counted by the allocator of alloc-count, as the contract of
-      # regexp-functions asks ("No memory in a call over a batch"); a
-      # target directory of its own, as the cfg rebuilds every crate.
+      # The find, the write, the filter and the match of a word of regular
+      # expressions, each call counted by the allocator of alloc-count, as
+      # the contract of regexp-functions asks ("No memory in a call over a
+      # batch"); a target directory of its own, as the cfg rebuilds every
+      # crate.
       - name: The calls of regular expressions over a word, their allocations counted
         env:
           RUSTFLAGS: --cfg count_allocations

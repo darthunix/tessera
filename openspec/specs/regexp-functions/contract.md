@@ -17,6 +17,7 @@ can never abort the process for want of memory, and the memory Rust
 holds grows only when a pattern is compiled.
 - **Checked by:**
   `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_found_and_written_without_memory`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_filtered_and_matched_without_memory`;
   `.github/workflows/ci.yml::-p tessera-capi --test regexp_alloc`
 
 ### Kept memory within a bound

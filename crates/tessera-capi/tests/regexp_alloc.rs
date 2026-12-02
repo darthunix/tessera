@@ -1,8 +1,8 @@
-//! The find and the write of a word of regular expressions take no
-//! memory: with `--cfg count_allocations` the test links the allocator of
-//! `alloc-count`, which counts each thread's allocations; without it, as
-//! in the workspace's own runs, the same calls run uncounted. Only
-//! compiling a pattern allocates.
+//! The find, the write, the filter and the match of a word of regular
+//! expressions take no memory: with `--cfg count_allocations` the test
+//! links the allocator of `alloc-count`, which counts each thread's
+//! allocations; without it, as in the workspace's own runs, the same
+//! calls run uncounted. Only compiling a pattern allocates.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -12,8 +12,9 @@
 use std::ptr;
 
 use tessera_capi::c::{
-    BytesColumn, Code, DatumColumn, Mask, Status, TextArg, tess_regex_compile, tess_regex_free,
-    tess_text_regexp_find, tess_text_regexp_write,
+    BytesColumn, Code, DatumColumn, Mask, Status, TessRegex, TextArg, tess_regex_compile,
+    tess_regex_compile_filter, tess_regex_free, tess_text_regexp_filter, tess_text_regexp_find,
+    tess_text_regexp_match, tess_text_regexp_write,
 };
 
 #[cfg(count_allocations)]
@@ -35,23 +36,35 @@ fn quiet<T>(call: impl FnOnce() -> T) -> T {
     out
 }
 
-/// A word of strings, a `NULL` among them, in the bytes form and as
-/// `Datum` values with 1-byte headers, found and written by a pattern of
-/// groups and a replacement that names them: neither call allocates.
-#[test]
-fn a_word_is_found_and_written_without_memory() {
-    let strings: [Option<&[u8]>; 4] = [
-        Some(b"http://www.example.com/a"),
-        None,
-        Some(b"ftp://x/"),
-        Some(b""),
-    ];
-    let nrows = strings.len();
-    let isnull = strings.map(|string| string.is_none());
+/// The strings of the tests, a `NULL` among them; the one at
+/// [`COMPRESSED`] is compressed among the `Datum`s.
+const STRINGS: [Option<&[u8]>; 5] = [
+    Some(b"http://www.example.com/a"),
+    None,
+    Some(b"ftp://x/"),
+    Some(b""),
+    Some(b"http://z.ru/"),
+];
+
+/// The row of [`STRINGS`] whose `Datum` is the header of a compressed
+/// value, never read in place, and whose string the bytes form holds.
+const COMPRESSED: usize = 4;
+
+/// Run `body` over the column of [`STRINGS`] as `Datum` values with
+/// 1-byte headers, each varlena in words of its own, and in the bytes
+/// form, with the rows a call leaves in `rest` in that form.
+fn each_form(mut body: impl FnMut(&TextArg, u64)) {
+    let nrows = STRINGS.len();
+    let isnull = STRINGS.map(|string| string.is_none());
     // Each varlena in words of its own, a 1-byte header before its bytes.
-    let varlenas: Vec<Vec<u64>> = strings
+    let varlenas: Vec<Vec<u64>> = STRINGS
         .iter()
-        .map(|string| {
+        .enumerate()
+        .map(|(row, string)| {
+            if row == COMPRESSED {
+                // A 4-byte header of a compressed value.
+                return vec![u64::from(((12_u32) << 2) | 0b10)];
+            }
             let string = string.unwrap_or_default();
             let mut bytes = vec![(((string.len() + 1) << 1) | 1) as u8];
             bytes.extend_from_slice(string);
@@ -73,8 +86,8 @@ fn a_word_is_found_and_written_without_memory() {
         nrows: nrows as i32,
         ..DatumColumn::EMPTY
     };
-    let data = strings.map(|string| string.unwrap_or_default().as_ptr());
-    let lengths = strings.map(|string| string.unwrap_or_default().len() as u32);
+    let data = STRINGS.map(|string| string.unwrap_or_default().as_ptr());
+    let lengths = STRINGS.map(|string| string.unwrap_or_default().len() as u32);
     let bytes = BytesColumn {
         nrows: nrows as i32,
         isnull: isnull.as_ptr(),
@@ -82,50 +95,82 @@ fn a_word_is_found_and_written_without_memory() {
         lengths: lengths.as_ptr(),
         ..BytesColumn::EMPTY
     };
-    let (pattern, replacement) = (r"^([a-z]+)://([a-z.]+)/", r"\2 by \1: \&");
+    body(
+        &TextArg {
+            column: &datums,
+            scalar: 0,
+            bytes: ptr::null(),
+        },
+        1 << COMPRESSED,
+    );
+    body(
+        &TextArg {
+            column: ptr::null(),
+            scalar: 0,
+            bytes: &bytes,
+        },
+        0,
+    );
+}
+
+/// The selection of every row of [`STRINGS`].
+const ALL: u64 = 0b11111;
+
+/// A slot of bounds or of ends before a call, which the slots of the rows
+/// it does not write keep.
+const UNTOUCHED: usize = usize::MAX - 7;
+
+/// A mask of the rows of [`STRINGS`] over `words`.
+fn mask(words: &mut [u64; 1]) -> Mask {
+    Mask {
+        nrows: STRINGS.len() as i32,
+        bits: words.as_mut_ptr(),
+    }
+}
+
+/// A pattern compiled by `tess_regex_compile`, or for a filter by
+/// `tess_regex_compile_filter` without a replacement, a value the caller
+/// frees.
+fn compile(pattern: &str, replacement: Option<&str>) -> *mut TessRegex {
     let mut regex = ptr::null_mut();
     let mut memory = 0;
     let mut status = Status::new();
     // SAFETY: local byte strings, places and status.
     let code = unsafe {
-        tess_regex_compile(
-            pattern.as_ptr().cast(),
-            pattern.len(),
-            replacement.as_ptr().cast(),
-            replacement.len(),
-            &raw mut regex,
-            &raw mut memory,
-            &raw mut status,
-        )
+        match replacement {
+            Some(replacement) => tess_regex_compile(
+                pattern.as_ptr().cast(),
+                pattern.len(),
+                replacement.as_ptr().cast(),
+                replacement.len(),
+                &raw mut regex,
+                &raw mut memory,
+                &raw mut status,
+            ),
+            None => tess_regex_compile_filter(
+                pattern.as_ptr().cast(),
+                pattern.len(),
+                &raw mut regex,
+                &raw mut memory,
+                &raw mut status,
+            ),
+        }
     };
     assert_eq!(code, Code::Ok, "{}", status.message());
     assert!(!regex.is_null());
-    for column in [
-        TextArg {
-            column: &datums,
-            scalar: 0,
-            bytes: ptr::null(),
-        },
-        TextArg {
-            column: ptr::null(),
-            scalar: 0,
-            bytes: &bytes,
-        },
-    ] {
-        let mut selection = [0b1111_u64];
-        let rows = Mask {
-            nrows: nrows as i32,
-            bits: selection.as_mut_ptr(),
-        };
+    regex
+}
+
+/// A word of strings in both forms, one compressed among the `Datum`s,
+/// found and written by a pattern of groups and a replacement that names
+/// them: neither call allocates.
+#[test]
+fn a_word_is_found_and_written_without_memory() {
+    let regex = compile(r"^([a-z]+)://([a-z.]+)/", Some(r"\2 by \1: \&"));
+    let mut status = Status::new();
+    each_form(|column, other| {
+        let mut selection = [ALL];
         let (mut non_null_words, mut rest_words) = ([0_u64], [0_u64]);
-        let mut non_nulls = Mask {
-            nrows: nrows as i32,
-            bits: non_null_words.as_mut_ptr(),
-        };
-        let mut rest = Mask {
-            nrows: nrows as i32,
-            bits: rest_words.as_mut_ptr(),
-        };
         let mut scratch = [0_u64; 2];
         let mut length = 0;
         // SAFETY: a compiled value, local arguments, masks, scratch area
@@ -133,27 +178,27 @@ fn a_word_is_found_and_written_without_memory() {
         let code = quiet(|| unsafe {
             tess_text_regexp_find(
                 regex,
-                &column,
-                &rows,
+                column,
+                &mask(&mut selection),
                 0,
                 scratch.as_mut_ptr(),
                 scratch.len(),
                 &raw mut length,
-                &mut non_nulls,
-                &mut rest,
+                &mut mask(&mut non_null_words),
+                &mut mask(&mut rest_words),
                 &raw mut status,
             )
         });
         assert_eq!(code, Code::Ok, "{}", status.message());
-        assert_eq!((non_null_words[0], rest_words[0]), (0b1101, 0));
+        assert_eq!((non_null_words[0], rest_words[0]), (0b11101, other));
         let mut buffer = vec![0_u8; length];
-        let mut ends = [0_usize; 64];
+        let mut ends = [UNTOUCHED; 64];
         // SAFETY: as above, with a local buffer and slots.
         let code = quiet(|| unsafe {
             tess_text_regexp_write(
                 regex,
-                &column,
-                &rows,
+                column,
+                &mask(&mut selection),
                 0,
                 buffer.as_mut_ptr(),
                 buffer.len(),
@@ -167,10 +212,94 @@ fn a_word_is_found_and_written_without_memory() {
             b"www.example.com by http: http://www.example.com/a"
         );
         assert_eq!(&buffer[ends[0]..ends[2]], b"x by ftp: ftp://x/");
-        assert_eq!(ends[3], length);
-    }
+        assert_eq!(ends[3], ends[2]);
+        if other == 0 {
+            assert_eq!(&buffer[ends[3]..ends[4]], b"z.ru by http: http://z.ru/");
+            assert_eq!(ends[4], length);
+        } else {
+            assert_eq!((ends[3], ends[4]), (length, UNTOUCHED));
+        }
+    });
     // SAFETY: the value of the compile above, freed once.
     unsafe { tess_regex_free(regex) };
+}
+
+/// A word of strings in both forms, one compressed among the `Datum`s,
+/// filtered, also negated, by a pattern with a quantified group that only
+/// a filter takes, and matched by a pattern of two groups: no call
+/// allocates.
+#[test]
+fn a_word_is_filtered_and_matched_without_memory() {
+    let filter = compile(r"^([a-z]+)://(www\.)?[a-z]", None);
+    let pieces = compile(r"^([a-z]+)://([a-z.]+)/", Some(""));
+    let mut status = Status::new();
+    each_form(|column, other| {
+        let mut scratch = [0_u64; 2];
+        // Rows 0, 2 and 4 match, the last unless it is compressed.
+        let matching = 0b10101 & !other;
+        for (negate, kept) in [(false, matching), (true, 0b01000)] {
+            let mut selection = [ALL];
+            let mut rest_words = [0_u64];
+            // SAFETY: a compiled value, local arguments, masks, scratch
+            // area and status.
+            let code = quiet(|| unsafe {
+                tess_text_regexp_filter(
+                    filter,
+                    column,
+                    negate,
+                    &mut mask(&mut selection),
+                    0,
+                    scratch.as_mut_ptr(),
+                    scratch.len(),
+                    &mut mask(&mut rest_words),
+                    &raw mut status,
+                )
+            });
+            assert_eq!(code, Code::Ok, "{}", status.message());
+            assert_eq!((selection[0], rest_words[0]), (kept, other));
+        }
+        let mut selection = [ALL];
+        let (mut matched_words, mut rest_words) = ([0_u64], [0_u64]);
+        let mut bounds = vec![UNTOUCHED; 128 * 2];
+        let mut count = 0;
+        // SAFETY: as above, with local slots and a place for the pieces.
+        let code = quiet(|| unsafe {
+            tess_text_regexp_match(
+                pieces,
+                column,
+                &mask(&mut selection),
+                0,
+                scratch.as_mut_ptr(),
+                scratch.len(),
+                bounds.as_mut_ptr(),
+                bounds.len(),
+                &raw mut count,
+                &mut mask(&mut matched_words),
+                &mut mask(&mut rest_words),
+                &raw mut status,
+            )
+        });
+        assert_eq!(code, Code::Ok, "{}", status.message());
+        assert_eq!(
+            (matched_words[0], rest_words[0], count),
+            (matching, other, 2)
+        );
+        assert_eq!(
+            (&bounds[..4], &bounds[8..12]),
+            (&[0, 4, 7, 22][..], &[0, 3, 6, 7][..])
+        );
+        let last = if other == 0 {
+            [0, 4, 7, 11]
+        } else {
+            [UNTOUCHED; 4]
+        };
+        assert_eq!(bounds[16..20], last);
+    });
+    // SAFETY: the values of the compiles above, each freed once.
+    unsafe {
+        tess_regex_free(filter);
+        tess_regex_free(pieces);
+    }
 }
 
 /// An allocation under [`quiet`] fails the test.

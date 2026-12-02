@@ -62,7 +62,8 @@ pub use int::{
 };
 pub use mask::Mask;
 pub use regex::{
-    TessRegex, tess_regex_compile, tess_regex_free, tess_text_regexp_find, tess_text_regexp_write,
+    TessRegex, tess_regex_compile, tess_regex_compile_filter, tess_regex_free,
+    tess_text_regexp_filter, tess_text_regexp_find, tess_text_regexp_match, tess_text_regexp_write,
 };
 pub use set::{tess_int4_in_set, tess_int8_in_set};
 pub use shared_spill::{
