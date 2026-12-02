@@ -276,6 +276,14 @@ impl Verdict {
     }
 }
 
+/// The settings of a run with Tessera on. Besides `tessera.enable`,
+/// `tessera.regexp_compile_rows` at 1: the crate pg-regex compiles a drawn
+/// pattern of `regexp_replace` once the core's function has computed its
+/// first call, and computes its rows from the second, where the default
+/// of 1 024 rows would leave most of them to the core. A run with Tessera
+/// off reads no such setting.
+pub const ON: &str = "SET tessera.enable = on; SET tessera.regexp_compile_rows = 1;";
+
 pub struct Oracle<'c> {
     cluster: &'c Cluster,
     client: postgres::Client,
@@ -375,16 +383,15 @@ impl<'c> Oracle<'c> {
         let prelude = query.settings.statements();
         let mut run = |mode: &str, sql: &str| -> Result<(Outcome, Duration)> {
             self.reconnect()?;
-            self.client
-                .batch_execute(&format!("{prelude} SET tessera.enable = {mode};"))?;
+            self.client.batch_execute(&format!("{prelude} {mode}"))?;
             let start = Instant::now();
             let outcome = self.run(sql);
             Ok((outcome, start.elapsed()))
         };
-        let on = run("on", &wrapped)?;
-        let off = run("off", &wrapped)?;
+        let on = run(ON, &wrapped)?;
+        let off = run("SET tessera.enable = off;", &wrapped)?;
         let twin = (reads_twinned(&sql))
-            .then(|| run("on", &twinned(&wrapped)))
+            .then(|| run(ON, &twinned(&wrapped)))
             .transpose()?;
         let (on_outcome, off_outcome) = near_limit(&on, &off);
         let mut verdict = Verdict {
@@ -440,7 +447,8 @@ impl<'c> Oracle<'c> {
             }
         }
         let mode = if on {
-            "SET LOCAL tessera.enable = on; SET LOCAL tessera.join_cost_unit = 0.001;"
+            "SET LOCAL tessera.enable = on; SET LOCAL tessera.join_cost_unit = 0.001; \
+             SET LOCAL tessera.regexp_compile_rows = 1;"
         } else {
             "SET LOCAL tessera.enable = off;"
         };

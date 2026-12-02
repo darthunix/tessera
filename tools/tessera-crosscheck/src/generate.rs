@@ -42,6 +42,32 @@ const DEPTH: u32 = 2;
 const COLLATIONS: [&str; 4] = ["C", "pg_c_utf8", "lc", "nd"];
 const DETERMINISTIC: [&str; 3] = ["C", "pg_c_utf8", "lc"];
 
+/// The patterns of `regexp_replace`, of the forms the crate pg-regex
+/// compiles but `\d+`, which it refuses, so that the core's function
+/// computes it: over the drawn strings they match at the start, inside,
+/// at the end, empty and not at all, with groups, characters of two and
+/// three bytes, and anchors around a group and a tail, as ClickBench's
+/// query 29 has.
+const REGEXP_PATTERNS: [&str; 14] = [
+    "a",
+    "x*",
+    "qq",
+    "^a",
+    "e$",
+    "\u{e9}|\u{df}",
+    "[\u{e9}\u{df}]+",
+    "\u{65e5}\u{672c}.",
+    "z{2,3}",
+    "(a)(p+)",
+    "^(.)(.*)$",
+    "^([^%_ ]+)[%_ ].*$",
+    "^(?:a|A)?([^%]+)%.*$",
+    r"\d+",
+];
+/// The replacements of `regexp_replace`: plain text, a group, the match,
+/// two groups, and a backslash.
+const REGEXP_REPLACEMENTS: [&str; 7] = ["", "#", "\u{df}", r"\1", r"\&", r"<\2\1>", r"\\"];
+
 /// A text expression as it is, or under one of `collations`: as it is
 /// first, so that shrinking drops the collation. One collation an
 /// expression, put on one side, so that no two meet.
@@ -355,6 +381,23 @@ fn composites(
                             arg,
                             Expr::literal(from.to_string()),
                             Expr::literal(count.to_string()),
+                        ],
+                    })
+                    .boxed(),
+            ));
+            options.push((
+                1,
+                (
+                    same(),
+                    select(REGEXP_PATTERNS.to_vec()),
+                    select(REGEXP_REPLACEMENTS.to_vec()),
+                )
+                    .prop_map(|(arg, pattern, replacement)| Expr::Call {
+                        name: "regexp_replace",
+                        args: vec![
+                            arg,
+                            Expr::literal(quote(pattern)),
+                            Expr::literal(quote(replacement)),
                         ],
                     })
                     .boxed(),
@@ -1165,6 +1208,19 @@ mod tests {
             }
         }
         assert!(seen > 0, "no ordered sum was drawn");
+    }
+
+    /// `regexp_replace` is drawn, with the pattern the crate refuses and a
+    /// reference to a group among the others.
+    #[test]
+    fn regexp_replace_is_drawn() {
+        let mut runner = runner(11);
+        let queries: Vec<String> = (0..500)
+            .map(|_| query().new_tree(&mut runner).unwrap().current().sql())
+            .collect();
+        for wanted in ["regexp_replace(", r"'\d+'", r"'\1'"] {
+            assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
+        }
     }
 
     #[test]

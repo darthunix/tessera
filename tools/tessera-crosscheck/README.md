@@ -57,6 +57,15 @@ A query is a typed tree, drawn by proptest:
   and max of text, under one of the deterministic three. A text column
   of a set operation is under one deterministic collation in both
   branches, C where none is drawn.
+- **Regular expressions.** `regexp_replace` of a text expression, as
+  often as `substr`, with a pattern and a replacement from short lists.
+  The patterns are of the forms the crate `pg-regex` compiles: they
+  match the strings at the start, inside, at the end, empty (`x*`) or
+  not at all, with one group or two, characters of two and three bytes,
+  and anchors around a group and a tail, as ClickBench's query 29 has;
+  and `\d+`, which the crate refuses, so that the core's function
+  computes it. The replacements are plain text, a group (`\1`), the
+  match (`\&`), two groups, and a backslash.
 - **FROM.** One to three tables, joined inner, left, right or full on
   integer or text keys, with an extra join condition at times.
 - **Conditions.** An expression, a semi or anti join (`[NOT] EXISTS`), or
@@ -79,6 +88,13 @@ query ordered by every output column runs as `SELECT array_agg(q::text)
 FROM (query) q`, so that its rows compare in their order too: a subquery
 with ORDER BY is not pulled up, and the aggregate over it is not
 parallel.
+
+The runs with Tessera on, and the files of findings, set
+`tessera.regexp_compile_rows` to 1: the crate `pg-regex` compiles a
+pattern of `regexp_replace` once the core's function has computed its
+first call, and computes its rows from the second, where the default of
+1 024 rows would leave most of them to the core. The runs with Tessera
+off set only `tessera.enable`.
 
 - **Over the Parquet twin.** `words` has a twin, `words_pq`, a foreign
   table of `tessera_parquet`: its rows, read back from the heap table, are

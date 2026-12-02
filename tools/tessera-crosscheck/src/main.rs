@@ -319,9 +319,9 @@ fn write_finding(
         }
         format!(
             "-- over the Parquet twin of words, from the files beside this one:\n\
-             CREATE EXTENSION IF NOT EXISTS tessera_parquet;\n{}\n\
-             SET tessera.enable = on;\n{};\n",
+             CREATE EXTENSION IF NOT EXISTS tessera_parquet;\n{}\n{}\n{};\n",
             oracle::twin_table(&copies),
+            oracle::ON,
             oracle::twinned(&sql)
         )
     } else {
@@ -332,7 +332,8 @@ fn write_finding(
          -- {verdict}\n\
          -- first found as:\n-- {original}\n-- {original_verdict}\n\n\
          {setup}\n{settings}\n\
-         SET tessera.enable = on;\n{sql};\nSET tessera.enable = off;\n{sql};\n{twin}",
+         {on}\n{sql};\nSET tessera.enable = off;\n{sql};\n{twin}",
+        on = oracle::ON,
         number = finding.number,
         seed = finding.seed,
         rows = args.rows,
