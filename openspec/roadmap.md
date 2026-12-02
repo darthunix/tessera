@@ -87,7 +87,8 @@ change's finding of the clause pass next, done as
 Q29, he took `pg-regex` out of turn, an engine of regular expressions
 with PostgreSQL's answers as a crate of its own, and placed
 `regexp-replace-batch`, Tessera's batch function on it, after it; the
-first was done as the capability pg-regex. On 2026-12-02 he placed
+first was done as the capability pg-regex, and the second as the
+capability regexp-functions. On 2026-12-02 he placed
 `regexp-match-batch`, `regexp-replace-forms` and
 `regexp-case-insensitive` after `regexp-replace-batch`, in this order.
 The queue:
@@ -147,6 +148,8 @@ is wanted; several wait for a measured case. `greengage-port` and
   forecast
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
+- `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
+  a compiled pattern crossed beside the forecast
 - `parquet-scan-readers`: the boundary between the Parquet node's pass
   over its clauses and the scan's making of readers, which the pass a
   column at a time crossed beside the forecast
@@ -271,57 +274,6 @@ faults, and S3R makes each race a case with a name.
 
 ## Entries
 
-### regexp-replace-batch
-
-`regexp_replace` as a batch function of Tessera, on `pg-regex`. It is
-the change `regexp-replace-batch`.
-
-- **What:** A batch function of `regexp_replace(text, text, text)` with
-  a constant pattern and replacement: the patterns compiled once and
-  kept for the process in a cache bounded by its memory; the first 1 024
-  rows of each pattern computed by the core's function, which compiles
-  it, so that its errors, "too complex" among them, stay the core's, and
-  a query of no row raises none; the string read in the bytes form; a
-  pattern the crate refuses, a collation that is not deterministic and a
-  server not in UTF-8 left to the core's function. The change's design
-  rules where it differs from this entry. Its checks: every row of the
-  suites checked against the core's function in builds with assertions,
-  random queries of `tessera-crosscheck` with patterns of the crate's
-  forms, and the values of Q29 over all of `hits.parquet` compared with
-  the core's a row. Then Q29 counted against pg_duckdb.
-- **Why:** The profile of Q29 of 2026-11-30: the core's function is 87
-  per cent of the query, some 8 600 cycles a row. The query reads
-  `Referer` twice too, once for the core's function as `Datum` values,
-  3.3 per cent, and once in the bytes form. The rest of the query, 9.4
-  per cent once the core's function and those `Datum` values are left
-  out, is about 75 billion cycles, so the function has about 1 000 a
-  row to come level with pg_duckdb.
-- **Known:** The kernels' calls keep nothing from one batch to the
-  next, so the compiled patterns need a cache of their own, which the
-  "Not placed" item of LIKE's searchers made anew each call would share.
-  Compiling a pattern takes memory through Rust's allocator, which
-  aborts the process when memory runs out. Under the rules of bounded
-  calls its entry point is of the class `batch`, and the work on each
-  value rests on a bound that the list of accepted bounds of
-  `bounded-calls` gains, a regular expression of pg-regex over one
-  value, beside LIKE over one value: the crate's steps grow with the
-  value's bytes, times a constant of the pattern, and a replacement's
-  with the bytes it writes, so the node checks for interrupts once a
-  batch, as it does for LIKE. A value the crate takes reaches some
-  256 MB, past which the core's function refuses it: Q29's pattern
-  walks it about twice where its host is the whole of it, and a
-  pattern of 32 groups up to some 190 times, some 50 s at a nanosecond
-  a step without a check, where the core's engine checks inside a
-  value.
-  Compiling a pattern, once in a process, is bounded by a constant of
-  the call, the crate's limits: its automata within 4 MiB and their
-  building within some 21 MiB, about a tenth of a second at most. The
-  strings of Q29 are some 80 bytes.
-- **Depends on:** nothing.
-- **Capabilities:** regexp-functions, a new one; string-bytes
-- **Size:** an OpenSpec change, with a measurement plan.
-
-
 ### regexp-match-batch
 
 `~`, `!~`, `regexp_like` and `regexp_match` as batch functions of
@@ -330,8 +282,7 @@ Tessera, on `pg-regex`.
 - **What:** The operators `~` and `!~` and `regexp_like(text, text)` as
   batch filters, and `regexp_match(text, text)` as a value, with a
   pattern that is not a column, over the cache of compiled patterns of
-  `regexp-replace-batch`; the array of `regexp_match` made on the C
-  side.
+  regexp-functions; the array of `regexp_match` made on the C side.
 - **Why:** Queries filter by `~` far more often than they replace; the
   maintainer placed this after `regexp-replace-batch` on 2026-12-02.
 - **Known:** The crate gives the first match and its groups already. A
@@ -340,7 +291,7 @@ Tessera, on `pg-regex`.
   The crate's corpus needs the core's answers for these calls:
   `regexp_match` gives `NULL` without a match and the whole match for a
   pattern without groups.
-- **Depends on:** `regexp-replace-batch`.
+- **Depends on:** nothing.
 - **Capabilities:** regexp-functions, pg-regex
 - **Size:** an OpenSpec change.
 
@@ -360,7 +311,7 @@ The flag `g` and the forms with a start and a count of
   of one character. A string's matches are no longer one, so the length
   and the writing of its result change. The start counts characters,
   not bytes. The corpus needs the core's answers for these forms.
-- **Depends on:** `regexp-replace-batch`.
+- **Depends on:** nothing.
 - **Capabilities:** regexp-functions, pg-regex
 - **Size:** an OpenSpec change.
 
@@ -441,6 +392,32 @@ forecast of `parquet-fdw`'s contract.
   array reaches them. The forecast now names them.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
+- **Size:** small.
+
+### pg-regex-boundary
+
+The boundary between the crate `pg-regex` and Tessera. Opened by the
+change `regexp-replace-batch`, which added to the crate beside the
+forecast of its contract.
+
+- **What:** Find whether the boundary between `pg-regex` and its
+  callers in Tessera has worn: the crate now says the memory a compiled
+  pattern and a replacement hold (`Regex::memory_usage`,
+  `Replacement::memory_usage`), and its engine keeps what its building
+  charged, for the cache of regexp-functions. Simplify it where it has,
+  before the next change of the batch functions adds to it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed; a second departure over the same
+  boundary calls for a diagnosis.
+- **Known:** The forecast said "not this crate"; only the crate can
+  tell the memory its compiled values hold, which a cache bounded by
+  memory needs. The forecast now names what a caller that keeps
+  compiled values needs. The changes queued after regexp-functions,
+  `regexp-match-batch` and `regexp-replace-forms`, will add to the
+  crate's API too, as its forecast of flags and other functions says.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex
 - **Size:** small.
 
 ### parquet-scan-readers
@@ -775,6 +752,9 @@ Tessera's entry of ClickBench over its Parquet files.
   (`docs/benchmarks/2026-11-29-clickbench-equal-memory`): 1.41 times
   pg_duckdb's cycles over 42 queries; past 2 times Q23, Q12, Q11, Q3,
   Q30, Q8, Q36, Q15, Q6, Q26 and Q27; Q29 past the timeout of 60 s.
+  After `regexp-replace-batch`, counted in
+  `docs/benchmarks/2026-12-02-regexp-replace-batch`, Q29 takes 103.8
+  billion cycles, 0.66 times pg_duckdb's 157.0, in 23.1 s.
   After `parquet-forward-gaps`, counted in
   `docs/benchmarks/2026-11-29-parquet-forward-gaps`, Q23 takes 2.01
   times pg_duckdb's cycles, Q22 1.27 and Q24 0.53; after
@@ -2752,8 +2732,8 @@ patterns in Rust's memory.
   shown for the process.
 - **Why:** Rust's memory is outside PostgreSQL's memory contexts:
   `pg_backend_memory_contexts` does not show it, and no setting bounds
-  it. The cache of `regexp-replace-batch` holds up to 64 MiB a
-  process, the footers' cache up to 1 000 files.
+  it. The cache of regexp-functions holds up to 64 MiB a process, the
+  footers' cache up to 1 000 files.
 - **Known:** The allocator only counts: a null from it aborts the
   process, by Rust's rule for its collections, so the quota is checked
   by the parts before the work that allocates. The count is atomic, as
@@ -2761,9 +2741,8 @@ patterns in Rust's memory.
   used under it: it serves one thread, and an object of Rust could
   outlive the context it came from. Each library has an allocator of
   its own.
-- **Depends on:** nothing; it bounds the cache of
-  `regexp-replace-batch` once that is done, and meets
-  `contracts-of-the-c-path`.
+- **Depends on:** nothing; it bounds the cache of regexp-functions,
+  and meets `contracts-of-the-c-path`.
 - **Capabilities:** parquet-fdw, regexp-functions
 - **Size:** one pull request.
 
@@ -3090,6 +3069,41 @@ Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
 
+- **The rows before a pattern is compiled, 1 024 by default**
+  (`regexp-replace-batch`). The default of
+  `tessera.regexp_compile_rows` was set before compiling was counted.
+  `pg-regex-check count --compile` then put a compiling at 0.05 to 1.03
+  million cycles for the patterns counted, 0.51 million for Q29's, some
+  6 to 120 rows of the core's function at 8 600 cycles a row, against
+  the 8.8 million cycles of 1 024 rows. A lower default would let the
+  crate take a pattern sooner, for a compiling of a pattern used on few
+  rows now and then. Suggested: the maintainer chooses a default, say
+  128.
+- **A finding of the random queries may not replay**
+  (`regexp-replace-batch`). Compiled patterns stay cached in a backend
+  across queries, so in a run of `tessera-crosscheck` a pattern that an
+  earlier query compiled is computed by the crate from its first batch,
+  while the finding replayed in a fresh session sends that batch to the
+  core's function. Suggested: the replay computes each pattern of the
+  finding over one row first, so that the crate computes the rows it
+  computed in the run.
+- **One result near `MaxAllocSize` fails where its value is made**
+  (`regexp-replace-batch`). A word whose results pass 1 GB together
+  goes to the core's function, but a single result within a few bytes
+  of `MaxAllocSize` passes that test and fails in the arena of text
+  values, with the error of an allocation past the limit instead of
+  the core's, as the pieces of strings do. Suggested: send such a word
+  to the core's function too, by the length with its header, for both
+  functions.
+- **Q29 checked row by row over 10 of its 100 partitioned files**
+  (`regexp-replace-batch`). The check of a build with assertions, which
+  compares every row the crate computes with the core's function, ran
+  over the 10 of ClickBench's 100 partitioned files that are on the
+  machine (`clickbench-CYzIuz`); all 100 were not checked so. The whole
+  of `hits.parquet` was checked by its answer alone, with Tessera on and
+  off and with pg_duckdb, on PostgreSQL 19 built for release
+  (`clickbench-TKVoye`). Suggested: the other 90 files, ten a run, on
+  master with assertions, once they are on the machine.
 - **pg-regex refuses patterns by the bound of a step of building**
   (`pg-regex`). Each of the crate's automata is built from a
   nondeterministic automaton, which the crate bounds apart, each at the

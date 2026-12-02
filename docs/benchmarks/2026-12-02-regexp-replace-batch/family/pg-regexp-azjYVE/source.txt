@@ -1,0 +1,14 @@
+HEAD edfaa5495f44515a8ad7e9358ecc466fa87aad00
+metric instructions
+workers 0
+cases all
+repetitions 3
+scale 1
+shared_buffers 2GB
+status:
+sha256:
+617a8436dada4369312c99ba4a2ebba226907fc58189b52ac2d9a6a3e05ff596  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera.dylib
+1b4d564def6c0d4c55d2117ccee666f008ce9e2105759f9a06c99ea180fe04f2  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_nodes.dylib
+7f65ea62e870da0ba388cf8d975bec050260e0b60dc735f7b5595028a2911114  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_kernels.dylib
+20deb2839ddbd468e4421416ee62d5fd50a93d092af410251dfc9061e10a8b9f  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/libtessera_runtime.a
+baf397782b4b548ddaf2107aeffb4265eb98ccc920f2485aa393ce63b50b2da1  /Users/darthunix/git/tessera-duckdb/target/pg19/bin/postgres

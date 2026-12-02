@@ -1,0 +1,73 @@
+{
+  "meta": {
+    "id": "nSp9xd",
+    "command": "run",
+    "modes": [
+      "on"
+    ],
+    "files": [
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet"
+    ],
+    "rows": 99997496,
+    "workers": 0,
+    "work_mem": "2GB",
+    "timeout_s": 60,
+    "deadline_s": 300,
+    "tries": 5,
+    "head": "edfaa5495f44",
+    "postgres": "PostgreSQL 19rc2",
+    "duckdb": "1.2.0",
+    "started": "2026-12-02 14:30:58.610678+07",
+    "power": "AC Power",
+    "counters": true,
+    "duckdb_threads": 1
+  },
+  "checks": [],
+  "times": [
+    {
+      "query": 29,
+      "tries": [
+        {
+          "seconds": 23.122795708,
+          "outcome": "ok",
+          "rows": null,
+          "instructions": 411562755163,
+          "cycles": 103801378526,
+          "workers_cycles": null
+        },
+        {
+          "seconds": 23.163581917,
+          "outcome": "ok",
+          "rows": null,
+          "instructions": 411549999868,
+          "cycles": 103807849837,
+          "workers_cycles": null
+        },
+        {
+          "seconds": 23.135178958,
+          "outcome": "ok",
+          "rows": null,
+          "instructions": 411557144997,
+          "cycles": 103848010321,
+          "workers_cycles": null
+        },
+        {
+          "seconds": 23.146516292,
+          "outcome": "ok",
+          "rows": null,
+          "instructions": 411599538463,
+          "cycles": 103754453453,
+          "workers_cycles": null
+        },
+        {
+          "seconds": 23.153724708,
+          "outcome": "ok",
+          "rows": null,
+          "instructions": 411600734392,
+          "cycles": 103751119374,
+          "workers_cycles": null
+        }
+      ]
+    }
+  ]
+}

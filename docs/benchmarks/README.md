@@ -7,6 +7,12 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-02, `regexp_replace` in batches,
+  `regexp-replace-batch`](2026-12-02-regexp-replace-batch/README.md):
+  ClickBench's Q29 over `hits.parquet` with Tessera and pg_duckdb, the
+  family `regexp` against its base, and the count of compiling; Apple
+  M5 Pro, PostgreSQL 19rc2. The runs of 2026-11-28 and 2026-11-29 are
+  not listed here yet.
 - [2026-11-27, integers of a window converted for the rows asked,
   `parquet-integer-columns`](2026-11-27-parquet-integer-columns/README.md):
   ClickBench's Q3, Q4, Q7 and Q28 over `hits.parquet` at 0 workers, Q3

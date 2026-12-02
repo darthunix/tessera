@@ -1,0 +1,57 @@
+{
+  "meta": {
+    "id": "CYzIuz",
+    "command": "check",
+    "modes": [
+      "off",
+      "on"
+    ],
+    "files": [
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_0.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_10.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_20.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_30.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_40.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_50.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_60.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_70.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_80.parquet",
+      "/Users/darthunix/git/tessera-duckdb/target/clickbench-data/hits_90.parquet"
+    ],
+    "rows": 10000000,
+    "workers": 0,
+    "work_mem": "2GB",
+    "timeout_s": 300,
+    "deadline_s": 0,
+    "tries": 1,
+    "head": "edfaa5495f44",
+    "postgres": "PostgreSQL 20devel",
+    "duckdb": null,
+    "started": "2026-12-02 14:47:32.286245+07",
+    "power": "AC Power",
+    "counters": false,
+    "duckdb_threads": 1
+  },
+  "checks": [
+    {
+      "query": 29,
+      "answers": [
+        {
+          "mode": "off",
+          "verdict": "reference",
+          "rows": 14,
+          "seconds": 27.604764417,
+          "contained": false
+        },
+        {
+          "mode": "on",
+          "verdict": "same",
+          "rows": 14,
+          "seconds": 25.513362792,
+          "contained": false
+        }
+      ]
+    }
+  ],
+  "times": []
+}
