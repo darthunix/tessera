@@ -8,7 +8,7 @@
 //! part of the crate's API.
 
 use crate::Refusal;
-use crate::parse::{Node, Parsed, parse};
+use crate::parse::{Node, Parsed, parse, parse_without_groups};
 
 /// For each boundary of a character in the string, the boundaries a part
 /// can reach from it: a part matches the piece from `i` to `j` when bit
@@ -313,9 +313,18 @@ pub struct Model {
 impl Model {
     /// The model of a pattern the crate takes, or the crate's refusal.
     pub fn new(pattern: &str) -> Result<Model, Refusal> {
-        let parsed = parse(pattern)?;
+        Ok(Model::of(parse(pattern)?))
+    }
+
+    /// The model of a pattern the crate takes for a test of a match, its
+    /// groups read as groups that do not capture, or the crate's refusal.
+    pub fn new_without_groups(pattern: &str) -> Result<Model, Refusal> {
+        Ok(Model::of(parse_without_groups(pattern)?))
+    }
+
+    fn of(parsed: Parsed) -> Model {
         let tree = tree(&parsed.node);
-        Ok(Model { parsed, tree })
+        Model { parsed, tree }
     }
 
     /// The groups that capture.
@@ -437,6 +446,46 @@ mod tests {
                 assert_eq!(found, expected, "{pattern:?} on {text:?}");
             }
         }
+    }
+
+    /// The model of a test of a match against PostgreSQL's matches over
+    /// the world of answers and the list written by hand: each pattern
+    /// taken with its groups is taken without them, has no group, and
+    /// gives the match PostgreSQL gives with them.
+    #[test]
+    fn a_test_of_a_match() {
+        let tested = |pattern: &str| {
+            let model = Model::new_without_groups(pattern).expect("a pattern of the forms");
+            assert_eq!(model.groups(), 0, "{pattern:?}");
+            model
+        };
+        let check = |model: &Model, pattern: &str, text: &str, expected: &str| {
+            // The corpus's match, its groups left out.
+            let matched = expected.split(';').next().unwrap_or_default();
+            let found = answer(model.find(text).as_deref());
+            assert_eq!(found, matched, "{pattern:?} on {text:?}");
+        };
+        let lines = corpus("answers.txt");
+        let (tokens, length, body) = world(&lines);
+        let texts = strings(&tokens, length);
+        assert!(!body.is_empty());
+        for line in body {
+            let mut fields = line.split('\t');
+            let pattern = unescape(fields.next().expect("a pattern"));
+            let model = tested(&pattern);
+            for (text, expected) in texts.iter().zip(fields) {
+                check(&model, &pattern, text, expected);
+            }
+        }
+        let mut matches = 0;
+        for line in corpus("hand.txt") {
+            if let ["match", pattern, text, expected] = line.split('\t').collect::<Vec<_>>()[..] {
+                let (pattern, text) = (unescape(pattern), unescape(text));
+                check(&tested(&pattern), &pattern, &text, expected);
+                matches += 1;
+            }
+        }
+        assert!(matches > 100, "{matches}");
     }
 
     /// The model against PostgreSQL's replaced strings over the world of

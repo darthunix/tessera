@@ -22,6 +22,12 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   of the pattern: at each concatenation the left part takes the longest
   piece that lets the right part match the rest. A **group**, a part in
   parentheses that captures, covers the piece its part was given.
+- **A test of a match.** [`Regex::new_without_groups`] compiles a
+  pattern as PostgreSQL compiles it for `~`, `regexp_like` and the
+  other calls that ask for no group: every group is read as a group
+  that does not capture. So a quantified group, as `(www\.)?`, which
+  [`Regex::new`] refuses, is taken. Its answer is whether a string
+  matches and the bounds of the match.
 - **PostgreSQL's replacement.** A [`Replacement`] writes, for a batch
   of strings and their matches, the strings `regexp_replace` returns,
   into one buffer of the caller whose length it gives first.
@@ -49,8 +55,13 @@ use pg_regex::{Regex, RefusalKind};
 let domain = Regex::new(r"^https?://(?:www\.)?([^/]+)/.*$")?;
 assert_eq!(domain.groups(), 1);
 
+// A test of a match: no group captures, so a quantified one is taken.
+let site = Regex::new_without_groups(r"^https?://(www\.)?([^/]+)/")?;
+assert_eq!(site.groups(), 0);
+
 // Back references are PostgreSQL's alone.
 let refusal = Regex::new(r"(a)\1").unwrap_err();
 assert_eq!(refusal.kind(), RefusalKind::Form);
+assert!(Regex::new_without_groups(r"(a)\1").is_err());
 # Ok::<(), pg_regex::Refusal>(())
 ```

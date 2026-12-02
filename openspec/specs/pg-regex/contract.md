@@ -63,12 +63,22 @@ so that a fault of the tree or the division cannot hide in both.
 - **Quantifiers that prefer the shortest.** The tree's rule of mixed
   preferences, a division that gives the left part its shortest piece,
   the search of the match; not the automata or the replacement.
-- **A quantified group that captures, or `|` over one.** Nodes of
-  iteration and alternation in the tree and their divisions; not the
-  parser's forms of characters or the automata.
-- **Other functions: `~`, `regexp_match`, `regexp_like`, `substring`
-  by a pattern.** New calls over the same compiled pattern; the match
-  without the division where no group is asked for.
+- **A quantified group that captures, or `|` over one, compiled with
+  its groups.** Nodes of iteration and alternation in the tree and
+  their divisions; not the parser's forms of characters or the
+  automata.
+- **Other functions by a pattern, as `regexp_count`, `regexp_instr`,
+  `regexp_substr` or `regexp_split_to_table`.** PostgreSQL compiles a
+  pattern without its groups for each call that asks for none, as for
+  `~` and `regexp_like`, and with them for the others; such a function
+  takes the pattern compiled the same way. Its new call, for the
+  matches after the first or for whether a match exists, touches the
+  search of the match; not the parser, the automata, the tree or the
+  division.
+- **What a pattern compiled without its groups takes.** The parser and
+  its forms, the recognizer of the forms and the corpus of answers;
+  not the automata, the tree or the division, as a pattern without
+  groups is one plain part.
 - **A C API.** Entry points in the C API of Tessera over this crate's
   calls; of this crate, only what a caller that keeps compiled values
   needs to bound them, as the memory they hold.

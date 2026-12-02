@@ -30,6 +30,7 @@ pub fn pg_regex::Regex::find_batch(&self, haystacks: &[&[u8]], scratch: &mut [u6
 pub fn pg_regex::Regex::groups(&self) -> usize
 pub fn pg_regex::Regex::memory_usage(&self) -> usize
 pub fn pg_regex::Regex::new(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>
+pub fn pg_regex::Regex::new_without_groups(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>
 pub const fn pg_regex::Regex::scratch_words(longest: usize) -> usize
 pub struct pg_regex::Replacement
 impl pg_regex::Replacement

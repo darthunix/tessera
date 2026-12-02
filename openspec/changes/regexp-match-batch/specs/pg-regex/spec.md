@@ -5,11 +5,13 @@ The crate SHALL compile a pattern for a test of a match, a
 [`Regex`](../../../crates/pg-regex/src/lib.rs) made by its constructor
 `new_without_groups`, whose documentation holds its rules, its groups
 read as groups that do not capture, as PostgreSQL compiles a pattern
-whose caller asks for no piece of the match. It SHALL take every
-pattern `Regex::new` takes, and the patterns `Regex::new` refuses only
-for the division of a match among groups, a quantified group that
-captures and `|` over a group that captures, within the limits of
-`Regex::new` but that of the groups; it SHALL refuse every other. The
+whose caller asks for no piece of the match. Within its limits it
+SHALL take every pattern of a form `Regex::new` takes, and the patterns
+`Regex::new` refuses only for the division of a match among groups, a
+quantified group that captures and `|` over a group that captures; it
+SHALL refuse every other. Its limits are those of `Regex::new` but that
+of the groups; as they bound other automata, a pattern near a limit may
+be taken one way and refused the other. The
 value SHALL be an ordinary `Regex` with no group: its `groups` SHALL be
 0, and its answer for a string of valid UTF-8 without U+0000 SHALL be
 whether the string holds a match and, in `get(0)`, the bounds of the
@@ -61,4 +63,5 @@ bounds for a group.
   drawn at random, ASCII and multibyte UTF-8
 - **THEN** whether each string holds a match, and the bounds of the
   match, are what the reference apart from the engine says
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::a_test_answers_as_the_model`

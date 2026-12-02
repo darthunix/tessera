@@ -42,7 +42,7 @@
       assertions compares every row the crate computes and
       `tessera_test_kernels_module_regexp()` runs the step through both
       paths; no mutants, as the diff holds no Rust
-- [ ] 2.3 `pg-regex`: first the diagnosis the rules of contracts ask of
+- [x] 2.3 `pg-regex`: first the diagnosis the rules of contracts ask of
       a second departure over the boundary of `pg-regex-boundary`: each
       public item of the crate, and whether a caller other than Tessera
       needs it, written into the pull request's Architecture; if the
