@@ -41,7 +41,11 @@ reserves the prefix `tessera`: a value given before the module loads (the
 configuration file, `ALTER SYSTEM`, a `SET` before `LOAD`) is kept (see
 [bridge.md](bridge.md)). Every one of them, `tessera.enable` too, can
 change a plan, and `EXPLAIN (SETTINGS)` lists those not at their
-defaults. The gates and switches:
+defaults, but `tessera.regexp_compile_rows`, which no plan depends on:
+it says when the kernels' module compiles a pattern of `regexp_replace`
+([kernels.md](kernels.md), "Text"), and the nodes' module defines it so
+that a value given before the modules load is kept. The gates and
+switches:
 
 | Parameter | Default | What it decides |
 |---|---|---|
@@ -50,6 +54,7 @@ defaults. The gates and switches:
 | `tessera.index_min_correlation` | 0.8 | correlation an index's order must have with the table's for the node to take its rows (Index mode) |
 | `tessera.index_min_rows` | 1000 | rows an index scan must give for the node to take it, a limit counted (Index and Index-only modes) |
 | `tessera.join_bloom_ratio` | 0.5 | share of probe rows with a pair below which a hash join builds a Bloom filter |
+| `tessera.regexp_compile_rows` | 1024 | rows of a pattern of `regexp_replace` the core's function computes in a process before the crate `pg-regex` compiles it; at least 1; no plan changes |
 
 The parameters of the planner's cost models, `tessera.scan_page_cost`,
 `tessera.join_build_cost`, `tessera.agg_kernel_share` and the rest, are

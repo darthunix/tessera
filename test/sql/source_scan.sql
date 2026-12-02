@@ -788,6 +788,37 @@ SELECT tessera_test_scan_source_asks();
 -- and its groups are the heap's.
 SELECT source_same('SELECT s, lower(n), count(*) FROM ft_bytes GROUP BY s, lower(n)');
 SELECT tessera_test_scan_source_asks();
+-- spec: regexp-functions/Query 29's key
+-- regexp_replace reads s in the bytes form, the strings of up to 10 000
+-- bytes and the empty ones among them: query 29's key, which none of the
+-- source's strings match, and a pattern of their digits and x's. The
+-- setting is 1 and each pattern is first computed over a table of one
+-- row, so that the crate pg-regex computes the source's rows, which a
+-- build with assertions compares with the core's function. The groups are
+-- the heap's, and no Datum value of s is asked.
+SET tessera.regexp_compile_rows = 1;
+CREATE TABLE regexp_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
+SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'), count(*)
+                      FROM regexp_warm GROUP BY 1) AS q;
+SELECT count(*) FROM (SELECT regexp_replace(u, '^([0-9]+)(x*)$', '<\1>'), count(*)
+                      FROM regexp_warm GROUP BY 1) AS q;
+SELECT tessera_test_scan_source_asks();
+-- The crate computed rows of the source: its count of rows grew.
+\set kernels_module_test :libdir '/tessera_kernels_module_test' :dlsuffix
+CREATE FUNCTION regexp_crate_rows() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
+LANGUAGE C STRICT;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT source_same('SELECT regexp_replace(s, ''^https?://(?:www\.)?([^/]+)/.*$'', ''\1'') AS k,
+                           avg(length(s)), count(*) FROM ft_bytes GROUP BY 1');
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+DROP FUNCTION regexp_crate_rows();
+SELECT tessera_test_scan_source_asks();
+SELECT source_same('SELECT regexp_replace(s, ''^([0-9]+)(x*)$'', ''<\1>'') AS k, count(*)
+                    FROM ft_bytes GROUP BY 1');
+SELECT tessera_test_scan_source_asks();
+DROP TABLE regexp_warm;
+RESET tessera.regexp_compile_rows;
 ALTER FOREIGN TABLE ft_bytes OPTIONS (SET bytes 'twice');
 SELECT source_same('SELECT n, count(*) FROM ft_bytes GROUP BY n');
 SELECT tessera_test_scan_source_asks();

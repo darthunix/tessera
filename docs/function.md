@@ -137,6 +137,14 @@ their bytes are the Rust kernels' (`tessera/text.h`, [kernels.md](kernels.md)),
 a batch a call, a compressed or external string detoasted here for its row
 and handed back alone, and the characters of a multibyte encoding other
 than UTF-8 counted by the core's functions a row;
+`regexp_replace(text, text, text)` with a column and a pattern and a
+replacement that are not columns, as a text value under
+`TESS_FUNCTION_DETERMINISTIC_COLLATION` (`kernels/regexp.c`): the crate
+`pg-regex` computes a pattern's rows a word of 64 at a time once the
+core's `textregexreplace_noopt` has computed its first
+`tessera.regexp_compile_rows` rows in the process, and the core's
+function a row at a time computes what the crate does not take, a
+pattern it refuses among them ([kernels.md](kernels.md), "Text");
 the date functions in every shape: `date_pli`, `date_mii` (a date plus or
 minus days, an infinite date kept, 22008 "date out of range" past the
 dates) and `date_mi` (the days between, "cannot subtract infinite dates")

@@ -32,7 +32,9 @@ is not deterministic SHALL leave the whole expression to the core.
   batches, by
   `regexp_replace(col, '^https?://(?:www\.)?([^/]+)/.*$', '\1')`
 - **THEN** its groups are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Query 29's key`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Query 29's key`
 
 #### Scenario: Matches and replacements
 - **WHEN** queries compute `regexp_replace` of a column with patterns
@@ -40,24 +42,29 @@ is not deterministic SHALL leave the whole expression to the core.
   match empty, or do not match, and replacements with `\1` to `\9`,
   `\&`, `\\`, a `\` before another character and none
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Matches and replacements`
 
 #### Scenario: Patterns the crate does not take, or that change
 - **WHEN** a query computes `regexp_replace` with a pattern of a form
   the crate does not take, such as a back reference, and a prepared
   query with 40 patterns given by a parameter in turns
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Patterns the crate does
+  not take, or that change`
 
 #### Scenario: The core's errors
 - **WHEN** a query computes `regexp_replace` with an invalid pattern,
   once over rows and once over a table with no row; under a collation
   that is not deterministic; and with no collation, a column of
   collation `"C"` against a pattern that a subquery takes from a
-  column of collation `"POSIX"`
+  column of collation `"POSIX"`, in an expression whose result needs
+  no collation, as its length
 - **THEN** the first raises the core's error and SQLSTATE, the second
   raises none, and the others the core's errors
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The core's errors`
 
 #### Scenario: A server not in UTF-8
 - **WHEN** a database whose encoding is not UTF-8 computes
@@ -79,13 +86,15 @@ SHALL be the same whatever its value.
   modules
 - **THEN** it shows 1024, takes 1, refuses 0 with the core's error of
   a value out of range, and the new session shows 5
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The setting's values`
 
 #### Scenario: The same results at any value
 - **WHEN** a query computes `regexp_replace` over several batches with
   the setting at 1 and at its default
 - **THEN** its results are those of the core in both
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The same results at any value`
 
 ### Requirement: The entry points of regular expressions
 The entry points `tess_regex_compile`, `tess_regex_free`,

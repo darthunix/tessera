@@ -45,7 +45,9 @@ kernels of the function registry. Any other clause runs row by row inside
 expressions, `upper` and `lower`, string concatenation, `md5`,
 `date_trunc` of a date, `round` of a numeric, interval comparisons, and
 text ordering comparisons under a collation; the suite's `row` lines list
-those it checks.
+those it checks. Of the regular expressions, only `regexp_replace(text,
+text, text)` of a column, by a pattern and a replacement that are not
+columns, runs in batches ([function.md](function.md)).
 
 ## Aggregation
 
@@ -176,7 +178,9 @@ named below.
   or more than 31 `%`, a comparison of two columns, of floating-point
   numbers or of the order of strings, a `timestamp` compared with a
   `timestamptz`, and clauses on strings under a nondeterministic
-  collation (case "Clauses left to the filter").
+  collation (case "Clauses left to the filter"); `TessFilter` computes
+  `regexp_replace(text, text, text)` of a column in batches over its
+  bytes, the other regular expressions row by row.
 - **Skipping by the footer** is by whole groups of rows only: no page
   index, no Bloom filter, no row skipped inside a group. Of strings only
   the emptiness of the least and greatest values is used, for `= ''`

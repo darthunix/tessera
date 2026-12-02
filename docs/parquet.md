@@ -213,7 +213,10 @@ comparison of floating-point numbers, of booleans or of the order of
 strings, a `timestamp` compared with a `timestamptz`, and any clause on
 strings under a nondeterministic collation. `EXPLAIN` shows the
 clauses the source checks as `Source Exact` and those left as the
-filter's `Filter`.
+filter's `Filter`. Of the regular expressions, `regexp_replace(text,
+text, text)` of a column, by a pattern and a replacement that are not
+columns, is computed in batches over the column's bytes, in a clause as
+in an output ([function.md](function.md)); the others row by row.
 
 ## Groups of rows skipped
 

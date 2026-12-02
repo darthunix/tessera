@@ -13,9 +13,13 @@
 /* The entry points of the linked Rust kernels, installed in the bridge. */
 extern const TessKernelOps tess_kernel_ops;
 
-/* The text, date, numeric and float functions (text.c, date.c, numeric.c, float.c), registered with the others. */
+/*
+ * The text, regexp_replace, date, numeric and float functions (text.c,
+ * regexp.c, date.c, numeric.c, float.c), registered with the others.
+ */
 struct TessFunctionRegistryOps;
 extern void tess_register_text_functions(const struct TessFunctionRegistryOps *functions);
+extern void tess_register_regexp_functions(const struct TessFunctionRegistryOps *functions);
 extern void tess_register_date_functions(const struct TessFunctionRegistryOps *functions);
 extern void tess_register_numeric_functions(const struct TessFunctionRegistryOps *functions);
 extern void tess_register_float_functions(const struct TessFunctionRegistryOps *functions);
@@ -91,8 +95,8 @@ tess_scratch_mask(uint64 *local, Size local_size, int nrows)
 }
 
 /*
- * The strings of the text functions (text.c), shared with the other
- * functions of strings.
+ * The strings of the text functions (text.c), shared with regexp_replace
+ * (regexp.c).
  *
  * A string's bytes: in place, or of a detoasted copy when compressed or
  * external, which the caller frees after the row (tess_string_free): the
