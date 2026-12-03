@@ -7,6 +7,14 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-03, ClickBench against pg_duckdb at equal
+  memory](2026-12-03-clickbench-equal-memory/README.md): every query of
+  ClickBench over `hits.parquet`, Tessera at `main` 38d89d42 against
+  pg_duckdb, Tessera with 4 GB for its hash tables and pg_duckdb with
+  4 GB, cycles by pg_pmu;
+  Tessera at 1.19 times pg_duckdb's cycles by the geometric mean of 43
+  queries, 1.20 over the 42 counted on 2026-11-29, then 1.41; Apple M5
+  Pro, PostgreSQL 19rc2.
 - [2026-12-02, filters and matches by a pattern in batches,
   `regexp-match-batch`](2026-12-02-regexp-match-batch/README.md):
   the family `regexp`'s filters by `~`, `!~` and `regexp_like`, its

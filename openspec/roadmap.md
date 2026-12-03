@@ -856,20 +856,15 @@ Tessera's entry of ClickBench over its Parquet files.
   (`docs/benchmarks/2026-11-29-clickbench-equal-memory`): 1.41 times
   pg_duckdb's cycles over 42 queries; past 2 times Q23, Q12, Q11, Q3,
   Q30, Q8, Q36, Q15, Q6, Q26 and Q27; Q29 past the timeout of 60 s.
-  After `regexp-replace-batch`, counted in
-  `docs/benchmarks/2026-12-02-regexp-replace-batch`, Q29 takes 103.8
-  billion cycles, 0.66 times pg_duckdb's 157.0, in 23.1 s.
-  After `parquet-forward-gaps`, counted in
-  `docs/benchmarks/2026-11-29-parquet-forward-gaps`, Q23 takes 2.01
-  times pg_duckdb's cycles, Q22 1.27 and Q24 0.53; after
-  `parquet-clause-pass`, counted in
-  `docs/benchmarks/2026-11-29-parquet-clause-pass`, Q23 0.73 and Q22
-  0.82, which would put that geometric mean near 1.30. The machine,
-  c6a.4xlarge, and who runs it are open. Two stages of that
-  plan were left to this entry when the change closed:
-  the times of the 18 queries that filter on a string and of the 15
-  that group by one, Tessera on against Tessera off and pg_duckdb; every
-  query has been counted by instructions since
+  The same count of 2026-12-03, at `main` 38d89d42
+  (`docs/benchmarks/2026-12-03-clickbench-equal-memory`): 1.19 times
+  pg_duckdb's cycles over 43 queries, 1.20 over those 42; past 2 times
+  Q3 3.40, Q30 2.55, Q36 2.28 and Q6 2.13; Q23 0.88, Q22 0.83, Q24 0.53
+  and Q29 0.66. The machine, c6a.4xlarge, and who runs it are open.
+  Two stages of that plan were left to this entry when the change
+  closed: the times of the 18 queries that filter on a string and of
+  the 15 that group by one, Tessera on against Tessera off and
+  pg_duckdb; every query has been counted by instructions since
   (`docs/benchmarks/2026-11-23-text-keys-by-bytes-form`,
   `docs/benchmarks/2026-11-24-text-keys-by-bytes-keys`), none timed.
 - **Depends on:** nothing.

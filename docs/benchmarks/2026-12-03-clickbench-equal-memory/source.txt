@@ -1,0 +1,28 @@
+HEAD 38d89d4231e9
+command run
+modes on
+workers 0
+work_mem 2GB
+timeout 60 s
+deadline 300 s
+tries 5
+counters true
+duckdb threads Some(1)
+pg_config tessera-duckdb/target/pg19/bin/pg_config
+postgres PostgreSQL 19rc2
+pg_duckdb 1.2.0
+started 2026-12-03 08:02:58.801796+07
+power AC Power
+load average { 3.82 1.86 1.36 }
+rows 99997496
+files:
+   14779976446  tessera-duckdb/target/clickbench-one/hits.parquet
+sha256:
+  617a8436dada4369312c99ba4a2ebba226907fc58189b52ac2d9a6a3e05ff596  tessera-duckdb/target/pg19/lib/postgresql/tessera.dylib
+  b32a06f1b003f7048c33d8c44461b638e3dc7ddac9b986693696fc29185a7a45  tessera-duckdb/target/pg19/lib/postgresql/tessera_nodes.dylib
+  8219a2dc5afc90e4008f4d9c58fb55ed16b9b1807d03ccc62e038ef022b59fce  tessera-duckdb/target/pg19/lib/postgresql/tessera_kernels.dylib
+  ee622c902e5329fe3126462ce6e64588bd26da6baad585de8967d709d18b4c66  tessera-duckdb/target/pg19/lib/postgresql/libtessera_runtime.a
+  baf397782b4b548ddaf2107aeffb4265eb98ccc920f2485aa393ce63b50b2da1  tessera-duckdb/target/pg19/bin/postgres
+  28f954dc328d8ea0420a434533a4fcb7e46becd86c9c07c10d7bb12dbf3af4d1  tessera-duckdb/target/pg19/lib/postgresql/tessera_parquet.dylib
+  68e1a1e2bffadf3b73411a34f71671471e50e7e254845743115a26d8659ce232  tessera-duckdb/target/pg19/lib/postgresql/pg_duckdb.dylib
+  b88932717e6fbc4012cceb9d5400e04a3a90bdbd29b45f0b5564759940f1370f  tessera-duckdb/target/pg19/lib/postgresql/pg_pmu.dylib
