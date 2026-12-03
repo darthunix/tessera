@@ -674,6 +674,16 @@ mod tests {
             verdict(rows("{1}"), Outcome::Timeout).kind(),
             "timeout without Tessera only"
         );
+        for code in ["22012", "53200"] {
+            assert_eq!(
+                verdict(error(code), Outcome::Timeout).kind(),
+                "timeout without Tessera only"
+            );
+        }
+        assert_eq!(
+            verdict(Outcome::Timeout, error("22012")).kind(),
+            "timeout with Tessera only"
+        );
         assert_eq!(
             verdict(error("XX000"), Outcome::Timeout).kind(),
             "internal error"
