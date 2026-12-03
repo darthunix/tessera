@@ -99,15 +99,26 @@ pub fn every_bound(regex: &Regex, length: usize, matches: usize) -> Count {
 /// The most steps the crate promises for a sizing or a write of
 /// `replacement` over `strings` strings whose replaced strings are
 /// `written` bytes: a step a byte, and for each string a step and one for
-/// each part of the replacement.
+/// each part of the replacement. Of every match replaced, the steps of the
+/// replacement past those of the search, `strings` the matches replaced
+/// and `written` the bytes given.
 #[must_use]
 pub fn replacement_bound(replacement: &Replacement, strings: usize, written: usize) -> u64 {
     written as u64 + strings as u64 * (1 + replacement.parts() as u64)
 }
 
+/// The budget of the replacement of every match of a string of `length`
+/// bytes, the most steps its matches and the parts of `replacement` take
+/// together: 64 a byte and one, and the parts of one match, so that the
+/// replacement of one match always fits.
+#[must_use]
+pub fn every_replacement_bound(replacement: &Replacement, length: usize) -> u64 {
+    64 * (length as u64 + 1) + replacement.parts() as u64
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Count, bound, counted, every_bound, replacement_bound};
+    use super::{Count, bound, counted, every_bound, every_replacement_bound, replacement_bound};
     use crate::{CallError, Captures, Regex, Replacement};
 
     /// The work of one call over `haystacks`, its scratch area left as
@@ -1072,6 +1083,278 @@ mod tests {
         for (pattern, hay) in &given_up {
             let (_, error, _) = every(pattern, hay.as_bytes(), 0);
             assert_eq!(error, Some(CallError::GaveUp), "{pattern:?}");
+        }
+    }
+
+    /// The string `replacing` gives for every match of `pattern` over
+    /// `hay` from its character `start`, its scratch area left as full as
+    /// it can be, within `budget`: the bytes given, the error that ended
+    /// them if any, and the work, which the budget is charged.
+    fn replaced_within(
+        pattern: &str,
+        replacing: &str,
+        hay: &[u8],
+        start: usize,
+        budget: u64,
+    ) -> (Vec<u8>, Option<CallError>, Count) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let replacing = Replacement::new(replacing);
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(hay.len())];
+        let mut left = budget;
+        let mut given = Vec::new();
+        let (done, count) = counted(|| {
+            replacing.replace_every(&regex, hay, start, &mut scratch, &mut left, |piece| {
+                given.extend_from_slice(piece);
+            })
+        });
+        assert_eq!(
+            left,
+            budget.saturating_sub(count.steps + count.words),
+            "{pattern:?}"
+        );
+        (given, done.err(), count)
+    }
+
+    /// The count of every match replaced: the search's, then a step a
+    /// match and a part, and a step a byte given. `x*` over `ab` with `-`:
+    /// the 8 steps and the word of its matches, three matches of one part,
+    /// 6, and the bytes of `-a-b-`, 5. `b` over `abc` with `<\&>`: the scan
+    /// to the candidate at 1, 1, and its walk, 3; for the second search, the
+    /// word of the marks cleared and the walk back from the end down to 2,
+    /// 2; a match of three parts, 4; and `a<b>c`, 5. With no match, the
+    /// string itself: `z` over `ab`, the scan of the string, 2, and its
+    /// bytes, 2; `^x*` from the character 1 of `xxy`, no search, and its
+    /// bytes, 3.
+    #[test]
+    fn the_count_of_every_replacement() {
+        let count = |steps, words| Count { steps, words };
+        let replaced = |pattern, replacing, hay: &str, start| {
+            let (given, error, work) =
+                replaced_within(pattern, replacing, hay.as_bytes(), start, u64::MAX);
+            (String::from_utf8(given).expect("UTF-8"), error, work)
+        };
+        let kept = |given: &str, work| (given.to_string(), None, work);
+        assert_eq!(replaced("x*", "-", "ab", 0), kept("-a-b-", count(19, 1)));
+        assert_eq!(
+            replaced("b", r"<\&>", "abc", 0),
+            kept("a<b>c", count(4 + 2 + 4 + 5, 1))
+        );
+        assert_eq!(replaced("z", "-", "ab", 0), kept("ab", count(4, 0)));
+        assert_eq!(replaced("^x*", "-", "xxy", 1), kept("xxy", count(3, 0)));
+    }
+
+    /// `(x)(y*)` over 1 000 `x` has 1 000 matches of one `x`, group 2 empty
+    /// in each. With `<\2>`, three parts, the string is kept: its work is
+    /// that of its matches, 4 steps a match and a step a byte of the 2 000
+    /// given. With 2 000 `\2`, 2 001 steps a match, the matches share
+    /// 64 * 1 001 + 2 000 steps, 66 064: 33 are replaced, 66 033 steps, and
+    /// the string is given up before the replacement of the 34th, after its
+    /// search, within the bound of 34 matches.
+    #[test]
+    fn a_replacement_of_many_parts_over_many_matches() {
+        let hay = [b'x'; 1000];
+        let (found, error, search) = every("(x)(y*)", &hay, 0);
+        assert_eq!((found.len(), error), (1000, None));
+        let (given, error, work) = replaced_within("(x)(y*)", r"<\2>", &hay, 0, u64::MAX);
+        assert_eq!((given, error), (b"<>".repeat(1000), None));
+        assert_eq!(
+            work,
+            Count {
+                steps: search.steps + 1000 * 4 + 2000,
+                words: search.words,
+            }
+        );
+        let first = first_matches("(x)(y*)", &hay, 34);
+        let many = r"\2".repeat(2000);
+        let (_, error, work) = replaced_within("(x)(y*)", &many, &hay, 0, u64::MAX);
+        assert_eq!(error, Some(CallError::GaveUp));
+        assert_eq!(
+            work,
+            Count {
+                steps: first.steps + 33 * 2001,
+                words: first.words,
+            }
+        );
+        let budget = every_replacement_bound(&Replacement::new(&many), hay.len());
+        assert_eq!(budget, 66_064);
+        let regex = Regex::new("(x)(y*)").expect("a pattern of the forms");
+        let most = every_bound(&regex, hay.len(), 34);
+        assert!(first.steps <= most.steps && first.words <= most.words);
+    }
+
+    /// The work of the search of the first `k` matches of `pattern` over
+    /// `hay`, each a match.
+    fn first_matches(pattern: &str, hay: &[u8], k: usize) -> Count {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(hay.len())];
+        let mut budget = u64::MAX;
+        let (_, work) = counted(|| {
+            let mut matches = regex.matches(hay, 0, &mut scratch, &mut budget);
+            for _ in 0..k {
+                assert!(matches!(matches.next_match(), Ok(Some(_))));
+            }
+        });
+        work
+    }
+
+    /// The budget of the replacement to its last step, `64 * (n + 1) + p`
+    /// for a string of `n` bytes and a replacement of `p` parts. The
+    /// replacement of one match always fits: `x*` over the empty string,
+    /// and `(x)(y*)` over `x`, are kept with 2 000 `\2`. A string of `n`
+    /// bytes has at most `n + 1` matches, so 63 parts, 64 steps a match,
+    /// always fit: `x*` over 1 000 `y` has 1 001 empty matches, and is kept
+    /// with 63 `\2`. With 64, 65 steps a match, 986 matches are replaced,
+    /// 64 090 steps of the 64 128, and the string is given up before the
+    /// 987th: over `x*` and 1 000 `y`, its pieces of a `y` before the second
+    /// to the 986th given; over `(x)(y*)` and 1 000 `x`, nothing else.
+    /// `x*` over `y`, two matches, takes 126 parts, 254 steps of the 254,
+    /// and is given up with 127 before the second match.
+    #[test]
+    fn the_budget_of_the_replacement() {
+        let many = r"\2".repeat(2000);
+        let (given, error, _) = replaced_within("x*", &many, b"", 0, u64::MAX);
+        assert_eq!((given, error), (vec![], None));
+        let (given, error, work) = replaced_within("(x)(y*)", &many, b"x", 0, u64::MAX);
+        let first = first_matches("(x)(y*)", b"x", 1);
+        assert_eq!((given, error), (vec![], None));
+        assert_eq!(work.steps, first.steps + 2001);
+        let y = [b'y'; 1000];
+        let (given, error, _) = replaced_within("x*", &r"\2".repeat(63), &y, 0, u64::MAX);
+        assert_eq!((given, error), (y.to_vec(), None));
+        let (_, error, work) = replaced_within("x*", &r"\2".repeat(64), &y, 0, u64::MAX);
+        let first = first_matches("x*", &y, 987);
+        assert_eq!(error, Some(CallError::GaveUp));
+        assert_eq!(
+            work,
+            Count {
+                steps: first.steps + 986 * 65 + 985,
+                words: first.words,
+            }
+        );
+        let x = [b'x'; 1000];
+        let (_, error, work) = replaced_within("(x)(y*)", &r"\2".repeat(64), &x, 0, u64::MAX);
+        let first = first_matches("(x)(y*)", &x, 987);
+        assert_eq!(error, Some(CallError::GaveUp));
+        assert_eq!(
+            work,
+            Count {
+                steps: first.steps + 986 * 65,
+                words: first.words,
+            }
+        );
+        let first = first_matches("x*", b"y", 2);
+        let (given, error, work) = replaced_within("x*", &r"\2".repeat(126), b"y", 0, u64::MAX);
+        assert_eq!((given, error), (b"y".to_vec(), None));
+        assert_eq!(work.steps, first.steps + 2 * 127 + 1);
+        let (_, error, work) = replaced_within("x*", &r"\2".repeat(127), b"y", 0, u64::MAX);
+        assert_eq!(error, Some(CallError::GaveUp));
+        assert_eq!(work.steps, first.steps + 128);
+    }
+
+    /// A budget that leaves nothing right before a unit of every match
+    /// replaced does not start it, and the string is not finished; one
+    /// that leaves a step runs it whole. `x` by `^x` and ten `\&`: the
+    /// search, the comparison of `x`, 2; the match's step; then ten parts,
+    /// each a step and its piece of one byte, 23 steps in all; before the
+    /// match's step, before the fifth part, and before its piece. `b` over
+    /// `abc` with `\&`: the search, 4, and the match's step, then the
+    /// piece `a` before the match; and the piece `c` after the last match,
+    /// the string's last unit, past the second search.
+    #[test]
+    fn a_budget_before_each_unit_of_every_replacement() {
+        let ten = r"\&".repeat(10);
+        assert_eq!(
+            replaced_within("^x", &ten, b"x", 0, u64::MAX),
+            (
+                b"x".repeat(10),
+                None,
+                Count {
+                    steps: 23,
+                    words: 0
+                }
+            )
+        );
+        for (pattern, replacing, hay, before, last) in [
+            ("^x", ten.as_str(), "x", 2, false),
+            ("^x", &ten, "x", 11, false),
+            ("^x", &ten, "x", 12, false),
+            ("b", r"\&", "abc", 5, false),
+            ("b", r"\&", "abc", 11, true),
+        ] {
+            let hay = hay.as_bytes();
+            let (_, error, work) = replaced_within(pattern, replacing, hay, 0, before);
+            assert_eq!(
+                (error, work.steps + work.words),
+                (Some(CallError::BudgetSpent), before),
+                "{pattern:?} with nothing left"
+            );
+            let (_, error, work) = replaced_within(pattern, replacing, hay, 0, before + 1);
+            let left = (!last).then_some(CallError::BudgetSpent);
+            assert_eq!(
+                (error, work.steps + work.words),
+                (left, before + 1),
+                "{pattern:?} with a step left"
+            );
+        }
+    }
+
+    /// The strings of `haystacks` a call of `pattern` finishes within
+    /// `budget`, every match of each from its character `start` replaced by
+    /// `replacing`, one string after another over one scratch area, a
+    /// string given up finished; and the call's work, which the budget is
+    /// charged down to 0.
+    fn replaced_batch(
+        pattern: &str,
+        replacing: &str,
+        haystacks: &[&[u8]],
+        start: usize,
+        budget: u64,
+    ) -> (usize, u64) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let replacing = Replacement::new(replacing);
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
+        let mut left = budget;
+        let (finished, count) = counted(|| {
+            for (finished, hay) in haystacks.iter().enumerate() {
+                match replacing.replace_every(&regex, hay, start, &mut scratch, &mut left, |_| {}) {
+                    Ok(()) | Err(CallError::GaveUp) => {}
+                    Err(error) => {
+                        assert_eq!(error, CallError::BudgetSpent, "{pattern:?}");
+                        return finished;
+                    }
+                }
+            }
+            haystacks.len()
+        });
+        let work = count.steps + count.words;
+        assert_eq!(left, budget.saturating_sub(work), "{pattern:?} at {budget}");
+        (finished, work)
+    }
+
+    /// A budget of the whole work of a batch's every match replaced
+    /// finishes every string, strings given up by the walks and by the
+    /// replacement among them, as giving up does no step.
+    #[test]
+    fn a_budget_of_the_whole_work_of_every_replacement() {
+        let late = "x".repeat(64);
+        let long = "x".repeat(1000);
+        let many = r"\2".repeat(2000);
+        let cases: [(&str, &str, Vec<&[u8]>, usize); 5] = [
+            ("x*", "-", vec![b"ab", b"", "é".as_bytes()], 0),
+            ("x*", r"<\&>", vec![b"ab", b"", "é".as_bytes()], 2),
+            ("b", r"\&", vec![b"abc", b"b"], 0),
+            ("x[^y]*z|x", r"<\&>", vec![b"xx", late.as_bytes()], 0),
+            ("(x)(y*)", &many, vec![b"", long.as_bytes()], 0),
+        ];
+        for (pattern, replacing, haystacks, start) in cases {
+            let (finished, work) = replaced_batch(pattern, replacing, &haystacks, start, u64::MAX);
+            assert_eq!(finished, haystacks.len(), "{pattern:?}");
+            assert_eq!(
+                replaced_batch(pattern, replacing, &haystacks, start, work),
+                (haystacks.len(), work),
+                "{pattern:?}"
+            );
         }
     }
 

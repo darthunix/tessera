@@ -16,11 +16,19 @@
 //! two past it, lies within the string after the one before it, within
 //! the bound of every match, and over short strings of valid UTF-8 is the
 //! model's, or the first ones of a string given up; from 0, the first is
-//! the batch's answer.
+//! the batch's answer. Every match is replaced too, in the two calls a
+//! caller makes, one that counts the bytes and one that copies them within
+//! the steps the first took: both give the same pieces and the same error,
+//! their work is the search's and the replacement's, the string given up
+//! only past a budget; and the string is the one rebuilt from the matches
+//! found, each replaced as the batch's write replaces it, and over short
+//! strings of valid UTF-8 the model's.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pg_regex::count::{bound, counted, every_bound, replacement_bound};
+use pg_regex::count::{
+    Count, bound, counted, every_bound, every_replacement_bound, replacement_bound,
+};
 use pg_regex::model::Model;
 use pg_regex::{CallError, Captures, RefusalKind, Regex, Replacement};
 
@@ -30,6 +38,10 @@ const MODEL_CHARS: usize = 80;
 
 /// The strings of a batch, at most.
 const STRINGS: usize = 8;
+
+/// The rebuilt string writes the whole string for each match: it is
+/// checked over strings of up to this many bytes.
+const REBUILT_BYTES: usize = 256;
 
 /// The bytes after `data`'s first, as many as that byte says, and the
 /// rest. A first byte of 255 is followed by two more, a longer length,
@@ -230,12 +242,23 @@ fn check(
             .matches(hay, 0, &mut scratch, &mut budget)
             .next_match();
         assert_eq!(first, Ok(answer.matched().then_some(*answer)));
-        every(regex, model, pattern, hay, drawn_start(drawn, index, hay));
+        let start = drawn_start(drawn, index, hay);
+        every(regex, model, pattern, &replacing, replacement, hay, start);
     }
 }
 
-/// The checks of every match of `hay` from its character `start`.
-fn every(regex: &Regex, model: &Model, pattern: &str, hay: &[u8], start: usize) {
+/// The checks of every match of `hay` from its character `start`, and of
+/// the string with every match replaced by `replacing`, read from
+/// `replacement`.
+fn every(
+    regex: &Regex,
+    model: &Model,
+    pattern: &str,
+    replacing: &Replacement,
+    replacement: &str,
+    hay: &[u8],
+    start: usize,
+) {
     let mut scratch = vec![u64::MAX; Regex::scratch_words(hay.len())];
     let mut budget = u64::MAX;
     let mut found = Vec::new();
@@ -289,5 +312,77 @@ fn every(regex: &Regex, model: &Model, pattern: &str, hay: &[u8], start: usize) 
             None => assert_eq!(found, expected, "{pattern:?} on {text:?} from {start}"),
             Some(_) => assert_eq!(found[..], expected[..given], "{pattern:?} on {text:?}"),
         }
+    }
+
+    // Every match replaced: one call counts the bytes, the other copies
+    // them within the steps the first took, over the scratch area it left.
+    let mut length = 0;
+    let mut counting = u64::MAX;
+    let (sized, replaced) = counted(|| {
+        replacing.replace_every(regex, hay, start, &mut scratch, &mut counting, |piece| {
+            length += piece.len();
+        })
+    });
+    assert_eq!(u64::MAX - counting, replaced.steps + replaced.words);
+    let mut copying = u64::MAX - counting;
+    let mut copied = Vec::with_capacity(length);
+    let again = replacing.replace_every(regex, hay, start, &mut scratch, &mut copying, |piece| {
+        copied.extend_from_slice(piece);
+    });
+    assert_eq!((again, copying, copied.len()), (sized, 0, length));
+    // The replacement's own budget gives the string up only where the
+    // matches found do not fit it; else the work is the search's, a step a
+    // match and a part, and a step a byte given.
+    let each = replacement_bound(replacing, 1, 0);
+    let most = every_replacement_bound(replacing, hay.len());
+    if found.len() as u64 * each <= most {
+        assert_eq!(sized.err(), error, "{pattern:?} {replacement:?}");
+        let expected = Count {
+            steps: work.steps + replacement_bound(replacing, found.len(), length),
+            words: work.words,
+        };
+        assert_eq!(replaced, expected);
+    } else {
+        assert_eq!(sized, Err(CallError::GaveUp), "{pattern:?} {replacement:?}");
+        assert!(replaced.steps <= work.steps + most + length as u64);
+        assert!(replaced.words <= work.words);
+    }
+    if sized.is_err() {
+        return;
+    }
+    if hay.len() <= REBUILT_BYTES {
+        // The string rebuilt from the matches found: the bytes between
+        // them, and each match's replacement, which the batch's write gives
+        // between the bytes before the match and those after it.
+        let mut rebuilt = Vec::new();
+        let mut at = 0;
+        for captures in &found {
+            let whole = captures.get(0).expect("a match");
+            rebuilt.extend_from_slice(&hay[at..whole.start]);
+            let (one, _) = replacing
+                .length(&[hay], &[*captures], &mut { u64::MAX })
+                .expect("a slot");
+            let mut alone = vec![0; one];
+            replacing
+                .write(&[hay], &[*captures], one, &mut alone, &mut [0], &mut {
+                    u64::MAX
+                })
+                .expect("a buffer of the length");
+            rebuilt.extend_from_slice(&alone[whole.start..one - (hay.len() - whole.end)]);
+            at = whole.end;
+        }
+        rebuilt.extend_from_slice(&hay[at..]);
+        assert_eq!(copied, rebuilt, "{pattern:?} {replacement:?}");
+    }
+    if let Some(text) = text
+        && !text.contains('\0')
+        && text.chars().count() <= MODEL_CHARS
+    {
+        let expected = model.replace_every(text, start, replacement);
+        assert_eq!(
+            copied,
+            expected.as_bytes(),
+            "{pattern:?} {replacement:?} on {text:?} from {start}"
+        );
     }
 }

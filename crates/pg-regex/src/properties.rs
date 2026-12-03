@@ -234,13 +234,20 @@ fn every(
 /// pattern compiled with the automata of the right sides forward and
 /// without them, over a scratch area left full, against the model: the
 /// model's matches, or, for a string given up, the model's first ones
-/// before the error; the work within the bound of every match.
+/// before the error; the work within the bound of every match. And every
+/// match replaced by `replacement`, in two calls as a caller that keeps
+/// the string makes them, one that counts the bytes and one that copies
+/// them within the steps the first took, over the scratch area the first
+/// left: the model's string, or the same string given up; the work that
+/// of the matches, a step a match and a part, and a step a byte given.
 fn every_as_the_model(
     regexes: &[Regex],
     model: &Model,
     pattern: &str,
     texts: &[(String, usize)],
+    replacement: &str,
 ) -> Result<(), TestCaseError> {
+    let replacing = crate::Replacement::new(replacement);
     for (text, start) in texts {
         // From the first character to two past the last.
         let start = start % (text.chars().count() + 3);
@@ -281,6 +288,63 @@ fn every_as_the_model(
                 count,
                 most
             );
+            let mut length = 0;
+            let mut counting = u64::MAX;
+            let (sized, work) = crate::count::counted(|| {
+                replacing.replace_every(
+                    regex,
+                    text.as_bytes(),
+                    start,
+                    &mut scratch,
+                    &mut counting,
+                    |piece| {
+                        length += piece.len();
+                    },
+                )
+            });
+            // A replacement of six parts at most, within its budget: the
+            // string given up only by its search.
+            prop_assert_eq!(
+                sized.err(),
+                error,
+                "{:?} {:?} on {:?}",
+                pattern,
+                replacement,
+                text
+            );
+            prop_assert_eq!(
+                work,
+                crate::count::Count {
+                    steps: count.steps
+                        + crate::count::replacement_bound(&replacing, found.len(), length),
+                    words: count.words,
+                }
+            );
+            prop_assert_eq!(u64::MAX - counting, work.steps + work.words);
+            let mut copying = u64::MAX - counting;
+            let mut out = Vec::with_capacity(length);
+            let copied = replacing.replace_every(
+                regex,
+                text.as_bytes(),
+                start,
+                &mut scratch,
+                &mut copying,
+                |piece| {
+                    out.extend_from_slice(piece);
+                },
+            );
+            prop_assert_eq!((copied, copying, out.len()), (sized, 0, length));
+            if error.is_none() {
+                prop_assert_eq!(
+                    String::from_utf8(out).expect("UTF-8 from UTF-8"),
+                    model.replace_every(text, start, replacement),
+                    "{:?} {:?} on {:?} from {}",
+                    pattern,
+                    replacement,
+                    text,
+                    start
+                );
+            }
         }
     }
     Ok(())
@@ -512,41 +576,47 @@ proptest! {
     fn every_match_as_the_model(
         pattern in pattern(),
         texts in prop::collection::vec((any_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
     ) {
         let Some(regex) = compiled(&pattern, Regex::new)? else {
             return Ok(());
         };
         let model = Model::new(&pattern).expect("the model takes what the crate takes");
         let two_walks = regex.clone().without_forwards();
-        every_as_the_model(&[regex, two_walks], &model, &pattern, &texts)?;
+        every_as_the_model(&[regex, two_walks], &model, &pattern, &texts, &replacement)?;
     }
 
-    /// Compiled without groups, every match is the model's too.
+    /// Compiled without groups, every match is the model's too, and so is
+    /// the string with every match replaced.
     #[test]
     fn every_match_of_a_test_as_the_model(
         pattern in tested(),
         texts in prop::collection::vec((any_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
     ) {
         let Some(regex) = compiled(&pattern, Regex::new_without_groups)? else {
             return Ok(());
         };
         let model = Model::new_without_groups(&pattern).expect("the model takes what the crate takes");
-        every_as_the_model(&[regex], &model, &pattern, &texts)?;
+        every_as_the_model(&[regex], &model, &pattern, &texts, &replacement)?;
     }
 
     /// The matches of a batch of strings, searched one string after
     /// another within one budget of a call, from none up to their whole
-    /// work, over one scratch area: each string finished gives its matches
-    /// as alone, or is given up as alone; the first not finished gives
-    /// `BudgetSpent` with nothing of the budget left; the call does at
-    /// most its budget and one unit, a unit one more step than the longest
-    /// string has bytes; and a budget of its whole work finishes every
-    /// string.
+    /// work, over one scratch area; and the strings with every match
+    /// replaced, one after another the same way. Each string finished gives
+    /// its matches or its replaced string as alone, or is given up as
+    /// alone; the first not finished gives `BudgetSpent` with nothing of
+    /// the budget left; the call does at most its budget and one unit, a
+    /// unit one more step than the longest string has bytes, or the
+    /// replacement's length where it is longer; and a budget of its whole
+    /// work finishes every string.
     #[test]
     fn every_match_within_a_budget(
         pattern in pattern(),
         drawn in prop::collection::vec(any_text(), 0..8),
         start in 0..4usize,
+        replacement in replacement(),
         cuts in prop::collection::vec(any::<u64>(), 4),
     ) {
         let Some(regex) = compiled(&pattern, Regex::new)? else {
@@ -554,43 +624,78 @@ proptest! {
         };
         let longest = drawn.iter().map(String::len).max().unwrap_or(0);
         let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
-        let alone: Vec<(Every, Option<CallError>)> = drawn
-            .iter()
-            .map(|text| every(&regex, text.as_bytes(), start, &mut scratch, &mut { u64::MAX }))
-            .collect();
-        let call = |scratch: &mut [u64], budget: &mut u64| {
-            let mut finished = Vec::new();
-            for text in &drawn {
-                let (found, error) = every(&regex, text.as_bytes(), start, scratch, budget);
-                if error == Some(CallError::BudgetSpent) {
-                    break;
-                }
-                finished.push((found, error));
-            }
-            finished
-        };
-        let mut left = u64::MAX;
-        prop_assert_eq!(&call(&mut scratch, &mut left), &alone);
-        let work = u64::MAX - left;
         let unit = longest as u64 + 1;
-        let budgets = [0, 1, work.saturating_sub(1), work]
-            .into_iter()
-            .chain(cuts.iter().map(|cut| cut % (work + 1)));
-        for budget in budgets {
-            let mut left = budget;
-            let (finished, count) = crate::count::counted(|| call(&mut scratch, &mut left));
-            let spent = count.steps + count.words;
-            prop_assert!(spent <= budget + unit, "{} past {} and {}", spent, budget, unit);
-            prop_assert_eq!(left, budget.saturating_sub(spent));
-            prop_assert_eq!(&finished[..], &alone[..finished.len()]);
-            if finished.len() < drawn.len() {
-                prop_assert_eq!(left, 0);
+        let search = |text: &str, scratch: &mut [u64], budget: &mut u64| {
+            every(&regex, text.as_bytes(), start, scratch, budget)
+        };
+        one_after_another(&drawn, &mut scratch, unit, &cuts, search)?;
+        let replacing = crate::Replacement::new(&replacement);
+        let replace = |text: &str, scratch: &mut [u64], budget: &mut u64| {
+            let mut out = Vec::new();
+            let done = replacing.replace_every(&regex, text.as_bytes(), start, scratch, budget, |piece| {
+                out.extend_from_slice(piece);
+            });
+            // The pieces given before an error have no meaning.
+            (done.is_ok().then_some(out), done.err())
+        };
+        let unit = unit.max(replacement.len() as u64);
+        one_after_another(&drawn, &mut scratch, unit, &cuts, replace)?;
+    }
+}
+
+/// The strings of `drawn` worked one after another by `each`, within one
+/// budget of a call, from none up to their whole work, over `scratch`, a
+/// unit of their work at most `unit` steps: see
+/// `every_match_within_a_budget`.
+fn one_after_another<T: PartialEq + core::fmt::Debug>(
+    drawn: &[String],
+    scratch: &mut [u64],
+    unit: u64,
+    cuts: &[u64],
+    mut each: impl FnMut(&str, &mut [u64], &mut u64) -> (T, Option<CallError>),
+) -> Result<(), TestCaseError> {
+    let alone: Vec<(T, Option<CallError>)> = drawn
+        .iter()
+        .map(|text| each(text, scratch, &mut { u64::MAX }))
+        .collect();
+    let mut call = |scratch: &mut [u64], budget: &mut u64| {
+        let mut finished = Vec::new();
+        for text in drawn {
+            let (found, error) = each(text, scratch, budget);
+            if error == Some(CallError::BudgetSpent) {
+                break;
             }
-            if budget >= work {
-                prop_assert_eq!(finished.len(), drawn.len());
-            }
+            finished.push((found, error));
+        }
+        finished
+    };
+    let mut left = u64::MAX;
+    prop_assert_eq!(&call(scratch, &mut left), &alone);
+    let work = u64::MAX - left;
+    let budgets = [0, 1, work.saturating_sub(1), work]
+        .into_iter()
+        .chain(cuts.iter().map(|cut| cut % (work + 1)));
+    for budget in budgets {
+        let mut left = budget;
+        let (finished, count) = crate::count::counted(|| call(scratch, &mut left));
+        let spent = count.steps + count.words;
+        prop_assert!(
+            spent <= budget + unit,
+            "{} past {} and {}",
+            spent,
+            budget,
+            unit
+        );
+        prop_assert_eq!(left, budget.saturating_sub(spent));
+        prop_assert_eq!(&finished[..], &alone[..finished.len()]);
+        if finished.len() < drawn.len() {
+            prop_assert_eq!(left, 0);
+        }
+        if budget >= work {
+            prop_assert_eq!(finished.len(), drawn.len());
         }
     }
+    Ok(())
 }
 
 /// A compiled pattern serves several threads; a refusal and an answer own

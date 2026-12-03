@@ -149,7 +149,7 @@
       count_allocations" CARGO_TARGET_DIR=target/count-allocations cargo
       test --locked -p pg-regex --test alloc`;
       `.github/scripts/check-specs.sh`; the mutants of the diff
-- [ ] 2.5 `pg-regex`: `Replacement::replace_every`, the string
+- [x] 2.5 `pg-regex`: `Replacement::replace_every`, the string
       `regexp_replace` returns with every match from a start replaced,
       given a piece at a time, the budget of the replacement, the budget
       of a call checked before each part and charged a step a part, and

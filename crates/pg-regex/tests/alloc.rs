@@ -174,10 +174,37 @@ fn every(regex: &Regex, haystacks: &[&[u8]], start: usize, budget: &mut u64) -> 
     errors
 }
 
-/// The search of every match takes no memory, from starts at, inside and
-/// past the strings, for strings it finishes, a string given up, calls
-/// stopped by their budget and a scratch area too small, with patterns
-/// compiled either way.
+/// Every match of each string from a start replaced by `replacement`,
+/// until its end or its error, over one scratch area: the bytes given
+/// counted, not kept.
+fn replace_every(
+    regex: &Regex,
+    replacement: &Replacement,
+    haystacks: &[&[u8]],
+    start: usize,
+    budget: &mut u64,
+) -> Vec<CallError> {
+    let mut scratch = vec![u64::MAX; Regex::scratch_words(1000)];
+    let mut errors = Vec::new();
+    for hay in haystacks {
+        let mut given = 0;
+        let done = quiet(|| {
+            replacement.replace_every(regex, hay, start, &mut scratch, budget, |piece| {
+                given += piece.len();
+            })
+        });
+        if let Err(error) = done {
+            errors.push(error);
+        }
+    }
+    errors
+}
+
+/// The search of every match takes no memory, nor its replacement, from
+/// starts at, inside and past the strings, for strings it finishes,
+/// strings given up by the walks and by the replacement, calls stopped by
+/// their budget and a scratch area too small, with patterns compiled
+/// either way.
 #[test]
 fn every_match_takes_no_memory() {
     let late = [b'x'; 64];
@@ -202,13 +229,17 @@ fn every_match_takes_no_memory() {
     .map(|pattern| Regex::new(pattern).unwrap());
     let without_groups =
         ["(a|b)+c", "(x)|(w+)"].map(|pattern| Regex::new_without_groups(pattern).unwrap());
+    let replacement = Replacement::new(r"[\1\&\\x]");
     for regex in with_groups.iter().chain(&without_groups) {
         for start in [0, 2, 200] {
             let errors = every(regex, &haystacks, start, &mut { u64::MAX });
             assert!(errors.iter().all(|error| *error == CallError::GaveUp));
+            let errors = replace_every(regex, &replacement, &haystacks, start, &mut { u64::MAX });
+            assert!(errors.iter().all(|error| *error == CallError::GaveUp));
         }
         for budget in [0, 1, 50] {
             every(regex, &haystacks, 0, &mut { budget });
+            replace_every(regex, &replacement, &haystacks, 0, &mut { budget });
         }
         let (mut scratch, mut budget) = ([u64::MAX; 1], 0);
         let mut matches = regex.matches(&[0xff; 100], 0, &mut scratch, &mut budget);
@@ -216,11 +247,39 @@ fn every_match_takes_no_memory() {
             quiet(|| matches.next_match()),
             Err(CallError::ScratchTooSmall)
         );
+        // No piece before the error, with nothing left of the budget or
+        // all of it, and nothing of the budget taken.
+        for within in [0, u64::MAX] {
+            let mut budget = within;
+            assert_eq!(
+                quiet(|| replacement.replace_every(
+                    regex,
+                    &[0xff; 100],
+                    0,
+                    &mut scratch,
+                    &mut budget,
+                    |_| panic!("a piece given before the error")
+                )),
+                Err(CallError::ScratchTooSmall)
+            );
+            assert_eq!(budget, within);
+        }
     }
-    // The string of 64 `x` given up.
+    // The string of 64 `x` given up, by the walks, and 1 000 `x` by a
+    // replacement of 2 000 parts.
     let late_regex = Regex::new("x[^y]*z|x").unwrap();
     assert_eq!(
         every(&late_regex, &[&late], 0, &mut { u64::MAX }),
+        [CallError::GaveUp]
+    );
+    assert_eq!(
+        replace_every(&late_regex, &replacement, &[&late], 0, &mut { u64::MAX }),
+        [CallError::GaveUp]
+    );
+    let many = Replacement::new(&r"\2".repeat(2000));
+    let pairs = Regex::new("(x)(y*)").unwrap();
+    assert_eq!(
+        replace_every(&pairs, &many, &[&[b'x'; 1000]], 0, &mut { u64::MAX }),
         [CallError::GaveUp]
     );
 }

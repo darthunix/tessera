@@ -448,9 +448,13 @@ get a budget each:
   step, and given up over 10 000.
 - **The budget of the replacement**: `replace_every` charges each
   match its step and one for each part, and a string's matches share
-  `64 * (n + 1)` of them: a replacement of up to 63 parts never passes
-  it, and one of more gives a string up only where its matches are
-  many.
+  `64 * (n + 1) + p` of them, `p` the replacement's parts, 4 000 at
+  most in Tessera, so that the replacement of one match always fits: a
+  replacement of up to 63 parts never passes it, and one of more gives
+  a string up only where its matches are many, those after the first
+  taking more than `64 * n + 63` steps. 2 000 `\2` replace the one
+  match of any string, and give up `(x)(y*)` over 1 000 `x` after 33
+  matches.
 
 Past either budget, the call gives `CallError::GaveUp` and the caller
 leaves the string to PostgreSQL, where the same work can be cancelled.
@@ -531,22 +535,23 @@ of its work.
   characters before a start; a scan of the literals, or a check of a
   held literal or of the common start; a walk; the clearing of a
   division's words and its look down them; the clearing of the words of
-  the marks of the starts and a look up them; a part of a replacement,
-  one step; and the sizing, the copy or the giving of one piece of a
-  replaced string, a step a byte. A unit is at most the larger of `n +
-  1` steps of one string of `n` bytes, 268 435 455 for the longest
-  string the core takes, and the replacement's longest literal piece,
-  4 000 bytes at most in Tessera, whose replacement is 4 000 bytes at
-  most, and the replacement's length in the crate. The budget is checked
-  before each unit and charged with its steps after it, so a unit starts
-  only while some budget is left, and a call does at most its budget and
-  one unit. A unit is charged what it did, not what it might have done:
-  `^ab` over `axxx` costs the two steps of its walk, and a budget above
-  a call's work answers all its strings. No check comes after a call's
-  last step: a unit that may end a string's work without a step, a scan
-  of nothing left of the string, a piece of no bytes or a look down with
-  no word to pass, is not checked, so that a budget of exactly a call's
-  work answers all its strings too.
+  the marks of the starts and a look up them; the step of a string or of
+  a match a replacement replaces, and the step of each part of the
+  replacement, one step each; and the sizing, the copy or the giving of
+  one piece of a replaced string, a step a byte. A unit is at most the
+  larger of `n + 1` steps of one string of `n` bytes, 268 435 455 for
+  the longest string the core takes, and the replacement's longest
+  literal piece, 4 000 bytes at most in Tessera, whose replacement is
+  4 000 bytes at most, and the replacement's length in the crate. The
+  budget is checked before each unit and charged with its steps after
+  it, so a unit starts only while some budget is left, and a call does
+  at most its budget and one unit. A unit is charged what it did, not
+  what it might have done: `^ab` over `axxx` costs the two steps of its
+  walk, and a budget above a call's work answers all its strings. No
+  check comes after a call's last step: a unit that may end a string's
+  work without a step, a scan of nothing left of the string, a piece of
+  no bytes or a look down with no word to pass, is not checked, so that
+  a budget of exactly a call's work answers all its strings too.
 - **The crate.** `find_batch` takes the budget, `&mut u64`, which it
   lessens, and returns the count of strings it answered, from the
   first; `find` takes it too and gives `CallError::BudgetSpent` when it
@@ -1014,9 +1019,9 @@ value up to some 190 times for its first match: some 5 * 10^10 steps,
 crate's rules of counting, for such a value, per search:
 
 - the budget of the walks, at most 68 steps a byte: some 1.8 * 10^10;
-- the budget of the replacement, at most 64 steps a match: some
-  1.7 * 10^10; without it, the example of `(x)(y*)` with 2 000 `\2`
-  visits some 5.4 * 10^11 parts;
+- the budget of the replacement, at most 64 steps a match and the
+  4 000 parts of one replacement: some 1.7 * 10^10; without it, the
+  example of `(x)(y*)` with 2 000 `\2` visits some 5.4 * 10^11 parts;
 - the divisions, for each concatenation at most some 3 steps a byte
   and 6 a match, with their words: the costliest found, 32 groups
   `y?(y?)` before an `x` over a value of `x`, a match a byte, some 320
@@ -1258,10 +1263,11 @@ of arguments in `runtime/expr.c`. No crate gains a dependency.
   matches follows a count that shows its worth.
 - [The budgets give up an everyday string] → A pattern whose matches
   are bounded stays within the budget of the walks up to a size of 16,
-  of 66 over ASCII at least, and a replacement up to 63 parts within
-  its own; the count tests hold `x*` over long strings, `.{10}|.`,
-  `.{100}|.`, `.{16}|.` over characters of four bytes, `x{67}z|x` over
-  `x`, `[0-9]{1,3}` and Q29's addresses within them, and the count over
+  of 66 over ASCII at least, and a replacement up to 63 parts, or one
+  of any length over a string of one match, within its own; the count
+  tests hold `x*` over long strings, `.{10}|.`, `.{100}|.`, `.{16}|.`
+  over characters of four bytes, `x{67}z|x` over `x`, `[0-9]{1,3}` and
+  Q29's addresses within them, and the count over
   the family's strings shows none given up, at the default budget of a
   call too. The strings given up on purpose, `x{100}z|x` over `x` among
   them, were disclosed to the maintainer, who approved them.

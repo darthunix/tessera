@@ -112,7 +112,17 @@ its strings.
   with one step left it runs whole; a budget of a call's whole work
   answers all its strings; and the write takes no more steps than its
   sizing
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::a_batch_within_a_budget`;
+  `crates/pg-regex/src/properties.rs::every_match_within_a_budget`;
+  `crates/pg-regex/src/count.rs::a_budget_before_each_unit`;
+  `crates/pg-regex/src/count.rs::a_budget_of_the_whole_work`;
+  `crates/pg-regex/src/count.rs::a_budget_before_each_unit_of_a_replacement`;
+  `crates/pg-regex/src/count.rs::a_write_at_its_sizings_budget`;
+  `crates/pg-regex/src/count.rs::a_budget_before_each_unit_of_every_match`;
+  `crates/pg-regex/src/count.rs::a_budget_of_the_whole_work_of_every_match`;
+  `crates/pg-regex/src/count.rs::a_budget_before_each_unit_of_every_replacement`;
+  `crates/pg-regex/src/count.rs::a_budget_of_the_whole_work_of_every_replacement`
 
 ## MODIFIED Requirements
 
@@ -164,7 +174,9 @@ string given up.
   `x`, once with `<\2>` and once with a replacement of 2 000 `\2`
 - **THEN** the first string is given and the second is given up with
   the error of its kind, the work of each within the documented bound
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/count.rs::a_replacement_of_many_parts_over_many_matches`;
+  `crates/pg-regex/src/count.rs::the_budget_of_the_replacement`
 
 ### Requirement: Calls over a batch without memory
 Once a pattern is compiled, a call over a batch of strings SHALL take
