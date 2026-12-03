@@ -236,6 +236,21 @@ is wanted; several wait for a measured case. `greengage-port` and
   the Parquet source through one mechanism
 - `pg-regex-test-call`: A call of `pg-regex` that answers only whether
   a string holds a match
+- `regexp-class-escapes`: `\d`, `\s`, `\w` and the named classes under
+  the collations `C` and `POSIX`
+- `regexp-constraints`: `^` and `$` inside a pattern, `\A`, `\Z` and
+  the bounds of a word
+- `regexp-shortest-quantifiers`: The quantifiers that prefer the
+  shortest, as `*?`
+- `regexp-group-repetition`: A quantified group that captures, and `|`
+  over one, in the values of a match
+- `regexp-back-references`: Back references inside a pattern, as
+  `(.)\1`
+- `regexp-lookaround`: The constraints that look ahead and behind
+- `regexp-brackets-and-escapes`: Ranges beyond ASCII letters and
+  digits, `\` inside brackets, and characters by their codes
+- `regexp-more-functions`: `regexp_count`, `regexp_instr`,
+  `regexp_substr`, the splits and `regexp_matches`
 
 From the review of 2026-11-01 of what more can move from C to Rust and
 what else would make Tessera more reliable, in the order the review
@@ -316,6 +331,207 @@ The flag `i`, and `~*` and `!~*`, under the collations `C` and
 - **Depends on:** `regexp-replace-forms` for the flags of
   `regexp_replace`.
 - **Capabilities:** regexp-functions, pg-regex
+- **Size:** an OpenSpec change.
+
+### regexp-class-escapes
+
+The class escapes `\d`, `\s` and `\w`, and the named classes such as
+`[[:alpha:]]`, under the collations `C` and `POSIX`.
+
+- **What:** The crate takes `\d`, `\s`, `\w` and their negations `\D`,
+  `\S` and `\W`, alone and inside a bracket expression, as `[\w.-]`,
+  and the named classes of a bracket expression, as `[[:alpha:]]`,
+  `[^[:alnum:]]` and `[[:space:]]`, where the call's collation is `C`
+  or `POSIX`. Every other collation is left to the core.
+- **Why:** Asked by the maintainer on 2026-12-03, with the seven
+  entries after it, as forms of everyday queries that the crate
+  refuses: the core compiled every example of the eight, and the crate
+  refused each, or took it for a filter alone, as
+  `regexp-group-repetition` says. Here:
+  `regexp_replace(s, '\s+', ' ', 'g')` and
+  `substring(s FROM '\d+')`.
+- **Known:** Where the collation's `LC_CTYPE` is `C` or `POSIX`, the
+  core's classes hold ASCII characters alone (`regc_wc_isdigit` and
+  its neighbours in `regc_pg_locale.c`). Under any other collation, as
+  `C.UTF-8` or `en_US.UTF-8`, they follow the collation's provider, and
+  `\w` may take letters beyond ASCII. The test of the call's collation
+  is the one `regexp-case-insensitive` needs; whichever comes first
+  makes it. The family `regexp` has two guards, `guard_refused` and
+  `guard_filter_refused`, whose patterns use `\d` because the crate
+  refuses it; the change gives them a form still refused. The
+  contract's forecast of pg-regex does not name the classes.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-constraints
+
+`^` and `$` inside a pattern, `\A` and `\Z`, and the bounds of a word.
+
+- **What:** The crate takes `^` and `$` anywhere in a pattern and
+  beside a `|` outside every group, as `^ +| +$`, `(^|/)x` and
+  `(,|$)`; `\A` and `\Z`; and the bounds of a word, `\y`, `\Y`, `\m`,
+  `\M`, `[[:<:]]` and `[[:>:]]`, where the call's collation is `C` or
+  `POSIX`.
+- **Why:** Asked by the maintainer on 2026-12-03 with
+  `regexp-class-escapes`: a trim by
+  `regexp_replace(s, '^\s+|\s+$', '', 'g')`, which also needs the
+  classes and the flag `g`, and a word found by `s ~ '\yword\y'`.
+- **Known:** The automata of `regex-automata` know the start and the
+  end of the text and the bounds of a word of ASCII characters, not of
+  a word beyond ASCII. A walk over a piece inside a string, as the
+  walks of a division, then needs the bytes beside the piece: the one
+  before it for its start state, and the one after it in place of the
+  end of the input. Under `C` and `POSIX` the characters of a word are
+  those of `\w` there, ASCII letters, digits and `_`. The contract's
+  forecast does not name these constraints.
+- **Depends on:** nothing; the test of the collation as in
+  `regexp-class-escapes`.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-shortest-quantifiers
+
+The quantifiers that prefer the shortest: `*?`, `+?`, `??`, `{m}?`,
+`{m,}?` and `{m,n}?`.
+
+- **What:** The crate takes these quantifiers, alone and mixed with
+  the greedy ones, as `"(.*?)"` and `<.+?>`.
+- **Why:** Asked by the maintainer on 2026-12-03 with
+  `regexp-class-escapes`: a quoted piece by `substring(s FROM
+  '"(.*?)"')`, a tag removed by `regexp_replace(s, '<.+?>', '', 'g')`.
+- **Known:** The core's rules of preference are not Perl's: a pattern
+  prefers the shortest match as a whole when its first quantifier
+  does. On `abc01234xyz`, `regexp_match` with `(.*?)([0-9]+)(.*)` gives
+  `{abc,0,""}` in the core, where Perl's rule gives the groups `abc`,
+  `01234` and `xyz`. The contract's forecast names what the change
+  touches: the tree's rule of mixed preferences, a division that gives
+  the left part its shortest piece (`crevcondissect` in `regexec.c`),
+  and the search of the match.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-group-repetition
+
+A quantified group that captures, and `|` over a group that captures,
+in the values of `regexp_replace`, `regexp_match` and `substring`.
+
+- **What:** `Regex::new` takes a group that captures under a
+  quantifier, as `([0-9]{1,3}\.){3}[0-9]{1,3}` or `(ab)+`, and a `|`
+  over branches that hold such groups, as `(a)|(b)` or
+  `(?:([0-9]+)px|([0-9]+)em)`. Filters take them already, as
+  `Regex::new_without_groups` reads every group as one that does not
+  capture.
+- **Why:** Asked by the maintainer on 2026-12-03 with
+  `regexp-class-escapes`: a part of an address or of a list taken by
+  `substring` or `regexp_match`.
+- **Known:** A repeated group gives the piece of its last repetition:
+  on `ip 10.0.0.1 x`, the group of the first pattern is `0.`. A group
+  in a branch that takes no part in the match is `NULL`: on `cb`,
+  `regexp_match` with `(a)|(b)` gives `{NULL,b}`. The core divides
+  them by nodes of iteration and of alternation in its tree
+  (`citerdissect` and `caltdissect` in `regexec.c`), which the
+  contract's forecast names. The iteration tries ways to cut its piece
+  into repetitions, so the change shows a division within the bound of
+  work that `Regex::find_batch` documents, or brings the bound to the
+  maintainer.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-back-references
+
+Back references inside a pattern, as `(.)\1`.
+
+- **What:** The crate takes a back reference, `\1` to `\9`, a piece
+  that must equal the piece an earlier group took, as `(.)\1+`, a run
+  of one character, or `(['"])(.*?)\1`, a quoted piece.
+- **Why:** Asked by the maintainer on 2026-12-03 with
+  `regexp-class-escapes`: a run of a character collapsed by
+  `regexp_replace(s, '(.)\1+', '\1', 'g')`.
+- **Known:** Patterns with back references are not regular: no
+  automaton with a fixed number of states remembers the text a group
+  took. The core matches a back reference apart from its automata
+  (`cbrdissect` in `regexec.c`), trying the pieces of the group, and
+  its work can grow faster than the bytes. So the bound of work that
+  `Regex::find_batch` documents, a part of the crate's public API,
+  would not hold for such a pattern, and the maintainer decides
+  whether the crate takes them and under which bound. The contract's
+  forecast does not name them. The second example needs
+  `regexp-shortest-quantifiers`.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-lookaround
+
+The constraints that look ahead and behind: `(?=...)`, `(?!...)`,
+`(?<=...)` and `(?<!...)`.
+
+- **What:** The crate takes them, as `foo(?!bar)` or `(?<=\$)[0-9]+`.
+- **Why:** Asked by the maintainer on 2026-12-03 with
+  `regexp-class-escapes`: a number after a currency sign, a word not
+  followed by another.
+- **Known:** `regex-syntax` does not parse them, and `regex-automata`
+  has no such constraint, so the crate needs a way of its own. The
+  core compiles each into an automaton of its own and runs it where
+  the constraint stands (`getladfa` in `regexec.c`). A constraint
+  holds no group that captures and no back reference. The contract's
+  forecast does not name them.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-brackets-and-escapes
+
+Ranges beyond ASCII letters and digits, `\` inside a bracket
+expression, and characters written by their codes.
+
+- **What:** The crate takes a range of any two characters, as
+  `[а-яё]`, `[À-ÿ]`, `[A-z]` and `[^ -~]`; a `\` inside a bracket
+  expression, as `[\[\]]`, `[a\-z]` and `[^\x00-\x7F]`; and the
+  escapes of a character by its code, as `\x41` and `é`.
+- **Why:** Asked by the maintainer on 2026-12-03 with
+  `regexp-class-escapes`: the characters beyond ASCII removed by
+  `regexp_replace(s, '[^\x00-\x7F]', '', 'g')`, a word of Cyrillic
+  letters found by `[а-яё]+`.
+- **Known:** Without the flag `i`, a range holds every character whose
+  code lies between its ends, under any collation (`range` in
+  `regc_locale.c`), so ranges need no test of the collation. These
+  forms change the parser, its recognizer and the corpus, whose
+  alphabet then needs characters beyond ASCII; not the tree or the
+  automata. The contract's forecast does not name them.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-more-functions
+
+`regexp_count`, `regexp_instr`, `regexp_substr`,
+`regexp_split_to_array`, `regexp_split_to_table` and `regexp_matches`
+in batches.
+
+- **What:** These functions in batches on `pg-regex`, with a pattern
+  that is not a column: the count and the places of the matches, the
+  match of a given number, and the pieces between the matches.
+- **Why:** Asked by the maintainer on 2026-12-03 with
+  `regexp-class-escapes`: a string split into words by
+  `regexp_split_to_table(s, '\s+')`, every number of a string by
+  `regexp_matches(s, '[0-9]+', 'g')`.
+- **Known:** Each reads the matches after the first, as the flag `g`
+  of `regexp-replace-forms` does, with its search from a place inside
+  a string and its step past an empty match. The core compiles the
+  pattern without its groups for `regexp_count`, for `regexp_instr`
+  and `regexp_substr` without a subexpression, and for the two splits,
+  as `Regex::new_without_groups` reads it. The contract's forecast of
+  pg-regex names such functions. `regexp_matches` and
+  `regexp_split_to_table` return sets of rows, which the core's
+  ProjectSet makes above Tessera's nodes; no batch function of Tessera
+  returns a set, so these two need a way of their own or stay with the
+  core.
+- **Depends on:** `regexp-replace-forms`.
+- **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
 
 ### parquet-pattern-clauses
