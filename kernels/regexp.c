@@ -20,7 +20,8 @@
  * into a buffer, copied here into text values of the call's context;
  * regexp_match gets the bounds of the pieces of each row that matched, of
  * which the array is made here as the core makes it, or of which the
- * subscript copies the text of piece n, and substring that of the first
+ * subscript copies the text of piece n, the array's size checked first in
+ * either case as the core checks it, and substring that of the first
  * piece; a filter narrows the word of its rows. The compiled values are
  * kept for the process in a cache of entries found by the collation, the
  * use of the pattern (the calls it serves, which says how the crate
@@ -217,6 +218,8 @@ static HTAB *regex_cache = NULL;
 static dlist_head regex_order = DLIST_STATIC_INIT(regex_order);
 static Size regex_bound = REGEXP_CACHE_BOUND;
 static int64 regex_counts[REGEX_COUNTS];
+/* The largest array of regexp_match, as one allocation holds, but for a test. */
+static Size array_limit = MaxAllocSize;
 
 static TessStatusCode regexp_replace_evaluate(TessFunctionCall *call);
 static TessStatusCode regexp_match_evaluate(TessFunctionCall *call);
@@ -275,12 +278,14 @@ static const TessFunction regexp_filter_functions[] = {
 /*
  * For the kernels' test module, which reaches them by
  * load_external_function, as no module of Tessera links another: the
- * counts in the order of RegexCount, and a bound of the cache's memory for
- * a test, 0 for the default. Neither is a function of SQL nor a field of
- * an API table.
+ * counts in the order of RegexCount, a bound of the cache's memory for a
+ * test, and a limit of the size of regexp_match's array for a test
+ * (match_array_size), 0 for the default of each. None is a function of SQL
+ * nor a field of an API table.
  */
 PGDLLEXPORT void tess_regexp_test_counts(int64 *counts);
 PGDLLEXPORT void tess_regexp_test_bound(Size bound);
+PGDLLEXPORT void tess_regexp_test_array_limit(Size limit);
 
 void
 tess_regexp_test_counts(int64 *counts)
@@ -292,6 +297,12 @@ void
 tess_regexp_test_bound(Size bound)
 {
 	regex_bound = bound != 0 ? bound : REGEXP_CACHE_BOUND;
+}
+
+void
+tess_regexp_test_array_limit(Size limit)
+{
+	array_limit = limit != 0 ? limit : MaxAllocSize;
 }
 
 static uint32
@@ -937,11 +948,48 @@ regexp_replace_evaluate(TessFunctionCall *call)
 }
 
 /*
+ * The size of the array regexp_match makes of a row's pieces from their
+ * bounds, summed before a piece is made as construct_md_array sums it:
+ * each piece a text value with its header of 4 bytes, aligned as text is,
+ * then the array's header. Past array_limit, the most one allocation
+ * holds, the core's error there: construct_md_array's own where the
+ * elements' sum passes it, with the core's message of each version, so its
+ * translation applies; else the allocation's where the array's header
+ * takes the whole past it. The core builds the whole array of a subscript
+ * too, so a subscript raises it at every n.
+ */
+static void
+match_array_size(const Size *bounds, int pieces)
+{
+	Size		nbytes = 0;
+
+	for (int piece = 0; piece < pieces; piece++)
+	{
+		/* The crate refuses a group that may take no part, so no element is NULL. */
+		Assert(bounds[2 * piece] != SIZE_MAX);
+		nbytes = INTALIGN(nbytes + VARHDRSZ + bounds[2 * piece + 1] - bounds[2 * piece]);
+		if (nbytes > array_limit)
+			ereport(ERROR,
+					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+#if PG_VERSION_NUM >= 190000
+					 errmsg("array size exceeds the maximum allowed (%zu)", array_limit)));
+#else
+					 errmsg("array size exceeds the maximum allowed (%d)", (int) array_limit)));
+#endif
+	}
+	/* No bitmap: regexp-group-repetition, which takes such groups, adds its bytes and test. */
+	nbytes += ARR_OVERHEAD_NONULLS(1);
+	if (nbytes > array_limit)
+		elog(ERROR, "invalid memory alloc request size %zu", nbytes);
+}
+
+/*
  * The array regexp_match gives row `row` of arg, which matched, from the
- * bounds of its pieces: as the core's build_regexp_match_result makes it,
- * by construct_md_array, in the call's context, of text values of the
- * pieces made in the step's scratch context, a piece of SIZE_MAX a NULL
- * element; the scratch context is reset after.
+ * bounds of its pieces: its size checked first (match_array_size), then, as
+ * the core's build_regexp_match_result makes it, by construct_md_array, in
+ * the call's context, of text values of the pieces made in the step's
+ * scratch context, a piece of SIZE_MAX a NULL element; the scratch context
+ * is reset after.
  */
 static Datum
 match_array(RegexStep *step, const TessTextArg *arg, int row, const Size *bounds, int pieces)
@@ -955,6 +1003,7 @@ match_array(RegexStep *step, const TessTextArg *arg, int row, const Size *bounds
 	MemoryContext old;
 	ArrayType  *array;
 
+	match_array_size(bounds, pieces);
 	row_string(arg, row, &data, &len);
 	old = MemoryContextSwitchTo(step_scratch(step));
 	for (int piece = 0; piece < pieces; piece++)
@@ -1069,7 +1118,10 @@ match_one(RegexStep *step, OneRow *one, int row)
  * non_nulls keeps the rows whose piece took part in the match, so a row
  * without a match, a piece outside 1 to the pattern's, as the executor's
  * fetch of an element outside the array's bounds, and a group that takes
- * no part are NULL.
+ * no part are NULL. Of a subscript, the size of the array of each row that
+ * matched is checked first (match_array_size), at every n, as the core
+ * makes the whole array before it takes an element; substring's core
+ * function, textregexsubstr, makes no array.
  */
 static TessStatusCode
 piece_word(RegexStep *step, const TessTextArg *arg, const TessRowMask *rows, int word,
@@ -1083,6 +1135,9 @@ piece_word(RegexStep *step, const TessTextArg *arg, const TessRowMask *rows, int
 
 	if (code != TESS_OK || pieces == 0)
 		return code;
+	if (step->subscript)
+		for (uint64 look = non_nulls->bits[word]; look != 0; look &= look - 1)
+			match_array_size(step->bounds + 2 * pieces * pg_rightmost_one_pos64(look), pieces);
 	if (step->piece < 1 || step->piece > (int) pieces)
 		non_nulls->bits[word] = 0;
 	for (uint64 look = non_nulls->bits[word]; look != 0; look &= look - 1)

@@ -10,10 +10,13 @@
 #include "fmgr.h"
 #include "nodes/value.h"
 #include "utils/array.h"
+#include "lib/stringinfo.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "varatt.h"
 
 #include "tessera/bridge.h"
@@ -33,6 +36,7 @@ PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_filter);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_match);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_bound);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_array_size);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_crate_rows);
 
 static const TessFunctionRegistryOps *
@@ -966,9 +970,10 @@ typedef enum RegexpCount
 } RegexpCount;
 
 /*
- * The counts of the cache, and a bound of its memory for the test (0 for
- * the default), from the library of tessera_kernels, which gives them to
- * this module alone.
+ * The counts of the cache, a bound of its memory for the test, and a limit
+ * of the size of regexp_match's array for the test (0 for the default of
+ * each), from the library of tessera_kernels, which gives them to this
+ * module alone.
  */
 static void
 regexp_counts(int64 *counts)
@@ -992,6 +997,18 @@ regexp_bound(Size bound)
 														   "tess_regexp_test_bound",
 														   true, NULL);
 	bound_of(bound);
+}
+
+static void
+regexp_array_limit(Size limit)
+{
+	static void (*limit_of) (Size) = NULL;
+
+	if (limit_of == NULL)
+		limit_of = (void (*) (Size)) load_external_function("$libdir/tessera_kernels",
+															"tess_regexp_test_array_limit",
+															true, NULL);
+	limit_of(limit);
 }
 
 static void
@@ -1632,6 +1649,174 @@ tessera_test_kernels_module_regexp_bound(PG_FUNCTION_ARGS)
 			 (long long) (after[REGEXP_COMPILED] - before[REGEXP_COMPILED]),
 			 (long long) (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS]));
 	PG_RETURN_BOOL(true);
+}
+
+/*
+ * The length of the string of x in the test of an array's size: each of
+ * the three pieces of ^(((x*))) is longer than what a call holds before it
+ * makes a piece, the bounds of a word and the crate's scratch area, and
+ * with its header of 4 bytes not a multiple of 4, so each element is
+ * aligned.
+ */
+#define REGEXP_ARRAY_STRING (1024 * 1024 + 1)
+
+/*
+ * One call of regexp_match, or of its subscript by *subscript, over a
+ * column of one row, string, with the limit of an array's size lowered to
+ * limit, in a context of its own: the call's error, the context's memory
+ * at it below the string's length, so no piece was made; or NULL, the row
+ * then computed by the crate and the core's, core.
+ */
+static ErrorData *
+regexp_array_call(const TessFunction *function, Datum string, Datum pattern,
+				  const int *subscript, Size limit, Datum core, bool core_null)
+{
+	TessFunctionArg args[3];
+	bool		isnull = false;
+	Datum		value = (Datum) 0;
+	uint64		selection = 1;
+	uint64		present = 0;
+	TessRowMask rows = {1, &selection};
+	TessRowMask non_nulls = {1, &present};
+	TessDatumColumn column = TESS_STRUCT_INITIALIZER(TessDatumColumn);
+	TessFunctionCall call = TESS_STRUCT_INITIALIZER(TessFunctionCall);
+	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
+	MemoryContext old = CurrentMemoryContext;
+	ErrorData  *error = NULL;
+	volatile TessStatusCode code = TESS_OK;
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+	bool		set;
+
+	column.values = &string;
+	column.isnull = &isnull;
+	column.nrows = 1;
+	for (int arg = 0; arg < 3; arg++)
+		args[arg] = (TessFunctionArg) TESS_STRUCT_INITIALIZER(TessFunctionArg);
+	args[0].column = &column;
+	args[1].scalar = pattern;
+	if (subscript != NULL)
+		args[2].scalar = Int32GetDatum(*subscript);
+	call.function = function;
+	call.nargs = subscript != NULL ? 3 : 2;
+	call.args = args;
+	call.inputcollid = DEFAULT_COLLATION_OID;
+	call.rows = &rows;
+	call.values = &value;
+	call.non_nulls = &non_nulls;
+	call.context = AllocSetContextCreate(old, "regexp array size test", ALLOCSET_DEFAULT_SIZES);
+	call.status = &status;
+	regexp_counts(before);
+	regexp_array_limit(limit);
+	PG_TRY();
+	{
+		code = function->evaluate(&call);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(old);
+		error = CopyErrorData();
+		FlushErrorState();
+	}
+	PG_END_TRY();
+	regexp_array_limit(0);
+	regexp_counts(after);
+	if (error != NULL)
+	{
+		if (MemoryContextMemAllocated(call.context, true) >= REGEXP_ARRAY_STRING)
+			elog(ERROR, "regexp test: %zu bytes made before the error of an array's size",
+				 MemoryContextMemAllocated(call.context, true));
+		MemoryContextDelete(call.context);
+		return error;
+	}
+	if (code != TESS_OK)
+		elog(ERROR, "regexp test: an array's size failed: %s", status.message);
+	set = (present & 1) != 0;
+	if (after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] + 1 || set == core_null ||
+		(set && !datumIsEqual(value, core, false, -1)))
+		elog(ERROR, "regexp test: an array's size at a limit of %zu: %s, rows by the crate %lld",
+			 limit, set == core_null ? "NULL differs from the core's" : "a value not the core's",
+			 (long long) (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS]));
+	MemoryContextDelete(call.context);
+	return NULL;
+}
+
+/*
+ * The size of regexp_match's array checked before a piece is made, the
+ * limit lowered for the test from the most one allocation holds. Over a
+ * string of x one byte longer than 1 MiB, ^(((x*))) has three pieces of
+ * the whole string, each aligned; the core's array of that row gives the
+ * sum of its elements and its whole size, with its header. At one byte
+ * below the elements' sum the step raises construct_md_array's error, at
+ * one below the whole the allocation's, each with the number the core
+ * prints there, and at the whole it computes the core's row: for the
+ * array, and for the subscripts 0, 1 and 4, one past the pieces, of which
+ * the core makes the whole array too. The SQLSTATEs of each form at the
+ * three limits, 00000 for none.
+ */
+Datum
+tessera_test_kernels_module_regexp_array_size(PG_FUNCTION_ARGS)
+{
+	const TessFunction *function = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT);
+	const char *pattern = "^(((x*)))";
+	Datum		pattern_datum = CStringGetTextDatum(pattern);
+	static const int subscripts[] = {0, 1, 4};
+	text	   *string = palloc(VARHDRSZ + REGEXP_ARRAY_STRING);
+	RegexpColumn c;
+	ArrayType  *array;
+	bool		isnull;
+	Size		elements;
+	Size		whole;
+	StringInfoData out;
+
+	memset(VARDATA(string), 'x', REGEXP_ARRAY_STRING);
+	SET_VARSIZE(string, VARHDRSZ + REGEXP_ARRAY_STRING);
+	init_regexp_column(&c);
+	regexp_until_compiled(function, &c, pattern, NULL, true);
+	array = DatumGetArrayTypeP(core_match(regexp_match_no_flags, PointerGetDatum(string),
+										  pattern_datum, &isnull));
+	if (isnull || ARR_NDIM(array) != 1 || ARR_DIMS(array)[0] != 3)
+		elog(ERROR, "regexp test: %s did not give three pieces", pattern);
+	whole = VARSIZE(array);
+	elements = whole - ARR_DATA_OFFSET(array);
+	initStringInfo(&out);
+	for (int form = 0; form <= lengthof(subscripts); form++)
+	{
+		const int  *subscript = form == 0 ? NULL : &subscripts[form - 1];
+		const Size	limits[] = {elements - 1, whole - 1, whole};
+		Datum		core = PointerGetDatum(array);
+		bool		core_null = false;
+
+		if (subscript != NULL)
+		{
+			int			element = *subscript;
+
+			core = array_get_element(core, 1, &element, -1, -1, false, TYPALIGN_INT, &core_null);
+			appendStringInfo(&out, "; [%d]:", element);
+		}
+		else
+			appendStringInfoString(&out, "array:");
+		for (int i = 0; i < lengthof(limits); i++)
+		{
+			ErrorData  *error = regexp_array_call(function, PointerGetDatum(string), pattern_datum,
+												  subscript, limits[i], core, core_null);
+			/* The core's error at the limit: construct_md_array's, the allocation's, none. */
+			int			sqlstate = i == 0 ? ERRCODE_PROGRAM_LIMIT_EXCEEDED :
+				ERRCODE_INTERNAL_ERROR;
+			char	   *message = i == 0 ?
+				psprintf("array size exceeds the maximum allowed (%zu)", limits[i]) :
+				i == 1 ? psprintf("invalid memory alloc request size %zu", whole) : NULL;
+
+			if ((error == NULL) != (message == NULL) ||
+				(error != NULL && (error->sqlerrcode != sqlstate ||
+								   strcmp(error->message, message) != 0)))
+				elog(ERROR, "regexp test: %s at a limit of %zu: %s against the core's %s", pattern,
+					 limits[i], error == NULL ? "no error" : error->message,
+					 message == NULL ? "none" : message);
+			appendStringInfo(&out, " %s", error == NULL ? "00000" : unpack_sql_state(sqlstate));
+		}
+	}
+	PG_RETURN_TEXT_P(cstring_to_text(out.data));
 }
 
 /*

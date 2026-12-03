@@ -41,7 +41,7 @@
       `EXPLAIN (VERBOSE)`, its call computed by the projection's row
       expression, the core's interpreter a row, and its plan a batch
       node's, as the count needs; no count
-- [ ] 2.2 `kernels/regexp.c`: the size of `regexp_match`'s array summed
+- [x] 2.2 `kernels/regexp.c`: the size of `regexp_match`'s array summed
       before a piece is copied, its pieces with their headers and its
       own, as `construct_md_array` and the allocation sum it, and past
       the gigabyte the error the core raises there, before any piece is

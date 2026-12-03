@@ -63,6 +63,11 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_bound'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_array_size()
+RETURNS text
+AS :'module_test', 'tessera_test_kernels_module_regexp_array_size'
+LANGUAGE C STRICT;
+
 SELECT tessera_test_kernels_module_registry() AS registry \gset
 \echo :registry
 SELECT tessera_test_kernels_module_arithmetic() AS arithmetic \gset
@@ -117,8 +122,19 @@ SELECT tessera_test_kernels_module_regexp_match() AS regexp_match_rows \gset
 SET tessera.regexp_compile_rows = 1;
 SELECT tessera_test_kernels_module_regexp_bound() AS regexp_bound \gset
 \echo :regexp_bound
+-- With the limit of an array's size lowered for the test, regexp_match
+-- over a string of x one byte past 1 MiB with three pieces, each
+-- aligned: one byte below the sum of the elements the core's error of
+-- construct_md_array, 54000, one below the whole array with its header
+-- the allocation's, XX000, each with the number the core prints there
+-- and raised before a piece is made, and at the whole the core's row;
+-- for the array and for the subscripts 0, 1 and one past the pieces, of
+-- which the core makes the whole array too.
+SELECT tessera_test_kernels_module_regexp_array_size() AS regexp_array_size \gset
+\echo :regexp_array_size
 RESET tessera.regexp_compile_rows;
 
+DROP FUNCTION tessera_test_kernels_module_regexp_array_size();
 DROP FUNCTION tessera_test_kernels_module_regexp_bound();
 DROP FUNCTION tessera_test_kernels_module_regexp_match();
 DROP FUNCTION tessera_test_kernels_module_regexp_filter();
