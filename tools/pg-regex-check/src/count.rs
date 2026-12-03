@@ -10,9 +10,16 @@
 //! the strings it finds a match in, then over the others, each part in
 //! batches of its own. With `--steps`, in a build with the feature
 //! `steps`, it gives the crate's own count of steps instead, which needs
-//! no counters. With `--compile`, the cycles and instructions of
+//! no counters. With `--every`, every match of each string from a start
+//! is counted instead of the first, by the two passes of
+//! `Replacement::replace_every`, one that sizes and one that writes. With
+//! `--budget`, each call over a batch takes a budget of the crate's
+//! steps, new for each call and for each pass, and calls again as Tessera
+//! does; the count says how many strings were given up and how many calls
+//! a batch took. With `--compile`, the cycles and instructions of
 //! compiling each pattern and the replacement as Tessera compiles them,
-//! which needs no file.
+//! which needs no file; with `--copy`, those of zeroing a buffer and of
+//! copying one, which needs none either.
 
 use std::fs::File;
 use std::hint::black_box;
@@ -25,7 +32,7 @@ use arrow_array::Array;
 use arrow_array::cast::AsArray;
 use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::{ArrowReaderOptions, ParquetRecordBatchReaderBuilder};
-use pg_regex::{Captures, Regex, Replacement};
+use pg_regex::{CallError, Captures, Regex, Replacement};
 use pmu::{Counters, Reading};
 
 /// The patterns counted by default: Q29's; its start alone; a class
@@ -242,13 +249,340 @@ struct Room {
     ends: [usize; BATCH],
 }
 
+impl Room {
+    /// The memory of the calls over `haystacks`; the buffer of the writes
+    /// grows as they need it.
+    fn new(haystacks: &[&[u8]]) -> Room {
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        Room {
+            scratch: vec![0; Regex::scratch_words(longest)],
+            answers: [Captures::default(); BATCH],
+            buffer: Vec::new(),
+            ends: [0; BATCH],
+        }
+    }
+}
+
+/// How the calls are made, as `count` is asked.
+pub struct Calls<'a> {
+    /// The replacement; none for a filter, whose match is counted alone.
+    pub replacement: Option<&'a str>,
+    /// Every match from this character, 0 the first, instead of the first
+    /// match.
+    pub every: Option<usize>,
+    /// The budget of a call in the crate's steps; none without it.
+    pub budget: Option<u64>,
+}
+
+impl Calls<'_> {
+    /// The words of a count's first line that say how its calls are made.
+    fn said(&self) -> String {
+        let every = self.every.map_or(String::new(), |start| {
+            format!(", every match from the character {}", start + 1)
+        });
+        let budget = self.budget.map_or(", no budget".into(), |budget| {
+            format!(", a call's budget of {budget} steps")
+        });
+        format!("{every}{budget}")
+    }
+}
+
+/// A compiled pattern's calls: its first match, replaced unless a
+/// filter's, or every match from a start, replaced in two passes.
+struct Form<'a> {
+    regex: &'a Regex,
+    replacing: Option<&'a Replacement>,
+    every: Option<usize>,
+}
+
+impl Form<'_> {
+    /// The names of the two blocks of a call: the search and the
+    /// replacement, or for every match the pass that sizes and the one
+    /// that writes.
+    fn names(&self) -> (&'static str, &'static str) {
+        if self.every.is_some() {
+            ("sizing", "write")
+        } else {
+            ("match", "replacement")
+        }
+    }
+}
+
+/// What the calls over batches took.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Tally {
+    batches: usize,
+    /// The calls over all the batches, a search and its write one call.
+    calls: usize,
+    /// The most calls over one batch.
+    most: usize,
+    /// The strings given up past their own budget.
+    past_own: usize,
+    /// The strings given up as a whole budget of a call did not finish
+    /// them alone.
+    past_call: usize,
+}
+
+impl Tally {
+    fn add(&mut self, other: Tally) {
+        self.batches += other.batches;
+        self.calls += other.calls;
+        self.most = self.most.max(other.most);
+        self.past_own += other.past_own;
+        self.past_call += other.past_call;
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "  given up {} strings, {} past their own budget and {} past a call's; {} calls over {} batches of {BATCH}, {} at most a batch",
+            self.past_own + self.past_call,
+            self.past_own,
+            self.past_call,
+            self.calls,
+            self.batches,
+            self.most
+        )
+    }
+}
+
+/// Where a call's work is counted, a block at a time.
+trait Meter {
+    /// Runs `block`, the replacement's work when `replacing`, else the
+    /// search's.
+    fn block<T>(&mut self, replacing: bool, block: impl FnOnce() -> Result<T>) -> Result<T>;
+}
+
+/// No count: the calls alone.
+struct Plain;
+
+impl Meter for Plain {
+    fn block<T>(&mut self, _: bool, block: impl FnOnce() -> Result<T>) -> Result<T> {
+        block()
+    }
+}
+
+/// The counters' readings of the blocks of one batch.
+struct Cycles<'a> {
+    counters: &'a Counters,
+    found: Reading,
+    replaced: Reading,
+    blocks: usize,
+    /// Whether a block read zero.
+    zero: bool,
+}
+
+impl Meter for Cycles<'_> {
+    fn block<T>(&mut self, replacing: bool, block: impl FnOnce() -> Result<T>) -> Result<T> {
+        let start = self.counters.read()?;
+        let out = block();
+        let reading = self.counters.read()?.since(start);
+        self.zero |= !read(&[reading]);
+        self.blocks += 1;
+        if replacing {
+            self.replaced += reading;
+        } else {
+            self.found += reading;
+        }
+        out
+    }
+}
+
+/// The crate's own count of the steps of the blocks.
+#[cfg(feature = "steps")]
+#[derive(Default)]
+struct Steps {
+    found: pg_regex::count::Count,
+    replaced: pg_regex::count::Count,
+}
+
+#[cfg(feature = "steps")]
+impl Meter for Steps {
+    fn block<T>(&mut self, replacing: bool, block: impl FnOnce() -> Result<T>) -> Result<T> {
+        let (out, count) = pg_regex::count::counted(block);
+        let sum = if replacing {
+            &mut self.replaced
+        } else {
+            &mut self.found
+        };
+        sum.steps += count.steps;
+        sum.words += count.words;
+        out
+    }
+}
+
+/// The calls over the batch `strings` as Tessera makes them, each block
+/// counted by `meter`. Each call takes `budget` anew, none without it, for
+/// its search and again for its write, and the next call begins at the
+/// first string it did not finish. A string is given up past its own
+/// budget, or where a whole budget does not finish it alone: the first
+/// match calls again over the first string alone after a call over
+/// several that finished none, as `find_batch` searches the strings before
+/// `length` sizes them; every match searches and sizes each string in
+/// turn, so the first string of a call has spent a whole budget alone.
+fn calls(
+    meter: &mut impl Meter,
+    form: &Form,
+    strings: &[&[u8]],
+    room: &mut Room,
+    budget: Option<u64>,
+) -> Result<Tally> {
+    let budget = budget.unwrap_or(u64::MAX);
+    let mut tally = Tally {
+        batches: 1,
+        ..Tally::default()
+    };
+    let (mut from, mut alone) = (0, false);
+    while from < strings.len() {
+        let call = &strings[from..if alone { from + 1 } else { strings.len() }];
+        tally.calls += 1;
+        let finished = match form.every {
+            None => first(meter, form, call, room, budget)?,
+            Some(start) => every(meter, form, start, call, room, budget, &mut tally)?,
+        };
+        alone = finished == 0 && call.len() > 1 && form.every.is_none();
+        if alone {
+            continue;
+        }
+        if finished == 0 {
+            tally.past_call += 1;
+        }
+        from += finished.max(1);
+    }
+    tally.most = tally.calls;
+    Ok(tally)
+}
+
+/// One call of the first match over `call`: `find_batch` and `length`
+/// within `budget`, then `write` within a new one, over the strings
+/// sized; the count of those strings, from the first.
+fn first(
+    meter: &mut impl Meter,
+    form: &Form,
+    call: &[&[u8]],
+    room: &mut Room,
+    budget: u64,
+) -> Result<usize> {
+    let Room {
+        scratch,
+        answers,
+        buffer,
+        ends,
+    } = room;
+    let answers = &mut answers[..call.len()];
+    let mut left = budget;
+    let answered = meter.block(false, || {
+        Ok(form.regex.find_batch(call, scratch, answers, &mut left)?)
+    })?;
+    let Some(replacing) = form.replacing else {
+        return Ok(answered);
+    };
+    let (strings, answers) = (&call[..answered], &answers[..answered]);
+    meter.block(true, || {
+        let (length, sized) = replacing.length(strings, answers, &mut left)?;
+        // Grown in the calls made before the counted ones.
+        if buffer.len() < length {
+            buffer.resize(length, 0);
+        }
+        replacing.write(
+            &strings[..sized],
+            &answers[..sized],
+            length,
+            &mut buffer[..length],
+            &mut ends[..sized],
+            &mut { budget },
+        )?;
+        Ok(sized)
+    })
+}
+
+/// One call of every match from the character `start` over `call`: each
+/// string's matches replaced by `replace_every` within `budget`, the
+/// bytes counted, then within a new one written into the buffer; the
+/// count of the strings answered or given up, from the first.
+fn every(
+    meter: &mut impl Meter,
+    form: &Form,
+    start: usize,
+    call: &[&[u8]],
+    room: &mut Room,
+    budget: u64,
+    tally: &mut Tally,
+) -> Result<usize> {
+    let Some(replacing) = form.replacing else {
+        bail!("every match is counted with a replacement");
+    };
+    let Room {
+        scratch, buffer, ..
+    } = room;
+    // The length of each string's result; none for a string given up.
+    let mut lengths = [None; BATCH];
+    let mut left = budget;
+    let finished = meter.block(false, || {
+        for (at, &hay) in call.iter().enumerate() {
+            let mut length = 0;
+            let sized =
+                replacing.replace_every(form.regex, hay, start, scratch, &mut left, |piece| {
+                    length += piece.len();
+                });
+            match sized {
+                Ok(()) => lengths[at] = Some(length),
+                Err(CallError::GaveUp) => {}
+                Err(CallError::BudgetSpent) => return Ok(at),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(call.len())
+    })?;
+    let lengths = &lengths[..finished];
+    tally.past_own += lengths.iter().filter(|length| length.is_none()).count();
+    let total = lengths.iter().flatten().sum();
+    // Grown in the calls made before the counted ones.
+    if buffer.len() < total {
+        buffer.resize(total, 0);
+    }
+    meter.block(true, || {
+        let (mut left, mut at) = (budget, 0);
+        for (&hay, _) in call
+            .iter()
+            .zip(lengths)
+            .filter(|(_, length)| length.is_some())
+        {
+            replacing.replace_every(form.regex, hay, start, scratch, &mut left, |piece| {
+                buffer[at..at + piece.len()].copy_from_slice(piece);
+                at += piece.len();
+            })?;
+        }
+        Ok(())
+    })?;
+    Ok(finished)
+}
+
+/// The calls over every batch of `haystacks`, each block counted by
+/// `meter`.
+fn tally(
+    meter: &mut impl Meter,
+    form: &Form,
+    haystacks: &[&[u8]],
+    room: &mut Room,
+    budget: Option<u64>,
+    started: Instant,
+) -> Result<Tally> {
+    let mut all = Tally::default();
+    for chunk in haystacks.chunks(BATCH) {
+        all.add(calls(meter, form, chunk, room, budget)?);
+        within(started)?;
+    }
+    Ok(all)
+}
+
 /// The counts of one pass over every batch.
 #[derive(Clone, Copy)]
 struct Pass {
     found: Reading,
     replaced: Reading,
-    /// Three reads of the counters a batch with nothing between them: the
-    /// part of the lines above that is the reads'.
+    /// The reads of the counters around each block of the calls, with
+    /// nothing between them: the part of the lines above that is the
+    /// reads'.
     reads: Reading,
     /// The blocks run again after one read zero.
     retries: usize,
@@ -293,77 +627,45 @@ fn reads(counters: &Counters, blocks: usize) -> Result<(Reading, usize)> {
     bail!("the counters read zero {TRIES} times running")
 }
 
-/// The counts of one batch, the match and the replacement, or the match
-/// alone without `replacing`, read until no block reads zero, and the
-/// tries that read zero.
+/// The counts of the calls over one batch, of the search and of the
+/// replacement, read until no block reads zero, with the blocks read and
+/// the tries that read zero.
 fn batch(
     counters: &Counters,
-    regex: &Regex,
-    replacing: Option<&Replacement>,
+    form: &Form,
     strings: &[&[u8]],
     room: &mut Room,
-) -> Result<(Reading, Reading, usize)> {
-    let answers = &mut room.answers[..strings.len()];
-    let ends = &mut room.ends[..strings.len()];
+    budget: Option<u64>,
+) -> Result<(Reading, Reading, usize, usize)> {
     for retries in 0..TRIES {
-        let start = counters.read()?;
-        regex.find_batch(strings, &mut room.scratch, answers, &mut { u64::MAX })?;
-        let middle = counters.read()?;
-        let found = middle.since(start);
-        let Some(replacing) = replacing else {
-            if read(&[found]) {
-                return Ok((found, Reading::default(), retries));
-            }
-            continue;
+        let mut meter = Cycles {
+            counters,
+            found: Reading::default(),
+            replaced: Reading::default(),
+            blocks: 0,
+            zero: false,
         };
-        let (length, _) = replacing.length(strings, answers, &mut { u64::MAX })?;
-        replacing.write(
-            strings,
-            answers,
-            length,
-            &mut room.buffer[..length],
-            ends,
-            &mut { u64::MAX },
-        )?;
-        let end = counters.read()?;
-        let replaced = end.since(middle);
-        if read(&[found, replaced]) {
-            return Ok((found, replaced, retries));
+        calls(&mut meter, form, strings, room, budget)?;
+        if !meter.zero {
+            return Ok((meter.found, meter.replaced, meter.blocks, retries));
         }
     }
     bail!("the counters read zero {TRIES} times running")
 }
 
-/// The passes of a compiled pattern over `haystacks`, the match and
-/// the replacement, or the match alone without `replacing`, after one to
-/// warm up.
+/// The passes of a pattern's calls over `haystacks`, after one to warm
+/// up, and what the calls took.
 fn passes(
     counters: &Counters,
-    regex: &Regex,
-    replacing: Option<&Replacement>,
+    form: &Form,
     haystacks: &[&[u8]],
+    budget: Option<u64>,
     started: Instant,
-) -> Result<Vec<Pass>> {
-    let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
-    let mut room = Room {
-        scratch: vec![0; Regex::scratch_words(longest)],
-        answers: [Captures::default(); BATCH],
-        buffer: Vec::new(),
-        ends: [0; BATCH],
-    };
-    // The longest replaced batch, so that no block of counts allocates.
-    let mut most = 0;
-    if let Some(replacing) = replacing {
-        for chunk in haystacks.chunks(BATCH) {
-            let answers = &mut room.answers[..chunk.len()];
-            regex.find_batch(chunk, &mut room.scratch, answers, &mut { u64::MAX })?;
-            most = most.max(replacing.length(chunk, answers, &mut { u64::MAX })?.0);
-            within(started)?;
-        }
-    }
-    room.buffer = vec![0; most];
-    // A block a batch without the replacement, two with it.
-    let blocks = 1 + usize::from(replacing.is_some());
+) -> Result<(Vec<Pass>, Tally)> {
+    let mut room = Room::new(haystacks);
+    // Once uncounted, so that the buffer grows to the longest write and
+    // no block of counts allocates.
+    let tally = tally(&mut Plain, form, haystacks, &mut room, budget, started)?;
     let mut all = Vec::with_capacity(READINGS + 1);
     for _ in 0..=READINGS {
         let begin = pmu::cpu_number();
@@ -375,7 +677,8 @@ fn passes(
             cores: (begin, None),
         };
         for chunk in haystacks.chunks(BATCH) {
-            let (found, replaced, retries) = batch(counters, regex, replacing, chunk, &mut room)?;
+            let (found, replaced, blocks, retries) =
+                batch(counters, form, chunk, &mut room, budget)?;
             pass.found += found;
             pass.replaced += replaced;
             let (reads, retried) = reads(counters, blocks)?;
@@ -388,7 +691,7 @@ fn passes(
     }
     // The first warms the caches and the predictors up.
     all.remove(0);
-    Ok(all)
+    Ok((all, tally))
 }
 
 /// A line of the medians of `readings` a byte and a string.
@@ -411,68 +714,38 @@ fn line(what: &str, readings: &[Reading], bytes: usize, strings: usize) -> Strin
 }
 
 /// The crate's own count of the steps of a pattern's calls over the
-/// strings, in batches as the count of cycles takes them: the match's
-/// and the replacement's. The replacement's are those of one sizing and
-/// one write, each byte of the results a step in both: since the crate's
-/// calls take a budget, its bytes count twice, and its parts twice where
-/// runs before counted them three times.
+/// strings, in batches as the count of cycles takes them, of the search
+/// and of the replacement, and what the calls took. For the first match,
+/// the replacement's steps are those of one sizing and one write, each
+/// byte of the results a step in both: since the crate's calls take a
+/// budget, its bytes count twice, and its parts twice where runs before
+/// counted them three times.
 #[cfg(feature = "steps")]
 fn steps(
-    pattern: &str,
-    replacement: &str,
-    strings: &Strings,
+    form: &Form,
+    haystacks: &[&[u8]],
+    budget: Option<u64>,
     started: Instant,
-) -> Result<(pg_regex::count::Count, pg_regex::count::Count)> {
-    use pg_regex::count::{Count, counted};
-
-    let regex = Regex::new(pattern).with_context(|| format!("the crate refuses {pattern:?}"))?;
-    let replacing = Replacement::new(replacement);
-    let haystacks = strings.slices();
-    let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
-    let mut scratch = vec![0; Regex::scratch_words(longest)];
-    let mut answers = [Captures::default(); BATCH];
-    let mut ends = [0; BATCH];
-    let mut buffer = Vec::new();
-    let (mut found, mut replaced) = (Count::default(), Count::default());
-    for chunk in haystacks.chunks(BATCH) {
-        let answers = &mut answers[..chunk.len()];
-        let (done, one) =
-            counted(|| regex.find_batch(chunk, &mut scratch, answers, &mut { u64::MAX }));
-        done?;
-        let (most, _) = replacing.length(chunk, answers, &mut { u64::MAX })?;
-        buffer.resize(buffer.len().max(most), 0);
-        let (done, two) = counted(|| {
-            let (length, _) = replacing.length(chunk, answers, &mut { u64::MAX })?;
-            replacing.write(
-                chunk,
-                answers,
-                length,
-                &mut buffer[..length],
-                &mut ends[..chunk.len()],
-                &mut { u64::MAX },
-            )
-        });
-        done?;
-        found.steps += one.steps;
-        found.words += one.words;
-        replaced.steps += two.steps;
-        within(started)?;
-    }
-    Ok((found, replaced))
+) -> Result<(Steps, Tally)> {
+    let mut meter = Steps::default();
+    let mut room = Room::new(haystacks);
+    let tally = tally(&mut meter, form, haystacks, &mut room, budget, started)?;
+    Ok((meter, tally))
 }
 
-/// Counts each pattern with `replacement` over the first `rows` values of
-/// `column` in the Parquet file `file` that are not empty, or over its
-/// first lines that are not empty without `column`: its cycles and
-/// instructions, or with `steps` the crate's own count of steps. Without
-/// `replacement` each pattern is compiled as a filter's and its match is
-/// counted alone. The match is also counted split by its answer.
+/// Counts each pattern's calls, made as `calls` says, over the first
+/// `rows` values of `column` in the Parquet file `file` that are not
+/// empty, or over its first lines that are not empty without `column`:
+/// its cycles and instructions, or with `steps` the crate's own count of
+/// steps. Without a replacement each pattern is compiled as a filter's
+/// and its match is counted alone. The first match is also counted split
+/// by its answer.
 pub fn run(
     file: &Path,
     column: Option<&str>,
     rows: usize,
     patterns: &[String],
-    replacement: Option<&str>,
+    calls: &Calls,
     steps: bool,
 ) -> Result<()> {
     let started = Instant::now();
@@ -488,6 +761,8 @@ pub fn run(
     if count == 0 {
         bail!("{} holds no value that is not empty", file.display());
     }
+    let replacement = calls.replacement;
+    let haystacks = strings.slices();
     if steps {
         #[cfg(not(feature = "steps"))]
         bail!("--steps needs the build with --features steps");
@@ -497,18 +772,35 @@ pub fn run(
                 bail!("--steps counts a replacement, not a filter");
             };
             println!(
-                "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}: the crate's steps",
-                bytes as f64 / count as f64
+                "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}{}: the crate's steps",
+                bytes as f64 / count as f64,
+                calls.said()
             );
+            let replacing = Replacement::new(replacement);
             for pattern in patterns {
-                let (found, replaced) = self::steps(pattern, replacement, &strings, started)?;
+                let regex = regex(pattern, false)?;
+                let form = Form {
+                    regex: &regex,
+                    replacing: Some(&replacing),
+                    every: calls.every,
+                };
+                let (meter, tally) = self::steps(&form, &haystacks, calls.budget, started)?;
+                let (found, replaced) = (meter.found, meter.replaced);
                 let a = |steps: u64| (steps as f64 / bytes as f64, steps as f64 / count as f64);
                 let (byte, string) = a(found.steps);
                 let (replaced_byte, replaced_string) = a(replaced.steps);
+                let (search, replace) = form.names();
                 println!(
-                    "{pattern:?} by {replacement:?}: match {byte:.3} steps a byte, {string:.1} a string, {} words; replacement {replaced_byte:.3} a byte, {replaced_string:.1} a string",
-                    found.words
+                    "{pattern:?} by {replacement:?}: {search} {byte:.3} steps a byte, {string:.1} a string, {} words; {replace} {replaced_byte:.3} a byte, {replaced_string:.1} a string, {} words",
+                    found.words, replaced.words
                 );
+                // The budget of a call is charged the steps and the words.
+                let all = found.steps + found.words + replaced.steps + replaced.words;
+                println!(
+                    "  in all {all} steps and words, {:.3} a byte",
+                    all as f64 / bytes as f64
+                );
+                println!("{}", tally.line());
             }
             return Ok(());
         }
@@ -519,43 +811,66 @@ pub fn run(
     }
     let counters = Counters::open()?;
     println!(
-        "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}; the medians of {READINGS} readings after one",
-        bytes as f64 / count as f64
+        "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}{}; the medians of {READINGS} readings after one",
+        bytes as f64 / count as f64,
+        calls.said()
     );
-    let haystacks = strings.slices();
     let pick =
         |passes: &[Pass], part: fn(&Pass) -> Reading| passes.iter().map(part).collect::<Vec<_>>();
     let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
+    let replacing = replacement.map(Replacement::new);
     for pattern in patterns {
         let regex = regex(pattern, replacement.is_none())?;
-        let replacing = replacement.map(Replacement::new);
-        let all = passes(&counters, &regex, replacing.as_ref(), &haystacks, started)?;
-        let calls = pick(&all, |pass| pass.found + pass.replaced);
+        let form = Form {
+            regex: &regex,
+            replacing: replacing.as_ref(),
+            every: calls.every,
+        };
+        let (all, tally) = passes(&counters, &form, &haystacks, calls.budget, started)?;
+        let both = pick(&all, |pass| pass.found + pass.replaced);
         match replacement {
             Some(replacement) => println!("{pattern:?} by {replacement:?}:"),
             None => println!("{pattern:?} as a filter:"),
         }
+        let (search, replace) = form.names();
         println!(
             "{}",
-            line("match", &pick(&all, |pass| pass.found), bytes, count)
+            line(search, &pick(&all, |pass| pass.found), bytes, count)
         );
         if replacing.is_some() {
             println!(
                 "{}",
-                line(
-                    "replacement",
-                    &pick(&all, |pass| pass.replaced),
-                    bytes,
-                    count
-                )
+                line(replace, &pick(&all, |pass| pass.replaced), bytes, count)
             );
-            println!("{}", line("the call", &calls, bytes, count));
+            println!("{}", line("the call", &both, bytes, count));
         }
         println!(
             "{}",
             line("the reads", &pick(&all, |pass| pass.reads), bytes, count)
         );
+        println!("{}", tally.line());
         let mut retries: usize = all.iter().map(|pass| pass.retries).sum();
+        let each: Vec<String> = all
+            .iter()
+            .zip(&both)
+            .map(|(pass, call)| {
+                format!(
+                    "{:.2} (cores {:?} to {:?})",
+                    call.cycles as f64 / bytes as f64,
+                    pass.cores.0,
+                    pass.cores.1
+                )
+            })
+            .collect();
+        // Every match is not split: a string's answer depends on its
+        // start.
+        if form.every.is_some() {
+            println!(
+                "  the call's readings, cycles a byte: {}; {retries} blocks run again",
+                each.join(", ")
+            );
+            continue;
+        }
         // The match alone over the strings it finds a match in, then over
         // the others, each part in batches of its own.
         let (matching, others) = split(&regex, &haystacks, started)?;
@@ -566,6 +881,10 @@ pub fn run(
             others.len(),
             size(&others)
         );
+        let alone = Form {
+            replacing: None,
+            ..form
+        };
         for (what, part, bound) in [
             ("matching", &matching, true),
             ("not matching", &others, false),
@@ -574,7 +893,7 @@ pub fn run(
             if part.is_empty() {
                 continue;
             }
-            let passes = passes(&counters, &regex, None, part, started)?;
+            let (passes, _) = passes(&counters, &alone, part, calls.budget, started)?;
             retries += passes.iter().map(|pass| pass.retries).sum::<usize>();
             let found = pick(&passes, |pass| pass.found);
             println!("{}", line(what, &found, size(part), part.len()));
@@ -584,21 +903,72 @@ pub fn run(
                 println!("{}", line("bound", &found, bytes, count));
             }
         }
-        let each: Vec<String> = all
-            .iter()
-            .zip(&calls)
-            .map(|(pass, call)| {
-                format!(
-                    "{:.2} (cores {:?} to {:?})",
-                    call.cycles as f64 / bytes as f64,
-                    pass.cores.0,
-                    pass.cores.1
-                )
-            })
-            .collect();
         println!(
             "  the call's readings, cycles a byte: {}; {retries} blocks run again",
             each.join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// The counts of `work`, read until they read something, its time and
+/// what it gives.
+fn timed<T>(counters: &Counters, mut work: impl FnMut() -> T) -> Result<(Reading, Duration, T)> {
+    for _ in 0..TRIES {
+        let (start, begun) = (counters.read()?, Instant::now());
+        let out = black_box(work());
+        let (reading, took) = (counters.read()?.since(start), begun.elapsed());
+        if read(&[reading]) {
+            return Ok((reading, took, out));
+        }
+    }
+    bail!("the counters read zero {TRIES} times running")
+}
+
+/// Counts the cycles and instructions of zeroing a buffer of `size`
+/// bytes allocated anew, as the step zeroes the buffer of a write, and of
+/// copying as many bytes into it, with no file: the medians of
+/// `READINGS` readings after one, with their times, which hold what the
+/// counters leave out, the kernel's work on the new pages.
+pub fn copy(size: usize) -> Result<()> {
+    let started = Instant::now();
+    if cfg!(feature = "steps") {
+        bail!("this build counts steps: build without --features steps to count cycles");
+    }
+    let counters = Counters::open()?;
+    let source = vec![b'x'; size];
+    let (mut zeroing, mut copying) = (Vec::new(), Vec::new());
+    for _ in 0..=READINGS {
+        let (zeroed, zero_time, mut buffer) = timed(&counters, || {
+            // Opaque, so that the allocation and its zeroing are not
+            // folded into an allocation of pages the system zeroes.
+            let mut buffer: Vec<u8> = black_box(Vec::with_capacity(size));
+            buffer.resize(size, 0);
+            buffer
+        })?;
+        let (copied, copy_time, ()) = timed(&counters, || buffer.copy_from_slice(&source))?;
+        black_box(&buffer);
+        zeroing.push((zeroed, zero_time));
+        copying.push((copied, copy_time));
+        within(started)?;
+    }
+    println!(
+        "a buffer of {size} bytes, zeroed anew and copied into; the medians of {READINGS} readings after one"
+    );
+    for (what, mut all) in [("zeroing", zeroing), ("copying", copying)] {
+        // The first warms the caches and the predictors up.
+        all.remove(0);
+        let cycles = median(all.iter().map(|(reading, _)| reading.cycles).collect());
+        let instructions = median(
+            all.iter()
+                .map(|(reading, _)| reading.instructions)
+                .collect(),
+        );
+        let time = median(all.iter().map(|(_, took)| took.as_nanos() as u64).collect());
+        println!(
+            "  {what:<12} {cycles} cycles and {instructions} instructions, {:.3} cycles a byte; {:.3} ms",
+            cycles as f64 / size as f64,
+            time as f64 / 1e6
         );
     }
     Ok(())
@@ -872,19 +1242,18 @@ mod tests {
         use pg_regex::count::counted;
 
         let values: [&[u8]; 3] = [b"http://www.example.com/a", b"ftp://x/", b""];
-        let mut strings = Strings {
-            bytes: Vec::new(),
-            ends: Vec::new(),
-        };
-        for value in values {
-            strings.bytes.extend_from_slice(value);
-            strings.ends.push(strings.bytes.len());
-        }
-        let pattern = PATTERNS[0];
-        let (found, replaced) = steps(pattern, r"\1", &strings, Instant::now()).unwrap();
-
-        let regex = Regex::new(pattern).unwrap();
+        let regex = Regex::new(PATTERNS[0]).unwrap();
         let replacing = Replacement::new(r"\1");
+        let form = Form {
+            regex: &regex,
+            replacing: Some(&replacing),
+            every: None,
+        };
+        let (meter, tally) = steps(&form, &values, None, Instant::now()).unwrap();
+        let (found, replaced) = (meter.found, meter.replaced);
+        assert_eq!((tally.calls, tally.past_call), (1, 0));
+        assert_eq!(replaced.words, 0);
+
         let mut scratch = vec![0; Regex::scratch_words(24)];
         let mut answers = [Captures::default(); 3];
         let (done, one) =
@@ -909,6 +1278,127 @@ mod tests {
         done.unwrap();
         assert_eq!((found, replaced.steps), (one, two.steps));
         assert!(found.steps > 0 && replaced.steps > 0);
+    }
+
+    /// A batch's tally of `calls` calls and of strings given up.
+    fn took(calls: usize, past_own: usize, past_call: usize) -> Tally {
+        Tally {
+            batches: 1,
+            calls,
+            most: calls,
+            past_own,
+            past_call,
+        }
+    }
+
+    /// The first match by a budget of a call. Without one, or with the
+    /// steps of the whole batch, one call. With the steps of one string's
+    /// search and sizing, every string answered, so each call takes a new
+    /// budget and so does its write, as the search leaves none; the search
+    /// of the second string spends the rest, so each call over several
+    /// strings finishes none and is followed by one over its first alone,
+    /// and the last string takes one. With one step, every string given
+    /// up, as no call over it alone finishes it.
+    #[test]
+    fn a_budget_of_the_first_match() {
+        let regex = Regex::new(PATTERNS[0]).unwrap();
+        let replacing = Replacement::new(r"\1");
+        let form = Form {
+            regex: &regex,
+            replacing: Some(&replacing),
+            every: None,
+        };
+        let strings: [&[u8]; 5] = [b"http://www.example.com/a"; 5];
+        let mut room = Room::new(&strings);
+        let mut left = u64::MAX;
+        let mut answers = [Captures::default(); 1];
+        let one = &strings[..1];
+        regex
+            .find_batch(one, &mut room.scratch, &mut answers, &mut left)
+            .unwrap();
+        replacing.length(one, &answers, &mut left).unwrap();
+        let one = u64::MAX - left;
+        let mut by = |budget| calls(&mut Plain, &form, &strings, &mut room, budget).unwrap();
+        assert_eq!(by(None), took(1, 0, 0));
+        assert_eq!(by(Some(5 * one)), took(1, 0, 0));
+        assert_eq!(by(Some(one)), took(9, 0, 0));
+        assert_eq!(by(Some(1)), took(9, 0, 5));
+    }
+
+    /// Every match by a budget of a call. Without one, or with the steps
+    /// of the whole batch, one call. With the steps of one string's
+    /// sizing, a call for each string, each with a new budget and its
+    /// write with another, as the sizing leaves none. With one step, every
+    /// string given up after one call, as the first string of each spent
+    /// a whole budget alone. A string past its own budget is given up and
+    /// the others answered; the calls of several batches add up.
+    #[test]
+    fn a_budget_of_every_match() {
+        let regex = Regex::new("[0-9]+").unwrap();
+        let replacing = Replacement::new(r"<\&>");
+        let form = Form {
+            regex: &regex,
+            replacing: Some(&replacing),
+            every: Some(3),
+        };
+        let strings: [&[u8]; 4] = [b"a1b22c333"; 4];
+        let mut room = Room::new(&strings);
+        let mut left = u64::MAX;
+        let mut length = 0;
+        replacing
+            .replace_every(
+                &regex,
+                strings[0],
+                3,
+                &mut room.scratch,
+                &mut left,
+                |piece| {
+                    length += piece.len();
+                },
+            )
+            .unwrap();
+        let one = u64::MAX - left;
+        let mut by = |budget| calls(&mut Plain, &form, &strings, &mut room, budget).unwrap();
+        assert_eq!(by(None), took(1, 0, 0));
+        assert_eq!(by(Some(4 * one)), took(1, 0, 0));
+        assert_eq!(by(Some(one)), took(4, 0, 0));
+        assert_eq!(by(Some(1)), took(4, 0, 4));
+        // The last string written, from the fourth character, as
+        // `regexp_replace('a1b22c333', '[0-9]+', '<\&>', 4)` with `g`.
+        assert_eq!(&room.buffer[..length], b"a1b<22>c<333>");
+
+        let late = Regex::new("x{100}z|x").unwrap();
+        let x = vec![b'x'; 1000];
+        let strings: Vec<&[u8]> = [&x[..], b"xx", b"y"].repeat(50);
+        let form = Form {
+            regex: &late,
+            replacing: Some(&replacing),
+            every: Some(0),
+        };
+        let mut room = Room::new(&strings);
+        assert_eq!(
+            calls(&mut Plain, &form, &strings[..3], &mut room, None).unwrap(),
+            took(1, 1, 0)
+        );
+        let all = tally(
+            &mut Plain,
+            &form,
+            &strings,
+            &mut room,
+            Some(1),
+            Instant::now(),
+        )
+        .unwrap();
+        assert_eq!(
+            all,
+            Tally {
+                batches: 3,
+                calls: 150,
+                most: 64,
+                past_own: 0,
+                past_call: 150,
+            }
+        );
     }
 
     #[test]
