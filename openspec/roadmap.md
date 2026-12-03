@@ -237,7 +237,7 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `pg-regex-test-call`: A call of `pg-regex` that answers only whether
   a string holds a match
 - `regexp-class-escapes`: `\d`, `\s`, `\w` and the named classes under
-  the collations `C` and `POSIX`
+  every deterministic collation
 - `regexp-constraints`: `^` and `$` inside a pattern, `\A`, `\Z` and
   the bounds of a word
 - `regexp-shortest-quantifiers`: The quantifiers that prefer the
@@ -336,13 +336,14 @@ The flag `i`, and `~*` and `!~*`, under the collations `C` and
 ### regexp-class-escapes
 
 The class escapes `\d`, `\s` and `\w`, and the named classes such as
-`[[:alpha:]]`, under the collations `C` and `POSIX`.
+`[[:alpha:]]`, under every deterministic collation.
 
 - **What:** The crate takes `\d`, `\s`, `\w` and their negations `\D`,
   `\S` and `\W`, alone and inside a bracket expression, as `[\w.-]`,
   and the named classes of a bracket expression, as `[[:alpha:]]`,
-  `[^[:alnum:]]` and `[[:space:]]`, where the call's collation is `C`
-  or `POSIX`. Every other collation is left to the core.
+  `[^[:alnum:]]` and `[[:space:]]`, under every deterministic
+  collation, each class holding the characters the core's rules give it
+  under the call's collation.
 - **Why:** Asked by the maintainer on 2026-12-03, with the seven
   entries after it, as forms of everyday queries that the crate
   refuses: the core compiled every example of the eight, and the crate
@@ -355,11 +356,15 @@ The class escapes `\d`, `\s` and `\w`, and the named classes such as
   Under any other collation, as `C.UTF-8` or `en_US.UTF-8`, they follow
   the collation's provider, and `\w` may take letters beyond ASCII. The
   contract's rule "PostgreSQL's answer or a refusal" holds under every
-  deterministic collation. So either the crate learns whether the
-  collation is `C` or `POSIX`, a change of its API, which comes after
-  the diagnosis of `pg-regex-boundary` as for `pg-regex-test-call`; or
-  the rule names those collations for these forms, a change of the
-  contract. The maintainer decides. The test of the call's collation
+  deterministic collation. The maintainer chose on 2026-12-03 that the
+  crate takes these forms under every deterministic collation, not
+  under `C` and `POSIX` alone: Tessera builds once for a collation, by
+  the core's own test of a character's class, the set of characters of
+  each class, and gives the sets to the crate with the pattern. That
+  changes the crate's API, after the diagnosis of `pg-regex-boundary`
+  as for `pg-regex-test-call`; whether the core lets an extension test
+  a character's class under a collation is to be found first. The
+  test of the call's collation
   in Tessera is the one `regexp-case-insensitive` needs; whichever
   comes first makes it. The family `regexp` has two guards,
   `guard_refused` and `guard_filter_refused`, whose patterns use `\d`
@@ -472,8 +477,12 @@ Back references inside a pattern, as `(.)\1`.
   API, would not hold for every such pattern. Some keep it: a group of
   a few fixed pieces, as `(['"])`, can be written as a `|` of one
   branch a piece, and `(.)\1+` is a run of one character that a scan
-  finds in linear work. The maintainer decides whether the crate takes
-  such a subset, or all, and under which bound. The contract's
+  finds in linear work. The maintainer chose on 2026-12-03 the general
+  form with a budget of work for each string: past the budget the
+  crate gives the string up, the core's function computes it, and a
+  cancel can stop that, so a call of the crate keeps its bound. That
+  changes the crate's API: `find_batch` says which strings it gave up.
+  The contract's
   forecast does not name them. The second example needs
   `regexp-shortest-quantifiers`.
 - **Depends on:** nothing.
