@@ -36,6 +36,12 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   gives. A match's steps grow with the bytes and the strings, times a
   constant of the pattern; a replacement's with the bytes it writes and
   the strings, times a constant of the replacement.
+- **Calls within a budget.** Every call over strings takes a budget of
+  steps, which it lessens, and stops before a unit of work once it is
+  spent: it does at most its budget and one unit, and says which strings
+  it finished. A caller that must stay able to cancel a long call, as a
+  database must, gives a budget, checks for its own interrupts between
+  calls, and takes the rest again with a new budget.
 - **No PostgreSQL needed.** The crate is plain Rust, with no unsafe
   code, and depends directly on `regex-automata` and `regex-syntax`
   alone, with `memchr` and `aho-corasick`, which they bring, for the

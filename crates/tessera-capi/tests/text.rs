@@ -1163,10 +1163,15 @@ fn regexp_write(
 /// directly, a string at a time.
 fn replaced(regex: &Regex, replacement: &Replacement, string: &[u8]) -> Vec<u8> {
     let mut scratch = vec![0; Regex::scratch_words(string.len())];
-    let answer = [regex.find(string, &mut scratch).unwrap()];
-    let mut out = vec![0; replacement.length(&[string], &answer).unwrap()];
+    let answer = [regex.find(string, &mut scratch, &mut { u64::MAX }).unwrap()];
+    let (length, _) = replacement
+        .length(&[string], &answer, &mut { u64::MAX })
+        .unwrap();
+    let mut out = vec![0; length];
     replacement
-        .write(&[string], &answer, &mut out, &mut [0])
+        .write(&[string], &answer, length, &mut out, &mut [0], &mut {
+            u64::MAX
+        })
         .unwrap();
     out
 }
@@ -1536,7 +1541,7 @@ fn regexp_match(
 fn pieces_of(regex: &Regex) -> [Option<Vec<(usize, usize)>>; 6] {
     let mut scratch = [0; Regex::scratch_words(64)];
     SAMPLES.map(|string| {
-        let answer = regex.find(string, &mut scratch).unwrap();
+        let answer = regex.find(string, &mut scratch, &mut { u64::MAX }).unwrap();
         answer.matched().then(|| {
             let first = usize::from(regex.groups() > 0);
             (first..=regex.groups())

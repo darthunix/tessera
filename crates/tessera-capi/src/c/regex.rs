@@ -118,7 +118,8 @@ fn gather<'a>(
 }
 
 /// [`tess_text_regexp_find`] over a column of either form: the masks of
-/// [`gather`] and the bytes of the results.
+/// [`gather`] and the bytes of the results. The crate's calls take no
+/// bound of their steps yet: a budget past any work answers every string.
 fn find(
     compiled: &mut TessRegex,
     source: &impl Strings,
@@ -129,8 +130,15 @@ fn find(
     let mut strings: [&[u8]; WORD] = [&[]; WORD];
     let (present, other, count) = gather(source, word, selected, &mut strings);
     let (strings, answers) = (&strings[..count], &mut compiled.answers[..count]);
-    compiled.regex.find_batch(strings, scratch, answers)?;
-    let length = compiled.replacement.length(strings, answers)?;
+    let mut budget = u64::MAX;
+    let answered = compiled
+        .regex
+        .find_batch(strings, scratch, answers, &mut budget)?;
+    let (length, measured) = compiled.replacement.length(strings, answers, &mut budget)?;
+    ensure!(
+        (answered, measured) == (count, count),
+        "the crate's budget ran out"
+    );
     Ok((present, other, length))
 }
 
@@ -145,12 +153,19 @@ fn write(
 ) -> Result<()> {
     let mut strings: [&[u8]; WORD] = [&[]; WORD];
     let (present, other, count) = gather(source, word, selected, &mut strings);
+    let (strings, answers) = (&strings[..count], &compiled.answers[..count]);
+    // The length the find gave, found again, so that a buffer shorter
+    // than it fails before a byte is written.
+    let mut budget = u64::MAX;
+    let (length, _) = compiled.replacement.length(strings, answers, &mut budget)?;
     let mut written = [0; WORD];
     compiled.replacement.write(
-        &strings[..count],
-        &compiled.answers[..count],
+        strings,
+        answers,
+        length,
         buffer,
         &mut written[..count],
+        &mut budget,
     )?;
     for (bit, end) in ones(present & !other).zip(written) {
         ends[bit].write(end);
@@ -171,9 +186,13 @@ fn search(
 ) -> Result<(u64, u64)> {
     let mut strings: [&[u8]; WORD] = [&[]; WORD];
     let (present, other, count) = gather(source, word, selected, &mut strings);
-    compiled
-        .regex
-        .find_batch(&strings[..count], scratch, &mut compiled.answers[..count])?;
+    let answered = compiled.regex.find_batch(
+        &strings[..count],
+        scratch,
+        &mut compiled.answers[..count],
+        &mut { u64::MAX },
+    )?;
+    ensure!(answered == count, "the crate's budget ran out");
     Ok((present & !other, other))
 }
 
@@ -612,7 +631,7 @@ mod tests {
     fn a_piece_without_bounds_is_marked() {
         let mut scratch = [0; Regex::scratch_words(8)];
         let regex = Regex::new("(b)(c)").unwrap();
-        let answer = regex.find(b"abc", &mut scratch).unwrap();
+        let answer = regex.find(b"abc", &mut scratch, &mut { u64::MAX }).unwrap();
         let mut bounds = [MaybeUninit::new(7); 8];
         write_bounds(&answer, 2, 2, 1, &mut bounds);
         write_bounds(&Captures::default(), 2, 2, 0, &mut bounds[..4]);
@@ -625,7 +644,7 @@ mod tests {
         let mut bounds = [MaybeUninit::new(7); 4];
         let whole = Regex::new("b+")
             .unwrap()
-            .find(b"abbc", &mut scratch)
+            .find(b"abbc", &mut scratch, &mut { u64::MAX })
             .unwrap();
         write_bounds(&whole, 0, 1, 1, &mut bounds);
         // SAFETY: every slot is initialized.

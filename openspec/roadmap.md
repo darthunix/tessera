@@ -149,8 +149,8 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
-  a compiled pattern and a second way to compile crossed beside the
-  forecast
+  a compiled pattern, a second way to compile and the budget of a call
+  crossed beside the forecast
 - `regexp-functions-boundary`: the boundary between the batch functions
   of regular expressions and the compiler of expressions, which the
   subscript of `regexp_match` crossed beside the forecast
@@ -648,10 +648,12 @@ forecast of its contract.
   callers in Tessera has worn: the crate now says the memory a compiled
   pattern and a replacement hold (`Regex::memory_usage`,
   `Replacement::memory_usage`), and its engine keeps what its building
-  charged, for the cache of regexp-functions; and it compiles a pattern
-  a second way, without its groups (`Regex::new_without_groups`), for
-  the filters of regexp-functions. Simplify it where it has, before the
-  next change of the batch functions adds to it.
+  charged, for the cache of regexp-functions; it compiles a pattern a
+  second way, without its groups (`Regex::new_without_groups`), for the
+  filters of regexp-functions; and each call over strings works within
+  a budget of steps, for the setting of regexp-functions that keeps a
+  cancel within seconds. Simplify it where it has, before the next
+  change of the batch functions adds to it.
 - **Why:** The rules of contracts: a change that touches a part its
   forecast did not name opens an entry for simplifying that part,
   naming the boundary it crossed; a second departure over the same
@@ -686,15 +688,36 @@ forecast of its contract.
   PostgreSQL decides the reading without groups when it compiles. The
   forecast now names that reading in the parser, its forms, the
   recognizer and the corpus, and the other functions' new calls in the
-  search of the match. A third departure, an item whose rules name a
-  caller's use rather than a rule of PostgreSQL, or a call shaped by
-  Tessera's word of 64 rows, calls for the diagnosis again.
-  `regexp-replace-forms` will add to the crate's API too, as its
-  forecast of flags and other functions says, and so would
-  `pg-regex-test-call`, a call that answers only whether a string holds
-  a match: the forecast of other functions names such a call in the
-  search of the match, but as the third change of the API that
-  Tessera's needs bring, it comes after this diagnosis again.
+  search of the match. A third departure came with the change
+  `regexp-replace-forms`: a budget of steps that every call over
+  strings takes and lessens, checked before each unit of its work, the
+  error `CallError::BudgetSpent`, the count of the strings
+  `find_batch` answered and `Replacement::length` measured, `write`
+  given the length found, and the walks and the division carrying the
+  check; and, in its later tasks, the matches one after another, a
+  budget of a string's own with `CallError::GaveUp`, and the
+  replacement of every match. Its task of the crate made the diagnosis
+  again first: the boundary has not worn. No new item names a caller's
+  use: the budgets, the counts and their errors are the crate's own
+  bound of work, which any engine inside a database needs to stay
+  cancellable, as PostgreSQL's own engine checks for interrupts inside
+  a search (`miss` in `rege_dfa.c`, `cdissect` in `regexec.c`); the
+  start counted in characters, the next place and `N` are PostgreSQL's
+  rules. No call is shaped by the word of 64 rows: a count answered is
+  a prefix of a slice of any length, and the matches take one string.
+  The setting of the budget and its thousands, the masks of the rows
+  not finished and given up, the turn of the step's loop and the pairs
+  of a find and its write stay in `tessera-capi` and the kernels. The
+  forecast missed as no item named a bound of a call's work, which the
+  crate promised only in its tests; it now names a budget of a call and
+  of a string in the search of the match, the interfaces of the walks
+  and of the division, the replacement and the errors of a call. A
+  fourth departure, or a budget given in a caller's units, a mask or a
+  fixed batch in the crate, or a call into a caller's loop of
+  interrupts, calls for the diagnosis again. `pg-regex-test-call`, a
+  call that answers only whether a string holds a match, which the
+  forecast of other functions names in the search of the match, comes
+  after it as the next change of the API that Tessera's needs bring.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
 - **Size:** small.

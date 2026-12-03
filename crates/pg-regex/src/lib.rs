@@ -243,7 +243,8 @@ impl Regex {
     /// let site = Regex::new_without_groups(site)?;
     /// assert_eq!(site.groups(), 0);
     /// let mut scratch = [0; Regex::scratch_words(24)];
-    /// let found = site.find(b"http://www.example.com/a", &mut scratch)?;
+    /// let mut budget = u64::MAX;
+    /// let found = site.find(b"http://www.example.com/a", &mut scratch, &mut budget)?;
     /// assert_eq!((found.get(0), found.get(1)), (Some(0..23), None));
     ///
     /// // Back references are PostgreSQL's alone, either way.
@@ -308,15 +309,26 @@ impl Regex {
 
     /// PostgreSQL's answer for one string: see
     /// [`find_batch`](Regex::find_batch), of which this is a batch of
-    /// one.
+    /// one, within `budget` steps, which it lessens.
     ///
     /// # Errors
     ///
     /// [`CallError::ScratchTooSmall`] when `scratch` is shorter than
-    /// [`scratch_words`](Regex::scratch_words) of the string's length.
-    pub fn find(&self, haystack: &[u8], scratch: &mut [u64]) -> Result<Captures, CallError> {
+    /// [`scratch_words`](Regex::scratch_words) of the string's length, and
+    /// [`CallError::BudgetSpent`] when the budget runs out before the
+    /// string is answered: its work is then lost, and a call again finishes
+    /// it only under a budget of at least its own steps (see "The budget of
+    /// a call" at [`find_batch`](Regex::find_batch)).
+    pub fn find(
+        &self,
+        haystack: &[u8],
+        scratch: &mut [u64],
+        budget: &mut u64,
+    ) -> Result<Captures, CallError> {
         let mut answer = [Captures::default()];
-        self.find_batch(&[haystack], scratch, &mut answer)?;
+        if self.find_batch(&[haystack], scratch, &mut answer, budget)? == 0 {
+            return Err(CallError::BudgetSpent);
+        }
         Ok(answer[0])
     }
 
@@ -328,7 +340,9 @@ impl Regex {
     /// right side match the rest, before the parts inside either side are
     /// divided, and each group covering the piece its part was given; or
     /// no match. An empty match is a match, at the leftmost position it
-    /// can start.
+    /// can start. The call answers the strings in order, within `budget`,
+    /// and gives the count of the strings it answered, from the first: all
+    /// of them unless the budget runs out first.
     ///
     /// The answers are PostgreSQL's for strings of valid UTF-8 without the
     /// character U+0000, the strings a `text` of a server in UTF-8 can
@@ -341,6 +355,42 @@ impl Regex {
     /// its only room, and its content before and after the call has no
     /// meaning. Its steps grow at most as the bytes and the number of the
     /// strings times a constant of the pattern.
+    ///
+    /// # The budget of a call
+    ///
+    /// A call works within `budget`, a number of **steps** that it lessens
+    /// by the steps it does, down to 0. A step is a byte an automaton reads
+    /// or the end of a piece it reaches, a byte a search of literals passes
+    /// or compares, and a word of the scratch area a division clears or
+    /// passes looking for its next candidate. The call's work is a
+    /// sequence of **units**: the comparison of the bytes every match
+    /// begins with, the check of a literal every match holds, a search for
+    /// the literals a match begins with from one place to the next, a walk
+    /// of an automaton, the clearing of a division's words, and a look down
+    /// them for its next candidate. A string is not a step itself: a string
+    /// whose answer needs no step, as the empty string for a pattern whose
+    /// every match begins with a literal, is answered even with nothing
+    /// left.
+    ///
+    /// The call checks the budget before each unit, and does not start the
+    /// unit where nothing is left; it charges the unit's steps after it,
+    /// what the unit did, not what it might have done. No check comes after
+    /// the last step of a call's work: a unit that may end a string's work
+    /// without a step, as a search for literals over nothing left of the
+    /// string or a look down with no word to pass, is not checked. So a
+    /// call does at most its budget and one unit, a unit at most one more
+    /// step than the longest string has bytes, and a budget of at least the
+    /// call's steps answers every string.
+    ///
+    /// Where the budget runs out, the strings answered keep the answers
+    /// they have alone, and the slots from their count on hold nothing of
+    /// meaning. The work done on the string the call did not finish is
+    /// lost: a call over the rest with a new budget takes that string again
+    /// from its start, and finishes it only under a budget of at least that
+    /// string's own steps. So a caller that calls again and again with the
+    /// same small budget over a string whose steps pass it never ends: it
+    /// gives such a string a larger budget, or leaves it to another way. A
+    /// caller that bounds nothing gives `u64::MAX`.
     ///
     /// # Errors
     ///
@@ -358,9 +408,20 @@ impl Regex {
     /// let addresses: [&[u8]; 2] = [b"http://www.example.com/a", b"ftp://x/"];
     /// let mut scratch = vec![0; Regex::scratch_words(24)];
     /// let mut answers = [Default::default(); 2];
-    /// domain.find_batch(&addresses, &mut scratch, &mut answers)?;
+    /// let mut budget = u64::MAX;
+    /// let answered = domain.find_batch(&addresses, &mut scratch, &mut answers, &mut budget);
+    /// assert_eq!(answered, Ok(2));
     /// assert_eq!(answers[0].get(1), Some(11..22));
     /// assert!(!answers[1].matched());
+    ///
+    /// // The first address takes 53 steps: a budget of 53 answers it
+    /// // alone, and a call with a new budget answers the rest.
+    /// let mut budget = 53;
+    /// let answered = domain.find_batch(&addresses, &mut scratch, &mut answers, &mut budget);
+    /// assert_eq!((answered, budget), (Ok(1), 0));
+    /// let (rest, answers) = (&addresses[1..], &mut answers[1..]);
+    /// let mut budget = 53;
+    /// assert_eq!(domain.find_batch(rest, &mut scratch, answers, &mut budget), Ok(1));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn find_batch(
@@ -368,7 +429,8 @@ impl Regex {
         haystacks: &[&[u8]],
         scratch: &mut [u64],
         answers: &mut [Captures],
-    ) -> Result<(), CallError> {
+        budget: &mut u64,
+    ) -> Result<usize, CallError> {
         let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
         if scratch.len() < Regex::scratch_words(longest) {
             return Err(CallError::ScratchTooSmall);
@@ -383,14 +445,18 @@ impl Regex {
         let mut held = true;
         let mut checked = 0;
         let mut refused = false;
-        for (hay, answer) in haystacks.iter().zip(answers) {
-            if let Some(refusal) = self.engine.find(hay, scratch, held, answer) {
+        for (answered, (hay, answer)) in haystacks.iter().zip(answers).enumerate() {
+            // The only error of a string is the budget's.
+            let Ok(found) = self.engine.find(hay, scratch, held, answer, budget) else {
+                return Ok(answered);
+            };
+            if let Some(refusal) = found {
                 checked += 1;
                 refused |= refusal;
                 held = refused || checked < 16;
             }
         }
-        Ok(())
+        Ok(haystacks.len())
     }
 }
 

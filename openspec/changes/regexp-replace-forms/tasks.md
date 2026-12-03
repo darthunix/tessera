@@ -64,7 +64,7 @@
       PostgreSQL master with assertions and injection points;
       `.github/scripts/check-specs.sh`; no mutants, as the diff holds no
       Rust
-- [ ] 2.3 `pg-regex`: first the diagnosis the rules of contracts ask of
+- [x] 2.3 `pg-regex`: first the diagnosis the rules of contracts ask of
       a third departure over the boundary of `pg-regex-boundary`: each
       public item of the crate, the new ones the design names among
       them, whether a caller other than Tessera needs it, and whether

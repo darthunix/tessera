@@ -1,8 +1,10 @@
 //! The count of a call's work, in the tests and under the feature
 //! `model`: the steps of the automata and the words of the scratch area
 //! cleared or passed looking down them for candidates, so that the tests
-//! hold a call to the bound the crate promises.
-//! A build without either counts nothing and has none of this module.
+//! hold a call to the bound the crate promises. Every build charges the
+//! same steps and words to the budget of a call; this count adds them up
+//! on each thread, and a build without the tests or the feature has none
+//! of this module.
 
 use core::cell::Cell;
 
@@ -71,19 +73,19 @@ pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
     }
 }
 
-/// The most steps the crate promises for a call of `replacement` over
-/// `strings` strings that writes `written` bytes: a step a byte written,
-/// and, for each string, a step and one for each part of the replacement,
-/// once to find the length and once to write.
+/// The most steps the crate promises for a sizing or a write of
+/// `replacement` over `strings` strings whose replaced strings are
+/// `written` bytes: a step a byte, and for each string a step and one for
+/// each part of the replacement.
 #[must_use]
 pub fn replacement_bound(replacement: &Replacement, strings: usize, written: usize) -> u64 {
-    written as u64 + 2 * strings as u64 * (1 + replacement.parts() as u64)
+    written as u64 + strings as u64 * (1 + replacement.parts() as u64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Count, bound, counted, replacement_bound};
-    use crate::{Captures, Regex, Replacement};
+    use crate::{CallError, Captures, Regex, Replacement};
 
     /// The work of one call over `haystacks`, its scratch area left as
     /// full as it can be, held to the bound.
@@ -98,8 +100,12 @@ mod tests {
         let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
         let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
         let mut answers = vec![crate::Captures::default(); haystacks.len()];
-        let (done, count) = counted(|| regex.find_batch(haystacks, &mut scratch, &mut answers));
-        done.expect("room enough");
+        let mut budget = u64::MAX;
+        let (done, count) =
+            counted(|| regex.find_batch(haystacks, &mut scratch, &mut answers, &mut budget));
+        assert_eq!(done, Ok(haystacks.len()), "{pattern:?}: room enough");
+        // The budget is charged the steps and the words the tests count.
+        assert_eq!(u64::MAX - budget, count.steps + count.words, "{pattern:?}");
         let most = bound(regex, haystacks);
         assert!(
             count.steps <= most.steps && count.words <= most.words,
@@ -274,7 +280,9 @@ mod tests {
         );
         let regex = Regex::new("^(.*)a*ba*$").unwrap();
         let mut scratch = vec![0; Regex::scratch_words(hay.len())];
-        let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+        let answer = regex
+            .find(hay.as_bytes(), &mut scratch, &mut { u64::MAX })
+            .unwrap();
         assert_eq!((answer.get(0), answer.get(1)), (Some(0..1001), Some(0..0)));
     }
 
@@ -302,7 +310,9 @@ mod tests {
         );
         let regex = Regex::new(pattern).unwrap();
         let mut scratch = vec![0; Regex::scratch_words(hay.len())];
-        let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+        let answer = regex
+            .find(hay.as_bytes(), &mut scratch, &mut { u64::MAX })
+            .unwrap();
         assert_eq!((answer.get(0), answer.get(1)), (Some(0..126), Some(5..25)));
     }
 
@@ -348,7 +358,9 @@ mod tests {
         );
         let regex = Regex::new("^(.*)(x.{10})$").unwrap();
         let mut scratch = vec![0; Regex::scratch_words(hay.len())];
-        let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+        let answer = regex
+            .find(hay.as_bytes(), &mut scratch, &mut { u64::MAX })
+            .unwrap();
         assert_eq!(
             (answer.get(1), answer.get(2)),
             (Some(0..120), Some(120..131))
@@ -488,24 +500,38 @@ mod tests {
     }
 
     /// The work of writing `replacement` over `haystacks` matched by
-    /// `pattern`, held to the bound, and the bytes written.
+    /// `pattern`, held to the bound, and the bytes written. The sizing is
+    /// charged the steps the tests count, and the write, given its length
+    /// and the steps it took, takes the same steps and every string.
     fn replacing(pattern: &str, replacement: &str, haystacks: &[&[u8]]) -> (Count, usize) {
         let regex = Regex::new(pattern).expect("a pattern the crate takes");
         let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
         let mut scratch = vec![0; Regex::scratch_words(longest)];
         let mut answers = vec![Captures::default(); haystacks.len()];
         regex
-            .find_batch(haystacks, &mut scratch, &mut answers)
+            .find_batch(haystacks, &mut scratch, &mut answers, &mut { u64::MAX })
             .expect("room enough");
         let replacement = Replacement::new(replacement);
-        let length = replacement
-            .length(haystacks, &answers)
-            .expect("slots enough");
+        let mut sizing = u64::MAX;
+        let (done, sized) = counted(|| replacement.length(haystacks, &answers, &mut sizing));
+        let (length, measured) = done.expect("slots enough");
+        assert_eq!(measured, haystacks.len());
+        assert_eq!(u64::MAX - sizing, sized.steps);
         let mut buffer = vec![0; length];
         let mut ends = vec![0; haystacks.len()];
-        let (done, count) =
-            counted(|| replacement.write(haystacks, &answers, &mut buffer, &mut ends));
-        done.expect("a buffer of the length");
+        let mut writing = u64::MAX - sizing;
+        let (done, count) = counted(|| {
+            replacement.write(
+                haystacks,
+                &answers,
+                length,
+                &mut buffer,
+                &mut ends,
+                &mut writing,
+            )
+        });
+        done.expect("a buffer of the length and the sizing's steps");
+        assert_eq!((count, writing), (sized, 0), "{replacement:?}");
         let most = replacement_bound(&replacement, haystacks.len(), length);
         assert!(
             count.steps <= most && count.words == 0,
@@ -515,11 +541,12 @@ mod tests {
     }
 
     /// A replacement that writes nothing costs a step a string and one a
-    /// part, twice; strings with no match a step each, twice.
+    /// part, in its sizing and in its write; strings with no match a step
+    /// each.
     #[test]
     fn replacements_that_write_nothing() {
         let empty: [&[u8]; 64] = [b""; 64];
-        for (replacement, steps) in [("", 128), (r"\5", 256), (r"\1\&", 384)] {
+        for (replacement, steps) in [("", 64), (r"\5", 128), (r"\1\&", 192)] {
             assert_eq!(
                 replacing("a*", replacement, &empty),
                 (Count { steps, words: 0 }, 0),
@@ -530,7 +557,7 @@ mod tests {
             replacing("b", r"\&\&", &empty),
             (
                 Count {
-                    steps: 128,
+                    steps: 64,
                     words: 0
                 },
                 0
@@ -538,19 +565,19 @@ mod tests {
         );
     }
 
-    /// The bytes written are steps too.
+    /// The bytes written are steps too, as the bytes the sizing counts.
     #[test]
     fn replacements_that_write() {
         let haystacks: [&[u8]; 3] = [b"http://www.example.com/a", b"ftp://x/", b""];
         let (count, written) = replacing(r"^https?://(?:www\.)?([^/]+)/.*$", r"\1", &haystacks);
         // `example.com` and the two strings without a match, 19 bytes;
-        // each string a step to find the length and one to write, and the
-        // matched one a step more each time for its one part.
+        // each string a step, and the matched one a step more for its one
+        // part.
         assert_eq!(
             (count, written),
             (
                 Count {
-                    steps: 19 + 6 + 2,
+                    steps: 19 + 3 + 1,
                     words: 0
                 },
                 19
@@ -558,6 +585,181 @@ mod tests {
         );
         let long = b"ab".repeat(2048);
         replacing("(a)(b)", r"\2\1\&\&x", &[&long, b"ab", b""]);
+    }
+
+    /// The strings a call of `pattern` answers of `haystacks` within
+    /// `budget`, and its work, its steps and words together, which the
+    /// budget is charged down to 0.
+    fn within(pattern: &str, haystacks: &[&[u8]], budget: u64) -> (usize, u64) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        let mut left = budget;
+        let (done, count) =
+            counted(|| regex.find_batch(haystacks, &mut scratch, &mut answers, &mut left));
+        let answered = done.expect("room enough");
+        let work = count.steps + count.words;
+        assert_eq!(left, budget.saturating_sub(work), "{pattern:?} at {budget}");
+        (answered, work)
+    }
+
+    /// A budget that leaves nothing right before a unit of a first match
+    /// does not start it, and the string is not finished; one that leaves
+    /// a step runs it whole. Each kind of unit: the comparison of `http`,
+    /// the bytes every match of `^http.*yandex` begins with, its first
+    /// unit, 5 steps; the check of the held literal `yandex`, found at 7,
+    /// 8; the search for the candidate of `ab` at 2 in `xxab`, 2; the walk
+    /// from it over 2 bytes and the end, 3, the string's last unit; the
+    /// clearing of the word of `^(a)(b)$` over `ab`, its first unit; and,
+    /// for `^(.*)(x.{10})$` over 120 `a`, `x` and 10 `a`, the look down
+    /// from 128 to 127, a word, after the check of `x`, 121, the three
+    /// words cleared, the left side's walk, 132, and the right side's
+    /// walks from 131 down to 128, a step each.
+    #[test]
+    fn a_budget_before_each_unit() {
+        let candidates = format!("{}x{}", "a".repeat(120), "a".repeat(10));
+        for (pattern, hay, before, unit, last) in [
+            ("^http.*yandex", "http://yandex", 0, 5, false),
+            ("^http.*yandex", "http://yandex", 5, 8, false),
+            ("ab", "xxab", 0, 2, false),
+            ("ab", "xxab", 2, 3, true),
+            ("^(a)(b)$", "ab", 0, 1, false),
+            ("^(.*)(x.{10})$", &candidates, 121 + 3 + 132 + 4, 1, false),
+        ] {
+            let haystacks = [hay.as_bytes()];
+            assert_eq!(
+                within(pattern, &haystacks, before),
+                (0, before),
+                "{pattern:?} with nothing left"
+            );
+            assert_eq!(
+                within(pattern, &haystacks, before + 1),
+                (usize::from(last), before + unit),
+                "{pattern:?} with a step left"
+            );
+        }
+        // A string alone, its budget spent: an error of its own.
+        let regex = Regex::new("ab").expect("a pattern of the forms");
+        assert_eq!(
+            regex.find(b"xxab", &mut [0], &mut 2),
+            Err(CallError::BudgetSpent)
+        );
+        assert!(regex.find(b"xxab", &mut [0], &mut 3).is_ok());
+    }
+
+    /// A budget of a call's whole work answers every string, also where
+    /// the last unit does no step and so is not checked: the search for
+    /// the literal of `a[^z]*[yw]` over nothing left of `xa`, past the
+    /// walk from its candidate, and over the empty string; and the look
+    /// down from the last candidate of `^(a*)(b)$` over `aaa`, with no word
+    /// to pass: no check comes after a call's last step.
+    #[test]
+    fn a_budget_of_the_whole_work() {
+        let cases: [(&str, &[&[u8]]); 4] = [
+            ("a[^z]*[yw]", &[b"xa", b""]),
+            ("^(a*)(b)$", &[b"aaa"]),
+            (
+                r"^https?://(?:www\.)?([^/]+)/.*$",
+                &[b"http://ex.com/path/to/page", b"ftp://x/", b""],
+            ),
+            ("(a*)(b*)(c*)", &[b"aabbcc", b"cba", b""]),
+        ];
+        for (pattern, haystacks) in cases {
+            let (answered, work) = within(pattern, haystacks, u64::MAX);
+            assert_eq!(answered, haystacks.len(), "{pattern:?}");
+            assert_eq!(
+                within(pattern, haystacks, work),
+                (haystacks.len(), work),
+                "{pattern:?}"
+            );
+        }
+        assert_eq!(within("a[^z]*[yw]", &[b"xa"], 3), (1, 3));
+        // A string is not a step: the empty string, which no literal a
+        // match begins with fits in, is answered with nothing left.
+        assert_eq!(within("a[^z]*[yw]", &[b""], 0), (1, 0));
+    }
+
+    /// The sizing of `replacement` over `x` matched by `^x` within
+    /// `budget`: the strings measured and the steps taken, which the
+    /// budget is charged down to 0.
+    fn sized(replacement: &str, budget: u64) -> (usize, u64) {
+        let answers = [Regex::new("^x")
+            .expect("a pattern of the forms")
+            .find(b"x", &mut [0], &mut { u64::MAX })
+            .expect("room enough")];
+        let replacing = Replacement::new(replacement);
+        let mut left = budget;
+        let (done, count) = counted(|| replacing.length(&[b"x"], &answers, &mut left));
+        let (length, measured) = done.expect("slots enough");
+        assert_eq!(left, budget.saturating_sub(count.steps));
+        if measured == 0 {
+            assert_eq!(length, 0, "the length of no string");
+        }
+        (measured, count.steps)
+    }
+
+    /// The write of `replacement` over `x` matched by `^x`, given the
+    /// length its sizing found, within `budget`: its result, the bytes
+    /// written and the steps taken.
+    fn write_within(replacement: &str, budget: u64) -> (Result<(), CallError>, Vec<u8>, u64) {
+        let answers = [Regex::new("^x")
+            .expect("a pattern of the forms")
+            .find(b"x", &mut [0], &mut { u64::MAX })
+            .expect("room enough")];
+        let replacing = Replacement::new(replacement);
+        let (length, _) = replacing
+            .length(&[b"x"], &answers, &mut { u64::MAX })
+            .expect("slots enough");
+        let mut buffer = vec![b'.'; length];
+        let mut left = budget;
+        let (done, count) = counted(|| {
+            replacing.write(&[b"x"], &answers, length, &mut buffer, &mut [0], &mut left)
+        });
+        assert_eq!(left, budget.saturating_sub(count.steps));
+        (done, buffer, count.steps)
+    }
+
+    /// A budget that leaves nothing right before a unit of a replacement
+    /// does not start it, and one that leaves a step runs it whole. `x` by
+    /// `^x` and ten `\&`: the string's step, then ten parts, each a step
+    /// and its piece of one byte, 21 steps; the sizing and the write alike.
+    /// `x` by `^x` and a literal of 4 000 bytes: the string's step, the
+    /// part's, and the piece, one unit of 4 000 steps.
+    #[test]
+    fn a_budget_before_each_unit_of_a_replacement() {
+        let ten = r"\&".repeat(10);
+        assert_eq!(sized(&ten, u64::MAX), (1, 21));
+        // Before the string's step; before the fifth part, after the
+        // string and four parts with their pieces; before its piece.
+        for (before, unit) in [(0, 1), (9, 1), (10, 1)] {
+            assert_eq!(sized(&ten, before), (0, before));
+            assert_eq!(sized(&ten, before + 1), (0, before + unit));
+            let (done, buffer, steps) = write_within(&ten, before);
+            assert_eq!((done, steps), (Err(CallError::BudgetSpent), before));
+            // The pieces before the unit written, as `x`.
+            let pieces = usize::try_from(before.saturating_sub(1) / 2).expect("small");
+            assert_eq!(
+                buffer,
+                [b"x".repeat(pieces), b".".repeat(10 - pieces)].concat()
+            );
+        }
+        assert_eq!(write_within(&ten, 21), (Ok(()), b"x".repeat(10), 21));
+        let literal = "y".repeat(4000);
+        assert_eq!(sized(&literal, 2), (0, 2));
+        assert_eq!(sized(&literal, 3), (1, 4002));
+    }
+
+    /// `x` by `^x` and 600 `\&`: its sizing, a step for the string, 600
+    /// for the parts and 600 for the bytes of the result, does not finish
+    /// within 1 000; at the 1 201 steps it took, the write writes all.
+    #[test]
+    fn a_write_at_its_sizings_budget() {
+        let many = r"\&".repeat(600);
+        assert_eq!(sized(&many, 1000), (0, 1000));
+        assert_eq!(sized(&many, u64::MAX), (1, 1201));
+        assert_eq!(write_within(&many, 1201), (Ok(()), b"x".repeat(600), 1201));
+        assert_eq!(write_within(&many, 1200).0, Err(CallError::BudgetSpent));
     }
 
     /// A pattern compiled without groups has no concatenation: a call

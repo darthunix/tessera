@@ -8,8 +8,9 @@
 //! UTF-8, and each group's within its match; the work of a call stays
 //! within the bound the crate promises; the replaced strings fill the
 //! length given first, keeping the text around each match, and over valid
-//! UTF-8 they are the model's replacement of the answers; and over short
-//! strings of valid UTF-8 the answers are the model's.
+//! UTF-8 they are the model's replacement of the answers; each call is
+//! charged the work it did, and the write the steps of its sizing; and
+//! over short strings of valid UTF-8 the answers are the model's.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -88,8 +89,11 @@ fn check(regex: &Regex, model: &Model, pattern: &str, replacement: &str, haystac
     let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
     let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
     let mut answers = vec![Captures::default(); haystacks.len()];
-    let (done, work) = counted(|| regex.find_batch(haystacks, &mut scratch, &mut answers));
-    done.expect("room enough");
+    let mut budget = u64::MAX;
+    let (done, work) =
+        counted(|| regex.find_batch(haystacks, &mut scratch, &mut answers, &mut budget));
+    assert_eq!(done, Ok(haystacks.len()), "room enough");
+    assert_eq!(u64::MAX - budget, work.steps + work.words);
     let most = bound(regex, haystacks);
     assert!(
         work.steps <= most.steps && work.words <= most.words,
@@ -97,13 +101,27 @@ fn check(regex: &Regex, model: &Model, pattern: &str, replacement: &str, haystac
     );
 
     let replacing = Replacement::new(replacement);
-    let length = replacing
-        .length(haystacks, &answers)
+    let mut sizing = u64::MAX;
+    let (length, measured) = replacing
+        .length(haystacks, &answers, &mut sizing)
         .expect("an answer a string");
+    assert_eq!(measured, haystacks.len());
+    let steps = u64::MAX - sizing;
     let mut buffer = vec![0; length];
     let mut ends = vec![0; haystacks.len()];
-    let (done, work) = counted(|| replacing.write(haystacks, &answers, &mut buffer, &mut ends));
-    done.expect("a buffer of the length");
+    let mut writing = steps;
+    let (done, work) = counted(|| {
+        replacing.write(
+            haystacks,
+            &answers,
+            length,
+            &mut buffer,
+            &mut ends,
+            &mut writing,
+        )
+    });
+    done.expect("a buffer of the length and the sizing's steps");
+    assert_eq!((work.steps, writing), (steps, 0));
     let most = replacement_bound(&replacing, haystacks.len(), length);
     assert!(
         work.steps <= most && work.words == 0,
@@ -120,7 +138,7 @@ fn check(regex: &Regex, model: &Model, pattern: &str, replacement: &str, haystac
         let replaced = &buffer[start..end];
         let text = std::str::from_utf8(hay).ok();
         alone.fill(0);
-        assert_eq!(regex.find(hay, &mut alone), Ok(*answer));
+        assert_eq!(regex.find(hay, &mut alone, &mut { u64::MAX }), Ok(*answer));
         assert!(answer.get(regex.groups() + 1).is_none());
         if let Some(whole) = answer.get(0) {
             assert!(whole.start <= whole.end && whole.end <= hay.len());

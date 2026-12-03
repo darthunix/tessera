@@ -30,8 +30,8 @@ fn quiet<T>(calls: impl FnOnce() -> T) -> T {
 }
 
 /// Matching and replacing take no memory, for calls that succeed and calls
-/// refused for a scratch area, slots or a buffer too small, with patterns
-/// compiled either way.
+/// refused for a scratch area, slots or a buffer too small, or stopped by
+/// their budget, with patterns compiled either way.
 #[test]
 fn a_call_takes_no_memory() {
     let haystacks: [&[u8]; 4] = [b"http://www.example.com/a", b"", b"ftp://x/", &[0xff; 100]];
@@ -55,28 +55,99 @@ fn a_call_takes_no_memory() {
     for regex in with_groups.iter().chain(&without_groups) {
         let mut scratch = vec![u64::MAX; Regex::scratch_words(100)];
         let mut answers = [Captures::default(); 4];
-        quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers)).unwrap();
-        quiet(|| regex.find(haystacks[0], &mut scratch)).unwrap();
+        let mut budget = u64::MAX;
+        quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut budget)).unwrap();
+        quiet(|| regex.find(haystacks[0], &mut scratch, &mut { u64::MAX })).unwrap();
         assert_eq!(
-            quiet(|| regex.find_batch(&haystacks, &mut scratch[..1], &mut answers)),
+            quiet(|| regex.find_batch(&haystacks, &mut scratch[..1], &mut answers, &mut budget)),
             Err(CallError::ScratchTooSmall)
         );
         assert_eq!(
-            quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers[..3])),
+            quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers[..3], &mut budget)),
             Err(CallError::TooFewSlots)
         );
+        // Budgets that stop the call before its first unit, and after it.
+        for within in [0, 1] {
+            let mut budget = within;
+            let answered =
+                quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut budget));
+            assert_eq!(answered, Ok(0));
+        }
+        assert_eq!(
+            quiet(|| regex.find(haystacks[0], &mut scratch, &mut 0)),
+            Err(CallError::BudgetSpent)
+        );
         let replacement = Replacement::new(r"[\1\&\\x]");
-        let length = quiet(|| replacement.length(&haystacks, &answers)).unwrap();
+        quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX }))
+            .unwrap();
+        let mut sizing = u64::MAX;
+        let (length, _) = quiet(|| replacement.length(&haystacks, &answers, &mut sizing)).unwrap();
+        let steps = u64::MAX - sizing;
         let mut buffer = vec![0; length];
         let mut ends = [0; 4];
-        quiet(|| replacement.write(&haystacks, &answers, &mut buffer, &mut ends)).unwrap();
+        let mut budget = steps;
+        quiet(|| {
+            replacement.write(
+                &haystacks,
+                &answers,
+                length,
+                &mut buffer,
+                &mut ends,
+                &mut budget,
+            )
+        })
+        .unwrap();
+        let mut budget = u64::MAX;
         assert_eq!(
-            quiet(|| replacement.write(&haystacks, &answers, &mut buffer[1..], &mut ends)),
+            quiet(|| replacement.write(
+                &haystacks,
+                &answers,
+                length,
+                &mut buffer[1..],
+                &mut ends,
+                &mut budget
+            )),
             Err(CallError::BufferTooSmall)
         );
         assert_eq!(
-            quiet(|| replacement.write(&haystacks, &answers, &mut buffer, &mut ends[..3])),
+            quiet(|| replacement.write(
+                &haystacks,
+                &answers,
+                length,
+                &mut buffer,
+                &mut ends[..3],
+                &mut budget
+            )),
             Err(CallError::TooFewSlots)
+        );
+        // A sizing and a write stopped by their budget, and a write given
+        // a length shorter than its strings, which fails past its first
+        // byte.
+        assert_eq!(
+            quiet(|| replacement.length(&haystacks, &answers, &mut 1)),
+            Ok((0, 0))
+        );
+        assert_eq!(
+            quiet(|| replacement.write(
+                &haystacks,
+                &answers,
+                length,
+                &mut buffer,
+                &mut ends,
+                &mut 1
+            )),
+            Err(CallError::BudgetSpent)
+        );
+        assert_eq!(
+            quiet(|| replacement.write(
+                &haystacks,
+                &answers,
+                1,
+                &mut buffer[..1],
+                &mut ends,
+                &mut budget
+            )),
+            Err(CallError::BufferTooSmall)
         );
     }
 }
@@ -96,7 +167,8 @@ fn a_long_batch_takes_no_memory() {
         let regex = Regex::new(pattern).unwrap();
         let mut scratch = vec![0; Regex::scratch_words(10)];
         let mut answers = vec![Captures::default(); haystacks.len()];
-        quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers)).unwrap();
+        quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX }))
+            .unwrap();
     }
 }
 
