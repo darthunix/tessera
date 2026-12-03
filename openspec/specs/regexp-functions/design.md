@@ -859,6 +859,97 @@ a pattern and a use each time it enters the cache. A backend that
 cannot be stopped while a pattern compiles is accepted for that tenth
 of a second.
 
+## The rows the core computes for a taken pattern
+
+A pattern is **taken** when the crate has compiled it, after the
+core's function computed its first rows. The contract's rule "The
+crate computes a taken pattern" names each kind of row of a taken
+pattern that the core's function may still compute. Every other row is
+the crate's, so a fault that sends other rows to the core fails a
+check.
+
+It was: the crate computes every row of a taken pattern. The rule's
+words passed over two fallbacks of the step that send a whole word, up
+to 64 rows or one unpacked value, to the core's function ("The core's
+function where the crate does not apply"):
+
+- a word with a string longer than 268 435 454 bytes: the core's
+  function raises its error on that string, so the query ends in that
+  error and gets no result of the word;
+- a word of `regexp_replace` whose results pass a gigabyte together,
+  the most one allocation holds: the core's function computes its rows
+  one at a time.
+
+Once the step bounds the work of each call of the crate, and the crate
+finds every match of a string, it will be: the crate computes every
+row of a taken pattern but these:
+
+- the strings the crate gives up. A string is given up past its own
+  budget of work, or when a whole budget of a call does not finish it
+  in a call over it alone. The setting `tessera.regexp_call_budget`
+  gives the budget of a call;
+- the words whose results pass one allocation;
+- the words with a string longer than the core takes, which end in the
+  core's error.
+
+The strings given up will be counted: the kernels' test module will
+count them beside the rows the crate computes, so a row that reaches
+the core in another way fails a test. The two whole-word fallbacks
+call the core's function directly and keep no count, and no suite
+reaches them, as none holds a string of 256 MB or a word of results
+past a gigabyte. So the rule's check names a review of the two
+conditions in `kernels/regexp.c` that send a word to the core's
+function, and says that they are not counted. Until the crate gives
+strings up, the kernels' tests show the rule as before, and "Bounds
+and interrupts" and "What we decided not to do" describe the code: a
+call of the crate has no budget, the crate gives no string up, and the
+forms that need every match are left to the core's function.
+
+Why: a cancel should take effect within seconds, so the work of each
+call of the crate needs a bound. A bound of a string's work cannot keep
+every row with the crate once the crate finds every match of a string.
+For each match, the crate walks forward from its start to its end, and
+a walk goes on past the end while a longer match may still follow.
+These walks can overlap: `x[^y]*z|x` over `n` letters `x` has `n`
+matches of one `x`, and each walk reads to the string's end, some
+`n * n / 2` steps. No way is known that gives the longest end of every
+start in linear work with walks of a fixed number of automata. So a
+budget for each string bounds its walks, and a string past it must go
+somewhere. A budget of a call, which the setting gives, will bound the
+rest of the crate's work: a call that runs out of it will go on in a
+new call from the first string it did not finish, and only a string
+that a whole budget does not finish alone will be given up. The core's
+function will compute the strings given up. The core's engine checks
+for interrupts while it compiles and while it walks a string, so a
+cancel takes effect there, as it would without Tessera.
+
+What it costs: a string given up is computed by the core's function,
+some 2 to 26 times dearer than by the crate by the counts of the
+patterns measured, after the crate has spent its budget on it. Only a
+string whose work passes a budget is given up, and there the core's own
+work grows as fast.
+
+What is kept: the rule's purpose. Every row the core computes for a
+taken pattern is of a kind the rule names, and each kind will be
+counted by a test or is read by the review. The rule's three tests
+stay its checks.
+
+Refused:
+
+- **A bound that grows as the square of a string, documented as
+  such.** It keeps every row with the crate, but a string of 256 MB
+  would hold a call for days, and no cancel could stop it.
+- **No budget of a call, and minutes before a cancel.** Only strings
+  past their own budget would be given up. But a string of 256 MB with
+  a pattern of 32 groups and a replacement of 63 parts stays within
+  those budgets and would hold a call for some 4 minutes, during which
+  a cancel waits.
+- **The forms that need every match left to the core's function for
+  good**, as the flag `g`, a start and a count. Common queries would
+  pay the core's price. And the rule would still break: the first match
+  of a pattern of 32 groups over 256 MB takes some 50 s, past a cancel
+  within seconds, so a budget of a call would give strings up anyway.
+
 ## Where the code lives
 
 `tessera-capi` depends on `pg-regex`; `tessera-kernels` does not. The

@@ -30,12 +30,30 @@ a bound that no query can raise.
 
 ### The crate computes a taken pattern
 Once a pattern the crate takes has passed the rows the core computes
-first, the crate computes its rows, not the core's function, so that
-a fault cannot leave a taken pattern's rows to the core unseen.
+first, the crate computes its rows, but for the kinds named below, so
+that a fault cannot leave a taken pattern's rows to the core unseen.
+The kinds the step leaves to the core's function:
+
+- the strings the crate gives up, past their own budget of work or as
+  strings that a whole budget of a call, which the setting
+  `tessera.regexp_call_budget` gives, does not finish alone;
+- the words, up to 64 rows or one unpacked value, whose results pass
+  one allocation;
+- the words with a string longer than the core takes, which end in the
+  core's error.
+
 - **Checked by:**
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp()`;
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_filter()`;
-  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_match()`
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_match()`;
+  agent review — read every condition of `kernels/regexp.c` that sends
+  a whole word of a taken pattern to the core's function, also for a
+  value unpacked as a column of its one row, the comparison of builds
+  with assertions aside, and report each with the steps that hold it:
+  a string longer than the core takes, in the replacement, the match
+  and the filter, and results that pass one allocation, in the
+  replacement; report that the rows they send keep no count, so no
+  test sees them; a condition the rule does not name fails it
 
 ### The automata in one library
 Of the crates that Tessera's libraries are built from, only
