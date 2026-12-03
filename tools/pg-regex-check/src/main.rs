@@ -50,6 +50,27 @@
 //! target/release/pg-regex-check count --lines --filter --pattern
 //! '/(?:photo|video)/' u.txt`, a `--pattern` for each pattern.
 //!
+//! `count --every` counts every match of each string from a start
+//! instead of the first, as `regexp_replace` with the flag `g` replaces
+//! them: two passes of `Replacement::replace_every` over each string, one
+//! that sizes its result and one that writes it into a buffer, named
+//! `sizing` and `write` in place of `match` and `replacement`. `--start`
+//! gives the start, a character from 1 as `regexp_replace`'s, 1 without
+//! it. Such a count is not split by the match, as a string's answer
+//! depends on its start.
+//!
+//! `count --budget <steps>` gives each call over a batch of 64 strings a
+//! budget of the crate's steps, new for each call and for each of its
+//! passes, the search and its write; without it the calls take no budget.
+//! As Tessera does, a call that runs out is followed by one from the first
+//! string it did not finish; a call of the first match over several
+//! strings that finishes none is followed by one over its first string
+//! alone, as its sizing comes after the batch's searches; and a string
+//! that a whole budget does not finish alone is given up, as one past its
+//! own budget is. Every count says how many strings were given up and how
+//! many calls a batch took; a count of steps adds the steps and words of
+//! the calls in all, which the budget is charged.
+//!
 //! `count --compile` counts instead the cycles and instructions of
 //! compiling each pattern with the replacement as Tessera compiles them,
 //! `Regex::new` and `Replacement::new`, the medians of 21 compilings after
@@ -57,6 +78,13 @@
 //! `regexp` of `bench/pg` whose forms take turns, or the patterns of
 //! `--pattern`. Run it as the count of calls, `sudo -n
 //! target/release/pg-regex-check count --compile`.
+//!
+//! `count --copy <bytes>` counts the cycles and instructions of zeroing a
+//! buffer of that many bytes allocated anew, as Tessera zeroes the buffer
+//! of a write, and of copying as many bytes into it, the medians of five
+//! readings after one, with no file, and gives their times, which hold
+//! the kernel's work on the new pages that the counters leave out: `sudo
+//! -n target/release/pg-regex-check count --copy 1073741823`.
 
 mod compare;
 mod corpus;
@@ -64,6 +92,7 @@ mod count;
 mod forms;
 mod hand;
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -101,11 +130,13 @@ enum Command {
         bounds: compare::Bounds,
     },
     /// Count the crate's calls over values of a Parquet file or lines of
-    /// a file, or its compiling of each pattern, by the counters.
+    /// a file, or its compiling of each pattern, by the counters; or the
+    /// zeroing and the copy of a buffer.
     Count {
         /// The Parquet file, ClickBench's `hits.parquet` for Q29's values,
-        /// or with `--lines` a file of strings; none with `--compile`.
-        #[arg(required_unless_present = "compile")]
+        /// or with `--lines` a file of strings; none with `--compile` or
+        /// `--copy`.
+        #[arg(required_unless_present_any = ["compile", "copy"])]
         file: Option<PathBuf>,
         /// The column of strings.
         #[arg(long, default_value = "Referer")]
@@ -135,6 +166,25 @@ enum Command {
         /// replacement instead, with no file.
         #[arg(long, conflicts_with_all = ["file", "lines", "steps"])]
         compile: bool,
+        /// Every match of each string, from `--start`, by the two passes
+        /// of `Replacement::replace_every`, instead of the first match.
+        #[arg(long, conflicts_with_all = ["filter", "compile"])]
+        every: bool,
+        /// The character every match is searched from, 1 the first, as
+        /// `regexp_replace`'s start; 1 without it.
+        #[arg(long, requires = "every")]
+        start: Option<NonZeroUsize>,
+        /// The budget of a call in the crate's steps, new for each call
+        /// over a batch and for each of its passes; none without it.
+        #[arg(long, value_name = "STEPS", conflicts_with = "compile",
+              value_parser = clap::value_parser!(u64).range(1..))]
+        budget: Option<u64>,
+        /// The cycles and instructions of zeroing a buffer of this many
+        /// bytes, allocated anew, and of copying as many into it, instead,
+        /// with no file.
+        #[arg(long, value_name = "BYTES",
+              conflicts_with_all = ["file", "lines", "steps", "compile", "filter", "every", "budget"])]
+        copy: Option<NonZeroUsize>,
     },
 }
 
@@ -222,6 +272,10 @@ fn main() -> Result<()> {
             filter,
             steps,
             compile,
+            every,
+            start,
+            budget,
+            copy,
         } => {
             if patterns.is_empty() {
                 patterns = count::PATTERNS
@@ -230,17 +284,25 @@ fn main() -> Result<()> {
                     .map(|&pattern| pattern.into())
                     .collect();
             }
-            // The file is there unless `--compile` is, which takes none.
-            match file {
-                Some(file) => count::run(
+            let calls = count::Calls {
+                replacement: (!filter).then_some(replacement.as_str()),
+                // The crate counts the characters from 0.
+                every: every.then(|| start.map_or(0, |start| start.get() - 1)),
+                budget,
+            };
+            // The file is there unless `--compile` or `--copy` is, which
+            // take none.
+            match (file, copy) {
+                (Some(file), _) => count::run(
                     &file,
                     (!lines).then_some(column.as_str()),
                     rows,
                     &patterns,
-                    (!filter).then_some(replacement.as_str()),
+                    &calls,
                     steps,
                 ),
-                None => count::compile(&patterns, &replacement),
+                (None, Some(size)) => count::copy(size.get()),
+                (None, None) => count::compile(&patterns, &replacement),
             }
         }
     }
