@@ -222,7 +222,14 @@ impl Verdict {
                 (on.starts_with("XX") || off.starts_with("XX")).then_some("internal error")
             }
             (Outcome::Timeout, Outcome::Timeout) => None,
-            (Outcome::Timeout, _) | (_, Outcome::Timeout) => Some("timeout in one mode"),
+            (Outcome::Timeout, _) => Some("timeout with Tessera only"),
+            // Without Tessera the core is the oracle: when it runs out of
+            // time there is no answer to judge Tessera's by, but an
+            // internal error needs none.
+            (Outcome::Error { code, .. }, Outcome::Timeout) if code.starts_with("XX") => {
+                Some("internal error")
+            }
+            (_, Outcome::Timeout) => None,
             (Outcome::Error { code, .. }, _) | (_, Outcome::Error { code, .. })
                 if code.starts_with("XX") =>
             {
@@ -251,6 +258,9 @@ impl Verdict {
         }
         match (&self.on, &self.off) {
             _ if self.skipped() => "error of a row one plan skips",
+            (Outcome::Rows(_) | Outcome::Error { .. }, Outcome::Timeout) => {
+                "timeout without Tessera only"
+            }
             (Outcome::Rows(_), _) => "same rows",
             (Outcome::Error { code: on, .. }, Outcome::Error { code: off, .. }) if on == off => {
                 "same error"
@@ -656,6 +666,26 @@ mod tests {
         assert!(verdict(rows("{1}"), error("22012")).is_finding());
         assert!(!verdict(Outcome::Timeout, Outcome::Timeout).is_finding());
         assert!(verdict(Outcome::Timeout, rows("{1}")).is_finding());
+        assert!(verdict(Outcome::Timeout, error("22012")).is_finding());
+        // The core without Tessera, the oracle, gave no answer.
+        assert!(!verdict(rows("{1}"), Outcome::Timeout).is_finding());
+        assert!(!verdict(error("22012"), Outcome::Timeout).is_finding());
+        assert_eq!(
+            verdict(rows("{1}"), Outcome::Timeout).kind(),
+            "timeout without Tessera only"
+        );
+        assert_eq!(
+            verdict(error("XX000"), Outcome::Timeout).kind(),
+            "internal error"
+        );
+        assert_eq!(
+            verdict(Outcome::Lost("x".into()), Outcome::Timeout).kind(),
+            "crash"
+        );
+        assert_eq!(
+            verdict(Outcome::Timeout, Outcome::Timeout).kind(),
+            "both timed out"
+        );
         assert!(verdict(Outcome::Lost("x".into()), rows("{1}")).is_finding());
         assert_eq!(
             verdict(Outcome::Lost("x".into()), rows("{1}")).kind(),
@@ -664,7 +694,7 @@ mod tests {
         assert_eq!(verdict(error("22012"), error("22012")).kind(), "same error");
         assert_eq!(
             verdict(Outcome::Timeout, rows("{1}")).kind(),
-            "timeout in one mode"
+            "timeout with Tessera only"
         );
         assert_eq!(
             verdict(rows("{1}"), error("XX000")).kind(),

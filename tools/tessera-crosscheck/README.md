@@ -165,12 +165,16 @@ core. The runs with Tessera off set only `tessera.enable`.
   error or a crash ends them, a finding of its own. If any of them
   raises a data exception too, the error is the data's.
 - **Disagree.** Different rows. An error in one mode only that neither
-  the relaxed query nor a probe confirms. An internal error. A timeout in
-  one mode only (5 s), the limit of the query alone; a query whose limit
-  fires while its rows go out has timed out. Rows the other mode
+  the relaxed query nor a probe confirms. An internal error. A timeout
+  with Tessera only (5 s), the limit of the query alone; a query whose
+  limit fires while its rows go out has timed out. Rows the other mode
   returned after half the limit count as timed out too: both modes ran
   near it, and which ends first is the machine's. A lost connection,
   which means the backend crashed.
+- **Not judged.** A timeout without Tessera only. The core is the
+  oracle, and it gave no answer to compare with, so the query is
+  counted apart and is no finding, unless the mode with Tessera raised
+  an internal error or crashed.
 
 Outputs that stand for equal values take no stand on which value shows:
 a group's key, a distinct or set-operation row, min and max, and every
