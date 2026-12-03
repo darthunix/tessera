@@ -152,6 +152,79 @@ fn a_call_takes_no_memory() {
     }
 }
 
+/// Every match of each string from a start, until its last match or its
+/// error, over one scratch area: the matches as the strings and the
+/// starts give them.
+fn every(regex: &Regex, haystacks: &[&[u8]], start: usize, budget: &mut u64) -> Vec<CallError> {
+    let mut scratch = vec![u64::MAX; Regex::scratch_words(100)];
+    let mut errors = Vec::new();
+    for hay in haystacks {
+        let mut matches = regex.matches(hay, start, &mut scratch, budget);
+        loop {
+            match quiet(|| matches.next_match()) {
+                Ok(Some(answer)) => assert!(answer.matched(), "a match given is a match"),
+                Ok(None) => break,
+                Err(error) => {
+                    errors.push(error);
+                    break;
+                }
+            }
+        }
+    }
+    errors
+}
+
+/// The search of every match takes no memory, from starts at, inside and
+/// past the strings, for strings it finishes, a string given up, calls
+/// stopped by their budget and a scratch area too small, with patterns
+/// compiled either way.
+#[test]
+fn every_match_takes_no_memory() {
+    let late = [b'x'; 64];
+    let haystacks: [&[u8]; 6] = [
+        b"http://www.example.com/a",
+        b"",
+        "a\u{e9}b\u{20ac}c".as_bytes(),
+        &[0xff; 100],
+        b"12ab345cd6",
+        &late,
+    ];
+    let with_groups = [
+        r"^https?://(?:www\.)?([^/]+)/.*$",
+        "(a*)(b*)c",
+        "x*",
+        "(.)(.)$",
+        "[0-9]+",
+        "w[0-9]*",
+        "(?:ftp|www|xyz)",
+        "x[^y]*z|x",
+    ]
+    .map(|pattern| Regex::new(pattern).unwrap());
+    let without_groups =
+        ["(a|b)+c", "(x)|(w+)"].map(|pattern| Regex::new_without_groups(pattern).unwrap());
+    for regex in with_groups.iter().chain(&without_groups) {
+        for start in [0, 2, 200] {
+            let errors = every(regex, &haystacks, start, &mut { u64::MAX });
+            assert!(errors.iter().all(|error| *error == CallError::GaveUp));
+        }
+        for budget in [0, 1, 50] {
+            every(regex, &haystacks, 0, &mut { budget });
+        }
+        let (mut scratch, mut budget) = ([u64::MAX; 1], 0);
+        let mut matches = regex.matches(&[0xff; 100], 0, &mut scratch, &mut budget);
+        assert_eq!(
+            quiet(|| matches.next_match()),
+            Err(CallError::ScratchTooSmall)
+        );
+    }
+    // The string of 64 `x` given up.
+    let late_regex = Regex::new("x[^y]*z|x").unwrap();
+    assert_eq!(
+        every(&late_regex, &[&late], 0, &mut { u64::MAX }),
+        [CallError::GaveUp]
+    );
+}
+
 /// A batch that drops the check of the literal every match holds after
 /// sixteen strings takes no memory either.
 #[test]

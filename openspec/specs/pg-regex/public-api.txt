@@ -2,6 +2,7 @@ pub mod pg_regex
 #[non_exhaustive] pub enum pg_regex::CallError
 pub pg_regex::CallError::BudgetSpent
 pub pg_regex::CallError::BufferTooSmall
+pub pg_regex::CallError::GaveUp
 pub pg_regex::CallError::ScratchTooSmall
 pub pg_regex::CallError::TooFewSlots
 impl core::error::Error for pg_regex::CallError
@@ -16,6 +17,9 @@ pub fn pg_regex::Captures::get(&self, index: usize) -> core::option::Option<core
 pub const fn pg_regex::Captures::matched(&self) -> bool
 impl core::default::Default for pg_regex::Captures
 pub fn pg_regex::Captures::default() -> pg_regex::Captures
+pub struct pg_regex::Matches<'a>
+impl pg_regex::Matches<'_>
+pub fn pg_regex::Matches<'_>::next_match(&mut self) -> core::result::Result<core::option::Option<pg_regex::Captures>, pg_regex::CallError>
 pub struct pg_regex::Refusal
 impl pg_regex::Refusal
 pub const fn pg_regex::Refusal::kind(&self) -> pg_regex::RefusalKind
@@ -29,6 +33,7 @@ impl pg_regex::Regex
 pub fn pg_regex::Regex::find(&self, haystack: &[u8], scratch: &mut [u64], budget: &mut u64) -> core::result::Result<pg_regex::Captures, pg_regex::CallError>
 pub fn pg_regex::Regex::find_batch(&self, haystacks: &[&[u8]], scratch: &mut [u64], answers: &mut [pg_regex::Captures], budget: &mut u64) -> core::result::Result<usize, pg_regex::CallError>
 pub fn pg_regex::Regex::groups(&self) -> usize
+pub fn pg_regex::Regex::matches<'a>(&'a self, haystack: &'a [u8], start: usize, scratch: &'a mut [u64], budget: &'a mut u64) -> pg_regex::Matches<'a>
 pub fn pg_regex::Regex::memory_usage(&self) -> usize
 pub fn pg_regex::Regex::new(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>
 pub fn pg_regex::Regex::new_without_groups(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>

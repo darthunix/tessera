@@ -124,8 +124,27 @@ struct Text {
 }
 
 impl Text {
+    fn of(text: &str) -> Text {
+        Text {
+            chars: text.chars().collect(),
+            bytes: text
+                .char_indices()
+                .map(|(at, _)| at)
+                .chain(std::iter::once(text.len()))
+                .collect(),
+        }
+    }
+
     fn points(&self) -> usize {
         self.chars.len() + 1
+    }
+
+    /// Pieces between boundaries as pieces in bytes.
+    fn in_bytes(&self, pieces: Vec<Option<(usize, usize)>>) -> Vec<Option<(usize, usize)>> {
+        pieces
+            .into_iter()
+            .map(|piece| piece.map(|(begin, end)| (self.bytes[begin], self.bytes[end])))
+            .collect()
     }
 }
 
@@ -338,18 +357,48 @@ impl Model {
     /// took no part; none without a match.
     #[must_use]
     pub fn find(&self, text: &str) -> Option<Vec<Option<(usize, usize)>>> {
-        let text = Text {
-            chars: text.chars().collect(),
-            bytes: text
-                .char_indices()
-                .map(|(at, _)| at)
-                .chain(std::iter::once(text.len()))
-                .collect(),
-        };
+        let text = Text::of(text);
         let relations = Relations::of(&self.tree, &text);
+        self.search(&relations, &text, 0)
+            .map(|groups| text.in_bytes(groups))
+    }
+
+    /// PostgreSQL's matches of the string one after another, from its
+    /// character `start` on, each as [`find`](Model::find) gives the
+    /// first: the loop of `regexp_replace` with the flag `g`, each search
+    /// from the end of the match before it, or a character further after
+    /// an empty match, while it is not past the string's end.
+    #[must_use]
+    pub fn matches(&self, text: &str, start: usize) -> Vec<Vec<Option<(usize, usize)>>> {
+        let text = Text::of(text);
+        let relations = Relations::of(&self.tree, &text);
+        let mut found = Vec::new();
+        let mut from = start;
+        while from < text.points() {
+            let Some(groups) = self.search(&relations, &text, from) else {
+                break;
+            };
+            let Some((begin, end)) = groups[0] else {
+                break;
+            };
+            from = if begin == end { end + 1 } else { end };
+            found.push(text.in_bytes(groups));
+        }
+        found
+    }
+
+    /// The match that starts leftmost at or after the boundary `from` and
+    /// the longest there, with its groups, in boundaries of characters.
+    fn search(
+        &self,
+        relations: &Relations,
+        text: &Text,
+        from: usize,
+    ) -> Option<Vec<Option<(usize, usize)>>> {
         let whole = relations.whole();
         let last = text.points() - 1;
-        let start = (0..=last).find(|&i| {
+        // `^` holds at the string's start alone, whatever the place.
+        let start = (from..=last).find(|&i| {
             (!self.parsed.start || i == 0)
                 && (0..=last).any(|j| whole.has(i, j) && (!self.parsed.end || j == last))
         })?;
@@ -357,14 +406,9 @@ impl Model {
             .rev()
             .find(|&j| whole.has(start, j) && (!self.parsed.end || j == last))?;
         let mut groups = vec![None; self.groups() + 1];
-        divide(&relations, start, end, &mut groups);
+        divide(relations, start, end, &mut groups);
         groups[0] = Some((start, end));
-        Some(
-            groups
-                .into_iter()
-                .map(|piece| piece.map(|(begin, end)| (text.bytes[begin], text.bytes[end])))
-                .collect(),
-        )
+        Some(groups)
     }
 
     /// The string PostgreSQL's `regexp_replace` without flags returns for

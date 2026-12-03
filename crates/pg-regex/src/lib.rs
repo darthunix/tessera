@@ -28,7 +28,7 @@ pub use replace::Replacement;
 pub use search::{CallError, Captures};
 
 use parse::Parsed;
-use search::Engine;
+use search::{Engine, Searching};
 
 /// A compiled pattern of PostgreSQL's advanced regular expressions: read
 /// as `regexp_replace` without flags reads it, by [`new`](Regex::new), or
@@ -457,6 +457,189 @@ impl Regex {
             }
         }
         Ok(haystacks.len())
+    }
+
+    /// PostgreSQL's matches of `haystack` one after another, from its
+    /// character `start` on, 0 for the first: the matches that
+    /// `regexp_replace` with the flag `g` replaces, and that `regexp_count`,
+    /// `regexp_instr` and the other functions that read the matches after
+    /// the first find. The call only sets the search up; each
+    /// [`Matches::next_match`] gives the next match with its groups.
+    ///
+    /// # The rules
+    ///
+    /// - **The start counts characters.** The first search begins at the
+    ///   byte where the character `start` begins, a byte other than 0x80
+    ///   to 0xBF beginning one. A start at the string's count of
+    ///   characters searches once, at its end; past it, there is no match.
+    /// - **Each match** starts at the leftmost position at or after the
+    ///   place of its search and is the longest there, divided among the
+    ///   groups as [`find_batch`](Regex::find_batch) divides the first
+    ///   match. `^` ties a match to the string's start alone, so a pattern
+    ///   that begins with it has one match at most, and none from a start
+    ///   past 0; `$` ties a match to the string's end.
+    /// - **The next search** begins at the match's end. After an empty
+    ///   match it begins at the byte past the character there, one to four
+    ///   bytes, one where the bytes are not UTF-8, and there is none past
+    ///   the string's end. So the matches do not overlap, and a string of
+    ///   `n` bytes has at most `n + 1` of them.
+    ///
+    /// The matches are PostgreSQL's on the terms `find_batch` states. A
+    /// search takes no memory: `scratch`, of at least
+    /// [`scratch_words`](Regex::scratch_words) of the string's length, is
+    /// its only room. Once it has marked there a bit for each position
+    /// where a match starts, it keeps those marks between the searches of
+    /// the string, so the caller leaves `scratch` alone until the last.
+    ///
+    /// # The budgets of a string
+    ///
+    /// The walks forward from the matches' starts to their ends can
+    /// overlap: a walk goes on past the match's end while a longer match
+    /// may still follow, and may pass the starts of the next matches. So
+    /// they share a budget of their own, `(n + 1) * (4 * min(s, 16) + 4)`
+    /// steps for a string of `n` bytes, `s` the pattern's size as the
+    /// limits of [`new`](Regex::new) measure it. A walk is charged the
+    /// bytes it reads and the step at its end, and nothing for its start.
+    /// Past this budget the search gives the string up, with
+    /// [`CallError::GaveUp`]: the caller then leaves the string to another
+    /// way, such as PostgreSQL's own function, which does the same work.
+    /// The walks from the literals a match begins with are not charged to
+    /// it: they share one walk of the string, as "The bound" says.
+    ///
+    /// Any pattern of a size up to 16 without `*`, `+` or `{m,}` stays
+    /// within the budget, and over ASCII any such pattern up to a size of
+    /// 66: its matches are at most `s` characters, so a walk reads at most
+    /// `4 * s + 2` bytes and ends. A pattern gives a string up only where
+    /// a long branch keeps each walk alive past a short match and fails
+    /// late: `x[^y]*z|x` over some 40 `x` and more, whose walks each read
+    /// to the string's end for a match of one `x`, or `x{100}z|x` over a
+    /// long string of `x`, whose walks read 101 bytes for a match of one.
+    /// `x{67}z|x` is the costliest such pattern kept over a string of `x`,
+    /// 68 steps a match of one byte; `.{100}|.` is kept, as its matches
+    /// take 100 characters each.
+    ///
+    /// # The budget of a call
+    ///
+    /// `budget` is the call's, as for `find_batch`: its steps, its units
+    /// and its check are those that "The budget of a call" at
+    /// [`find_batch`](Regex::find_batch) states; a step is also a byte of
+    /// the characters a count passes, and a word of `scratch` cleared for
+    /// the marks of the starts or passed looking up them. A caller that
+    /// searches several strings gives them all the same budget, which
+    /// bounds their work together. The units of a search from a place are:
+    /// the count of the characters before the start, made once; the check
+    /// of a literal every match holds, made once, from the first search's
+    /// place; a search for the literals a match begins with, from one
+    /// place to the next; a walk of an automaton; the clearing of the words
+    /// of the marks or of a division; and a look up the marks for the next
+    /// start, or down a division's words for its next candidate. A unit is
+    /// at most one more step than the string has bytes. Where the call's
+    /// budget runs out, [`Matches::next_match`] gives
+    /// [`CallError::BudgetSpent`]: the matches it gave are PostgreSQL's,
+    /// and a search of the string again, with a new budget, begins at the
+    /// start, as the work done is lost.
+    ///
+    /// # The bound
+    ///
+    /// All the matches of a string of `n` bytes take at most `n + 1` times
+    /// a constant of the pattern, in steps and in words of `scratch`: the
+    /// count of the characters, the check of a held literal, the literals a
+    /// match begins with and the walks from them, within one walk of the
+    /// string over all the searches, and the walk back that marks the
+    /// starts, a few walks of the string, with the words of the marks
+    /// cleared and passed, twice the string's words; the walks to the ends,
+    /// within the budget above and one walk past it; and the divisions of
+    /// the matches, each concatenation of the pattern at most three walks
+    /// of the bytes the matches take and three steps a match, and twice the
+    /// string's words and a word a match.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::{CallError, Regex};
+    ///
+    /// let digits = Regex::new("[0-9]+")?;
+    /// let mut scratch = [0; Regex::scratch_words(9)];
+    /// let mut budget = u64::MAX;
+    /// let mut matches = digits.matches(b"a1b22c333", 0, &mut scratch, &mut budget);
+    /// let mut found = Vec::new();
+    /// while let Some(answer) = matches.next_match()? {
+    ///     found.push(answer.get(0));
+    /// }
+    /// assert_eq!(found, [Some(1..2), Some(3..5), Some(6..9)]);
+    ///
+    /// // From the character 1, `é` of two bytes; an empty match steps a
+    /// // character.
+    /// let none = Regex::new("x*")?;
+    /// let mut matches = none.matches("aéb".as_bytes(), 1, &mut scratch, &mut budget);
+    /// let mut next = || matches.next_match().map(|found| found.and_then(|answer| answer.get(0)));
+    /// assert_eq!((next()?, next()?, next()?), (Some(1..1), Some(3..3), Some(4..4)));
+    /// assert_eq!(next()?, None);
+    ///
+    /// // Each walk from a match of one `x` reads to the end: given up.
+    /// let late = Regex::new("x[^y]*z|x")?;
+    /// let mut scratch = [0; Regex::scratch_words(64)];
+    /// let mut matches = late.matches(&[b'x'; 64], 0, &mut scratch, &mut budget);
+    /// while let Ok(Some(_)) = matches.next_match() {}
+    /// assert_eq!(matches.next_match(), Err(CallError::GaveUp));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn matches<'a>(
+        &'a self,
+        haystack: &'a [u8],
+        start: usize,
+        scratch: &'a mut [u64],
+        budget: &'a mut u64,
+    ) -> Matches<'a> {
+        Matches {
+            regex: self,
+            hay: haystack,
+            scratch,
+            budget,
+            searching: Searching::new(&self.engine, haystack.len(), start),
+        }
+    }
+}
+
+/// The search of a string's matches one after another, from a start: see
+/// [`Regex::matches`]. It owns no memory: the string, the scratch area and
+/// the call's budget are its caller's, borrowed for as long as it lives.
+///
+/// Not an [`Iterator`]: an iterator that gave its error again after a
+/// string given up would make `flatten` or `count` never end, and one that
+/// ended after it would let `take_while` or `skip` pass over the error as
+/// if the string had no more matches. [`next_match`](Matches::next_match)
+/// gives the error at each call.
+#[derive(Debug)]
+pub struct Matches<'a> {
+    regex: &'a Regex,
+    hay: &'a [u8],
+    scratch: &'a mut [u64],
+    budget: &'a mut u64,
+    searching: Searching,
+}
+
+impl Matches<'_> {
+    /// The next match with its groups, as [`Regex::matches`] states, or
+    /// `None` after the last.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::ScratchTooSmall`] before any work, when the scratch
+    /// area is shorter than [`Regex::scratch_words`] of the string's
+    /// length; [`CallError::BudgetSpent`] when the call's budget runs out;
+    /// [`CallError::GaveUp`] when the string passes its own budget. After
+    /// an error, or after the last match, every later call gives the same.
+    pub fn next_match(&mut self) -> Result<Option<Captures>, CallError> {
+        let regex = self.regex;
+        regex.engine.next_match(
+            self.hay,
+            &mut self.searching,
+            self.scratch,
+            self.budget,
+            |hay, scratch, budget| regex.find(hay, scratch, budget),
+        )
     }
 }
 
