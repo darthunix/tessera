@@ -146,8 +146,10 @@ The core's functions, in `src/backend/utils/adt/regexp.c` and
      │  literals, or from one walk back from the end, made once,
      │  that marks every start in the scratch area
      ▼
-   the longest end, a walk forward charged to the budget of the
-     │  walks, and the division of the match, as for the first match
+   the longest end: the candidate's own walk, within the one walk
+     │  of the string the candidates share, or a walk forward from
+     │  the mark, charged to the budget of the walks; and the
+     │  division of the match, as for the first match
      ▼
    the next place: the match's end, one character further after an
    empty match, none past the end; the call's budget spent:
@@ -302,11 +304,14 @@ How a search from a place works, in `search.rs`:
   where a match starts in the scratch area; that search and every later
   one take the first mark at or after their place. A division clears
   and marks the bits of its own piece, its end among them: the search
-  saves the marks at and past the piece's end in the word of that end
-  before the division, and puts them back after. An empty match may be
-  marked inside a character, but an empty match then starts at the
-  place too, which comes first.
-- The end comes from a walk forward from the start, as today, charged
+  saves the word of that end before the division, and puts it back
+  after, as the marks at and past the end lie in it and no search reads
+  its bits below the end. An empty match may be marked inside a
+  character, but an empty match then starts at the place too, which
+  comes first.
+- The end comes, as today, from the candidate's own walk where that
+  walk reached it, within the one walk of the string the candidates
+  share, or from a walk forward from the start the marks gave, charged
   to the budget of the walks (see "The bound of every match").
 
 Why a call that gives `Result<Option<Captures>, CallError>` and not an
@@ -395,40 +400,52 @@ pattern, and get no budget of a string: the budget of a call bounds
 them with the rest ("The budget of a call: a setting"). The last two
 get a budget each:
 
-- **The budget of the walks**: the walks forward to the matches' ends
-  share `(n + 1) * (4 * min(s, 16) + 4)` steps, `s` the pattern's size
-  as the limits of `Regex::new` measure it: a character, a `.` or a
-  bracket expression one, a quantified part its size times its upper
-  count, or one more than its lower count without one, a group, a
-  concatenation and a `|` the sum of their parts. A walk is charged its
-  steps, the bytes it reads and the step at its end, and nothing for
-  its start: the fixed part of a match is in the bound, not in the
-  budget, so `n + 1` empty matches of `x*`, a step each, stay far within
-  it. Why this formula: a pattern without `*`, `+` or `{m,}` has matches
-  of at most `s` characters, at most `4 * s` bytes. A walk reads them,
-  then a byte more, where the automaton shows the match a byte late,
-  and a last one, where it meets the dead state, or the step at the
-  string's end: `4 * s + 2` steps at most, which the allowance of a
+- **The budget of the walks**: the walks forward from a start to its
+  match's end, where the marks gave the start or a candidate's walk ran
+  out before the end, share `(n + 1) * (4 * min(s, 16) + 4)` steps, `s`
+  the pattern's size as the limits of `Regex::new` measure it: a
+  character, a `.` or a bracket expression one, a quantified part its
+  size times its upper count, or one more than its lower count without
+  one, a group, a concatenation and a `|` the sum of their parts. A walk
+  is charged its steps, the bytes it reads and the step at its end, and
+  nothing for its start: the fixed part of a match is in the bound, not
+  in the budget, so `n + 1` empty matches of `x*`, a step each, stay far
+  within it. Why this formula: a pattern without `*`, `+` or `{m,}` has
+  matches of at most `s` characters, at most `4 * s` bytes. A walk reads
+  them, then a byte more, where the automaton shows the match a byte
+  late, and a last one, where it meets the dead state, or the step at
+  the string's end: `4 * s + 2` steps at most, which the allowance of a
   match, `4 * min(s, 16) + 4`, covers for `s` up to 16, and a match of
   each byte at most `n + 1` times. So any such pattern up to a size of
   16 stays within the budget whatever its overlaps; over ASCII, where a
-  walk takes `s + 2` steps at most, any such pattern up to a size of
-  66, a bound that suffices, not the largest. A pattern with `*`, `+` or
+  walk takes `s + 2` steps at most, any such pattern up to a size of 66,
+  a bound that suffices, not the largest. A pattern with `*`, `+` or
   `{m,}`, or a bounded one larger than that, gives a string up only
   where its walks overlap past that allowance, that is where a long
   branch keeps a walk alive past a short match and fails late:
   `x[^y]*z|x` over some 40 `x` and more, or `x{100}z|x` over a long
   string of `x`, whose walks read 101 bytes for a match of one.
   `x{67}z|x` over a long string of `x` is the costliest walk the budget
-  keeps: each reads 67 `x` and the one where `z` fails, 68 steps a
-  match of one byte, within `68 * (n + 1)`. `.{100}|.` is not given up:
-  its matches take 100 characters each, and only a tail shorter than
-  that gives matches of one. The examples repeat a literal: a repeated
-  `.` before a `z`, as `.{100}z`, is refused when it is compiled, as the
+  keeps: each reads 67 `x` and the one where `z` fails, 68 steps a match
+  of one byte, within `68 * (n + 1)`. `.{100}|.` is not given up: its
+  matches take 100 characters each, and only a tail shorter than that
+  gives matches of one. The examples repeat a literal: a repeated `.`
+  before a `z`, as `.{100}z`, is refused when it is compiled, as the
   automaton that finds the leftmost start must remember the places of
   every earlier `z` among the dots. The cap of 16 keeps the budget
   within 68 steps a byte; without it, a size of 10 000 would allow
-  40 004.
+  40 004. The walks of the candidates, from the literals a match begins
+  with, are not charged to it, also where one reaches its match's end:
+  they share one walk of the string over all its searches, so they add
+  at most `n + 1` steps, which the bound counts among the starts, and
+  cannot overlap past that. Nor is the one match of a pattern tied by
+  `^`, whose walk is one walk of the string. So the budget charges the
+  walks that can overlap without a limit: the bound holds, no string
+  kept above is given up, and a pattern a step past its allowance is
+  given up a little later than its walks alone would say: `x{68}z|x`,
+  which reads 69 bytes a match of one, is kept over 1 000 `x`, the walks
+  from its literals and the short walks of the tail making up for the
+  step, and given up over 10 000.
 - **The budget of the replacement**: `replace_every` charges each
   match its step and one for each part, and a string's matches share
   `64 * (n + 1)` of them: a replacement of up to 63 parts never passes
@@ -513,8 +530,9 @@ of its work.
   bounds. A call's work is a sequence of **units**: a count of the
   characters before a start; a scan of the literals, or a check of a
   held literal or of the common start; a walk; the clearing of a
-  division's words and its look down them; a part of a replacement, one
-  step; and the sizing, the copy or the giving of one piece of a
+  division's words and its look down them; the clearing of the words of
+  the marks of the starts and a look up them; a part of a replacement,
+  one step; and the sizing, the copy or the giving of one piece of a
   replaced string, a step a byte. A unit is at most the larger of `n +
   1` steps of one string of `n` bytes, 268 435 455 for the longest
   string the core takes, and the replacement's longest literal piece,

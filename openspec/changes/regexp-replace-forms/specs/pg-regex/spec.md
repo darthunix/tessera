@@ -39,7 +39,9 @@ other than PostgreSQL's. The calls SHALL take no memory.
   random, ASCII and multibyte UTF-8
 - **THEN** the matches and their bounds are what the reference apart
   from the engine says
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::every_match_as_the_model`;
+  `crates/pg-regex/src/properties.rs::every_match_of_a_test_as_the_model`
 
 #### Scenario: Within the bound, or the string given up
 - **WHEN** every match is searched in strings that make backtracking
@@ -55,7 +57,9 @@ other than PostgreSQL's. The calls SHALL take no memory.
 - **THEN** the work of each string stays within the documented bound;
   the last two strings are given up with the error of its kind, and no
   other is
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/count.rs::strings_kept_and_given_up`;
+  `crates/pg-regex/src/count.rs::the_count_of_every_match`
 
 #### Scenario: No memory and no panic
 - **WHEN** every match of a batch of strings is searched in a build
@@ -64,7 +68,10 @@ other than PostgreSQL's. The calls SHALL take no memory.
   arbitrary bytes from arbitrary starts
 - **THEN** no call allocates, none panics, and every match lies within
   the string, after the one before it
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/alloc.rs::every_match_takes_no_memory`;
+  `.github/workflows/ci.yml::-p pg-regex --test alloc`;
+  `crates/pg-regex/fuzz/fuzz_targets/pattern.rs::fuzz_target!`
 
 ### Requirement: The budget of a call
 A call of the crate over strings, as

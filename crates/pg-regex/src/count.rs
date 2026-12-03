@@ -73,6 +73,29 @@ pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
     }
 }
 
+/// The most work the crate promises for every match of `regex` over a
+/// string of `length` bytes that has `matches` of them, at most `length +
+/// 1`, from any start: the count of the characters before the start, the
+/// check of a held literal, the scans of the literals a match begins with,
+/// the walks from them and the walk back that marks the starts, each a
+/// walk of the string at most; the walks to the ends, within the string's
+/// budget of them and one walk; for each concatenation, three walks of the
+/// bytes the matches take and three steps a match; and the words of the
+/// marks cleared and passed looking up them, and for each concatenation
+/// those of its pieces cleared and passed looking down them, twice the
+/// string's words and a word a match.
+#[must_use]
+pub fn every_bound(regex: &Regex, length: usize, matches: usize) -> Count {
+    let (allowance, concats) = regex.engine.every();
+    let walk = length as u64 + 1;
+    let matches = matches as u64;
+    let words = Regex::scratch_words(length) as u64;
+    Count {
+        steps: (5 + allowance + 1) * walk + 3 * concats * (length as u64 + matches),
+        words: 2 * words + concats * (2 * words + matches),
+    }
+}
+
 /// The most steps the crate promises for a sizing or a write of
 /// `replacement` over `strings` strings whose replaced strings are
 /// `written` bytes: a step a byte, and for each string a step and one for
@@ -84,7 +107,7 @@ pub fn replacement_bound(replacement: &Replacement, strings: usize, written: usi
 
 #[cfg(test)]
 mod tests {
-    use super::{Count, bound, counted, replacement_bound};
+    use super::{Count, bound, counted, every_bound, replacement_bound};
     use crate::{CallError, Captures, Regex, Replacement};
 
     /// The work of one call over `haystacks`, its scratch area left as
@@ -821,6 +844,349 @@ mod tests {
             for (pattern, hay) in cases {
                 work(pattern, &[hay]);
             }
+        }
+    }
+
+    /// Every match of `regex`, compiled from `pattern`, over `hay` from
+    /// its character `start`, its scratch area left as full as it can be,
+    /// within `budget`: the bounds of the matches given, the error that
+    /// ended them if any, and the work, which the budget is charged and
+    /// which stays within the bound of every match.
+    fn every_within(
+        regex: &Regex,
+        pattern: &str,
+        hay: &[u8],
+        start: usize,
+        budget: u64,
+    ) -> (Vec<core::ops::Range<usize>>, Option<CallError>, Count) {
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(hay.len())];
+        let mut left = budget;
+        let ((found, error), count) = counted(|| {
+            let mut matches = regex.matches(hay, start, &mut scratch, &mut left);
+            let mut found = Vec::new();
+            loop {
+                match matches.next_match() {
+                    Ok(Some(answer)) => found.push(answer.get(0).expect("a match")),
+                    Ok(None) => return (found, None),
+                    Err(error) => return (found, Some(error)),
+                }
+            }
+        });
+        assert_eq!(
+            left,
+            budget.saturating_sub(count.steps + count.words),
+            "{pattern:?}"
+        );
+        let most = every_bound(regex, hay.len(), found.len());
+        assert!(
+            count.steps <= most.steps && count.words <= most.words,
+            "{pattern:?}: {count:?} past {most:?}"
+        );
+        (found, error, count)
+    }
+
+    /// Every match of `pattern` over `hay` from its character `start`,
+    /// with no budget of a call: as [`every_within`].
+    fn every(
+        pattern: &str,
+        hay: &[u8],
+        start: usize,
+    ) -> (Vec<core::ops::Range<usize>>, Option<CallError>, Count) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        every_within(&regex, pattern, hay, start, u64::MAX)
+    }
+
+    /// The count of every match: the units of a search from a place, each
+    /// once for the string where it is made once. `x*` over `ab`: the
+    /// word of the marks cleared; the walk back from the end over the 2
+    /// bytes and the start, 3, which marks 0, 1 and 2; the walk from 0,
+    /// which sees the empty match a byte late and dies at the next, 2,
+    /// from 1, its byte and the end, 2, and from 2, the end, 1. From the
+    /// character 1 of `éa`: the count of `é`, 2; the word cleared; the
+    /// walk back from the end down to 2, 2; the walks from 2 and from 3,
+    /// 2 and 1. `ab` over `xabyab`: the search to the candidate at 1, 1;
+    /// its walk over `aby`, dead at the next `a`, 4, which gives the end
+    /// and leaves 2 of the 7 steps of the candidates; the search from 3,
+    /// cut at 5, where `ab` at 4 would end past it, 2; the word of the
+    /// marks cleared; the walk back down to 3, 4; the walk from the mark
+    /// at 4 over `ab` and the end, 3. `^x*` over `xxy`: one search, the
+    /// walk from 0, dead a byte past the match seen late, 4; from the
+    /// character 1, none, with no count of characters. The literal every
+    /// match of `[a-z]google` holds, looked for once, from the first
+    /// search's place: from the character 2 of `x agoogle bgoogle`, the
+    /// count, 2, `google` found at 3, 2, the word of the marks cleared, the
+    /// walk back from the end down to 2, which never dies, 16, and the
+    /// walks from the marks at 2 and 10, 9 and 8; over `xxxx`, not found,
+    /// from 0 and from 2.
+    #[test]
+    #[allow(
+        clippy::single_range_in_vec_init,
+        reason = "the bounds of one match, not a range of values"
+    )]
+    fn the_count_of_every_match() {
+        let count = |steps, words| Count { steps, words };
+        assert_eq!(
+            every("x*", b"ab", 0),
+            (vec![0..0, 1..1, 2..2], None, count(8, 1))
+        );
+        assert_eq!(
+            every("x*", "éa".as_bytes(), 1),
+            (vec![2..2, 3..3], None, count(7, 1))
+        );
+        assert_eq!(
+            every("ab", b"xabyab", 0),
+            (vec![1..3, 4..6], None, count(14, 1))
+        );
+        assert_eq!(every("^x*", b"xxy", 0), (vec![0..2], None, count(4, 0)));
+        assert_eq!(every("^x*", b"xxy", 1), (vec![], None, count(0, 0)));
+        let held = |hay: &str, start| every("[a-z]google", hay.as_bytes(), start);
+        assert_eq!(
+            held("x agoogle bgoogle", 2),
+            (vec![2..9, 10..17], None, count(2 + 2 + 16 + 9 + 8, 1))
+        );
+        assert_eq!(held("xxxx", 0), (vec![], None, count(5, 0)));
+        assert_eq!(held("xxxx", 2), (vec![], None, count(2 + 3, 0)));
+    }
+
+    /// The bound of every match, term by term: `x*`, of size 1, an
+    /// allowance of 8 steps a match and no concatenation, over 2 bytes with
+    /// 3 matches, five walks of 3 steps and its budget of the walks, 3
+    /// times 8, and a walk more, and the two passes over the string's word;
+    /// `(a)(b)`, of size 2, an allowance of 12 and one concatenation, over
+    /// 200 bytes with 3 matches, its walks of 201 steps, and the
+    /// concatenation's three walks of the 200 bytes and three steps a
+    /// match, and its passes over the four words and a word a match.
+    #[test]
+    fn the_bound_of_every_match() {
+        let regex = |pattern| Regex::new(pattern).expect("a pattern of the forms");
+        assert_eq!(
+            every_bound(&regex("x*"), 2, 3),
+            Count {
+                steps: 5 * 3 + 3 * 8 + 3,
+                words: 2
+            }
+        );
+        assert_eq!(
+            every_bound(&regex("(a)(b)"), 200, 3),
+            Count {
+                steps: 5 * 201 + 201 * 12 + 201 + 3 * (200 + 3),
+                words: 2 * 4 + (2 * 4 + 3)
+            }
+        );
+    }
+
+    /// The strings the budget of the walks to the ends keeps, all their
+    /// matches given, and those it gives up, the work of each within the
+    /// bound of every match. Kept: `x*` over a long string, of empty
+    /// matches and of one match; 32 groups that may be empty, over empty
+    /// matches; 32 groups `y?(y?)` before an `x` over a long string of `x`;
+    /// `.{10}|.` over `abcdefghi`, whose walks take 54 steps, 10 to 2 from
+    /// each start, where four times the string's length and one would
+    /// allow 40, and over a long string; `.{100}|.` over a long string,
+    /// matches of 100 characters and a tail of matches of one;
+    /// `.{16}|.` over characters of four bytes; `x{67}z|x` over a long
+    /// string of `x`, 68 steps a match of one byte, the most its allowance
+    /// keeps; `[0-9]{1,3}` over digits; Q29's pattern over two addresses;
+    /// and `x[^y]*z|x` over 40 `x`. Given up: `x[^y]*z|x` over 41 and 64
+    /// `x`, whose walks read to the end for each match of one `x`;
+    /// `x{100}z|x` over a long string of `x`, 101 steps a match of one
+    /// byte; and `x{68}z|x` over a longer one, a step a match past its
+    /// allowance, which the walks from the literals and the short walks
+    /// of the tail make up for over 1 000 `x`. Kept too, a group over each
+    /// of many matches, digits among letters, and the patterns that make
+    /// backtracking engines slow.
+    #[test]
+    fn strings_kept_and_given_up() {
+        let x = |n: usize| "x".repeat(n);
+        let kept: [(String, String, usize); 15] = [
+            ("x*".into(), "y".repeat(4096), 4097),
+            ("x*".into(), x(4096), 2),
+            ("(x?)".repeat(32), "y".repeat(1000), 1001),
+            (format!("{}x", "y?(y?)".repeat(32)), x(1000), 1000),
+            (".{10}|.".into(), "abcdefghi".into(), 9),
+            (".{10}|.".into(), "abcdefghij".repeat(100), 100),
+            (".{100}|.".into(), x(1099), 109),
+            (".{16}|.".into(), "😀".repeat(1000), 70),
+            ("x{67}z|x".into(), x(10_000), 10_000),
+            ("x{68}z|x".into(), x(1000), 1000),
+            ("[0-9]{1,3}".into(), "0123456789".repeat(300), 1000),
+            (
+                r"^https?://(?:www\.)?([^/]+)/.*$".into(),
+                "http://ex.com/a http://www.ex.org/b".into(),
+                1,
+            ),
+            ("x[^y]*z|x".into(), x(40), 40),
+            ("(x)".into(), x(1000), 1000),
+            ("[0-9]+".into(), "12ab345cd6e".repeat(100), 300),
+        ];
+        // Built without optimizations, the 64 concatenations of the 32
+        // groups `y?(y?)` nest the compiling past the 2 MiB of a test's
+        // thread: a thread of 8 MiB.
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(8 << 20)
+                .spawn_scoped(scope, || {
+                    for (pattern, hay, matches) in &kept {
+                        let (found, error, _) = every(pattern, hay.as_bytes(), 0);
+                        assert_eq!((found.len(), error), (*matches, None), "{pattern:?}");
+                    }
+                })
+                .expect("a thread")
+                .join()
+                .expect("every string kept");
+        });
+        let (_, _, abc) = every(".{10}|.", b"abcdefghi", 0);
+        // The walk back and the word of the marks besides the walks.
+        assert_eq!(
+            abc,
+            Count {
+                steps: 54 + 10,
+                words: 1
+            }
+        );
+        let given_up = [
+            ("x[^y]*z|x", x(41)),
+            ("x[^y]*z|x", x(64)),
+            ("x{100}z|x", x(1000)),
+            ("x{68}z|x", x(10_000)),
+        ];
+        // Patterns that make backtracking engines slow, each string kept.
+        for length in [16, 256, 4096] {
+            let a = b"a".repeat(length);
+            let x = b"x".repeat(length);
+            let b_then_a = [b"b".to_vec(), b"a".repeat(length)].concat();
+            let cases: [(&str, &[u8]); 8] = [
+                ("(?:a+)+b", &a),
+                ("(?:a|aa)*c", &a),
+                ("(?:a*)*b", &a),
+                ("(a*)(a*)(a*)b", &a),
+                ("(a*)(a*)(a*)", &a),
+                ("^(.*)a*ba*$", &b_then_a),
+                ("(?:x+x+)+y", &x),
+                (".*.*.*=.*", &x),
+            ];
+            for (pattern, hay) in cases {
+                assert_eq!(every(pattern, hay, 0).1, None, "{pattern:?}");
+            }
+        }
+        for (pattern, hay) in &given_up {
+            let (_, error, _) = every(pattern, hay.as_bytes(), 0);
+            assert_eq!(error, Some(CallError::GaveUp), "{pattern:?}");
+        }
+    }
+
+    /// The strings of `haystacks` a call of `pattern` finishes within
+    /// `budget`, searching every match of each from its character `start`,
+    /// one string after another over one scratch area, a string given up
+    /// finished; and the call's work, which the budget is charged down to
+    /// 0.
+    fn every_batch(pattern: &str, haystacks: &[&[u8]], start: usize, budget: u64) -> (usize, u64) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
+        let mut left = budget;
+        let (finished, count) = counted(|| {
+            for (finished, hay) in haystacks.iter().enumerate() {
+                let mut matches = regex.matches(hay, start, &mut scratch, &mut left);
+                loop {
+                    match matches.next_match() {
+                        Ok(Some(answer)) => assert!(answer.matched(), "{pattern:?}"),
+                        Ok(None) | Err(CallError::GaveUp) => break,
+                        Err(error) => {
+                            assert_eq!(error, CallError::BudgetSpent, "{pattern:?}");
+                            return finished;
+                        }
+                    }
+                }
+            }
+            haystacks.len()
+        });
+        let work = count.steps + count.words;
+        assert_eq!(left, budget.saturating_sub(work), "{pattern:?} at {budget}");
+        (finished, work)
+    }
+
+    /// A budget that leaves nothing right before a unit of a search from a
+    /// place does not start it, and the string is not finished; one that
+    /// leaves a step runs it whole. The count of the characters before a
+    /// start past the end of every string of a batch, `ab`, `é` and `xyz`,
+    /// their 2, 2 and 3 bytes; over the empty string it counts nothing and
+    /// is no unit. Then: the check of the literal every match of
+    /// `[a-z]google` holds, found at 1, 2; the search for the candidate of
+    /// `ab` at 2 in `xxab`, 2, and its walk over `ab` and the end, 3, the
+    /// string's last unit; for `x*` over `ab`, the word of the marks
+    /// cleared, the walk back, 3, and the walk from 0, 2; the look up the
+    /// marks of `a$` over 100 `x` and `a` from 0 to the word of 100, past
+    /// the two words cleared and the walk back over the `a`, which sees the
+    /// start a byte late and dies at the next, 3; and
+    /// the word of the division of `(a)(b)` over `xab` cleared, past the
+    /// search, 1, and the walk, 3.
+    #[test]
+    fn a_budget_before_each_unit_of_every_match() {
+        let batch: [&[u8]; 3] = [b"ab", "é".as_bytes(), b"xyz"];
+        for (before, unit, finished) in [(0, 2, 0), (2, 2, 1), (4, 3, 2)] {
+            assert_eq!(every_batch("x*", &batch, 5, before), (finished, before));
+            assert_eq!(
+                every_batch("x*", &batch, 5, before + 1),
+                (finished + 1, before + unit)
+            );
+        }
+        assert_eq!(every_batch("x*", &[b""], 5, 0), (1, 0));
+        let marks = format!("{}a", "x".repeat(100));
+        for (pattern, hay, before, unit, last) in [
+            ("[a-z]google", "agoogle", 0, 2, false),
+            ("ab", "xxab", 0, 2, false),
+            ("ab", "xxab", 2, 3, true),
+            ("x*", "ab", 0, 1, false),
+            ("x*", "ab", 1, 3, false),
+            ("x*", "ab", 4, 2, false),
+            ("a$", &marks, 5, 1, true),
+            ("(a)(b)", "xab", 4, 1, false),
+        ] {
+            let haystacks = [hay.as_bytes()];
+            assert_eq!(
+                every_batch(pattern, &haystacks, 0, before),
+                (0, before),
+                "{pattern:?} with nothing left"
+            );
+            assert_eq!(
+                every_batch(pattern, &haystacks, 0, before + 1),
+                (usize::from(last), before + unit),
+                "{pattern:?} with a step left"
+            );
+        }
+        // A string alone, its budget spent: an error of its own, and the
+        // same at every later call.
+        let regex = Regex::new("ab").expect("a pattern of the forms");
+        let (mut scratch, mut budget) = ([0], 2);
+        let mut matches = regex.matches(b"xxab", 0, &mut scratch, &mut budget);
+        assert_eq!(matches.next_match(), Err(CallError::BudgetSpent));
+        assert_eq!(matches.next_match(), Err(CallError::BudgetSpent));
+    }
+
+    /// A budget of the whole work of a batch's every match finishes every
+    /// string, a string given up among them, also where the last unit of
+    /// a string does no step and so is not checked: the count over the
+    /// empty string, and the look up the marks past the last match.
+    #[test]
+    fn a_budget_of_the_whole_work_of_every_match() {
+        let marks = format!("{}a", "x".repeat(100));
+        let late = "x".repeat(64);
+        let cases: [(&str, Vec<&[u8]>, usize); 5] = [
+            ("x*", vec![b"ab", b"", "é".as_bytes()], 0),
+            ("x*", vec![b"ab", b"", "é".as_bytes()], 2),
+            ("a$", vec![marks.as_bytes(), b"a"], 0),
+            ("x[^y]*z|x", vec![b"xx", late.as_bytes(), b"x"], 0),
+            ("(a*)(b*)", vec![b"aabbab", b""], 1),
+        ];
+        for (pattern, haystacks, start) in cases {
+            let (finished, work) = every_batch(pattern, &haystacks, start, u64::MAX);
+            assert_eq!(finished, haystacks.len(), "{pattern:?}");
+            assert_eq!(
+                every_batch(pattern, &haystacks, start, work),
+                (haystacks.len(), work),
+                "{pattern:?}"
+            );
         }
     }
 }

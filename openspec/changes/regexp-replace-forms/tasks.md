@@ -123,7 +123,7 @@
       EXTRA_REGRESS_OPTS="--temp-instance=$PWD/test/tmp_check"`, the
       suites unchanged; `.github/scripts/check-specs.sh`; the mutants of
       the diff
-- [ ] 2.4 `pg-regex`: the search from a place: `Regex::matches`,
+- [x] 2.4 `pg-regex`: the search from a place: `Regex::matches`,
       `Matches` and `Matches::next_match`, the start counted in
       characters, `^` at the string's start, the step past an empty
       match, the marks of the starts kept at and past a division's end,

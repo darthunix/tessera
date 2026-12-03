@@ -31,6 +31,13 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
 - **PostgreSQL's replacement.** A [`Replacement`] writes, for a batch
   of strings and their matches, the strings `regexp_replace` returns,
   into one buffer of the caller whose length it gives first.
+- **Every match.** [`Regex::matches`] gives the matches of a string one
+  after another from a start counted in characters, as
+  `regexp_replace` with the flag `g` finds them: each search from the
+  end of the match before it, a character further after an empty
+  match. Their work stays within the string's length times a constant
+  of the pattern: a string whose walks would pass a budget of its own
+  is given up, and left to PostgreSQL.
 - **No memory taken by a call.** Once a pattern is compiled and a
   replacement parsed, a call over a batch uses only the room its caller
   gives. A match's steps grow with the bytes and the strings, times a
@@ -69,5 +76,22 @@ assert_eq!(site.groups(), 0);
 let refusal = Regex::new(r"(a)\1").unwrap_err();
 assert_eq!(refusal.kind(), RefusalKind::Form);
 assert!(Regex::new_without_groups(r"(a)\1").is_err());
-# Ok::<(), pg_regex::Refusal>(())
+
+// Every match, as `regexp_replace('a1b22c333', '[0-9]+', '#', 'g')`
+// replaces them: `a#b#c#`.
+let digits = Regex::new("[0-9]+")?;
+let hay = b"a1b22c333";
+let mut scratch = [0; Regex::scratch_words(9)];
+let mut budget = u64::MAX;
+let mut matches = digits.matches(hay, 0, &mut scratch, &mut budget);
+let (mut replaced, mut copied) = (Vec::new(), 0);
+while let Some(found) = matches.next_match()? {
+    let Some(piece) = found.get(0) else { break };
+    replaced.extend_from_slice(&hay[copied..piece.start]);
+    replaced.push(b'#');
+    copied = piece.end;
+}
+replaced.extend_from_slice(&hay[copied..]);
+assert_eq!(replaced, b"a#b#c#");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```

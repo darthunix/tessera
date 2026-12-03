@@ -9,14 +9,20 @@
 //! within the bound the crate promises; the replaced strings fill the
 //! length given first, keeping the text around each match, and over valid
 //! UTF-8 they are the model's replacement of the answers; each call is
-//! charged the work it did, and the write the steps of its sizing; and
-//! over short strings of valid UTF-8 the answers are the model's.
+//! charged the work it did, and the write the steps of its sizing; over
+//! short strings of valid UTF-8 the answers are the model's; and every
+//! match of each string, from a start in characters drawn from the
+//! replacement's bytes, two a string, over every character, the end and
+//! two past it, lies within the string after the one before it, within
+//! the bound of every match, and over short strings of valid UTF-8 is the
+//! model's, or the first ones of a string given up; from 0, the first is
+//! the batch's answer.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pg_regex::count::{bound, counted, replacement_bound};
+use pg_regex::count::{bound, counted, every_bound, replacement_bound};
 use pg_regex::model::Model;
-use pg_regex::{Captures, RefusalKind, Regex, Replacement};
+use pg_regex::{CallError, Captures, RefusalKind, Regex, Replacement};
 
 /// The model is slow: it judges strings of up to this many characters,
 /// enough to reach past the first word of the scratch area.
@@ -49,9 +55,9 @@ fn pieces(answer: &Captures, groups: usize) -> Option<Vec<Option<(usize, usize)>
 
 fuzz_target!(|data: &[u8]| {
     let (pattern, rest) = take(data);
-    let (replacement, mut rest) = take(rest);
+    let (replacement_bytes, mut rest) = take(rest);
     let pattern = String::from_utf8_lossy(pattern);
-    let replacement = String::from_utf8_lossy(replacement);
+    let replacement = String::from_utf8_lossy(replacement_bytes);
     let mut haystacks = Vec::new();
     while !rest.is_empty() && haystacks.len() < STRINGS {
         let (hay, after) = take(rest);
@@ -74,18 +80,54 @@ fuzz_target!(|data: &[u8]| {
     }
     if let Ok(regex) = &with_groups {
         let model = Model::new(&pattern).expect("the model takes what the crate takes");
-        check(regex, &model, &pattern, &replacement, &haystacks);
+        check(
+            regex,
+            &model,
+            &pattern,
+            &replacement,
+            replacement_bytes,
+            &haystacks,
+        );
     }
     if let Ok(regex) = &without_groups {
         assert_eq!(regex.groups(), 0);
         let model =
             Model::new_without_groups(&pattern).expect("the model takes what the crate takes");
-        check(regex, &model, &pattern, &replacement, &haystacks);
+        check(
+            regex,
+            &model,
+            &pattern,
+            &replacement,
+            replacement_bytes,
+            &haystacks,
+        );
     }
 });
 
-/// The checks of one compiled pattern over the batch.
-fn check(regex: &Regex, model: &Model, pattern: &str, replacement: &str, haystacks: &[&[u8]]) {
+/// The start of the string `index` of a batch, `hay`, in its characters
+/// as the crate counts them: two bytes of `drawn` for each string, 0 past
+/// its end, taken modulo the characters and three, so that a start falls
+/// on any character, the string's end and two past it. `drawn` is the
+/// replacement's bytes, so that the inputs keep their form.
+fn drawn_start(drawn: &[u8], index: usize, hay: &[u8]) -> usize {
+    let chars = hay.iter().filter(|&&byte| byte & 0xc0 != 0x80).count();
+    let value = match drawn.get(2 * index..2 * index + 2) {
+        Some(&[high, low]) => usize::from(u16::from_be_bytes([high, low])),
+        _ => 0,
+    };
+    value % (chars + 3)
+}
+
+/// The checks of one compiled pattern over the batch, `drawn` the bytes
+/// the starts of every match are drawn from.
+fn check(
+    regex: &Regex,
+    model: &Model,
+    pattern: &str,
+    replacement: &str,
+    drawn: &[u8],
+    haystacks: &[&[u8]],
+) {
     let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
     let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
     let mut answers = vec![Captures::default(); haystacks.len()];
@@ -176,5 +218,76 @@ fn check(regex: &Regex, model: &Model, pattern: &str, replacement: &str, haystac
             }
         }
         start = end;
+    }
+
+    for (index, (hay, answer)) in haystacks.iter().zip(&answers).enumerate() {
+        // From 0, the first match is the batch's answer: the walks of a
+        // first search are within the string's budget, so none is given
+        // up.
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(hay.len())];
+        let mut budget = u64::MAX;
+        let first = regex
+            .matches(hay, 0, &mut scratch, &mut budget)
+            .next_match();
+        assert_eq!(first, Ok(answer.matched().then_some(*answer)));
+        every(regex, model, pattern, hay, drawn_start(drawn, index, hay));
+    }
+}
+
+/// The checks of every match of `hay` from its character `start`.
+fn every(regex: &Regex, model: &Model, pattern: &str, hay: &[u8], start: usize) {
+    let mut scratch = vec![u64::MAX; Regex::scratch_words(hay.len())];
+    let mut budget = u64::MAX;
+    let mut found = Vec::new();
+    let (error, work) = counted(|| {
+        let mut matches = regex.matches(hay, start, &mut scratch, &mut budget);
+        loop {
+            match matches.next_match() {
+                Ok(Some(captures)) => found.push(captures),
+                Ok(None) => break None,
+                Err(error) => break Some(error),
+            }
+        }
+    });
+    // With room enough and no budget of a call, only the string's own
+    // budget gives it up.
+    assert!(matches!(error, None | Some(CallError::GaveUp)), "{error:?}");
+    assert_eq!(u64::MAX - budget, work.steps + work.words);
+    let most = every_bound(regex, hay.len(), found.len());
+    assert!(
+        work.steps <= most.steps && work.words <= most.words,
+        "{work:?} past {most:?}"
+    );
+    let text = std::str::from_utf8(hay).ok();
+    // Each match at or after the place of its search: the end of the one
+    // before it, a byte further at least after an empty one.
+    let mut place = 0;
+    for captures in &found {
+        let whole = captures.get(0).expect("a match");
+        assert!(place <= whole.start && whole.start <= whole.end && whole.end <= hay.len());
+        for group in 0..=regex.groups() {
+            let piece = captures.get(group).expect("a piece of each group");
+            assert!(whole.start <= piece.start && piece.start <= piece.end);
+            assert!(piece.end <= whole.end);
+            if let Some(text) = text {
+                assert!(text.is_char_boundary(piece.start) && text.is_char_boundary(piece.end));
+            }
+        }
+        place = whole.end + usize::from(whole.is_empty());
+    }
+    if let Some(text) = text
+        && !text.contains('\0')
+        && text.chars().count() <= MODEL_CHARS
+    {
+        let expected = model.matches(text, start);
+        let found: Vec<_> = found
+            .iter()
+            .filter_map(|captures| pieces(captures, regex.groups()))
+            .collect();
+        let given = found.len().min(expected.len());
+        match error {
+            None => assert_eq!(found, expected, "{pattern:?} on {text:?} from {start}"),
+            Some(_) => assert_eq!(found[..], expected[..given], "{pattern:?} on {text:?}"),
+        }
     }
 }

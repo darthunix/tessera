@@ -83,6 +83,12 @@ pub enum CallError {
     /// steps (see "The budget of a call" at
     /// [`Regex::find_batch`](crate::Regex::find_batch)).
     BudgetSpent,
+    /// The string passed its own budget of work, which its length and the
+    /// pattern fix (see "The budgets of a string" at
+    /// [`Regex::matches`](crate::Regex::matches)): no budget of a call
+    /// changes it, so the caller leaves the string to another way, such as
+    /// PostgreSQL's own function.
+    GaveUp,
 }
 
 impl fmt::Display for CallError {
@@ -92,6 +98,7 @@ impl fmt::Display for CallError {
             CallError::TooFewSlots => "fewer slots of answers or of ends than strings",
             CallError::BufferTooSmall => "a buffer shorter than the replaced strings",
             CallError::BudgetSpent => "the call's budget of steps ran out",
+            CallError::GaveUp => "the string passed its own budget of work",
         })
     }
 }
@@ -262,6 +269,10 @@ pub(crate) struct Engine {
     root: Node,
     /// One more than the pattern's groups.
     reported: u8,
+    /// The steps of the walks to the ends each match of a string adds to
+    /// the string's budget of them: `4 * min(s, 16) + 4`, `s` the
+    /// pattern's size.
+    allowance: u64,
     /// The memory the building charged to the pattern's: the automata,
     /// the bits of their settled states and the searches of the literals.
     charged: usize,
@@ -385,6 +396,7 @@ impl Engine {
             reported: u8::try_from(parsed.groups)
                 .unwrap_or(u8::MAX)
                 .saturating_add(1),
+            allowance: 4 * parsed.node.size().min(16) + 4,
             charged: MEMORY - budget,
         })
     }
@@ -415,6 +427,13 @@ impl Engine {
         let (concats, automata) = concats(&self.root);
         let searches = u64::from(self.whole.is_some()) + u64::from(self.leftmost.is_some());
         (searches + automata, concats)
+    }
+
+    /// The steps of the walks to the ends a match adds to a string's
+    /// budget of them, and the concatenations of the tree.
+    #[cfg(any(test, feature = "model"))]
+    pub(crate) fn every(&self) -> (u64, u64) {
+        (self.allowance, self.built().1)
     }
 
     /// The engine without the right sides forward, each division made
@@ -470,48 +489,10 @@ impl Engine {
         // none, and a match begins with a literal.
         let mut from = 0;
         if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
-            // The candidates, from the left, and their walks, within one
-            // walk of the string in steps.
-            let mut within = length + 1;
-            loop {
-                let limit = length.min(from + within);
-                // A scan of no bytes does no step and is no unit.
-                if from < limit {
-                    check(budget)?;
-                }
-                let Some(span) = starts.find(hay, Span::from(from..limit)) else {
-                    charge(budget, limit - from);
-                    if limit == length {
-                        // No literal a match begins with: no match.
-                        return Ok(None);
-                    }
-                    break;
-                };
-                // A literal that begins before the candidate and runs past
-                // the budget's end was not seen: a candidate after it is
-                // the leftmost only where no literal can run past.
-                if limit < length && span.start + starts.max_needle_len() > limit {
-                    charge(budget, limit - from);
-                    break;
-                }
-                charge(budget, span.start - from);
-                within -= span.start - from;
-                let mut last = None;
-                let ended =
-                    whole.forward_within(hay, span.start, length, &mut within, budget, |end| {
-                        last = Some(end);
-                    })?;
-                match (ended, last) {
-                    (true, Some(end)) => return Ok(Some((span.start, Some(end)))),
-                    // The leftmost start, as no candidate before it
-                    // matched; its end from the walk forward.
-                    (false, Some(_)) => return Ok(Some((span.start, None))),
-                    (true, None) => from = span.start + 1,
-                    (false, None) => {
-                        from = span.start;
-                        break;
-                    }
-                }
+            // Within one walk of the string in steps.
+            match candidates(starts, whole, hay, 0, &mut (length + 1), budget)? {
+                Candidates::Found(found) => return Ok(found),
+                Candidates::Back(at) => from = at,
             }
         }
         // Walking down from the end to `from`, the last start seen is the
@@ -612,6 +593,335 @@ impl Engine {
             *answer = Captures::default();
         }
         Ok(())
+    }
+
+    /// The next match of a string's search, `bits` holding a bit for each
+    /// of its positions, within the call's `budget`: see
+    /// [`Regex::matches`](crate::Regex::matches). With `^`, the one match
+    /// is the first, which `first` gives: the call of the first match, so
+    /// that [`find`](Engine::find) keeps `find_batch` as its one caller,
+    /// which inlines it. After an error or the last match, every later call
+    /// gives the same.
+    pub(crate) fn next_match(
+        &self,
+        hay: &[u8],
+        searching: &mut Searching,
+        bits: &mut [u64],
+        budget: &mut u64,
+        first: impl FnOnce(&[u8], &mut [u64], &mut u64) -> Result<Captures, CallError>,
+    ) -> Result<Option<Captures>, CallError> {
+        let found = self.next_of(hay, searching, bits, budget, first);
+        match found {
+            Err(error) => searching.next = Next::Failed(error),
+            Ok(None) => searching.next = Next::Done,
+            Ok(Some(_)) => {}
+        }
+        found
+    }
+
+    /// The next match and the place of the search after it.
+    fn next_of(
+        &self,
+        hay: &[u8],
+        searching: &mut Searching,
+        bits: &mut [u64],
+        budget: &mut u64,
+        first: impl FnOnce(&[u8], &mut [u64], &mut u64) -> Result<Captures, CallError>,
+    ) -> Result<Option<Captures>, CallError> {
+        let length = hay.len();
+        let place = match searching.next {
+            Next::Failed(error) => return Err(error),
+            Next::Done => return Ok(None),
+            Next::At(place) => place,
+            Next::Count(start) => {
+                if bits.len() < crate::Regex::scratch_words(length) {
+                    return Err(CallError::ScratchTooSmall);
+                }
+                // `^` matches at the string's start alone: from a start
+                // past it, nothing to count.
+                if self.start && start > 0 {
+                    return Ok(None);
+                }
+                let Some(place) = place_of(hay, start, budget)? else {
+                    return Ok(None);
+                };
+                place
+            }
+        };
+        let mut answer = Captures::default();
+        if self.start {
+            // `^` ties every match to the string's start: one at most.
+            if place > 0 {
+                return Ok(None);
+            }
+            answer = first(hay, bits, budget)?;
+            if !answer.matched() {
+                return Ok(None);
+            }
+        } else {
+            let Some((start, end)) = self.bounds_from(hay, place, searching, bits, budget)? else {
+                return Ok(None);
+            };
+            answer.len = self.reported;
+            answer.set(0, start, end);
+            // A division clears the words of its piece. The marks of the
+            // starts at and past its end, which the next searches read,
+            // lie in the word of the end and after it: that word is kept
+            // whole, as no search reads its bits below the end.
+            let kept = bits[end / 64];
+            let divided = divide(&self.root, hay, start, end, bits, &mut answer, budget);
+            bits[end / 64] = kept;
+            if !divided? {
+                return Ok(None);
+            }
+        }
+        let (start, end) = answer.spans[0];
+        debug_assert!(
+            place <= start && start <= end && end <= length,
+            "a match at or after its search's place, within the string"
+        );
+        searching.next = if start < end {
+            Next::At(end)
+        } else if end < length {
+            // Past an empty match, a character further.
+            Next::At(end + width(hay, end))
+        } else {
+            Next::Done
+        };
+        debug_assert!(
+            match searching.next {
+                Next::At(next) => place < next && next <= length,
+                _ => true,
+            },
+            "the next search begins past this one's place"
+        );
+        Ok(Some(answer))
+    }
+
+    /// The leftmost match at or after `place` and the longest there, for
+    /// a pattern without `^`; none without a match.
+    fn bounds_from(
+        &self,
+        hay: &[u8],
+        place: usize,
+        searching: &mut Searching,
+        bits: &mut [u64],
+        budget: &mut u64,
+    ) -> Result<Option<(usize, usize)>, CallError> {
+        let length = hay.len();
+        // A literal every match holds, looked for once, from the first
+        // search's place.
+        if !searching.held {
+            if let Some(literal) = &self.held {
+                check(budget)?;
+                let found = literal.find(hay, Span::from(place..length));
+                charge(budget, found.map_or(length, |span| span.start) - place + 1);
+                if found.is_none() {
+                    return Ok(None);
+                }
+            }
+            searching.held = true;
+        }
+        let Some(start) = self.start_from(hay, place, searching, bits, budget)? else {
+            return Ok(None);
+        };
+        let end = match (start, &self.whole) {
+            ((_, Some(end)), _) => end,
+            // Tied to the end, the start found backward from it.
+            ((_, None), None) => length,
+            ((start, None), Some(whole)) => {
+                let mut last = None;
+                let steps =
+                    whole.forward_to_end(hay, start, length, budget, |end| last = Some(end))?;
+                searching.walks = searching
+                    .walks
+                    .checked_sub(steps as u64)
+                    .ok_or(CallError::GaveUp)?;
+                let Some(end) = last else {
+                    return Ok(None);
+                };
+                end
+            }
+        };
+        Ok(Some((start.0, end)))
+    }
+
+    /// The leftmost start at or after `place`, and its end where the walk
+    /// that found the start gave it; none without a match. Until the
+    /// literals a match begins with leave it to the walk back from the
+    /// end, the candidates give the start, within one walk of the string
+    /// over all its searches; that walk is made once, and marks in `bits`
+    /// every start from the place of the search that needs it on.
+    fn start_from(
+        &self,
+        hay: &[u8],
+        place: usize,
+        searching: &mut Searching,
+        bits: &mut [u64],
+        budget: &mut u64,
+    ) -> Result<Option<(usize, Option<usize>)>, CallError> {
+        let length = hay.len();
+        let mut from = place;
+        if !searching.marked {
+            if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
+                match candidates(starts, whole, hay, place, &mut searching.within, budget)? {
+                    Candidates::Found(found) => return Ok(found),
+                    Candidates::Back(at) => from = at,
+                }
+            }
+            let Some(leftmost) = &self.leftmost else {
+                return Ok(None);
+            };
+            let words = &mut bits[from / 64..=length / 64];
+            check(budget)?;
+            words.fill(0);
+            charge_words(budget, words.len());
+            leftmost.backward(hay, from, length, budget, |start| {
+                bits[start / 64] |= 1 << (start % 64);
+                false
+            })?;
+            searching.marked = true;
+        }
+        Ok(above(bits, from, length / 64, budget)?.map(|start| (start, None)))
+    }
+}
+
+/// What a string's search keeps between its matches.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Searching {
+    next: Next,
+    /// The steps left of the candidates' walks, one walk of the string
+    /// over all its searches.
+    within: usize,
+    /// The steps left of the string's budget of the walks to the ends.
+    walks: u64,
+    /// Whether the walk back from the end marked every start from a place
+    /// at or before the next search's.
+    marked: bool,
+    /// Whether the literal every match holds, if any, was found.
+    held: bool,
+}
+
+/// What the next call of a string's search does.
+#[derive(Clone, Copy, Debug)]
+enum Next {
+    /// Counts the characters before the first search.
+    Count(usize),
+    /// Searches from this byte.
+    At(usize),
+    /// Gives no match: the string has no more.
+    Done,
+    /// Gives the error again.
+    Failed(CallError),
+}
+
+impl Searching {
+    /// The search of a string of `length` bytes from its character
+    /// `start` on.
+    pub(crate) fn new(engine: &Engine, length: usize, start: usize) -> Searching {
+        Searching {
+            next: Next::Count(start),
+            within: length + 1,
+            walks: (length as u64 + 1).saturating_mul(engine.allowance),
+            marked: false,
+            held: false,
+        }
+    }
+}
+
+/// The byte where the character `start` of `hay` begins, a byte other
+/// than 0x80 to 0xBF beginning one; the string's length for a start at
+/// its count of characters, none past it. A unit of the call's `budget`,
+/// a step a byte of the characters before the start; a count of none,
+/// or over the empty string, does no step and is no unit.
+fn place_of(hay: &[u8], start: usize, budget: &mut u64) -> Result<Option<usize>, CallError> {
+    if start == 0 {
+        return Ok(Some(0));
+    }
+    if hay.is_empty() {
+        return Ok(None);
+    }
+    check(budget)?;
+    let mut chars = 0;
+    for (at, &byte) in hay.iter().enumerate() {
+        if byte & 0xc0 != 0x80 {
+            if chars == start {
+                charge(budget, at);
+                return Ok(Some(at));
+            }
+            chars += 1;
+        }
+    }
+    charge(budget, hay.len());
+    Ok((chars == start).then_some(hay.len()))
+}
+
+/// The bytes of the character at `at`, one where they are not UTF-8.
+fn width(hay: &[u8], at: usize) -> usize {
+    hay[at..hay.len().min(at + 4)]
+        .utf8_chunks()
+        .next()
+        .and_then(|chunk| chunk.valid().chars().next())
+        .map_or(1, char::len_utf8)
+}
+
+/// What the literals a match begins with tell of its leftmost start.
+enum Candidates {
+    /// The start, and its end where the candidate's walk gave it; or no
+    /// match.
+    Found(Option<(usize, Option<usize>)>),
+    /// No match starts before this place, and the walk back from the end
+    /// gives the start.
+    Back(usize),
+}
+
+/// The candidates, the literals a match begins with, from `from` on, and
+/// their walks forward, within `within` steps, which they lessen.
+#[inline(always)]
+fn candidates(
+    starts: &Prefilter,
+    whole: &Walker,
+    hay: &[u8],
+    mut from: usize,
+    within: &mut usize,
+    budget: &mut u64,
+) -> Result<Candidates, CallError> {
+    let length = hay.len();
+    loop {
+        let limit = length.min(from + *within);
+        // A scan of no bytes does no step and is no unit.
+        if from < limit {
+            check(budget)?;
+        }
+        let Some(span) = starts.find(hay, Span::from(from..limit)) else {
+            charge(budget, limit - from);
+            if limit == length {
+                // No literal a match begins with: no match.
+                return Ok(Candidates::Found(None));
+            }
+            return Ok(Candidates::Back(from));
+        };
+        // A literal that begins before the candidate and runs past the
+        // budget's end was not seen: a candidate after it is the leftmost
+        // only where no literal can run past.
+        if limit < length && span.start + starts.max_needle_len() > limit {
+            charge(budget, limit - from);
+            return Ok(Candidates::Back(from));
+        }
+        charge(budget, span.start - from);
+        *within -= span.start - from;
+        let mut last = None;
+        let ended = whole.forward_within(hay, span.start, length, within, budget, |end| {
+            last = Some(end);
+        })?;
+        match (ended, last) {
+            (true, Some(end)) => return Ok(Candidates::Found(Some((span.start, Some(end))))),
+            // The leftmost start, as no candidate before it matched; its
+            // end from the walk forward.
+            (false, Some(_)) => return Ok(Candidates::Found(Some((span.start, None)))),
+            (true, None) => from = span.start + 1,
+            (false, None) => return Ok(Candidates::Back(span.start)),
+        }
     }
 }
 
@@ -769,6 +1079,37 @@ fn below(
         return Ok(None);
     }
     Ok(Some(word * 64 + 63 - set.leading_zeros() as usize))
+}
+
+/// The first mark at or after `at` in `bits`, among the words up to
+/// `last`, which hold no bit past the string's end; the words passed, a
+/// unit of the call's `budget` where it passes any, are charged a step
+/// each.
+fn above(
+    bits: &[u64],
+    at: usize,
+    last: usize,
+    budget: &mut u64,
+) -> Result<Option<usize>, CallError> {
+    let mut word = at / 64;
+    let mut set = bits[word] & (u64::MAX << (at % 64));
+    if set == 0 && word != last {
+        check(budget)?;
+        let bottom = word;
+        while set == 0 && word != last {
+            let passed = word;
+            word += 1;
+            debug_assert!(word > passed, "the look up the marks moves on");
+            set = bits[word];
+        }
+        charge_words(budget, word - bottom);
+    }
+    if set == 0 {
+        return Ok(None);
+    }
+    let found = word * 64 + set.trailing_zeros() as usize;
+    debug_assert!(found >= at, "a mark at or after the place");
+    Ok(Some(found))
 }
 
 #[cfg(test)]
@@ -1003,5 +1344,93 @@ mod tests {
                 "{pattern:?}"
             );
         }
+    }
+
+    /// The bounds of every match of `pattern` over `hay` from its
+    /// character `start`, over a scratch area left full.
+    fn every(pattern: &str, hay: &[u8], start: usize) -> Vec<core::ops::Range<usize>> {
+        let regex = crate::Regex::new(pattern).unwrap();
+        let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(hay.len())];
+        let mut budget = u64::MAX;
+        let mut matches = regex.matches(hay, start, &mut scratch, &mut budget);
+        let mut found = Vec::new();
+        while let Some(answer) = matches.next_match().unwrap() {
+            assert!(answer.matched(), "a match given is a match");
+            found.push(answer.get(0).unwrap());
+        }
+        assert_eq!(matches.next_match(), Ok(None), "{pattern:?}");
+        found
+    }
+
+    /// A start counts characters: on characters of two to four bytes,
+    /// where a start in bytes would fall inside one, the first search
+    /// begins at the byte where the character begins. A start at the
+    /// string's count of characters searches once, at its end, and one
+    /// past it finds nothing; an empty match steps a character of one to
+    /// four bytes, or a byte where the bytes are not UTF-8.
+    #[test]
+    #[allow(
+        clippy::single_range_in_vec_init,
+        reason = "the bounds of one match, not a range of values"
+    )]
+    fn starts_on_characters_of_several_bytes() {
+        // `a`, `é`, `€`, `😀` and `b`: one, two, three, four and one bytes.
+        let hay = "aé€😀b".as_bytes();
+        let ends = [1, 3, 6, 10, 11];
+        for start in 0..5 {
+            let begins = [0, 1, 3, 6, 10];
+            let all: Vec<_> = (start..5).map(|at| begins[at]..ends[at]).collect();
+            assert_eq!(every(".", hay, start), all, "{start}");
+        }
+        assert!(every(".", hay, 5).is_empty());
+        assert_eq!(every("x*", hay, 5), [11..11]);
+        assert!(every("x*", hay, 6).is_empty());
+        assert!(every("x*", hay, 99).is_empty());
+        assert_eq!(
+            every("x*", hay, 0),
+            [0..0, 1..1, 3..3, 6..6, 10..10, 11..11]
+        );
+        assert_eq!(every("x*", hay, 3), [6..6, 10..10, 11..11]);
+        // `^` once, from 0 alone; `$` at the end.
+        assert_eq!(every("^.", hay, 0), [0..1]);
+        assert!(every("^.", hay, 1).is_empty());
+        assert_eq!(every("^x*", hay, 0), [0..0]);
+        assert_eq!(every(".$", hay, 2), [10..11]);
+        assert_eq!(every("x*$", hay, 3), [11..11]);
+        // The empty string: one search from 0, none past it.
+        assert_eq!(every("x*", b"", 0), [0..0]);
+        assert!(every("x*", b"", 1).is_empty());
+        assert_eq!(every("x*", "é€a".as_bytes(), 0), [0..0, 2..2, 5..5, 6..6]);
+        // Bytes that are not UTF-8: a byte a step.
+        assert_eq!(
+            every("x*", &[0xff, 0xc3, b'a'], 0),
+            [0..0, 1..1, 2..2, 3..3]
+        );
+        // A match from the start's character to the end, and the empty
+        // match after it.
+        assert_eq!(every("[^a]*", hay, 1), [1..11, 11..11]);
+    }
+
+    /// The marks of the starts, made once by the walk back from the end,
+    /// stay past each division, which clears the words of its piece: over
+    /// 130 letters `(.)(.)`, whose matches end inside a word and at its
+    /// edge, from 0 and from 1; and `(a*)(x?)` over 63 `a`, `x` and ten
+    /// `ya`, a match to the edge of the first word, then an empty match
+    /// at each `y` and a match of each `a`.
+    #[test]
+    fn the_marks_kept_past_a_division() {
+        let hay = "ab".repeat(65);
+        let pairs: Vec<_> = (0..65).map(|at| 2 * at..2 * at + 2).collect();
+        assert_eq!(every("(.)(.)", hay.as_bytes(), 0), pairs);
+        let from_one: Vec<_> = (0..64).map(|at| 2 * at + 1..2 * at + 3).collect();
+        assert_eq!(every("(.)(.)", hay.as_bytes(), 1), from_one);
+        let hay = format!("{}x{}", "a".repeat(63), "ya".repeat(10));
+        let mut expected = Vec::new();
+        expected.push(0..64);
+        for y in (64..84).step_by(2) {
+            expected.extend([y..y, y + 1..y + 2]);
+        }
+        expected.push(84..84);
+        assert_eq!(every("(a*)(x?)", hay.as_bytes(), 0), expected);
     }
 }

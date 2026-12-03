@@ -207,7 +207,8 @@ impl Walker {
 
     /// Walks forward as [`forward`](Walker::forward), but where every rest
     /// of valid UTF-8 matches calls `end_at` with `end` alone and stops:
-    /// for the last end, or whether a match reaches the piece's end.
+    /// for the last end, or whether a match reaches the piece's end. Gives
+    /// the walk's steps.
     #[inline]
     pub(crate) fn forward_to_end(
         &self,
@@ -216,13 +217,11 @@ impl Walker {
         end: usize,
         budget: &mut u64,
         end_at: impl FnMut(usize),
-    ) -> Result<(), CallError> {
+    ) -> Result<usize, CallError> {
         check(budget)?;
-        charge(
-            budget,
-            self.walk::<true>(hay, begin, end, end_at) - black_box(begin),
-        );
-        Ok(())
+        let steps = self.walk::<true>(hay, begin, end, end_at) - black_box(begin);
+        charge(budget, steps);
+        Ok(steps)
     }
 
     /// The walk forward, and where it stopped: one past the last byte it
@@ -271,7 +270,9 @@ impl Walker {
     /// within `within` steps, which it lessens: false when they run out
     /// before the walk ends, the end of the piece then not fed. Its steps
     /// are those it takes of `within`, charged to the call's `budget`.
-    #[inline]
+    /// Inlined into each caller, as the searches of the first match and of
+    /// every match share the walks from the candidates.
+    #[inline(always)]
     pub(crate) fn forward_within(
         &self,
         hay: &[u8],
@@ -289,8 +290,9 @@ impl Walker {
 
     /// The walk within `within`, whether it ended, and where it stopped,
     /// as for [`walk`](Walker::walk): its steps, those it took of `within`,
-    /// are that place less `begin`.
-    #[inline]
+    /// are that place less `begin`. Inlined, as
+    /// [`forward_within`](Walker::forward_within) is.
+    #[inline(always)]
     fn walk_within(
         &self,
         hay: &[u8],
