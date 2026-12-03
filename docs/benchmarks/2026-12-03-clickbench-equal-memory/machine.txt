@@ -1,0 +1,26 @@
+# The machine (sysctl)
+hw.model Mac17,9
+cpu Apple M5 Pro
+hw.ncpu 18
+hw.memsize 68719476736
+macOS 26.7.3
+
+# PostgreSQL's configure: no --enable-cassert, no --enable-debug
+ '--prefix=tessera-duckdb/target/pg19' '--with-icu' '--without-llvm' 'PKG_CONFIG_PATH=/opt/homebrew/opt/icu4c@78/lib/pkgconfig'
+CFLAGS -Wall -Wmissing-prototypes -Wpointer-arith -Wdeclaration-after-statement -Werror=vla -Werror=unguarded-availability-new -Wmissing-format-attribute -Wimplicit-fallthrough -Wcast-function-type -Wformat-security -Wmissing-variable-declarations -fno-strict-aliasing -fwrapv -fexcess-precision=standard -Wno-unused-command-line-argument -Wno-compound-token-split-by-macro -Wno-format-truncation -Wno-cast-function-type-strict -O2 -Wstrict-prototypes -Wold-style-definition
+
+# Tessera: each run built and installed the release libraries
+# (cargo clickbench run without --no-install, RUST_PROFILE=release),
+# after make clean before the first run
+logs with 'building the release libraries and installing them': 86 of 86
+runs whose source.txt gives the same sha256 block: 86 of 86
+the last run's install log: make 'Nothing to be done' three times, cargo
+'Finished' in 0.02 s and 0.03 s, nothing compiled
+
+# Power: pmset at the start of the chain, and run.json's power each run
+Now drawing from 'AC Power'
+  86 AC_Power
+
+# Quiet checks that did not pass: runs.txt's 'never quiet' lines
+# (the chain notes one and makes the run)
+0

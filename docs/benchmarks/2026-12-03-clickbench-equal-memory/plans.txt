@@ -1,0 +1,2006 @@
+## clickbench-YqA3Hl
+@@ Q1 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-rwb3ht
+@@ Q1 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Column Data Scan ─╮
+│ ~1 row             │
+╰────────────────────╯
+
+## clickbench-5QLau6
+@@ Q2 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Source Exact: (advengineid <> 0)
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-jpXqQS
+@@ Q2 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Ungrouped Aggregate ─────╮
+│ Aggregates: count_star()  │
+│ ~1 row                    │
+╰─────────────┬─────────────╯
+╭─ Projection ┴─────────────╮
+│ Projections: 42           │
+│ ~19,999,499 rows          │
+╰─────────────┬─────────────╯
+╭─ Read Parquet ────────────╮
+│ Function: READ_PARQUET    │
+│ Filters: AdvEngineID != 0 │
+│ ~19,999,499 rows          │
+╰───────────────────────────╯
+
+## clickbench-hIEP2o
+@@ Q3 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-CApMzh
+@@ Q3 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Projection ─────────────────────────────────╮
+│ Projections:                                 │
+│ #0, #1,                                      │
+│ "/"(CAST(#2 AS DOUBLE), CAST(#1 AS DOUBLE))  │
+│ ~1 row                                       │
+╰───────────────────────┬──────────────────────╯
+╭─ Ungrouped Aggregate ─┴──────────────────────╮
+│ Aggregates: sum(#0), count_star(), sum(#1)   │
+│ ~1 row                                       │
+╰───────────────────────┬──────────────────────╯
+╭─ Projection ──────────┴──────────────────────╮
+│ Projections: advengineid, resolutionwidth    │
+│ ~99,997,497 rows                             │
+╰───────────────────────┬──────────────────────╯
+╭─ Read Parquet ────────┴──────────────────────╮
+│ Function: READ_PARQUET                       │
+│ Projections: ResolutionWidth, AdvEngineID    │
+│ ~99,997,497 rows                             │
+╰──────────────────────────────────────────────╯
+
+## clickbench-7Cd9ul
+@@ Q4 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-oCawLQ
+@@ Q4 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Projection ────────────────────────────────╮
+│ Projections:                                │
+│ "/"(CAST(#0 AS DOUBLE), CAST(#1 AS DOUBLE)) │
+│ ~1 row                                      │
+╰──────────────────────┬──────────────────────╯
+╭─ Ungrouped Aggregate ┴──────────────────────╮
+│ Aggregates: sum(#0), count_star()           │
+│ ~1 row                                      │
+╰──────────────────────┬──────────────────────╯
+╭─ Projection ─────────┴──────────────────────╮
+│ Projections: userid                         │
+│ ~99,997,497 rows                            │
+╰──────────────────────┬──────────────────────╯
+╭─ Read Parquet ───────┴──────────────────────╮
+│ Function: READ_PARQUET                      │
+│ Projections: UserID                         │
+│ ~99,997,497 rows                            │
+╰─────────────────────────────────────────────╯
+
+## clickbench-S2uHfs
+@@ Q5 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-AK9kJC
+@@ Q5 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Ungrouped Aggregate ────╮
+│ Aggregates: count_star() │
+│ ~1 row                   │
+╰─────────────┬────────────╯
+╭─ Hash Group By ──────────╮
+│ Groups: #0               │
+│ ~49,998,748 rows         │
+╰─────────────┬────────────╯
+╭─ Projection ┴────────────╮
+│ Projections: userid      │
+│ ~99,997,497 rows         │
+╰─────────────┬────────────╯
+╭─ Read Parquet ───────────╮
+│ Function: READ_PARQUET   │
+│ Projections: UserID      │
+│ ~99,997,497 rows         │
+╰──────────────────────────╯
+
+## clickbench-zSeSxI
+@@ Q6 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-Y2Pvk8
+@@ Q6 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Ungrouped Aggregate ─────╮
+│ Aggregates: count_star()  │
+│ ~1 row                    │
+╰─────────────┬─────────────╯
+╭─ Hash Group By ───────────╮
+│ Groups: #0                │
+│ ~49,998,748 rows          │
+╰─────────────┬─────────────╯
+╭─ Projection ┴─────────────╮
+│ Projections: searchphrase │
+│ ~99,997,497 rows          │
+╰─────────────┬─────────────╯
+╭─ Read Parquet ────────────╮
+│ Function: READ_PARQUET    │
+│ Projections: SearchPhrase │
+│ ~99,997,497 rows          │
+╰───────────────────────────╯
+
+## clickbench-XSztVA
+@@ Q7 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-sEGlxX
+@@ Q7 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Ungrouped Aggregate ───╮
+│ Aggregates: min(#0),    │
+│             max(#1)     │
+│ ~1 row                  │
+╰────────────┬────────────╯
+╭─ Projection ────────────╮
+│ Projections: eventdate, │
+│              eventdate  │
+│ ~99,997,497 rows        │
+╰────────────┬────────────╯
+╭─ Projection ────────────╮
+│ Projections: eventdate  │
+│ ~99,997,497 rows        │
+╰────────────┬────────────╯
+╭─ Read Parquet ──────────╮
+│ Function: READ_PARQUET  │
+│ Projections: EventDate  │
+│ ~99,997,497 rows        │
+╰─────────────────────────╯
+
+## clickbench-N9Ly4i
+@@ Q8 on
+Custom Scan (TessSort)
+  Sort Key: (count(*)) DESC
+  ->  Custom Scan (TessAgg)
+        Group Key: advengineid
+        ->  Custom Scan (TessParquetScan) on hits
+              Source Exact: (advengineid <> 0)
+              Parquet Files: 1
+              Row Groups: 226
+
+## clickbench-MVftHe
+@@ Q8 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Projection ───────────────────────╮
+│ Projections: CAST(#0 AS SMALLINT), │
+│              #1                    │
+│ ~63 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Order By ───────┴─────────────────╮
+│ Order By: count DESC               │
+│ ~63 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS TINYINT),  │
+│              #1                    │
+│ ~63 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS SMALLINT), │
+│              #1                    │
+│ ~63 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Perfect Hash Group By ────────────╮
+│ Groups: #0                         │
+│ Aggregates: count_star()           │
+│ ~63 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: advengineid           │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS TINYINT)   │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Read Parquet ───┴─────────────────╮
+│ Function: READ_PARQUET             │
+│ Projections: AdvEngineID           │
+│ Filters: AdvEngineID != 0          │
+│ ~19,999,499 rows                   │
+╰────────────────────────────────────╯
+
+## clickbench-PjU0uz
+@@ Q9 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(DISTINCT userid)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: regionid
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-h9djJz
+@@ Q9 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────╮
+│ Top: 10                  │
+│ Order By: u DESC         │
+│ ~10 rows                 │
+╰─────────────┬────────────╯
+╭─ Hash Group By ──────────╮
+│ Groups: #0               │
+│ Aggregates: count_star() │
+│ ~24,999,374 rows         │
+╰─────────────┬────────────╯
+╭─ Projection ┴────────────╮
+│ Projections: #0          │
+│ ~49,998,748 rows         │
+╰─────────────┬────────────╯
+╭─ Hash Group By ──────────╮
+│ Groups: #0, #1           │
+│ ~49,998,748 rows         │
+╰─────────────┬────────────╯
+╭─ Projection ┴────────────╮
+│ Projections: regionid,   │
+│              userid      │
+│ ~99,997,497 rows         │
+╰─────────────┬────────────╯
+╭─ Read Parquet ───────────╮
+│ Function: READ_PARQUET   │
+│ Projections: RegionID,   │
+│              UserID      │
+│ ~99,997,497 rows         │
+╰──────────────────────────╯
+
+## clickbench-hR7T4i
+@@ Q10 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: regionid
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-TZc0Xs
+@@ Q10 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ────────────────────────────╮
+│ Top: 10                            │
+│ Order By: c DESC                   │
+│ ~10 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ CTE ────────────┴─────────────────╮
+│ CTE Name: __aggregate_cte_13       │
+│ Table Index: 13                    │
+│ Execution Mode: PIPELINE_DEPENDENT │
+│ ~9,536,411,084 rows                │
+╰──────────────────┬─────────────────╯
+                   ├─────────────────────────────────────────╮
+╭─ Read Parquet ───┴─────────────────╮  ╭─ Projection ───────┴───────────────────╮
+│ Function: READ_PARQUET             │  │ Projections: #3, #0, #1, #2, #4        │
+│ Projections: RegionID, UserID,     │  │ ~9,536,411,084 rows                    │
+│              ResolutionWidth,      │  ╰────────────────────┬───────────────────╯
+│              AdvEngineID           │  ╭─ Hash Join ────────┴───────────────────╮
+│ ~99,997,497 rows                   │  │ Join Type: INNER                       │
+╰────────────────────────────────────╯  │ Conditions: #0 IS NOT DISTINCT FROM #0 │
+                                        │ ~9,536,411,084 rows                    │
+                                        ╰────────────────────┬───────────────────╯
+                                                             ├────────────────────────────────────╮
+                                        ╭─ Hash Group By ────┴───────────────────╮  ╭─ Hash Group By ──────────╮
+                                        │ Groups: #0                             │  │ Groups: #0               │
+                                        │ Aggregates: sum(#1), count_star(),     │  │ Aggregates: count_star() │
+                                        │             avg(#2)                    │  │ ~24,999,374 rows         │
+                                        │ ~49,998,748 rows                       │  ╰─────────────┬────────────╯
+                                        ╰────────────────────┬───────────────────╯  ╭─ Projection ┴────────────╮
+                                        ╭─ Projection ───────┴───────────────────╮  │ Projections: #0          │
+                                        │ Projections: regionid, advengineid,    │  │ ~49,998,748 rows         │
+                                        │              resolutionwidth           │  ╰─────────────┬────────────╯
+                                        │ ~99,997,497 rows                       │  ╭─ Hash Group By ──────────╮
+                                        ╰────────────────────┬───────────────────╯  │ Groups: #0, #1           │
+                                        ╭─ CTE Scan ─────────┴───────────────────╮  │ ~49,998,748 rows         │
+                                        │ CTE Index: 13                          │  ╰─────────────┬────────────╯
+                                        │ ~99,997,497 rows                       │  ╭─ Projection ┴────────────╮
+                                        ╰────────────────────────────────────────╯  │ Projections: regionid,   │
+                                                                                    │              userid      │
+                                                                                    │ ~99,997,497 rows         │
+                                                                                    ╰─────────────┬────────────╯
+                                                                                    ╭─ CTE Scan ──┴────────────╮
+                                                                                    │ CTE Index: 13            │
+                                                                                    │ ~99,997,497 rows         │
+                                                                                    ╰──────────────────────────╯
+
+## clickbench-gMDFi9
+@@ Q11 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(DISTINCT userid)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: mobilephonemodel
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (mobilephonemodel <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-S66O65
+@@ Q11 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ─────────────────────────╮
+│ Top: 10                         │
+│ Order By: u DESC                │
+│ ~10 rows                        │
+╰────────────────┬────────────────╯
+╭─ Hash Group By ┴────────────────╮
+│ Groups: #0                      │
+│ Aggregates: count_star()        │
+│ ~4,999,874 rows                 │
+╰────────────────┬────────────────╯
+╭─ Projection ───┴────────────────╮
+│ Projections: #0                 │
+│ ~9,999,749 rows                 │
+╰────────────────┬────────────────╯
+╭─ Hash Group By ┴────────────────╮
+│ Groups: #0, #1                  │
+│ ~9,999,749 rows                 │
+╰────────────────┬────────────────╯
+╭─ Projection ───┴────────────────╮
+│ Projections: mobilephonemodel,  │
+│              userid             │
+│ ~19,999,499 rows                │
+╰────────────────┬────────────────╯
+╭─ Read Parquet ─┴────────────────╮
+│ Function: READ_PARQUET          │
+│ Projections: UserID,            │
+│              MobilePhoneModel   │
+│ Filters: MobilePhoneModel != '' │
+│ ~19,999,499 rows                │
+╰─────────────────────────────────╯
+
+## clickbench-auvpTq
+@@ Q12 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(DISTINCT userid)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: mobilephone, mobilephonemodel
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (mobilephonemodel <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-cRg795
+@@ Q12 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ────────────────────────────╮
+│ Top: 10                            │
+│ Order By: u DESC                   │
+│ ~10 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS SMALLINT), │
+│              #1, #2                │
+│ ~4,999,874 rows                    │
+╰──────────────────┬─────────────────╯
+╭─ Hash Group By ──┴─────────────────╮
+│ Groups: #0, #1                     │
+│ Aggregates: count_star()           │
+│ ~4,999,874 rows                    │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: #0, #1                │
+│ ~9,999,749 rows                    │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS TINYINT),  │
+│              #1                    │
+│ ~9,999,749 rows                    │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS SMALLINT), │
+│              #1                    │
+│ ~9,999,749 rows                    │
+╰──────────────────┬─────────────────╯
+╭─ Hash Group By ──┴─────────────────╮
+│ Groups: #0, #1, #2                 │
+│ ~9,999,749 rows                    │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: mobilephone,          │
+│              mobilephonemodel,     │
+│              userid                │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: #0,                   │
+│              CAST(#1 AS TINYINT),  │
+│              #2                    │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Read Parquet ───┴─────────────────╮
+│ Function: READ_PARQUET             │
+│ Projections: UserID, MobilePhone,  │
+│              MobilePhoneModel      │
+│ Filters: MobilePhoneModel != ''    │
+│ ~19,999,499 rows                   │
+╰────────────────────────────────────╯
+
+## clickbench-dHcZeM
+@@ Q13 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: searchphrase
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (searchphrase <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-qOibWc
+@@ Q13 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ─────────────────────╮
+│ Top: 10                     │
+│ Order By: c DESC            │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Hash Group By ─────────────╮
+│ Groups: #0                  │
+│ Aggregates: count_star()    │
+│ ~12,642,094 rows            │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: searchphrase   │
+│ ~19,999,499 rows            │
+╰──────────────┬──────────────╯
+╭─ Read Parquet ──────────────╮
+│ Function: READ_PARQUET      │
+│ Projections: SearchPhrase   │
+│ Filters: SearchPhrase != '' │
+│ ~19,999,499 rows            │
+╰─────────────────────────────╯
+
+## clickbench-Yipmxv
+@@ Q14 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(DISTINCT userid)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: searchphrase
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (searchphrase <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-3CBUgn
+@@ Q14 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ─────────────────────╮
+│ Top: 10                     │
+│ Order By: u DESC            │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Hash Group By ─────────────╮
+│ Groups: #0                  │
+│ Aggregates: count_star()    │
+│ ~4,999,874 rows             │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: #0             │
+│ ~9,999,749 rows             │
+╰──────────────┬──────────────╯
+╭─ Hash Group By ─────────────╮
+│ Groups: #0, #1              │
+│ ~9,999,749 rows             │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: searchphrase,  │
+│              userid         │
+│ ~19,999,499 rows            │
+╰──────────────┬──────────────╯
+╭─ Read Parquet ──────────────╮
+│ Function: READ_PARQUET      │
+│ Projections: UserID,        │
+│              SearchPhrase   │
+│ Filters: SearchPhrase != '' │
+│ ~19,999,499 rows            │
+╰─────────────────────────────╯
+
+## clickbench-lyhRWw
+@@ Q15 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: searchengineid, searchphrase
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (searchphrase <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-A6sGn1
+@@ Q15 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ────────────────────────────╮
+│ Top: 10                            │
+│ Order By: c DESC                   │
+│ ~10 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS SMALLINT), │
+│              #1, #2                │
+│ ~19,958,437 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Hash Group By ──┴─────────────────╮
+│ Groups: #0, #1                     │
+│ Aggregates: count_star()           │
+│ ~19,958,437 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: searchengineid,       │
+│              searchphrase          │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS UTINYINT), │
+│              #1                    │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Read Parquet ───┴─────────────────╮
+│ Function: READ_PARQUET             │
+│ Projections: SearchEngineID,       │
+│              SearchPhrase          │
+│ Filters: SearchPhrase != ''        │
+│ ~19,999,499 rows                   │
+╰────────────────────────────────────╯
+
+## clickbench-mNlceM
+@@ Q16 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: userid
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-dO2kPN
+@@ Q16 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────╮
+│ Top: 10                  │
+│ Order By: count DESC     │
+│ ~10 rows                 │
+╰─────────────┬────────────╯
+╭─ Hash Group By ──────────╮
+│ Groups: #0               │
+│ Aggregates: count_star() │
+│ ~63,210,473 rows         │
+╰─────────────┬────────────╯
+╭─ Projection ┴────────────╮
+│ Projections: userid      │
+│ ~99,997,497 rows         │
+╰─────────────┬────────────╯
+╭─ Read Parquet ───────────╮
+│ Function: READ_PARQUET   │
+│ Projections: UserID      │
+│ ~99,997,497 rows         │
+╰──────────────────────────╯
+
+## clickbench-JeS21o
+@@ Q17 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: userid, searchphrase
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-rHiHUQ
+@@ Q17 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ────────────────────╮
+│ Top: 10                    │
+│ Order By: count DESC       │
+│ ~10 rows                   │
+╰──────────────┬─────────────╯
+╭─ Hash Group By ────────────╮
+│ Groups: #0, #1             │
+│ Aggregates: count_star()   │
+│ ~99,997,495 rows           │
+╰──────────────┬─────────────╯
+╭─ Projection ─┴─────────────╮
+│ Projections: userid,       │
+│              searchphrase  │
+│ ~99,997,497 rows           │
+╰──────────────┬─────────────╯
+╭─ Read Parquet ─────────────╮
+│ Function: READ_PARQUET     │
+│ Projections: UserID,       │
+│              SearchPhrase  │
+│ ~99,997,497 rows           │
+╰────────────────────────────╯
+
+## clickbench-IDqObE
+@@ Q18 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessAgg)
+        Group Key: userid, searchphrase
+        ->  Custom Scan (TessParquetScan) on hits
+              Parquet Files: 1
+              Row Groups: 226
+
+## clickbench-6UQSBZ
+@@ Q18 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Streaming Limit ──────────╮
+│ Limit: 10                  │
+│ ~0 rows                    │
+╰──────────────┬─────────────╯
+╭─ Hash Group By ────────────╮
+│ Groups: #0, #1             │
+│ Aggregates: count_star()   │
+│ ~99,997,495 rows           │
+╰──────────────┬─────────────╯
+╭─ Projection ─┴─────────────╮
+│ Projections: userid,       │
+│              searchphrase  │
+│ ~99,997,497 rows           │
+╰──────────────┬─────────────╯
+╭─ Read Parquet ─────────────╮
+│ Function: READ_PARQUET     │
+│ Projections: UserID,       │
+│              SearchPhrase  │
+│ ~99,997,497 rows           │
+╰────────────────────────────╯
+
+## clickbench-5VwzxB
+@@ Q19 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: userid, EXTRACT(minute FROM eventtime), searchphrase
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-piAI9Q
+@@ Q19 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ───────────────────────────╮
+│ Top: 10                           │
+│ Order By: count DESC              │
+│ ~10 rows                          │
+╰─────────────────┬─────────────────╯
+╭─ Hash Group By ─┴─────────────────╮
+│ Groups: #0, #1, #2                │
+│ Aggregates: count_star()          │
+│ ~99,997,495 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: userid,              │
+│              "minute"(eventtime), │
+│              searchphrase         │
+│ ~99,997,497 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: eventtime, userid,   │
+│              searchphrase         │
+│ ~99,997,497 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Read Parquet ──┴─────────────────╮
+│ Function: READ_PARQUET            │
+│ Projections: EventTime, UserID,   │
+│              SearchPhrase         │
+│ ~99,997,497 rows                  │
+╰───────────────────────────────────╯
+
+## clickbench-2x8O8Y
+@@ Q20 on
+Custom Scan (TessParquetScan) on hits
+  Source Exact: (userid = '435090932899640449'::bigint)
+  Parquet Files: 1
+  Row Groups: 226
+
+## clickbench-GIjlzH
+@@ Q20 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Read Parquet ───────────────────────╮
+│ Function: READ_PARQUET               │
+│ Projections: UserID                  │
+│ Filters: UserID = 435090932899640449 │
+│ ~1 row                               │
+╰──────────────────────────────────────╯
+
+## clickbench-MD2ejU
+@@ Q21 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Source Exact: (url ~~ '%google%'::text)
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-4SFh09
+@@ Q21 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Ungrouped Aggregate ─────────────╮
+│ Aggregates: count_star()          │
+│ ~1 row                            │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: 42                   │
+│ ~19,999,499 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Read Parquet ──┴─────────────────╮
+│ Function: READ_PARQUET            │
+│ Filters:                          │
+│ like_escape(URL, '%google%', '\') │
+│ ~19,999,499 rows                  │
+╰───────────────────────────────────╯
+
+## clickbench-tCdKWu
+@@ Q22 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: searchphrase
+                    ->  Sort
+                          Sort Key: searchphrase
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((url ~~ '%google%'::text) AND (searchphrase <> ''::text))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+## clickbench-3m2mJS
+@@ Q22 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ────────────────────────────╮
+│ Top: 10                            │
+│ Order By: c DESC                   │
+│ ~10 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Hash Group By ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: min(#1), count_star()  │
+│ ~12,642,094 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: searchphrase, url     │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Read Parquet ───┴─────────────────╮
+│ Function: READ_PARQUET             │
+│ Projections: URL, SearchPhrase     │
+│ Filters:                           │
+│ like_escape(URL, '%google%', '\'), │
+│ SearchPhrase != ''                 │
+│ ~19,999,499 rows                   │
+╰────────────────────────────────────╯
+
+## clickbench-15sVgD
+@@ Q23 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: searchphrase
+                    ->  Sort
+                          Sort Key: searchphrase, userid
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+## clickbench-HuxMyc
+@@ Q23 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────────────────────╮
+│ Top: 10                                  │
+│ Order By: c DESC                         │
+│ ~10 rows                                 │
+╰─────────────────────┬────────────────────╯
+╭─ CTE ───────────────┴────────────────────╮
+│ CTE Name: __aggregate_cte_13             │
+│ Table Index: 13                          │
+│ Execution Mode: PIPELINE_DEPENDENT       │
+│ ~2,499,936 rows                          │
+╰─────────────────────┬────────────────────╯
+                      ├────────────────────────────────────────────╮
+╭─ Read Parquet ──────┴────────────────────╮  ╭─ Projection ───────┴───────────────────╮
+│ Function: READ_PARQUET                   │  │ Projections: #3, #0, #1, #2, #4        │
+│ Projections: Title, UserID, URL,         │  │ ~2,499,936 rows                        │
+│              SearchPhrase                │  ╰────────────────────┬───────────────────╯
+│ Filters:                                 │  ╭─ Hash Join ────────┴───────────────────╮
+│ like_escape(Title, '%Google%', '\'),     │  │ Join Type: INNER                       │
+│ NOT like_escape(URL, '%.google.%', '\'), │  │ Conditions: #0 IS NOT DISTINCT FROM #0 │
+│ SearchPhrase != ''                       │  │ ~2,499,936 rows                        │
+│ ~19,999,499 rows                         │  ╰────────────────────┬───────────────────╯
+╰──────────────────────────────────────────╯                       ├─────────────────────────────────────╮
+                                              ╭─ Hash Group By ────┴───────────────────╮  ╭─ Hash Group By ────────────╮
+                                              │ Groups: #0                             │  │ Groups: #0                 │
+                                              │ Aggregates: min(#1), min(#2),          │  │ Aggregates: count_star()   │
+                                              │             count_star()               │  │ ~4,999,874 rows            │
+                                              │ ~9,999,749 rows                        │  ╰──────────────┬─────────────╯
+                                              ╰────────────────────┬───────────────────╯  ╭─ Projection ─┴─────────────╮
+                                              ╭─ Projection ───────┴───────────────────╮  │ Projections: #0            │
+                                              │ Projections: searchphrase, url, title  │  │ ~9,999,749 rows            │
+                                              │ ~19,999,499 rows                       │  ╰──────────────┬─────────────╯
+                                              ╰────────────────────┬───────────────────╯  ╭─ Hash Group By ────────────╮
+                                              ╭─ CTE Scan ─────────┴───────────────────╮  │ Groups: #0, #1             │
+                                              │ CTE Index: 13                          │  │ ~9,999,749 rows            │
+                                              │ ~19,999,499 rows                       │  ╰──────────────┬─────────────╯
+                                              ╰────────────────────────────────────────╯  ╭─ Projection ─┴─────────────╮
+                                                                                          │ Projections: searchphrase, │
+                                                                                          │              userid        │
+                                                                                          │ ~19,999,499 rows           │
+                                                                                          ╰──────────────┬─────────────╯
+                                                                                          ╭─ CTE Scan ───┴─────────────╮
+                                                                                          │ CTE Index: 13              │
+                                                                                          │ ~19,999,499 rows           │
+                                                                                          ╰────────────────────────────╯
+
+## clickbench-UWz1ob
+@@ Q24 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: eventtime
+        ->  Custom Scan (TessParquetScan) on hits
+              Source Exact: (url ~~ '%google%'::text)
+              Parquet Files: 1
+              Row Groups: 226
+
+## clickbench-hmD3X4
+@@ Q24 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Order By ──────────────────────────────────╮
+│ Order By: eventtime ASC                     │
+│ ~10 rows                                    │
+╰──────────────────────┬──────────────────────╯
+╭─ Projection ─────────┴──────────────────────╮
+│ Projections: WatchID, JavaEnable, Title,    │
+│              GoodEvent, eventtime,          │
+│              eventdate, CounterID,          │
+│              ClientIP, RegionID, UserID,    │
+│              CounterClass, OS, UserAgent,   │
+│              URL, Referer, IsRefresh,       │
+│              RefererCategoryID,             │
+│              RefererRegionID,               │
+│              URLCategoryID, URLRegionID,    │
+│              ResolutionWidth,               │
+│              ResolutionHeight,              │
+│              ResolutionDepth, FlashMajor,   │
+│              FlashMinor, FlashMinor2,       │
+│              NetMajor, NetMinor,            │
+│              UserAgentMajor,                │
+│              UserAgentMinor, CookieEnable,  │
+│              JavascriptEnable, IsMobile,    │
+│              MobilePhone, MobilePhoneModel, │
+│              Params, IPNetworkID,           │
+│              TraficSourceID,                │
+│              SearchEngineID, SearchPhrase,  │
+│              AdvEngineID, IsArtifical,      │
+│              WindowClientWidth,             │
+│              WindowClientHeight,            │
+│              ClientTimeZone,                │
+│              clienteventtime,               │
+│              SilverlightVersion1,           │
+│              SilverlightVersion2,           │
+│              SilverlightVersion3,           │
+│              SilverlightVersion4,           │
+│              PageCharset, CodeVersion,      │
+│              IsLink, IsDownload,            │
+│              IsNotBounce, FUniqID,          │
+│              OriginalURL, HID,              │
+│              IsOldCounter, IsEvent,         │
+│              IsParameter, DontCountHits,    │
+│              WithHash, HitColor,            │
+│              localeventtime, Age, Sex,      │
+│              Income, Interests, Robotness,  │
+│              RemoteIP, WindowName,          │
+│              OpenerName, HistoryLength,     │
+│              BrowserLanguage,               │
+│              BrowserCountry, SocialNetwork, │
+│              SocialAction, HTTPError,       │
+│              SendTiming, DNSTiming,         │
+│              ConnectTiming,                 │
+│              ResponseStartTiming,           │
+│              ResponseEndTiming,             │
+│              FetchTiming,                   │
+│              SocialSourceNetworkID,         │
+│              SocialSourcePage, ParamPrice,  │
+│              ParamOrderID, ParamCurrency,   │
+│              ParamCurrencyID,               │
+│              OpenstatServiceName,           │
+│              OpenstatCampaignID,            │
+│              OpenstatAdID,                  │
+│              OpenstatSourceID, UTMSource,   │
+│              UTMMedium, UTMCampaign,        │
+│              UTMContent, UTMTerm, FromTag,  │
+│              HasGCLID, RefererHash,         │
+│              URLHash, CLID                  │
+│ ~10 rows                                    │
+╰──────────────────────┬──────────────────────╯
+╭─ Hash Join ──────────┴──────────────────────╮
+│ Join Type: SEMI                             │
+│ Conditions:                                 │
+│ file_index = file_index,                    │
+│ file_row_number = file_row_number           │
+│ ~10 rows                                    │
+╰──────────────────────┬──────────────────────╯
+                       ├───────────────────────────────────────────╮
+╭─ Read Parquet ───────┴──────────────────────╮  ╭─ Top N ─────────┴─────────────────╮
+│ Function: READ_PARQUET                      │  │ Top: 10                           │
+│ Projections: WatchID, JavaEnable, Title,    │  │ Order By: eventtime ASC           │
+│              GoodEvent, EventTime,          │  │ ~10 rows                          │
+│              EventDate, CounterID,          │  ╰─────────────────┬─────────────────╯
+│              ClientIP, RegionID, UserID,    │  ╭─ Projection ────┴─────────────────╮
+│              CounterClass, OS, UserAgent,   │  │ Projections: eventtime,           │
+│              URL, Referer, IsRefresh,       │  │              file_index,          │
+│              RefererCategoryID,             │  │              file_row_number      │
+│              RefererRegionID,               │  │ ~19,999,499 rows                  │
+│              URLCategoryID, URLRegionID,    │  ╰─────────────────┬─────────────────╯
+│              ResolutionWidth,               │  ╭─ Read Parquet ──┴─────────────────╮
+│              ResolutionHeight,              │  │ Function: READ_PARQUET            │
+│              ResolutionDepth, FlashMajor,   │  │ Projections: EventTime            │
+│              FlashMinor, FlashMinor2,       │  │ Filters:                          │
+│              NetMajor, NetMinor,            │  │ like_escape(URL, '%google%', '\') │
+│              UserAgentMajor,                │  │ ~19,999,499 rows                  │
+│              UserAgentMinor, CookieEnable,  │  ╰───────────────────────────────────╯
+│              JavascriptEnable, IsMobile,    │
+│              MobilePhone, MobilePhoneModel, │
+│              Params, IPNetworkID,           │
+│              TraficSourceID,                │
+│              SearchEngineID, SearchPhrase,  │
+│              AdvEngineID, IsArtifical,      │
+│              WindowClientWidth,             │
+│              WindowClientHeight,            │
+│              ClientTimeZone,                │
+│              ClientEventTime,               │
+│              SilverlightVersion1,           │
+│              SilverlightVersion2,           │
+│              SilverlightVersion3,           │
+│              SilverlightVersion4,           │
+│              PageCharset, CodeVersion,      │
+│              IsLink, IsDownload,            │
+│              IsNotBounce, FUniqID,          │
+│              OriginalURL, HID,              │
+│              IsOldCounter, IsEvent,         │
+│              IsParameter, DontCountHits,    │
+│              WithHash, HitColor,            │
+│              LocalEventTime, Age, Sex,      │
+│              Income, Interests, Robotness,  │
+│              RemoteIP, WindowName,          │
+│              OpenerName, HistoryLength,     │
+│              BrowserLanguage,               │
+│              BrowserCountry, SocialNetwork, │
+│              SocialAction, HTTPError,       │
+│              SendTiming, DNSTiming,         │
+│              ConnectTiming,                 │
+│              ResponseStartTiming,           │
+│              ResponseEndTiming,             │
+│              FetchTiming,                   │
+│              SocialSourceNetworkID,         │
+│              SocialSourcePage, ParamPrice,  │
+│              ParamOrderID, ParamCurrency,   │
+│              ParamCurrencyID,               │
+│              OpenstatServiceName,           │
+│              OpenstatCampaignID,            │
+│              OpenstatAdID,                  │
+│              OpenstatSourceID, UTMSource,   │
+│              UTMMedium, UTMCampaign,        │
+│              UTMContent, UTMTerm, FromTag,  │
+│              HasGCLID, RefererHash,         │
+│              URLHash, CLID                  │
+│ Filters:                                    │
+│ optional: like_escape(URL, '%google%', '\') │
+│ ~1 row                                      │
+╰─────────────────────────────────────────────╯
+
+## clickbench-o1Qj74
+@@ Q25 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: eventtime
+        ->  Custom Scan (TessParquetScan) on hits
+              Source Exact: (searchphrase <> ''::text)
+              Parquet Files: 1
+              Row Groups: 226
+
+## clickbench-Yuryb0
+@@ Q25 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Projection ────────────────╮
+│ Projections: #0             │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Top N ──────┴──────────────╮
+│ Top: 10                     │
+│ Order By: #1 ASC            │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: searchphrase,  │
+│              eventtime      │
+│ ~19,999,499 rows            │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: eventtime,     │
+│              searchphrase   │
+│ ~19,999,499 rows            │
+╰──────────────┬──────────────╯
+╭─ Read Parquet ──────────────╮
+│ Function: READ_PARQUET      │
+│ Projections: EventTime,     │
+│              SearchPhrase   │
+│ Filters: SearchPhrase != '' │
+│ ~19,999,499 rows            │
+╰─────────────────────────────╯
+
+## clickbench-qWVs5B
+@@ Q26 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: searchphrase
+        ->  Custom Scan (TessParquetScan) on hits
+              Source Exact: (searchphrase <> ''::text)
+              Parquet Files: 1
+              Row Groups: 226
+
+## clickbench-ojUCuw
+@@ Q26 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────────────────────────────────────────────╮
+│ Top: 10                                                          │
+│ Order By: searchphrase ASC                                       │
+│ ~10 rows                                                         │
+╰─────────────────────────────────┬────────────────────────────────╯
+╭─ Read Parquet ──────────────────┴────────────────────────────────╮
+│ Function: READ_PARQUET                                           │
+│ Projections: SearchPhrase                                        │
+│ Filters:                                                         │
+│ (SearchPhrase != '') AND optional: Dynamic Filter (SearchPhrase) │
+│ ~19,999,499 rows                                                 │
+╰──────────────────────────────────────────────────────────────────╯
+
+## clickbench-96NbPk
+@@ Q27 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: eventtime, searchphrase
+        ->  Custom Scan (TessParquetScan) on hits
+              Source Exact: (searchphrase <> ''::text)
+              Parquet Files: 1
+              Row Groups: 226
+
+## clickbench-jnEtYf
+@@ Q27 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Projection ────────────────╮
+│ Projections: #0             │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Top N ──────┴──────────────╮
+│ Top: 10                     │
+│ Order By: #1 ASC,           │
+│           searchphrase ASC  │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: searchphrase,  │
+│              eventtime      │
+│ ~19,999,499 rows            │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: eventtime,     │
+│              searchphrase   │
+│ ~19,999,499 rows            │
+╰──────────────┬──────────────╯
+╭─ Read Parquet ──────────────╮
+│ Function: READ_PARQUET      │
+│ Projections: EventTime,     │
+│              SearchPhrase   │
+│ Filters: SearchPhrase != '' │
+│ ~19,999,499 rows            │
+╰─────────────────────────────╯
+
+## clickbench-9XwQNR
+@@ Q28 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (avg(length(url))) DESC
+        ->  Custom Scan (TessAgg)
+              Filter: ((count(*)) > 100000)
+              Group Key: counterid
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (url <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-Vwe4vu
+@@ Q28 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ───────────────────────────╮
+│ Top: 25                           │
+│ Order By: l DESC                  │
+│ ~25 rows                          │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: counterid, l, c      │
+│ ~52,419 rows                      │
+╰─────────────────┬─────────────────╯
+╭─ Filter ────────┴─────────────────╮
+│ Expression: count_star() > 100000 │
+│ ~52,419 rows                      │
+╰─────────────────┬─────────────────╯
+╭─ Hash Group By ─┴─────────────────╮
+│ Groups: #0                        │
+│ Aggregates: count_star(), avg(#1) │
+│ ~262,099 rows                     │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: counterid,           │
+│              length(url)          │
+│ ~19,999,499 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Read Parquet ──┴─────────────────╮
+│ Function: READ_PARQUET            │
+│ Projections: CounterID, URL       │
+│ Filters: URL != ''                │
+│ ~19,999,499 rows                  │
+╰───────────────────────────────────╯
+
+## clickbench-qiP4jx
+@@ Q29 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (avg(length(referer))) DESC
+        ->  Custom Scan (TessAgg)
+              Filter: ((count(*)) > 100000)
+              Group Key: regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text)
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (referer <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-PZURJa
+@@ Q29 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ─────────────────────────────────────────────────────────────╮
+│ Top: 25                                                             │
+│ Order By: l DESC                                                    │
+│ ~25 rows                                                            │
+╰──────────────────────────────────┬──────────────────────────────────╯
+╭─ Projection ─────────────────────┴──────────────────────────────────╮
+│ Projections: k, l, c, min                                           │
+│ ~1,999,949 rows                                                     │
+╰──────────────────────────────────┬──────────────────────────────────╯
+╭─ Filter ─────────────────────────┴──────────────────────────────────╮
+│ Expression: count_star() > 100000                                   │
+│ ~1,999,949 rows                                                     │
+╰──────────────────────────────────┬──────────────────────────────────╯
+╭─ Hash Group By ──────────────────┴──────────────────────────────────╮
+│ Groups: #0                                                          │
+│ Aggregates: count_star(), avg(#1), min(#2)                          │
+│ ~9,999,749 rows                                                     │
+╰──────────────────────────────────┬──────────────────────────────────╯
+╭─ Projection ─────────────────────┴──────────────────────────────────╮
+│ Projections:                                                        │
+│ regexp_extract(referer, '^https?://(?:www\.)?([^/]+)/.*$', 1, 'k'), │
+│ length(referer), referer                                            │
+│ ~19,999,499 rows                                                    │
+╰──────────────────────────────────┬──────────────────────────────────╯
+╭─ Read Parquet ───────────────────┴──────────────────────────────────╮
+│ Function: READ_PARQUET                                              │
+│ Projections: Referer                                                │
+│ Filters: Referer != ''                                              │
+│ ~19,999,499 rows                                                    │
+╰─────────────────────────────────────────────────────────────────────╯
+
+## clickbench-BuCDnk
+@@ Q30 on
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessParquetScan) on hits
+        Parquet Files: 1
+        Row Groups: 226
+
+## clickbench-Ub0gsB
+@@ Q30 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Projection ───────────────────────────╮
+│ Projections:                           │
+│ #0,                                    │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 1)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 2)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 3)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 4)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 5)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 6)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 7)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 8)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 9)),  │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 10)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 11)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 12)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 13)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 14)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 15)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 16)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 17)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 18)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 19)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 20)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 21)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 22)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 23)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 24)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 25)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 26)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 27)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 28)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 29)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 30)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 31)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 32)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 33)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 34)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 35)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 36)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 37)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 38)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 39)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 40)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 41)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 42)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 43)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 44)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 45)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 46)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 47)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 48)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 49)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 50)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 51)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 52)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 53)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 54)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 55)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 56)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 57)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 58)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 59)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 60)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 61)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 62)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 63)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 64)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 65)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 66)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 67)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 68)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 69)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 70)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 71)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 72)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 73)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 74)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 75)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 76)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 77)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 78)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 79)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 80)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 81)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 82)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 83)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 84)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 85)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 86)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 87)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 88)), │
+│ "+"(#0, "*"(CAST(#1 AS HUGEINT), 89))  │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ Ungrouped Aggregate ──────────────────╮
+│ Aggregates: sum(#0), count_star()      │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ Projection ───────┴───────────────────╮
+│ Projections: resolutionwidth           │
+│ ~99,997,497 rows                       │
+╰────────────────────┬───────────────────╯
+╭─ Read Parquet ─────┴───────────────────╮
+│ Function: READ_PARQUET                 │
+│ Projections: ResolutionWidth           │
+│ ~99,997,497 rows                       │
+╰────────────────────────────────────────╯
+
+## clickbench-DPx9np
+@@ Q31 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: searchengineid, clientip
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (searchphrase <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-KkozwK
+@@ Q31 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ────────────────────────────╮
+│ Top: 10                            │
+│ Order By: c DESC                   │
+│ ~10 rows                           │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: CAST(#0 AS SMALLINT), │
+│              #1, #2, #3, #4        │
+│ ~19,991,277 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Hash Group By ──┴─────────────────╮
+│ Groups: #0, #1                     │
+│ Aggregates: count_star(), sum(#2), │
+│             avg(#3)                │
+│ ~19,991,277 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: searchengineid,       │
+│              clientip, isrefresh,  │
+│              resolutionwidth       │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Projection ─────┴─────────────────╮
+│ Projections: #0, #1, #2,           │
+│              CAST(#3 AS UTINYINT)  │
+│ ~19,999,499 rows                   │
+╰──────────────────┬─────────────────╯
+╭─ Read Parquet ───┴─────────────────╮
+│ Function: READ_PARQUET             │
+│ Projections: ClientIP, IsRefresh,  │
+│              ResolutionWidth,      │
+│              SearchEngineID        │
+│ Filters: SearchPhrase != ''        │
+│ ~19,999,499 rows                   │
+╰────────────────────────────────────╯
+
+## clickbench-2pMqIv
+@@ Q32 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: watchid, clientip
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: (searchphrase <> ''::text)
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-P15xyq
+@@ Q32 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ───────────────────────╮
+│ Top: 10                       │
+│ Order By: c DESC              │
+│ ~10 rows                      │
+╰───────────────┬───────────────╯
+╭─ Hash Group By ───────────────╮
+│ Groups: #0, #1                │
+│ Aggregates: count_star(),     │
+│             sum(#2), avg(#3)  │
+│ ~19,999,498 rows              │
+╰───────────────┬───────────────╯
+╭─ Projection ──┴───────────────╮
+│ Projections: watchid,         │
+│              clientip,        │
+│              isrefresh,       │
+│              resolutionwidth  │
+│ ~19,999,499 rows              │
+╰───────────────┬───────────────╯
+╭─ Read Parquet ┴───────────────╮
+│ Function: READ_PARQUET        │
+│ Projections: WatchID,         │
+│              ClientIP,        │
+│              IsRefresh,       │
+│              ResolutionWidth  │
+│ Filters: SearchPhrase != ''   │
+│ ~19,999,499 rows              │
+╰───────────────────────────────╯
+
+## clickbench-xbEmpI
+@@ Q33 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: watchid, clientip
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-CgRXns
+@@ Q33 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ───────────────────────╮
+│ Top: 10                       │
+│ Order By: c DESC              │
+│ ~10 rows                      │
+╰───────────────┬───────────────╯
+╭─ Hash Group By ───────────────╮
+│ Groups: #0, #1                │
+│ Aggregates: count_star(),     │
+│             sum(#2), avg(#3)  │
+│ ~99,997,495 rows              │
+╰───────────────┬───────────────╯
+╭─ Projection ──┴───────────────╮
+│ Projections: watchid,         │
+│              clientip,        │
+│              isrefresh,       │
+│              resolutionwidth  │
+│ ~99,997,497 rows              │
+╰───────────────┬───────────────╯
+╭─ Read Parquet ┴───────────────╮
+│ Function: READ_PARQUET        │
+│ Projections: WatchID,         │
+│              ClientIP,        │
+│              IsRefresh,       │
+│              ResolutionWidth  │
+│ ~99,997,497 rows              │
+╰───────────────────────────────╯
+
+## clickbench-5PjD22
+@@ Q34 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: url
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-4BCTdh
+@@ Q34 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────╮
+│ Top: 10                  │
+│ Order By: c DESC         │
+│ ~10 rows                 │
+╰─────────────┬────────────╯
+╭─ Hash Group By ──────────╮
+│ Groups: #0               │
+│ Aggregates: count_star() │
+│ ~63,210,473 rows         │
+╰─────────────┬────────────╯
+╭─ Projection ┴────────────╮
+│ Projections: url         │
+│ ~99,997,497 rows         │
+╰─────────────┬────────────╯
+╭─ Read Parquet ───────────╮
+│ Function: READ_PARQUET   │
+│ Projections: URL         │
+│ ~99,997,497 rows         │
+╰──────────────────────────╯
+
+## clickbench-pfinPv
+@@ Q35 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: url
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-7srKOD
+@@ Q35 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ───────────────────────────╮
+│ Top: 10                           │
+│ Order By: c DESC                  │
+│ ~10 rows                          │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: ?column?, url, c     │
+│ ~63,210,473 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: CAST(#0 AS INTEGER), │
+│              #1, #2               │
+│ ~63,210,473 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Hash Group By ─┴─────────────────╮
+│ Groups: #0, #1                    │
+│ Aggregates: count_star()          │
+│ ~63,210,473 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Projection ────┴─────────────────╮
+│ Projections: CAST(1 AS TINYINT),  │
+│              url                  │
+│ ~99,997,497 rows                  │
+╰─────────────────┬─────────────────╯
+╭─ Read Parquet ──┴─────────────────╮
+│ Function: READ_PARQUET            │
+│ Projections: URL                  │
+│ ~99,997,497 rows                  │
+╰───────────────────────────────────╯
+
+## clickbench-vHUHu5
+@@ Q36 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+              ->  Custom Scan (TessParquetScan) on hits
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-tmtqt0
+@@ Q36 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ────────────────────╮
+│ Top: 10                    │
+│ Order By: c DESC           │
+│ ~10 rows                   │
+╰──────────────┬─────────────╯
+╭─ Projection ─┴─────────────╮
+│ Projections: #0,           │
+│              clientip - 1, │
+│              clientip - 2, │
+│              clientip - 3, │
+│              #1            │
+│ ~63,210,473 rows           │
+╰──────────────┬─────────────╯
+╭─ Hash Group By ────────────╮
+│ Groups: #0                 │
+│ Aggregates: count_star()   │
+│ ~63,210,473 rows           │
+╰──────────────┬─────────────╯
+╭─ Projection ─┴─────────────╮
+│ Projections: clientip      │
+│ ~99,997,497 rows           │
+╰──────────────┬─────────────╯
+╭─ Read Parquet ─────────────╮
+│ Function: READ_PARQUET     │
+│ Projections: ClientIP      │
+│ ~99,997,497 rows           │
+╰────────────────────────────╯
+
+## clickbench-UQ87QN
+@@ Q37 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: url
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (url <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-2dl8BC
+@@ Q37 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ─────────────────────╮
+│ Top: 10                     │
+│ Order By: pageviews DESC    │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Hash Group By ─────────────╮
+│ Groups: #0                  │
+│ Aggregates: count_star()    │
+│ ~241 rows                   │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: url            │
+│ ~382 rows                   │
+╰──────────────┬──────────────╯
+╭─ Read Parquet ──────────────╮
+│ Function: READ_PARQUET      │
+│ Projections: URL            │
+│ Filters: CounterID = 62,    │
+│          URL != '',         │
+│          IsRefresh = 0,     │
+│          DontCountHits = 0  │
+│ ~382 rows                   │
+╰─────────────────────────────╯
+
+## clickbench-LaMN9s
+@@ Q38 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: title
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (title <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-7ctvhn
+@@ Q38 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ─────────────────────╮
+│ Top: 10                     │
+│ Order By: pageviews DESC    │
+│ ~10 rows                    │
+╰──────────────┬──────────────╯
+╭─ Hash Group By ─────────────╮
+│ Groups: #0                  │
+│ Aggregates: count_star()    │
+│ ~241 rows                   │
+╰──────────────┬──────────────╯
+╭─ Projection ─┴──────────────╮
+│ Projections: title          │
+│ ~382 rows                   │
+╰──────────────┬──────────────╯
+╭─ Read Parquet ──────────────╮
+│ Function: READ_PARQUET      │
+│ Projections: Title          │
+│ Filters: Title != '',       │
+│          CounterID = 62,    │
+│          IsRefresh = 0,     │
+│          DontCountHits = 0  │
+│ ~382 rows                   │
+╰─────────────────────────────╯
+
+## clickbench-BwaB0A
+@@ Q39 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: url
+                    ->  Sort
+                          Sort Key: url
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (islink <> 0) AND (counterid = 62) AND (isrefresh = 0) AND (isdownload = 0))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+## clickbench-PqOWiY
+@@ Q39 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────╮
+│ Top: 10                  │
+│ Offset: 1000             │
+│ Order By: pageviews DESC │
+│ ~10 rows                 │
+╰─────────────┬────────────╯
+╭─ Hash Group By ──────────╮
+│ Groups: #0               │
+│ Aggregates: count_star() │
+│ ~241 rows                │
+╰─────────────┬────────────╯
+╭─ Projection ┴────────────╮
+│ Projections: url         │
+│ ~382 rows                │
+╰─────────────┬────────────╯
+╭─ Read Parquet ───────────╮
+│ Function: READ_PARQUET   │
+│ Projections: URL         │
+│ Filters: CounterID = 62, │
+│          IsRefresh = 0,  │
+│          IsLink != 0,    │
+│          IsDownload = 0  │
+│ ~382 rows                │
+╰──────────────────────────╯
+
+## clickbench-ZyZmYf
+@@ Q40 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: traficsourceid, searchengineid, advengineid, CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END, url
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-CU2wCN
+@@ Q40 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ───────────────────────────────────────────────────────────────────────────────╮
+│ Top: 10                                                                               │
+│ Offset: 1000                                                                          │
+│ Order By: pageviews DESC                                                              │
+│ ~10 rows                                                                              │
+╰───────────────────────────────────────────┬───────────────────────────────────────────╯
+╭─ Projection ──────────────────────────────┴───────────────────────────────────────────╮
+│ Projections: CAST(#0 AS SMALLINT), #1, #2, #3, #4, #5                                 │
+│ ~381 rows                                                                             │
+╰───────────────────────────────────────────┬───────────────────────────────────────────╯
+╭─ Hash Group By ───────────────────────────┴───────────────────────────────────────────╮
+│ Groups: #0, #1, #2, #3, #4                                                            │
+│ Aggregates: count_star()                                                              │
+│ ~381 rows                                                                             │
+╰───────────────────────────────────────────┬───────────────────────────────────────────╯
+╭─ Projection ──────────────────────────────┴───────────────────────────────────────────╮
+│ Projections:                                                                          │
+│ traficsourceid, searchengineid, advengineid,                                          │
+│ CASE  WHEN (((searchengineid = 0) AND (advengineid = 0))) THEN (referer) ELSE '' END, │
+│ url                                                                                   │
+│ ~382 rows                                                                             │
+╰───────────────────────────────────────────┬───────────────────────────────────────────╯
+╭─ Projection ──────────────────────────────┴───────────────────────────────────────────╮
+│ Projections: #0, #1, CAST(#2 AS TINYINT), #3, #4                                      │
+│ ~382 rows                                                                             │
+╰───────────────────────────────────────────┬───────────────────────────────────────────╯
+╭─ Read Parquet ────────────────────────────┴───────────────────────────────────────────╮
+│ Function: READ_PARQUET                                                                │
+│ Projections: URL, Referer, TraficSourceID, SearchEngineID, AdvEngineID                │
+│ Filters: CounterID = 62, IsRefresh = 0                                                │
+│ ~382 rows                                                                             │
+╰───────────────────────────────────────────────────────────────────────────────────────╯
+
+## clickbench-UZ5wTH
+@@ Q41 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: urlhash, eventdate
+                    ->  Sort
+                          Sort Key: urlhash, eventdate
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (traficsourceid = ANY ('{-1,6}'::integer[])) AND (counterid = 62) AND (isrefresh = 0) AND (refererhash = '3594120000172545465'::bigint))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+## clickbench-MlZQ37
+@@ Q41 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────────────────╮
+│ Top: 10                              │
+│ Offset: 100                          │
+│ Order By: pageviews DESC             │
+│ ~0 rows                              │
+╰───────────────────┬──────────────────╯
+╭─ Hash Group By ───┴──────────────────╮
+│ Groups: #0, #1                       │
+│ Aggregates: count_star()             │
+│ ~0 rows                              │
+╰───────────────────┬──────────────────╯
+╭─ Projection ──────┴──────────────────╮
+│ Projections: urlhash, eventdate      │
+│ ~0 rows                              │
+╰───────────────────┬──────────────────╯
+╭─ Hash Join ───────┴──────────────────╮
+│ Join Type: SEMI                      │
+│ Conditions:                          │
+│ CAST(traficsourceid AS INTEGER) = #0 │
+│ ~0 rows                              │
+╰───────────────────┬──────────────────╯
+                    ├─────────────────────────────────────────────╮
+╭─ Projection ──────┴──────────────────╮  ╭─ Projection ──────────┴──────────────────────╮
+│ Projections: eventdate,              │  │ Projections:                                 │
+│              traficsourceid, urlhash │  │ UNNEST(list_value(CAST('-1' AS INTEGER), 6)) │
+│ ~1 row                               │  │ ~1 row                                       │
+╰───────────────────┬──────────────────╯  ╰───────────────────────┬──────────────────────╯
+╭─ Read Parquet ────┴──────────────────╮  ╭─ Unnest ──────────────┴──────────────────────╮
+│ Function: READ_PARQUET               │  ╰───────────────────────┬──────────────────────╯
+│ Projections: EventDate,              │  ╭─ Dummy Scan ──────────┴──────────────────────╮
+│              TraficSourceID, URLHash │  ╰──────────────────────────────────────────────╯
+│ Filters:                             │
+│ CounterID = 62, IsRefresh = 0,       │
+│ RefererHash = 3594120000172545465    │
+│ ~1 row                               │
+╰──────────────────────────────────────╯
+
+## clickbench-ZqIasf
+@@ Q42 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessPack)
+              ->  GroupAggregate
+                    Group Key: windowclientwidth, windowclientheight
+                    ->  Sort
+                          Sort Key: windowclientwidth, windowclientheight
+                          ->  Custom Scan (TessParquetScan) on hits
+                                Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0) AND (urlhash = '2868770270353813622'::bigint))
+                                Parquet Files: 1
+                                Row Groups: 226
+
+## clickbench-gtI9xA
+@@ Q42 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Streaming Limit ───────────────────────╮
+│ Limit: 10                               │
+│ Offset: 10000                           │
+│ ~0 rows                                 │
+╰────────────────────┬────────────────────╯
+╭─ Order By ─────────┴────────────────────╮
+│ Order By: pageviews DESC                │
+│ ~1 row                                  │
+╰────────────────────┬────────────────────╯
+╭─ Hash Group By ────┴────────────────────╮
+│ Groups: #0, #1                          │
+│ Aggregates: count_star()                │
+│ ~1 row                                  │
+╰────────────────────┬────────────────────╯
+╭─ Projection ───────┴────────────────────╮
+│ Projections: windowclientwidth,         │
+│              windowclientheight         │
+│ ~1 row                                  │
+╰────────────────────┬────────────────────╯
+╭─ Read Parquet ─────┴────────────────────╮
+│ Function: READ_PARQUET                  │
+│ Projections: WindowClientWidth,         │
+│              WindowClientHeight         │
+│ Filters: CounterID = 62, IsRefresh = 0, │
+│          DontCountHits = 0,             │
+│          URLHash = 2868770270353813622  │
+│ ~1 row                                  │
+╰─────────────────────────────────────────╯
+
+## clickbench-9Mk7YP
+@@ Q43 on
+Custom Scan (TessLimit)
+  ->  Custom Scan (TessSort)
+        Sort Key: (date_trunc('minute'::text, eventtime))
+        ->  Custom Scan (TessAgg)
+              Group Key: date_trunc('minute'::text, eventtime)
+              ->  Custom Scan (TessParquetScan) on hits
+                    Source Exact: ((eventdate >= '2013-07-14'::date) AND (eventdate <= '2013-07-15'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0))
+                    Parquet Files: 1
+                    Row Groups: 226
+
+## clickbench-0Wsy9x
+@@ Q43 duckdb
+Custom Scan (DuckDBScan)
+  DuckDB Execution Plan: 
+
+╭─ Top N ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Top: 10                                                                                              │
+│ Offset: 1000                                                                                         │
+│ Order By: m ASC                                                                                      │
+│ ~10 rows                                                                                             │
+╰───────────────────────────────────────────────────┬──────────────────────────────────────────────────╯
+╭─ Hash Group By ───────────────────────────────────┴──────────────────────────────────────────────────╮
+│ Groups: #0                                                                                           │
+│ Aggregates: count_star()                                                                             │
+│ ~191 rows                                                                                            │
+╰───────────────────────────────────────────────────┬──────────────────────────────────────────────────╯
+╭─ Projection ──────────────────────────────────────┴──────────────────────────────────────────────────╮
+│ Projections:                                                                                         │
+│ date_trunc('minute', eventtime)                                                                      │
+│ ~382 rows                                                                                            │
+╰───────────────────────────────────────────────────┬──────────────────────────────────────────────────╯
+╭─ Projection ──────────────────────────────────────┴──────────────────────────────────────────────────╮
+│ Projections: eventtime                                                                               │
+│ ~382 rows                                                                                            │
+╰───────────────────────────────────────────────────┬──────────────────────────────────────────────────╯
+╭─ Read Parquet ────────────────────────────────────┴──────────────────────────────────────────────────╮
+│ Function: READ_PARQUET                                                                               │
+│ Projections: EventTime                                                                               │
+│ Filters:                                                                                             │
+│ ('1970-01-01'::DATE + CAST(EventDate AS INTEGER)) BETWEEN '2013-07-14'::DATE AND '2013-07-15'::DATE, │
+│ CounterID = 62, IsRefresh = 0, DontCountHits = 0                                                     │
+│ ~382 rows                                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -1,0 +1,48 @@
+# Cycles, billions: Tessera (on) and pg_duckdb (duckdb), the ratio; seconds of each
+# the medians of the readings each run keeps (five, one for Q23, Q29, Q34, Q35)
+
+Q1        0.14     0.22   0.67     0.033   0.050   clickbench-YqA3Hl clickbench-rwb3ht
+Q2        0.47     0.43   1.09     0.102   0.093   clickbench-5QLau6 clickbench-jpXqQS
+Q3        3.23     0.95   3.40     0.704   0.205   clickbench-hIEP2o clickbench-CApMzh
+Q4        1.81     2.96   0.61     0.393   0.630   clickbench-7Cd9ul clickbench-oCawLQ
+Q5        9.61     6.04   1.59     2.093   1.296   clickbench-S2uHfs clickbench-AK9kJC
+Q6       18.40     8.64   2.13     4.018   1.857   clickbench-zSeSxI clickbench-Y2Pvk8
+Q7        1.39     0.85   1.63     0.303   0.185   clickbench-XSztVA clickbench-sEGlxX
+Q8        0.62     0.45   1.37     0.135   0.098   clickbench-N9Ly4i clickbench-MVftHe
+Q9       14.06     7.48   1.88     3.060   1.608   clickbench-PjU0uz clickbench-h9djJz
+Q10      21.53    11.02   1.95     4.686   2.377   clickbench-hR7T4i clickbench-TZc0Xs
+Q11       3.14     1.72   1.83     0.687   0.360   clickbench-gMDFi9 clickbench-S66O65
+Q12       3.64     2.14   1.70     0.792   0.451   clickbench-auvpTq clickbench-cRg795
+Q13      15.22     8.33   1.83     3.313   1.790   clickbench-dHcZeM clickbench-qOibWc
+Q14      20.30    11.90   1.71     4.417   2.550   clickbench-Yipmxv clickbench-3CBUgn
+Q15      17.19     8.96   1.92     3.744   1.926   clickbench-lyhRWw clickbench-A6sGn1
+Q16      11.28     6.84   1.65     2.456   1.471   clickbench-mNlceM clickbench-dO2kPN
+Q17      24.38    20.94   1.16     5.335   4.519   clickbench-JeS21o clickbench-rHiHUQ
+Q18      23.13    18.21   1.27     5.040   3.922   clickbench-IDqObE clickbench-6UQSBZ
+Q19      56.51    38.30   1.48    12.445   8.320   clickbench-5VwzxB clickbench-piAI9Q
+Q20       0.26     0.39   0.67     0.057   0.074   clickbench-2x8O8Y clickbench-GIjlzH
+Q21      11.39    29.19   0.39     2.482   6.200   clickbench-MD2ejU clickbench-4SFh09
+Q22      14.12    17.07   0.83     3.074   3.540   clickbench-tCdKWu clickbench-3m2mJS
+Q23      25.70    29.10   0.88     5.599   5.952   clickbench-15sVgD clickbench-HuxMyc
+Q24      16.81    31.48   0.53     3.660   6.650   clickbench-UWz1ob clickbench-hmD3X4
+Q25       6.47     7.67   0.84     1.408   1.627   clickbench-o1Qj74 clickbench-Yuryb0
+Q26      10.08     5.58   1.81     2.195   1.196   clickbench-qWVs5B clickbench-ojUCuw
+Q27      12.84     7.78   1.65     2.794   1.649   clickbench-96NbPk clickbench-jnEtYf
+Q28      38.18    22.12   1.73     8.316   4.662   clickbench-9XwQNR clickbench-Vwe4vu
+Q29     103.31   156.96   0.66    22.506  34.779   clickbench-qiP4jx clickbench-PZURJa
+Q30       2.22     0.87   2.55     0.490   0.187   clickbench-BuCDnk clickbench-Ub0gsB
+Q31      14.15     9.50   1.49     3.092   2.023   clickbench-DPx9np clickbench-KkozwK
+Q32      16.65    10.72   1.55     3.650   2.231   clickbench-2pMqIv clickbench-P15xyq
+Q33      60.77    32.68   1.86    13.601   7.118   clickbench-xbEmpI clickbench-CgRXns
+Q34      56.66    36.49   1.55    12.399   7.765   clickbench-5PjD22 clickbench-4BCTdh
+Q35      58.52    38.47   1.52    12.796   8.228   clickbench-pfinPv clickbench-7srKOD
+Q36      13.14     5.77   2.28     2.871   1.242   clickbench-vHUHu5 clickbench-tmtqt0
+Q37       0.46     0.44   1.03     0.100   0.094   clickbench-UQ87QN clickbench-2dl8BC
+Q38       0.35     0.37   0.94     0.076   0.080   clickbench-LaMN9s clickbench-7ctvhn
+Q39       0.15     0.32   0.45     0.032   0.068   clickbench-BwaB0A clickbench-PqOWiY
+Q40       0.87     0.70   1.24     0.190   0.147   clickbench-ZyZmYf clickbench-CU2wCN
+Q41       0.10     0.27   0.39     0.023   0.058   clickbench-UZ5wTH clickbench-MlZQ37
+Q42       0.13     0.25   0.51     0.027   0.053   clickbench-ZqIasf clickbench-gtI9xA
+Q43       0.09     0.29   0.31     0.020   0.065   clickbench-9Mk7YP clickbench-0Wsy9x
+
+# 43 queries: the geometric mean of the ratios 1.187
