@@ -298,22 +298,33 @@ faults, and S3R makes each race a case with a name.
 ### regexp-replace-forms
 
 The flag `g` and the forms with a start and a count of
-`regexp_replace`.
+`regexp_replace`. It is the change `regexp-replace-forms`.
 
-- **What:** `regexp_replace(text, text, text, text)` with the flag `g`
-  alone, every match replaced, and the forms with a start and the
-  number of the match to replace, `regexp_replace(text, text, text,
-  int, int)` and its forms with flags, in batches on `pg-regex`.
+- **What:** `regexp_replace(text, text, text, text)` with empty flags
+  or `g`, and the forms with a start and the number of the match to
+  replace, OIDs 6253, 6252 and 6251, the last with empty flags or `g`,
+  in batches on `pg-regex`, a search from a start in characters and
+  every match of a string; the compiler of expressions taking calls of
+  up to six arguments; a setting, `tessera.regexp_call_budget`, of the
+  work of every call of the crate over a word, with a check for
+  interrupts before each call, a word going on in new calls; the size
+  of `regexp_match`'s array checked before its pieces are copied, for
+  its subscript too. The change's design rules where it differs from
+  this entry.
 - **Why:** The maintainer placed it after `regexp-match-batch` on
-  2026-12-02, for everyday queries.
+  2026-12-02, for everyday queries, and first of the eight entries of
+  regular expressions on 2026-12-03.
 - **Known:** The crate needs a search from a place inside a string
   where `^` still marks the string's start, and the empty match's step
   of one character. A string's matches are no longer one, so the length
   and the writing of its result change. The start counts characters,
-  not bytes. The corpus needs the core's answers for these forms.
+  not bytes. The corpus needs the core's answers for these forms. Every
+  match of a string can take work that grows as the square of its
+  length, so the crate keeps budgets for each string and for each call,
+  past which a string goes to the core's function.
 - **Depends on:** nothing.
-- **Capabilities:** regexp-functions, pg-regex
-- **Size:** an OpenSpec change.
+- **Capabilities:** regexp-functions, pg-regex, string-bytes
+- **Size:** an OpenSpec change, with a measurement plan.
 
 ### regexp-case-insensitive
 
