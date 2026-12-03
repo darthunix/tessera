@@ -14,7 +14,20 @@ use pg_regex::{Captures, RefusalKind, Regex, Replacement};
 #[path = "support/corpus.rs"]
 mod reader;
 
-use reader::{answer, corpus, strings, unescape, world};
+use reader::{answer, corpus, every_answer, start, strings, unescape, world};
+
+/// The bounds of a match and of each group, as the corpus reads them.
+fn pieces(regex: &Regex, captures: &Captures) -> Vec<Option<(usize, usize)>> {
+    let pieces = (0..=regex.groups())
+        .map(|index| captures.get(index).map(|range| (range.start, range.end)))
+        .collect();
+    assert_eq!(
+        captures.get(regex.groups() + 1),
+        None,
+        "a group past the last"
+    );
+    pieces
+}
 
 /// The crate's answer as the corpus writes it.
 fn found(regex: &Regex, text: &str) -> String {
@@ -25,15 +38,38 @@ fn found(regex: &Regex, text: &str) -> String {
     if !captures.matched() {
         return answer(None);
     }
-    let pieces: Vec<Option<(usize, usize)>> = (0..=regex.groups())
-        .map(|index| captures.get(index).map(|range| (range.start, range.end)))
-        .collect();
-    assert_eq!(
-        captures.get(regex.groups() + 1),
-        None,
-        "a group past the last"
-    );
-    answer(Some(&pieces))
+    answer(Some(&pieces(regex, &captures)))
+}
+
+/// Every match the crate gives from the character `start`, 0 the first,
+/// as the corpus writes them.
+fn every(regex: &Regex, text: &str, start: usize) -> String {
+    let mut scratch = vec![0; Regex::scratch_words(text.len())];
+    let mut budget = u64::MAX;
+    let mut matches = regex.matches(text.as_bytes(), start, &mut scratch, &mut budget);
+    let mut found = Vec::new();
+    while let Some(captures) = matches.next_match().expect("within the budgets") {
+        found.push(pieces(regex, &captures));
+    }
+    every_answer(&found)
+}
+
+/// The string the crate gives with every match from the character
+/// `start`, 0 the first, replaced.
+fn replaced_every(regex: &Regex, replacement: &str, text: &str, start: usize) -> String {
+    let mut scratch = vec![0; Regex::scratch_words(text.len())];
+    let mut out = Vec::new();
+    Replacement::new(replacement)
+        .replace_every(
+            regex,
+            text.as_bytes(),
+            start,
+            &mut scratch,
+            &mut { u64::MAX },
+            |piece| out.extend_from_slice(piece),
+        )
+        .expect("within the budgets");
+    String::from_utf8(out).expect("UTF-8 from UTF-8")
 }
 
 /// The match of an answer of the corpus, its groups left out.
@@ -227,12 +263,67 @@ fn the_world_of_replacements() {
     }
 }
 
+/// The crate's every match against PostgreSQL's over the world of every
+/// match, each string from every start, and its strings with every match
+/// replaced from the first two starts.
+#[test]
+fn the_world_of_every_match() {
+    let lines = corpus("every-match.txt");
+    let (tokens, length, body) = world(&lines);
+    let texts = strings(&tokens, length);
+    // Each string from each start, 0 the first, to two past its end.
+    let cases: Vec<(&String, usize)> = texts
+        .iter()
+        .flat_map(|text| (0..text.chars().count() + 2).map(move |start| (text, start)))
+        .collect();
+    let (mut searched, mut replaced) = (0, 0);
+    for line in body {
+        let mut fields = line.split('\t');
+        let kind = fields.next().expect("a kind");
+        let pattern = unescape(fields.next().expect("a pattern"));
+        let regex = Regex::new(&pattern).unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
+        match kind {
+            "match" => {
+                let fields: Vec<&str> = fields.collect();
+                assert_eq!(fields.len(), cases.len(), "{pattern:?}");
+                for (&(text, start), expected) in cases.iter().zip(fields) {
+                    assert_eq!(
+                        every(&regex, text, start),
+                        expected,
+                        "{pattern:?} on {text:?} from {start}"
+                    );
+                }
+                searched += 1;
+            }
+            "replace" => {
+                let replacement = unescape(fields.next().expect("a replacement"));
+                let start = start(fields.next().expect("a start"));
+                let fields: Vec<&str> = fields.collect();
+                assert_eq!(fields.len(), texts.len(), "{pattern:?} {replacement:?}");
+                for (text, expected) in texts.iter().zip(fields) {
+                    assert_eq!(
+                        replaced_every(&regex, &replacement, text, start),
+                        unescape(expected),
+                        "{pattern:?} {replacement:?} on {text:?} from {start}"
+                    );
+                }
+                replaced += 1;
+            }
+            other => panic!("a bad kind {other:?}"),
+        }
+    }
+    // Each pattern replaced by two replacements from two starts.
+    assert!(searched > 0);
+    assert_eq!(replaced, 4 * searched);
+}
+
 /// The list written by hand: the patterns that must be refused are, the
 /// ones that must be taken are, with PostgreSQL's answers and replaced
 /// strings, and their matches without the groups too; the ones taken only
 /// for a test of a match are refused by `Regex::new` and taken that way,
 /// with PostgreSQL's matches, and every other refused pattern is refused
-/// that way too.
+/// that way too; and the ones searched for every match from a start give
+/// PostgreSQL's matches and strings with every match replaced.
 #[test]
 fn the_list_written_by_hand() {
     let lines = corpus("hand.txt");
@@ -243,6 +334,7 @@ fn the_list_written_by_hand() {
         .collect();
     assert!(tests.len() >= 5, "{tests:?}");
     let mut limited = HashSet::new();
+    let mut searched = 0;
     for line in &lines {
         let mut fields = line.split('\t');
         let kind = fields.next().expect("a kind");
@@ -286,9 +378,36 @@ fn the_list_written_by_hand() {
                     "{pattern:?} {replacement:?} on {text:?}"
                 );
             }
+            "every" => {
+                let regex =
+                    Regex::new(&pattern).unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
+                let text = unescape(fields.next().expect("a string"));
+                let start = start(fields.next().expect("a start"));
+                let expected = fields.next().expect("every match");
+                assert_eq!(
+                    every(&regex, &text, start),
+                    expected,
+                    "{pattern:?} on {text:?} from {start}"
+                );
+                searched += 1;
+            }
+            "replace-every" => {
+                let regex =
+                    Regex::new(&pattern).unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
+                let text = unescape(fields.next().expect("a string"));
+                let start = start(fields.next().expect("a start"));
+                let replacement = unescape(fields.next().expect("a replacement"));
+                let expected = unescape(fields.next().expect("a replaced string"));
+                assert_eq!(
+                    replaced_every(&regex, &replacement, &text, start),
+                    expected,
+                    "{pattern:?} {replacement:?} on {text:?} from {start}"
+                );
+            }
             other => panic!("a bad kind {other:?}"),
         }
     }
+    assert!(searched > 100, "{searched} searched for every match");
     // Only the two near the bound of memory with both anchors, where the
     // automaton of the whole pattern needs more than the divided parts.
     let expected: HashSet<String> = [r"^(.*)(x.{70})$", r"^x(.*)(y[a-z]{30})$"]
