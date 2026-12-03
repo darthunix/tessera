@@ -259,8 +259,15 @@ query down, and where it can, does it speed one up.
   key by `\1`, grouped; the host by `\1` in an output; digits without
   a literal over the short strings; and 40 patterns that take turns,
   given by the outer side of a nested loop as a parameter of the inner,
-  128 rows a turn, twenty turns each. Filters, each counting the rows
-  it keeps (`regexp_filter_*`, `regexp_like_q29`): a host by `^` and a
+  128 rows a turn, twenty turns each. The forms of `regexp_replace`
+  with flags, a start and `N`: by the flag `g` (`regexp_g_*`), digits
+  without a literal over the short strings, several matches a string,
+  each run of what is not a small letter over the URLs, a dozen
+  matches and more a string, and the literal `/photo/`, which one URL
+  in twenty holds; the first word from the ninth character, the first
+  after `https://`, by a start (`regexp_start`); and the second run of
+  digits by `N` (`regexp_nth`). Filters, each counting the rows it
+  keeps (`regexp_filter_*`, `regexp_like_q29`): a host by `^` and a
   literal start, some 2 per cent of the rows kept, by `~`; the same
   with `(www\.)?`, a quantified group that captures; a word of the
   path without an anchor, some 10 per cent kept; three digits running,
@@ -272,7 +279,9 @@ query down, and where it can, does it speed one up.
   Guards of a pattern the crate `pg-regex` refuses, a class escape,
   which the core's function computes in every mode: in
   `regexp_replace` (`guard_refused`) and in a filter by `~`
-  (`guard_filter_refused`). A ratio below one is the win.
+  (`guard_filter_refused`); and a guard of the flags `gi`, which
+  Tessera leaves to the core's function (`guard_flags_refused`). A
+  ratio below one is the win.
 - **anyagg** (`anyagg.sql`): aggregates that `TessAgg` computes through
   the core's transition and final functions over the batches, or folds
   itself: without `GROUP BY`, `max` of text, `sum` and `avg` of int8,
