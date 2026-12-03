@@ -465,6 +465,7 @@ impl Regex {
     /// `regexp_instr` and the other functions that read the matches after
     /// the first find. The call only sets the search up; each
     /// [`Matches::next_match`] gives the next match with its groups.
+    /// [`Replacement::replace_every`] replaces them.
     ///
     /// # The rules
     ///

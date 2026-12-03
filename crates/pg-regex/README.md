@@ -35,9 +35,11 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   after another from a start counted in characters, as
   `regexp_replace` with the flag `g` finds them: each search from the
   end of the match before it, a character further after an empty
-  match. Their work stays within the string's length times a constant
-  of the pattern: a string whose walks would pass a budget of its own
-  is given up, and left to PostgreSQL.
+  match. [`Replacement::replace_every`] gives the string with them
+  replaced, a piece at a time. Their work stays within the string's
+  length times a constant of the pattern and of the replacement: a
+  string whose walks or whose replacement would pass a budget of its
+  own is given up, and left to PostgreSQL.
 - **No memory taken by a call.** Once a pattern is compiled and a
   replacement parsed, a call over a batch uses only the room its caller
   gives. A match's steps grow with the bytes and the strings, times a
@@ -62,7 +64,7 @@ caller leaves those to it; the forms the crate takes do not depend on
 the collation.
 
 ```
-use pg_regex::{Regex, RefusalKind};
+use pg_regex::{Regex, RefusalKind, Replacement};
 
 // The domain of an address, as ClickBench's query 29 takes it.
 let domain = Regex::new(r"^https?://(?:www\.)?([^/]+)/.*$")?;
@@ -80,18 +82,12 @@ assert!(Regex::new_without_groups(r"(a)\1").is_err());
 // Every match, as `regexp_replace('a1b22c333', '[0-9]+', '#', 'g')`
 // replaces them: `a#b#c#`.
 let digits = Regex::new("[0-9]+")?;
-let hay = b"a1b22c333";
 let mut scratch = [0; Regex::scratch_words(9)];
 let mut budget = u64::MAX;
-let mut matches = digits.matches(hay, 0, &mut scratch, &mut budget);
-let (mut replaced, mut copied) = (Vec::new(), 0);
-while let Some(found) = matches.next_match()? {
-    let Some(piece) = found.get(0) else { break };
-    replaced.extend_from_slice(&hay[copied..piece.start]);
-    replaced.push(b'#');
-    copied = piece.end;
-}
-replaced.extend_from_slice(&hay[copied..]);
+let mut replaced = Vec::new();
+Replacement::new("#").replace_every(&digits, b"a1b22c333", 0, &mut scratch, &mut budget, |piece| {
+    replaced.extend_from_slice(piece);
+})?;
 assert_eq!(replaced, b"a#b#c#");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

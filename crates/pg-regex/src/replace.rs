@@ -1,6 +1,8 @@
-//! The replacement: the string `regexp_replace` without flags returns for
-//! a string, its match and a replacement text.
+//! The replacement: the string `regexp_replace` returns for a string, its
+//! match and a replacement text, without flags or with every match
+//! replaced.
 
+use crate::Regex;
 use crate::search::{CallError, Captures, charge, check};
 
 /// A part of a replacement: bytes of its text, or the piece of a group,
@@ -46,8 +48,11 @@ fn push_text(parts: &mut Vec<Part>, start: usize, end: usize) {
 /// [`length`](Replacement::length) gives the bytes of all the replaced
 /// strings, so that the caller can give a buffer of that size, and
 /// [`write`](Replacement::write), given that length, writes them into it
-/// one after another. Each call works within a budget of steps, as
-/// `find_batch` does.
+/// one after another. For one string,
+/// [`replace_every`](Replacement::replace_every) gives the string with
+/// every match from a start replaced, a piece at a time, as
+/// `regexp_replace` with the flag `g` returns it. Each call works within a
+/// budget of steps, as `find_batch` does.
 ///
 /// # Examples
 ///
@@ -322,6 +327,174 @@ impl Replacement {
             *end = written;
         }
         Ok(())
+    }
+
+    /// Gives `emit`, a piece at a time and in order, the string
+    /// `regexp_replace` returns for `haystack` with every match of `regex`
+    /// from its character `start` on replaced, as with the flag `g` or a
+    /// count of 0: the bytes before the first match, those before the
+    /// start among them; the replacement of each match, read for that match
+    /// as for the first; the bytes between the matches; and the bytes after
+    /// the last. The matches are those
+    /// [`Regex::matches`](crate::Regex::matches) gives, on its terms and
+    /// over `scratch`, the call's only room. A string with no match from
+    /// the start, as from a start past its end, is given whole.
+    ///
+    /// The call takes no memory and writes no buffer. A caller that keeps
+    /// the string calls it twice: once to count the bytes of the pieces,
+    /// and once to copy them into memory of that size. The two calls, over
+    /// the same string, start, pattern and replacement, give the same
+    /// pieces and take the same steps, whatever `scratch` held, so the
+    /// second needs no more budget than the first took.
+    ///
+    /// # The budgets of a string
+    ///
+    /// The search of the matches keeps the string's budget of its walks,
+    /// as "The budgets of a string" at `Regex::matches` states. The
+    /// replacement has a budget of its own: each match costs a step, and a
+    /// step for each part of the replacement, a run of its text or a
+    /// reference to a group, whatever the part gives. The matches of a
+    /// string of `n` bytes share `64 * (n + 1) + p` of these steps, `p` the
+    /// replacement's parts, so that the replacement of one match always
+    /// fits. A string has at most `n + 1` matches, so a replacement of up
+    /// to 63 parts never passes this budget. One of more passes it only
+    /// where the matches are many: those after the first take more than
+    /// `64 * n + 63` steps. So 2 000 `\2` replace one match of any string,
+    /// and `(x)(y*)` over 1 000 `x` with them, 2 001 parts a match of one
+    /// byte that write nothing, is given up after 33 matches. The budget is
+    /// checked before each match's replacement, which does not start past
+    /// it. Past either budget the call gives the string up, with
+    /// [`CallError::GaveUp`].
+    ///
+    /// # The budget of a call
+    ///
+    /// `budget` is the call's, as for `Regex::matches`, whose units the
+    /// search does. The replacement adds the units of
+    /// [`length`](Replacement::length): the step of each match and of each
+    /// part of its replacement, and the bytes of each piece given that is
+    /// not empty, a step a byte: the bytes before a match, a run of the
+    /// text, a group's piece, or the bytes after the last match. The budget
+    /// is checked before each unit and charged after it, and a piece of no
+    /// bytes is no unit. So the call does at most its budget and one unit, a
+    /// unit at most the larger of one more step than the string has bytes
+    /// and the replacement's longest run of text, and a budget of at least
+    /// the call's steps finishes the string. A caller that replaces several
+    /// strings gives them all the same budget. Where it runs out, the call
+    /// gives [`CallError::BudgetSpent`]: the work done is lost, and a call
+    /// again, with a new budget, begins at the start.
+    ///
+    /// # The bound
+    ///
+    /// The steps and the words of the scratch area of a call over a string
+    /// of `n` bytes are those of its matches, within the bound at
+    /// `Regex::matches`; a step a match and a step a part, at most
+    /// `64 * (n + 1) + p`; and a step a byte given.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::ScratchTooSmall`] when `scratch` is shorter than
+    /// [`Regex::scratch_words`](crate::Regex::scratch_words) of the
+    /// string's length: the call then gives no piece.
+    /// [`CallError::GaveUp`] past a budget of the string, and
+    /// [`CallError::BudgetSpent`] when the call's budget runs out: the
+    /// pieces given before have no meaning.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::{CallError, Regex, Replacement};
+    ///
+    /// // `regexp_replace('a1b22c333', '[0-9]+', '<\&>', 'g')`.
+    /// let digits = Regex::new("[0-9]+")?;
+    /// let marked = Replacement::new(r"<\&>");
+    /// let hay = b"a1b22c333";
+    /// let mut scratch = [0; Regex::scratch_words(9)];
+    ///
+    /// // One call counts the bytes; one copies them, within the steps the
+    /// // first took.
+    /// let mut counting = u64::MAX;
+    /// let mut length = 0;
+    /// marked.replace_every(&digits, hay, 0, &mut scratch, &mut counting, |piece| {
+    ///     length += piece.len();
+    /// })?;
+    /// let mut copying = u64::MAX - counting;
+    /// let mut replaced = Vec::with_capacity(length);
+    /// marked.replace_every(&digits, hay, 0, &mut scratch, &mut copying, |piece| {
+    ///     replaced.extend_from_slice(piece);
+    /// })?;
+    /// assert_eq!((&replaced[..], copying), (&b"a<1>b<22>c<333>"[..], 0));
+    ///
+    /// // From the character 3, the first `2`; past the end, the string.
+    /// let mut from = |start| {
+    ///     let mut out = Vec::new();
+    ///     let mut budget = u64::MAX;
+    ///     let piece = |piece: &[u8]| out.extend_from_slice(piece);
+    ///     marked.replace_every(&digits, hay, start, &mut scratch, &mut budget, piece)?;
+    ///     Ok::<_, CallError>(out)
+    /// };
+    /// assert_eq!(from(3)?, b"a1b<22>c<333>");
+    /// assert_eq!(from(10)?, hay);
+    ///
+    /// // 2 001 parts a match of one byte: the string given up.
+    /// let pairs = Regex::new("(x)(y*)")?;
+    /// let many = Replacement::new(&r"\2".repeat(2000));
+    /// let mut scratch = [0; Regex::scratch_words(1000)];
+    /// let given_up = many.replace_every(&pairs, &[b'x'; 1000], 0, &mut scratch, &mut u64::MAX, |_| {});
+    /// assert_eq!(given_up, Err(CallError::GaveUp));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn replace_every(
+        &self,
+        regex: &Regex,
+        haystack: &[u8],
+        start: usize,
+        scratch: &mut [u64],
+        budget: &mut u64,
+        mut emit: impl FnMut(&[u8]),
+    ) -> Result<(), CallError> {
+        let mut emit = |bytes: &[u8]| {
+            emit(bytes);
+            Ok(())
+        };
+        // The budget of the replacement: a step a match and one a part,
+        // 64 a byte and one, and room for one match's parts.
+        let parts = self.parts.len() as u64;
+        let each = parts + 1;
+        let mut replacing = (haystack.len() as u64 + 1)
+            .saturating_mul(64)
+            .saturating_add(parts);
+        let mut matches = regex.matches(haystack, start, scratch, budget);
+        let mut copied = 0;
+        while let Some(answer) = matches.next_match()? {
+            // No check of the call's budget: giving up does no step.
+            replacing = replacing.checked_sub(each).ok_or(CallError::GaveUp)?;
+            let Some(whole) = answer.get(0) else {
+                break;
+            };
+            let budget = &mut *matches.budget;
+            check(budget)?;
+            charge(budget, 1);
+            // The match is at or after the place of its search, the end of
+            // the one before.
+            piece(&haystack[copied..whole.start], budget, &mut emit)?;
+            // The loop of the parts of `pieces`, written again: shared, it
+            // changed the machine code of `length` and `write`.
+            for part in &self.parts {
+                check(budget)?;
+                charge(budget, 1);
+                match *part {
+                    Part::Text { start, end } => piece(&self.text[start..end], budget, &mut emit)?,
+                    Part::Group(group) => {
+                        if let Some(bytes) = answer.get(group).and_then(|range| haystack.get(range))
+                        {
+                            piece(bytes, budget, &mut emit)?;
+                        }
+                    }
+                }
+            }
+            copied = whole.end;
+        }
+        piece(&haystack[copied..], matches.budget, &mut emit)
     }
 }
 

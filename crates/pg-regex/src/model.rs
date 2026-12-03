@@ -433,35 +433,63 @@ impl Model {
             return text.to_string();
         };
         let mut out = text[..start].to_string();
-        let mut chars = replacement.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c != '\\' {
-                out.push(c);
-                continue;
-            }
-            match chars.peek().copied() {
-                Some(digit @ '1'..='9') => {
-                    chars.next();
-                    let group = digit as usize - '0' as usize;
-                    if let Some(&Some((begin, end))) = pieces.get(group) {
-                        out.push_str(&text[begin..end]);
-                    }
-                }
-                Some('&') => {
-                    chars.next();
-                    out.push_str(&text[start..end]);
-                }
-                Some('\\') => {
-                    chars.next();
-                    out.push('\\');
-                }
-                // Before any other character, or at the end, the `\` is
-                // itself, and the character is read in its turn.
-                _ => out.push('\\'),
-            }
-        }
+        substitute(&mut out, text, pieces, replacement);
         out.push_str(&text[end..]);
         out
+    }
+
+    /// The string PostgreSQL's `regexp_replace` returns for the string with
+    /// every match from its character `start` on replaced, the matches
+    /// [`matches`](Model::matches) gives: the text before each match, the
+    /// match replaced, and the text after the last.
+    #[must_use]
+    pub fn replace_every(&self, text: &str, start: usize, replacement: &str) -> String {
+        let mut out = String::new();
+        let mut copied = 0;
+        for pieces in self.matches(text, start) {
+            let Some((begin, end)) = pieces[0] else {
+                continue;
+            };
+            out.push_str(&text[copied..begin]);
+            substitute(&mut out, text, &pieces, replacement);
+            copied = end;
+        }
+        out.push_str(&text[copied..]);
+        out
+    }
+}
+
+/// Adds to `out` the replacement of one match of `text`, `pieces` the
+/// match and its groups, as PostgreSQL reads the replacement.
+fn substitute(out: &mut String, text: &str, pieces: &[Option<(usize, usize)>], replacement: &str) {
+    let mut chars = replacement.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek().copied() {
+            Some(digit @ '1'..='9') => {
+                chars.next();
+                let group = digit as usize - '0' as usize;
+                if let Some(&Some((begin, end))) = pieces.get(group) {
+                    out.push_str(&text[begin..end]);
+                }
+            }
+            Some('&') => {
+                chars.next();
+                if let Some(&Some((begin, end))) = pieces.first() {
+                    out.push_str(&text[begin..end]);
+                }
+            }
+            Some('\\') => {
+                chars.next();
+                out.push('\\');
+            }
+            // Before any other character, or at the end, the `\` is
+            // itself, and the character is read in its turn.
+            _ => out.push('\\'),
+        }
     }
 }
 

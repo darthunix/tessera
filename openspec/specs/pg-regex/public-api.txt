@@ -43,4 +43,5 @@ impl pg_regex::Replacement
 pub fn pg_regex::Replacement::length(&self, haystacks: &[&[u8]], answers: &[pg_regex::Captures], budget: &mut u64) -> core::result::Result<(usize, usize), pg_regex::CallError>
 pub fn pg_regex::Replacement::memory_usage(&self) -> usize
 pub fn pg_regex::Replacement::new(text: &str) -> pg_regex::Replacement
+pub fn pg_regex::Replacement::replace_every(&self, regex: &pg_regex::Regex, haystack: &[u8], start: usize, scratch: &mut [u64], budget: &mut u64, emit: impl core::ops::function::FnMut(&[u8])) -> core::result::Result<(), pg_regex::CallError>
 pub fn pg_regex::Replacement::write(&self, haystacks: &[&[u8]], answers: &[pg_regex::Captures], length: usize, buffer: &mut [u8], ends: &mut [usize], budget: &mut u64) -> core::result::Result<(), pg_regex::CallError>

@@ -84,7 +84,9 @@ pub enum CallError {
     /// [`Regex::find_batch`](crate::Regex::find_batch)).
     BudgetSpent,
     /// The string passed its own budget of work, which its length and the
-    /// pattern fix (see "The budgets of a string" at
+    /// pattern fix, and the replacement for
+    /// [`Replacement::replace_every`](crate::Replacement::replace_every)
+    /// (see "The budgets of a string" there and at
     /// [`Regex::matches`](crate::Regex::matches)): no budget of a call
     /// changes it, so the caller leaves the string to another way, such as
     /// PostgreSQL's own function.
