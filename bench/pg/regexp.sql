@@ -1,10 +1,12 @@
 -- The regexp family: regexp_replace(text, text, text) with a pattern and
 -- a replacement that are not columns, over URLs as ClickBench's Referer
 -- and short strings; one case of 40 patterns that take turns, given by
--- the outer side of a nested loop; filters by ~, !~ and regexp_like;
+-- the outer side of a nested loop; regexp_replace with the flag g, a
+-- start and N; filters by ~, !~ and regexp_like;
 -- regexp_match, a piece of it and substring by a pattern as a grouping's
--- key; and guards whose pattern the crate pg-regex refuses, which the
--- core's function computes in every mode. A ratio below one is the win.
+-- key; and guards whose pattern the crate pg-regex refuses, or whose
+-- flags Tessera leaves to the core, which the core's function computes
+-- in every mode. A ratio below one is the win.
 \set ON_ERROR_STOP on
 \if :{?repetitions}
 \else
@@ -112,6 +114,29 @@ SELECT pg_temp.measure_pair('regexp_turns',
 -- strings, so the core's function computes it in every mode.
 SELECT pg_temp.measure_pair('guard_refused',
     $q$SELECT max(regexp_replace(x, '\d+', '#')) FROM bench_regexp$q$, :repetitions);
+-- The forms of regexp_replace. The flag g: digits without a literal
+-- over the short strings, several matches a string.
+SELECT pg_temp.measure_pair('regexp_g_digits',
+    $q$SELECT max(regexp_replace(x, '[0-9]+', '#', 'g')) FROM bench_regexp$q$, :repetitions);
+-- g over the URLs: each run of what is not a small letter, a dozen
+-- matches and more a string.
+SELECT pg_temp.measure_pair('regexp_g_path',
+    $q$SELECT max(regexp_replace(u, '[^a-z]+', ' ', 'g')) FROM bench_regexp$q$, :repetitions);
+-- g by a literal that one URL in twenty holds, so that most strings are
+-- searched for nothing.
+SELECT pg_temp.measure_pair('regexp_g_word',
+    $q$SELECT max(regexp_replace(u, '/photo/', '/p/', 'g')) FROM bench_regexp$q$, :repetitions);
+-- A start: the first word from the ninth character, the first after
+-- https://.
+SELECT pg_temp.measure_pair('regexp_start',
+    $q$SELECT max(regexp_replace(u, '[a-z]+', 'w', 9)) FROM bench_regexp$q$, :repetitions);
+-- N: the second run of digits.
+SELECT pg_temp.measure_pair('regexp_nth',
+    $q$SELECT max(regexp_replace(u, '[0-9]+', '#', 1, 2)) FROM bench_regexp$q$, :repetitions);
+-- A guard of flags: g with i, which Tessera leaves to the core, so the
+-- core's function computes it in every mode.
+SELECT pg_temp.measure_pair('guard_flags_refused',
+    $q$SELECT max(regexp_replace(x, '[0-9]+', '#', 'gi')) FROM bench_regexp$q$, :repetitions);
 -- Filters, each counting the rows it keeps. The host by ^ and a literal
 -- start, some 2 per cent of the rows kept.
 SELECT pg_temp.measure_pair('regexp_filter_host',
@@ -172,6 +197,8 @@ ORDER BY test, mode DESC;
 SET tessera.enable = on;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE on_%s', name)
 FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 'guard_refused',
+                  'regexp_g_digits', 'regexp_g_path', 'regexp_g_word', 'regexp_start',
+                  'regexp_nth', 'guard_flags_refused',
                   'regexp_filter_host', 'regexp_filter_capture', 'regexp_filter_path',
                   'regexp_filter_not_digits', 'regexp_like_q29', 'regexp_match_host',
                   'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused']) AS name
@@ -179,6 +206,8 @@ WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \ge
 SET tessera.enable = off;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE off_%s', name)
 FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 'guard_refused',
+                  'regexp_g_digits', 'regexp_g_path', 'regexp_g_word', 'regexp_start',
+                  'regexp_nth', 'guard_flags_refused',
                   'regexp_filter_host', 'regexp_filter_capture', 'regexp_filter_path',
                   'regexp_filter_not_digits', 'regexp_like_q29', 'regexp_match_host',
                   'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused']) AS name
