@@ -3,21 +3,25 @@
 //! worlds, and over fixed patterns: at each of the crate's limits, and
 //! those of the list written by hand, so that the nights compare them
 //! with that night's master too. For every pattern the crate takes,
-//! PostgreSQL's match, groups and replaced strings must be the crate's; a
-//! drawn pattern PostgreSQL finds too complex is counted and shown, as
-//! the crate does not follow that measure.
+//! PostgreSQL's match, groups and replaced strings must be the crate's,
+//! and so must every match of each string from a drawn start, and the
+//! string with every match from it replaced; where the crate gives a
+//! string up, the matches it gave before must be PostgreSQL's first
+//! ones, and the string is counted. A drawn pattern PostgreSQL finds too
+//! complex is counted and shown, as the crate does not follow that
+//! measure.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
-use pg_regex::{Captures, RefusalKind, Regex, Replacement};
+use pg_regex::{CallError, Captures, RefusalKind, Regex, Replacement};
 use postgres::Client;
 use tessera_pgtool::run::splitmix;
 
-use crate::corpus::{Verdict, answers, verdicts, verdicts_function};
+use crate::corpus::{Verdict, answers, every_answers, replaced_every, verdicts, verdicts_function};
 use crate::forms::recognize;
-use crate::hand::{self, REPLACEMENTS};
+use crate::hand::{self, EVERY, REPLACEMENTS};
 
 /// The bounds of what is drawn.
 #[derive(Clone, Copy, Debug, clap::Args)]
@@ -212,6 +216,7 @@ struct Report {
     refused: usize,
     too_complex: Vec<String>,
     strings: usize,
+    given_up: usize,
     differences: Vec<String>,
 }
 
@@ -233,6 +238,45 @@ fn written(captures: &Captures, groups: usize) -> String {
     text
 }
 
+/// The matches of `regex` in `string` from the character `start`, 0 the
+/// first, each as `every_answers` writes one, and whether the crate gave
+/// the string up after them.
+fn every_written(
+    regex: &Regex,
+    string: &str,
+    start: usize,
+    scratch: &mut [u64],
+) -> Result<(Vec<String>, bool)> {
+    let mut budget = u64::MAX;
+    let mut matches = regex.matches(string.as_bytes(), start, scratch, &mut budget);
+    let mut found = Vec::new();
+    loop {
+        match matches.next_match() {
+            Ok(Some(captures)) => found.push(written(&captures, regex.groups())),
+            Ok(None) => return Ok((found, false)),
+            Err(CallError::GaveUp) => return Ok((found, true)),
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+/// Whether the crate's matches, each as `every_answers` writes one, are
+/// PostgreSQL's, `expected` as `every_answers` writes them: all of them,
+/// or their first ones when the crate gave the string up after them.
+fn agrees(expected: &str, found: &[String], given_up: bool) -> bool {
+    let theirs: Vec<&str> = expected
+        .split(' ')
+        .filter(|&answer| answer != "-")
+        .collect();
+    if given_up {
+        theirs
+            .get(..found.len())
+            .is_some_and(|first| first == found)
+    } else {
+        theirs == found
+    }
+}
+
 /// For each string, the strings `regexp_replace` without flags returns
 /// for `pattern` and each replacement, in their order.
 fn replaced_all(
@@ -249,12 +293,14 @@ fn replaced_all(
 }
 
 /// Compares the crate's answers and replaced strings for one pattern it
-/// takes with PostgreSQL's.
+/// takes with PostgreSQL's, and its every match of each string from a
+/// start drawn from 1 to two past its characters.
 fn compare_one(
     client: &mut Client,
     pattern: &str,
     regex: &Regex,
     strings: &[String],
+    draw: &mut Draw,
     report: &mut Report,
 ) -> Result<()> {
     let expected = answers(client, pattern, regex.groups(), strings)?;
@@ -299,7 +345,79 @@ fn compare_one(
             start = end;
         }
     }
+    let cases: Vec<(String, i32)> = strings
+        .iter()
+        .map(|string| {
+            let start = 1 + draw.below(string.chars().count() + 2);
+            Ok((string.clone(), i32::try_from(start)?))
+        })
+        .collect::<Result<_>>()?;
+    compare_every(client, pattern, regex, &cases, report)?;
     report.strings += strings.len();
+    Ok(())
+}
+
+/// Compares the crate's every match of each of `cases`, a string and a
+/// start counted in characters from 1, and its strings with every match
+/// from the start replaced, with PostgreSQL's. The matches the crate
+/// gives before it gives a string up are compared with PostgreSQL's
+/// first ones, and the string given up is counted.
+fn compare_every(
+    client: &mut Client,
+    pattern: &str,
+    regex: &Regex,
+    cases: &[(String, i32)],
+    report: &mut Report,
+) -> Result<()> {
+    let longest = cases
+        .iter()
+        .map(|(string, _)| string.len())
+        .max()
+        .unwrap_or(0);
+    let mut scratch = vec![0; Regex::scratch_words(longest)];
+    let expected = every_answers(client, pattern, regex.groups(), cases)?;
+    for ((string, start), expected) in cases.iter().zip(&expected) {
+        let from = usize::try_from(start - 1)?;
+        let (found, given_up) = every_written(regex, string, from, &mut scratch)?;
+        report.given_up += usize::from(given_up);
+        if !agrees(expected, &found, given_up) {
+            let up = if given_up { ", then given up" } else { "" };
+            report.differences.push(format!(
+                "{pattern:?} on {string:?} from {start}, every match: PostgreSQL {expected}, the crate {}{up}",
+                found.join(" ")
+            ));
+        }
+    }
+    for replacement in EVERY {
+        let replacing = Replacement::new(replacement);
+        let expected = replaced_every(client, pattern, replacement, cases)?;
+        for ((string, start), expected) in cases.iter().zip(&expected) {
+            let from = usize::try_from(start - 1)?;
+            let mut ours = Vec::new();
+            let piece = |piece: &[u8]| ours.extend_from_slice(piece);
+            match replacing.replace_every(
+                regex,
+                string.as_bytes(),
+                from,
+                &mut scratch,
+                &mut { u64::MAX },
+                piece,
+            ) {
+                Ok(()) => {}
+                Err(CallError::GaveUp) => {
+                    report.given_up += 1;
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            }
+            let ours = String::from_utf8_lossy(&ours);
+            if ours != *expected {
+                report.differences.push(format!(
+                    "{pattern:?} on {string:?} from {start} by {replacement:?}, every match: PostgreSQL {expected:?}, the crate {ours:?}"
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -359,7 +477,9 @@ pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
         taken.iter().zip(verdicts(client, &patterns)?)
     {
         match verdict {
-            Verdict::Compiles => compare_one(client, pattern, regex, strings, &mut report)?,
+            Verdict::Compiles => {
+                compare_one(client, pattern, regex, strings, &mut draw, &mut report)?;
+            }
             Verdict::TooComplex if *is_fixed => {
                 bail!("PostgreSQL finds {pattern:?}, a fixed pattern, too complex")
             }
@@ -368,15 +488,27 @@ pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
         }
         report.patterns += 1;
     }
+    // The list written by hand of every match, which the crate must take,
+    // from its own starts.
+    for (pattern, cases) in hand::every() {
+        let regex = match Regex::new(pattern) {
+            Ok(regex) if Some(regex.groups()) == recognize(pattern) => regex,
+            Ok(_) => bail!("the crate counts the groups of {pattern:?} apart from the forms"),
+            Err(refusal) => bail!("the crate refuses {pattern:?}: {refusal}"),
+        };
+        compare_every(client, pattern, &regex, &cases, &mut report)?;
+        report.strings += cases.len();
+    }
 
     println!(
-        "seed {}: {} patterns, {} refused by the crate; {} taken, of which {} too complex for PostgreSQL; {} strings compared, {} differences",
+        "seed {}: {} patterns, {} refused by the crate; {} taken, of which {} too complex for PostgreSQL; {} strings compared, {} searches of every match given up by the crate, {} differences",
         bounds.seed,
         cases.len(),
         report.refused,
         report.patterns,
         report.too_complex.len(),
         report.strings,
+        report.given_up,
         report.differences.len()
     );
     for pattern in &report.too_complex {
@@ -443,6 +575,31 @@ mod tests {
                 "{pattern:?}"
             );
         }
+    }
+
+    /// The matches before a string given up are kept, and compared with
+    /// PostgreSQL's first ones.
+    #[test]
+    fn the_matches_before_a_string_given_up() {
+        let regex = Regex::new("a[^/]*b|a").unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(64)];
+        let (found, given_up) = every_written(&regex, &"a".repeat(64), 0, &mut scratch).unwrap();
+        assert!(given_up);
+        assert_eq!(found[..2], ["0,1", "1,2"]);
+        let ours = |answers: &[&str]| {
+            answers
+                .iter()
+                .map(|&answer| answer.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert!(agrees("0,1 1,2", &ours(&["0,1", "1,2"]), false));
+        assert!(agrees("-", &[], false));
+        assert!(agrees("0,1 1,2", &ours(&["0,1"]), true));
+        assert!(agrees("0,1", &[], true));
+        assert!(!agrees("0,1 1,2", &ours(&["0,1"]), false));
+        assert!(!agrees("0,1 1,2", &ours(&["1,2"]), true));
+        assert!(!agrees("0,1", &ours(&["0,1", "1,2"]), true));
+        assert!(!agrees("-", &ours(&["0,0"]), true));
     }
 
     #[test]

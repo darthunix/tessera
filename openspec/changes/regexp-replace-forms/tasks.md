@@ -161,7 +161,7 @@
       replacement in the test of allocations; its work in `count.rs`,
       `(x)(y*)` with `<\2>` kept and with 2 000 `\2` given up; the
       snapshot made again. Check: as for 2.4
-- [ ] 2.6 `pg-regex-check`: the world of every match, the patterns of
+- [x] 2.6 `pg-regex-check`: the world of every match, the patterns of
       the world of replacements over every string of up to three
       characters of `a`, `b` and `é` from every start from 1 to two
       past the string's characters, the bounds of every match and of its

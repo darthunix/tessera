@@ -89,3 +89,20 @@ pub fn answer(pieces: Option<&[Option<(usize, usize)>]>) -> String {
         .collect::<Vec<_>>()
         .join(";")
 }
+
+/// Every match as the corpus writes it: the answer of each match, joined
+/// by spaces, or `-` without one.
+pub fn every_answer(matches: &[Vec<Option<(usize, usize)>>]) -> String {
+    if matches.is_empty() {
+        return "-".to_string();
+    }
+    let answers: Vec<String> = matches.iter().map(|pieces| answer(Some(pieces))).collect();
+    answers.join(" ")
+}
+
+/// A start as the corpus writes it, counted in characters from 1 as
+/// PostgreSQL counts it, counted from 0 as the crate counts it.
+pub fn start(field: &str) -> usize {
+    let start: usize = field.parse().expect("a start");
+    start.checked_sub(1).expect("a start from 1")
+}

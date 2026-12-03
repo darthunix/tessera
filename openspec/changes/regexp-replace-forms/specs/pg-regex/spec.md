@@ -20,7 +20,9 @@ other than PostgreSQL's. The calls SHALL take no memory.
 - **THEN** the matches given, in order, and the bounds of each and of
   its groups are those PostgreSQL gives, read from its corpus of
   answers
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_every_match`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Starts and matches written by hand, and past the corpus
 - **WHEN** a list written by hand is searched for every match: starts
@@ -31,7 +33,9 @@ other than PostgreSQL's. The calls SHALL take no memory.
   past the corpus are searched from drawn starts by the crate and by a
   running PostgreSQL of each supported release
 - **THEN** the matches and their bounds are PostgreSQL's
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`
 
 #### Scenario: Every match as the model
 - **WHEN** patterns of the forms, drawn at random past the small world,
@@ -167,7 +171,10 @@ string given up.
 - **THEN** each string given equals the one PostgreSQL's
   `regexp_replace` returns for that start and a count of 0, read from
   its corpus of answers
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_every_match`;
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: A replacement of many parts over many matches
 - **WHEN** every match of `(x)(y*)` is replaced over a long string of

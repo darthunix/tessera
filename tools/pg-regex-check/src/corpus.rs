@@ -37,6 +37,12 @@ pub const ANSWER_LENGTH: usize = 3;
 pub const REPLACEMENT_ALPHABET: &[&str] = &["a", "b", "é"];
 /// The longest string of the world of replacements, in characters.
 pub const REPLACEMENT_LENGTH: usize = 2;
+/// The longest string of the world of every match, in characters, of
+/// the characters of the world of replacements, whose patterns it takes.
+pub const EVERY_LENGTH: usize = 3;
+/// The starts every match of the world is replaced from, counted in
+/// characters from 1; it is searched from every start.
+const EVERY_STARTS: [i32; 2] = [1, 2];
 
 /// How many patterns a query of verdicts takes.
 const CHUNK: usize = 20_000;
@@ -174,28 +180,87 @@ pub fn answers(
     let mut all = Vec::with_capacity(strings.len());
     for (row, string) in rows.iter().zip(strings) {
         let places: Vec<i32> = row.get(0);
-        if places[0] == 0 {
-            all.push("-".to_string());
-            continue;
+        all.push(if places[0] == 0 {
+            "-".to_string()
+        } else {
+            written(pattern, string, &places)?
+        });
+    }
+    Ok(all)
+}
+
+/// One match as the corpus writes it, from the places `regexp_instr`
+/// gives in characters, the start and the end of the match and of each
+/// group: their bounds in bytes, `start,end` joined by `;`.
+fn written(pattern: &str, string: &str, places: &[i32]) -> Result<String> {
+    let mut answer = String::new();
+    for (group, bounds) in places.chunks(2).enumerate() {
+        let [start, end] = bounds else {
+            bail!("bounds in pairs")
+        };
+        // In the forms taken every group of a match takes part in it:
+        // a 0 means the forms were misread.
+        if *start == 0 || *end == 0 {
+            bail!("{pattern:?} on {string:?}: group {group} of a match took no part");
         }
-        let mut answer = String::new();
-        for (group, bounds) in places.chunks(2).enumerate() {
-            let [start, end] = bounds else {
-                bail!("bounds in pairs")
+        if group > 0 {
+            answer.push(';');
+        }
+        let start = byte(string, usize::try_from(start - 1)?);
+        let end = byte(string, usize::try_from(end - 1)?);
+        write!(answer, "{start},{end}")?;
+    }
+    Ok(answer)
+}
+
+/// Every match of `pattern` in each of `cases`, a string and the start
+/// PostgreSQL counts in characters from 1: `-` without one, else each
+/// match as [`answers`] writes one, joined by spaces. The bounds of
+/// match `N` and of its groups are asked of `regexp_instr(s, p, start,
+/// N, ...)` for each `N` until it gives 0: up to one past the count
+/// `regexp_count` gives, which the loop of both finds.
+pub fn every_answers(
+    client: &mut Client,
+    pattern: &str,
+    groups: usize,
+    cases: &[(String, i32)],
+) -> Result<Vec<String>> {
+    let columns: Vec<String> = (0..=groups)
+        .flat_map(|group| {
+            [0, 1].map(|end| format!("regexp_instr(s, $1, st, n, {end}, '', {group})"))
+        })
+        .collect();
+    // The places of every `N` in one array, `N` after `N`.
+    let query = format!(
+        "SELECT ARRAY(SELECT x FROM generate_series(1, regexp_count(s, $1, st) + 1) AS n, \
+         unnest(ARRAY[{}]) WITH ORDINALITY AS u(x, k) ORDER BY n, k) \
+         FROM unnest($2::text[], $3::int[]) WITH ORDINALITY AS t(s, st, i) ORDER BY i",
+        columns.join(", ")
+    );
+    let (strings, starts): (Vec<&str>, Vec<i32>) = cases
+        .iter()
+        .map(|(string, start)| (string.as_str(), *start))
+        .unzip();
+    let rows = client.query(&query, &[&pattern, &strings, &starts])?;
+    let mut all = Vec::with_capacity(cases.len());
+    for (row, (string, start)) in rows.iter().zip(cases) {
+        let places: Vec<i32> = row.get(0);
+        let mut found = Vec::new();
+        let mut each = places.chunks(2 * (groups + 1));
+        loop {
+            let Some(places) = each.next() else {
+                bail!("{pattern:?} on {string:?} from {start}: no N without a match");
             };
-            // In the forms taken every group of a match takes part in it:
-            // a 0 means the forms were misread.
-            if *start == 0 || *end == 0 {
-                bail!("{pattern:?} on {string:?}: group {group} of a match took no part");
+            if places[0] == 0 {
+                break;
             }
-            if group > 0 {
-                answer.push(';');
-            }
-            let start = byte(string, usize::try_from(start - 1)?);
-            let end = byte(string, usize::try_from(end - 1)?);
-            write!(answer, "{start},{end}")?;
+            found.push(written(pattern, string, places)?);
         }
-        all.push(answer);
+        all.push(if found.is_empty() {
+            "-".to_string()
+        } else {
+            found.join(" ")
+        });
     }
     Ok(all)
 }
@@ -211,6 +276,26 @@ fn replaced(
     let rows = client.query(
         "SELECT regexp_replace(s, $1, $3) FROM unnest($2::text[]) WITH ORDINALITY AS t(s, i) ORDER BY i",
         &[&pattern, &strings, &replacement],
+    )?;
+    Ok(rows.iter().map(|row| row.get(0)).collect())
+}
+
+/// The strings `regexp_replace(s, pattern, replacement, start, 0)`
+/// returns for each of `cases`, a string and a start: every match from
+/// the character `start` on replaced.
+pub fn replaced_every(
+    client: &mut Client,
+    pattern: &str,
+    replacement: &str,
+    cases: &[(String, i32)],
+) -> Result<Vec<String>> {
+    let (strings, starts): (Vec<&str>, Vec<i32>) = cases
+        .iter()
+        .map(|(string, start)| (string.as_str(), *start))
+        .unzip();
+    let rows = client.query(
+        "SELECT regexp_replace(s, $1, $3, st, 0) FROM unnest($2::text[], $4::int[]) WITH ORDINALITY AS t(s, st, i) ORDER BY i",
+        &[&pattern, &strings, &replacement, &starts],
     )?;
     Ok(rows.iter().map(|row| row.get(0)).collect())
 }
@@ -253,6 +338,7 @@ pub fn write(client: &mut Client, out: &Path) -> Result<()> {
         ("answers.txt", answers_file(client)?),
         ("tests.txt", tests_file(client)?),
         ("replacements.txt", replacements_file(client)?),
+        ("every-match.txt", every_file(client)?),
         ("hand.txt", hand_file(client)?),
     ];
     fs::create_dir_all(out)?;
@@ -380,12 +466,75 @@ fn replacements_file(client: &mut Client) -> Result<String> {
     Ok(text)
 }
 
+/// Each of `strings` with each start from 1 to two past its characters:
+/// the cases of the world of every match, in the order its tests read.
+pub fn every_start(strings: &[String]) -> Vec<(String, i32)> {
+    strings
+        .iter()
+        .flat_map(|string| {
+            let past = i32::try_from(string.chars().count()).unwrap_or(i32::MAX) + 2;
+            (1..=past).map(move |start| (string.clone(), start))
+        })
+        .collect()
+}
+
+/// `every-match.txt`: for each pattern of the world of replacements, a
+/// line `match`, the pattern, then every match of each string of the
+/// world of every match from each of its starts, in the order of
+/// [`strings`] and of the starts; then a line `replace` for each
+/// replacement of every match and each of [`EVERY_STARTS`], the pattern,
+/// the replacement and the start, then the string `regexp_replace`
+/// returns for each string with every match replaced, joined by tabs.
+fn every_file(client: &mut Client) -> Result<String> {
+    let strings = strings(REPLACEMENT_ALPHABET, EVERY_LENGTH);
+    let cases = every_start(&strings);
+    let mut text = header(
+        "every match of every pattern of the world of replacements on every string from every start, and the strings with every match replaced",
+        &world(REPLACEMENT_ALPHABET, EVERY_LENGTH),
+    );
+    for pattern in replacement_world() {
+        let Some(groups) = recognize(&pattern) else {
+            bail!("{pattern:?} of the world is not of its forms");
+        };
+        text.push_str("match\t");
+        text.push_str(&escape(&pattern));
+        for answer in every_answers(client, &pattern, groups, &cases)? {
+            text.push('\t');
+            text.push_str(&answer);
+        }
+        text.push('\n');
+        for replacement in hand::EVERY {
+            for start in EVERY_STARTS {
+                write!(
+                    text,
+                    "replace\t{}\t{}\t{start}",
+                    escape(&pattern),
+                    escape(replacement)
+                )?;
+                let from: Vec<(String, i32)> = strings
+                    .iter()
+                    .map(|string| (string.clone(), start))
+                    .collect();
+                for string in replaced_every(client, &pattern, replacement, &from)? {
+                    text.push('\t');
+                    text.push_str(&escape(&string));
+                }
+                text.push('\n');
+            }
+        }
+    }
+    Ok(text)
+}
+
 /// `hand.txt`: the list written by hand. A line `refuse`, then a pattern
 /// that must be refused; a line `match`, then a pattern, a string and the
 /// answer; a line `replace`, then a pattern, a string, a replacement and
 /// the replaced string; a line `test`, then a pattern taken only without
 /// its groups, a string and the bounds of the match, asked as for
-/// `tests.txt`.
+/// `tests.txt`; a line `every`, then a pattern, a string, a start and
+/// every match, as `every-match.txt` writes them; a line
+/// `replace-every`, then a pattern, a string, a start, a replacement and
+/// the string with every match from the start replaced.
 fn hand_file(client: &mut Client) -> Result<String> {
     let mut text = header("the list written by hand", &[]);
     for pattern in hand::REFUSED {
@@ -430,6 +579,33 @@ fn hand_file(client: &mut Client) -> Result<String> {
                 escape(&pattern),
                 escape(string)
             )?;
+        }
+    }
+    for (pattern, cases) in hand::every() {
+        let Some(groups) = recognize(pattern) else {
+            bail!("{pattern:?} of the list is not of the forms");
+        };
+        let answers = every_answers(client, pattern, groups, &cases)?;
+        for ((string, start), answer) in cases.iter().zip(&answers) {
+            writeln!(
+                text,
+                "every\t{}\t{}\t{start}\t{answer}",
+                escape(pattern),
+                escape(string)
+            )?;
+        }
+        for replacement in hand::EVERY {
+            let replaced = replaced_every(client, pattern, replacement, &cases)?;
+            for ((string, start), result) in cases.iter().zip(&replaced) {
+                writeln!(
+                    text,
+                    "replace-every\t{}\t{}\t{start}\t{}\t{}",
+                    escape(pattern),
+                    escape(string),
+                    escape(replacement),
+                    escape(result)
+                )?;
+            }
         }
     }
     Ok(text)

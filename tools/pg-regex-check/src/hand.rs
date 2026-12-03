@@ -3,6 +3,8 @@
 //! the bounds of the small worlds, to the forms and the trees a misreading
 //! shared by the recognizer and the crate's parser would hide.
 
+use crate::corpus::every_start;
+
 const URLS: &[&str] = &[
     "http://www.ex.com/a",
     "https://ex.com/",
@@ -240,6 +242,58 @@ pub const REPLACEMENTS: &[&str] = &[
     r"\1", r"\2\1", r"[\&]", r"\&\&", r"\\", r"\\1", r"\0", r"\9", r"\10", r"\x", r"\é", "x\\",
 ];
 
+/// The replacements of every match, each written to every string the
+/// world of every match gives from its first two starts, and to every
+/// case of [`every`].
+pub const EVERY: &[&str] = &[r"[\&]", r"<\1>"];
+
+/// The patterns searched for every match, each with strings and the
+/// starts each string is searched from, counted in characters from 1 as
+/// PostgreSQL counts them: starts on characters of two to four bytes, a
+/// start at the end and past it, empty matches between characters of
+/// several bytes and at the end, patterns tied by `^` or `$`, Q29's
+/// patterns over two addresses, and digits among letters.
+pub fn every() -> Vec<(&'static str, Vec<(String, i32)>)> {
+    let all = |list: &[&str]| every_start(&strings(list));
+    // Two addresses, apart by a space and by a newline, from the first
+    // character, the second, and the second address.
+    let addresses: Vec<(String, i32)> = [
+        ("http://www.ex.com/a", " ", "https://ex.org/b"),
+        ("https://ex.com/x", "\n", "http://www.пример.рф/y"),
+    ]
+    .into_iter()
+    .flat_map(|(first, apart, second)| {
+        let string = format!("{first}{apart}{second}");
+        let next = i32::try_from(first.chars().count()).unwrap_or(i32::MAX) + 2;
+        [1, 2, next].map(|start| (string.clone(), start))
+    })
+    .collect();
+    vec![
+        // Every start, on characters of one to four bytes, at the end and
+        // past it.
+        ("(.)(.?)", all(&["aé€😀b", "é€😀"])),
+        ("([^a]+)", all(&["aé€a😀b"])),
+        // Empty matches between characters of several bytes and at the
+        // end.
+        ("(b*)", all(&["é€😀", "aéb", ""])),
+        ("(é*)", all(&["aéé€é", "é"])),
+        // Tied by `^`, a match from the first character alone; by `$`, a
+        // match at the end, empty after a longer one there.
+        ("^(a*)", all(&["aab", "baa", ""])),
+        ("(a*)$", all(&["aab", "baa", "aéa"])),
+        ("^(a*)(b*)$", all(&["aab", "ab", ""])),
+        // Q29's patterns, one match from the first character alone; and
+        // the first without its anchors, a match of each address.
+        (r"^https?://(?:www\.)?([^/]+)/.*$", addresses.clone()),
+        (r"^https?://([^/]+)", addresses.clone()),
+        (r"https?://(?:www\.)?([^/]+)/", addresses),
+        // Digits among letters.
+        ("([0-9]+)", all(&["a1b22c333", "12ab3", "abc"])),
+        ("[0-9]{1,3}", all(&["a1b22c333d4444", "1234567"])),
+        ("([a-z]*)([0-9])", all(&["ab1c2d", "12"])),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,7 +301,12 @@ mod tests {
 
     #[test]
     fn the_list_is_of_the_forms() {
-        for (pattern, _) in taken() {
+        let searched = every().into_iter().map(|(pattern, _)| pattern);
+        for pattern in taken()
+            .into_iter()
+            .map(|(pattern, _)| pattern)
+            .chain(searched)
+        {
             assert!(recognize(pattern).is_some(), "{pattern:?}");
         }
         let tested = tested();

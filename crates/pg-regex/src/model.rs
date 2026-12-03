@@ -498,7 +498,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::Model;
-    use crate::corpus_reader::{answer, corpus, strings, unescape, world};
+    use crate::corpus_reader::{answer, corpus, every_answer, start, strings, unescape, world};
 
     /// The model against PostgreSQL's answers over the world of answers.
     #[test]
@@ -588,7 +588,8 @@ mod tests {
 
     /// The model against PostgreSQL's answers over the list written by
     /// hand, each string matched once for its answer and its replacements,
-    /// and the patterns taken only for a test, without their groups.
+    /// the patterns taken only for a test, without their groups, and the
+    /// ones searched for every match from a start.
     #[test]
     fn the_list_written_by_hand() {
         type Found = Option<Vec<Option<(usize, usize)>>>;
@@ -632,6 +633,22 @@ mod tests {
                     let model = Model::new_without_groups(&pattern).expect("a form of a test");
                     let found = answer(model.find(&text).as_deref());
                     assert_eq!(found, *expected, "{pattern:?} on {text:?}");
+                }
+                ["every", pattern, text, from, expected] => {
+                    let (pattern, text) = (unescape(pattern), unescape(text));
+                    let model = Model::new(&pattern).expect("a pattern of the forms");
+                    let found = every_answer(&model.matches(&text, start(from)));
+                    assert_eq!(found, *expected, "{pattern:?} on {text:?} from {from}");
+                }
+                ["replace-every", pattern, text, from, replacement, expected] => {
+                    let (pattern, text) = (unescape(pattern), unescape(text));
+                    let model = Model::new(&pattern).expect("a pattern of the forms");
+                    let replaced = model.replace_every(&text, start(from), &unescape(replacement));
+                    assert_eq!(
+                        replaced,
+                        unescape(expected),
+                        "{pattern:?} {replacement:?} on {text:?} from {from}"
+                    );
                 }
                 other => panic!("a bad line {other:?}"),
             }

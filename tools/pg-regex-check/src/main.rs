@@ -9,7 +9,8 @@
 //!
 //! `cargo pg-regex-check compare` starts the same cluster and compares the
 //! crate with it, with no file, over patterns and strings drawn past the
-//! small worlds by a seed and over patterns at the crate's limits;
+//! small worlds by a seed, each string searched for every match from a
+//! drawn start too, and over patterns at the crate's limits;
 //! `--icu-locale` asks in a database whose collation is that locale's.
 //!
 //! `cargo pg-regex-check count <hits.parquet>` counts the cycles and
