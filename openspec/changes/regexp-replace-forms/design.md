@@ -524,7 +524,11 @@ of its work.
   only while some budget is left, and a call does at most its budget and
   one unit. A unit is charged what it did, not what it might have done:
   `^ab` over `axxx` costs the two steps of its walk, and a budget above
-  a call's work answers all its strings.
+  a call's work answers all its strings. No check comes after a call's
+  last step: a unit that may end a string's work without a step, a scan
+  of nothing left of the string, a piece of no bytes or a look down with
+  no word to pass, is not checked, so that a budget of exactly a call's
+  work answers all its strings too.
 - **The crate.** `find_batch` takes the budget, `&mut u64`, which it
   lessens, and returns the count of strings it answered, from the
   first; `find` takes it too and gives `CallError::BudgetSpent` when it

@@ -215,7 +215,7 @@ fn split<'a>(
     let (mut matching, mut others) = (Vec::new(), Vec::new());
     for chunk in haystacks.chunks(BATCH) {
         let answers = &mut answers[..chunk.len()];
-        regex.find_batch(chunk, &mut scratch, answers)?;
+        regex.find_batch(chunk, &mut scratch, answers, &mut { u64::MAX })?;
         for (&hay, answer) in chunk.iter().zip(answers.iter()) {
             if answer.matched() {
                 matching.push(hay);
@@ -307,7 +307,7 @@ fn batch(
     let ends = &mut room.ends[..strings.len()];
     for retries in 0..TRIES {
         let start = counters.read()?;
-        regex.find_batch(strings, &mut room.scratch, answers)?;
+        regex.find_batch(strings, &mut room.scratch, answers, &mut { u64::MAX })?;
         let middle = counters.read()?;
         let found = middle.since(start);
         let Some(replacing) = replacing else {
@@ -316,8 +316,15 @@ fn batch(
             }
             continue;
         };
-        let length = replacing.length(strings, answers)?;
-        replacing.write(strings, answers, &mut room.buffer[..length], ends)?;
+        let (length, _) = replacing.length(strings, answers, &mut { u64::MAX })?;
+        replacing.write(
+            strings,
+            answers,
+            length,
+            &mut room.buffer[..length],
+            ends,
+            &mut { u64::MAX },
+        )?;
         let end = counters.read()?;
         let replaced = end.since(middle);
         if read(&[found, replaced]) {
@@ -349,8 +356,8 @@ fn passes(
     if let Some(replacing) = replacing {
         for chunk in haystacks.chunks(BATCH) {
             let answers = &mut room.answers[..chunk.len()];
-            regex.find_batch(chunk, &mut room.scratch, answers)?;
-            most = most.max(replacing.length(chunk, answers)?);
+            regex.find_batch(chunk, &mut room.scratch, answers, &mut { u64::MAX })?;
+            most = most.max(replacing.length(chunk, answers, &mut { u64::MAX })?.0);
             within(started)?;
         }
     }
@@ -405,7 +412,10 @@ fn line(what: &str, readings: &[Reading], bytes: usize, strings: usize) -> Strin
 
 /// The crate's own count of the steps of a pattern's calls over the
 /// strings, in batches as the count of cycles takes them: the match's
-/// and the replacement's.
+/// and the replacement's. The replacement's are those of one sizing and
+/// one write, each byte of the results a step in both: since the crate's
+/// calls take a budget, its bytes count twice, and its parts twice where
+/// runs before counted them three times.
 #[cfg(feature = "steps")]
 fn steps(
     pattern: &str,
@@ -426,16 +436,20 @@ fn steps(
     let (mut found, mut replaced) = (Count::default(), Count::default());
     for chunk in haystacks.chunks(BATCH) {
         let answers = &mut answers[..chunk.len()];
-        let (done, one) = counted(|| regex.find_batch(chunk, &mut scratch, answers));
+        let (done, one) =
+            counted(|| regex.find_batch(chunk, &mut scratch, answers, &mut { u64::MAX }));
         done?;
-        buffer.resize(buffer.len().max(replacing.length(chunk, answers)?), 0);
+        let (most, _) = replacing.length(chunk, answers, &mut { u64::MAX })?;
+        buffer.resize(buffer.len().max(most), 0);
         let (done, two) = counted(|| {
-            let length = replacing.length(chunk, answers)?;
+            let (length, _) = replacing.length(chunk, answers, &mut { u64::MAX })?;
             replacing.write(
                 chunk,
                 answers,
+                length,
                 &mut buffer[..length],
                 &mut ends[..chunk.len()],
+                &mut { u64::MAX },
             )
         });
         done?;
@@ -873,13 +887,24 @@ mod tests {
         let replacing = Replacement::new(r"\1");
         let mut scratch = vec![0; Regex::scratch_words(24)];
         let mut answers = [Captures::default(); 3];
-        let (done, one) = counted(|| regex.find_batch(&values, &mut scratch, &mut answers));
+        let (done, one) =
+            counted(|| regex.find_batch(&values, &mut scratch, &mut answers, &mut { u64::MAX }));
         done.unwrap();
-        let mut buffer = vec![0; replacing.length(&values, &answers).unwrap()];
+        let (length, _) = replacing
+            .length(&values, &answers, &mut { u64::MAX })
+            .unwrap();
+        let mut buffer = vec![0; length];
         let mut ends = [0; 3];
         let (done, two) = counted(|| {
-            let length = replacing.length(&values, &answers)?;
-            replacing.write(&values, &answers, &mut buffer[..length], &mut ends)
+            let (length, _) = replacing.length(&values, &answers, &mut { u64::MAX })?;
+            replacing.write(
+                &values,
+                &answers,
+                length,
+                &mut buffer[..length],
+                &mut ends,
+                &mut { u64::MAX },
+            )
         });
         done.unwrap();
         assert_eq!((found, replaced.steps), (one, two.steps));

@@ -64,7 +64,7 @@ impl Captures {
     }
 }
 
-/// Why a call over strings did not run.
+/// Why a call over strings did not run, or did not finish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CallError {
@@ -74,8 +74,15 @@ pub enum CallError {
     ScratchTooSmall,
     /// Fewer slots of answers, or of ends, than strings.
     TooFewSlots,
-    /// A buffer shorter than the replaced strings.
+    /// A buffer shorter than the replaced strings, or than the length a
+    /// write is given.
     BufferTooSmall,
+    /// The call's budget of steps ran out before it finished a string. The
+    /// work done on that string is lost: a call over it again takes it from
+    /// its start, and finishes it only under a budget of at least its own
+    /// steps (see "The budget of a call" at
+    /// [`Regex::find_batch`](crate::Regex::find_batch)).
+    BudgetSpent,
 }
 
 impl fmt::Display for CallError {
@@ -84,11 +91,40 @@ impl fmt::Display for CallError {
             CallError::ScratchTooSmall => "a scratch area too small for the longest string",
             CallError::TooFewSlots => "fewer slots of answers or of ends than strings",
             CallError::BufferTooSmall => "a buffer shorter than the replaced strings",
+            CallError::BudgetSpent => "the call's budget of steps ran out",
         })
     }
 }
 
 impl std::error::Error for CallError {}
+
+/// Fails with [`CallError::BudgetSpent`] where nothing is left of the
+/// call's budget, so that a unit of work starts only while some is left.
+#[inline(always)]
+pub(crate) fn check(budget: &u64) -> Result<(), CallError> {
+    if *budget == 0 {
+        return Err(CallError::BudgetSpent);
+    }
+    Ok(())
+}
+
+/// Charges a unit's `steps` to the call's budget, after the unit, and in
+/// the tests to their count of steps.
+#[inline(always)]
+pub(crate) fn charge(budget: &mut u64, steps: usize) {
+    *budget = budget.saturating_sub(steps as u64);
+    #[cfg(any(test, feature = "model"))]
+    crate::count::add(steps, 0);
+}
+
+/// Charges a unit's `words` of the scratch area to the call's budget, a
+/// step each, and in the tests to their count of words.
+#[inline(always)]
+fn charge_words(budget: &mut u64, words: usize) {
+    *budget = budget.saturating_sub(words as u64);
+    #[cfg(any(test, feature = "model"))]
+    crate::count::add(0, words);
+}
 
 /// A node of the tree with the automata its division walks.
 #[allow(
@@ -421,10 +457,14 @@ impl Engine {
 
     /// The match's start, and its end where the walk that found the start
     /// gave it; none without a match.
-    fn start(&self, hay: &[u8]) -> Option<(usize, Option<usize>)> {
+    fn start(
+        &self,
+        hay: &[u8],
+        budget: &mut u64,
+    ) -> Result<Option<(usize, Option<usize>)>, CallError> {
         let length = hay.len();
         if self.start {
-            return Some((0, None));
+            return Ok(Some((0, None)));
         }
         // No match starts before `from`: the candidates before it found
         // none, and a match begins with a literal.
@@ -432,15 +472,18 @@ impl Engine {
         if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
             // The candidates, from the left, and their walks, within one
             // walk of the string in steps.
-            let mut budget = length + 1;
+            let mut within = length + 1;
             loop {
-                let limit = length.min(from + budget);
+                let limit = length.min(from + within);
+                // A scan of no bytes does no step and is no unit.
+                if from < limit {
+                    check(budget)?;
+                }
                 let Some(span) = starts.find(hay, Span::from(from..limit)) else {
-                    #[cfg(any(test, feature = "model"))]
-                    crate::count::add(limit - from, 0);
+                    charge(budget, limit - from);
                     if limit == length {
                         // No literal a match begins with: no match.
-                        return None;
+                        return Ok(None);
                     }
                     break;
                 };
@@ -448,22 +491,21 @@ impl Engine {
                 // the budget's end was not seen: a candidate after it is
                 // the leftmost only where no literal can run past.
                 if limit < length && span.start + starts.max_needle_len() > limit {
-                    #[cfg(any(test, feature = "model"))]
-                    crate::count::add(limit - from, 0);
+                    charge(budget, limit - from);
                     break;
                 }
-                #[cfg(any(test, feature = "model"))]
-                crate::count::add(span.start - from, 0);
-                budget -= span.start - from;
+                charge(budget, span.start - from);
+                within -= span.start - from;
                 let mut last = None;
-                let ended = whole.forward_within(hay, span.start, length, &mut budget, |end| {
-                    last = Some(end);
-                });
+                let ended =
+                    whole.forward_within(hay, span.start, length, &mut within, budget, |end| {
+                        last = Some(end);
+                    })?;
                 match (ended, last) {
-                    (true, Some(end)) => return Some((span.start, Some(end))),
+                    (true, Some(end)) => return Ok(Some((span.start, Some(end)))),
                     // The leftmost start, as no candidate before it
                     // matched; its end from the walk forward.
-                    (false, Some(_)) => return Some((span.start, None)),
+                    (false, Some(_)) => return Ok(Some((span.start, None))),
                     (true, None) => from = span.start + 1,
                     (false, None) => {
                         from = span.start;
@@ -474,61 +516,73 @@ impl Engine {
         }
         // Walking down from the end to `from`, the last start seen is the
         // leftmost.
-        let leftmost = self.leftmost.as_ref()?;
+        let Some(leftmost) = &self.leftmost else {
+            return Ok(None);
+        };
         let mut first = None;
-        leftmost.backward(hay, from, length, |start| {
+        leftmost.backward(hay, from, length, budget, |start| {
             first = Some(start);
             false
-        });
-        first.map(|start| (start, None))
+        })?;
+        Ok(first.map(|start| (start, None)))
     }
 
     /// Writes the answer for one string into `answer`, `bits` holding a
-    /// bit for each of its positions; whether the check of the literal
-    /// every match holds, made when `held`, refused the string, or none
-    /// when the check was not made: when not `held`, or when the
+    /// bit for each of its positions, within `budget`; whether the check of
+    /// the literal every match holds, made when `held`, refused the string,
+    /// or none when the check was not made: when not `held`, or when the
     /// comparison at the start, made only before it, refused the string.
+    /// [`CallError::BudgetSpent`] when the budget runs out first, the
+    /// answer then of no meaning.
     pub(crate) fn find(
         &self,
         hay: &[u8],
         bits: &mut [u64],
         held: bool,
         answer: &mut Captures,
-    ) -> Option<bool> {
+        budget: &mut u64,
+    ) -> Result<Option<bool>, CallError> {
         let length = hay.len();
         // Without the check that follows it, the comparison spares
         // nothing.
         if held && !self.prefix.is_empty() {
-            #[cfg(any(test, feature = "model"))]
-            crate::count::add(self.prefix.len().min(length) + 1, 0);
-            if !hay.starts_with(&self.prefix) {
+            check(budget)?;
+            let begins = hay.starts_with(&self.prefix);
+            charge(budget, self.prefix.len().min(length) + 1);
+            if !begins {
                 *answer = Captures::default();
-                return None;
+                return Ok(None);
             }
         }
         let checked = if let (true, Some(literal)) = (held, &self.held) {
+            check(budget)?;
             let found = literal.find(hay, Span::from(0..length));
-            #[cfg(any(test, feature = "model"))]
-            crate::count::add(found.map_or(length, |span| span.start) + 1, 0);
+            charge(budget, found.map_or(length, |span| span.start) + 1);
             if found.is_none() {
                 *answer = Captures::default();
-                return Some(true);
+                return Ok(Some(true));
             }
             Some(false)
         } else {
             None
         };
-        self.answer(hay, bits, answer);
-        checked
+        self.answer(hay, bits, answer, budget)?;
+        Ok(checked)
     }
 
     /// Writes the answer for one string once its literals are found.
     #[inline]
-    fn answer(&self, hay: &[u8], bits: &mut [u64], answer: &mut Captures) {
+    fn answer(
+        &self,
+        hay: &[u8],
+        bits: &mut [u64],
+        answer: &mut Captures,
+        budget: &mut u64,
+    ) -> Result<(), CallError> {
         *answer = Captures::default();
         let length = hay.len();
-        let Some((start, known)) = self.start(hay) else {
-            return;
+        let Some((start, known)) = self.start(hay, budget)? else {
+            return Ok(());
         };
         let end = match (known, &self.whole, self.end) {
             (Some(end), ..) => end,
@@ -537,32 +591,35 @@ impl Engine {
             (None, None, _) => length,
             (None, Some(whole), true) => {
                 let mut matched = false;
-                whole.forward_to_end(hay, 0, length, |end| matched |= end == length);
+                whole.forward_to_end(hay, 0, length, budget, |end| matched |= end == length)?;
                 if !matched {
-                    return;
+                    return Ok(());
                 }
                 length
             }
             (None, Some(whole), false) => {
                 let mut last = None;
-                whole.forward_to_end(hay, start, length, |end| last = Some(end));
+                whole.forward_to_end(hay, start, length, budget, |end| last = Some(end))?;
                 let Some(end) = last else {
-                    return;
+                    return Ok(());
                 };
                 end
             }
         };
         answer.len = self.reported;
         answer.set(0, start, end);
-        if !divide(&self.root, hay, start, end, bits, answer) {
+        if !divide(&self.root, hay, start, end, bits, answer, budget)? {
             *answer = Captures::default();
         }
+        Ok(())
     }
 }
 
 /// Divides the piece from `begin` to `end`, which `node` matches unless it
 /// is the root with both anchors, and records each group's piece; false
 /// when a concatenation finds no place, so that the piece does not match.
+/// Each concatenation's clearing of its words, its walks and its looks
+/// down the words are units of the call's `budget`.
 fn divide(
     node: &Node,
     hay: &[u8],
@@ -570,12 +627,13 @@ fn divide(
     end: usize,
     bits: &mut [u64],
     captures: &mut Captures,
-) -> bool {
+    budget: &mut u64,
+) -> Result<bool, CallError> {
     match node {
-        Node::Plain => true,
+        Node::Plain => Ok(true),
         Node::Capture(group, inner) => {
             captures.set(*group, begin, end);
-            divide(inner, hay, begin, end, bits, captures)
+            divide(inner, hay, begin, end, bits, captures, budget)
         }
         Node::Concat {
             left,
@@ -587,19 +645,21 @@ fn divide(
             // The words of the piece's positions only, so that a long
             // string before costs a short one nothing.
             let words = &mut bits[begin / 64..=end / 64];
-            #[cfg(any(test, feature = "model"))]
-            crate::count::add(0, words.len());
+            check(budget)?;
             words.fill(0);
+            charge_words(budget, words.len());
             let sides = (left_forward, right_backward);
             let place = match right_forward {
-                Some(right_forward) => in_order(sides, right_forward, hay, begin, end, bits),
-                None => by_two_walks(sides, hay, begin, end, bits),
+                Some(right_forward) => {
+                    in_order(sides, right_forward, hay, begin, end, bits, budget)?
+                }
+                None => by_two_walks(sides, hay, begin, end, bits, budget)?,
             };
             let Some(middle) = place else {
-                return false;
+                return Ok(false);
             };
-            divide(left, hay, begin, middle, bits, captures)
-                && divide(right, hay, middle, end, bits, captures)
+            Ok(divide(left, hay, begin, middle, bits, captures, budget)?
+                && divide(right, hay, middle, end, bits, captures, budget)?)
         }
     }
 }
@@ -621,37 +681,43 @@ fn in_order(
     begin: usize,
     end: usize,
     bits: &mut [u64],
-) -> Option<usize> {
+    budget: &mut u64,
+) -> Result<Option<usize>, CallError> {
     let mut last = None;
-    left_forward.forward(hay, begin, end, |middle| {
+    left_forward.forward(hay, begin, end, budget, |middle| {
         bits[middle / 64] |= 1 << (middle % 64);
         last = Some(middle);
-    });
-    let mut middle = last?;
+    })?;
+    let Some(mut middle) = last else {
+        return Ok(None);
+    };
     // Each walk is charged for its start, which the budget holds for the
     // first.
-    let mut budget = end - begin + 1 + START;
+    let mut within = end - begin + 1 + START;
     loop {
-        budget = budget.saturating_sub(START);
+        within = within.saturating_sub(START);
         let mut matched = false;
-        let walked = right_forward.forward_within(hay, middle, end, &mut budget, |at| {
+        let walked = right_forward.forward_within(hay, middle, end, &mut within, budget, |at| {
             matched |= at == end;
-        });
+        })?;
         if !walked {
             let mut found = None;
-            right_backward.backward(hay, begin, end, |at| {
+            right_backward.backward(hay, begin, end, budget, |at| {
                 let candidate = bits[at / 64] >> (at % 64) & 1 == 1;
                 if candidate {
                     found = Some(at);
                 }
                 candidate
-            });
-            return found;
+            })?;
+            return Ok(found);
         }
         if matched {
-            return Some(middle);
+            return Ok(Some(middle));
         }
-        middle = below(bits, begin / 64, middle)?;
+        let Some(next) = below(bits, begin / 64, middle, budget)? else {
+            return Ok(None);
+        };
+        middle = next;
     }
 }
 
@@ -664,35 +730,45 @@ fn by_two_walks(
     begin: usize,
     end: usize,
     bits: &mut [u64],
-) -> Option<usize> {
-    right_backward.backward(hay, begin, end, |middle| {
+    budget: &mut u64,
+) -> Result<Option<usize>, CallError> {
+    right_backward.backward(hay, begin, end, budget, |middle| {
         bits[middle / 64] |= 1 << (middle % 64);
         false
-    });
+    })?;
     let mut chosen = None;
-    left_forward.forward(hay, begin, end, |middle| {
+    left_forward.forward(hay, begin, end, budget, |middle| {
         if bits[middle / 64] >> (middle % 64) & 1 == 1 {
             chosen = Some(middle);
         }
-    });
-    chosen
+    })?;
+    Ok(chosen)
 }
 
 /// The largest candidate below `at` in `bits`, among the words from
-/// `first` up, which hold no other bit, the words passed counted.
-fn below(bits: &[u64], first: usize, at: usize) -> Option<usize> {
+/// `first` up, which hold no other bit; the words passed, a unit of the
+/// call's `budget` where it passes any, are charged a step each.
+fn below(
+    bits: &[u64],
+    first: usize,
+    at: usize,
+    budget: &mut u64,
+) -> Result<Option<usize>, CallError> {
     let mut word = at / 64;
     let mut set = bits[word] & ((1 << (at % 64)) - 1);
-    while set == 0 {
-        if word == first {
-            return None;
+    if set == 0 && word != first {
+        check(budget)?;
+        let top = word;
+        while set == 0 && word != first {
+            word -= 1;
+            set = bits[word];
         }
-        word -= 1;
-        #[cfg(any(test, feature = "model"))]
-        crate::count::add(0, 1);
-        set = bits[word];
+        charge_words(budget, top - word);
     }
-    Some(word * 64 + 63 - set.leading_zeros() as usize)
+    if set == 0 {
+        return Ok(None);
+    }
+    Ok(Some(word * 64 + 63 - set.leading_zeros() as usize))
 }
 
 #[cfg(test)]
@@ -764,7 +840,10 @@ mod tests {
     fn bounds(pattern: &str, hay: &str) -> Option<core::ops::Range<usize>> {
         let regex = crate::Regex::new(pattern).unwrap();
         let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(hay.len())];
-        regex.find(hay.as_bytes(), &mut scratch).unwrap().get(0)
+        regex
+            .find(hay.as_bytes(), &mut scratch, &mut { u64::MAX })
+            .unwrap()
+            .get(0)
     }
 
     /// A walk to the end stops only where every rest of valid UTF-8
@@ -828,14 +907,16 @@ mod tests {
             let mut answers = [Captures::default(); 2];
             let first: [&[u8]; 2] = [matched.as_bytes(), matched.as_bytes()];
             regex
-                .find_batch(&first, &mut scratch, &mut answers)
+                .find_batch(&first, &mut scratch, &mut answers, &mut { u64::MAX })
                 .unwrap();
             assert!(answers[1].matched(), "{pattern:?}");
             let second: [&[u8]; 2] = [matched.as_bytes(), refused.as_bytes()];
             regex
-                .find_batch(&second, &mut scratch, &mut answers)
+                .find_batch(&second, &mut scratch, &mut answers, &mut { u64::MAX })
                 .unwrap();
-            let alone = regex.find(refused.as_bytes(), &mut scratch).unwrap();
+            let alone = regex
+                .find(refused.as_bytes(), &mut scratch, &mut { u64::MAX })
+                .unwrap();
             assert_eq!(answers[1], alone, "{pattern:?} on {refused:?}");
             assert_eq!(alone, Captures::default(), "{pattern:?} on {refused:?}");
         }
@@ -854,10 +935,11 @@ mod tests {
         let mut scratch = vec![u64::MAX; 1];
         let mut answers = vec![Captures::default(); haystacks.len()];
         regex
-            .find_batch(&haystacks, &mut scratch, &mut answers)
+            .find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX })
             .unwrap();
         for (hay, answer) in haystacks.iter().zip(&answers) {
-            assert_eq!(*answer, regex.find(hay, &mut scratch).unwrap(), "{hay:?}");
+            let alone = regex.find(hay, &mut scratch, &mut { u64::MAX }).unwrap();
+            assert_eq!(*answer, alone, "{hay:?}");
         }
         assert_eq!(answers[18].get(0), Some(2..9));
     }
@@ -872,7 +954,9 @@ mod tests {
         for before in [40, 4080] {
             let hay = format!("x{}y{}", "a".repeat(before), "a".repeat(30));
             let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(hay.len())];
-            let answer = regex.find(hay.as_bytes(), &mut scratch).unwrap();
+            let answer = regex
+                .find(hay.as_bytes(), &mut scratch, &mut { u64::MAX })
+                .unwrap();
             let y = before + 1;
             assert_eq!(
                 (answer.get(1), answer.get(2)),

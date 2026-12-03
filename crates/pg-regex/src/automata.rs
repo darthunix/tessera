@@ -15,6 +15,9 @@ use regex_syntax::utf8::Utf8Sequences;
 
 use crate::error::{Refusal, RefusalKind};
 use crate::parse::Node;
+use core::hint::black_box;
+
+use crate::search::{CallError, charge, check};
 
 /// The memory all the automata of one pattern may keep.
 pub(crate) const MEMORY: usize = 4 << 20;
@@ -183,10 +186,23 @@ impl Walker {
     /// Walks forward over `hay[begin..end]`, calling `end_at` with each
     /// position where a match from `begin` ends, in order. A match is
     /// seen a byte late, and the end of the piece shows one that ends
-    /// there.
+    /// there. The walk is a unit of the call's `budget`, its steps each
+    /// byte read and the end of the piece where the walk reaches it.
     #[inline]
-    pub(crate) fn forward(&self, hay: &[u8], begin: usize, end: usize, end_at: impl FnMut(usize)) {
-        self.walk::<false>(hay, begin, end, end_at);
+    pub(crate) fn forward(
+        &self,
+        hay: &[u8],
+        begin: usize,
+        end: usize,
+        budget: &mut u64,
+        end_at: impl FnMut(usize),
+    ) -> Result<(), CallError> {
+        check(budget)?;
+        charge(
+            budget,
+            self.walk::<false>(hay, begin, end, end_at) - black_box(begin),
+        );
+        Ok(())
     }
 
     /// Walks forward as [`forward`](Walker::forward), but where every rest
@@ -198,11 +214,26 @@ impl Walker {
         hay: &[u8],
         begin: usize,
         end: usize,
+        budget: &mut u64,
         end_at: impl FnMut(usize),
-    ) {
-        self.walk::<true>(hay, begin, end, end_at);
+    ) -> Result<(), CallError> {
+        check(budget)?;
+        charge(
+            budget,
+            self.walk::<true>(hay, begin, end, end_at) - black_box(begin),
+        );
+        Ok(())
     }
 
+    /// The walk forward, and where it stopped: one past the last byte it
+    /// read, or one past the end of the piece where it reached it, so that
+    /// its steps are that place less `begin`. The steps of a walk are known
+    /// only once it ends, so the call's budget is checked before a walk and
+    /// charged after it, never inside its loop. The caller subtracts a
+    /// `begin` the compiler cannot see through (`black_box`): from a plain
+    /// one it derives the count of steps and keeps it as a second index of
+    /// the loop, an instruction more a byte, where the place is the loop's
+    /// own index.
     #[inline]
     fn walk<const TO_THE_END: bool>(
         &self,
@@ -210,7 +241,7 @@ impl Walker {
         begin: usize,
         end: usize,
         mut end_at: impl FnMut(usize),
-    ) {
+    ) -> usize {
         let mut state = self.start;
         for (at, &byte) in hay[begin..end].iter().enumerate() {
             let before = state;
@@ -220,115 +251,137 @@ impl Walker {
                     // A match is seen a byte late, so the state before
                     // is the one the match ends in.
                     if TO_THE_END && self.is_settled(before) {
-                        #[cfg(any(test, feature = "model"))]
-                        crate::count::add(at + 1, 0);
                         end_at(end);
-                        return;
+                        return begin + at + 1;
                     }
                     end_at(begin + at);
                 } else if self.dfa.is_dead_state(state) {
-                    #[cfg(any(test, feature = "model"))]
-                    crate::count::add(at + 1, 0);
-                    return;
+                    return begin + at + 1;
                 }
             }
         }
-        #[cfg(any(test, feature = "model"))]
-        crate::count::add(end - begin + 1, 0);
         state = self.dfa.next_eoi_state(state);
         if self.dfa.is_match_state(state) {
             end_at(end);
         }
+        end + 1
     }
 
     /// Walks forward as [`forward_to_end`](Walker::forward_to_end),
-    /// within `budget` steps, which it lessens: false when the budget runs
-    /// out before the walk ends, the end of the piece then not fed.
+    /// within `within` steps, which it lessens: false when they run out
+    /// before the walk ends, the end of the piece then not fed. Its steps
+    /// are those it takes of `within`, charged to the call's `budget`.
     #[inline]
     pub(crate) fn forward_within(
         &self,
         hay: &[u8],
         begin: usize,
         end: usize,
-        budget: &mut usize,
+        within: &mut usize,
+        budget: &mut u64,
+        end_at: impl FnMut(usize),
+    ) -> Result<bool, CallError> {
+        check(budget)?;
+        let (ended, stop) = self.walk_within(hay, begin, end, within, end_at);
+        charge(budget, stop - black_box(begin));
+        Ok(ended)
+    }
+
+    /// The walk within `within`, whether it ended, and where it stopped,
+    /// as for [`walk`](Walker::walk): its steps, those it took of `within`,
+    /// are that place less `begin`.
+    #[inline]
+    fn walk_within(
+        &self,
+        hay: &[u8],
+        begin: usize,
+        end: usize,
+        within: &mut usize,
         mut end_at: impl FnMut(usize),
-    ) -> bool {
+    ) -> (bool, usize) {
         let mut state = self.start;
         for (at, &byte) in hay[begin..end].iter().enumerate() {
-            if *budget == 0 {
-                #[cfg(any(test, feature = "model"))]
-                crate::count::add(at, 0);
-                return false;
+            if *within == 0 {
+                return (false, begin + at);
             }
-            *budget -= 1;
+            *within -= 1;
             let before = state;
             state = self.dfa.next_state(state, byte);
             if self.dfa.is_special_state(state) {
                 if self.dfa.is_match_state(state) {
                     if self.is_settled(before) {
-                        #[cfg(any(test, feature = "model"))]
-                        crate::count::add(at + 1, 0);
                         end_at(end);
-                        return true;
+                        return (true, begin + at + 1);
                     }
                     end_at(begin + at);
                 } else if self.dfa.is_dead_state(state) {
-                    #[cfg(any(test, feature = "model"))]
-                    crate::count::add(at + 1, 0);
-                    return true;
+                    return (true, begin + at + 1);
                 }
             }
         }
-        if *budget == 0 {
-            #[cfg(any(test, feature = "model"))]
-            crate::count::add(end - begin, 0);
-            return false;
+        if *within == 0 {
+            return (false, end);
         }
-        *budget -= 1;
-        #[cfg(any(test, feature = "model"))]
-        crate::count::add(end - begin + 1, 0);
+        *within -= 1;
         state = self.dfa.next_eoi_state(state);
         if self.dfa.is_match_state(state) {
             end_at(end);
         }
-        true
+        (true, end + 1)
     }
 
     /// Walks backward over `hay[begin..end]` from `end`, calling `start_at`
     /// with each position where a match up to `end` begins, from the
-    /// largest down, until it returns true.
+    /// largest down, until it returns true. The walk is a unit of the
+    /// call's `budget`, its steps each byte read and the start of the
+    /// piece where the walk reaches it.
     #[inline]
     pub(crate) fn backward(
         &self,
         hay: &[u8],
         begin: usize,
         end: usize,
+        budget: &mut u64,
+        start_at: impl FnMut(usize) -> bool,
+    ) -> Result<(), CallError> {
+        check(budget)?;
+        let steps = self
+            .walk_back(hay, begin, end, start_at)
+            .map_or(end - begin + 1, |last| black_box(end) - last);
+        charge(budget, steps);
+        Ok(())
+    }
+
+    /// The walk backward, and the last byte it read where it stopped
+    /// before the start of the piece, none where it reached it: a place
+    /// rather than a count, its steps taken from an `end` the compiler
+    /// cannot see through, as for [`walk`](Walker::walk).
+    #[inline]
+    fn walk_back(
+        &self,
+        hay: &[u8],
+        begin: usize,
+        end: usize,
         mut start_at: impl FnMut(usize) -> bool,
-    ) {
+    ) -> Option<usize> {
         let mut state = self.start;
         for (at, &byte) in hay[begin..end].iter().enumerate().rev() {
             state = self.dfa.next_state(state, byte);
             if self.dfa.is_special_state(state) {
                 if self.dfa.is_match_state(state) {
                     if start_at(begin + at + 1) {
-                        // The bytes from the last read to the end.
-                        #[cfg(any(test, feature = "model"))]
-                        crate::count::add(end - (begin + at), 0);
-                        return;
+                        return Some(begin + at);
                     }
                 } else if self.dfa.is_dead_state(state) {
-                    #[cfg(any(test, feature = "model"))]
-                    crate::count::add(end - (begin + at), 0);
-                    return;
+                    return Some(begin + at);
                 }
             }
         }
-        #[cfg(any(test, feature = "model"))]
-        crate::count::add(end - begin + 1, 0);
         state = self.dfa.next_eoi_state(state);
         if self.dfa.is_match_state(state) {
             start_at(begin);
         }
+        None
     }
 }
 

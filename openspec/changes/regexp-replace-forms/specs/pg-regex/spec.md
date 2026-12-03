@@ -254,4 +254,5 @@ SHALL never write past the buffer.
   buffer of one byte
 - **THEN** the write returns an error, writes no byte past the buffer,
   and may have written a part of its answer into it
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/replace.rs::a_length_not_its_sizings`

@@ -20,7 +20,7 @@ use reader::{answer, corpus, strings, unescape, world};
 fn found(regex: &Regex, text: &str) -> String {
     let mut scratch = vec![0; Regex::scratch_words(text.len())];
     let captures: Captures = regex
-        .find(text.as_bytes(), &mut scratch)
+        .find(text.as_bytes(), &mut scratch, &mut { u64::MAX })
         .expect("a scratch area of the string's size");
     if !captures.matched() {
         return answer(None);
@@ -185,16 +185,18 @@ fn replaced(regex: &Regex, replacement: &str, text: &str) -> String {
     let mut scratch = vec![0; Regex::scratch_words(text.len())];
     let mut answers = [Captures::default()];
     regex
-        .find_batch(&haystacks, &mut scratch, &mut answers)
+        .find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX })
         .expect("a scratch area of the string's size");
     let replacement = Replacement::new(replacement);
-    let length = replacement
-        .length(&haystacks, &answers)
+    let (length, _) = replacement
+        .length(&haystacks, &answers, &mut { u64::MAX })
         .expect("an answer a string");
     let mut buffer = vec![0; length];
     let mut ends = [0];
     replacement
-        .write(&haystacks, &answers, &mut buffer, &mut ends)
+        .write(&haystacks, &answers, length, &mut buffer, &mut ends, &mut {
+            u64::MAX
+        })
         .expect("a buffer of the length");
     assert_eq!(ends[0], length);
     String::from_utf8(buffer).expect("UTF-8 from UTF-8")

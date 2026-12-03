@@ -23,7 +23,9 @@
 //! minutes. `cargo run --release -p pg-regex-check --features steps --
 //! count --steps <file>` gives the crate's own count of steps instead,
 //! with no counters; a build with that feature counts no cycles, as the
-//! count of steps would slow its walks.
+//! count of steps would slow its walks. Its steps of a replacement are
+//! those of one sizing and one write, the bytes of the results counted
+//! in both: twice what runs before the crate's budget of a call counted.
 //!
 //! `count --lines <file>` reads the strings from a file, one a line,
 //! instead of a Parquet column. A line is its bytes up to `\n`, as they

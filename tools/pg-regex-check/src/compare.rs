@@ -262,7 +262,9 @@ fn compare_one(
     let longest = strings.iter().map(String::len).max().unwrap_or(0);
     let mut scratch = vec![0; Regex::scratch_words(longest)];
     let mut found = vec![Captures::default(); strings.len()];
-    regex.find_batch(&haystacks, &mut scratch, &mut found)?;
+    // No bound of the crate's steps: a budget past any work.
+    let mut budget = u64::MAX;
+    regex.find_batch(&haystacks, &mut scratch, &mut found, &mut budget)?;
     for ((string, expected), found) in strings.iter().zip(&expected).zip(&found) {
         let found = written(found, regex.groups());
         if found != *expected {
@@ -274,9 +276,17 @@ fn compare_one(
     let replaced = replaced_all(client, pattern, strings)?;
     for (index, replacement) in REPLACEMENTS.iter().enumerate() {
         let replacing = Replacement::new(replacement);
-        let mut buffer = vec![0; replacing.length(&haystacks, &found)?];
+        let (length, _) = replacing.length(&haystacks, &found, &mut budget)?;
+        let mut buffer = vec![0; length];
         let mut ends = vec![0; strings.len()];
-        replacing.write(&haystacks, &found, &mut buffer, &mut ends)?;
+        replacing.write(
+            &haystacks,
+            &found,
+            length,
+            &mut buffer,
+            &mut ends,
+            &mut budget,
+        )?;
         let mut start = 0;
         for ((string, &end), expected) in strings.iter().zip(&ends).zip(&replaced) {
             let ours = String::from_utf8_lossy(&buffer[start..end]);
@@ -439,9 +449,9 @@ mod tests {
     fn an_answer_is_written_as_answers_writes_it() {
         let regex = Regex::new("(a)(b)").unwrap();
         let mut scratch = vec![0; Regex::scratch_words(3)];
-        let found = regex.find(b"xab", &mut scratch).unwrap();
+        let found = regex.find(b"xab", &mut scratch, &mut { u64::MAX }).unwrap();
         assert_eq!(written(&found, 2), "1,3;1,2;2,3");
-        let found = regex.find(b"x", &mut scratch).unwrap();
+        let found = regex.find(b"x", &mut scratch, &mut { u64::MAX }).unwrap();
         assert_eq!(written(&found, 2), "-");
     }
 }
