@@ -115,7 +115,8 @@ pub const TINY: Table = Table {
 };
 
 /// The table of strings: `t` of a few words, which a Parquet writer keeps
-/// through a dictionary, and `u` of longer strings, most of them apart.
+/// through a dictionary, and `u` of longer strings, most of them apart,
+/// one of about 1 KB among its edges.
 /// It has a Parquet twin, `words_pq`.
 pub const WORDS: Table = Table {
     name: "words",
@@ -170,6 +171,17 @@ const DATE_EDGES: &str =
     "ARRAY['4713-11-24 BC', '0001-01-01', '1999-12-31', '2000-01-01', '9999-12-31']::date[]";
 const TIMESTAMP_EDGES: &str = "ARRAY['4713-11-24 00:00:00 BC', '2000-01-01 00:00:00', \
      '1999-12-31 23:59:59.999999', '9999-12-31 23:59:59']::timestamp[]";
+
+/// The edges of the longer strings: those of text and a string of about
+/// 1 KB that starts with `a`, ends with `e`, and holds every few bytes
+/// what the drawn patterns of regular expressions match, so that a small
+/// budget of a call of pg-regex gives it up to the core's function.
+fn long_text_edges() -> String {
+    format!(
+        "({TEXT_EDGES} || (repeat('apple caf\u{e9} stra\u{df}e zzz \u{65e5}\u{672c}\u{8a9e} qq%_ ', 26) \
+         || 'apple'))"
+    )
+}
 
 /// A short string of a few characters, with spaces, `%`, `_`, capitals and
 /// characters of two bytes among them, as LIKE patterns and comparisons
@@ -301,7 +313,7 @@ pub fn setup(seed: u64, rows: u32) -> String {
         t = value(0.1, TEXT_EDGES, 0.05, WORD),
         u = value(
             0.1,
-            TEXT_EDGES,
+            &long_text_edges(),
             0.05,
             &format!("repeat({WORD}, floor(random() * 4)::int) || {TEXT_COMMON}")
         ),

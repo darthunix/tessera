@@ -115,7 +115,7 @@ impl Expr {
     }
 
     /// The expressions directly under this one.
-    fn children(&self) -> Vec<&Expr> {
+    pub(crate) fn children(&self) -> Vec<&Expr> {
         match self {
             Expr::Column { .. } | Expr::Literal(_) => Vec::new(),
             Expr::Prefix { arg, .. }
@@ -531,11 +531,20 @@ pub struct Settings {
     /// nothing extra, so the planner takes them where it can.
     pub workers: u8,
     pub work_mem: &'static str,
+    /// tessera.regexp_call_budget, the work of one call of the crate
+    /// pg-regex over a word of 64 rows, in thousands of its steps; its
+    /// default without one. Only Tessera reads it: with Tessera off it
+    /// changes nothing.
+    pub regexp_call_budget: Option<u32>,
 }
 
 impl Settings {
     /// The statements that set a session up for these settings.
     pub fn statements(&self) -> String {
+        let budget = match self.regexp_call_budget {
+            Some(budget) => format!("SET tessera.regexp_call_budget = {budget};"),
+            None => "RESET tessera.regexp_call_budget;".into(),
+        };
         let parallel = if self.workers > 0 {
             "SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; \
              SET min_parallel_table_scan_size = 0; SET tessera.scan_parallel_setup_cost = 0; \
@@ -546,7 +555,7 @@ impl Settings {
              RESET tessera.scan_worker_page_cost;"
         };
         format!(
-            "SET max_parallel_workers_per_gather = {}; SET work_mem = '{}'; {parallel}",
+            "SET max_parallel_workers_per_gather = {}; SET work_mem = '{}'; {parallel} {budget}",
             self.workers, self.work_mem
         )
     }
@@ -934,6 +943,7 @@ mod tests {
             settings: Settings {
                 workers: 0,
                 work_mem: "64kB",
+                regexp_call_budget: None,
             },
         };
         assert_eq!(
@@ -965,6 +975,7 @@ mod tests {
             settings: Settings {
                 workers: 0,
                 work_mem: "64kB",
+                regexp_call_budget: None,
             },
         };
         assert_eq!(
@@ -993,6 +1004,7 @@ mod tests {
             settings: Settings {
                 workers: 0,
                 work_mem: "64kB",
+                regexp_call_budget: None,
             },
         };
         assert_eq!(
@@ -1087,6 +1099,7 @@ mod tests {
             settings: Settings {
                 workers: 0,
                 work_mem: "64kB",
+                regexp_call_budget: None,
             },
         };
         assert_eq!(
@@ -1158,6 +1171,7 @@ mod tests {
             settings: Settings {
                 workers: 0,
                 work_mem: "64kB",
+                regexp_call_budget: None,
             },
         };
         assert!(
@@ -1217,6 +1231,7 @@ mod tests {
             settings: Settings {
                 workers: 0,
                 work_mem: "64kB",
+                regexp_call_budget: None,
             },
         };
         assert_eq!(

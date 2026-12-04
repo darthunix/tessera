@@ -67,6 +67,15 @@ const REGEXP_PATTERNS: [&str; 14] = [
 /// The replacements of `regexp_replace`: plain text, a group, the match,
 /// two groups, and a backslash.
 const REGEXP_REPLACEMENTS: [&str; 7] = ["", "#", "\u{df}", r"\1", r"\&", r"<\2\1>", r"\\"];
+/// The flags of `regexp_replace`: empty and `g`, which Tessera takes, and
+/// `gi`, which it leaves to the core's function.
+const REGEXP_FLAGS: [&str; 3] = ["", "g", "gi"];
+/// The starts of `regexp_replace`, a character from 1: the first, inside
+/// the drawn strings or just past the short ones, and past every string.
+const REGEXP_STARTS: [i32; 5] = [1, 2, 3, 6, i32::MAX];
+/// The match `regexp_replace` replaces from its start, `N`: 0 for every
+/// one, the first, and two past it.
+const REGEXP_COUNTS: [i32; 4] = [0, 1, 2, 3];
 /// Patterns the crate pg-regex takes for a filter alone, which the core
 /// compiles without its groups: quantified groups and `|` over a branch
 /// with a group. A match leaves them to the core's function.
@@ -119,6 +128,45 @@ fn regexp_match(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
         .prop_map(|(arg, pattern)| Expr::Call {
             name: "regexp_match",
             args: vec![arg, pattern],
+        })
+        .boxed()
+}
+
+/// `regexp_replace` of a text expression in one of its forms: of three
+/// arguments; with flags; with a start; with a start and `N`, and with
+/// flags after them a time in three.
+fn regexp_replace(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
+    let flags = || select(REGEXP_FLAGS.to_vec()).prop_map(|flags| Expr::literal(quote(flags)));
+    let number = |numbers: &[i32]| {
+        select(numbers.to_vec()).prop_map(|number| Expr::literal(number.to_string()))
+    };
+    let rest = prop_oneof![
+        Just(Vec::new()),
+        flags().prop_map(|flags| vec![flags]),
+        number(&REGEXP_STARTS).prop_map(|start| vec![start]),
+        (
+            number(&REGEXP_STARTS),
+            number(&REGEXP_COUNTS),
+            proptest::option::weighted(0.35, flags()),
+        )
+            .prop_map(|(start, count, flags)| [start, count].into_iter().chain(flags).collect()),
+    ];
+    (
+        text,
+        select(REGEXP_PATTERNS.to_vec()),
+        select(REGEXP_REPLACEMENTS.to_vec()),
+        rest,
+    )
+        .prop_map(|(arg, pattern, replacement, rest)| Expr::Call {
+            name: "regexp_replace",
+            args: [
+                arg,
+                Expr::literal(quote(pattern)),
+                Expr::literal(quote(replacement)),
+            ]
+            .into_iter()
+            .chain(rest)
+            .collect(),
         })
         .boxed()
 }
@@ -472,23 +520,15 @@ fn composites(
                     })
                     .boxed(),
             ));
-            options.push((
-                1,
-                (
-                    same(),
-                    select(REGEXP_PATTERNS.to_vec()),
-                    select(REGEXP_REPLACEMENTS.to_vec()),
-                )
-                    .prop_map(|(arg, pattern, replacement)| Expr::Call {
-                        name: "regexp_replace",
-                        args: vec![
-                            arg,
-                            Expr::literal(quote(pattern)),
-                            Expr::literal(quote(replacement)),
-                        ],
-                    })
-                    .boxed(),
-            ));
+            // A text column of the scope half the time: the batch step
+            // reads its strings as they are stored, the long one among them.
+            let columns = scope.of_type(Ty::Text);
+            let argument = if columns.is_empty() {
+                same()
+            } else {
+                prop_oneof![same(), select(columns)].boxed()
+            };
+            options.push((2, regexp_replace(argument)));
             options.push((2, regexp_piece(same())));
             options.push((1, cast_from(Ty::Int4)));
         }
@@ -745,14 +785,31 @@ fn nondeterministic(expr: &Expr) -> bool {
     )
 }
 
+/// The budgets of a call of the crate pg-regex drawn besides its default,
+/// in thousands of its steps: 1, the least, at which a word of the table
+/// of strings takes several calls for most patterns, and its string of
+/// about 1 KB, which a whole budget does not finish alone, goes to the
+/// core's function for most of them; and 2, at which fewer words take
+/// several calls, ending at other rows, and fewer patterns give it up.
+const REGEXP_CALL_BUDGETS: [u32; 2] = [1, 2];
+
 /// The settings: serial three times in four, work_mem small enough for the
-/// hash tables and sorts to spill now and then.
+/// hash tables and sorts to spill now and then, and a small budget of a
+/// call of pg-regex half the time.
 fn settings() -> impl Strategy<Value = Settings> {
     (
         prop_oneof![3 => Just(0_u8), 1 => Just(2_u8)],
         select(vec!["4MB", "256kB", "64kB"]),
+        prop_oneof![
+            Just(None),
+            select(REGEXP_CALL_BUDGETS.to_vec()).prop_map(Some),
+        ],
     )
-        .prop_map(|(workers, work_mem)| Settings { workers, work_mem })
+        .prop_map(|(workers, work_mem, regexp_call_budget)| Settings {
+            workers,
+            work_mem,
+            regexp_call_budget,
+        })
 }
 
 /// How a table joins the ones before it: inner joins most often.
@@ -1361,6 +1418,105 @@ mod tests {
         for wanted in ["regexp_replace(", r"'\d+'", r"'\1'"] {
             assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
         }
+    }
+
+    /// `regexp_replace` is drawn in its forms of four, five and six
+    /// arguments, in outputs and in conditions: with empty flags, `g` and
+    /// `gi`; with a start past every string; with an `N` of 0 and above
+    /// it. A call over the bare column `u`, which reaches the batch step
+    /// with the string of about 1 KB, is drawn in sessions at the budgets
+    /// of a call 1 and 2; other sessions reset the budget to its default.
+    #[test]
+    fn regexp_replace_forms_and_budgets_are_drawn() {
+        /// Each call of regexp_replace in an expression, its arguments.
+        fn calls<'e>(expr: &'e Expr, out: &mut Vec<&'e [Expr]>) {
+            if let Expr::Call {
+                name: "regexp_replace",
+                args,
+            } = expr
+            {
+                out.push(args);
+            }
+            for child in expr.children() {
+                calls(child, out);
+            }
+        }
+        let mut runner = runner(17);
+        let queries: Vec<Query> = (0..2000)
+            .map(|_| query().new_tree(&mut runner).unwrap().current())
+            .collect();
+        let (mut outputs, mut conditions, mut over_u) = (Vec::new(), Vec::new(), Vec::new());
+        for query in &queries {
+            let selects = std::iter::once(&query.select).chain(query.set.iter().map(|(_, s)| s));
+            let (before_out, before_cond) = (outputs.len(), conditions.len());
+            for select in selects {
+                for item in &select.items {
+                    calls(item, &mut outputs);
+                }
+                if let Some(filter) = &select.filter {
+                    calls(filter, &mut conditions);
+                }
+            }
+            let mut new = outputs[before_out..]
+                .iter()
+                .chain(&conditions[before_cond..]);
+            if new.any(|args| matches!(args[0], Expr::Column { name: "u", .. })) {
+                over_u.push(query.settings.regexp_call_budget);
+            }
+        }
+        let literal = Expr::literal;
+        let with =
+            |calls: &[&[Expr]], test: &dyn Fn(&[Expr]) -> bool| calls.iter().any(|a| test(a));
+        assert!(with(&outputs, &|a| a.len() > 3), "no form in an output");
+        assert!(
+            with(&conditions, &|a| a.len() > 3),
+            "no form in a condition"
+        );
+        let all: Vec<&[Expr]> = outputs.iter().chain(&conditions).copied().collect();
+        for arguments in [4, 5, 6] {
+            assert!(
+                with(&all, &|a| a.len() == arguments),
+                "{arguments} arguments"
+            );
+        }
+        for flags in ["''", "'g'", "'gi'"] {
+            assert!(
+                with(&all, &|a| a.len() == 4 && a[3] == literal(flags)),
+                "{flags}"
+            );
+        }
+        assert!(
+            with(&all, &|a| a.len() >= 4 && a[3] == literal("2147483647")),
+            "a start past every string"
+        );
+        assert!(
+            with(&all, &|a| a.len() >= 5 && a[4] == literal("0")),
+            "an N of 0"
+        );
+        assert!(
+            with(&all, &|a| a.len() >= 5
+                && ["1", "2", "3"].map(literal).contains(&a[4])),
+            "an N above 0"
+        );
+        for budget in [Some(1), Some(2)] {
+            assert!(over_u.contains(&budget), "a call over u at {budget:?}");
+        }
+        assert!(
+            queries
+                .iter()
+                .any(|q| q.settings.regexp_call_budget.is_none())
+        );
+        let written = |budget| {
+            Settings {
+                workers: 0,
+                work_mem: "4MB",
+                regexp_call_budget: budget,
+            }
+            .statements()
+        };
+        assert!(written(Some(1)).ends_with(" SET tessera.regexp_call_budget = 1;"));
+        assert!(written(Some(2)).ends_with(" SET tessera.regexp_call_budget = 2;"));
+        assert!(written(None).ends_with(" RESET tessera.regexp_call_budget;"));
     }
 
     /// The filters and the matches are drawn: with a pattern a filter alone

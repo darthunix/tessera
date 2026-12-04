@@ -29,14 +29,16 @@ The data comes from PostgreSQL's `random()` after `setseed`, so a seed gives
 the same rows on the same build. There are four tables: `fact` (2000 rows
 by default), `dim` (200), `tiny` (5), and `words` (3000), a table of
 strings: `t` of a few words, which a Parquet writer keeps through a
-dictionary, and `u` of longer strings, most of them apart.
+dictionary, and `u` of longer strings, most of them apart, one of
+about 1 KB among its edges.
 
 - **Types.** int2, int4, int8, numeric at a fixed and at varying scales,
   float8, text, date, timestamp and bool.
 - **NULLs.** Every column but the key has them.
 - **Edge values.** The ends of the integer types, zero and ±1, the empty
-  string, numerics of 19 and more digits, NaN and the infinities, and dates
-  far from today.
+  string, numerics of 19 and more digits, NaN and the infinities, dates
+  far from today, and among the longer strings one of about 1 KB in
+  which the drawn patterns of regular expressions match many times.
 - **Strings.** Characters of two, three and four bytes in UTF-8, a
   combining accent, and pairs that `nd` takes as equal though their bytes
   differ: `é` and `É`, and `é` whole and as `e` with a combining accent.
@@ -57,32 +59,39 @@ A query is a typed tree, drawn by proptest:
   and max of text, under one of the deterministic three. A text column
   of a set operation is under one deterministic collation in both
   branches, C where none is drawn.
-- **Regular expressions.** `regexp_replace` of a text expression, as
-  often as `substr`, with a pattern and a replacement from short lists.
-  The patterns are of the forms the crate `pg-regex` compiles: they
-  match the strings at the start, inside, at the end, empty (`x*`) or
-  not at all, with one group or two, characters of two and three bytes,
-  and anchors around a group and a tail, as ClickBench's query 29 has;
-  and `\d+`, which the crate refuses, so that the core's function
-  computes it. The replacements are plain text, a group (`\1`), the
-  match (`\&`), two groups, and a backslash.
+- **Regular expressions.** `regexp_replace` of a text expression, a text
+  column of the query half the time, in outputs and conditions as any
+  text expression, twice as often as `substr`, with a pattern and a
+  replacement from short lists. The patterns are of the forms the crate
+  `pg-regex` compiles: they match the strings at the start, inside, at
+  the end, empty (`x*`) or not at all, with one group or two, characters
+  of two and three bytes, and anchors around a group and a tail, as
+  ClickBench's query 29 has; and `\d+`, which the crate refuses, so that
+  the core's function computes it. The replacements are plain text, a
+  group (`\1`), the match (`\&`), two groups, and a backslash. Its four
+  forms are drawn alike: of three arguments; with flags: empty or `g`,
+  which Tessera computes, or `gi`, which it leaves to the core's
+  function; with a start; and with a start and `N`, the match to
+  replace, with flags after them a time in three. The starts are 1, 2, 3
+  and 6, inside the strings or just past the short ones, and 2147483647,
+  past every string; `N` is 0, every match, or 1 to 3.
 - **Filters and matches.** `~`, `!~`, `regexp_like`, `SIMILAR TO` and
   `NOT SIMILAR TO` are conditions, as often as LIKE. `regexp_match` is
   an output now and then, and its subscript and `substring` are text
-  expressions, twice as often as `regexp_replace`; each of the three is
-  also drawn under `IS [NOT] NULL`. Their argument is under a
-  deterministic collation now and then: the core refuses the
-  nondeterministic one. The patterns of the filters and of the matches
-  are those of `regexp_replace` and four that the crate takes for a
-  filter alone, without their groups, as the core compiles a filter:
-  quantified groups, as `(caf)?é`, and `|` over a branch with a group; a
-  match leaves them to the core's function. The subscripts are 1 and 2,
-  0 and -1, which are no element, and 3, past the pieces of every
-  pattern. `SIMILAR TO` and `substring(text, text, text)`, the function
-  behind `substring(s SIMILAR p ESCAPE e)`, take SIMILAR's patterns:
-  without an ESCAPE clause, which the crate takes but for `\d`, and in
-  the form of the standard, with `ESCAPE '#'` and the piece to return
-  between `#"`, which the crate leaves to the core.
+  expressions, as often as `regexp_replace`; each of the three is also
+  drawn under `IS [NOT] NULL`. Their argument is under a deterministic
+  collation now and then: the core refuses the nondeterministic one. The
+  patterns of the filters and of the matches are those of
+  `regexp_replace` and four that the crate takes for a filter alone,
+  without their groups, as the core compiles a filter: quantified
+  groups, as `(caf)?é`, and `|` over a branch with a group; a match
+  leaves them to the core's function. The subscripts are 1 and 2, 0 and
+  -1, which are no element, and 3, past the pieces of every pattern.
+  `SIMILAR TO` and `substring(text, text, text)`, the function behind
+  `substring(s SIMILAR p ESCAPE e)`, take SIMILAR's patterns: without an
+  ESCAPE clause, which the crate takes but for `\d`, and in the form of
+  the standard, with `ESCAPE '#'` and the piece to return between `#"`,
+  which the crate leaves to the core.
 - **FROM.** One to three tables, joined inner, left, right or full on
   integer or text keys, with an extra join condition at times.
 - **Conditions.** An expression, a semi or anti join (`[NOT] EXISTS`), or
@@ -94,8 +103,19 @@ A query is a typed tree, drawn by proptest:
   or without one.
 - **Set operations.** UNION, INTERSECT or EXCEPT, with or without ALL, of
   two queries of one row type.
-- **Settings.** Serial or with two workers (parallel plans made free), and
-  work_mem of 4MB, 256kB or 64kB, so that hash tables and sorts spill.
+- **Settings.** Serial or with two workers (parallel plans made free),
+  work_mem of 4MB, 256kB or 64kB, so that hash tables and sorts spill,
+  and, half the time, `tessera.regexp_call_budget` of 1 or 2, the work
+  of a call of `pg-regex` over a word of 64 rows in thousands of its
+  steps, where the default is 125 506. At 1 a word of the table of
+  strings takes several calls for most patterns, at 2 fewer words do,
+  and their calls end at other rows. A string that a whole budget does
+  not finish alone goes to the core's function: the string of about 1 KB
+  among the edges of `u`, in `regexp_replace` of the column, at 1 for
+  most patterns and at 2 for most of those that replace every match.
+  Over a join of strings by `||`, which is no batch function, the core
+  computes the whole call. Both modes run the settings; with Tessera off
+  the budget changes nothing.
 
 ## How it decides
 
