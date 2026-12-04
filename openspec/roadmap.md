@@ -153,7 +153,8 @@ is wanted; several wait for a measured case. `greengage-port` and
   crossed beside the forecast
 - `regexp-functions-boundary`: the boundary between the batch functions
   of regular expressions and the compiler of expressions, which the
-  subscript of `regexp_match` crossed beside the forecast
+  subscript of `regexp_match` and calls of six arguments crossed beside
+  the forecast
 - `parquet-scan-readers`: the boundary between the Parquet node's pass
   over its clauses and the scan's making of readers, which the pass a
   column at a time crossed beside the forecast
@@ -740,18 +741,50 @@ regexp-functions.
   forecast did not name opens an entry for simplifying that part,
   naming the boundary it crossed; a second departure over the same
   boundary calls for a diagnosis.
-- **Known:** The forecast of regexp-functions named
-  `tessera/function.h` and the expressions' steps only for a handle
-  kept in a batch function's call. The flag keeps the compiler free of
-  regular expressions: it reads a flag of the description, as it reads
-  the others, and any function whose result is an array can take it.
-  The forecast now names a subscript or another form of a call's
-  result: the flag in `tessera/function.h`, the lookup of a call in
+- **Known:** The forecast of regexp-functions named `tessera/function.h`
+  and the expressions' steps only for a handle kept in a batch
+  function's call. The flag keeps the compiler free of regular
+  expressions: it reads a flag of the description, as it reads the
+  others, and any function whose result is an array can take it. The
+  forecast now names a subscript or another form of a call's result: the
+  flag in `tessera/function.h`, the lookup of a call in
   `runtime/expr.c`, and the steps; not the cache or the entry points.
   The rest of the forecast held for the change: the crate's API and
   corpus, the steps, the entry points and the cache's key by the use of
   a pattern, not the bound of its memory. A second departure over this
-  boundary calls for this entry's diagnosis.
+  boundary came with the change `regexp-replace-forms`: the compiler
+  takes calls of up to six arguments, `MAX_ARGS` in `runtime/expr.c`,
+  where it took three, for the forms of `regexp_replace` with flags, a
+  start and a count. Its task of the compiler made this entry's
+  diagnosis first: the boundary has not worn. The compiler finds an
+  implementation by the OID of a call's function and reads its kind, an
+  equivalent's casts and the flags of the C API; it knows a few built-in
+  functions by their OIDs, as `abs`, the comparisons of `IN` and the
+  scale of a numeric result, none of them of regular expressions, and
+  neither departure added such knowledge. The count of arguments is one
+  number, which bounds the length of a call's list in the plan; no flag
+  or function changes it, and the C API, a call's `nargs` and a pointer
+  to its arguments, does not bound it. It followed the registered
+  functions before, from two to three for `substring(t, a, b)`. Both
+  departures widened a part that every batch function shares, a form of
+  a call's result and then the count of its arguments, and the
+  dependency still runs one way, from the steps to `tessera/function.h`.
+  The limit of three also kept the rule that a flagged function takes at
+  most two arguments of its own; the rule is now the description's
+  promise alone, which `regexp_match` keeps and its step checks. As the
+  maintainer chose on 2026-12-03, this entry records two more departures
+  of the change, in its later tasks: the rows of the core, whose call
+  frame takes six arguments and which compute the strings the crate
+  gives up, where the forecast said the flags do not touch them; and a
+  bound of a call's work by the setting `tessera.regexp_call_budget` in
+  `nodes/module.c`, with a turn of the step's loop of interrupts before
+  each call of the crate, which no item named. The forecast missed as
+  its item of the flags and the other functions took each new form for a
+  new step over the same call. It now names the count of arguments the
+  compiler takes for a function of more, such as `regexp_instr` of
+  seven, the rows of the core, and the bound of a call's work by a
+  setting. A third departure over this boundary, or a name of a function
+  of regular expressions in the compiler, calls for the diagnosis again.
 - **Depends on:** nothing.
 - **Capabilities:** regexp-functions
 - **Size:** small.

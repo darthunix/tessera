@@ -32,7 +32,7 @@ An expression is supported when it is built from
   a `TESS_FUNCTION_VALUE` that is strict and either insensitive to the
   input collation, given none, or indifferent among deterministic
   collations and given one (`t = 'x'`, `t LIKE 'x%'` under the default
-  collation, but not under a nondeterministic ICU one), with one to three
+  collation, but not under a nondeterministic ICU one), with one to six
   arguments that are themselves supported; a by-reference result
   (`substring(t, 1, 2)`, a text) lives in the expression's memory for
   the bound batch, reset at the next;

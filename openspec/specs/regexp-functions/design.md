@@ -697,11 +697,16 @@ under it, and the arguments `s`, `p` and `n`, the last a scalar.
 `call_of` builds a new list of arguments for a subscript, the call's
 arguments and then the constant, the same way at each lookup, since its
 callers each look the call up again and index the list by the argument
-that holds the column. The compiler takes at most three arguments, so a
-flagged function with three arguments of its own is refused, and the
-comment of the flag in `tessera/function.h` says a flagged function
-takes at most two. A subscript whose call holds no column is a scalar,
-which the core evaluates once a batch, as any scalar.
+that holds the column. A flagged function takes at most two arguments
+of its own: the comment of the flag in `tessera/function.h` says so.
+That promise of the function's description is the whole rule. The
+compiler takes calls of up to six arguments, so its limit does not
+keep the rule, and it does not check it: a check that no registered
+function can reach would have no test. `regexp_match`, the one flagged
+function, takes two of its own, and its step refuses a call of any
+other count but three, the two and the subscript. A subscript whose
+call holds no column is a scalar, which the core evaluates once a
+batch, as any scalar.
 
 The flag, `0x40`, is part of the C API of batch functions,
 `tessera/function.h`, which `docs/function.md` states; its spec is the

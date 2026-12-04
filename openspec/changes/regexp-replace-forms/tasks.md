@@ -239,7 +239,7 @@
       provisional 1 000 000. Check: `cargo test --locked -p
       pg-regex-check`; `make rust-check`; the counts in the pull
       request; no mutants, which leave the tool out
-- [ ] 2.8 The compiler of expressions: first the diagnosis the rules of
+- [x] 2.8 The compiler of expressions: first the diagnosis the rules of
       contracts ask of a second departure over the boundary of
       `regexp-functions-boundary`: what `runtime/expr.c` knows of batch
       functions, the flags of a description and the count of a call's
