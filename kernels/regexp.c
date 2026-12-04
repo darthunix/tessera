@@ -29,12 +29,14 @@
  * regexp_match gets the bounds of the pieces of each row that matched, of
  * which the array is made here as the core makes it, or of which the
  * subscript copies the text of piece n, the array's size checked first in
- * either case as the core checks it, and substring that of the first
- * piece; a filter narrows the word of its rows. Each call of the crate
- * works within a budget of its steps, tessera.regexp_call_budget thousands,
- * which the nodes' module defines and the step reads by its name once a
- * call, and says which rows it did not finish: the step calls again from
- * the first of them, each row alone once a call over several rows has
+ * either case as the core checks it, or once for the word where an array
+ * of its longest string could not pass the limit, and substring that of
+ * the first piece; a filter narrows the word of its rows. Each call of the
+ * crate works within a budget of its steps, tessera.regexp_call_budget
+ * thousands, which the nodes' module defines and the step reads once a
+ * call, found by its name once a backend (regex_call_budget), and says
+ * which rows it did not finish: the step calls again from the first of
+ * them, each row alone once a call over several rows has
  * finished none, and gives the core's function a row that a call over it
  * alone does not finish, or, of the find from a start, which takes each
  * string in turn, the first string of a call that finished none
@@ -102,6 +104,7 @@
 #include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
 #include "utils/guc.h"
+#include "utils/guc_tables.h"
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -532,24 +535,37 @@ regex_compile_rows(void)
 }
 
 /*
+ * The integer of tessera.regexp_call_budget, the nodes' module's, found
+ * once a backend (regex_call_budget); NULL until then.
+ */
+static const int *call_budget = NULL;
+
+/*
  * The steps of the crate a call over the rows of a word may take:
  * tessera.regexp_call_budget thousands, which the nodes' module defines,
- * read by its name; REGEXP_CALL_BUDGET thousands without it.
+ * its value read at each call, so that a SET takes effect at the next. Its
+ * name is looked up until it is found as an integer, the address of which
+ * is kept, as a variable of a module lives for the process;
+ * REGEXP_CALL_BUDGET thousands until then, without the nodes' module or
+ * while the name is a placeholder, which the module's definition replaces.
  */
 static Size
 regex_call_budget(void)
 {
-	const char *value = GetConfigOption("tessera.regexp_call_budget", true, false);
-	char	   *end;
-	long		thousands = REGEXP_CALL_BUDGET;
-
-	if (value != NULL)
+	if (call_budget == NULL)
 	{
-		thousands = strtol(value, &end, 10);
-		if (*end != '\0' || thousands < 1)
-			thousands = REGEXP_CALL_BUDGET;
+		struct config_generic *option = find_option("tessera.regexp_call_budget", false, true,
+													ERROR);
+
+		if (option == NULL || option->vartype != PGC_INT)
+			return (Size) REGEXP_CALL_BUDGET * 1000;
+#if PG_VERSION_NUM >= 190000
+		call_budget = option->_int.variable;
+#else
+		call_budget = ((struct config_int *) option)->variable;
+#endif
 	}
-	return (Size) thousands * 1000;
+	return (Size) *call_budget * 1000;
 }
 
 /*
@@ -872,8 +888,9 @@ typedef struct CallWord
 	const TessTextArg *arg;
 	int			word;
 	int			base;
-	/* The selected rows whose string is in place, not NULL. */
+	/* The selected rows whose string is in place, not NULL, and the longest of them. */
 	uint64		in_place;
+	Size		longest;
 	/* The scratch area of the word's calls, a bit for each byte of its longest string. */
 	uint64	   *scratch;
 	Size		nscratch;
@@ -923,7 +940,7 @@ crate_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, i
 		   CallMasks *masks, RegexCall call, uint64 *out, uint64 *rest)
 {
 	CallWord	w = {.arg = arg, .word = word, .base = base, .masks = masks};
-	Size		longest = longest_in_place(arg, selected, word, &w.in_place);
+	Size		longest = w.longest = longest_in_place(arg, selected, word, &w.in_place);
 	uint64		todo = selected;
 	bool		alone = false;
 	int64		computed = 0;
@@ -1235,8 +1252,9 @@ replace_form(const TessFunctionCall *call, Size *start, Size *n)
  * are scalars, and its forms with flags, a start and a count that are
  * scalars too, the count of the call's arguments its function's: by the
  * crate, a word at a time, once the entry's pattern is compiled, where the
- * form's arguments are taken (replace_form); by the core's function, a row
- * at a time, otherwise.
+ * form's arguments are taken (replace_form), as they always are of
+ * regexp_replace(text, text, text), whose call reads none; by the core's
+ * function, a row at a time, otherwise.
  */
 static TessStatusCode
 regexp_replace_evaluate(TessFunctionCall *call)
@@ -1244,7 +1262,7 @@ regexp_replace_evaluate(TessFunctionCall *call)
 	RegexStep	step;
 	Size		start = 0;
 	Size		n = 1;
-	bool		taken;
+	bool		taken = true;
 	TessStatusCode code;
 
 	if (call == NULL || call->struct_size < TESS_FUNCTION_CALL_MIN_SIZE ||
@@ -1258,7 +1276,8 @@ regexp_replace_evaluate(TessFunctionCall *call)
 			tess_text_is_column(call, position) != (position == 0))
 			return tess_call_invalid(call, "regexp_replace takes a column and scalars: a pattern, "
 									 "a replacement and the flags, start and count of its form");
-	taken = replace_form(call, &start, &n);
+	if (call->function->funcid != F_REGEXP_REPLACE_TEXT_TEXT_TEXT)
+		taken = replace_form(call, &start, &n);
 	code = regex_step_start(&step, call, REGEX_USE_REPLACE, taken);
 	step.start = start;
 	step.n = n;
@@ -1307,9 +1326,22 @@ match_array_size(const Size *bounds, int pieces)
 }
 
 /*
+ * Whether no array of `pieces` pieces of a string of at most `longest`
+ * bytes can pass array_limit, so that match_array_size could raise no
+ * error for any row of a word whose longest string it is: each piece as
+ * long as the string, its header and alignment summed as there.
+ */
+static inline bool
+array_fits(Size longest, int pieces)
+{
+	return pieces * INTALIGN(VARHDRSZ + longest) + ARR_OVERHEAD_NONULLS(1) <= array_limit;
+}
+
+/*
  * The array regexp_match gives row `row` of arg, which matched, from the
- * bounds of its pieces: its size checked first (match_array_size), then, as
- * the core's build_regexp_match_result makes it, by construct_md_array, in
+ * bounds of its pieces, its size checked first by the caller
+ * (match_array_size): as the core's build_regexp_match_result makes it, by
+ * construct_md_array, in
  * the call's context, of text values of the pieces made in the step's
  * scratch context, a piece of SIZE_MAX a NULL element; the scratch context
  * is reset after.
@@ -1326,7 +1358,6 @@ match_array(RegexStep *step, const TessTextArg *arg, int row, const Size *bounds
 	MemoryContext old;
 	ArrayType  *array;
 
-	match_array_size(bounds, pieces);
 	row_string(arg, row, &data, &len);
 	old = MemoryContextSwitchTo(step_scratch(step));
 	for (int piece = 0; piece < pieces; piece++)
@@ -1359,7 +1390,8 @@ match_array(RegexStep *step, const TessTextArg *arg, int row, const Size *bounds
  * of each row of the call that matched is checked first
  * (match_array_size), at every n, as the core makes the whole array before
  * it takes an element; substring's core function, textregexsubstr, makes
- * no array.
+ * no array. Where no array of the word's longest string can pass the limit
+ * (array_fits), no row's can, and the sizes are not summed row by row.
  */
 static TessStatusCode
 match_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out, bool *to_core)
@@ -1371,6 +1403,7 @@ match_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out,
 	uint32		pieces;
 	uint64		matched;
 	uint64		made = 0;
+	bool		fits;
 	TessStatusCode code;
 
 	/* A match's value, with its groups, never a filter's. */
@@ -1386,7 +1419,8 @@ match_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out,
 	Assert(pieces >= 1 && pieces <= REGEXP_PIECES);
 	*done = rows & w->in_place & ~masks->unfinished.bits[w->word];
 	matched = masks->out.bits[w->word];
-	if (step->subscript)
+	fits = array_fits(w->longest, pieces);
+	if (step->subscript && !fits)
 		for (uint64 look = matched; look != 0; look &= look - 1)
 			match_array_size(step->bounds + 2 * pieces * pg_rightmost_one_pos64(look), pieces);
 	for (uint64 look = matched; look != 0; look &= look - 1)
@@ -1397,6 +1431,8 @@ match_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out,
 		if (!piece)
 		{
 			tess_loop_turn("regexp results");
+			if (!fits)
+				match_array_size(step->bounds + 2 * pieces * bit, pieces);
 			values[row] = match_array(step, w->arg, row, step->bounds + 2 * pieces * bit, pieces);
 		}
 		else

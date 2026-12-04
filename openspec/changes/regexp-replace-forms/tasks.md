@@ -509,6 +509,35 @@
       given up and words in several calls meet the core's results in
       the random queries; its README says so. Check: `cargo test --locked -p
       tessera-crosscheck`; `make crosscheck SEED=1 QUERIES=2000`
+- [x] 2.13 The cost the budget brought to the old paths, which the
+      count of task 3.1 found and its diagnosis split, cut where no
+      promise changes: in `kernels/regexp.c` the setting
+      `tessera.regexp_call_budget` found by its name once a backend by
+      `find_option` of the core's `utils/guc_tables.h`, the address of
+      its integer kept and its value read once a call, so that a `SET`
+      takes effect at the next call; the default while the name is not
+      found as an integer, without the nodes' module or as a
+      placeholder, and the name looked up again at the next call; the
+      size of `regexp_match`'s array, of a subscript and of the array,
+      checked once a word where an array of the word's longest string
+      cannot pass the limit, and row by row, as task 2.2 checks it, in
+      the same order and with the core's errors, where one could;
+      `regexp_replace(text, text, text)` taken past the dispatch of the
+      forms; in `tessera-capi` the rows not finished of a call that
+      answered every row given at once. The design's step says each in
+      a sentence, and `docs/kernels.md` how the setting is read. No
+      result changes: the suites and their expected files stay as they
+      are. Check: `make && make install` on PostgreSQL master, 19 and
+      18; `make installcheck
+      EXTRA_REGRESS_OPTS="--temp-instance=$PWD/test/tmp_check"` on
+      PostgreSQL master with assertions and injection points,
+      `test/results` removed first, and on 19; `make rust-check`;
+      `.github/scripts/check-specs.sh`; the review the contract of
+      bounded calls asks of each changed line; the mutants of the diff;
+      the instructions a row of `regexp_filter_host`, `regexp_q29`,
+      `regexp_match_piece` and `regexp_match_host` counted by pg_pmu on
+      the bench cluster against the base of 2.1 and task 2.12, the
+      median of three, for the pull request's Performance item
 
 ## 3. The count
 
