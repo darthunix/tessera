@@ -24,7 +24,8 @@
 
 #include "heap_batch_internal.h"
 
-#define MAX_ARGS 3
+/* The most arguments of a call compiled; a call of more stays with the core. */
+#define MAX_ARGS 6
 /* The most elements of an IN list compiled as an OR of comparisons. */
 #define MAX_ARRAY_ELEMENTS 32
 

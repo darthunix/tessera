@@ -70,8 +70,15 @@ crates share do not take the crate's automata and their dependencies.
   `i` with `~*` and `!~*`, or `regexp_count`: answers the crate does
   not give yet, as every match of a string, its API and corpus; the
   steps and the entry points; the cache's key, by a use of a pattern
-  for each set of flags with which the core compiles it; not the bound
-  of the cache's memory or the rows of the core.
+  for each set of flags with which the core compiles it; the count of
+  arguments the compiler of expressions, `runtime/expr.c`, takes, for
+  a function of more, such as `regexp_instr` of seven; the rows of the
+  core, whose call frame takes the most arguments of a call a step
+  computes, and which compute the strings the crate gives up; the
+  bound of a call's work by a setting: the setting in
+  `nodes/module.c`, which each step reads, and the turn of the step's
+  loop of interrupts before each call of the crate; not the bound of
+  the cache's memory.
 - **A handle kept in a batch function's call**, in place of the lookup
   by the pattern's bytes: `tessera/function.h` and the expressions'
   steps, a change of the C API; the cache, which LIKE's searchers could
