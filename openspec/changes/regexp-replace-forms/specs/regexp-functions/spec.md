@@ -212,7 +212,8 @@ PostgreSQL.
 - **THEN** each call fails with a status; the first ones write nothing,
   and the last writes nothing past the buffer
 - **Verified by:**
-  `crates/tessera-capi/tests/text.rs::regexp_with_too_little_room`
+  `crates/tessera-capi/tests/text.rs::regexp_with_too_little_room`;
+  `crates/tessera-capi/tests/text.rs::regexp_from_a_start_with_too_little_room`
 
 #### Scenario: A word found from a start and written
 - **WHEN** a test compiles `[0-9]+` and `<\&>`, and finds from starts
@@ -223,7 +224,9 @@ PostgreSQL.
 - **THEN** each selected string that is not `NULL` gets the crate's
   result, the compressed one is in `rest`, no row is given up, and no
   call but compiling allocates
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::a_word_found_from_a_start_and_written`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_found_from_a_start_and_written_without_memory`
 
 #### Scenario: Strings given up and not finished
 - **WHEN** a test finds every match of `x[^y]*z|x` in a word of short
@@ -235,7 +238,9 @@ PostgreSQL.
   the small budget, the rows from the third on are set in the mask of
   rows not finished, the first two get the crate's result from the
   first pair of calls, and the rest from the second
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_from_a_start_given_up_and_not_finished`;
+  `crates/tessera-capi/tests/text.rs::regexp_calls_within_a_budget`
 
 ### Requirement: The entry points of a filter and of a match
 The entry points `tess_regex_compile_filter`, `tess_text_regexp_filter`

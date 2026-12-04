@@ -261,6 +261,78 @@ extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
 											 TessStatus *status);
 
 /*
+ * As tess_text_regexp_find, for the matches searched from `start`, the
+ * characters of each string before its first search, and of them for
+ * match `n`, 1 for the first, or for every match for 0, within budget
+ * steps of the crate. Of regexp_replace, start is the function's start
+ * less one and n its count: every value of either is valid here, so the
+ * caller rejects a start below 1 and a negative count before the call,
+ * as the core does. Each string is searched and sized in turn, so a call
+ * whose lowest row in unfinished is the first string it searched has
+ * spent its whole budget on that string; a row given up before it took a
+ * part of the budget. For n of 1 or more the answers of the
+ * strings answered are kept in regex; for 0 each string's length is
+ * counted by replacing every match, which the write does again. Word
+ * `word` of given_up gets the rows whose string passed its own budget of
+ * work in the crate, which no budget of a call finishes; their results
+ * are not counted, nor those of the rows in unfinished, and neither are
+ * kept for the write. The rows the call answered, in non_nulls but in
+ * none of rest, unfinished and given_up, are those
+ * tess_text_regexp_write_from then writes. scratch as for
+ * tess_text_regexp_find; a shorter scratch, or a word past the mask,
+ * fails the call, which then writes nothing. A call that succeeds takes
+ * no memory.
+ */
+extern TessStatusCode tess_text_regexp_find_from(TessRegex *regex,
+												 const TessTextArg *column,
+												 const TessRowMask *rows,
+												 uint32 word,
+												 Size start,
+												 Size n,
+												 uint64 *scratch,
+												 Size scratch_words,
+												 Size budget,
+												 Size *length,
+												 TessRowMask *non_nulls,
+												 TessRowMask *rest,
+												 TessRowMask *unfinished,
+												 TessRowMask *given_up,
+												 TessStatus *status);
+
+/*
+ * The results of rows, the rows the last tess_text_regexp_find_from of
+ * regex answered with the same column and word, written as
+ * tess_text_regexp_write writes them, given the same start, n and budget,
+ * a scratch area as the find's, and the length it found: for n of 1 or
+ * more from the answers kept in regex, for 0 by replacing every match
+ * again over scratch. A buffer shorter than length, a scratch area
+ * shorter than the find's must be, or a word past the mask fails the
+ * call before a byte is written.
+ *
+ * The write trusts its arguments to be the find's: neither the start nor
+ * n can be checked without state kept between the two calls. It checks
+ * each piece against buffer_len as it copies it, so it never writes past
+ * the buffer: with other arguments it fails with a status where its
+ * results do not fit the buffer or the budget, the buffer then undefined,
+ * and gives results of no meaning where they fit. A call that succeeds
+ * takes no memory.
+ */
+extern TessStatusCode tess_text_regexp_write_from(const TessRegex *regex,
+												  const TessTextArg *column,
+												  const TessRowMask *rows,
+												  uint32 word,
+												  Size start,
+												  Size n,
+												  uint64 *scratch,
+												  Size scratch_words,
+												  Size budget,
+												  Size length,
+												  char *buffer,
+												  Size buffer_len,
+												  Size *ends,
+												  TessStatus *status);
+
+/*
  * Narrow word `word` of rows, its rows 64 * word to 64 * word + 63, to
  * the rows whose string holds a match of regex, a value of
  * tess_regex_compile_filter, or, negate, holds none, found within budget

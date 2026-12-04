@@ -410,7 +410,7 @@
       `.github/scripts/check-specs.sh`; the review the contract of
       bounded calls asks of each changed line and of the new turn; the
       mutants of the diff
-- [ ] 2.10 The entry points `tess_text_regexp_find_from` and
+- [x] 2.10 The entry points `tess_text_regexp_find_from` and
       `tess_text_regexp_write_from` of `tessera-capi`, declared in
       `tessera/text.h`: the find keeps the `n`th match of each string in
       the compiled value's room, or counts the length of every match

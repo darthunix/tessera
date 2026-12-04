@@ -17,23 +17,27 @@
 //! each string into the compiled value and gives the bytes of all the
 //! results, so that the caller can give a buffer of that size, and
 //! [`tess_text_regexp_write`] writes the results into it one after
-//! another. A word of a filter is one call, [`tess_text_regexp_filter`],
-//! which narrows the word of the mask, and a word of a match one,
-//! [`tess_text_regexp_match`], which gives the bounds of the pieces. Each
-//! call works within a budget of the crate's steps that the caller gives,
-//! and sets in a mask the rows it did not finish within it, which the
-//! caller computes in a new call, a find and its write a pair over the
-//! rows of one call. No call over a word takes memory when it succeeds:
-//! the strings of a word are gathered on the stack, the answers lie in
-//! the compiled value, and the scratch area, the buffer and the bounds are
-//! the caller's; a failure makes its message, as every entry point does.
+//! another; with a start and the number of a match, or every match,
+//! [`tess_text_regexp_find_from`] and [`tess_text_regexp_write_from`] do
+//! the same, the second given the first's arguments, as the compiled
+//! value keeps nothing of them. A word of a filter is one call,
+//! [`tess_text_regexp_filter`], which narrows the word of the mask, and a
+//! word of a match one, [`tess_text_regexp_match`], which gives the
+//! bounds of the pieces. Each call works within a budget of the crate's
+//! steps that the caller gives, and sets in a mask the rows it did not
+//! finish within it, which the caller computes in a new call, a find and
+//! its write a pair over the rows of one call. No call over a word takes
+//! memory when it succeeds: the strings of a word are gathered on the
+//! stack, the answers lie in the compiled value, and the scratch area, the
+//! buffer and the bounds are the caller's; a failure makes its message, as
+//! every entry point does.
 
 use std::ffi::c_char;
 use std::mem::MaybeUninit;
 use std::{ptr, str};
 
 use anyhow::{Context, Result, ensure};
-use pg_regex::{Captures, Refusal, Regex, Replacement};
+use pg_regex::{CallError, Captures, Refusal, Regex, Replacement};
 use tessera_core::{check_rows, ones};
 use tessera_kernels::text::{Strings, Text};
 
@@ -55,10 +59,10 @@ const LONGEST: usize = 4_000;
 /// `TessRegex`, opaque to C: a pattern and a replacement compiled by
 /// [`tess_regex_compile`], or a pattern compiled for a filter by
 /// [`tess_regex_compile_filter`], and the room of the answers of one word's
-/// strings, which [`tess_text_regexp_find`], [`tess_text_regexp_filter`]
-/// and [`tess_text_regexp_match`] fill and [`tess_text_regexp_write`]
-/// reads. A filter and a match compile an empty replacement, which
-/// nothing reads.
+/// strings, which [`tess_text_regexp_find`], [`tess_text_regexp_find_from`],
+/// [`tess_text_regexp_filter`] and [`tess_text_regexp_match`] fill and
+/// [`tess_text_regexp_write`] and [`tess_text_regexp_write_from`] read. A
+/// filter and a match compile an empty replacement, which nothing reads.
 pub struct TessRegex {
     regex: Regex,
     replacement: Replacement,
@@ -185,6 +189,178 @@ fn write(
         &mut written[..count],
         &mut budget,
     )?;
+    for (bit, end) in ones(present & !other).zip(written) {
+        ends[bit].write(end);
+    }
+    Ok(())
+}
+
+/// Fails the call where `scratch` is shorter than the crate's
+/// `Regex::scratch_words` of the longest of `strings`, before any work.
+fn scratch_fits(strings: &[&[u8]], scratch: &[u64]) -> Result<()> {
+    let longest = strings.iter().map(|string| string.len()).max();
+    ensure!(
+        scratch.len() >= Regex::scratch_words(longest.unwrap_or(0)),
+        CallError::ScratchTooSmall
+    );
+    Ok(())
+}
+
+/// Match `n` of `haystack`, 1 for the first, searched from its character
+/// `start` within `budget`, or no match where the string has fewer; and
+/// the bytes of its result, sized within the same budget.
+fn nth(
+    compiled: &TessRegex,
+    haystack: &[u8],
+    start: usize,
+    n: usize,
+    scratch: &mut [u64],
+    budget: &mut u64,
+) -> Result<(Captures, usize), CallError> {
+    let mut matches = compiled.regex.matches(haystack, start, scratch, budget);
+    let mut answer = None;
+    for _ in 0..n {
+        answer = matches.next_match()?;
+        if answer.is_none() {
+            break;
+        }
+    }
+    let answer = answer.unwrap_or_default();
+    match compiled
+        .replacement
+        .length(&[haystack], &[answer], budget)?
+    {
+        (bytes, 1) => Ok((answer, bytes)),
+        _ => Err(CallError::BudgetSpent),
+    }
+}
+
+/// The bytes of `haystack` with every match from its character `start` on
+/// replaced, counted within `budget`.
+fn every(
+    compiled: &TessRegex,
+    haystack: &[u8],
+    start: usize,
+    scratch: &mut [u64],
+    budget: &mut u64,
+) -> Result<usize, CallError> {
+    let mut bytes: usize = 0;
+    compiled.replacement.replace_every(
+        &compiled.regex,
+        haystack,
+        start,
+        scratch,
+        budget,
+        |piece| bytes = bytes.saturating_add(piece.len()),
+    )?;
+    Ok(bytes)
+}
+
+/// [`tess_text_regexp_find_from`] over a column of either form within
+/// `budget` steps of the crate, each string searched and sized in turn:
+/// the masks of [`gather`], the rows not finished, the rows given up, and
+/// the bytes of the results of the others, whose answers go to the
+/// compiled value's room in the order of their rows, no match for `n` of
+/// 0, which the write searches again.
+#[allow(clippy::too_many_arguments, reason = "the scalars of a C entry point")]
+fn find_from(
+    compiled: &mut TessRegex,
+    source: &impl Strings,
+    word: usize,
+    selected: u64,
+    start: usize,
+    n: usize,
+    scratch: &mut [u64],
+    mut budget: u64,
+) -> Result<(u64, u64, u64, u64, usize)> {
+    let mut strings: [&[u8]; WORD] = [&[]; WORD];
+    let (present, other, count) = gather(source, word, selected, &mut strings);
+    let strings = &strings[..count];
+    scratch_fits(strings, scratch)?;
+    let in_place = present & !other;
+    let (mut given_up, mut answered, mut length) = (0, 0, 0_usize);
+    for (index, (bit, &haystack)) in ones(in_place).zip(strings).enumerate() {
+        let found = if n == 0 {
+            every(compiled, haystack, start, scratch, &mut budget)
+                .map(|bytes| (Captures::default(), bytes))
+        } else {
+            nth(compiled, haystack, start, n, scratch, &mut budget)
+        };
+        match found {
+            Ok((answer, bytes)) => {
+                compiled.answers[answered] = answer;
+                answered += 1;
+                length = length.saturating_add(bytes);
+            }
+            Err(CallError::GaveUp) => given_up |= 1 << bit,
+            Err(CallError::BudgetSpent) => {
+                let left = not_finished(in_place, index);
+                return Ok((present, other, left, given_up, length));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok((present, other, 0, given_up, length))
+}
+
+/// [`tess_text_regexp_write_from`] over a column of either form: the
+/// strings of `selected`, the rows the last find from a start answered,
+/// written within `budget` steps given the `length` that find found, from
+/// their answers for `n` of 1 or more, else by replacing every match
+/// again, each piece checked against the buffer as it is copied.
+#[allow(clippy::too_many_arguments, reason = "the scalars of a C entry point")]
+fn write_from(
+    compiled: &TessRegex,
+    source: &impl Strings,
+    word: usize,
+    selected: u64,
+    start: usize,
+    n: usize,
+    scratch: &mut [u64],
+    mut budget: u64,
+    length: usize,
+    buffer: &mut [u8],
+    ends: &mut [MaybeUninit<usize>],
+) -> Result<()> {
+    let mut strings: [&[u8]; WORD] = [&[]; WORD];
+    let (present, other, count) = gather(source, word, selected, &mut strings);
+    let strings = &strings[..count];
+    scratch_fits(strings, scratch)?;
+    let mut written = [0; WORD];
+    if n == 0 {
+        ensure!(buffer.len() >= length, CallError::BufferTooSmall);
+        let mut at = 0;
+        for (&haystack, end) in strings.iter().zip(&mut written) {
+            let mut fits = true;
+            let copy = |piece: &[u8]| match buffer.get_mut(at..at + piece.len()) {
+                Some(place) => {
+                    place.copy_from_slice(piece);
+                    at += piece.len();
+                }
+                None => fits = false,
+            };
+            let replacement = &compiled.replacement;
+            replacement.replace_every(
+                &compiled.regex,
+                haystack,
+                start,
+                scratch,
+                &mut budget,
+                copy,
+            )?;
+            ensure!(fits, CallError::BufferTooSmall);
+            *end = at;
+        }
+    } else {
+        compiled.replacement.write(
+            strings,
+            &compiled.answers[..count],
+            length,
+            buffer,
+            &mut written[..count],
+            &mut budget,
+        )?;
+    }
     for (bit, end) in ones(present & !other).zip(written) {
         ends[bit].write(end);
     }
@@ -538,6 +714,165 @@ pub unsafe extern "C" fn tess_text_regexp_write(
                 source,
                 word,
                 selected,
+                budget as u64,
+                length,
+                buffer,
+                ends
+            ))
+        })
+    }
+}
+
+/// `tess_text_regexp_find_from`: as [`tess_text_regexp_find`], for the
+/// matches of each string searched from its character `start`, a count of
+/// the characters before its first search, and of them for match `n`, 1
+/// for the first, or for every match for `n` of 0, within `budget` steps
+/// of the crate. Of `regexp_replace`, `start` is the function's start less
+/// one and `n` its count: every value of either is valid here, so the
+/// caller rejects a start below 1 and a negative count before the call,
+/// as the core does. Each string is searched and sized in turn, so a call
+/// whose lowest row in `unfinished` is the first string it searched has
+/// spent its whole budget on that string; a row given up before it took a
+/// part of the budget. For `n` of 1 or more the call keeps the answers
+/// of the strings it answered in `regex`, in the order of their rows; for
+/// 0 it counts each string's length by replacing every match, which the
+/// write does again. Word `word` of `given_up` gets the rows whose string
+/// passed its own budget of work in the crate (`CallError::GaveUp`),
+/// which no budget of a call finishes; their results are not counted, nor
+/// are those of the rows in `unfinished`. The rows the call answered, the
+/// selected rows in `non_nulls` but in none of `rest`, `unfinished` and
+/// `given_up`, are those whose results [`tess_text_regexp_write_from`]
+/// then writes.
+///
+/// A word past the mask, or a scratch area shorter than the crate's
+/// `Regex::scratch_words` of the longest string in place, fails the call,
+/// which then writes nothing.
+///
+/// # Safety
+///
+/// As for [`tess_text_regexp_find`], and `given_up` must point to a valid
+/// mask, accessed by nothing else for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_text_regexp_find_from(
+    regex: *mut TessRegex,
+    column: *const TextArg,
+    rows: *const Mask,
+    word: u32,
+    start: usize,
+    n: usize,
+    scratch: *mut u64,
+    scratch_words: usize,
+    budget: usize,
+    length: *mut usize,
+    non_nulls: *mut Mask,
+    rest: *mut Mask,
+    unfinished: *mut Mask,
+    given_up: *mut Mask,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let compiled = regex.as_mut().context("a null compiled pattern")?;
+            let rows = selection(rows)?;
+            let word = word as usize;
+            let selected = rows.get_word(word).context("a word past the row mask")?;
+            let column = text::column(column, rows.nrows())?;
+            let scratch = initialized(scratch, scratch_words, "scratch area")?;
+            let length = place(length, "length")?;
+            let (mut non_nulls, mut rest) = (output(non_nulls)?, output(rest)?);
+            let (mut unfinished, mut given_up) = (output(unfinished)?, output(given_up)?);
+            check_rows(
+                rows.nrows(),
+                &[
+                    non_nulls.as_view().nrows(),
+                    rest.as_view().nrows(),
+                    unfinished.as_view().nrows(),
+                    given_up.as_view().nrows(),
+                ],
+            )?;
+            let (present, other, left, dropped, total) = with_column!(column, |source| find_from(
+                compiled,
+                source,
+                word,
+                selected,
+                start,
+                n,
+                scratch,
+                budget as u64
+            ))?;
+            // The masks have the selection's words, and the bits are of
+            // selected rows: no word can fail.
+            non_nulls.set_word(word, present)?;
+            rest.set_word(word, other)?;
+            unfinished.set_word(word, left)?;
+            given_up.set_word(word, dropped)?;
+            length.write(total);
+            Ok(())
+        })
+    }
+}
+
+/// `tess_text_regexp_write_from`: the results of `rows`, the rows the last
+/// [`tess_text_regexp_find_from`] of `regex` answered with the same
+/// `column` and `word`, written as [`tess_text_regexp_write`] writes the
+/// find's, given the find's `start`, `n` and `budget`, a scratch area as
+/// the find's, and the `length` it found: for `n` of 1 or more from the
+/// answers the find kept in `regex`, for 0 by replacing every match again
+/// over `scratch`. A buffer shorter than `length`, or a scratch area
+/// shorter than the crate's `Regex::scratch_words` of the longest string
+/// in place, fails the call before it writes a byte, and so does a word
+/// past the mask.
+///
+/// The call trusts its arguments to be the find's, as neither the start
+/// nor `n` can be checked against the find's without state kept between
+/// the calls. It checks each piece against the buffer as it copies it, so
+/// it never writes past the buffer: given other arguments, it fails where
+/// their results do not fit the buffer or the budget, the buffer then
+/// undefined, and gives results of no meaning where they fit. A call that
+/// succeeds takes no memory.
+///
+/// # Safety
+///
+/// As for [`tess_text_regexp_write`] of `regex` and `column`, and
+/// `scratch` must point to `scratch_words` initialized words, of any
+/// value, accessed by nothing else for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_text_regexp_write_from(
+    regex: *const TessRegex,
+    column: *const TextArg,
+    rows: *const Mask,
+    word: u32,
+    start: usize,
+    n: usize,
+    scratch: *mut u64,
+    scratch_words: usize,
+    budget: usize,
+    length: usize,
+    buffer: *mut u8,
+    buffer_len: usize,
+    ends: *mut usize,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let compiled = regex.as_ref().context("a null compiled pattern")?;
+            let rows = selection(rows)?;
+            let word = word as usize;
+            let selected = rows.get_word(word).context("a word past the row mask")?;
+            let column = text::column(column, rows.nrows())?;
+            let scratch = initialized(scratch, scratch_words, "scratch area")?;
+            let buffer = initialized(buffer, buffer_len, "buffer")?;
+            let ends = slots(ends, WORD)?;
+            with_column!(column, |source| write_from(
+                compiled,
+                source,
+                word,
+                selected,
+                start,
+                n,
+                scratch,
                 budget as u64,
                 length,
                 buffer,

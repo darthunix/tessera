@@ -16,13 +16,14 @@
 
 use std::ptr::{self, NonNull};
 
-use pg_regex::{Regex, Replacement};
+use pg_regex::{CallError, Captures, Regex, Replacement};
 use proptest::prelude::*;
 use tessera_capi::c::{
     BytesColumn, Code, DatumColumn, Mask, Status, TessRegex, TextArg, tess_regex_compile,
     tess_regex_compile_filter, tess_regex_free, tess_text_compare, tess_text_lengths,
     tess_text_like, tess_text_pieces, tess_text_regexp_filter, tess_text_regexp_find,
-    tess_text_regexp_match, tess_text_regexp_write, tess_text_sort_words, tess_text_starts_with,
+    tess_text_regexp_find_from, tess_text_regexp_match, tess_text_regexp_write,
+    tess_text_regexp_write_from, tess_text_sort_words, tess_text_starts_with,
 };
 use tessera_testing::{property, words};
 
@@ -1078,8 +1079,9 @@ const UNTOUCHED_MASK: u64 = 0x5a5a_a5a5_0f0f_f0f0;
 const UNTOUCHED_END: usize = usize::MAX - 7;
 
 /// What a find of a word gave: its code and message, the length, and its
-/// three masks, their first words filled before the call with
-/// [`UNTOUCHED_MASK`].
+/// masks, their first words filled before the call with
+/// [`UNTOUCHED_MASK`]; `given_up` of a find from a start, empty for the
+/// find of today.
 struct Found {
     code: Code,
     message: String,
@@ -1087,18 +1089,21 @@ struct Found {
     non_nulls: Vec<u64>,
     rest: Vec<u64>,
     unfinished: Vec<u64>,
+    given_up: Vec<u64>,
 }
 
 impl Found {
     /// The rows of `rows` the find answered, the rows its write takes: in
-    /// `non_nulls` but in neither `rest` nor `unfinished`.
+    /// `non_nulls` but in none of `rest`, `unfinished` and `given_up`.
     fn answered(&self, rows: &Rows) -> Rows {
         let words = rows.words.iter().enumerate();
+        let given_up = |word| self.given_up.get(word).copied().unwrap_or(0);
         Rows {
             nrows: rows.nrows,
             words: words
                 .map(|(word, &selected)| {
-                    selected & self.non_nulls[word] & !(self.rest[word] | self.unfinished[word])
+                    let left = self.rest[word] | self.unfinished[word] | given_up(word);
+                    selected & self.non_nulls[word] & !left
                 })
                 .collect(),
         }
@@ -1161,6 +1166,7 @@ fn regexp_find_within(
         non_nulls,
         rest,
         unfinished,
+        given_up: Vec::new(),
     }
 }
 
@@ -1197,6 +1203,163 @@ fn regexp_write(
         )
     };
     (code, status.message(), buffer, ends)
+}
+
+/// `tess_text_regexp_find_from` of word `word` from the character `start`
+/// for match `n`, or every match for 0, within `budget` steps, with a
+/// scratch area of `scratch_words` words filled with a value of no
+/// meaning, and masks of `mask_rows` rows, as [`regexp_find_within`] calls
+/// the find.
+#[allow(clippy::too_many_arguments, reason = "the entry point's arguments")]
+fn regexp_find_from(
+    compiled: &Compiled,
+    column: &TextArg,
+    rows: &Rows,
+    word: u32,
+    (start, n): (usize, usize),
+    scratch_words: usize,
+    budget: usize,
+    mask_rows: usize,
+) -> Found {
+    let mut scratch = vec![u64::MAX; scratch_words];
+    let mut length = usize::MAX;
+    let before = || {
+        let mut words = rows.full();
+        words[0] &= UNTOUCHED_MASK;
+        words
+    };
+    let (mut non_nulls, mut rest) = (before(), before());
+    let (mut unfinished, mut given_up) = (before(), before());
+    let mut status = Status::new();
+    // SAFETY: a compiled value, local arguments, masks, scratch area and
+    // status.
+    let code = unsafe {
+        tess_text_regexp_find_from(
+            compiled.0,
+            column,
+            &mask(rows.nrows, &mut rows.words.clone()),
+            word,
+            start,
+            n,
+            scratch.as_mut_ptr(),
+            scratch.len(),
+            budget,
+            &raw mut length,
+            &mut mask(mask_rows, &mut non_nulls),
+            &mut mask(mask_rows, &mut rest),
+            &mut mask(mask_rows, &mut unfinished),
+            &mut mask(mask_rows, &mut given_up),
+            &raw mut status,
+        )
+    };
+    Found {
+        code,
+        message: status.message(),
+        length,
+        non_nulls,
+        rest,
+        unfinished,
+        given_up,
+    }
+}
+
+/// Bytes of 0xAA past the buffer a write from a start is given, which it
+/// must leave alone.
+const GUARD: usize = 16;
+
+/// `tess_text_regexp_write_from` of the rows `rows` of word `word` from
+/// the character `start` for match `n`, within `budget` steps, given
+/// `length`, with a scratch area of `scratch_words` words filled with a
+/// value of no meaning, into a buffer of `buffer_len` bytes of 0xAA
+/// followed by [`GUARD`] more: its code and message, the buffer with the
+/// guard, and `ends`, filled with [`UNTOUCHED_END`] before the call.
+#[allow(clippy::too_many_arguments, reason = "the entry point's arguments")]
+fn regexp_write_from(
+    compiled: &Compiled,
+    column: &TextArg,
+    rows: &Rows,
+    word: u32,
+    (start, n): (usize, usize),
+    scratch_words: usize,
+    budget: usize,
+    length: usize,
+    buffer_len: usize,
+) -> (Code, String, Vec<u8>, [usize; 64]) {
+    let mut scratch = vec![u64::MAX; scratch_words];
+    let mut buffer = vec![0xAA_u8; buffer_len + GUARD];
+    let mut ends = [UNTOUCHED_END; 64];
+    let mut status = Status::new();
+    // SAFETY: a compiled value, local arguments, mask, scratch area,
+    // buffer, slots and status.
+    let code = unsafe {
+        tess_text_regexp_write_from(
+            compiled.0,
+            column,
+            &mask(rows.nrows, &mut rows.words.clone()),
+            word,
+            start,
+            n,
+            scratch.as_mut_ptr(),
+            scratch.len(),
+            budget,
+            length,
+            buffer.as_mut_ptr(),
+            buffer_len,
+            ends.as_mut_ptr(),
+            &raw mut status,
+        )
+    };
+    (code, status.message(), buffer, ends)
+}
+
+/// The result of `regexp_replace` of a string from its character `start`
+/// for match `n`, or every match for 0, by the crate called directly, and
+/// the steps of its search and sizing, which a find from a start is
+/// charged for it; `None` for a string the crate gives up.
+fn replaced_from(
+    regex: &Regex,
+    replacement: &Replacement,
+    string: &[u8],
+    (start, n): (usize, usize),
+) -> Option<(Vec<u8>, u64)> {
+    let mut scratch = vec![0; Regex::scratch_words(string.len())];
+    let mut budget = u64::MAX;
+    let mut out = Vec::new();
+    let given_up = |error| {
+        assert_eq!(error, CallError::GaveUp);
+        None
+    };
+    if n == 0 {
+        let piece = |piece: &[u8]| out.extend_from_slice(piece);
+        if let Err(error) =
+            replacement.replace_every(regex, string, start, &mut scratch, &mut budget, piece)
+        {
+            return given_up(error);
+        }
+        return Some((out, u64::MAX - budget));
+    }
+    let mut matches = regex.matches(string, start, &mut scratch, &mut budget);
+    let mut answer = Captures::default();
+    for _ in 0..n {
+        match matches.next_match() {
+            Ok(Some(found)) => answer = found,
+            Ok(None) => {
+                answer = Captures::default();
+                break;
+            }
+            Err(error) => return given_up(error),
+        }
+    }
+    let (length, _) = replacement
+        .length(&[string], &[answer], &mut budget)
+        .unwrap();
+    out.resize(length, 0);
+    replacement
+        .write(&[string], &[answer], length, &mut out, &mut [0], &mut {
+            u64::MAX
+        })
+        .unwrap();
+    Some((out, u64::MAX - budget))
 }
 
 /// The result of `regexp_replace` of a string by the crate called
@@ -1246,9 +1409,15 @@ const SAMPLES: [&[u8]; 6] = [
 
 impl Urls {
     fn new() -> Self {
+        Urls::of(&SAMPLES)
+    }
+
+    /// The mask of [`Urls`] over other strings, row `r` holding
+    /// `samples[r % samples.len()]`.
+    fn of(samples: &[&[u8]]) -> Self {
         let nrows = 128;
         let strings: Vec<Option<Vec<u8>>> = (0..nrows)
-            .map(|row| (row % 11 != 1).then(|| SAMPLES[row % SAMPLES.len()].to_vec()))
+            .map(|row| (row % 11 != 1).then(|| samples[row % samples.len()].to_vec()))
             .collect();
         let selected: Vec<bool> = (0..nrows).map(|row| row < 64 || row % 7 != 3).collect();
         let long: Vec<bool> = (0..nrows).map(|row| row % 2 == 1).collect();
@@ -2081,5 +2250,417 @@ fn a_word_s_sizing_past_its_budget() {
         assert_eq!(code, Code::Ok, "{message}");
         assert_eq!((buffer, ends[0]), (b"x".repeat(150), 150));
         assert!(ends[1..].iter().all(|&end| end == UNTOUCHED_END));
+    }
+}
+
+/// Strings of digits among letters for the find from a start, multibyte
+/// UTF-8 among them: `é1é22`, `ü9€77x`.
+const DIGITS: [&[u8]; 6] = [
+    b"a1b22c333",
+    "\u{e9}1\u{e9}22".as_bytes(),
+    b"",
+    b"no digits",
+    "\u{fc}9\u{20ac}77x".as_bytes(),
+    b"12",
+];
+
+/// `[0-9]+` by `<\&>` over the second word of [`Urls`] of [`DIGITS`], in
+/// both forms, from the characters 0, 1 and 2, the last on a character of
+/// two bytes in `é1é22`, and from one far past every string, for the
+/// counts 0, 1 and 2, within a budget of exactly the steps of the word's
+/// strings: each find answers every row, gives the crate's length and
+/// gives up no row, the compressed value is in `rest`, and its write of
+/// the rows it answered gives each the crate's result at its row's place
+/// in `ends`, within the find's budget, leaving the first word of the
+/// masks, the slots of the other rows and the bytes past the buffer
+/// alone.
+#[test]
+fn a_word_found_from_a_start_and_written() {
+    let (pattern, replacement) = (r"[0-9]+", r"<\&>");
+    let urls = Urls::of(&DIGITS);
+    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
+    let rows = Rows::of(&urls.selected);
+    let (compiled, _) = compile(pattern.as_bytes(), replacement.as_bytes());
+    let regex = Regex::new(pattern).unwrap();
+    let replacement = Replacement::new(replacement);
+    let place_of = |string: &[u8]| DIGITS.iter().position(|&sample| sample == string).unwrap();
+    for start in [0, 1, 2, 100] {
+        for n in [0, 1, 2] {
+            let (results, steps): (Vec<Vec<u8>>, Vec<u64>) = DIGITS
+                .iter()
+                .map(|string| replaced_from(&regex, &replacement, string, (start, n)).unwrap())
+                .unzip();
+            for as_bytes in [false, true] {
+                let column = arg_of(&datums, &bytes, as_bytes);
+                let (present, other, strings) = urls.second_word(as_bytes);
+                // Exactly the steps of the word's strings.
+                let budget: u64 = strings.iter().map(|&(_, s)| steps[place_of(s)]).sum();
+                let (from, words, budget) = ((start, n), Regex::scratch_words(64), budget as usize);
+                let found =
+                    regexp_find_from(&compiled, &column, &rows, 1, from, words, budget, 128);
+                assert_eq!(found.code, Code::Ok, "{}", found.message);
+                assert_eq!(found.non_nulls, [UNTOUCHED_MASK, present]);
+                assert_eq!(found.rest, [UNTOUCHED_MASK, other]);
+                assert_eq!(found.unfinished, [UNTOUCHED_MASK, 0]);
+                assert_eq!(found.given_up, [UNTOUCHED_MASK, 0]);
+                let length: usize = strings
+                    .iter()
+                    .map(|&(_, string)| results[place_of(string)].len())
+                    .sum();
+                assert_eq!(found.length, length, "from {start}, match {n}");
+                let answered = found.answered(&rows);
+                assert_eq!(answered.words[1], present & !other);
+                let (code, message, buffer, ends) = regexp_write_from(
+                    &compiled, &column, &answered, 1, from, words, budget, length, length,
+                );
+                assert_eq!(code, Code::Ok, "{message}");
+                let mut end = 0;
+                for &(place, string) in &strings {
+                    let result = &results[place_of(string)];
+                    assert_eq!(&buffer[end..ends[place]], &result[..], "row {}", 64 + place);
+                    end = ends[place];
+                }
+                assert_eq!(end, length);
+                assert!(buffer[length..].iter().all(|&byte| byte == 0xAA));
+                for (place, &end) in ends.iter().enumerate() {
+                    let written = strings.iter().any(|&(at, _)| at == place);
+                    assert!(written || end == UNTOUCHED_END, "slot {place}");
+                }
+            }
+        }
+    }
+    // The crate's results, as PostgreSQL gives them.
+    let digits = |start, n| {
+        replaced_from(&regex, &replacement, b"a1b22c333", (start, n))
+            .unwrap()
+            .0
+    };
+    assert_eq!(digits(0, 0), b"a<1>b<22>c<333>");
+    assert_eq!(digits(0, 2), b"a1b<22>c333");
+    assert_eq!(digits(3, 1), b"a1b<22>c333");
+    assert_eq!(digits(3, 0), b"a1b<22>c<333>");
+    assert_eq!(digits(0, 4), b"a1b22c333");
+    assert_eq!(digits(9, 0), b"a1b22c333");
+    let accents = replaced_from(&regex, &replacement, DIGITS[1], (2, 1));
+    assert_eq!(accents.unwrap().0, "\u{e9}1\u{e9}<22>".as_bytes());
+}
+
+/// Every match of `x[^y]*z|x` by `-` over a word of short strings and one
+/// of 64 `x`, in both forms: each walk from a match of one `x` reads to
+/// the end, so the crate gives the long string up, which is set in
+/// `given_up` and gets no result, the other rows getting the crate's from
+/// the write of the rows the find answered; the second match of each is
+/// found, the long string's too. The 64th match of `x` times 64, given
+/// up, then of `xy` times 64 and of `xy`: the second row's answer is the
+/// first the room keeps, and the write gives `xy` times 63 then `-y`, and
+/// `xy` itself, which has one match. Within the steps of giving the first
+/// row up and one, the call gives it up and runs out in the second row:
+/// the rows not finished count from the second string searched, the
+/// first row given up among the strings before it. Then Q29's addresses, from the start
+/// and the number of a match, within a budget that ends inside the
+/// word's third string, the steps of the first two strings and one: the
+/// rows from the third on are set in `unfinished` and get no result, and
+/// a find from the third row, within a budget of exactly its strings'
+/// steps, answers the rest; each find and its write a pair over the rows
+/// of one call, the write within the find's budget.
+#[test]
+fn regexp_from_a_start_given_up_and_not_finished() {
+    let long = vec![b'x'; 64];
+    let samples: [&[u8]; 5] = [b"xaz", b"axb", &long, b"", b"yxy"];
+    let strings: Vec<Option<Vec<u8>>> = samples.iter().map(|s| Some(s.to_vec())).collect();
+    let forms = Forms::new(&strings, &[false, true, false, true, false], &[true; 5]);
+    let (datums, bytes) = (forms.datums(), forms.bytes());
+    let rows = Rows::of(&[true; 5]);
+    let (late, dash) = (r"x[^y]*z|x", "-");
+    let (compiled, _) = compile(late.as_bytes(), dash.as_bytes());
+    let (regex, replacement) = (Regex::new(late).unwrap(), Replacement::new(dash));
+    for n in [0, 2] {
+        let results: Vec<Option<Vec<u8>>> = samples
+            .iter()
+            .map(|string| replaced_from(&regex, &replacement, string, (0, n)))
+            .map(|result| result.map(|(result, _)| result))
+            .collect();
+        let dropped = u64::from(n == 0) << 2;
+        assert_eq!(results[2].is_none(), dropped != 0);
+        for as_bytes in [false, true] {
+            let column = arg_of(&datums, &bytes, as_bytes);
+            let found = regexp_find_from(&compiled, &column, &rows, 0, (0, n), 2, !0, 5);
+            assert_eq!(found.code, Code::Ok, "{}", found.message);
+            assert_eq!(
+                (found.non_nulls[0], found.unfinished[0], found.given_up[0]),
+                (0b11111, 0, dropped)
+            );
+            let expected: Vec<u8> = results.iter().flatten().flatten().copied().collect();
+            assert_eq!(found.length, expected.len());
+            let answered = found.answered(&rows);
+            assert_eq!(answered.words, [0b11111 & !dropped]);
+            let (code, message, buffer, ends) = regexp_write_from(
+                &compiled,
+                &column,
+                &answered,
+                0,
+                (0, n),
+                2,
+                !0,
+                found.length,
+                found.length,
+            );
+            assert_eq!(code, Code::Ok, "{message}");
+            assert_eq!(buffer[..found.length], expected);
+            assert_eq!(ends[2] == UNTOUCHED_END, dropped != 0);
+        }
+    }
+    let xy = b"xy".repeat(64);
+    let strings = vec![Some(long.clone()), Some(xy.clone()), Some(b"xy".to_vec())];
+    let forms = Forms::new(&strings, &[false; 3], &[true; 3]);
+    let (datums, bytes) = (forms.datums(), forms.bytes());
+    let three = Rows::of(&[true; 3]);
+    let mut last = b"xy".repeat(63);
+    last.extend_from_slice(b"-y");
+    // The steps the 64 `x` take up to their giving up.
+    let mut scratch = [0; Regex::scratch_words(64)];
+    let mut left = u64::MAX;
+    let mut matches = regex.matches(&long, 0, &mut scratch, &mut left);
+    let given_up = loop {
+        match matches.next_match() {
+            Ok(Some(_)) => {}
+            other => break other,
+        }
+    };
+    assert_eq!(given_up, Err(CallError::GaveUp));
+    let spent = (u64::MAX - left) as usize;
+    for as_bytes in [false, true] {
+        let column = arg_of(&datums, &bytes, as_bytes);
+        let found = regexp_find_from(&compiled, &column, &three, 0, (0, 64), 3, !0, 3);
+        assert_eq!(found.code, Code::Ok, "{}", found.message);
+        assert_eq!(
+            (found.non_nulls[0], found.unfinished[0], found.given_up[0]),
+            (0b111, 0, 0b001)
+        );
+        assert_eq!(found.length, last.len() + 2);
+        let answered = found.answered(&three);
+        assert_eq!(answered.words, [0b110]);
+        let (code, message, buffer, ends) = regexp_write_from(
+            &compiled,
+            &column,
+            &answered,
+            0,
+            (0, 64),
+            3,
+            !0,
+            found.length,
+            found.length,
+        );
+        assert_eq!(code, Code::Ok, "{message}");
+        assert_eq!(&buffer[..ends[1]], &last[..]);
+        assert_eq!(
+            (&buffer[ends[1]..ends[2]], ends[0]),
+            (&b"xy"[..], UNTOUCHED_END)
+        );
+        let short = regexp_find_from(&compiled, &column, &three, 0, (0, 64), 3, spent + 1, 3);
+        assert_eq!(short.code, Code::Ok, "{}", short.message);
+        assert_eq!(
+            (short.unfinished[0], short.given_up[0], short.length),
+            (0b110, 0b001, 0)
+        );
+        assert_eq!(short.answered(&three).words, [0]);
+    }
+    let q29 = q29();
+    let strings: Vec<Option<Vec<u8>>> = ADDRESSES.iter().map(|s| Some(s.to_vec())).collect();
+    let forms = Forms::new(&strings, &[false, true, false, true, false], &[true; 5]);
+    let (datums, bytes) = (forms.datums(), forms.bytes());
+    let (first_two, from_third) = (0b00011_u64, 0b11100_u64);
+    let third_on = Rows {
+        nrows: 5,
+        words: vec![from_third],
+    };
+    for (pattern, replacement, froms) in [
+        (q29, r"\1", [(0, 1), (0, 0)]),
+        (r"[a-z]+", r"<\&>", [(3, 2), (3, 0)]),
+    ] {
+        let (compiled, _) = compile(pattern.as_bytes(), replacement.as_bytes());
+        let regex = Regex::new(pattern).unwrap();
+        let replacement = Replacement::new(replacement);
+        for from in froms {
+            let (results, steps): (Vec<Vec<u8>>, Vec<u64>) = ADDRESSES
+                .iter()
+                .map(|string| replaced_from(&regex, &replacement, string, from).unwrap())
+                .unzip();
+            let budget = (steps[0] + steps[1] + 1) as usize;
+            let rest_budget = steps[2..].iter().sum::<u64>() as usize;
+            for as_bytes in [false, true] {
+                let column = arg_of(&datums, &bytes, as_bytes);
+                for (rows, budget, answered) in [
+                    (&rows, budget, first_two),
+                    (&third_on, rest_budget, from_third),
+                ] {
+                    let found = regexp_find_from(&compiled, &column, rows, 0, from, 1, budget, 5);
+                    assert_eq!(found.code, Code::Ok, "{}", found.message);
+                    assert_eq!(
+                        (found.non_nulls[0], found.unfinished[0], found.given_up[0]),
+                        (rows.words[0], rows.words[0] & !answered, 0),
+                        "{pattern} from {from:?}"
+                    );
+                    let expected: Vec<u8> = tessera_core::ones(answered)
+                        .flat_map(|row| results[row].clone())
+                        .collect();
+                    assert_eq!(found.length, expected.len());
+                    let pair = found.answered(rows);
+                    assert_eq!(pair.words, [answered]);
+                    let (code, message, buffer, ends) = regexp_write_from(
+                        &compiled,
+                        &column,
+                        &pair,
+                        0,
+                        from,
+                        1,
+                        budget,
+                        found.length,
+                        found.length,
+                    );
+                    assert_eq!(code, Code::Ok, "{message}");
+                    assert_eq!(buffer[..found.length], expected);
+                    let mut start = 0;
+                    for (row, &end) in ends.iter().enumerate().take(5) {
+                        if answered >> row & 1 == 0 {
+                            assert_eq!(end, UNTOUCHED_END);
+                            continue;
+                        }
+                        assert_eq!(&buffer[start..end], &results[row][..], "row {row}");
+                        start = end;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `b+` by `<\&>` from a start: a scratch area too short for the longest
+/// string in place fails the find and the write, for every match and for
+/// the first; a buffer shorter than the length found fails the write; and
+/// a write given every match where its find took the first, whose results
+/// are longer, fails where they pass the buffer, writing nothing past it.
+/// Each failure but the last writes nothing; a word past the mask, a null
+/// compiled value and a mask of another row count fail too. A NULL row and
+/// a row not selected need no room.
+#[test]
+fn regexp_from_a_start_with_too_little_room() {
+    let long = "b".repeat(70);
+    let strings = vec![
+        Some(format!("a{long}cb").into_bytes()),
+        None,
+        Some(b"abcb".to_vec()),
+        Some("x".repeat(200).into_bytes()),
+    ];
+    let selected = [true, true, true, false];
+    let forms = Forms::new(&strings, &[false; 4], &selected);
+    let (datums, bytes) = (forms.datums(), forms.bytes());
+    let rows = Rows::of(&selected);
+    let (compiled, _) = compile(b"b+", br"<\&>");
+    let untouched = UNTOUCHED_MASK & 0b1111;
+    for as_bytes in [false, true] {
+        let column = arg_of(&datums, &bytes, as_bytes);
+        for (n, length) in [(0, 77 + 8), (1, 75 + 6)] {
+            // The longest string in place has 73 bytes: two words.
+            let short = regexp_find_from(&compiled, &column, &rows, 0, (0, n), 1, !0, 4);
+            assert_eq!(short.code, Code::InvalidArgument);
+            assert!(short.message.contains("scratch"), "{}", short.message);
+            assert_eq!(short.length, usize::MAX);
+            assert_eq!(
+                [
+                    short.non_nulls,
+                    short.rest,
+                    short.unfinished,
+                    short.given_up
+                ],
+                [[untouched]; 4]
+            );
+            let found = regexp_find_from(&compiled, &column, &rows, 0, (0, n), 2, !0, 4);
+            assert_eq!(found.code, Code::Ok, "{}", found.message);
+            assert_eq!((found.non_nulls[0], found.rest[0]), (0b101, 0));
+            assert_eq!(found.length, length);
+            let answered = found.answered(&rows);
+            let write = |word, words, buffer_len| {
+                regexp_write_from(
+                    &compiled,
+                    &column,
+                    &answered,
+                    word,
+                    (0, n),
+                    words,
+                    !0,
+                    length,
+                    buffer_len,
+                )
+            };
+            for (words, buffer_len, what) in [(1, length, "scratch"), (2, length - 1, "buffer")] {
+                let (code, message, buffer, ends) = write(0, words, buffer_len);
+                assert_eq!(code, Code::InvalidArgument);
+                assert!(message.contains(what), "{message}");
+                assert!(buffer.iter().all(|&byte| byte == 0xAA));
+                assert!(ends.iter().all(|&end| end == UNTOUCHED_END));
+            }
+            let (code, message, buffer, ends) = write(0, 2, length);
+            assert_eq!(code, Code::Ok, "{message}");
+            let (first, second) = if n == 0 {
+                (format!("a<{long}>c<b>"), "a<b>c<b>")
+            } else {
+                (format!("a<{long}>cb"), "a<b>cb")
+            };
+            assert_eq!(&buffer[..ends[0]], first.as_bytes());
+            assert_eq!(&buffer[ends[0]..ends[2]], second.as_bytes());
+            assert_eq!(
+                (ends[1], ends[3], ends[2]),
+                (UNTOUCHED_END, UNTOUCHED_END, length)
+            );
+            assert!(buffer[length..].iter().all(|&byte| byte == 0xAA));
+            // Word 1 of a mask of 4 rows.
+            let past = regexp_find_from(&compiled, &column, &rows, 1, (0, n), 2, !0, 4);
+            assert_eq!(
+                (past.code, past.length),
+                (Code::InvalidArgument, usize::MAX)
+            );
+            let (code, _, buffer, ends) = write(1, 2, length);
+            assert_eq!(code, Code::InvalidArgument);
+            assert!(buffer.iter().all(|&byte| byte == 0xAA));
+            assert!(ends.iter().all(|&end| end == UNTOUCHED_END));
+            // Masks of 3 rows for a selection of 4.
+            let other = regexp_find_from(&compiled, &column, &rows, 0, (0, n), 2, !0, 3);
+            assert_eq!(
+                (other.code, other.length),
+                (Code::InvalidArgument, usize::MAX)
+            );
+            // A null compiled value, what a refused pattern gives.
+            let null = Compiled(ptr::null_mut());
+            let nothing = regexp_find_from(&null, &column, &rows, 0, (0, n), 2, !0, 4);
+            assert_eq!(
+                (nothing.code, nothing.length),
+                (Code::InvalidArgument, usize::MAX)
+            );
+            assert_eq!(nothing.non_nulls, [untouched]);
+            let (code, _, buffer, ends) =
+                regexp_write_from(&null, &column, &answered, 0, (0, n), 2, !0, length, length);
+            assert_eq!(code, Code::InvalidArgument);
+            assert!(buffer.iter().all(|&byte| byte == 0xAA));
+            assert!(ends.iter().all(|&end| end == UNTOUCHED_END));
+        }
+        // The find of the first match, the write of every one: its
+        // results of 85 bytes pass the buffer of 81.
+        let found = regexp_find_from(&compiled, &column, &rows, 0, (0, 1), 2, !0, 4);
+        let answered = found.answered(&rows);
+        let (code, message, buffer, _) = regexp_write_from(
+            &compiled,
+            &column,
+            &answered,
+            0,
+            (0, 0),
+            2,
+            !0,
+            found.length,
+            found.length,
+        );
+        assert_eq!(code, Code::InvalidArgument);
+        assert!(message.contains("buffer"), "{message}");
+        assert!(buffer[found.length..].iter().all(|&byte| byte == 0xAA));
     }
 }
