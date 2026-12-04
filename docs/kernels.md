@@ -576,7 +576,8 @@ alone, `textregexsubstr`, `textregexeq`, `textregexne` or
 raises its errors; then the crate compiles it, and computes its rows a
 word at a time, in calls of the crate each within a budget of
 `tessera.regexp_call_budget` thousand steps (125 506 by default, a
-setting of [nodes.md](nodes.md) the step reads by its name once a call):
+setting of [nodes.md](nodes.md) the step reads once a call, found by its
+name once a backend):
 a call over the word, then again, with a new budget, from the first row
 a call did not finish, each row alone once a call over several rows has
 finished none, so that a word ends after a call a string and one more at

@@ -206,10 +206,11 @@ Refused:
 
 The step reads the flags' bytes, the start and `N` from the call's
 scalars before it looks up its entry, a comparison of a few bytes a
-batch. A start of 1 and an `N` of 1 are the form without flags: the
-step calls the find of today, whose call over a batch keeps its check
-of a literal every match holds over sixteen strings. Every other start
-and `N` go to the find from a start.
+batch; `regexp_replace(text, text, text)` has none, and its call goes
+to the find of today past them. A start of 1 and an `N` of 1 are the
+form without flags: the step calls the find of today, whose call over
+a batch keeps its check of a literal every match holds over sixteen
+strings. Every other start and `N` go to the find from a start.
 
 ### The cache: one use with regexp_replace of three arguments
 
@@ -510,8 +511,14 @@ of its work.
   defined in `nodes/module.c` beside `tessera.regexp_compile_rows`,
   before the prefix `tessera` is reserved, and named in the table of
   settings of `docs/nodes.md` as a second one that changes no plan. The
-  step reads it by its name, as it reads the other, once a call of the
-  step, and takes the default without the nodes' module. Its default is
+  step reads its value once a call of the step, through the address of
+  the integer the nodes' module defines, which it finds by the name once
+  a backend, by `find_option` of the core's `utils/guc_tables.h`: a
+  `SET` takes effect at the next call, and a call reads a word of
+  memory, where a lookup by the name and a parse of the value cost some
+  40 instructions a row. Without the nodes' module, or while the name is
+  a placeholder that a `SET` made before the module loaded, the step
+  takes the default and looks again at the next call. Its default is
   125 506, some 125 million steps: a call over a word should end within
   about a second on the target machine, so the default is a second's
   cycles on that machine divided by the most cycles a step that the
@@ -608,7 +615,8 @@ of its work.
   core with no second call.
 - **A word in several calls.** When a call's budget runs out, the rest
   of the word does not go to the core. The entry point says which rows
-  it did not finish; the step turns its loop, where a cancel takes
+  it did not finish, none at once where it answered every row, with no
+  look over them; the step turns its loop, where a cancel takes
   effect, and calls the crate again from the first row it did not
   finish, with a new budget. Only a string that a whole budget does not
   finish alone, in a call over it alone, goes to the core's function,
@@ -732,6 +740,14 @@ of its work.
   of a subscript sums the size of the whole array as above, for every
   `n`, before it gives the piece, and raises the same error.
   `substring` keeps its path: `textregexsubstr` builds no array.
+- **The size once a word.** No piece is longer than its string, so
+  where an array of the word's longest string, each piece as long as
+  that string, fits the limit, no row's array can pass it: the step
+  checks that once for the word and sums no row's pieces, of an array
+  or of a subscript, where the sum of each row cost some 47
+  instructions a row of a subscript. A word where one could pass it
+  sums each row's pieces as above, in the same order and with the same
+  errors.
 
 Refused:
 

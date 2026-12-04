@@ -126,8 +126,12 @@ fn gather<'a>(
 
 /// The rows of the strings of a word from its `answered`th on, the
 /// strings gathered in the order of their rows, `rows`: those a call
-/// that answered the first `answered` of them did not finish.
+/// that answered the first `answered` of them did not finish, none at
+/// once where it answered them all.
 fn not_finished(rows: u64, answered: usize) -> u64 {
+    if answered >= rows.count_ones() as usize {
+        return 0;
+    }
     ones(rows)
         .nth(answered)
         .map_or(0, |bit| rows & (u64::MAX << bit))
