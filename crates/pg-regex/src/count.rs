@@ -26,15 +26,15 @@ std::thread_local! {
 }
 
 /// Adds work to this thread's count.
-pub(crate) fn add(steps: usize, words: usize) {
+pub(crate) fn add(steps: u64, words: u64) {
     COUNT.with(|count| {
         let Count {
             steps: all_steps,
             words: all_words,
         } = count.get();
         count.set(Count {
-            steps: all_steps + steps as u64,
-            words: all_words + words as u64,
+            steps: all_steps + steps,
+            words: all_words + words,
         });
     });
 }
@@ -58,15 +58,15 @@ pub fn counted<T>(calls: impl FnOnce() -> T) -> (T, Count) {
 /// `haystacks`: each of its walks over a string takes a step a byte and
 /// one at the end, and each concatenation passes twice at most over the
 /// words of a string's bits, to clear them and to look down them for
-/// candidates.
+/// candidates, which are counted over the strings together, a word for
+/// each 64 of their bytes and one a string, as `find_batch` counts them
+/// to know whether a budget covers the call.
 #[must_use]
 pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
     let (walks, passes) = regex.engine.walks();
     let bytes: u64 = haystacks.iter().map(|hay| hay.len() as u64 + 1).sum();
-    let words: u64 = haystacks
-        .iter()
-        .map(|hay| Regex::scratch_words(hay.len()) as u64)
-        .sum();
+    let strings = haystacks.len() as u64;
+    let words = (bytes - strings) / 64 + strings;
     Count {
         steps: walks * bytes,
         words: passes * words,
@@ -794,6 +794,90 @@ mod tests {
         assert_eq!(sized(&many, u64::MAX), (1, 1201));
         assert_eq!(write_within(&many, 1201), (Ok(()), b"x".repeat(600), 1201));
         assert_eq!(write_within(&many, 1200).0, Err(CallError::BudgetSpent));
+    }
+
+    /// The checks of the budget a call of `pattern` over `haystacks` makes
+    /// within `budget`, and the strings it answers.
+    fn checked(pattern: &str, haystacks: &[&[u8]], budget: u64) -> (u64, usize) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        let mut scratch = vec![0; Regex::scratch_words(longest)];
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        let before = crate::search::checks();
+        let answered = regex
+            .find_batch(haystacks, &mut scratch, &mut answers, &mut { budget })
+            .expect("room enough");
+        (crate::search::checks() - before, answered)
+    }
+
+    /// A batch of strings of at most 4 KiB whose most work, the bound the
+    /// crate promises, the budget left covers is searched with no check of
+    /// the budget, as none could find it spent; a step less, or a string
+    /// of one byte more, and each unit is checked, every string answered
+    /// either way. The steps charged are the same, as the count's tests of
+    /// a call's work hold.
+    #[test]
+    fn a_covered_batch_unchecked() {
+        let cases: [(&str, &[&[u8]]); 5] = [
+            (
+                r"^https?://(?:www\.)?([^/]+)/.*$",
+                &[b"http://ex.com/path/to/page"],
+            ),
+            ("(a*)(b)", &[b"aaab"]),
+            ("a[^z]*[yw]", &[b"xay", b"za"]),
+            ("^(a)(b)$", &[b"ab", b"a", b""]),
+            // The words of the batch's 126 bytes together, a word for 64
+            // of them and one a string, as the bound counts them.
+            ("^(a*)(a*)$", &[&[b'a'; 63], &[b'a'; 63]]),
+        ];
+        for (pattern, haystacks) in cases {
+            let regex = Regex::new(pattern).expect("a pattern the crate takes");
+            let most = bound(&regex, haystacks);
+            let most = most.steps + most.words;
+            let all = haystacks.len();
+            assert_eq!(checked(pattern, haystacks, most), (0, all), "{pattern:?}");
+            let (checks, answered) = checked(pattern, haystacks, most - 1);
+            assert!(checks > 0 && answered == all, "{pattern:?}");
+        }
+        let short = b"a".repeat(4096);
+        assert_eq!(checked("a+b", &[&short], u64::MAX), (0, 1));
+        let long = b"a".repeat(4097);
+        assert!(checked("a+b", &[&long], u64::MAX).0 > 0);
+    }
+
+    /// A string whose most steps of a sizing the budget left covers,
+    /// which the sizing knows before it visits a part, is measured with no
+    /// check, and a write whose most steps, a step a string and a part and
+    /// a step a byte of its buffer, the budget covers is made with none.
+    /// `x` by `^x` and ten `\&`: the sizing's bound is 42, the string's
+    /// step and ten parts, its byte, the 20 bytes of the text and the byte
+    /// again for each of the ten references, its work 21; the write's
+    /// bound is its work, 21. A step less and each unit is checked: the
+    /// sizing at 41 still measures the string, and the write at 20 runs
+    /// out. A sizing at no budget of a replacement of a million `\9`
+    /// makes one check, before the string's step, and visits no part.
+    #[test]
+    fn a_covered_replacement_unchecked() {
+        let ten = r"\&".repeat(10);
+        let before = crate::search::checks();
+        assert_eq!(sized(&ten, 42), (1, 21));
+        assert_eq!(write_within(&ten, 21), (Ok(()), b"x".repeat(10), 21));
+        assert_eq!(crate::search::checks(), before);
+        assert_eq!(sized(&ten, 41), (1, 21));
+        assert!(crate::search::checks() > before);
+        assert_eq!(write_within(&ten, 20).0, Err(CallError::BudgetSpent));
+        let million = r"\9".repeat(1_000_000);
+        let (checks, visits) = (crate::search::checks(), crate::replace::visits());
+        assert_eq!(sized(&million, 0), (0, 0));
+        let after = crate::replace::visits();
+        assert_eq!(
+            (
+                crate::search::checks() - checks,
+                after.0 - visits.0,
+                after.1 - visits.1
+            ),
+            (1, 0, 0)
+        );
     }
 
     /// A pattern compiled without groups has no concatenation: a call

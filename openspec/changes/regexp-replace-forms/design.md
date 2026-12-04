@@ -570,6 +570,47 @@ of its work.
   work without a step, a scan of nothing left of the string, a piece of
   no bytes or a look down with no word to pass, is not checked, so that
   a budget of exactly a call's work answers all its strings too.
+- **One check where the budget covers the work.** A check before each
+  unit is a load and a branch, and a way out of each walk and division;
+  over short strings of many units it cost some 50 instructions a row
+  of a match with two groups. Where what is left covers the most steps
+  the units can take, known before they start, no unit could find the
+  budget spent, so the crate checks once before them and charges each
+  unit as before: `find_batch` before a batch of strings of at most 4
+  KiB whose bound of work, which their lengths give (for each walk of
+  the pattern a step a byte and one a string, and for each pass over the
+  words a word for each 64 bytes of the strings together and one a
+  string, the bound the crate documents and its tests hold), the budget
+  covers;
+  `Replacement::length` before a string, whose most steps it knows
+  before it visits a part (its step and its parts, its bytes, the
+  replacement's text, and the string again for each reference to a
+  group), so that a string not covered is sized once, its units checked;
+  and `write` before the call, its most steps a step a string and a part
+  of each and a step a byte of its buffer. A piece past the buffer,
+  which only a length other than the sizing's brings, ends the write
+  there with no copy made again: the covered pass counts the steps of
+  its units in a checked write's order, so it charges the steps before
+  that piece and gives a checked write's error, the budget spent where
+  they reach it, else the buffer too small. The bounds are counted past
+  `usize`, a string's in `u128` and a batch's in `u64`, one past it
+  covering nothing, so that a target of 32 bits gets no false cover. The
+  answers, the steps and the strings finished are those of a check
+  before each unit, and the bound of a call, its budget and one unit,
+  holds as it was. The 4 KiB keep the bound's own error small: a search
+  left unchecked over a string longer than its bound says, were the
+  bound ever wrong, would pass the budget by some milliseconds at most.
+  The search of a covered batch is a copy of its own with no check, out
+  of line, and the checked search of a string is out of line too, a call
+  a string only where the budget does not cover the batch: inlined
+  together, or the checked one in the loop over the strings, the copies
+  kept a walk's values on the stack, a load a byte more. The walk back
+  that finds the leftmost start, whose values both copies held on the
+  stack, two loads a byte more, is a function of its own too.
+  Two walks, `forward_to_end` and `forward_within`, charge their steps
+  from a plain start, where the others take it through `black_box`: in
+  those two loops the compiler keeps no second index, and the start
+  stays out of memory.
 - **The crate.** `find_batch` takes the budget, `&mut u64`, which it
   lessens, and returns the count of strings it answered, from the
   first; `find` takes it too and gives `CallError::BudgetSpent` when it
@@ -784,6 +825,16 @@ Refused:
   keeps its calls whole.
 - **A budget in the step by the bytes of a word.** The step does not
   see the crate's steps; a pattern of many groups costs many steps a
+  byte.
+- **Coarser units, the work of a string charged as one unit.** A unit
+  could then pass the bound of A4 over a long string with a long
+  replacement; a check skipped only where the budget covers the work
+  keeps the units and their bound.
+- **The check made once a string of the search.** The bound of each
+  string and the call of a copy out of line cost the short strings of a
+  filter more than their checks, some 11 instructions a row.
+- **The start of every walk charged without `black_box`.** The walks
+  forward and back then keep a second index, an instruction more a
   byte.
 
 ### The replacement of every match
@@ -1566,6 +1617,10 @@ of arguments in `runtime/expr.c`. No crate gains a dependency.
   going to the core's function and the rows of the earlier calls
   keeping the crate's results ("A word's results within one
   allocation").
+- 2026-12-04, on the cost of the budget on the old paths: the units of
+  the budget, and where `pg-regex` checks it, may change, as the crate
+  is not published yet; the steps charged stay as they are, so the
+  default of the setting holds.
 
 ## Accepted after a count
 

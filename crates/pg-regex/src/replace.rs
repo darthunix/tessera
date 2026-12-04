@@ -3,7 +3,7 @@
 //! replaced.
 
 use crate::Regex;
-use crate::search::{CallError, Captures, charge, check};
+use crate::search::{CallError, Captures, charge, charge_steps, check};
 
 /// A part of a replacement: bytes of its text, or the piece of a group,
 /// 0 for the whole match.
@@ -11,6 +11,20 @@ use crate::search::{CallError, Captures, charge, check};
 enum Part {
     Text { start: usize, end: usize },
     Group(usize),
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The parts of a replacement a sizing or a write visited on this
+    /// thread, and the bytes of the pieces it gave, for the tests of what
+    /// a call does before its budget or its buffer stops it.
+    static VISITS: core::cell::Cell<(u64, u64)> = const { core::cell::Cell::new((0, 0)) };
+}
+
+/// The parts visited and the bytes given on this thread so far.
+#[cfg(test)]
+pub(crate) fn visits() -> (u64, u64) {
+    VISITS.with(core::cell::Cell::get)
 }
 
 /// Adds bytes of the text, joined to bytes of the text right before.
@@ -85,6 +99,8 @@ fn push_text(parts: &mut Vec<Part>, start: usize, end: usize) {
 pub struct Replacement {
     text: Box<[u8]>,
     parts: Box<[Part]>,
+    /// The parts that are references to groups.
+    groups: usize,
 }
 
 impl Replacement {
@@ -145,9 +161,14 @@ impl Replacement {
             };
         }
         push_text(&mut parts, at, bytes.len());
+        let groups = parts
+            .iter()
+            .filter(|part| matches!(part, Part::Group(_)))
+            .count();
         Replacement {
             text: bytes.into(),
             parts: parts.into(),
+            groups,
         }
     }
 
@@ -161,11 +182,14 @@ impl Replacement {
     /// `hay` and its answer, in order: the string itself without a match;
     /// else the bytes before the match, the replacement, the bytes after.
     /// An answer that is not one of `hay`'s, its bounds past the string,
-    /// gives the string itself, and a group's piece past it nothing. The
+    /// gives the string itself, and a group's piece past it nothing.
+    /// The first error of the budget or of `emit` ends the string. The
     /// string's step, each part's and each piece that is not empty are
-    /// units of the call's `budget`, a piece charged a step a byte; the
-    /// first error of the budget or of `emit` ends the string.
-    fn pieces(
+    /// units, a piece a step a byte: `CHECKED`, each is checked against
+    /// the call's `budget` and charged to it; else their steps are added
+    /// to `budget`, a count of them that the caller charges, up to the
+    /// piece `emit` failed on.
+    fn pieces<const CHECKED: bool>(
         &self,
         hay: &[u8],
         answer: &Captures,
@@ -175,25 +199,40 @@ impl Replacement {
         let whole = answer
             .get(0)
             .filter(|range| range.end <= hay.len() && range.start <= range.end);
-        check(budget)?;
-        charge(budget, 1);
+        step::<CHECKED>(budget)?;
         let Some(whole) = whole else {
-            return piece(hay, budget, &mut emit);
+            return piece::<CHECKED>(hay, budget, &mut emit);
         };
-        piece(&hay[..whole.start], budget, &mut emit)?;
+        piece::<CHECKED>(&hay[..whole.start], budget, &mut emit)?;
         for part in &self.parts {
-            check(budget)?;
-            charge(budget, 1);
+            #[cfg(test)]
+            VISITS.with(|visits| visits.set((visits.get().0 + 1, visits.get().1)));
+            step::<CHECKED>(budget)?;
             match *part {
-                Part::Text { start, end } => piece(&self.text[start..end], budget, &mut emit)?,
+                Part::Text { start, end } => {
+                    piece::<CHECKED>(&self.text[start..end], budget, &mut emit)?;
+                }
                 Part::Group(group) => {
                     if let Some(bytes) = answer.get(group).and_then(|range| hay.get(range)) {
-                        piece(bytes, budget, &mut emit)?;
+                        piece::<CHECKED>(bytes, budget, &mut emit)?;
                     }
                 }
             }
         }
-        piece(&hay[whole.end..], budget, &mut emit)
+        piece::<CHECKED>(&hay[whole.end..], budget, &mut emit)
+    }
+
+    /// The most steps the replaced string of a string of `length` bytes
+    /// takes, known without a visit of the parts: its step and a step a
+    /// part, and its bytes, at most the string's, the replacement's text
+    /// and, for each reference to a group, the string again. In `u128`,
+    /// which no such sum passes, and which no budget of `u64` covers
+    /// where it passes `u64`.
+    fn most_steps(&self, length: usize) -> u128 {
+        (self.groups as u128 + 1) * length as u128
+            + self.text.len() as u128
+            + self.parts.len() as u128
+            + 1
     }
 
     /// The bytes of the strings `regexp_replace` returns for `haystacks`
@@ -221,11 +260,17 @@ impl Replacement {
     /// the string itself without a match. The budget is checked before each
     /// unit, and the unit does not start where nothing is left; its steps
     /// are charged after it. A piece of no bytes is no unit, so no check
-    /// comes after the last step of a call. So the call does at most its
-    /// budget and one
-    /// unit, a unit at most the larger of one more step than the longest
-    /// string has bytes and the replacement's longest run of text; and a
-    /// budget of at least the call's steps measures every string. The
+    /// comes after the last step of a call. Before it visits a part of a
+    /// string the call knows the most steps the string can take: its step
+    /// and a step a part, and its bytes, at most the string's, the
+    /// replacement's text and the string again for each reference to a
+    /// group. Where what is left covers them, it checks the budget once for
+    /// the string and charges the steps it took together, as none of its
+    /// units could find the budget spent. So the call does at most its
+    /// budget and one unit, a unit at
+    /// most the larger of one more step than the longest string has bytes
+    /// and the replacement's longest run of text; and a budget of at least
+    /// the call's steps measures every string. The
     /// length is then that of the strings measured, and a caller measures
     /// the rest with a new budget, from the first string not measured: the
     /// work done on that string is lost, as for `find_batch`.
@@ -249,15 +294,22 @@ impl Replacement {
         }
         let mut length: usize = 0;
         for (count, (hay, answer)) in haystacks.iter().zip(answers).enumerate() {
-            let mut one: usize = 0;
-            let measured = self.pieces(hay, answer, budget, |piece| {
-                one = one.saturating_add(piece.len());
+            let mut one: u64 = 0;
+            let mut add = |piece: &[u8]| {
+                one = one.saturating_add(piece.len() as u64);
                 Ok(())
-            });
-            if measured.is_err() {
+            };
+            // Where the most steps of the string, known before a part is
+            // visited, fit what is left, no unit could find the budget
+            // spent: none is checked, and the steps are charged together.
+            if self.most_steps(hay.len()) <= u128::from(*budget) {
+                let mut steps = 0;
+                self.pieces::<false>(hay, answer, &mut steps, &mut add)?;
+                charge_steps(budget, steps);
+            } else if self.pieces::<true>(hay, answer, budget, &mut add).is_err() {
                 return Ok((length, count));
             }
-            length = length.saturating_add(one);
+            length = length.saturating_add(usize::try_from(one).unwrap_or(usize::MAX));
         }
         Ok((length, haystacks.len()))
     }
@@ -285,7 +337,16 @@ impl Replacement {
     /// steps and the units of [`length`](Replacement::length), its copies
     /// a step a byte: a write given the length and the budget its sizing
     /// found and took, over the same strings and answers, takes the same
-    /// steps, and so writes every string.
+    /// steps, and so writes every string. Where what is left covers the
+    /// most steps the call can take, a step a string and a step a part of
+    /// the replacement for each, and a step a byte of `buffer`, which holds
+    /// every byte it writes, the call checks the budget once, before the
+    /// first string, and charges the steps it took after the last. A piece
+    /// past the buffer, which only a length other than the sizing's
+    /// brings, then ends the call as it ends a write that checks each
+    /// unit: the steps before that piece charged, and
+    /// [`CallError::BudgetSpent`] where they reach the budget, else
+    /// [`CallError::BufferTooSmall`].
     ///
     /// # Errors
     ///
@@ -313,9 +374,49 @@ impl Replacement {
         if buffer.len() < length {
             return Err(CallError::BufferTooSmall);
         }
+        // The most steps the call can take, a step a string and a step a
+        // part of each, and a step a byte of the buffer, which holds every
+        // byte it writes: where the budget left covers them, no unit could
+        // find it spent, and none is checked.
+        let strings = haystacks.len() as u64;
+        let most = strings
+            .checked_mul(self.parts.len() as u64 + 1)
+            .and_then(|most| most.checked_add(buffer.len() as u64));
+        if most.is_some_and(|most| most <= *budget) {
+            let mut steps = 0;
+            let copied = self.copies::<false>(haystacks, answers, buffer, ends, &mut steps);
+            // A piece past the buffer, as arguments other than the
+            // sizing's can bring, ends it with the steps before that piece
+            // counted, which never pass the budget: a write that checks
+            // each unit charges the same, and fails there too, or, where
+            // they reach the budget, finds it spent at that piece first.
+            let spent = copied.is_err() && steps >= *budget;
+            charge_steps(budget, steps);
+            return if spent {
+                Err(CallError::BudgetSpent)
+            } else {
+                copied
+            };
+        }
+        self.copies::<true>(haystacks, answers, buffer, ends, budget)
+    }
+
+    /// The copies of [`write`](Replacement::write), its arguments
+    /// checked: the strings written one after another from the buffer's
+    /// start, each unit, as [`pieces`](Replacement::pieces) has it,
+    /// checked and charged to `budget`, `CHECKED`, or its steps added to
+    /// it.
+    fn copies<const CHECKED: bool>(
+        &self,
+        haystacks: &[&[u8]],
+        answers: &[Captures],
+        buffer: &mut [u8],
+        ends: &mut [usize],
+        budget: &mut u64,
+    ) -> Result<(), CallError> {
         let mut written = 0;
         for ((hay, answer), end) in haystacks.iter().zip(answers).zip(ends) {
-            self.pieces(hay, answer, budget, |piece| {
+            let copy = |piece: &[u8]| {
                 // Within the buffer, as `written` is: no sum overflows.
                 let place = buffer
                     .get_mut(written..written + piece.len())
@@ -323,7 +424,8 @@ impl Replacement {
                 place.copy_from_slice(piece);
                 written += piece.len();
                 Ok(())
-            })?;
+            };
+            self.pieces::<CHECKED>(hay, answer, budget, copy)?;
             *end = written;
         }
         Ok(())
@@ -476,32 +578,47 @@ impl Replacement {
             charge(budget, 1);
             // The match is at or after the place of its search, the end of
             // the one before.
-            piece(&haystack[copied..whole.start], budget, &mut emit)?;
+            piece::<true>(&haystack[copied..whole.start], budget, &mut emit)?;
             // The loop of the parts of `pieces`, written again: shared, it
             // changed the machine code of `length` and `write`.
             for part in &self.parts {
                 check(budget)?;
                 charge(budget, 1);
                 match *part {
-                    Part::Text { start, end } => piece(&self.text[start..end], budget, &mut emit)?,
+                    Part::Text { start, end } => {
+                        piece::<true>(&self.text[start..end], budget, &mut emit)?;
+                    }
                     Part::Group(group) => {
                         if let Some(bytes) = answer.get(group).and_then(|range| haystack.get(range))
                         {
-                            piece(bytes, budget, &mut emit)?;
+                            piece::<true>(bytes, budget, &mut emit)?;
                         }
                     }
                 }
             }
             copied = whole.end;
         }
-        piece(&haystack[copied..], matches.budget, &mut emit)
+        piece::<true>(&haystack[copied..], matches.budget, &mut emit)
     }
 }
 
-/// Gives `emit` one piece of a replaced string, a unit of the call's
-/// `budget` charged a step a byte; a piece of no bytes does no step and is
-/// no unit.
-fn piece(
+/// The step of a string or of a part, a unit: `CHECKED`, checked against
+/// the call's `budget` and charged to it; else added to `budget`, a count.
+fn step<const CHECKED: bool>(budget: &mut u64) -> Result<(), CallError> {
+    if CHECKED {
+        check(budget)?;
+        charge(budget, 1);
+    } else {
+        *budget += 1;
+    }
+    Ok(())
+}
+
+/// Gives `emit` one piece of a replaced string, a unit of a step a byte
+/// once given: `CHECKED`, checked against the call's `budget` and charged
+/// to it; else added to `budget`, a count. A piece of no bytes does no
+/// step and is no unit.
+fn piece<const CHECKED: bool>(
     bytes: &[u8],
     budget: &mut u64,
     emit: &mut impl FnMut(&[u8]) -> Result<(), CallError>,
@@ -509,9 +626,17 @@ fn piece(
     if bytes.is_empty() {
         return Ok(());
     }
-    check(budget)?;
+    if CHECKED {
+        check(budget)?;
+    }
     emit(bytes)?;
-    charge(budget, bytes.len());
+    #[cfg(test)]
+    VISITS.with(|visits| visits.set((visits.get().0, visits.get().1 + bytes.len() as u64)));
+    if CHECKED {
+        charge(budget, bytes.len());
+    } else {
+        *budget += bytes.len() as u64;
+    }
     Ok(())
 }
 
@@ -658,6 +783,172 @@ mod tests {
         }
     }
 
+    /// The most steps of a replaced string, known without a visit of the
+    /// parts, past `usize` on any target: `a\1` over a string as long as
+    /// `usize` counts, its step and two parts, the string, the three bytes
+    /// of the text and the string again for its one reference. Past what
+    /// 32 bits hold and past `u64` where `usize` has 64 bits: the same
+    /// over 2^40 bytes.
+    #[test]
+    fn the_most_steps_of_a_string() {
+        let replacement = Replacement::new(r"a\1");
+        let longest = usize::MAX as u128;
+        assert_eq!(replacement.most_steps(usize::MAX), 2 * longest + 6);
+        assert!(replacement.most_steps(usize::MAX) > longest);
+        #[cfg(target_pointer_width = "64")]
+        {
+            let most = 3 + (1_u128 << 40) + 3 + (1_u128 << 40);
+            assert_eq!(replacement.most_steps(1_usize << 40), most);
+            assert!(replacement.most_steps(usize::MAX) > u128::from(u64::MAX));
+            let two = Replacement::new(r"\1\2");
+            assert!(two.most_steps(usize::MAX / 2 + 1) > u128::from(u64::MAX));
+        }
+    }
+
+    /// A write whose budget covers its most steps but whose buffer, given
+    /// a length other than its sizing's, is too short ends at the piece
+    /// past the buffer with the error and the budget a write that checks
+    /// each unit leaves, and does not copy again: `x` by `^x` and 1 000
+    /// `\&`, given the length 999, a buffer of 999 bytes and the budget
+    /// 2 000, its most steps, visits the 1 000 parts once and copies 999
+    /// bytes; the steps before the last piece reach the budget, so the
+    /// budget is spent, as for a write that checks each unit.
+    #[test]
+    fn a_covered_write_past_its_buffer() {
+        let regex = Regex::new("^x").expect("a pattern of the forms");
+        let haystacks: [&[u8]; 1] = [b"x"];
+        let mut answers = [Captures::default()];
+        regex
+            .find_batch(&haystacks, &mut [0], &mut answers, &mut { u64::MAX })
+            .expect("room enough");
+        let replacement = Replacement::new(&r"\&".repeat(1000));
+        for (budget, error, left) in [
+            (2000, CallError::BudgetSpent, 0),
+            (u64::MAX, CallError::BufferTooSmall, u64::MAX - 2000),
+        ] {
+            let mut buffer = vec![b'.'; 999];
+            let mut budget = budget;
+            let before = super::visits();
+            assert_eq!(
+                replacement.write(
+                    &haystacks,
+                    &answers,
+                    999,
+                    &mut buffer,
+                    &mut [9],
+                    &mut budget
+                ),
+                Err(error)
+            );
+            let after = super::visits();
+            assert_eq!((after.0 - before.0, after.1 - before.1), (1000, 999));
+            assert_eq!((buffer, budget), (b"x".repeat(999), left));
+        }
+    }
+
+    /// What a write of `replacement` over `haystacks` matched by `^x`,
+    /// given `length`, a buffer of `room` dots, `ends` of 9 and `budget`,
+    /// ends with: its result, the budget left, the buffer, the ends, the
+    /// steps it charged and the parts and bytes it visited; by `write`,
+    /// whose budget covers its most steps here, and by the copies that
+    /// check each unit, on the same arguments.
+    #[allow(clippy::type_complexity, reason = "the outcome of a test")]
+    fn written_both(
+        replacement: &str,
+        haystacks: &[&[u8]],
+        length: usize,
+        room: usize,
+        budget: u64,
+    ) -> [(
+        Result<(), CallError>,
+        u64,
+        Vec<u8>,
+        Vec<usize>,
+        u64,
+        (u64, u64),
+    ); 2] {
+        let regex = Regex::new("^x").expect("a pattern of the forms");
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        regex
+            .find_batch(haystacks, &mut [0], &mut answers, &mut { u64::MAX })
+            .expect("room enough");
+        let replacement = Replacement::new(replacement);
+        [false, true].map(|checked| {
+            let (mut buffer, mut ends, mut left) =
+                (vec![b'.'; room], vec![9; haystacks.len()], budget);
+            let before = super::visits();
+            let (done, count) = crate::count::counted(|| {
+                if checked {
+                    replacement.copies::<true>(
+                        haystacks,
+                        &answers,
+                        &mut buffer,
+                        &mut ends,
+                        &mut left,
+                    )
+                } else {
+                    replacement.write(
+                        haystacks,
+                        &answers,
+                        length,
+                        &mut buffer,
+                        &mut ends,
+                        &mut left,
+                    )
+                }
+            });
+            let after = super::visits();
+            let visits = (after.0 - before.0, after.1 - before.1);
+            (done, left, buffer, ends, count.steps, visits)
+        })
+    }
+
+    /// A covered write that fails at the tail of its second string: `x`
+    /// and `xy` by `^x` and `a`, whose strings are `a` and `ay`, given the
+    /// length 2 and a buffer of 2 bytes. The first string's end is set,
+    /// the second's left; `y` does not fit, after the steps of both
+    /// strings, both parts and both `a`, 6, which a write that checks each
+    /// unit charges and ends at the same way.
+    #[test]
+    fn a_covered_write_past_its_buffer_in_a_tail() {
+        let [covered, checked] = written_both("a", &[b"x", b"xy"], 2, 2, 100);
+        assert_eq!(
+            covered,
+            (
+                Err(CallError::BufferTooSmall),
+                94,
+                b"aa".to_vec(),
+                vec![1, 9],
+                6,
+                (2, 2)
+            )
+        );
+        assert_eq!(checked, covered);
+    }
+
+    /// Both limits at once, a budget left: `x` and `x` by `^x` and
+    /// `abcd`, given the length 6, a buffer of 6 bytes and the budget 10,
+    /// its most steps. The first `abcd` and its end are written; the
+    /// second does not fit, after 8 steps, the strings' and the parts'
+    /// four and the first piece's four, so 2 are left, as a write that
+    /// checks each unit leaves them.
+    #[test]
+    fn a_covered_write_past_its_buffer_with_budget_left() {
+        let [covered, checked] = written_both("abcd", &[b"x", b"x"], 6, 6, 10);
+        assert_eq!(
+            covered,
+            (
+                Err(CallError::BufferTooSmall),
+                2,
+                b"abcd..".to_vec(),
+                vec![4, 9],
+                8,
+                (2, 4)
+            )
+        );
+        assert_eq!(checked, covered);
+    }
+
     /// A buffer or slots too short: an error, and nothing written.
     #[test]
     fn room_too_small() {
@@ -709,7 +1000,11 @@ mod tests {
     /// A write given a length other than its sizing's checks each piece
     /// against the buffer as it copies it: `x` by `^x` and `a\&`, whose
     /// string is `ax`, given the length 1 and a buffer of one byte, writes
-    /// `a` and fails before `x`, the byte past the buffer untouched.
+    /// `a` and fails before `x`, the byte past the buffer untouched. Its
+    /// error and the budget it leaves are those of a write that checks
+    /// each unit, also where the budget covers its most steps, 4: the
+    /// string's step, the two parts and `a`, then `x` past the buffer with
+    /// a budget to spare, or the budget spent first at 4.
     #[test]
     fn a_length_not_its_sizings() {
         let regex = Regex::new("^x").expect("a pattern of the forms");
@@ -723,15 +1018,27 @@ mod tests {
             replacement.length(&haystacks, &answers, &mut { u64::MAX }),
             Ok((2, 1))
         );
-        let mut memory = [b'.'; 2];
-        let mut ends = [9];
-        assert_eq!(
-            replacement.write(&haystacks, &answers, 1, &mut memory[..1], &mut ends, &mut {
-                u64::MAX
-            }),
-            Err(CallError::BufferTooSmall)
-        );
-        assert_eq!((memory, ends), (*b"a.", [9]));
+        for (budget, error, left) in [
+            (u64::MAX, CallError::BufferTooSmall, u64::MAX - 4),
+            (5, CallError::BufferTooSmall, 1),
+            (4, CallError::BudgetSpent, 0),
+        ] {
+            let mut memory = [b'.'; 2];
+            let mut ends = [9];
+            let mut budget = budget;
+            assert_eq!(
+                replacement.write(
+                    &haystacks,
+                    &answers,
+                    1,
+                    &mut memory[..1],
+                    &mut ends,
+                    &mut budget
+                ),
+                Err(error)
+            );
+            assert_eq!((memory, ends, budget), (*b"a.", [9], left));
+        }
         assert_eq!(
             CallError::BudgetSpent.to_string(),
             "the call's budget of steps ran out"
