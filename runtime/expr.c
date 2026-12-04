@@ -1568,6 +1568,7 @@ tess_expr_reads_bytes(const TessExpr *expr, int column)
 {
 	if (expr == NULL)
 		return false;
+	check_stack_depth();
 	/* The first function of a chain over the column, or a filter's predicate. */
 	if (expr->column == column && expr->choice == NULL &&
 		(expr->nsteps > 0 ? expr->steps[0].reads_bytes :
@@ -1608,6 +1609,7 @@ cond_reads_bytes(const Cond *cond, int column)
 {
 	if (cond == NULL)
 		return false;
+	check_stack_depth();
 	if (cond->kind == COND_ARRAY && (cond->function->flags & TESS_FUNCTION_BYTES) != 0 &&
 		bare_column(cond->expr, column))
 		return true;
@@ -1626,6 +1628,7 @@ cond_reads_bytes(const Cond *cond, int column)
 static void
 bind_selection(TessExpr *expr, TessRowMask *rows)
 {
+	check_stack_depth();
 	expr->rows = rows;
 	expr->ready = false;
 	for (int index = 0; index < expr->nsteps; index++)
@@ -1640,6 +1643,7 @@ static void
 bind_cond(Cond *cond, TessBatch *batch, ExprContext *econtext,
 		  TessColumnPurpose purpose)
 {
+	check_stack_depth();
 	if (cond->expr != NULL)
 		tess_expr_bind(cond->expr, batch, econtext, purpose);
 	for (int index = 0; index < cond->nargs; index++)
@@ -1652,6 +1656,7 @@ tess_expr_bind(TessExpr *expr, TessBatch *batch, ExprContext *econtext,
 {
 	if (batch == NULL || econtext == NULL)
 		elog(ERROR, "Tessera expression requires a batch and an expression context");
+	check_stack_depth();
 	expr->batch = batch;
 	expr->econtext = econtext;
 	expr->purpose = purpose;
@@ -2074,6 +2079,8 @@ expr_column(TessExpr *expr, bool decimals)
 		}
 		return &expr->result_numerics;
 	}
+	/* Operands and branches recurse: once a batch, as ExecProcNodeFirst. */
+	check_stack_depth();
 	nrows = expr->rows->nrows;
 	ensure_capacity(expr, nrows);
 	/* A first step that reads bytes gets the input so, where offered. */
