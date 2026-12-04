@@ -498,7 +498,7 @@
       check of builds with assertions and the kernels' module tests
       stand for the mutants, which judge Rust alone;
       `.github/scripts/check-specs.sh`
-- [ ] 2.12 `tessera-crosscheck` draws `regexp_replace` with empty flags,
+- [x] 2.12 `tessera-crosscheck` draws `regexp_replace` with empty flags,
       `g` and `gi`, with a start and with a start and `N`, among them a
       start past the strings and an `N` of 0, in outputs and in
       conditions, with the patterns it draws today, in

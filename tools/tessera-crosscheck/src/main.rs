@@ -476,6 +476,7 @@ mod tests {
             settings: Settings {
                 workers: 0,
                 work_mem: "64kB",
+                regexp_call_budget: None,
             },
         };
         let verdict = |off: &str, twin| Verdict {
