@@ -34,7 +34,10 @@ and a collation that is not deterministic SHALL be as the requirement
   many times in a string, match empty, are tied by `^` or `$`, or match
   no string, and replacements with `\1`, `\&` and none
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Every match replaced`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Every match
+  replaced`
 
 #### Scenario: A start and the number of a match
 - **WHEN** queries compute `regexp_replace` of a column with starts of
@@ -43,7 +46,11 @@ and a collation that is not deterministic SHALL be as the requirement
   past a string's matches, with empty flags and with `g`, which a count
   overrides, and with a start and a count that are `NULL`
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/A start and the number
+  of a match`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/A start and the
+  number of a match`
 
 #### Scenario: Flags and arguments left to the core
 - **WHEN** queries compute `regexp_replace` with the flags `i`, `gi`,
@@ -51,7 +58,9 @@ and a collation that is not deterministic SHALL be as the requirement
   and a prepared query whose flags, given by a parameter of a generic
   plan, are `g` at one execution and `i` at the next
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Flags and arguments
+  left to the core`
 
 #### Scenario: The core's errors of the forms
 - **WHEN** a query computes `regexp_replace` with a start of 0, with a
@@ -60,7 +69,9 @@ and a collation that is not deterministic SHALL be as the requirement
   and once over a table with no row
 - **THEN** each first raises the core's error and SQLSTATE, and each
   second raises none
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The core's errors of
+  the forms`
 
 #### Scenario: Strings past the crate's budget of work
 - **WHEN** a query computes `regexp_replace(s, 'x[^y]*z|x', '-', 'g')`
@@ -71,7 +82,12 @@ and a collation that is not deterministic SHALL be as the requirement
   place
 - **THEN** its results are those of the core, and the core's function
   computes both strings
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Strings past the
+  crate's budget of work`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Strings past the
+  crate's budget of work`;
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_forms()`
 
 ### Requirement: The work of a call of the crate
 The setting `tessera.regexp_call_budget`, an integer of at least 1 and
@@ -143,7 +159,9 @@ whatever its value.
   with a start past every string, whose function checks for no cancel
 - **THEN** the query ends with the core's error of a cancel at the turn
   before the next row of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/interrupt_loops.sql::-- spec: regexp-functions/A cancel
+  before a row of the core`
 
 ## MODIFIED Requirements
 

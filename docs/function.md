@@ -144,7 +144,20 @@ replacement that are not columns, as a text value under
 core's `textregexreplace_noopt` has computed its first
 `tessera.regexp_compile_rows` rows in the process, and the core's
 function a row at a time computes what the crate does not take, a
-pattern it refuses among them ([kernels.md](kernels.md), "Text"); and
+pattern it refuses among them ([kernels.md](kernels.md), "Text"); its
+forms with flags, a start and a count, `regexp_replace(text, text, text,
+text)`, `(text, text, text, int4)`, `(text, text, text, int4, int4)` and
+`(text, text, text, int4, int4, text)`, whose flags, start and count are
+not columns either, as text values under the same flag, over the entry
+of the pattern and the replacement they share with `regexp_replace(text,
+text, text)`, as the core compiles the pattern alike for them: the step
+reads the flags, the start and the count for each batch, and the crate
+replaces the match the count names, or every match for a count of 0 and
+for the flag `g` without a count, searched from the start; flags other
+than empty and `g`, such as `i`, a start below 1 and a count below 0
+leave every row to the call's core function, `textregexreplace` or
+`textregexreplace_extended`, which raises its errors, and so does a
+string whose matches pass its own budget of work in the crate; and
 under the same flag, as predicates with a column and a pattern that is
 not a column, `textregexeq` and `textregexne` (`~` and `!~` of text, so
 `SIMILAR TO` and `NOT SIMILAR TO` too), `bpcharregexeq` and

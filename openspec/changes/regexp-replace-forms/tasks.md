@@ -450,7 +450,7 @@
       cargo miri test --locked -p tessera-capi --lib --tests`;
       `.github/scripts/check-specs.sh`; the review the contract of
       bounded calls asks of each new line; the mutants of the diff
-- [ ] 2.11 `kernels/regexp.c`: `regexp_replace` of OIDs 2285, 6253, 6252
+- [x] 2.11 `kernels/regexp.c`: `regexp_replace` of OIDs 2285, 6253, 6252
       and 6251 registered as values of `text` over the use "a
       replacement": the step reads the flags, the start and `N` for each
       batch; leaves every row to the core's function for other flags, a
