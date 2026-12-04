@@ -2469,6 +2469,74 @@ SELECT tessera_test_scan_source_asks();
  datum 0, bytes 254, checked 96, through a projection 64
 (1 row)
 
+-- spec: regexp-functions/The same results at any budget
+-- The budget of a call of the crate, tessera.regexp_call_budget, over the
+-- source's bytes form, the strings of up to 10 000 bytes among them, the
+-- heap's rows against the source's: at 1, which gives the core's
+-- function the strings whose units pass a thousand steps, at 3, which
+-- takes several calls a word, and at the default. regexp_replace without
+-- flags, with g and with a start and a count, a filter by ~ and !~,
+-- regexp_match, its subscript and substring, of patterns computed first
+-- over the table of one row; the forms with g and with a start and a
+-- count are the core's until they are taken, and their interpreter asks
+-- the Datum values of s. At each value, whether the crate gave strings up
+-- to the core's function.
+CREATE FUNCTION regexp_given_up() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_given_up'
+LANGUAGE C STRICT;
+CREATE FUNCTION source_budgets_same(queries text[]) RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    budget text;
+    query text;
+    given int8;
+    outcome text;
+    failures text;
+BEGIN
+    FOREACH budget IN ARRAY ARRAY['1', '3', 'the default'] LOOP
+        IF budget = 'the default' THEN
+            RESET tessera.regexp_call_budget;
+        ELSE
+            PERFORM set_config('tessera.regexp_call_budget', budget, false);
+        END IF;
+        given := regexp_given_up();
+        failures := '';
+        FOREACH query IN ARRAY queries LOOP
+            outcome := source_same(query);
+            IF outcome !~ '^same' THEN
+                failures := failures || query || ' ';
+            END IF;
+        END LOOP;
+        RETURN NEXT format('at %s: %s, %s given up', budget,
+            CASE WHEN failures = '' THEN 'same' ELSE failures END,
+            CASE WHEN regexp_given_up() > given THEN 'strings' ELSE 'none' END);
+    END LOOP;
+END $$;
+SELECT source_budgets_same(ARRAY[
+    'SELECT regexp_replace(s, ''^([0-9]+)(x*)$'', ''<\1>'') AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT regexp_replace(s, ''x+'', ''-'', ''g'') AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT regexp_replace(s, ''x'', ''-'', 2, 3) AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT length(s), count(*) FROM ft_bytes WHERE s ~ ''^4[0-9]?x'' GROUP BY 1',
+    'SELECT length(s), count(*) FROM ft_bytes WHERE s !~ ''x{200}$'' GROUP BY 1',
+    'SELECT regexp_match(s, ''^([0-9]+)(x*)$'') AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT (regexp_match(s, ''^([0-9]+)x''))[1] AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT substring(s FROM ''^([0-9]+)x'') AS k, count(*) FROM ft_bytes GROUP BY 1']);
+         source_budgets_same         
+-------------------------------------
+ at 1: same, strings given up
+ at 3: same, strings given up
+ at the default: same, none given up
+(3 rows)
+
+SELECT tessera_test_scan_source_asks();
+               tessera_test_scan_source_asks                
+------------------------------------------------------------
+ datum 96, bytes 384, checked 384, through a projection 288
+(1 row)
+
+RESET tessera.regexp_call_budget;
+DROP FUNCTION source_budgets_same(text[]);
+DROP FUNCTION regexp_given_up();
 DROP TABLE regexp_warm;
 RESET tessera.regexp_compile_rows;
 ALTER FOREIGN TABLE ft_bytes OPTIONS (SET bytes 'twice');

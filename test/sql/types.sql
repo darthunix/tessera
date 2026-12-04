@@ -891,6 +891,75 @@ SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT types_same($$SELECT substring(u SIMILAR '%#"site[0-9]+#".ru%' ESCAPE '#') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
 SELECT regexp_crate_rows() = :crate_before AS core_computed;
+-- spec: regexp-functions/The budget's values
+-- spec: regexp-functions/The same results at any budget
+-- The setting tessera.regexp_call_budget: its default, 1, and 0 refused
+-- with the core's error of a value out of range; a role's value is read
+-- at the end of the file. Then the same 3000 rows, several batches with
+-- the long compressed value among them, with Tessera on against off, at
+-- 1, which gives the core's function the strings whose units pass a
+-- thousand steps, at 3, which takes several calls a word, and at the
+-- default: regexp_replace without flags, with g and with a start and a
+-- count, a filter by ~, regexp_match, its subscript and substring, each
+-- pattern computed first over the table of one row, so that the crate
+-- computes the rows under test, which a build with assertions compares
+-- with the core's function a row at a time. The forms with g and with a
+-- start and a count are the core's until they are taken. At each value,
+-- whether the crate gave strings up to the core's function.
+SHOW tessera.regexp_call_budget;
+SET tessera.regexp_call_budget = 1;
+SHOW tessera.regexp_call_budget;
+\set VERBOSITY terse
+SET tessera.regexp_call_budget = 0;
+\echo :LAST_ERROR_SQLSTATE
+\set VERBOSITY default
+RESET tessera.regexp_call_budget;
+CREATE FUNCTION regexp_given_up() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_given_up'
+LANGUAGE C STRICT;
+CREATE FUNCTION types_budgets_same(queries text[]) RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    budget text;
+    query text;
+    given int8;
+    failures text;
+BEGIN
+    FOREACH budget IN ARRAY ARRAY['1', '3', 'the default'] LOOP
+        IF budget = 'the default' THEN
+            RESET tessera.regexp_call_budget;
+        ELSE
+            PERFORM set_config('tessera.regexp_call_budget', budget, false);
+        END IF;
+        given := regexp_given_up();
+        failures := '';
+        FOREACH query IN ARRAY queries LOOP
+            IF types_same(query) <> 'same' THEN
+                failures := failures || query || ' ';
+            END IF;
+        END LOOP;
+        RETURN NEXT format('at %s: %s, %s given up', budget,
+            CASE WHEN failures = '' THEN 'same' ELSE failures END,
+            CASE WHEN regexp_given_up() > given THEN 'strings' ELSE 'none' END);
+    END LOOP;
+END $$;
+SELECT types_regexp_warm(ARRAY[['([0-9]+)', '<\1>'], ['[a-z]+', '#']]);
+SELECT types_match_warm(ARRAY['([0-9]+)', '(ab)+$']);
+SELECT count(*) FROM types_re_warm WHERE u ~ '[a-z]+[0-9]+' OR u ~ '(ab)+$';
+SELECT types_budgets_same(ARRAY[
+    $$SELECT regexp_replace(u, '([0-9]+)', '<\1>') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$,
+    $$SELECT regexp_replace(u, '[a-z]+', '#') AS k, count(*) FROM types_re GROUP BY 1$$,
+    $$SELECT regexp_replace(u, '[a-z]+', '#', 'g') AS k, count(*) FROM types_re GROUP BY 1$$,
+    $$SELECT regexp_replace(u, '[a-z]+', '#', 3, 2) AS k, count(*) FROM types_re GROUP BY 1$$,
+    $$SELECT id FROM types_re WHERE u ~ '[a-z]+[0-9]+'$$,
+    $$SELECT id FROM types_re WHERE u ~ '(ab)+$'$$,
+    $$SELECT regexp_match(u, '([0-9]+)') AS k, count(*) FROM types_re GROUP BY 1$$,
+    $$SELECT regexp_match(u, '(ab)+$') AS k, count(*) FROM types_re GROUP BY 1$$,
+    $$SELECT (regexp_match(u, '([0-9]+)'))[1] AS k, count(*) FROM types_re GROUP BY 1$$,
+    $$SELECT substring(u FROM '(ab)+$') AS k, count(*) FROM types_re GROUP BY 1$$]);
+RESET tessera.regexp_call_budget;
+DROP FUNCTION types_budgets_same(text[]);
+DROP FUNCTION regexp_given_up();
 DROP FUNCTION types_match_warm(text[]);
 DROP FUNCTION regexp_crate_rows();
 DROP FUNCTION types_filters_same(text[]);
@@ -1715,16 +1784,19 @@ SELECT types_same($$SELECT mo FROM types_k INTERSECT SELECT mo FROM types_k WHER
 EXPLAIN (COSTS OFF) SELECT count(*) FROM types_k AS a JOIN types_k AS b ON a.f4 = b.f8;
 DROP TABLE types_k;
 
--- The setting tessera.regexp_compile_rows of a role, read by a new
--- session once it loads the modules: the nodes' module defines the
--- setting and keeps the value given before.
+-- The settings tessera.regexp_compile_rows and
+-- tessera.regexp_call_budget of a role, read by a new session once it
+-- loads the modules: the nodes' module defines the settings and keeps
+-- the values given before.
 \set types_user :USER
 CREATE ROLE regress_tessera_regexp SUPERUSER LOGIN;
 ALTER ROLE regress_tessera_regexp SET tessera.regexp_compile_rows = 5;
+ALTER ROLE regress_tessera_regexp SET tessera.regexp_call_budget = 5;
 \c - regress_tessera_regexp
 LOAD 'tessera';
 LOAD 'tessera_nodes';
 SHOW tessera.regexp_compile_rows;
+SHOW tessera.regexp_call_budget;
 \c - :types_user
 DROP ROLE regress_tessera_regexp;
 

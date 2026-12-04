@@ -445,6 +445,65 @@ RESET tessera.index_min_rows;
 RESET enable_bitmapscan;
 DROP TABLE loop_points, loop_keys, loop_parts;
 
+-- spec: regexp-functions/A cancel between the calls of a word
+-- The loops of the batch functions of regular expressions, over one batch
+-- of 40 addresses, a word, and a compressed value, which the crate
+-- leaves and the step unpacks and computes as a column of its one row;
+-- each pattern computed first over a table of one row, the setting
+-- tessera.regexp_compile_rows at 1, so that the crate computes the rows
+-- under test. The turns of the loop "regexp word" a query takes: two for
+-- a replacement's find and its write over the word and as many again for
+-- the value, one for a filter's or a match's call and one again for the
+-- value. A cancel marked at the turn before the word's find ends the query
+-- at the turn before its write, which does not run: the crate's count of
+-- rows, made after the write, stays. The loop "regexp results", a turn
+-- before each row's result: 41 for the replacement and the match, and a
+-- cancel marked at the first ending the query at the second. The loop
+-- "regexp core row" over the first rows of a pattern of
+-- regexp_replace(text, text, text) kept in the cache, which the core's
+-- function computes: a turn a row, counted alone, as that function
+-- checks for interrupts itself and a cancel could not tell the two. And
+-- the loop "regexp unpack", a turn before the compressed value is
+-- unpacked, counted apart, and a cancel marked there ending the query at
+-- the next turn, of "regexp word" before that value's find, which does
+-- not run: the crate's count grows by the word's 40 rows alone.
+CREATE TABLE loop_re (u text) WITH (autovacuum_enabled = off);
+INSERT INTO loop_re SELECT 'https://www.site' || i || '.ru/path/' || i FROM generate_series(1, 40) AS i;
+INSERT INTO loop_re VALUES ('https://www.long.ru/' || repeat('ab', 5000));
+CREATE TABLE loop_re_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
+ANALYZE loop_re, loop_re_warm;
+SELECT count(*) AS compressed FROM loop_re WHERE pg_column_compression(u) IS NOT NULL;
+\set kernels_module_test :libdir '/tessera_kernels_module_test' :dlsuffix
+CREATE FUNCTION regexp_crate_rows() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_crate_rows'
+LANGUAGE C STRICT;
+SET tessera.regexp_compile_rows = 1;
+SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'), count(*)
+                      FROM loop_re_warm GROUP BY 1) AS q;
+SELECT count(*) FROM loop_re_warm WHERE u ~ '^https?://(www\.)?site[0-9]';
+SELECT count(*) FROM (SELECT regexp_match(u, '^https?://(?:www\.)?([^/]+)/'), count(*)
+                      FROM loop_re_warm GROUP BY 1) AS q;
+EXPLAIN (COSTS OFF) SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1;
+EXPLAIN (COSTS OFF) SELECT count(*) FROM loop_re WHERE u ~ '^https?://(www\.)?site[0-9]';
+EXPLAIN (COSTS OFF) SELECT regexp_match(u, '^https?://(?:www\.)?([^/]+)/') AS k, count(*) FROM loop_re GROUP BY 1;
+SELECT loop_turns(:'loop_module', 'regexp word', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1$$) AS replacement_turns;
+SELECT loop_turns(:'loop_module', 'regexp word', $$SELECT count(*) FROM loop_re WHERE u ~ '^https?://(www\.)?site[0-9]'$$) AS filter_turns;
+SELECT loop_turns(:'loop_module', 'regexp word', $$SELECT regexp_match(u, '^https?://(?:www\.)?([^/]+)/') AS k, count(*) FROM loop_re GROUP BY 1$$) AS match_turns;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT loop_cancelled(:'loop_module', 'regexp word', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1$$);
+SELECT regexp_crate_rows() - :crate_before AS crate_rows;
+SELECT loop_turns(:'loop_module', 'regexp results', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1$$) AS replacement_results;
+SELECT loop_turns(:'loop_module', 'regexp results', $$SELECT regexp_match(u, '^https?://(?:www\.)?([^/]+)/') AS k, count(*) FROM loop_re GROUP BY 1$$) AS match_results;
+SELECT loop_cancelled(:'loop_module', 'regexp results', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1$$);
+SELECT loop_turns(:'loop_module', 'regexp core row', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/', '<\1>') AS k, count(*) FROM loop_re GROUP BY 1$$) AS core_turns;
+SELECT loop_turns(:'loop_module', 'regexp unpack', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1$$) AS unpack_turns;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT loop_cancelled(:'loop_module', 'regexp unpack', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1$$);
+SELECT regexp_crate_rows() - :crate_before AS crate_rows;
+RESET tessera.regexp_compile_rows;
+DROP FUNCTION regexp_crate_rows();
+DROP TABLE loop_re, loop_re_warm;
+
 -- The passes in pieces over a whole table, each in memory: the regrowth
 -- of a grouping's index, the planner expecting few groups of a table
 -- analyzed before it was filled, and of a DISTINCT set's; the clearing of

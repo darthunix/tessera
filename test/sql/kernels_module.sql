@@ -68,6 +68,11 @@ RETURNS text
 AS :'module_test', 'tessera_test_kernels_module_regexp_array_size'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_budget()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_budget'
+LANGUAGE C STRICT;
+
 SELECT tessera_test_kernels_module_registry() AS registry \gset
 \echo :registry
 SELECT tessera_test_kernels_module_arithmetic() AS arithmetic \gset
@@ -123,17 +128,29 @@ SET tessera.regexp_compile_rows = 1;
 SELECT tessera_test_kernels_module_regexp_bound() AS regexp_bound \gset
 \echo :regexp_bound
 -- With the limit of an array's size lowered for the test, regexp_match
--- over a string of x one byte past 1 MiB with three pieces, each
+-- over two strings of x one byte past 1 MiB with three pieces, each
 -- aligned: one byte below the sum of the elements the core's error of
 -- construct_md_array, 54000, one below the whole array with its header
 -- the allocation's, XX000, each with the number the core prints there
--- and raised before a piece is made, and at the whole the core's row;
+-- and raised before a piece is made, and at the whole the core's rows;
 -- for the array and for the subscripts 0, 1 and one past the pieces, of
--- which the core makes the whole array too.
+-- which the core makes the whole array too; at the default of
+-- tessera.regexp_call_budget, one call for both strings, and at a value
+-- that takes a call a string.
 SELECT tessera_test_kernels_module_regexp_array_size() AS regexp_array_size \gset
 \echo :regexp_array_size
+-- The budget of a call, tessera.regexp_call_budget, over the column of
+-- 200 rows, for regexp_replace, a filter, regexp_match, its subscript
+-- and substring, each row against the core's function: at 1 the long
+-- string goes to the core's function; at a value where the long string
+-- finishes alone, none goes to the core and the word that holds it takes
+-- several calls; at the default, a call a word. The crate computes every
+-- other row.
+SELECT tessera_test_kernels_module_regexp_budget() AS regexp_budget \gset
+\echo :regexp_budget
 RESET tessera.regexp_compile_rows;
 
+DROP FUNCTION tessera_test_kernels_module_regexp_budget();
 DROP FUNCTION tessera_test_kernels_module_regexp_array_size();
 DROP FUNCTION tessera_test_kernels_module_regexp_bound();
 DROP FUNCTION tessera_test_kernels_module_regexp_match();

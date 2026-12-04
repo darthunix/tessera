@@ -265,7 +265,7 @@
       PostgreSQL master with assertions;
       `.github/scripts/check-specs.sh`; no mutants, as the diff holds no
       Rust
-- [ ] 2.9 The budget of a call, once the pull request of 1.2 is merged:
+- [x] 2.9 The budget of a call, once the pull request of 1.2 is merged:
       the setting `tessera.regexp_call_budget` in `nodes/module.c`,
       `PGC_USERSET`, beside `tessera.regexp_compile_rows` and before the
       prefix `tessera` is reserved, of the default 125 506 that task 2.7
@@ -286,28 +286,36 @@
        * how soon a cancel takes effect, and which long rows the core
        * computes.
        *
-       * The longest a call takes:
+       * The time of the budget:
        *
        *     seconds = budget * 1000 * cycles_a_step / clock_hz
+       *
+       * A call adds at most one unit of work past it: the larger of a
+       * walk of its longest string, a step a byte and one more, and the
+       * replacement's longest literal piece, up to 4 000 bytes. A walk
+       * costs some 2 cycles a byte, not the cycles a step of the
+       * costliest patterns below: on the M5 Pro some 0.12 s for the
+       * longest string the core takes, 268 435 454 bytes.
        *
        * cycles_a_step was 17.17 at most on an Apple M5 Pro, over the
        * costliest patterns counted (32 groups that may be empty,
        * matching at every byte); common patterns take 2 to 5. The
-       * default is half a second of the M5 Pro at the 4.31 GHz of that
-       * count:
+       * default is half a second of the M5 Pro at the 4.309 GHz of that
+       * count, over its 17.1664 cycles a step:
        *
-       *     0.5 * 4.31e9 / 17.17 / 1000 = 125 506
+       *     0.5 * 4.309e9 / 17.1664 / 1000 = 125 506
        *
-       * For another machine, take its clock and the longest a cancel
-       * may wait for one call, and keep 17.17 until the machine's own
-       * cycles a step are counted (pg-regex-check count, in steps and in
-       * cycles):
+       * For another machine, take its clock and the time a cancel may
+       * wait for the budget of one call, and keep 17.17 until the
+       * machine's own cycles a step are counted (pg-regex-check count,
+       * in steps and in cycles):
        *
        *     budget = seconds * clock_hz / 17.17 / 1000
        *
        * For example, on a server core of 3.0 GHz:
-       *   - at the default, a call over the costliest patterns takes up
-       *     to 125 506 * 1000 * 17.17 / 3.0e9 = 0.72 s;
+       *   - at the default, the budget of a call over the costliest
+       *     patterns takes 125 506 * 1000 * 17.17 / 3.0e9 = 0.72 s, and
+       *     its last unit up to some 0.18 s more;
        *   - for half a second, budget = 0.5 * 3.0e9 / 17.17 / 1000
        *     = 87 361.
        * A larger budget gives fewer rows to the core and keeps a cancel
@@ -329,8 +337,14 @@
       the loop "regexp word" before each call of the crate, a write and
       a value unpacked as a column of one row among them; call again
       with a new budget from the first row a call did not finish, over
-      that row alone where the call left its own first row unfinished, a
-      find and its write a pair over the rows of one call; give to the
+      that row alone where the call left its own first row unfinished,
+      and over a row alone at each later call of the word, so that a
+      word ends after a call a string and one more at most, a find and
+      its write a pair over the rows of one call and a find that answers
+      no row without a write; sum the bytes of a word's results over its
+      calls, the rows from the call that would bring them past a
+      gigabyte going to the core's function and the rows of the earlier
+      calls kept; give to the
       rows of the core a row that a call over it alone leaves
       unfinished, which keep the word's other rows and turn the loop
       "regexp core row" before each row they give to the core's
@@ -364,7 +378,11 @@
       gains `tessera_test_kernels_module_regexp_budget()`, which calls
       the step of each function at 1, at a value that takes several
       calls a word and at the default, against the core's functions, and
-      reads the strings given up and the calls a word took; it is named
+      reads the strings given up and the calls a word took, and in
+      `regexp_word_budget` the calls of a word whose searches spend the
+      budget, a call a string and one more, and the rows the core's
+      function computes from the call whose results bring a word's past
+      a limit lowered by `tess_regexp_test_results_limit`; it is named
       among the checks of the contract's rule "The crate computes a
       taken pattern", as narrowed. `test/sql/types.sql` and
       `test/sql/source_scan.sql` gain the scenarios of the requirement

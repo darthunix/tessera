@@ -73,8 +73,9 @@ double		tess_join_spill_resident_share = 0.25;
 double		tess_join_spill_split_room = 2.0 / 3.0;
 double		tess_join_spill_split_key_share = 0.9;
 int			tess_join_shared_spill_evictions = 1;
-/* Read by its name by the kernels' module (kernels/regexp.c), which loads after this one. */
+/* Read by their names by the kernels' module (kernels/regexp.c), which loads after this one. */
 static int	tess_regexp_compile_rows = 1024;
+static int	tess_regexp_call_budget = 125506;
 
 /*
  * The module registers its node kinds and scan methods. The pack and heap
@@ -479,6 +480,59 @@ _PG_init(void)
 							"Rows of a pattern of a regular expression, for each use of it, the core's function computes in a process before the crate pg-regex compiles it.",
 							"The crate then computes the pattern's rows in batches; at least 1, so the core computes a row of each pattern first and raises its errors.",
 							&tess_regexp_compile_rows, 1024, 1, INT_MAX,
+							PGC_USERSET, 0, NULL, NULL, NULL);
+
+	/*
+	 * tessera.regexp_call_budget: the most work one call of pg-regex
+	 * may do over a word of 64 rows, in thousands of the steps the
+	 * crate counts (a byte a walk reads, a word of the scratch area a
+	 * division clears or passes, a part of a replacement, a byte of a
+	 * replaced string). A call does at most this budget and one unit
+	 * of work and returns; Tessera checks for interrupts before the
+	 * next call. A row that a whole budget does not finish alone goes
+	 * to the core's function. Results never depend on the value: only
+	 * how soon a cancel takes effect, and which long rows the core
+	 * computes.
+	 *
+	 * The time of the budget:
+	 *
+	 *     seconds = budget * 1000 * cycles_a_step / clock_hz
+	 *
+	 * A call adds at most one unit of work past it: the larger of a
+	 * walk of its longest string, a step a byte and one more, and the
+	 * replacement's longest literal piece, up to 4 000 bytes. A walk
+	 * costs some 2 cycles a byte, not the cycles a step of the
+	 * costliest patterns below: on the M5 Pro some 0.12 s for the
+	 * longest string the core takes, 268 435 454 bytes.
+	 *
+	 * cycles_a_step was 17.17 at most on an Apple M5 Pro, over the
+	 * costliest patterns counted (32 groups that may be empty,
+	 * matching at every byte); common patterns take 2 to 5. The
+	 * default is half a second of the M5 Pro at the 4.309 GHz of that
+	 * count, over its 17.1664 cycles a step:
+	 *
+	 *     0.5 * 4.309e9 / 17.1664 / 1000 = 125 506
+	 *
+	 * For another machine, take its clock and the time a cancel may
+	 * wait for the budget of one call, and keep 17.17 until the
+	 * machine's own cycles a step are counted (pg-regex-check count,
+	 * in steps and in cycles):
+	 *
+	 *     budget = seconds * clock_hz / 17.17 / 1000
+	 *
+	 * For example, on a server core of 3.0 GHz:
+	 *   - at the default, the budget of a call over the costliest
+	 *     patterns takes 125 506 * 1000 * 17.17 / 3.0e9 = 0.72 s, and
+	 *     its last unit up to some 0.18 s more;
+	 *   - for half a second, budget = 0.5 * 3.0e9 / 17.17 / 1000
+	 *     = 87 361.
+	 * A larger budget gives fewer rows to the core and keeps a cancel
+	 * waiting longer; a smaller one does the reverse.
+	 */
+	DefineCustomIntVariable("tessera.regexp_call_budget",
+							"Work of one call of the crate pg-regex over a word of 64 rows, in thousands of the steps it counts.",
+							"Tessera checks for interrupts between the calls; a row a whole budget does not finish alone goes to the core's function. Results do not depend on it.",
+							&tess_regexp_call_budget, 125506, 1, INT_MAX,
 							PGC_USERSET, 0, NULL, NULL, NULL);
 
 	/*

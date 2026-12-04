@@ -94,7 +94,8 @@ whatever its value.
   modules
 - **THEN** it shows its default, takes 1, refuses 0 with the core's
   error of a value out of range, and the new session shows 5
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The budget's values`
 
 #### Scenario: The same results at any budget
 - **WHEN** queries compute `regexp_replace` without flags, with `g` and
@@ -104,7 +105,11 @@ whatever its value.
   values, with the setting at 1, at a value that takes several calls a
   word, and at its default
 - **THEN** their results are those of the core at each value
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The same results at
+  any budget`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/The same results
+  at any budget`
 
 #### Scenario: A word in several calls
 - **WHEN** the kernels' test module calls the step of each function
@@ -114,21 +119,30 @@ whatever its value.
   does not finish; at the middle value the words take several calls
   and no string goes to the core; at the default each word takes one
   call and none goes to the core; and every row equals the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_budget()`
 
 #### Scenario: A cancel between the calls of a word
 - **WHEN** the suite of the loops' turns marks a cancel pending at the
-  turn before a word's find, at the turn before a row's result, at the
-  turn before a compressed value is unpacked, and at the turn before a
-  row given to the core's function of `regexp_replace` with a start
-  past every string; and counts the turns of the four loops for a
-  replacement, a filter and a match, and for a value unpacked as a
-  column of one row
+  turn before a word's find, at the turn before a row's result, and at
+  the turn before a compressed value is unpacked; and counts the turns
+  of the four loops for a replacement, a filter and a match, and for a
+  value unpacked as a column of one row, the rows of the core's
+  function among them
 - **THEN** each query ends with the core's error of a cancel at the next
   turn: before that find's write, which does not run; before the next
-  row's result; at the turn before that value's call of the crate,
-  which does not run; and before the next row of the core; and the
-  turns are counted for each loop apart
+  row's result; and at the turn before that value's call of the crate,
+  which does not run; and the turns are counted for each loop apart
+- **Verified by:**
+  `test/sql/interrupt_loops.sql::-- spec: regexp-functions/A cancel
+  between the calls of a word`
+
+#### Scenario: A cancel before a row of the core
+- **WHEN** the suite of the loops' turns marks a cancel pending at the
+  turn before a row given to the core's function of `regexp_replace`
+  with a start past every string, whose function checks for no cancel
+- **THEN** the query ends with the core's error of a cancel at the turn
+  before the next row of the core
 - **Verified by:** pending
 
 ## MODIFIED Requirements
@@ -303,4 +317,5 @@ slot                  holds
 - **THEN** the rows from the third on are set in the mask of rows not
   finished, and are neither kept by the filter nor among the rows that
   match; the first two get the crate's answer
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_calls_within_a_budget`

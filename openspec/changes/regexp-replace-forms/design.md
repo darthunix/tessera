@@ -522,12 +522,17 @@ of its work.
   count is of the M5 Pro, and the default takes half of its second, a
   margin that the count on x86-64 of that entry checks. The count found
   at most 17.17 cycles a step, over 32 groups that may be empty matching
-  at every byte, with the M5 Pro's clock at 4.31 GHz: 0.5 × 4.31 × 10⁹ /
-  17.17 / 1000 gives 125 506. The comment of the setting in
-  `nodes/module.c` turns the formula round for another clock: the
-  longest a call takes is the budget times a thousand times the cycles a
-  step, over the clock, so a core of 3.0 GHz takes up to 0.72 s a call
-  at the default, and half a second there is a budget of 87 361.
+  at every byte, 17.1664 unrounded, with the M5 Pro's clock at 4.309
+  GHz: 0.5 × 4.309 × 10⁹ / 17.1664 / 1000 gives 125 506. The comment of
+  the setting in `nodes/module.c` turns the formula round for another
+  clock, with the rounded 17.17: the budget takes the budget times a
+  thousand times the cycles a step, over the clock, and a call adds at
+  most one unit of work past it, the larger of a walk of its longest
+  string and the replacement's longest literal piece; a walk costs some
+  2 cycles a byte, some 0.12 s on the M5 Pro for the longest string the
+  core takes. So a core of 3.0 GHz takes 0.72 s for the budget at the
+  default, and its last unit up to some 0.18 s more, and half a second
+  there is a budget of 87 361.
 - **The steps and the units.** The units the budgets of a string already
   count: a byte a walk reads and the step at its end, a word of the
   scratch area a division clears or passes, a part of a replacement; and
@@ -592,24 +597,47 @@ of its work.
   out after the batch's searches. A row goes to the core's function
   only when a call over that row alone leaves it unfinished: a call
   over several rows that leaves its first row unfinished is followed by
-  a call over that row alone. The find from a start searches and sizes
-  each string in turn, so a call that leaves its own first row
-  unfinished has spent its whole budget on that row alone: that call
-  is the call over the row alone, and the row goes to the core with no
-  second call.
+  a call over that row alone, and so is every later call of the word.
+  A find whose searches spend the budget before it sizes any answers
+  none, and a call over the rest after it would spend a whole budget on
+  the same searches again, as 64 strings of 4 MB would some 30 times;
+  one row a call from there wastes no budget. The find from a start
+  searches and sizes each string in turn, so a call that leaves its own
+  first row unfinished has spent its whole budget on that row alone:
+  that call is the call over the row alone, and the row goes to the
+  core with no second call.
 - **A word in several calls.** When a call's budget runs out, the rest
   of the word does not go to the core. The entry point says which rows
   it did not finish; the step turns its loop, where a cancel takes
   effect, and calls the crate again from the first row it did not
   finish, with a new budget. Only a string that a whole budget does not
   finish alone, in a call over it alone, goes to the core's function,
-  as a string past its own budget does. A call finishes a string, or
-  is followed by a call over its first row alone, which finishes it or
-  gives it to the core, so a word ends after twice as many calls as it
-  has strings at most. A find and its write are a
-  pair over the rows of one call: the find's answers lie in the
-  compiled value's room until its write, which takes as its rows the
-  rows the find answered, and the next call of the word is a new pair.
+  as a string past its own budget does. A call over several rows
+  finishes a string, or is the last of the word over several rows:
+  every call after it is over a row alone, which it finishes or gives
+  to the core, so a word ends after as many calls as it has strings
+  and one more at most. A find and its write are a pair over the rows
+  of one call: the find's answers lie in the compiled value's room
+  until its write, which takes as its rows the rows the find answered,
+  and the next call of the word is a new pair. A find that answered no
+  row has no write, as there is nothing to write, and so no turn
+  before one.
+- **A word's results within one allocation.** The bytes of the results
+  of a word of `regexp_replace` are summed over its calls. When a
+  call's results would bring the word's past the gigabyte one
+  allocation holds, the rows of that call and the word's rows after it
+  go to the core's function, and the rows of its earlier calls keep the
+  crate's results, which are made. So the crate makes at most a
+  gigabyte of results of a word's strings in place however many calls
+  it takes, as when a word took one call and its results one buffer;
+  a compressed or external value is a word of its own, as it was. A
+  word whose strings each give a little but which gives more than a
+  gigabyte in all, as nine strings of 115 MiB that do not match in
+  calls of their own, still leaves its rows past the gigabyte to the
+  core, which makes each in an allocation of its own. A limit checked
+  a call at a time would keep such a word with the crate, its results
+  past what one word's results could take before; the whole word to
+  the core would throw away results already made.
 - **Both passes of every match.** The find from a start and its write
   each take a new budget. The write redoes the find's work over the
   strings the find answered, so it does no more than the find did and
@@ -632,8 +660,10 @@ of its work.
   reaches it by its name.
 - **A string past a whole budget.** A string goes to the core's
   function only where a whole new budget does not finish it alone: at
-  a default near a billion steps, none the core takes for an everyday
-  pattern.
+  the default of some 125 million steps, never one of up to some 25 MB
+  under an everyday pattern of 2 to 5 steps a byte; a longer one may,
+  as a replacement over 240 MiB whose search spends the budget before
+  its sizing.
 - **The work between two checks.** Tessera checks for interrupts
   before each call of the crate, before each row it gives to the core's
   function, before it unpacks each compressed or external value, and
@@ -930,26 +960,28 @@ pairs of a find and its write, the find and the write of today or the
 find from a start and its write, each call after a turn of the loop
 "regexp word" and within a new budget. After each find the step takes
 the rows it did not finish and calls again from the first of them, over
-that row alone where the call left its own first row unfinished; a row
-that a call over it alone leaves unfinished, which a whole budget did
-not finish, and the rows given up past their own budget go to the core's
-function. For the find from a start the word's scratch area is taken
-before the find and freed after its write, where today's step frees it
-after the find. A word with a string longer than the core takes, and a
-word whose results pass a gigabyte, are computed by the rows of the
-core, as today. The rows of the core leave the word's other rows as the
-crate set them, and turn the loop "regexp core row" before each row they
-give to the core's function: the first rows of a pattern, the rows given
-up, and the whole-word fallbacks, none of which checks for interrupts
-today between rows. A compressed or external value is unpacked and found
-as a column of one row, as today, by pairs of calls of its own, each
-after a turn of the loop; the loop of such values turns "regexp unpack"
-before it unpacks each, as PostgreSQL's decompressor checks nothing, so
-that the making of one row's result and the unpacking of the next value
-never fall between the same two checks. The steps of a filter and of a
-match read the setting, turn the loop, call again for the rows not
-finished and compute the rows a whole budget does not finish the same
-way.
+that row alone, and each later row alone, once a call over several rows
+has left its own first row unfinished; a row that a call over it alone
+leaves unfinished, which a whole budget did not finish, and the rows
+given up past their own budget go to the core's function. For the find
+from a start the word's scratch area is taken before the find and freed
+after its write, where today's step frees it after the find. A word with
+a string longer than the core takes is computed by the rows of the core,
+as today, and so are the rows of a replacement's word from the call
+whose results bring the word's past a gigabyte on ("A word's results
+within one allocation"). The rows of the core leave the word's other
+rows as the crate set them, and turn the loop "regexp core row" before
+each row they give to the core's function: the first rows of a pattern,
+the rows given up, and the fallbacks, none of which checks for
+interrupts today between rows. A compressed or external value is
+unpacked and found as a column of one row, as today, by pairs of calls
+of its own, each after a turn of the loop; the loop of such values turns
+"regexp unpack" before it unpacks each, as PostgreSQL's decompressor
+checks nothing, so that the making of one row's result and the unpacking
+of the next value never fall between the same two checks. The steps of a
+filter and of a match read the setting, turn the loop, call again for
+the rows not finished and compute the rows a whole budget does not
+finish the same way.
 
 The rows of the core take up to six arguments: the frame's size, the
 most arguments of a call the step computes. The core's function is the
@@ -1511,6 +1543,13 @@ of arguments in `runtime/expr.c`. No crate gains a dependency.
   of the M5 Pro at 4.31 GHz over 17.17 cycles a step. The setting's
   comment shows, on a concrete clock, how to estimate the time of a
   call at a budget and the budget of a given time.
+- 2026-12-04, on task 2.9: the sentence of A4 accepted, with two ways
+  of the step decided: a find that answers no row has no write; and the
+  bytes of a word's results of `regexp_replace` are summed over its
+  calls, the rows from the call that brings them past a gigabyte on
+  going to the core's function and the rows of the earlier calls
+  keeping the crate's results ("A word's results within one
+  allocation").
 
 ## Accepted after a count
 
@@ -1526,6 +1565,7 @@ The task that counts each stops for his word.
 2. **A4's sentence.** Task 2.9 writes the sentence of A4 in its three
    parts, with the times task 2.7 counted. The maintainer accepts it
    before the step's pull request is merged.
+   Accepted.
 
 ## Files
 
