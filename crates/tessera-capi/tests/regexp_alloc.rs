@@ -171,6 +171,7 @@ fn a_word_is_found_and_written_without_memory() {
     each_form(|column, other| {
         let mut selection = [ALL];
         let (mut non_null_words, mut rest_words) = ([0_u64], [0_u64]);
+        let mut unfinished_words = [0_u64];
         let mut scratch = [0_u64; 2];
         let mut length = 0;
         // SAFETY: a compiled value, local arguments, masks, scratch area
@@ -183,14 +184,20 @@ fn a_word_is_found_and_written_without_memory() {
                 0,
                 scratch.as_mut_ptr(),
                 scratch.len(),
+                usize::MAX,
                 &raw mut length,
                 &mut mask(&mut non_null_words),
                 &mut mask(&mut rest_words),
+                &mut mask(&mut unfinished_words),
                 &raw mut status,
             )
         });
         assert_eq!(code, Code::Ok, "{}", status.message());
-        assert_eq!((non_null_words[0], rest_words[0]), (0b11101, other));
+        assert_eq!(
+            (non_null_words[0], rest_words[0], unfinished_words[0]),
+            (0b11101, other, 0)
+        );
+        let mut answered = [0b11101 & !other];
         let mut buffer = vec![0_u8; length];
         let mut ends = [UNTOUCHED; 64];
         // SAFETY: as above, with a local buffer and slots.
@@ -198,8 +205,10 @@ fn a_word_is_found_and_written_without_memory() {
             tess_text_regexp_write(
                 regex,
                 column,
-                &mask(&mut selection),
+                &mask(&mut answered),
                 0,
+                usize::MAX,
+                length,
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 ends.as_mut_ptr(),
@@ -239,7 +248,7 @@ fn a_word_is_filtered_and_matched_without_memory() {
         let matching = 0b10101 & !other;
         for (negate, kept) in [(false, matching), (true, 0b01000)] {
             let mut selection = [ALL];
-            let mut rest_words = [0_u64];
+            let (mut rest_words, mut unfinished_words) = ([0_u64], [0_u64]);
             // SAFETY: a compiled value, local arguments, masks, scratch
             // area and status.
             let code = quiet(|| unsafe {
@@ -251,15 +260,21 @@ fn a_word_is_filtered_and_matched_without_memory() {
                     0,
                     scratch.as_mut_ptr(),
                     scratch.len(),
+                    usize::MAX,
                     &mut mask(&mut rest_words),
+                    &mut mask(&mut unfinished_words),
                     &raw mut status,
                 )
             });
             assert_eq!(code, Code::Ok, "{}", status.message());
-            assert_eq!((selection[0], rest_words[0]), (kept, other));
+            assert_eq!(
+                (selection[0], rest_words[0], unfinished_words[0]),
+                (kept, other, 0)
+            );
         }
         let mut selection = [ALL];
         let (mut matched_words, mut rest_words) = ([0_u64], [0_u64]);
+        let mut unfinished_words = [0_u64];
         let mut bounds = vec![UNTOUCHED; 128 * 2];
         let mut count = 0;
         // SAFETY: as above, with local slots and a place for the pieces.
@@ -271,18 +286,20 @@ fn a_word_is_filtered_and_matched_without_memory() {
                 0,
                 scratch.as_mut_ptr(),
                 scratch.len(),
+                usize::MAX,
                 bounds.as_mut_ptr(),
                 bounds.len(),
                 &raw mut count,
                 &mut mask(&mut matched_words),
                 &mut mask(&mut rest_words),
+                &mut mask(&mut unfinished_words),
                 &raw mut status,
             )
         });
         assert_eq!(code, Code::Ok, "{}", status.message());
         assert_eq!(
-            (matched_words[0], rest_words[0], count),
-            (matching, other, 2)
+            (matched_words[0], rest_words[0], unfinished_words[0], count),
+            (matching, other, 0, 2)
         );
         assert_eq!(
             (&bounds[..4], &bounds[8..12]),

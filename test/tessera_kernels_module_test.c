@@ -15,6 +15,7 @@
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
+#include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "varatt.h"
@@ -37,7 +38,9 @@ PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_filter);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_match);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_bound);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_array_size);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_budget);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_crate_rows);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_given_up);
 
 static const TessFunctionRegistryOps *
 registry(void)
@@ -966,6 +969,8 @@ typedef enum RegexpCount
 	REGEXP_COMPILED,
 	REGEXP_REFUSED,
 	REGEXP_CRATE_ROWS,
+	REGEXP_GIVEN_UP,
+	REGEXP_CALLS,
 	REGEXP_COUNTS
 } RegexpCount;
 
@@ -999,6 +1004,19 @@ regexp_bound(Size bound)
 	bound_of(bound);
 }
 
+/* A limit of the bytes of a word's results of regexp_replace for the test, 0 for the default. */
+static void
+regexp_results_limit(Size limit)
+{
+	static void (*limit_of) (Size) = NULL;
+
+	if (limit_of == NULL)
+		limit_of = (void (*) (Size)) load_external_function("$libdir/tessera_kernels",
+															"tess_regexp_test_results_limit",
+															true, NULL);
+	limit_of(limit);
+}
+
 static void
 regexp_array_limit(Size limit)
 {
@@ -1009,6 +1027,16 @@ regexp_array_limit(Size limit)
 															"tess_regexp_test_array_limit",
 															true, NULL);
 	limit_of(limit);
+}
+
+/*
+ * The setting tessera.regexp_call_budget, in thousands of the crate's
+ * steps, for the rest of the session; NULL for its default.
+ */
+static void
+regexp_call_budget(const char *thousands)
+{
+	SetConfigOption("tessera.regexp_call_budget", thousands, PGC_USERSET, PGC_S_SESSION);
 }
 
 static void
@@ -1652,32 +1680,44 @@ tessera_test_kernels_module_regexp_bound(PG_FUNCTION_ARGS)
 }
 
 /*
- * The length of the string of x in the test of an array's size: each of
- * the three pieces of ^(((x*))) is longer than what a call holds before it
- * makes a piece, the bounds of a word and the crate's scratch area, and
- * with its header of 4 bytes not a multiple of 4, so each element is
- * aligned.
+ * The length of the second string of x in the test of an array's size,
+ * whose array the limit refuses: each of the three pieces of ^(((x*))) is
+ * longer than what a call holds before it makes a piece, the bounds of a
+ * word, the crate's scratch area and the first row's array, and with its
+ * header of 4 bytes not a multiple of 4, so each element is aligned. The
+ * first string, a sixteenth of it, has an array the limits take.
  */
 #define REGEXP_ARRAY_STRING (1024 * 1024 + 1)
+#define REGEXP_ARRAY_FIRST (64 * 1024 + 1)
+
+/*
+ * A value of tessera.regexp_call_budget at which a call of the crate over
+ * the test's two strings of x finishes the first, a walk of some 65 000
+ * steps that one unit of the crate's work takes past the budget, but not
+ * the second: the word takes two calls, a string each, and no string goes
+ * to the core.
+ */
+#define REGEXP_ARRAY_CALLS "1"
 
 /*
  * One call of regexp_match, or of its subscript by *subscript, over a
- * column of one row, string, with the limit of an array's size lowered to
+ * column of the two strings, with the limit of an array's size lowered to
  * limit, in a context of its own: the call's error, the context's memory
- * at it below the string's length, so no piece was made; or NULL, the row
- * then computed by the crate and the core's, core.
+ * at it below the second string's length, so no piece of the second row
+ * was made; or NULL, both rows then computed by the crate in `calls`
+ * calls, each the core's.
  */
 static ErrorData *
-regexp_array_call(const TessFunction *function, Datum string, Datum pattern,
-				  const int *subscript, Size limit, Datum core, bool core_null)
+regexp_array_call(const TessFunction *function, Datum *strings, Datum pattern,
+				  const int *subscript, Size limit, int calls)
 {
 	TessFunctionArg args[3];
-	bool		isnull = false;
-	Datum		value = (Datum) 0;
-	uint64		selection = 1;
+	bool		isnull[2] = {false, false};
+	Datum		values[2] = {(Datum) 0, (Datum) 0};
+	uint64		selection = 0b11;
 	uint64		present = 0;
-	TessRowMask rows = {1, &selection};
-	TessRowMask non_nulls = {1, &present};
+	TessRowMask rows = {2, &selection};
+	TessRowMask non_nulls = {2, &present};
 	TessDatumColumn column = TESS_STRUCT_INITIALIZER(TessDatumColumn);
 	TessFunctionCall call = TESS_STRUCT_INITIALIZER(TessFunctionCall);
 	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
@@ -1686,11 +1726,10 @@ regexp_array_call(const TessFunction *function, Datum string, Datum pattern,
 	volatile TessStatusCode code = TESS_OK;
 	int64		before[REGEXP_COUNTS];
 	int64		after[REGEXP_COUNTS];
-	bool		set;
 
-	column.values = &string;
-	column.isnull = &isnull;
-	column.nrows = 1;
+	column.values = strings;
+	column.isnull = isnull;
+	column.nrows = 2;
 	for (int arg = 0; arg < 3; arg++)
 		args[arg] = (TessFunctionArg) TESS_STRUCT_INITIALIZER(TessFunctionArg);
 	args[0].column = &column;
@@ -1702,7 +1741,7 @@ regexp_array_call(const TessFunction *function, Datum string, Datum pattern,
 	call.args = args;
 	call.inputcollid = DEFAULT_COLLATION_OID;
 	call.rows = &rows;
-	call.values = &value;
+	call.values = values;
 	call.non_nulls = &non_nulls;
 	call.context = AllocSetContextCreate(old, "regexp array size test", ALLOCSET_DEFAULT_SIZES);
 	call.status = &status;
@@ -1731,28 +1770,62 @@ regexp_array_call(const TessFunction *function, Datum string, Datum pattern,
 	}
 	if (code != TESS_OK)
 		elog(ERROR, "regexp test: an array's size failed: %s", status.message);
-	set = (present & 1) != 0;
-	if (after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] + 1 || set == core_null ||
-		(set && !datumIsEqual(value, core, false, -1)))
-		elog(ERROR, "regexp test: an array's size at a limit of %zu: %s, rows by the crate %lld",
-			 limit, set == core_null ? "NULL differs from the core's" : "a value not the core's",
-			 (long long) (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS]));
+	for (int row = 0; row < 2; row++)
+	{
+		bool		set = (present >> row & 1) != 0;
+		bool		core_null;
+		Datum		core = core_match(regexp_match_no_flags, strings[row], pattern, &core_null);
+
+		if (subscript != NULL && !core_null)
+		{
+			int			element = *subscript;
+
+			core = array_get_element(core, 1, &element, -1, -1, false, TYPALIGN_INT, &core_null);
+		}
+		if (set == core_null || (set && !datumIsEqual(values[row], core, false, -1)))
+			elog(ERROR, "regexp test: an array's size at a limit of %zu, row %d: %s", limit, row,
+				 set == core_null ? "NULL differs from the core's" : "a value not the core's");
+	}
+	if (after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] + 2 ||
+		after[REGEXP_CALLS] != before[REGEXP_CALLS] + calls)
+		elog(ERROR, "regexp test: an array's size at a limit of %zu: rows by the crate %lld "
+			 "in %lld calls", limit,
+			 (long long) (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS]),
+			 (long long) (after[REGEXP_CALLS] - before[REGEXP_CALLS]));
 	MemoryContextDelete(call.context);
 	return NULL;
+}
+
+/* A text of len bytes of x. */
+static Datum
+regexp_x(Size len)
+{
+	text	   *string = palloc(VARHDRSZ + len);
+
+	memset(VARDATA(string), 'x', len);
+	SET_VARSIZE(string, VARHDRSZ + len);
+	return PointerGetDatum(string);
 }
 
 /*
  * The size of regexp_match's array checked before a piece is made, the
  * limit lowered for the test from the most one allocation holds. Over a
- * string of x one byte longer than 1 MiB, ^(((x*))) has three pieces of
- * the whole string, each aligned; the core's array of that row gives the
- * sum of its elements and its whole size, with its header. At one byte
- * below the elements' sum the step raises construct_md_array's error, at
- * one below the whole the allocation's, each with the number the core
- * prints there, and at the whole it computes the core's row: for the
- * array, and for the subscripts 0, 1 and 4, one past the pieces, of which
- * the core makes the whole array too. The SQLSTATEs of each form at the
- * three limits, 00000 for none.
+ * column of two strings of x, the second one byte longer than 1 MiB and
+ * the first a sixteenth of it, ^(((x*))) has three pieces of the whole
+ * string, each aligned; the core's array of the second row gives the sum
+ * of its elements and its whole size, with its header, which the first
+ * row's array passes far below. At one byte below the second's elements'
+ * sum the step raises construct_md_array's error, at one below its whole
+ * the allocation's, each with the number the core prints there, the first
+ * row's array or piece made and no piece of the second, and at the whole
+ * it computes the core's rows: for the array, and for the subscripts 0, 1
+ * and 4, one past the pieces, of which the core makes the whole array too.
+ * So at the default of tessera.regexp_call_budget, where one call takes
+ * the word, and at REGEXP_ARRAY_CALLS, where the first row passes in the
+ * first call and the second fails in the second: the check precedes every
+ * row's array and piece in a word of one call and of several. The
+ * SQLSTATEs of each form at the three limits, 00000 for none, at each
+ * value.
  */
 Datum
 tessera_test_kernels_module_regexp_array_size(PG_FUNCTION_ARGS)
@@ -1761,7 +1834,8 @@ tessera_test_kernels_module_regexp_array_size(PG_FUNCTION_ARGS)
 	const char *pattern = "^(((x*)))";
 	Datum		pattern_datum = CStringGetTextDatum(pattern);
 	static const int subscripts[] = {0, 1, 4};
-	text	   *string = palloc(VARHDRSZ + REGEXP_ARRAY_STRING);
+	static const char *const budgets[] = {NULL, REGEXP_ARRAY_CALLS};
+	Datum		strings[2] = {regexp_x(REGEXP_ARRAY_FIRST), regexp_x(REGEXP_ARRAY_STRING)};
 	RegexpColumn c;
 	ArrayType  *array;
 	bool		isnull;
@@ -1769,54 +1843,291 @@ tessera_test_kernels_module_regexp_array_size(PG_FUNCTION_ARGS)
 	Size		whole;
 	StringInfoData out;
 
-	memset(VARDATA(string), 'x', REGEXP_ARRAY_STRING);
-	SET_VARSIZE(string, VARHDRSZ + REGEXP_ARRAY_STRING);
 	init_regexp_column(&c);
 	regexp_until_compiled(function, &c, pattern, NULL, true);
-	array = DatumGetArrayTypeP(core_match(regexp_match_no_flags, PointerGetDatum(string),
-										  pattern_datum, &isnull));
+	array = DatumGetArrayTypeP(core_match(regexp_match_no_flags, strings[1], pattern_datum,
+										  &isnull));
 	if (isnull || ARR_NDIM(array) != 1 || ARR_DIMS(array)[0] != 3)
 		elog(ERROR, "regexp test: %s did not give three pieces", pattern);
 	whole = VARSIZE(array);
 	elements = whole - ARR_DATA_OFFSET(array);
 	initStringInfo(&out);
-	for (int form = 0; form <= lengthof(subscripts); form++)
+	for (int budget = 0; budget < lengthof(budgets); budget++)
 	{
-		const int  *subscript = form == 0 ? NULL : &subscripts[form - 1];
-		const Size	limits[] = {elements - 1, whole - 1, whole};
-		Datum		core = PointerGetDatum(array);
-		bool		core_null = false;
-
-		if (subscript != NULL)
+		regexp_call_budget(budgets[budget]);
+		appendStringInfo(&out, "%sat %s: ", budget == 0 ? "" : "; ",
+						 budgets[budget] == NULL ? "the default" : budgets[budget]);
+		for (int form = 0; form <= lengthof(subscripts); form++)
 		{
-			int			element = *subscript;
+			const int  *subscript = form == 0 ? NULL : &subscripts[form - 1];
+			const Size	limits[] = {elements - 1, whole - 1, whole};
 
-			core = array_get_element(core, 1, &element, -1, -1, false, TYPALIGN_INT, &core_null);
-			appendStringInfo(&out, "; [%d]:", element);
-		}
-		else
-			appendStringInfoString(&out, "array:");
-		for (int i = 0; i < lengthof(limits); i++)
-		{
-			ErrorData  *error = regexp_array_call(function, PointerGetDatum(string), pattern_datum,
-												  subscript, limits[i], core, core_null);
-			/* The core's error at the limit: construct_md_array's, the allocation's, none. */
-			int			sqlstate = i == 0 ? ERRCODE_PROGRAM_LIMIT_EXCEEDED :
-				ERRCODE_INTERNAL_ERROR;
-			char	   *message = i == 0 ?
-				psprintf("array size exceeds the maximum allowed (%zu)", limits[i]) :
-				i == 1 ? psprintf("invalid memory alloc request size %zu", whole) : NULL;
+			if (subscript != NULL)
+				appendStringInfo(&out, ", [%d]:", *subscript);
+			else
+				appendStringInfoString(&out, "array:");
+			for (int i = 0; i < lengthof(limits); i++)
+			{
+				ErrorData  *error = regexp_array_call(function, strings, pattern_datum, subscript,
+													  limits[i], budget + 1);
+				/* The core's error at the limit: construct_md_array's, the allocation's, none. */
+				int			sqlstate = i == 0 ? ERRCODE_PROGRAM_LIMIT_EXCEEDED :
+					ERRCODE_INTERNAL_ERROR;
+				char	   *message = i == 0 ?
+					psprintf("array size exceeds the maximum allowed (%zu)", limits[i]) :
+					i == 1 ? psprintf("invalid memory alloc request size %zu", whole) : NULL;
 
-			if ((error == NULL) != (message == NULL) ||
-				(error != NULL && (error->sqlerrcode != sqlstate ||
-								   strcmp(error->message, message) != 0)))
-				elog(ERROR, "regexp test: %s at a limit of %zu: %s against the core's %s", pattern,
-					 limits[i], error == NULL ? "no error" : error->message,
-					 message == NULL ? "none" : message);
-			appendStringInfo(&out, " %s", error == NULL ? "00000" : unpack_sql_state(sqlstate));
+				if ((error == NULL) != (message == NULL) ||
+					(error != NULL && (error->sqlerrcode != sqlstate ||
+									   strcmp(error->message, message) != 0)))
+					elog(ERROR, "regexp test: %s at a limit of %zu: %s against the core's %s",
+						 pattern, limits[i], error == NULL ? "no error" : error->message,
+						 message == NULL ? "none" : message);
+				appendStringInfo(&out, " %s",
+								 error == NULL ? "00000" : unpack_sql_state(sqlstate));
+			}
 		}
 	}
+	regexp_call_budget(NULL);
 	PG_RETURN_TEXT_P(cstring_to_text(out.data));
+}
+
+/*
+ * A case of the test of a call's budget: a function with its pattern, and
+ * the middle of the three values of tessera.regexp_call_budget it is
+ * called at, in thousands of the crate's steps. At 1 the long string of
+ * row 77, whose units of work pass a thousand steps, goes to the core's
+ * function; at the middle value the long string finishes alone, so that
+ * none goes to the core, while the word that holds it in the bytes form
+ * takes several calls, as the word passes the budget with it; at the
+ * default, NULL, each word takes one call, the long string's own call of
+ * a compressed value among them.
+ */
+typedef struct RegexpBudget
+{
+	const TessFunction *function;
+	const char *pattern;
+	const char *replacement;
+	const int  *subscript;
+	const char *middle;
+} RegexpBudget;
+
+/* The words of the test's column: four, and the compressed value's own as Datum values. */
+#define REGEXP_BYTES_WORDS 4
+#define REGEXP_DATUM_WORDS 5
+
+/*
+ * One call of a case of the budget test in a form of the column, against
+ * the core's function at every row (regexp_subscript_call): the strings
+ * given up and the calls the call took, the crate computing every other
+ * row.
+ */
+static void
+regexp_budget_call(const RegexpBudget *test, const RegexpColumn *c, bool bytes,
+				   int64 *given_up, int64 *calls)
+{
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+
+	regexp_counts(before);
+	regexp_subscript_call(test->function, c, bytes, test->pattern, test->replacement,
+						  test->subscript);
+	regexp_counts(after);
+	*given_up = after[REGEXP_GIVEN_UP] - before[REGEXP_GIVEN_UP];
+	*calls = after[REGEXP_CALLS] - before[REGEXP_CALLS];
+	if (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS] + *given_up != REGEXP_COMPUTED ||
+		after[REGEXP_COMPILED] != before[REGEXP_COMPILED])
+		elog(ERROR, "regexp test: %s, %lld rows by the crate and %lld given up of %d",
+			 test->pattern, (long long) (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS]),
+			 (long long) *given_up, REGEXP_COMPUTED);
+}
+
+/*
+ * One call of regexp_replace over a word of nrows values, each row against
+ * the core's function, with the limit of a word's results lowered to limit
+ * for the call, 0 for the default: the rows the crate computed, the
+ * strings it gave up and its calls.
+ */
+static void
+regexp_word_call(Datum *strings, int nrows, const char *pattern, const char *replacement,
+				 Size limit, int64 *crate_rows, int64 *given_up, int64 *calls)
+{
+	const TessFunction *function = regexp_function();
+	TessFunctionArg args[3];
+	bool		isnull[64] = {false};
+	Datum		values[64];
+	uint64		selection = nrows == 64 ? ~UINT64CONST(0) : (UINT64CONST(1) << nrows) - 1;
+	uint64		present = 0;
+	TessRowMask rows = {nrows, &selection};
+	TessRowMask non_nulls = {nrows, &present};
+	TessDatumColumn column = TESS_STRUCT_INITIALIZER(TessDatumColumn);
+	TessFunctionCall call = TESS_STRUCT_INITIALIZER(TessFunctionCall);
+	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
+	Datum		pattern_datum = CStringGetTextDatum(pattern);
+	Datum		replacement_datum = CStringGetTextDatum(replacement);
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+	TessStatusCode code;
+
+	Assert(nrows >= 1 && nrows <= 64);
+	column.values = strings;
+	column.isnull = isnull;
+	column.nrows = nrows;
+	for (int arg = 0; arg < 3; arg++)
+		args[arg] = (TessFunctionArg) TESS_STRUCT_INITIALIZER(TessFunctionArg);
+	args[0].column = &column;
+	args[1].scalar = pattern_datum;
+	args[2].scalar = replacement_datum;
+	call.function = function;
+	call.nargs = 3;
+	call.args = args;
+	call.inputcollid = DEFAULT_COLLATION_OID;
+	call.rows = &rows;
+	call.values = values;
+	call.non_nulls = &non_nulls;
+	call.context = CurrentMemoryContext;
+	call.status = &status;
+	regexp_counts(before);
+	regexp_results_limit(limit);
+	code = function->evaluate(&call);
+	regexp_results_limit(0);
+	regexp_counts(after);
+	if (code != TESS_OK)
+		elog(ERROR, "regexp test: %s failed: %s", pattern, status.message);
+	for (int row = 0; row < nrows; row++)
+	{
+		text	   *core = DatumGetTextPP(DirectFunctionCall3Coll(textregexreplace_noopt,
+																 DEFAULT_COLLATION_OID,
+																 strings[row], pattern_datum,
+																 replacement_datum));
+		text	   *ours;
+
+		if ((present >> row & 1) == 0)
+			elog(ERROR, "regexp test: %s, row %d not computed", pattern, row);
+		ours = DatumGetTextPP(values[row]);
+		if (VARSIZE_ANY_EXHDR(ours) != VARSIZE_ANY_EXHDR(core) ||
+			memcmp(VARDATA_ANY(ours), VARDATA_ANY(core), VARSIZE_ANY_EXHDR(core)) != 0)
+			elog(ERROR, "regexp test: %s, row %d differs from the core's", pattern, row);
+	}
+	*crate_rows = after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS];
+	*given_up = after[REGEXP_GIVEN_UP] - before[REGEXP_GIVEN_UP];
+	*calls = after[REGEXP_CALLS] - before[REGEXP_CALLS];
+}
+
+/*
+ * A word of ten strings of 300 x by zzzz, which matches none, at a budget
+ * of a thousand steps. The searches of the ten, some 3 000 steps, spend
+ * the first call's budget before it sizes any, so the call answers none;
+ * every later call is then over a row alone, which its budget finishes:
+ * eleven calls, one a string and the first, and none given up, where a
+ * call over the rest after each row alone would spend a budget on
+ * searches again. Then the bytes of the word's results, 300 a row,
+ * summed over its calls against a limit lowered for the test: at 1 000,
+ * the fourth row's call brings the word's past it, and the crate keeps
+ * the three rows of its earlier calls while the core's function computes
+ * the seven from that call on, which the core's rows of a word past the
+ * limit do not count as given up; at 250, the first row's call does, and
+ * the core's function computes them all. A limit checked a call at a time
+ * would keep every row of 300 bytes with the crate.
+ */
+static void
+regexp_word_budget(const RegexpColumn *c)
+{
+	static const struct
+	{
+		Size		limit;
+		int64		crate_rows;
+		int64		calls;
+	}			cases[] = {{0, 10, 11}, {1000, 3, 5}, {250, 0, 2}};
+	Datum		strings[10];
+
+	for (int row = 0; row < lengthof(strings); row++)
+		strings[row] = regexp_x(300);
+	regexp_until_compiled(regexp_function(), c, "zzzz", "", true);
+	regexp_call_budget("1");
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		int64		crate_rows;
+		int64		given_up;
+		int64		calls;
+
+		regexp_word_call(strings, lengthof(strings), "zzzz", "", cases[i].limit, &crate_rows,
+						 &given_up, &calls);
+		if (crate_rows != cases[i].crate_rows || given_up != 0 || calls != cases[i].calls)
+			elog(ERROR, "regexp test: ten rows of 300 x at a limit of %zu: %lld rows by the "
+				 "crate, %lld given up, %lld calls", cases[i].limit, (long long) crate_rows,
+				 (long long) given_up, (long long) calls);
+	}
+	regexp_call_budget(NULL);
+}
+
+/*
+ * The scenario "A word in several calls" of regexp-functions: the step of
+ * each function, regexp_replace, a filter, regexp_match, its subscript and
+ * substring, over the column of 200 rows at three values of
+ * tessera.regexp_call_budget (RegexpBudget), each row against the core's
+ * function. At 1, the core's function computes the long string, one string
+ * given up in each form; at the middle value no string is given up, and
+ * the word of the long string in the bytes form takes several calls; at
+ * the default each word takes one call and none is given up. In each, the
+ * crate computes every row of the call but those it gives up: the
+ * contract's rule "The crate computes a taken pattern", the strings given
+ * up counted. Then a word whose searches spend the budget before its
+ * sizing, and the bytes of a word's results summed over its calls
+ * (regexp_word_budget).
+ */
+Datum
+tessera_test_kernels_module_regexp_budget(PG_FUNCTION_ARGS)
+{
+	static const int one = 1;
+	RegexpBudget tests[] = {
+		/* The long string some 18 thousand steps, its word without it some 1.9 thousand. */
+		{regexp_function(), "([0-9]+)", "<\\1>", NULL, "19"},
+		/* The long string some 12 thousand steps, its word without it some 0.9 thousand. */
+		{regexp_filter_function(F_TEXTREGEXEQ), "[0-9]+", NULL, NULL, "7"},
+		{regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT), "([0-9]+)", NULL, NULL, "7"},
+		{regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT), "([0-9]+)", NULL, &one, "7"},
+		{regexp_match_function(F_SUBSTRING_TEXT_TEXT), "([0-9]+)", NULL, NULL, "7"},
+	};
+	RegexpColumn c;
+
+	init_regexp_column(&c);
+	for (int i = 0; i < lengthof(tests); i++)
+	{
+		const RegexpBudget *test = &tests[i];
+		const char *budgets[] = {"1", test->middle, NULL};
+
+		if (test->subscript == NULL && test->function->funcid != F_SUBSTRING_TEXT_TEXT)
+			regexp_until_compiled(test->function, &c, test->pattern, test->replacement, true);
+		for (int budget = 0; budget < lengthof(budgets); budget++)
+		{
+			regexp_call_budget(budgets[budget]);
+			for (int form = 0; form < 2; form++)
+			{
+				bool		bytes = form == 1;
+				int64		words = bytes ? REGEXP_BYTES_WORDS : REGEXP_DATUM_WORDS;
+				int64		given_up;
+				int64		calls;
+				bool		expected;
+
+				regexp_budget_call(test, &c, bytes, &given_up, &calls);
+				if (budget == 0)
+					expected = given_up == 1 && calls >= words;
+				else if (budget == 1)
+					expected = given_up == 0 && (bytes ? calls > words : calls >= words);
+				else
+					expected = given_up == 0 && calls == words;
+				if (!expected)
+					elog(ERROR, "regexp test: %s at %s, %s: %lld given up, %lld calls over %lld words",
+						 test->pattern, budgets[budget] == NULL ? "the default" : budgets[budget],
+						 bytes ? "bytes" : "Datum values", (long long) given_up,
+						 (long long) calls, (long long) words);
+			}
+		}
+	}
+	regexp_call_budget(NULL);
+	regexp_word_budget(&c);
+	PG_RETURN_BOOL(true);
 }
 
 /*
@@ -1831,4 +2142,18 @@ tessera_test_kernels_module_regexp_crate_rows(PG_FUNCTION_ARGS)
 
 	regexp_counts(counts);
 	PG_RETURN_INT64(counts[REGEXP_CRATE_ROWS]);
+}
+
+/*
+ * The strings the crate pg-regex has given up to the core's function in
+ * this backend, which a whole budget of a call did not finish alone, for
+ * a suite to read before and after a query.
+ */
+Datum
+tessera_test_kernels_module_regexp_given_up(PG_FUNCTION_ARGS)
+{
+	int64		counts[REGEXP_COUNTS];
+
+	regexp_counts(counts);
+	PG_RETURN_INT64(counts[REGEXP_GIVEN_UP]);
 }

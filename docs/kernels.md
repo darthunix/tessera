@@ -482,27 +482,40 @@ time:
   replacement.
 - `tess_regex_free(regex)`: frees a compiled pattern; NULL does nothing.
 - `tess_text_regexp_find(regex, column, rows, word, scratch,
-  scratch_words, length, non_nulls, rest, status)`: the answers of the
-  strings of word `word` of `rows`, gathered on the stack, kept in the
-  compiled pattern, and the bytes of all their results in `*length`;
-  `non_nulls` and `rest` as above, in that word alone. The scratch area
-  holds `longest / 64 + 1` words, a bit for each byte of the longest
-  string in place and one for its end.
-- `tess_text_regexp_write(regex, column, rows, word, buffer,
-  buffer_len, ends, status)`: the results of the same rows written one
-  after another into a buffer of that length, and the end of each into
-  `ends` at the row's place in the word.
+  scratch_words, budget, length, non_nulls, rest, unfinished, status)`:
+  the answers of the strings of word `word` of `rows`, gathered on the
+  stack, found within `budget` steps of the crate and kept in the
+  compiled pattern, and the bytes of their results, measured within the
+  same budget, in `*length`; `non_nulls` and `rest` as above, in that
+  word alone, and `unfinished` the rows whose strings the budget did not
+  let the call answer and measure, the strings from the first such on.
+  The rows answered, in `non_nulls` but in neither `rest` nor
+  `unfinished`, are the write's. The scratch area holds
+  `longest / 64 + 1` words, a bit for each byte of the longest string in
+  place and one for its end.
+- `tess_text_regexp_write(regex, column, rows, word, budget, length,
+  buffer, buffer_len, ends, status)`: the results of `rows`, the rows
+  the last find answered, written one after another into the buffer
+  within `budget` steps, and the end of each into `ends` at the row's
+  place in the word. `length` is the length that find gave, which the buffer must
+  hold: the call checks it before it writes a byte and each piece as it
+  copies it, so it never writes past the buffer. Given the find's rows,
+  length and budget, it takes the steps the find's sizing took.
 - `tess_text_regexp_filter(regex, column, negate, rows, word, scratch,
-  scratch_words, rest, status)`: word `word` of `rows` narrowed to the
-  rows whose string holds a match, or, `negate`, holds none; a NULL row
-  leaves, and a string not in place leaves and is set in that word of
-  `rest`. The scratch area as for the find.
+  scratch_words, budget, rest, unfinished, status)`: word `word` of
+  `rows` narrowed to the rows whose string holds a match, or, `negate`,
+  holds none, found within `budget` steps; a NULL row leaves, a string
+  not in place leaves and is set in that word of `rest`, and a string
+  the budget did not let the call answer, those from the first such on,
+  leaves and is set in that word of `unfinished`. The scratch area as
+  for the find.
 - `tess_text_regexp_match(regex, column, rows, word, scratch,
-  scratch_words, bounds, bounds_len, pieces, matched, rest, status)`:
-  the pieces `regexp_match` returns, `*pieces` of them, `p`, the
-  pattern's groups or 1 without groups; word `word` of `matched` gets
-  the rows that match, and `rest` as above. The start and the end of
-  piece `k` of the row at place `i` of the word go to the slots
+  scratch_words, budget, bounds, bounds_len, pieces, matched, rest,
+  unfinished, status)`: the pieces `regexp_match` returns, found within
+  `budget` steps, `*pieces` of them, `p`, the pattern's groups or 1
+  without groups; word `word` of `matched` gets the rows that match,
+  and `rest` and `unfinished` as for the filter. The start and the end
+  of piece `k` of the row at place `i` of the word go to the slots
   `2 * (p * i + k)` and the next of `bounds`, both `SIZE_MAX` for a
   group that takes no part, as the spec of regexp-functions draws them;
   `bounds` holds at least `128 * p` slots, and the slots of the other
@@ -510,7 +523,10 @@ time:
   groups, else the group of its number, from 1.
 
 A call over a word given a scratch area or bounds too short fails and
-writes nothing.
+writes nothing. A call does at most its budget and one unit of the
+crate's work, a unit at most one more step than the longest string has
+bytes or the replacement's longest run of text, and a budget of at least
+a call's steps finishes every row.
 
 The batch functions of `regexp_replace(text, text, text)`, of
 `regexp_match(text, text)` and its subscript by a constant, of
@@ -533,27 +549,43 @@ call's own core function, `textregexreplace_noopt`,
 `array_get_element`, copying the element alone, `textregexsubstr`,
 `textregexeq`, `textregexne` or `regexp_like_no_flags`, a row at a time,
 which compiles the pattern and raises its errors; then the crate
-compiles it, and computes its rows a word at a time, the scratch area
-sized by the word's longest string in place and, for `regexp_replace`,
-the buffer by the length found, both in the call's context and freed
-after the word, a text value made of each result as for the pieces; a
-filter narrows its word of rows; a match takes the bounds of 32 pieces
-from the call's context once a call, and makes each matched row's array
-by `construct_md_array` in the call's context, as the core's
-`build_regexp_match_result` does, from text values of its pieces made in
-a scratch context reset after the row, or, for the subscript, copies the
-text of piece `n`, `NULL` outside 1 to the pattern's pieces, and for
-`substring` that of its first piece, the group 1 or the match of a
-pattern without groups, once into the call's context, with no array. The
-core's function computes every row of a call in a server not in UTF-8,
-of a call without a collation, of a pattern or a replacement past 4 000
-bytes and of a pattern the crate refused; and a word with a string
-longer than 268 435 454 bytes, which the core refuses, or, of
-`regexp_replace`, whose results pass 1 GB together. A compressed or
-external value is detoasted for its row and computed as a column of that
-one row. A build with assertions compares each row the crate computed
-with the core's function, but a string that is not valid UTF-8 or holds
-a zero byte.
+compiles it, and computes its rows a word at a time, in calls of the
+crate each within a budget of `tessera.regexp_call_budget` thousand
+steps (125 506 by default, a setting of [nodes.md](nodes.md) the step
+reads by its name once a call): a call over the word, then again, with a
+new budget, from the first row a call did not finish, each row alone
+once a call over several rows has finished none, so that a word ends
+after a call a string and one more at most; a row that a call over it
+alone does not finish, which a whole budget does not finish, goes to the
+call's core function, its word's other rows kept. The step checks for
+interrupts before each call of the crate, a write among them (the loop
+"regexp word"), before each row it gives to the core's function ("regexp
+core row"), before it unpacks each compressed or external value ("regexp
+unpack"), and before it makes each row's result ("regexp results"). The
+scratch area is sized by the word's longest string in place and freed
+after the word, and, for `regexp_replace`, each find is followed by its
+write, of the rows it answered, into a buffer of the length found,
+zeroed and freed after the call, both in the call's context, a text
+value made of each result as for the pieces; a filter narrows its word
+of rows; a match takes the bounds of 32 pieces from the call's context
+once a call, and makes each matched row's array by `construct_md_array`
+in the call's context, as the core's `build_regexp_match_result` does,
+from text values of its pieces made in a scratch context reset after the
+row, or, for the subscript, copies the text of piece `n`, `NULL` outside
+1 to the pattern's pieces, and for `substring` that of its first piece,
+the group 1 or the match of a pattern without groups, once into the
+call's context, with no array. The core's function computes every row of
+a call in a server not in UTF-8, of a call without a collation, of a
+pattern or a replacement past 4 000 bytes and of a pattern the crate
+refused; and a word with a string longer than 268 435 454 bytes, which
+the core refuses, or, of `regexp_replace`, the rows of a word from the
+call whose results bring the word's, summed over its calls, past 1 GB. A
+compressed or external value is detoasted for its row and computed as a
+column of that one row, in calls of its own. The cache counts, for the
+kernels' test module, the rows the crate computed, the strings it gave
+up to the core's function and its calls over words. A build with
+assertions compares each row the crate computed with the core's
+function, but a string that is not valid UTF-8 or holds a zero byte.
 
 ## Proofs by Kani
 

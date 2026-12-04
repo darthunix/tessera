@@ -41,11 +41,14 @@ reserves the prefix `tessera`: a value given before the module loads (the
 configuration file, `ALTER SYSTEM`, a `SET` before `LOAD`) is kept (see
 [bridge.md](bridge.md)). Every one of them, `tessera.enable` too, can
 change a plan, and `EXPLAIN (SETTINGS)` lists those not at their
-defaults, but `tessera.regexp_compile_rows`, which no plan depends on:
-it says when the kernels' module compiles a pattern of a regular
-expression, for each use of it: a filter, `regexp_match` with its
-subscript and `substring`, or `regexp_replace`
-([kernels.md](kernels.md), "Text"), and the nodes' module defines it so
+defaults, but `tessera.regexp_compile_rows` and
+`tessera.regexp_call_budget`, which no plan depends on. The first says
+when the kernels' module compiles a pattern of a regular expression,
+for each use of it: a filter, `regexp_match` with its subscript and
+`substring`, or `regexp_replace`; the second bounds the work of each
+call of the crate `pg-regex` over a word of 64 rows, after which the
+module checks for interrupts and calls again
+([kernels.md](kernels.md), "Text"). The nodes' module defines both so
 that a value given before the modules load is kept. The gates and
 switches:
 
@@ -57,6 +60,7 @@ switches:
 | `tessera.index_min_rows` | 1000 | rows an index scan must give for the node to take it, a limit counted (Index and Index-only modes) |
 | `tessera.join_bloom_ratio` | 0.5 | share of probe rows with a pair below which a hash join builds a Bloom filter |
 | `tessera.regexp_compile_rows` | 1024 | rows of a pattern, for each use of it (a filter, `regexp_match` with its subscript and `substring`, `regexp_replace`), the core's function computes in a process before the crate `pg-regex` compiles it; at least 1; no plan changes |
+| `tessera.regexp_call_budget` | 125506 | work of one call of the crate `pg-regex` over a word of 64 rows, in thousands of the steps it counts: a call does at most this and one unit of work, and the module checks for interrupts before the next; a row that a whole budget does not finish alone goes to the core's function; at least 1; results and plans do not change. The budget takes the budget times 1000 times the cycles a step, over the clock: 17.17 cycles a step at most on an Apple M5 Pro, so the default is half a second there at 4.31 GHz, and 0.72 s on a core of 3.0 GHz, where half a second is a budget of 87361; a call adds at most one unit of work past its budget, the larger of a walk of its longest string, a step a byte and one more, and the replacement's longest literal piece, up to 4 000 bytes; a walk costs some 2 cycles a byte, some 0.12 s on the M5 Pro for the longest string the core takes |
 
 The parameters of the planner's cost models, `tessera.scan_page_cost`,
 `tessera.join_build_cost`, `tessera.agg_kernel_share` and the rest, are

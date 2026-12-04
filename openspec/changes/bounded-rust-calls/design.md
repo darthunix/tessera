@@ -245,17 +245,43 @@ whole as the code changes.
   check nothing; its LIKE under a collation that is not deterministic
   checks, but Tessera's text kernels take deterministic collations
   only.
-  A regular expression of the crate `pg-regex` over one value, as the
-  batch functions of regular expressions compute it, rests here too: the
-  crate's walks of the value, the string that replaces its match, and
-  the compiling of its pattern, a value of up to 4 000 bytes, within
-  the crate's limits. Its reason is not the one above: the core's
-  engine of regular expressions checks while it compiles and while it
-  walks, and the crate's calls have no place to stop and resume. A
-  value of up to some 256 MB, the core's function taking the longer
-  ones, holds a query up to some 50 s for a pattern of 32 groups, and
-  compiling holds it up to a tenth of a second, past the threshold of
-  a long region. The maintainer accepted both.
+  The batch functions of regular expressions rest here too, with a
+  reason of their own: the core's engine of regular expressions checks
+  while it compiles and while it walks, and a call of the crate
+  `pg-regex` has no place to stop and resume. So each call works within
+  a budget of the crate's steps, the setting
+  `tessera.regexp_call_budget`, and the step of `kernels/regexp.c`
+  checks before each call of the crate over a word of 64 rows, a write
+  among them, before each row it gives to the core's function, before
+  it unpacks each compressed or external value, and before it makes
+  each row's result. Between two checks it does one of these at most:
+  (a) one call of `pg-regex` over a word within the setting's budget
+  and one unit of work, its copies counted among its steps, with the
+  zeroing of the write's buffer before it; a unit is at most the larger
+  of the 268 435 455 steps of the longest string the core takes and
+  the replacement's longest literal piece; (b) one row of the core's
+  function, a string a whole budget does not finish alone among them,
+  with the unpacking of its own value, which the core's function does
+  itself after the row's one turn; or the unpacking of one compressed
+  or external value the crate then computes, a gigabyte at most; both
+  of which PostgreSQL does with no check without Tessera, so their
+  times are recorded, not held to a threshold; or (c) the making of one
+  row's result, a text value or the array of `regexp_match`, a
+  gigabyte at most. Counted on an Apple M5 Pro at 4.31 GHz, at the
+  default of 125 506 thousand steps: (a) the budget took at most 2.15
+  billion cycles, 0.50 s, on the costliest steps counted, and the
+  largest unit counted past it, a walk of the longest string the core
+  takes, 0.54 billion, 0.12 s, so a call stays within about 0.63 s;
+  the zeroing of a gigabyte took 18 million, 4 ms; (b) a row of the
+  core's `regexp_replace` over 268 435 454 bytes with a start past the
+  end took 0.74 billion cycles, 0.17 s, and the unpacking of a gigabyte
+  compressed by pglz 0.41 billion, 0.10 s; (c) `regexp_match` with 16
+  nested groups over just below 64 MiB, Tessera on, 1.36 billion,
+  0.32 s, its call of the crate included. The compiling of a pattern, a
+  value of up to 4 000 bytes within the crate's limits, holds a query
+  up to a tenth of a second. These are long regions, past the threshold
+  of 40 million cycles, which A4 covers, and each stays within the gate
+  of about a second. The maintainer accepted them.
 - **A5. Calls of PostgreSQL or of the C library.** The core's
   `qsort_interruptible`, which checks in its scans but not in its
   swaps, as the core's own ANALYZE uses it. File input and

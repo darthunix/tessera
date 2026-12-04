@@ -46,6 +46,7 @@ The kinds the step leaves to the core's function:
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp()`;
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_filter()`;
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_match()`;
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_budget()`;
   agent review — read every condition of `kernels/regexp.c` that sends
   a whole word of a taken pattern to the core's function, also for a
   value unpacked as a column of its one row, the comparison of builds

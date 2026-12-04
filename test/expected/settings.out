@@ -67,8 +67,9 @@ WHERE name LIKE 'tessera.%'
        OR 'NOT_IN_SAMPLE' = ANY (pg_settings_get_flags(name)));
             name             
 -----------------------------
+ tessera.regexp_call_budget
  tessera.regexp_compile_rows
-(1 row)
+(2 rows)
 
 SET tessera.enable = off;
 EXPLAIN (COSTS OFF, SETTINGS) SELECT 1;
