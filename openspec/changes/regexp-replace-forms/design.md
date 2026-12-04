@@ -593,8 +593,10 @@ of its work.
   only when a call over that row alone leaves it unfinished: a call
   over several rows that leaves its first row unfinished is followed by
   a call over that row alone. The find from a start searches and sizes
-  each string in turn, so its first row left unfinished has spent a
-  budget alone already, and the same rule holds for it.
+  each string in turn, so a call that leaves its own first row
+  unfinished has spent its whole budget on that row alone: that call
+  is the call over the row alone, and the row goes to the core with no
+  second call.
 - **A word in several calls.** When a call's budget runs out, the rest
   of the word does not go to the core. The entry point says which rows
   it did not finish; the step turns its loop, where a cancel takes
