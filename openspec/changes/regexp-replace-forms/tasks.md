@@ -184,7 +184,7 @@
       test --locked -p pg-regex-check`; `make rust-check`;
       `.github/scripts/check-specs.sh`; no mutants, which leave the tool
       and the crate's tests out
-- [ ] 2.7 `pg-regex-check count` gains `--start` and `--every`: the
+- [x] 2.7 `pg-regex-check count` gains `--start` and `--every`: the
       matches of each string from a start, counted with the two passes
       of `replace_every`; `--copy`, the cycles of zeroing and of copying
       a buffer of a given size; and `--budget`, the budget of a call in
@@ -268,8 +268,54 @@
 - [ ] 2.9 The budget of a call, once the pull request of 1.2 is merged:
       the setting `tessera.regexp_call_budget` in `nodes/module.c`,
       `PGC_USERSET`, beside `tessera.regexp_compile_rows` and before the
-      prefix `tessera` is reserved, of the default task 2.7 fixed, named
-      in the table of settings of `docs/nodes.md`; the entry points
+      prefix `tessera` is reserved, of the default 125 506 that task 2.7
+      fixed, named in the table of settings of `docs/nodes.md`, with the
+      formula of the comment below in a sentence; its comment in
+      `nodes/module.c` is this one, its numbers those of task 2.7:
+
+      ```c
+      /*
+       * tessera.regexp_call_budget: the most work one call of pg-regex
+       * may do over a word of 64 rows, in thousands of the steps the
+       * crate counts (a byte a walk reads, a word of the scratch area a
+       * division clears or passes, a part of a replacement, a byte of a
+       * replaced string). A call does at most this budget and one unit
+       * of work and returns; Tessera checks for interrupts before the
+       * next call. A row that a whole budget does not finish alone goes
+       * to the core's function. Results never depend on the value: only
+       * how soon a cancel takes effect, and which long rows the core
+       * computes.
+       *
+       * The longest a call takes:
+       *
+       *     seconds = budget * 1000 * cycles_a_step / clock_hz
+       *
+       * cycles_a_step was 17.17 at most on an Apple M5 Pro, over the
+       * costliest patterns counted (32 groups that may be empty,
+       * matching at every byte); common patterns take 2 to 5. The
+       * default is half a second of the M5 Pro at the 4.31 GHz of that
+       * count:
+       *
+       *     0.5 * 4.31e9 / 17.17 / 1000 = 125 506
+       *
+       * For another machine, take its clock and the longest a cancel
+       * may wait for one call, and keep 17.17 until the machine's own
+       * cycles a step are counted (pg-regex-check count, in steps and in
+       * cycles):
+       *
+       *     budget = seconds * clock_hz / 17.17 / 1000
+       *
+       * For example, on a server core of 3.0 GHz:
+       *   - at the default, a call over the costliest patterns takes up
+       *     to 125 506 * 1000 * 17.17 / 3.0e9 = 0.72 s;
+       *   - for half a second, budget = 0.5 * 3.0e9 / 17.17 / 1000
+       *     = 87 361.
+       * A larger budget gives fewer rows to the core and keeps a cancel
+       * waiting longer; a smaller one does the reverse.
+       */
+      ```
+
+      Then the entry points
       `tess_text_regexp_find`, `tess_text_regexp_filter` and
       `tess_text_regexp_match` take the budget in steps and give the
       mask `unfinished` of the rows they did not finish, the find's

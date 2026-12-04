@@ -75,7 +75,7 @@ and a collation that is not deterministic SHALL be as the requirement
 
 ### Requirement: The work of a call of the crate
 The setting `tessera.regexp_call_budget`, an integer of at least 1 and
-1 000 000 by default, in thousands of the steps the crate `pg-regex`
+125 506 by default, in thousands of the steps the crate `pg-regex`
 counts, which any session may change, SHALL bound the work of each call
 of the crate over a word of 64 rows that the functions of this
 capability make: of a filter, of a match and of a replacement, with or
