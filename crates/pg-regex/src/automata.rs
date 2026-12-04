@@ -17,7 +17,7 @@ use crate::error::{Refusal, RefusalKind};
 use crate::parse::Node;
 use core::hint::black_box;
 
-use crate::search::{CallError, charge, check};
+use crate::search::{Budget, CallError};
 
 /// The memory all the automata of one pattern may keep.
 pub(crate) const MEMORY: usize = 4 << 20;
@@ -194,14 +194,11 @@ impl Walker {
         hay: &[u8],
         begin: usize,
         end: usize,
-        budget: &mut u64,
+        budget: &mut impl Budget,
         end_at: impl FnMut(usize),
     ) -> Result<(), CallError> {
-        check(budget)?;
-        charge(
-            budget,
-            self.walk::<false>(hay, begin, end, end_at) - black_box(begin),
-        );
+        budget.check()?;
+        budget.charge(self.walk::<false>(hay, begin, end, end_at) - black_box(begin));
         Ok(())
     }
 
@@ -215,12 +212,12 @@ impl Walker {
         hay: &[u8],
         begin: usize,
         end: usize,
-        budget: &mut u64,
+        budget: &mut impl Budget,
         end_at: impl FnMut(usize),
     ) -> Result<usize, CallError> {
-        check(budget)?;
-        let steps = self.walk::<true>(hay, begin, end, end_at) - black_box(begin);
-        charge(budget, steps);
+        budget.check()?;
+        let steps = self.walk::<true>(hay, begin, end, end_at) - begin;
+        budget.charge(steps);
         Ok(steps)
     }
 
@@ -228,11 +225,13 @@ impl Walker {
     /// read, or one past the end of the piece where it reached it, so that
     /// its steps are that place less `begin`. The steps of a walk are known
     /// only once it ends, so the call's budget is checked before a walk and
-    /// charged after it, never inside its loop. The caller subtracts a
-    /// `begin` the compiler cannot see through (`black_box`): from a plain
-    /// one it derives the count of steps and keeps it as a second index of
-    /// the loop, an instruction more a byte, where the place is the loop's
-    /// own index.
+    /// charged after it, never inside its loop. [`forward`](Walker::forward)
+    /// subtracts a `begin` the compiler cannot see through (`black_box`):
+    /// from a plain one it derives the count of steps and keeps it as a
+    /// second index of the loop, an instruction more a byte, where the
+    /// place is the loop's own index. The walk to the end keeps its loop
+    /// with a plain one, so [`forward_to_end`](Walker::forward_to_end)
+    /// subtracts that, sparing the store and the load of `begin` a walk.
     #[inline]
     fn walk<const TO_THE_END: bool>(
         &self,
@@ -279,19 +278,20 @@ impl Walker {
         begin: usize,
         end: usize,
         within: &mut usize,
-        budget: &mut u64,
+        budget: &mut impl Budget,
         end_at: impl FnMut(usize),
     ) -> Result<bool, CallError> {
-        check(budget)?;
+        budget.check()?;
         let (ended, stop) = self.walk_within(hay, begin, end, within, end_at);
-        charge(budget, stop - black_box(begin));
+        budget.charge(stop - begin);
         Ok(ended)
     }
 
     /// The walk within `within`, whether it ended, and where it stopped,
     /// as for [`walk`](Walker::walk): its steps, those it took of `within`,
-    /// are that place less `begin`. Inlined, as
-    /// [`forward_within`](Walker::forward_within) is.
+    /// are that place less a plain `begin`, as its loop counts `within`
+    /// down already. Inlined, as [`forward_within`](Walker::forward_within)
+    /// is.
     #[inline(always)]
     fn walk_within(
         &self,
@@ -343,14 +343,14 @@ impl Walker {
         hay: &[u8],
         begin: usize,
         end: usize,
-        budget: &mut u64,
+        budget: &mut impl Budget,
         start_at: impl FnMut(usize) -> bool,
     ) -> Result<(), CallError> {
-        check(budget)?;
+        budget.check()?;
         let steps = self
             .walk_back(hay, begin, end, start_at)
             .map_or(end - begin + 1, |last| black_box(end) - last);
-        charge(budget, steps);
+        budget.charge(steps);
         Ok(())
     }
 

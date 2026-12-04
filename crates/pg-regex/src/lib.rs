@@ -28,7 +28,7 @@ pub use replace::Replacement;
 pub use search::{CallError, Captures};
 
 use parse::Parsed;
-use search::{Engine, Searching};
+use search::{Budget, Covered, Engine, Searching};
 
 /// A compiled pattern of PostgreSQL's advanced regular expressions: read
 /// as `regexp_replace` without flags reads it, by [`new`](Regex::new), or
@@ -382,6 +382,16 @@ impl Regex {
     /// step than the longest string has bytes, and a budget of at least the
     /// call's steps answers every string.
     ///
+    /// Where what is left covers the most work the strings can take, the
+    /// bound above, which their lengths give before any unit (for each
+    /// walk of the pattern, a step a byte and one a string, and for each
+    /// pass over the words, a word for each 64 bytes of the strings
+    /// together and one a string), and
+    /// no string is longer than 4 KiB, the call checks the budget once,
+    /// before the first string, and no unit after: none could find it
+    /// spent, so the strings answered and the steps charged are those of a
+    /// check before each unit.
+    ///
     /// Where the budget runs out, the strings answered keep the answers
     /// they have alone, and the slots from their count on hold nothing of
     /// meaning. The work done on the string the call did not finish is
@@ -431,13 +441,40 @@ impl Regex {
         answers: &mut [Captures],
         budget: &mut u64,
     ) -> Result<usize, CallError> {
-        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        // The bytes in `u64`; a sum that would pass it stays at its
+        // largest, which nothing covers.
+        let (longest, bytes) = haystacks.iter().fold((0, 0_u64), |(longest, bytes), hay| {
+            (
+                hay.len().max(longest),
+                bytes.saturating_add(hay.len() as u64),
+            )
+        });
         if scratch.len() < Regex::scratch_words(longest) {
             return Err(CallError::ScratchTooSmall);
         }
         if answers.len() < haystacks.len() {
             return Err(CallError::TooFewSlots);
         }
+        if self
+            .engine
+            .covers(haystacks.len() as u64, bytes, longest, *budget)
+        {
+            return Ok(self.answer_covered(haystacks, scratch, answers, budget));
+        }
+        Ok(self.answer_each(haystacks, scratch, answers, budget))
+    }
+
+    /// The answers of `haystacks` in order, within `budget`, and the count
+    /// of the strings answered: the loop of
+    /// [`find_batch`](Regex::find_batch), its arguments checked.
+    #[inline(always)]
+    fn answer_each(
+        &self,
+        haystacks: &[&[u8]],
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+        budget: &mut impl Budget,
+    ) -> usize {
         // The check of the literal every match holds costs a scan of each
         // string: once it refused none of the first sixteen strings it was
         // made on, the rest of the batch goes without it, as the answers
@@ -447,8 +484,8 @@ impl Regex {
         let mut refused = false;
         for (answered, (hay, answer)) in haystacks.iter().zip(answers).enumerate() {
             // The only error of a string is the budget's.
-            let Ok(found) = self.engine.find(hay, scratch, held, answer, budget) else {
-                return Ok(answered);
+            let Ok(found) = self.engine.find_each(hay, scratch, held, answer, budget) else {
+                return answered;
             };
             if let Some(refusal) = found {
                 checked += 1;
@@ -456,7 +493,24 @@ impl Regex {
                 held = refused || checked < 16;
             }
         }
-        Ok(haystacks.len())
+        haystacks.len()
+    }
+
+    /// [`answer_each`](Regex::answer_each) where `budget` covers the most
+    /// work of the batch, no unit checked, out of line: two copies of the
+    /// search in one function would keep the walks' values on the stack.
+    #[inline(never)]
+    fn answer_covered(
+        &self,
+        haystacks: &[&[u8]],
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+        budget: &mut u64,
+    ) -> usize {
+        let mut covered = Covered(*budget);
+        let answered = self.answer_each(haystacks, scratch, answers, &mut covered);
+        *budget = covered.0;
+        answered
     }
 
     /// PostgreSQL's matches of `haystack` one after another, from its

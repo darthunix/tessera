@@ -538,6 +538,51 @@
       `regexp_match_piece` and `regexp_match_host` counted by pg_pmu on
       the bench cluster against the base of 2.1 and task 2.12, the
       median of three, for the pull request's Performance item
+- [x] 2.14 `pg-regex`: the budget checked once where it covers the work
+      of the units, as the maintainer allowed on 2026-12-04, the crate
+      not published yet; the steps charged string by string as before,
+      so that the default of task 2.7, `count.rs` and the tests' counts
+      of steps hold, and only where the budget is checked changes:
+      `find_batch` checks it once before a batch of strings of at most
+      4 KiB whose bound of work, which their lengths give, the budget
+      left covers, the search of such a batch a copy of its own with no
+      check, the checked search of a string out of line;
+      `Replacement::length` once before a string, whose most steps it
+      knows before it visits a part, and `write` once before the call,
+      its most steps a step a string and a part of each and a step a
+      byte of its buffer, each where the budget left covers them, the
+      bounds counted past `usize`; else a check before each unit as
+      before, a string not covered sized once; a write whose piece
+      passes the buffer ended there, its steps up to that piece charged,
+      its error and budget left a checked write's, with no copy made
+      again. No unit could find the budget
+      spent where it is skipped, so a call still does at most its budget
+      and one unit, a unit within the bound of A4, and the answers do
+      not change. The diagnosis's other way first, as a hypothesis
+      written before it was tried: the charges of the walks without
+      `black_box`, kept for the walk to the end and the walk within a
+      count, whose loops keep their lengths, and refused for the walks
+      forward and back, whose loops grow by an instruction a byte. The
+      walks of `find_batch` and `divide` no longer in machine code than
+      at task 2.13, the walk back to the leftmost start out of line for
+      it. Tests of a covered batch and of a covered replacement, made
+      with no check, and of the same a step short, or over a string past
+      4 KiB, checked unit by unit, by a count of the checks in the
+      tests; a sizing of a million `\9` at no budget, one check and no
+      part visited; the errors and budgets of a write past its buffer;
+      the bounds past 32 bits and past `u64`. The crate's documentation
+      of the budget and its units, its README, the requirement "The
+      budget of a call" of the spec delta of pg-regex with a scenario,
+      and the design's units, with the ways refused, say so; the
+      design's "Decisions of the maintainer" gains the decision.
+      Check: `make rust-check`; `cargo public-api -p pg-regex -sss`
+      against `openspec/specs/pg-regex/public-api.txt`, as CI runs it;
+      `cargo publish --dry-run --locked --allow-dirty -p pg-regex`; the
+      tests of allocations as CI runs them; the corpus tests; the fuzz
+      target briefly; the mutants of the diff; `tessera-bench --base
+      HEAD~ --disasm --module kernels`;
+      `.github/scripts/check-specs.sh`; the instructions a row of the
+      four cases of 2.13 counted the same way
 
 ## 3. The count
 

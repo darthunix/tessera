@@ -84,18 +84,19 @@ A call of the crate over strings, as
 [`Replacement::length`](../../../crates/pg-regex/src/replace.rs) and
 `write`, SHALL take a budget of the steps it may do, which it lessens,
 and whose documentation holds the steps counted and the units of work.
-It SHALL check the budget before each unit and charge the unit's steps
-after it, so that it does at most its budget and one unit, a unit at
-most the larger of one more step than the string it works on has bytes
-and the replacement's longest literal piece. A sizing of replaced
-strings SHALL charge each byte it counts as the write charges each byte
-it copies, so that a write given what its sizing found needs no more
-budget than that sizing took. Where the budget is spent, it SHALL stop
-with the strings it has finished answered as alone, say which it did not
-finish, by the count it returns or by a
-[`CallError`](../../../crates/pg-regex/src/search.rs) of its own kind,
-and take no memory. A budget of at least a call's work SHALL answer all
-its strings.
+It SHALL check the budget before each unit, or once before units whose
+most steps, known before they start, what is left covers, and charge
+the units' steps after them, so that it does at most its budget and one
+unit, a unit at most the larger of one more step than the string it
+works on has bytes and the replacement's longest literal piece. A
+sizing of replaced strings SHALL charge each byte it counts as the
+write charges each byte it copies, so that a write given what its
+sizing found needs no more budget than that sizing took. Where the
+budget is spent, it SHALL stop with the strings it has finished
+answered as alone, say which it did not finish, by the count it returns
+or by a [`CallError`](../../../crates/pg-regex/src/search.rs) of its own
+kind, and take no memory. A budget of at least a call's work SHALL
+answer all its strings.
 
 #### Scenario: A call's budget
 - **WHEN** batches of strings are matched by `find_batch` and `find`
@@ -127,6 +128,25 @@ its strings.
   `crates/pg-regex/src/count.rs::a_budget_of_the_whole_work_of_every_match`;
   `crates/pg-regex/src/count.rs::a_budget_before_each_unit_of_every_replacement`;
   `crates/pg-regex/src/count.rs::a_budget_of_the_whole_work_of_every_replacement`
+
+#### Scenario: Work the budget covers
+- **WHEN** a batch of strings of at most 4 KiB, two of 63 bytes among
+  them, is matched by `find_batch` with a budget of the most work its
+  documentation bounds, and with a step less, and with no bound over a
+  string of 4 KiB and over one of a byte more; `x` by `^x` and ten `\&`
+  is sized with a budget of 42, the most its documentation bounds before
+  a part is visited, and with 41, and written with its 21 steps and with
+  20; and a replacement of a million `\9` is sized with no budget
+- **THEN** the batch whose most work the budget covers, and the string
+  of 4 KiB, are searched with no check of the budget, and the others
+  with a check before each unit, every string answered either way; the
+  sizing at 42 and the write at 21 make no check; the sizing at 41
+  checks each unit and measures the string, and the write at 20 gives
+  `CallError::BudgetSpent`; the sizing of a million `\9` makes one
+  check and visits no part
+- **Verified by:**
+  `crates/pg-regex/src/count.rs::a_covered_batch_unchecked`;
+  `crates/pg-regex/src/count.rs::a_covered_replacement_unchecked`
 
 ## MODIFIED Requirements
 

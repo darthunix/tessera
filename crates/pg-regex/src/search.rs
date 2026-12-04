@@ -107,10 +107,25 @@ impl fmt::Display for CallError {
 
 impl std::error::Error for CallError {}
 
+#[cfg(test)]
+std::thread_local! {
+    /// The checks of a budget made on this thread, for the tests of where a
+    /// call checks it.
+    static CHECKS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
+/// The checks of a budget made on this thread so far.
+#[cfg(test)]
+pub(crate) fn checks() -> u64 {
+    CHECKS.with(core::cell::Cell::get)
+}
+
 /// Fails with [`CallError::BudgetSpent`] where nothing is left of the
 /// call's budget, so that a unit of work starts only while some is left.
 #[inline(always)]
 pub(crate) fn check(budget: &u64) -> Result<(), CallError> {
+    #[cfg(test)]
+    CHECKS.with(|checks| checks.set(checks.get() + 1));
     if *budget == 0 {
         return Err(CallError::BudgetSpent);
     }
@@ -123,6 +138,15 @@ pub(crate) fn check(budget: &u64) -> Result<(), CallError> {
 pub(crate) fn charge(budget: &mut u64, steps: usize) {
     *budget = budget.saturating_sub(steps as u64);
     #[cfg(any(test, feature = "model"))]
+    crate::count::add(steps as u64, 0);
+}
+
+/// [`charge`] of `steps` counted as `u64`, as a sum over the strings of a
+/// call may pass `usize` on a target of 32 bits.
+#[inline(always)]
+pub(crate) fn charge_steps(budget: &mut u64, steps: u64) {
+    *budget = budget.saturating_sub(steps);
+    #[cfg(any(test, feature = "model"))]
     crate::count::add(steps, 0);
 }
 
@@ -132,8 +156,67 @@ pub(crate) fn charge(budget: &mut u64, steps: usize) {
 fn charge_words(budget: &mut u64, words: usize) {
     *budget = budget.saturating_sub(words as u64);
     #[cfg(any(test, feature = "model"))]
-    crate::count::add(0, words);
+    crate::count::add(0, words as u64);
 }
+
+/// The call's budget as the units of a search see it: checked before each
+/// unit and charged after it, or, as [`Covered`], only charged.
+pub(crate) trait Budget {
+    /// Whether a unit checks the budget before it starts.
+    const CHECKED: bool;
+
+    /// The steps left.
+    fn left(&mut self) -> &mut u64;
+
+    /// [`check`], where the units are checked.
+    #[inline(always)]
+    fn check(&mut self) -> Result<(), CallError> {
+        if Self::CHECKED {
+            check(self.left())?;
+        }
+        Ok(())
+    }
+
+    /// [`charge`].
+    #[inline(always)]
+    fn charge(&mut self, steps: usize) {
+        charge(self.left(), steps);
+    }
+
+    /// [`charge_words`].
+    #[inline(always)]
+    fn charge_words(&mut self, words: usize) {
+        charge_words(self.left(), words);
+    }
+}
+
+impl Budget for u64 {
+    const CHECKED: bool = true;
+
+    #[inline(always)]
+    fn left(&mut self) -> &mut u64 {
+        self
+    }
+}
+
+/// The budget left where it covers the most work of a batch's searches
+/// ([`Engine::covers`]): no unit of them could find it spent, so none is
+/// checked, and each is charged as it is checked or not.
+pub(crate) struct Covered(pub(crate) u64);
+
+impl Budget for Covered {
+    const CHECKED: bool = false;
+
+    #[inline(always)]
+    fn left(&mut self) -> &mut u64 {
+        &mut self.0
+    }
+}
+
+/// The longest string whose search a budget that covers its most work
+/// leaves unchecked ([`Engine::covers`]): some 200 walks of 4 KiB at most,
+/// the costliest pattern's, about a million steps a string.
+const SHORT: usize = 4096;
 
 /// A node of the tree with the automata its division walks.
 #[allow(
@@ -278,6 +361,9 @@ pub(crate) struct Engine {
     /// The memory the building charged to the pattern's: the automata,
     /// the bits of their settled states and the searches of the literals.
     charged: usize,
+    /// The most walks of a string and passes over its words a search of
+    /// it takes ([`walks`](Engine::walks)), for [`covers`](Engine::covers).
+    most: (u64, u64),
 }
 
 impl Node {
@@ -385,7 +471,7 @@ impl Engine {
         // automata: the memory of the buildings grows by a third at most.
         let optional = BUILDING / (automata(parsed, tree) + concats(tree)).max(1);
         add_forwards(&mut root, tree, &mut budget, optional);
-        Ok(Engine {
+        let mut engine = Engine {
             start: parsed.start,
             end: parsed.end,
             prefix,
@@ -400,11 +486,13 @@ impl Engine {
                 .saturating_add(1),
             allowance: 4 * parsed.node.size().min(16) + 4,
             charged: MEMORY - budget,
-        })
+            most: (0, 0),
+        };
+        engine.most = engine.walks();
+        Ok(engine)
     }
 
     /// The automata built, and the concatenations of the tree.
-    #[cfg(any(test, feature = "model"))]
     fn built(&self) -> (u64, u64) {
         /// The concatenations and their automata.
         fn concats(node: &Node) -> (u64, u64) {
@@ -459,13 +547,13 @@ impl Engine {
             }
         }
         strip(&mut self.root);
+        self.most = self.walks();
         self
     }
 
     /// The walks over a string at most, a scan of the literals counted as
     /// one, and the passes over a string's words, two a concatenation:
     /// the clearing of its piece's and the look down them for candidates.
-    #[cfg(any(test, feature = "model"))]
     pub(crate) fn walks(&self) -> (u64, u64) {
         let (automata, concats) = self.built();
         // The check of the held literal, and the check at the start or
@@ -476,12 +564,65 @@ impl Engine {
         (automata + scans, 2 * concats)
     }
 
+    /// Whether `budget` covers the most work the searches of `strings`
+    /// strings of `bytes` bytes in all take, the longest of `longest`
+    /// bytes, the bound [`walks`](Engine::walks) gives: for each walk, a
+    /// step a byte and one a string; for each pass over the words, a word
+    /// for each 64 bytes of the strings together and one a string. Where
+    /// it does, no unit of the searches could find the budget spent. Only
+    /// for strings of at most [`SHORT`] bytes, so that a search left
+    /// unchecked, were that bound ever wrong, would pass the budget by
+    /// little; and never where the bound passes `u64`.
+    #[inline]
+    pub(crate) fn covers(&self, strings: u64, bytes: u64, longest: usize, budget: u64) -> bool {
+        let (walks, passes) = self.most;
+        let most = || {
+            let steps = walks.checked_mul(bytes.checked_add(strings)?)?;
+            steps.checked_add(passes.checked_mul(bytes / 64 + strings)?)
+        };
+        longest <= SHORT && most().is_some_and(|most| most <= budget)
+    }
+
+    /// [`find`](Engine::find), out of line where every unit is checked: a
+    /// string the budget does not cover, rare and long, pays a call, and
+    /// the search of a batch the budget covers, the common one, keeps its
+    /// copy inlined and the registers of its walks.
+    #[inline(always)]
+    pub(crate) fn find_each<B: Budget>(
+        &self,
+        hay: &[u8],
+        bits: &mut [u64],
+        held: bool,
+        answer: &mut Captures,
+        budget: &mut B,
+    ) -> Result<Option<bool>, CallError> {
+        if B::CHECKED {
+            self.find_checked(hay, bits, held, answer, budget)
+        } else {
+            self.find(hay, bits, held, answer, budget)
+        }
+    }
+
+    /// [`find`](Engine::find) out of line, for
+    /// [`find_each`](Engine::find_each).
+    #[inline(never)]
+    fn find_checked<B: Budget>(
+        &self,
+        hay: &[u8],
+        bits: &mut [u64],
+        held: bool,
+        answer: &mut Captures,
+        budget: &mut B,
+    ) -> Result<Option<bool>, CallError> {
+        self.find(hay, bits, held, answer, budget)
+    }
+
     /// The match's start, and its end where the walk that found the start
     /// gave it; none without a match.
     fn start(
         &self,
         hay: &[u8],
-        budget: &mut u64,
+        budget: &mut impl Budget,
     ) -> Result<Option<(usize, Option<usize>)>, CallError> {
         let length = hay.len();
         if self.start {
@@ -502,12 +643,7 @@ impl Engine {
         let Some(leftmost) = &self.leftmost else {
             return Ok(None);
         };
-        let mut first = None;
-        leftmost.backward(hay, from, length, budget, |start| {
-            first = Some(start);
-            false
-        })?;
-        Ok(first.map(|start| (start, None)))
+        Ok(leftmost_start(leftmost, hay, from, budget)?.map(|start| (start, None)))
     }
 
     /// Writes the answer for one string into `answer`, `bits` holding a
@@ -523,24 +659,24 @@ impl Engine {
         bits: &mut [u64],
         held: bool,
         answer: &mut Captures,
-        budget: &mut u64,
+        budget: &mut impl Budget,
     ) -> Result<Option<bool>, CallError> {
         let length = hay.len();
         // Without the check that follows it, the comparison spares
         // nothing.
         if held && !self.prefix.is_empty() {
-            check(budget)?;
+            budget.check()?;
             let begins = hay.starts_with(&self.prefix);
-            charge(budget, self.prefix.len().min(length) + 1);
+            budget.charge(self.prefix.len().min(length) + 1);
             if !begins {
                 *answer = Captures::default();
                 return Ok(None);
             }
         }
         let checked = if let (true, Some(literal)) = (held, &self.held) {
-            check(budget)?;
+            budget.check()?;
             let found = literal.find(hay, Span::from(0..length));
-            charge(budget, found.map_or(length, |span| span.start) + 1);
+            budget.charge(found.map_or(length, |span| span.start) + 1);
             if found.is_none() {
                 *answer = Captures::default();
                 return Ok(Some(true));
@@ -560,7 +696,7 @@ impl Engine {
         hay: &[u8],
         bits: &mut [u64],
         answer: &mut Captures,
-        budget: &mut u64,
+        budget: &mut impl Budget,
     ) -> Result<(), CallError> {
         *answer = Captures::default();
         let length = hay.len();
@@ -831,6 +967,25 @@ impl Searching {
     }
 }
 
+/// The leftmost start of a match in `hay` at or after `from`, the last
+/// start the walk back from the string's end sees; none without one. Out
+/// of line: the search that would inline it holds the walk's values on
+/// the stack, two loads a byte more.
+#[inline(never)]
+fn leftmost_start(
+    leftmost: &Walker,
+    hay: &[u8],
+    from: usize,
+    budget: &mut impl Budget,
+) -> Result<Option<usize>, CallError> {
+    let mut first = None;
+    leftmost.backward(hay, from, hay.len(), budget, |start| {
+        first = Some(start);
+        false
+    })?;
+    Ok(first)
+}
+
 /// The byte where the character `start` of `hay` begins, a byte other
 /// than 0x80 to 0xBF beginning one; the string's length for a start at
 /// its count of characters, none past it. A unit of the call's `budget`,
@@ -886,17 +1041,17 @@ fn candidates(
     hay: &[u8],
     mut from: usize,
     within: &mut usize,
-    budget: &mut u64,
+    budget: &mut impl Budget,
 ) -> Result<Candidates, CallError> {
     let length = hay.len();
     loop {
         let limit = length.min(from + *within);
         // A scan of no bytes does no step and is no unit.
         if from < limit {
-            check(budget)?;
+            budget.check()?;
         }
         let Some(span) = starts.find(hay, Span::from(from..limit)) else {
-            charge(budget, limit - from);
+            budget.charge(limit - from);
             if limit == length {
                 // No literal a match begins with: no match.
                 return Ok(Candidates::Found(None));
@@ -907,10 +1062,10 @@ fn candidates(
         // budget's end was not seen: a candidate after it is the leftmost
         // only where no literal can run past.
         if limit < length && span.start + starts.max_needle_len() > limit {
-            charge(budget, limit - from);
+            budget.charge(limit - from);
             return Ok(Candidates::Back(from));
         }
-        charge(budget, span.start - from);
+        budget.charge(span.start - from);
         *within -= span.start - from;
         let mut last = None;
         let ended = whole.forward_within(hay, span.start, length, within, budget, |end| {
@@ -939,7 +1094,7 @@ fn divide(
     end: usize,
     bits: &mut [u64],
     captures: &mut Captures,
-    budget: &mut u64,
+    budget: &mut impl Budget,
 ) -> Result<bool, CallError> {
     match node {
         Node::Plain => Ok(true),
@@ -957,9 +1112,9 @@ fn divide(
             // The words of the piece's positions only, so that a long
             // string before costs a short one nothing.
             let words = &mut bits[begin / 64..=end / 64];
-            check(budget)?;
+            budget.check()?;
             words.fill(0);
-            charge_words(budget, words.len());
+            budget.charge_words(words.len());
             let sides = (left_forward, right_backward);
             let place = match right_forward {
                 Some(right_forward) => {
@@ -993,7 +1148,7 @@ fn in_order(
     begin: usize,
     end: usize,
     bits: &mut [u64],
-    budget: &mut u64,
+    budget: &mut impl Budget,
 ) -> Result<Option<usize>, CallError> {
     let mut last = None;
     left_forward.forward(hay, begin, end, budget, |middle| {
@@ -1042,7 +1197,7 @@ fn by_two_walks(
     begin: usize,
     end: usize,
     bits: &mut [u64],
-    budget: &mut u64,
+    budget: &mut impl Budget,
 ) -> Result<Option<usize>, CallError> {
     right_backward.backward(hay, begin, end, budget, |middle| {
         bits[middle / 64] |= 1 << (middle % 64);
@@ -1064,18 +1219,18 @@ fn below(
     bits: &[u64],
     first: usize,
     at: usize,
-    budget: &mut u64,
+    budget: &mut impl Budget,
 ) -> Result<Option<usize>, CallError> {
     let mut word = at / 64;
     let mut set = bits[word] & ((1 << (at % 64)) - 1);
     if set == 0 && word != first {
-        check(budget)?;
+        budget.check()?;
         let top = word;
         while set == 0 && word != first {
             word -= 1;
             set = bits[word];
         }
-        charge_words(budget, top - word);
+        budget.charge_words(top - word);
     }
     if set == 0 {
         return Ok(None);
@@ -1119,6 +1274,34 @@ mod tests {
     use super::*;
     use crate::parse::parse;
     use crate::tree::tree;
+
+    /// The bound of a covered batch in `u64`, past what 32 bits hold:
+    /// covered at its exact value and not a step below; never where it
+    /// passes `u64`, nor over a string past 4 KiB.
+    #[test]
+    fn the_bound_of_a_covered_batch() {
+        let regex = crate::Regex::new("(a*)(b)").expect("a pattern of the forms");
+        let engine = &regex.engine;
+        let (walks, passes) = engine.walks();
+        let (strings, bytes) = (1_u64 << 20, 1_u64 << 32);
+        let most = walks * (bytes + strings) + passes * (bytes / 64 + strings);
+        assert!(most > u64::from(u32::MAX));
+        assert!(engine.covers(strings, bytes, 4096, most));
+        assert!(!engine.covers(strings, bytes, 4096, most - 1));
+        assert!(!engine.covers(strings, bytes, 4097, u64::MAX));
+        assert!(!engine.covers(1, u64::MAX, 0, u64::MAX));
+        assert!(!engine.covers(u64::MAX, 0, 0, u64::MAX));
+    }
+
+    /// Steps charged in `u64` are counted as charged, past what 32 bits
+    /// hold.
+    #[test]
+    fn steps_past_32_bits_counted_as_charged() {
+        let mut budget = u64::MAX;
+        let steps = (1_u64 << 33) + 7;
+        let ((), count) = crate::count::counted(|| charge_steps(&mut budget, steps));
+        assert_eq!((count.steps, u64::MAX - budget), (steps, steps));
+    }
 
     /// The memory a building charged is that of its automata, the bits
     /// of their settled states and the searches of its literals; an
