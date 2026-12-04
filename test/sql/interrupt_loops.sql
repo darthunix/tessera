@@ -501,6 +501,21 @@ SELECT regexp_crate_rows() AS crate_before \gset
 SELECT loop_cancelled(:'loop_module', 'regexp unpack', $$SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) FROM loop_re GROUP BY 1$$);
 SELECT regexp_crate_rows() - :crate_before AS crate_rows;
 RESET tessera.regexp_compile_rows;
+-- spec: regexp-functions/A cancel before a row of the core
+-- The loop "regexp core row" over the first rows of a pattern kept in the
+-- cache, with tessera.regexp_compile_rows at its default, so that the
+-- core's function computes the rows tested: regexp_replace(u, 'x', '-',
+-- 2147483647), whose start is past every string, so that its function
+-- turns the whole string into characters of 4 bytes and returns it
+-- unchanged, checking nothing. The same statement first runs to its end,
+-- a turn a row, which warms PostgreSQL's own cache of compiled patterns in
+-- this backend with the same pattern, flags and collation, as its
+-- compiling of a pattern not in that cache checks for interrupts; then a
+-- cancel marked at the first row's turn ends the query at the second's,
+-- which only Tessera's check can do there.
+EXPLAIN (COSTS OFF) SELECT regexp_replace(u, 'x', '-', 2147483647) AS k, count(*) FROM loop_re GROUP BY 1;
+SELECT loop_turns(:'loop_module', 'regexp core row', $$SELECT regexp_replace(u, 'x', '-', 2147483647) AS k, count(*) FROM loop_re GROUP BY 1$$) AS core_turns;
+SELECT loop_cancelled(:'loop_module', 'regexp core row', $$SELECT regexp_replace(u, 'x', '-', 2147483647) AS k, count(*) FROM loop_re GROUP BY 1$$);
 DROP FUNCTION regexp_crate_rows();
 DROP TABLE loop_re, loop_re_warm;
 

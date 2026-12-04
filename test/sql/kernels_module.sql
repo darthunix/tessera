@@ -73,6 +73,11 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_budget'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_forms()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_forms'
+LANGUAGE C STRICT;
+
 SELECT tessera_test_kernels_module_registry() AS registry \gset
 \echo :registry
 SELECT tessera_test_kernels_module_arithmetic() AS arithmetic \gset
@@ -148,8 +153,19 @@ SELECT tessera_test_kernels_module_regexp_array_size() AS regexp_array_size \gse
 -- other row.
 SELECT tessera_test_kernels_module_regexp_budget() AS regexp_budget \gset
 \echo :regexp_budget
+-- The forms of regexp_replace with flags, a start and a count over the
+-- same column, against the core's function of each form at every row:
+-- the core computes a pattern's rows until they pass the setting, then
+-- the crate every row but a string of 64 x in place and one of 2 000 x
+-- compressed, which every match of x[^y]*z|x gives up past their own
+-- budget of work to the core's function; and a call of the find from a
+-- start that finished none gives its first string to the core's function
+-- with no call over it alone.
+SELECT tessera_test_kernels_module_regexp_forms() AS regexp_forms \gset
+\echo :regexp_forms
 RESET tessera.regexp_compile_rows;
 
+DROP FUNCTION tessera_test_kernels_module_regexp_forms();
 DROP FUNCTION tessera_test_kernels_module_regexp_budget();
 DROP FUNCTION tessera_test_kernels_module_regexp_array_size();
 DROP FUNCTION tessera_test_kernels_module_regexp_bound();

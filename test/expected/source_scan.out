@@ -2462,28 +2462,148 @@ SELECT regexp_crate_rows() > :crate_before AS crate_computed;
  t
 (1 row)
 
-DROP FUNCTION regexp_crate_rows();
 SELECT tessera_test_scan_source_asks();
               tessera_test_scan_source_asks              
 ---------------------------------------------------------
  datum 0, bytes 254, checked 96, through a projection 64
 (1 row)
 
+-- spec: regexp-functions/Every match replaced
+-- spec: regexp-functions/A start and the number of a match
+-- spec: regexp-functions/Strings past the crate's budget of work
+-- The forms of regexp_replace with flags, a start and a count read s in
+-- the bytes form, the strings of up to 10 000 bytes and the empty ones
+-- among them: every match, by g and by a start of 1 and a count of 0, of
+-- patterns that match many times, match empty, are tied by ^ or $, or
+-- match no string, with \1, \& and no reference; starts of 1, inside the
+-- strings, one past the longest and far past it, with counts of 0, 1, 2
+-- and past the strings' matches, empty flags and g, which a count
+-- overrides. Each pattern is first computed over the table of one row by
+-- regexp_replace(text, text, text), whose entry of the cache the forms
+-- share, so that the crate computes the source's rows. The groups are the
+-- heap's, and no Datum value of s is asked. Then x[^y]*z|x with g over a
+-- source of strings of a number and as many x, the short ones, one of 64
+-- x and one of 2000 x, in place in the bytes form, the Datums of a alone
+-- asked, for the filter and the sum: the crate gives the two up to the
+-- core's function and computes the others.
+CREATE FUNCTION regexp_given_up() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_given_up'
+LANGUAGE C STRICT;
+SELECT count(*) FROM (SELECT regexp_replace(u, '[0-9]x', '<\&>'), regexp_replace(u, '([0-9])(x{200})', '\2\1'),
+                             regexp_replace(u, 'x*', '-'), regexp_replace(u, '^[0-9]+', '#'),
+                             regexp_replace(u, 'x{7}$', '!'), regexp_replace(u, 'zzz', 'y'),
+                             regexp_replace(u, 'x{250}', ''), regexp_replace(u, 'x{100}', '<\&>'),
+                             regexp_replace(u, 'x', '-'), regexp_replace(u, 'x+', '-'),
+                             regexp_replace(u, 'x[^y]*z|x', '-'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11) AS q;
+ count 
+-------
+     1
+(1 row)
+
+SELECT tessera_test_scan_source_asks();
+            tessera_test_scan_source_asks            
+-----------------------------------------------------
+ datum 0, bytes 0, checked 0, through a projection 0
+(1 row)
+
+EXPLAIN (COSTS OFF) SELECT regexp_replace(s, 'x{100}', '<\&>', 2, 3) AS k, count(*) FROM ft_bytes GROUP BY 1;
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Group Key: regexp_replace(s, 'x{100}'::text, '<\&>'::text, 2, 3)
+   ->  Custom Scan (TessTestSource) on ft_bytes
+         Foreign Path: first
+(4 rows)
+
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT source_same('SELECT regexp_replace(s, ''[0-9]x'', ''<\&>'', ''g''), regexp_replace(s, ''([0-9])(x{200})'', ''\2\1'', 1, 0),
+                           count(*) FROM ft_bytes GROUP BY 1, 2');
+  source_same  
+---------------
+ same, 50 rows
+(1 row)
+
+SELECT source_same('SELECT regexp_replace(s, ''x*'', ''-'', ''g''), regexp_replace(s, ''^[0-9]+'', ''#'', ''g''),
+                           regexp_replace(s, ''x{7}$'', ''!'', 1, 0, ''g''), regexp_replace(s, ''zzz'', ''y'', ''g''),
+                           regexp_replace(s, ''x{250}'', '''', ''g''), count(*)
+                    FROM ft_bytes GROUP BY 1, 2, 3, 4, 5');
+  source_same  
+---------------
+ same, 50 rows
+(1 row)
+
+SELECT source_same('SELECT regexp_replace(s, ''x{100}'', ''<\&>'', 2, 3), regexp_replace(s, ''x'', ''-'', 5),
+                           regexp_replace(s, ''x{250}'', '''', 3, 0), count(*) FROM ft_bytes GROUP BY 1, 2, 3');
+  source_same  
+---------------
+ same, 50 rows
+(1 row)
+
+SELECT source_same('SELECT regexp_replace(s, ''x'', ''-'', 9597), regexp_replace(s, ''x'', ''-'', 2147483647, 0),
+                           regexp_replace(s, ''x{100}'', ''<\&>'', 1, 200), regexp_replace(s, ''x{100}'', ''<\&>'', 1, 2, ''g''),
+                           count(*) FROM ft_bytes GROUP BY 1, 2, 3, 4');
+  source_same  
+---------------
+ same, 50 rows
+(1 row)
+
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+ crate_computed 
+----------------
+ t
+(1 row)
+
+SELECT tessera_test_scan_source_asks();
+              tessera_test_scan_source_asks              
+---------------------------------------------------------
+ datum 0, bytes 224, checked 64, through a projection 64
+(1 row)
+
+CREATE FOREIGN TABLE ft_given (a int4, s text OPTIONS (width '7918'))
+    SERVER scan_server OPTIONS (rows '2000', bytes 'plain');
+CREATE TABLE ht_given AS SELECT i AS a, i::text || repeat('x', i) AS s FROM generate_series(1, 2000) AS i;
+SELECT tessera_test_scan_source_asks();
+            tessera_test_scan_source_asks            
+-----------------------------------------------------
+ datum 0, bytes 0, checked 0, through a projection 0
+(1 row)
+
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT regexp_given_up() AS given_before \gset
+SELECT source_same('SELECT regexp_replace(s, ''x[^y]*z|x'', ''-'', ''g'') AS k, count(*), sum(a) FROM ft_given
+                    WHERE a <= 20 OR a IN (64, 2000) GROUP BY 1');
+  source_same  
+---------------
+ same, 22 rows
+(1 row)
+
+SELECT regexp_crate_rows() - :crate_before AS crate_rows, regexp_given_up() - :given_before AS given_up;
+ crate_rows | given_up 
+------------+----------
+         20 |        2
+(1 row)
+
+SELECT tessera_test_scan_source_asks();
+            tessera_test_scan_source_asks             
+------------------------------------------------------
+ datum 68, bytes 2, checked 0, through a projection 0
+(1 row)
+
+DROP TABLE ht_given;
+DROP FOREIGN TABLE ft_given;
+DROP FUNCTION regexp_crate_rows();
 -- spec: regexp-functions/The same results at any budget
 -- The budget of a call of the crate, tessera.regexp_call_budget, over the
 -- source's bytes form, the strings of up to 10 000 bytes among them, the
 -- heap's rows against the source's: at 1, which gives the core's
 -- function the strings whose units pass a thousand steps, at 3, which
 -- takes several calls a word, and at the default. regexp_replace without
--- flags, with g and with a start and a count, a filter by ~ and !~,
--- regexp_match, its subscript and substring, of patterns computed first
--- over the table of one row; the forms with g and with a start and a
--- count are the core's until they are taken, and their interpreter asks
--- the Datum values of s. At each value, whether the crate gave strings up
--- to the core's function.
-CREATE FUNCTION regexp_given_up() RETURNS int8
-AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_given_up'
-LANGUAGE C STRICT;
+-- flags, with g, with a start and a count, and with all three, a filter
+-- by ~ and !~, regexp_match, its subscript and substring, of patterns
+-- computed first over the table of one row; no Datum value of s is
+-- asked. At each value, whether the crate gave strings up to the core's
+-- function.
 CREATE FUNCTION source_budgets_same(queries text[]) RETURNS SETOF text
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -2516,6 +2636,7 @@ SELECT source_budgets_same(ARRAY[
     'SELECT regexp_replace(s, ''^([0-9]+)(x*)$'', ''<\1>'') AS k, count(*) FROM ft_bytes GROUP BY 1',
     'SELECT regexp_replace(s, ''x+'', ''-'', ''g'') AS k, count(*) FROM ft_bytes GROUP BY 1',
     'SELECT regexp_replace(s, ''x'', ''-'', 2, 3) AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT regexp_replace(s, ''x{100}'', ''<\&>'', 3, 0, ''g'') AS k, count(*) FROM ft_bytes GROUP BY 1',
     'SELECT length(s), count(*) FROM ft_bytes WHERE s ~ ''^4[0-9]?x'' GROUP BY 1',
     'SELECT length(s), count(*) FROM ft_bytes WHERE s !~ ''x{200}$'' GROUP BY 1',
     'SELECT regexp_match(s, ''^([0-9]+)(x*)$'') AS k, count(*) FROM ft_bytes GROUP BY 1',
@@ -2529,9 +2650,9 @@ SELECT source_budgets_same(ARRAY[
 (3 rows)
 
 SELECT tessera_test_scan_source_asks();
-               tessera_test_scan_source_asks                
-------------------------------------------------------------
- datum 96, bytes 384, checked 384, through a projection 288
+               tessera_test_scan_source_asks               
+-----------------------------------------------------------
+ datum 0, bytes 528, checked 432, through a projection 336
 (1 row)
 
 RESET tessera.regexp_call_budget;

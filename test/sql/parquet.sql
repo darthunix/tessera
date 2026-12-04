@@ -997,7 +997,10 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- for a FILTER alone too: the values decoded are those of i.
 -- regexp_replace among the pieces: query 29's key, a pattern of letters
 -- and digits, and \d, which the crate pg-regex refuses and the core's
--- function computes; the filters ~, !~ and regexp_like among the
+-- function computes, and its forms with g, with a start, with a start and
+-- a count and with flags too, a count of 0 replacing every match, over
+-- the entries of the cache they share with regexp_replace(text, text,
+-- text); the filters ~, !~ and regexp_like among the
 -- predicates, of a multibyte character, of a quantified group that
 -- captures and of | over a group that captures; regexp_match, of two
 -- groups, of a multibyte one and without groups, an array grouped by,
@@ -1012,8 +1015,9 @@ SET tessera.regexp_compile_rows = 1;
 CREATE TABLE regexp_warm AS SELECT 'https://www.warm.ru/x'::text AS u;
 SELECT count(*) FROM (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1'),
                              regexp_replace(u, '([a-zé]+)([0-9]+)', '\2-\1'),
-                             regexp_replace(u, '\d', '#'), count(*)
-                      FROM regexp_warm GROUP BY 1, 2, 3) AS q;
+                             regexp_replace(u, '\d', '#'), regexp_replace(u, '[0-9]', '<\&>'),
+                             regexp_replace(u, '[a-zé]', '_'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3, 4, 5) AS q;
 SELECT count(*) FILTER (WHERE u ~ '(s|é)1|é4'), count(*) FILTER (WHERE u !~ 'é[0-4]$'),
        count(*) FILTER (WHERE regexp_like(u, '^s(1)?[0-9]$'))
 FROM regexp_warm;
@@ -1067,6 +1071,10 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('piece', 'regexp_replace(s, ''^https?://(?:www\.)?([^/]+)/.*$'', ''\1'')'),
              ('piece', 'regexp_replace(s, ''([a-zé]+)([0-9]+)'', ''\2-\1'')'),
              ('piece', 'regexp_replace(s, ''\d'', ''#'')'),
+             ('piece', 'regexp_replace(s, ''[0-9]'', ''<\&>'', ''g'')'),
+             ('piece', 'regexp_replace(s, ''[0-9]'', ''<\&>'', 2)'),
+             ('piece', 'regexp_replace(s, ''[0-9]'', ''<\&>'', 1, 2)'),
+             ('piece', 'regexp_replace(s, ''[a-zé]'', ''_'', 1, 0, ''g'')'),
              ('piece', 'substring(s FROM ''^[sé]([0-9]+)$'')'), ('piece', 'substring(s FROM ''é[0-4]'')'),
              ('piece', '(regexp_match(s, ''^([sé])([0-9]+)$''))[1]'),
              ('piece', '(regexp_match(s, ''^([sé])([0-9]+)$''))[2]'),

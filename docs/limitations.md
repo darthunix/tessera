@@ -42,18 +42,21 @@ decides. The [nodes guide](nodes.md) explains each node's planning.
 A clause the [expression compiler](expr.md) takes runs in batches, over the
 kernels of the function registry. Any other clause runs row by row inside
 `TessFilter`, through the core's interpreter: for example `ILIKE`, `~*`
-and the regular expressions with flags, `upper` and `lower`, string
-concatenation, `md5`, `date_trunc` of a date, `round` of a numeric,
-interval comparisons, and text ordering comparisons under a collation;
-the suite's `row` lines list those it checks. Of the regular
-expressions, only `~`, `!~`, `SIMILAR TO`, `NOT SIMILAR TO`,
-`regexp_like(text, text)`, `regexp_match(text, text)` and its subscript
-by a constant, and `substring(text FROM text)`, with `SIMILAR` too, of a
-column by a pattern that is not a column, and `regexp_replace(text,
-text, text)` of a column by a pattern and a replacement that are not
-columns, run in batches ([function.md](function.md)); a slice of
-`regexp_match`'s array and a subscript that is not a constant run row
-by row.
+and the regular expressions with flags but `regexp_replace`, `upper`
+and `lower`, string concatenation, `md5`, `date_trunc` of a date,
+`round` of a numeric, interval comparisons, and text ordering
+comparisons under a collation; the suite's `row` lines list those it
+checks. Of the regular expressions, only `~`, `!~`, `SIMILAR TO`, `NOT
+SIMILAR TO`, `regexp_like(text, text)`, `regexp_match(text, text)` and
+its subscript by a constant, and `substring(text FROM text)`, with
+`SIMILAR` too, of a column by a pattern that is not a column, and
+`regexp_replace(text, text, text)` and its forms with flags, a start and
+a count, of a column by a pattern, a replacement, flags, a start and a
+count that are not columns, run in batches ([function.md](function.md));
+of `regexp_replace`, flags other than empty and `g`, such as `i`, a
+start below 1 and a count below 0 leave the batch's rows to the core's
+function, a row at a time; a slice of `regexp_match`'s array and a
+subscript that is not a constant run row by row.
 
 ## Aggregation
 
@@ -187,9 +190,9 @@ named below.
   collation (case "Clauses left to the filter"); `TessFilter` computes
   `~`, `!~`, `SIMILAR TO`, `NOT SIMILAR TO`, `regexp_like(text, text)`,
   `regexp_match(text, text)` and its subscript by a constant,
-  `substring(text FROM text)` and `regexp_replace(text, text, text)` of
-  a column in batches over its bytes, the other regular expressions row
-  by row.
+  `substring(text FROM text)` and `regexp_replace(text, text, text)` and
+  its forms with flags, a start and a count, of a column in batches over
+  its bytes, the other regular expressions row by row.
 - **Skipping by the footer** is by whole groups of rows only: no page
   index, no Bloom filter, no row skipped inside a group. Of strings only
   the emptiness of the least and greatest values is used, for `= ''`

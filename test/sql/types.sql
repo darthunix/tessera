@@ -891,6 +891,152 @@ SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT types_same($$SELECT substring(u SIMILAR '%#"site[0-9]+#".ru%' ESCAPE '#') AS k, count(*), sum(id) FROM types_re GROUP BY 1$$);
 SELECT regexp_crate_rows() = :crate_before AS core_computed;
+-- spec: regexp-functions/Every match replaced
+-- spec: regexp-functions/A start and the number of a match
+-- spec: regexp-functions/Flags and arguments left to the core
+-- spec: regexp-functions/The core's errors of the forms
+-- spec: regexp-functions/Strings past the crate's budget of work
+-- The forms of regexp_replace with flags, a start and a count, in batches
+-- over Datum values, Tessera on against off. Each pattern is computed
+-- first over the table of one row by regexp_replace(text, text, text),
+-- whose entry of the cache the forms share, so that the crate computes
+-- the rows under test, which a build with assertions compares with the
+-- core's function of the form a row at a time. Over the same 3000 rows:
+-- every match, by g and by a start of 1 and a count of 0, of patterns
+-- that match many times, digits among letters among them, match empty,
+-- are tied by ^ or $, or match no string, with \1, \& and no reference;
+-- starts of 1, inside a string, on a character of two bytes, one past a
+-- string's last character and far past it, with counts of 0, 1, 2 and
+-- past a string's matches, empty flags and g, which a count overrides;
+-- and a start and a count, then flags, given by a parameter of a generic
+-- plan, NULL among them. The flags i, gi, c, x and gc, the flags i given
+-- by a parameter after g, and a flag, a start and a count of a column go
+-- to the core's function: the crate's count of rows stays. The core's
+-- errors of a start of 0, a count of -1, the flag z and flags that begin
+-- with a digit, with their hint, over rows and over a table of no row,
+-- Tessera on and off. And x[^y]*z|x with g over short strings, one of 64 x
+-- in place and one of 3000 x compressed: the crate gives both up to the
+-- core's function and computes the rest.
+CREATE FUNCTION regexp_given_up() RETURNS int8
+AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_given_up'
+LANGUAGE C STRICT;
+SELECT types_regexp_warm(ARRAY[['[a-z]+', '<\&>'], ['([0-9]+)', '[\1]'], ['x*', '-'],
+                               ['^https?', 'ftp'], ['[a-z]+$', '!'], ['zzz', 'y'],
+                               ['[0-9]', '#'], ['[еуюи]', '_']]);
+EXPLAIN (COSTS OFF) SELECT regexp_replace(u, '[a-z]+', '<\&>', 'g') AS k, regexp_replace(u, '[0-9]', '#', 3, 2, 'g') AS l, count(*) FROM types_re GROUP BY 1, 2;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT regexp_replace(u, '[a-z]+', '<\&>', 'g'), regexp_replace(u, '([0-9]+)', '[\1]', 1, 0), count(*) FROM types_re GROUP BY 1, 2$$);
+SELECT types_same($$SELECT regexp_replace(u, 'x*', '-', 'g'), regexp_replace(u, '^https?', 'ftp', 'g'), regexp_replace(u, '[a-z]+$', '!', 1, 0, 'g'), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT types_same($$SELECT regexp_replace(u, 'zzz', 'y', 'g'), regexp_replace(u, '[еуюи]', '_', 1, 0), regexp_replace(u, '[0-9]', '#', 'g'), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT regexp_replace(u, '[a-z]+', '<\&>', 1), regexp_replace(u, '[a-z]+', '<\&>', 13), regexp_replace(u, '[еуюи]', '_', 2), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT types_same($$SELECT regexp_replace(u, '[0-9]', '#', 9, 0), regexp_replace(u, '[0-9]', '#', 2147483647, 0), regexp_replace(u, '[0-9]', '#', 3, 2), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT types_same($$SELECT regexp_replace(u, '[0-9]', '#', 1, 100), regexp_replace(u, '[0-9]', '#', 2, 1, 'g'), regexp_replace(u, '[a-z]+', '<\&>', 2, 2, ''), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+-- A start and a count, and flags, by a parameter of a generic plan made
+-- with Tessera on and one made with it off, in turns.
+SET plan_cache_mode = force_generic_plan;
+PREPARE types_rf_on(int, int) AS
+SELECT string_agg(coalesce(k, '(null)') || ':' || c, ',' ORDER BY k)
+FROM (SELECT regexp_replace(u, '[0-9]', '#', $1, $2) AS k, count(*) AS c FROM types_re GROUP BY 1) AS q;
+PREPARE types_rf_off(int, int) AS
+SELECT string_agg(coalesce(k, '(null)') || ':' || c, ',' ORDER BY k)
+FROM (SELECT regexp_replace(u, '[0-9]', '#', $1, $2) AS k, count(*) AS c FROM types_re GROUP BY 1) AS q;
+PREPARE types_rflags_on(text) AS
+SELECT string_agg(coalesce(k, '(null)') || ':' || c, ',' ORDER BY k)
+FROM (SELECT regexp_replace(u, '[a-z]+', '<\&>', $1) AS k, count(*) AS c FROM types_re GROUP BY 1) AS q;
+PREPARE types_rflags_off(text) AS
+SELECT string_agg(coalesce(k, '(null)') || ':' || c, ',' ORDER BY k)
+FROM (SELECT regexp_replace(u, '[a-z]+', '<\&>', $1) AS k, count(*) AS c FROM types_re GROUP BY 1) AS q;
+EXPLAIN (COSTS OFF) EXECUTE types_rf_on(1, 0);
+CREATE FUNCTION types_forms_turns(statement text, arguments text[]) RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+    argument text;
+    with_tessera text;
+    without_tessera text;
+    failures text := '';
+BEGIN
+    FOREACH argument IN ARRAY arguments LOOP
+        PERFORM set_config('tessera.enable', 'on', true);
+        EXECUTE format('EXECUTE %s_on(%s)', statement, argument) INTO with_tessera;
+        PERFORM set_config('tessera.enable', 'off', true);
+        EXECUTE format('EXECUTE %s_off(%s)', statement, argument) INTO without_tessera;
+        PERFORM set_config('tessera.enable', 'on', true);
+        IF with_tessera IS DISTINCT FROM without_tessera THEN
+            failures := failures || argument || ' ';
+        END IF;
+    END LOOP;
+    RETURN CASE WHEN failures = '' THEN 'same' ELSE failures END;
+END $$;
+SELECT types_forms_turns('types_rf', ARRAY['1, 0', '3, 2', 'NULL, 1', '2, NULL', '2147483647, 1', '1, 0']);
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_forms_turns('types_rflags', ARRAY['''g''', '''''']);
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_forms_turns('types_rflags', ARRAY['''i''', '''gi''']);
+SELECT regexp_crate_rows() = :crate_before AS core_computed;
+SELECT types_forms_turns('types_rflags', ARRAY['''g''', '''i''', '''g''']);
+DROP FUNCTION types_forms_turns(text, text[]);
+DEALLOCATE types_rf_on;
+DEALLOCATE types_rf_off;
+DEALLOCATE types_rflags_on;
+DEALLOCATE types_rflags_off;
+RESET plan_cache_mode;
+-- Flags the core's function computes, and arguments of a column, which
+-- leave the expression to the core.
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT types_same($$SELECT regexp_replace(u, '[A-Z]+', '<\&>', 'i'), regexp_replace(u, 'S[A-Z]+', '<\&>', 'gi'), count(*) FROM types_re GROUP BY 1, 2$$);
+SELECT types_same($$SELECT regexp_replace(u, '[a-z]+', '<\&>', 'c'), regexp_replace(u, '[a-z] + # letters', '<\&>', 'x'), regexp_replace(u, '[a-z]+', '<\&>', 2, 0, 'gc'), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT types_same($$SELECT regexp_replace(u, '[a-z]+', '<\&>', CASE WHEN id % 2 = 0 THEN 'g' ELSE '' END), regexp_replace(u, '[a-z]+', '<\&>', id % 5 + 1), regexp_replace(u, '[a-z]+', '<\&>', 1, id % 3), count(*) FROM types_re GROUP BY 1, 2, 3$$);
+SELECT regexp_crate_rows() = :crate_before AS core_computed;
+-- The core's errors, each with Tessera on and off, over rows and over a
+-- table of no row.
+CREATE FUNCTION types_form_errors(arguments text[]) RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    argument text;
+    setting text;
+    tbl text;
+    groups int8;
+    hint text;
+    outcome text;
+BEGIN
+    FOREACH argument IN ARRAY arguments LOOP
+        FOREACH setting IN ARRAY ARRAY['on', 'off'] LOOP
+            FOREACH tbl IN ARRAY ARRAY['types_re', 'types_re_none'] LOOP
+                PERFORM set_config('tessera.enable', setting, true);
+                BEGIN
+                    EXECUTE format('SELECT count(*) FROM (SELECT regexp_replace(u, ''[a-z]+'', ''#'', %s) AS k, count(*) FROM %s GROUP BY 1) AS q',
+                                   argument, tbl) INTO groups;
+                    outcome := format('no error, %s groups', groups);
+                EXCEPTION WHEN others THEN
+                    GET STACKED DIAGNOSTICS hint = PG_EXCEPTION_HINT;
+                    outcome := SQLSTATE || ' ' || SQLERRM || coalesce(nullif(' (' || hint || ')', ' ()'), '');
+                END;
+                RETURN NEXT format('%s, Tessera %s, %s: %s', argument, setting, tbl, outcome);
+            END LOOP;
+        END LOOP;
+    END LOOP;
+    PERFORM set_config('tessera.enable', 'on', true);
+END $$;
+SELECT types_form_errors(ARRAY['0', '1, -1', '''z''', '''1''', '2, 0, ''gz''']);
+DROP FUNCTION types_form_errors(text[]);
+-- Strings past their own budget of work.
+CREATE TABLE types_re_given AS
+SELECT i AS id, CASE i % 5 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN 'axbz' || i
+                           WHEN 3 THEN 'xyx' || i ELSE 'x' || i || 'z' END AS u
+FROM generate_series(1, 300) AS i;
+INSERT INTO types_re_given VALUES (1001, repeat('x', 64)), (1002, repeat('x', 3000));
+ANALYZE types_re_given;
+SELECT id, pg_column_compression(u) IS NOT NULL AS compressed, octet_length(u) FROM types_re_given WHERE id > 1000 ORDER BY id;
+SELECT types_regexp_warm(ARRAY[['x[^y]*z|x', '-']]);
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT regexp_given_up() AS given_before \gset
+SELECT types_same($$SELECT regexp_replace(u, 'x[^y]*z|x', '-', 'g') AS k, count(*), sum(id) FROM types_re_given GROUP BY 1$$);
+SELECT regexp_crate_rows() - :crate_before AS crate_rows, regexp_given_up() - :given_before AS given_up;
+DROP TABLE types_re_given;
 -- spec: regexp-functions/The budget's values
 -- spec: regexp-functions/The same results at any budget
 -- The setting tessera.regexp_call_budget: its default, 1, and 0 refused
@@ -899,13 +1045,12 @@ SELECT regexp_crate_rows() = :crate_before AS core_computed;
 -- the long compressed value among them, with Tessera on against off, at
 -- 1, which gives the core's function the strings whose units pass a
 -- thousand steps, at 3, which takes several calls a word, and at the
--- default: regexp_replace without flags, with g and with a start and a
--- count, a filter by ~, regexp_match, its subscript and substring, each
--- pattern computed first over the table of one row, so that the crate
--- computes the rows under test, which a build with assertions compares
--- with the core's function a row at a time. The forms with g and with a
--- start and a count are the core's until they are taken. At each value,
--- whether the crate gave strings up to the core's function.
+-- default: regexp_replace without flags, with g, with a start and a
+-- count, and with all three, a filter by ~, regexp_match, its subscript
+-- and substring, each pattern computed first over the table of one row,
+-- so that the crate computes the rows under test, which a build with
+-- assertions compares with the core's function a row at a time. At each
+-- value, whether the crate gave strings up to the core's function.
 SHOW tessera.regexp_call_budget;
 SET tessera.regexp_call_budget = 1;
 SHOW tessera.regexp_call_budget;
@@ -914,9 +1059,6 @@ SET tessera.regexp_call_budget = 0;
 \echo :LAST_ERROR_SQLSTATE
 \set VERBOSITY default
 RESET tessera.regexp_call_budget;
-CREATE FUNCTION regexp_given_up() RETURNS int8
-AS :'kernels_module_test', 'tessera_test_kernels_module_regexp_given_up'
-LANGUAGE C STRICT;
 CREATE FUNCTION types_budgets_same(queries text[]) RETURNS SETOF text
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -951,6 +1093,7 @@ SELECT types_budgets_same(ARRAY[
     $$SELECT regexp_replace(u, '[a-z]+', '#') AS k, count(*) FROM types_re GROUP BY 1$$,
     $$SELECT regexp_replace(u, '[a-z]+', '#', 'g') AS k, count(*) FROM types_re GROUP BY 1$$,
     $$SELECT regexp_replace(u, '[a-z]+', '#', 3, 2) AS k, count(*) FROM types_re GROUP BY 1$$,
+    $$SELECT regexp_replace(u, '[a-z]+', '#', 2, 0, 'g') AS k, count(*) FROM types_re GROUP BY 1$$,
     $$SELECT id FROM types_re WHERE u ~ '[a-z]+[0-9]+'$$,
     $$SELECT id FROM types_re WHERE u ~ '(ab)+$'$$,
     $$SELECT regexp_match(u, '([0-9]+)') AS k, count(*) FROM types_re GROUP BY 1$$,

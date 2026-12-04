@@ -39,6 +39,7 @@ PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_match);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_bound);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_array_size);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_budget);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_forms);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_crate_rows);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_given_up);
 
@@ -2127,6 +2128,261 @@ tessera_test_kernels_module_regexp_budget(PG_FUNCTION_ARGS)
 	}
 	regexp_call_budget(NULL);
 	regexp_word_budget(&c);
+	PG_RETURN_BOOL(true);
+}
+
+/*
+ * A case of the test of regexp_replace's forms: the OID of its function, of
+ * nargs arguments; its pattern and replacement; its start and count, of the
+ * forms that take them; its flags, or NULL; and the strings a call over the
+ * column of 200 rows gives up past their own budget of work.
+ */
+typedef struct RegexpForm
+{
+	Oid			funcid;
+	int			nargs;
+	const char *pattern;
+	const char *replacement;
+	int32		start;
+	int32		count;
+	const char *flags;
+	int64		given_up;
+} RegexpForm;
+
+/* The arguments of a case after the column, in its function's order. */
+static void
+regexp_form_args(const RegexpForm *form, Datum *scalars)
+{
+	int			next = 3;
+
+	scalars[1] = CStringGetTextDatum(form->pattern);
+	scalars[2] = CStringGetTextDatum(form->replacement);
+	if (form->funcid != F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT)
+		scalars[next++] = Int32GetDatum(form->start);
+	if (form->nargs >= 5)
+		scalars[next++] = Int32GetDatum(form->count);
+	if (form->flags != NULL)
+		scalars[next++] = CStringGetTextDatum(form->flags);
+	if (next != form->nargs)
+		elog(ERROR, "regexp test: a case of %d arguments with %d", form->nargs, next);
+}
+
+/*
+ * One call of a case over a column, as Datum values or, bytes given, in the
+ * bytes form, its rows `selection`, against the core's function of the
+ * case, with every argument, at every row: each selected row not NULL gets
+ * the core's text, and no other row a value. deltas gets what the call
+ * added to each count of the cache.
+ */
+static void
+regexp_form_call(const RegexpForm *form, const TessDatumColumn *column,
+				 const TessBytesColumn *bytes, const uint64 *selection, int64 *deltas)
+{
+	const TessFunction *function = registry()->find(form->funcid);
+	int			nrows = column->nrows;
+	TessFunctionArg args[6];
+	const TessBytesColumn *bytes_args[6] = {bytes};
+	Datum		scalars[6];
+	Datum		values[REGEXP_ROWS];
+	uint64		chosen[REGEXP_WORDS];
+	uint64		present[REGEXP_WORDS] = {0};
+	TessRowMask rows = {nrows, chosen};
+	TessRowMask non_nulls = {nrows, present};
+	TessFunctionCall call = TESS_STRUCT_INITIALIZER(TessFunctionCall);
+	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
+	FmgrInfo	core;
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+
+	if (function == NULL || function->kind != TESS_FUNCTION_VALUE ||
+		function->result_format != TESS_RESULT_DATUM ||
+		function->flags != (TESS_FUNCTION_STRICT | TESS_FUNCTION_DETERMINISTIC_COLLATION |
+							TESS_FUNCTION_BYTES) ||
+		function->evaluate == NULL)
+		elog(ERROR, "regexp test: function %u is not registered as a value of text", form->funcid);
+	Assert(nrows <= REGEXP_ROWS && form->nargs <= lengthof(args));
+	memcpy(chosen, selection, sizeof(chosen));
+	regexp_form_args(form, scalars);
+	for (int arg = 0; arg < form->nargs; arg++)
+	{
+		args[arg] = (TessFunctionArg) TESS_STRUCT_INITIALIZER(TessFunctionArg);
+		if (arg > 0)
+			args[arg].scalar = scalars[arg];
+	}
+	args[0].column = bytes != NULL ? NULL : column;
+	call.function = function;
+	call.nargs = form->nargs;
+	call.args = args;
+	call.inputcollid = DEFAULT_COLLATION_OID;
+	call.rows = &rows;
+	call.values = values;
+	call.non_nulls = &non_nulls;
+	call.context = CurrentMemoryContext;
+	call.status = &status;
+	if (bytes != NULL)
+		call.bytes = bytes_args;
+	regexp_counts(before);
+	if (function->evaluate(&call) != TESS_OK)
+		elog(ERROR, "regexp test: %s by function %u failed: %s", form->pattern, form->funcid,
+			 status.message);
+	regexp_counts(after);
+	fmgr_info(form->funcid, &core);
+	for (int row = 0; row < nrows; row++)
+	{
+		bool		taken = (selection[row / 64] >> (row % 64) & 1) != 0 && !column->isnull[row];
+		bool		set = (present[row / 64] >> (row % 64) & 1) != 0;
+		LOCAL_FCINFO(fcinfo, 6);
+		text	   *ours;
+		text	   *theirs;
+
+		if (set != taken)
+			elog(ERROR, "regexp test: %s by function %u, row %d %s", form->pattern, form->funcid,
+				 row, set ? "computed, not selected or NULL" : "not computed");
+		if (!set)
+			continue;
+		InitFunctionCallInfoData(*fcinfo, &core, form->nargs, DEFAULT_COLLATION_OID, NULL, NULL);
+		fcinfo->args[0].value = column->values[row];
+		fcinfo->args[0].isnull = false;
+		for (int arg = 1; arg < form->nargs; arg++)
+		{
+			fcinfo->args[arg].value = scalars[arg];
+			fcinfo->args[arg].isnull = false;
+		}
+		theirs = DatumGetTextPP(FunctionCallInvoke(fcinfo));
+		ours = DatumGetTextPP(values[row]);
+		if (VARSIZE_ANY_EXHDR(ours) != VARSIZE_ANY_EXHDR(theirs) ||
+			memcmp(VARDATA_ANY(ours), VARDATA_ANY(theirs), VARSIZE_ANY_EXHDR(theirs)) != 0)
+			elog(ERROR, "regexp test: %s by function %u, row %d: \"%s\" against the core's \"%s\"",
+				 form->pattern, form->funcid, row, text_to_cstring(ours), text_to_cstring(theirs));
+	}
+	for (int count = 0; count < REGEXP_COUNTS; count++)
+		deltas[count] = after[count] - before[count];
+}
+
+/*
+ * Row `row` of the column set to len bytes of x, in place in the bytes form
+ * and, compress, compressed as a Datum value.
+ */
+static void
+regexp_column_x(RegexpColumn *c, int row, Size len, bool compress)
+{
+	Datum		string = regexp_x(len);
+
+	c->data[row] = VARDATA(DatumGetPointer(string));
+	c->lengths[row] = len;
+	c->values[row] = string;
+	if (compress)
+	{
+		c->values[row] = toast_compress_datum(string, TOAST_PGLZ_COMPRESSION);
+		if (DatumGetPointer(c->values[row]) == NULL ||
+			!VARATT_IS_COMPRESSED(DatumGetPointer(c->values[row])))
+			elog(ERROR, "regexp test: %zu x did not compress", len);
+	}
+}
+
+/*
+ * The requirement "regexp_replace with flags, a start and a count" of
+ * regexp-functions, and the contract's rule "The crate computes a taken
+ * pattern" for the forms: the step of each form of regexp_replace, with
+ * empty flags and g, a start, a start and a count, and both with flags, a
+ * count overriding g, over the column of 200 rows, whose row 18 is 64 x in
+ * place and row 77 2 000 x, compressed as a Datum value. Each case is
+ * called over the Datum values until the crate compiles its pattern, the
+ * core's function computing its rows before, then in the bytes form and as
+ * Datum values, against the core's function of the form at every row: the
+ * crate computes every row but the strings it gives up, the two of x under
+ * every match of x[^y]*z|x, past their own budget of work, which the core's
+ * function computes, in place and unpacked. Then, at a budget of a call of
+ * a thousand steps, a word of 2 000 x and abc by [a-z]+ from a start: the
+ * find from a start searches and sizes the first string alone and goes on
+ * past it, so its call that finished none gives that string to the core's
+ * function with no call over it alone, two calls in all, where the find of
+ * today, from a start of 1, takes a third.
+ */
+Datum
+tessera_test_kernels_module_regexp_forms(PG_FUNCTION_ARGS)
+{
+	static const RegexpForm forms[] = {
+		/* Empty flags: the find of today. */
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT, 4, "([a-z]+)\\.", "<\\1>", 1, 1, "", 0},
+		/* g: every match, the strings of x given up. */
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT, 4, "x[^y]*z|x", "-", 1, 0, "g", 2},
+		/* A start inside the strings, and one past every string. */
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4, 4, "[a-z]+", "#", 3, 1, NULL, 0},
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4, 4, "[0-9]", "#", PG_INT32_MAX, 1, NULL, 0},
+		/* A start and the second match; every match for a count of 0. */
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4, 5, "([0-9])([0-9]*)", "\\2\\1", 2, 2, NULL, 0},
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4, 5, "x[^y]*z|x", "+", 1, 0, NULL, 2},
+		/* With flags: every match from a start, and a count of 1 over g, the find of today. */
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT, 6, "x[^y]*z|x", "*", 4, 0, "g", 2},
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT, 6, "[a-z]+", "_", 1, 1, "g", 0},
+	};
+	/* [a-z]+ by #, compiled above, from a start of 3 and of 1: two calls and three. */
+	static const RegexpForm word_forms[] = {
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4, 4, "[a-z]+", "#", 3, 1, NULL, 0},
+		{F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4, 4, "[a-z]+", "#", 1, 1, NULL, 0},
+	};
+	static const int64 word_calls[] = {2, 3};
+	RegexpColumn c;
+	uint64		selection[REGEXP_WORDS] = {0};
+	int64		deltas[REGEXP_COUNTS];
+	Datum		strings[2] = {regexp_x(2000), CStringGetTextDatum("abc")};
+	bool		isnull[2] = {false, false};
+	TessDatumColumn word = TESS_STRUCT_INITIALIZER(TessDatumColumn);
+	uint64		both[REGEXP_WORDS] = {0b11};
+
+	init_regexp_column(&c);
+	regexp_column_x(&c, 18, 64, false);
+	regexp_column_x(&c, 77, 2000, true);
+	for (int row = 0; row < REGEXP_ROWS; row++)
+		if (row % 7 != 3)
+			selection[row / 64] |= UINT64CONST(1) << (row % 64);
+	for (int i = 0; i < lengthof(forms); i++)
+	{
+		const RegexpForm *form = &forms[i];
+		int			calls = 0;
+
+		do
+		{
+			if (++calls > 10)
+				elog(ERROR, "regexp test: %s not compiled after %d calls", form->pattern, calls);
+			regexp_form_call(form, &c.column, NULL, selection, deltas);
+			if (deltas[REGEXP_COMPILED] == 0 &&
+				(deltas[REGEXP_REFUSED] != 0 || deltas[REGEXP_CRATE_ROWS] != 0 ||
+				 deltas[REGEXP_GIVEN_UP] != 0))
+				elog(ERROR, "regexp test: %s, the crate computed rows before compiling",
+					 form->pattern);
+		} while (deltas[REGEXP_COMPILED] == 0);
+		for (int form_of_column = 0; form_of_column < 3; form_of_column++)
+		{
+			/* The compiling call, then the bytes form and the Datum values again. */
+			if (form_of_column > 0)
+				regexp_form_call(form, &c.column, form_of_column == 1 ? &c.bytes : NULL,
+								 selection, deltas);
+			if (deltas[REGEXP_COMPILED] != (form_of_column == 0) ||
+				deltas[REGEXP_GIVEN_UP] != form->given_up ||
+				deltas[REGEXP_CRATE_ROWS] != REGEXP_COMPUTED - form->given_up)
+				elog(ERROR, "regexp test: %s by function %u, %s: %lld rows by the crate, "
+					 "%lld given up", form->pattern, form->funcid,
+					 form_of_column == 1 ? "bytes" : "Datum values",
+					 (long long) deltas[REGEXP_CRATE_ROWS], (long long) deltas[REGEXP_GIVEN_UP]);
+		}
+	}
+	word.values = strings;
+	word.isnull = isnull;
+	word.nrows = 2;
+	regexp_call_budget("1");
+	for (int i = 0; i < lengthof(word_forms); i++)
+	{
+		regexp_form_call(&word_forms[i], &word, NULL, both, deltas);
+		if (deltas[REGEXP_CALLS] != word_calls[i] || deltas[REGEXP_GIVEN_UP] != 1 ||
+			deltas[REGEXP_CRATE_ROWS] != 1)
+			elog(ERROR, "regexp test: 2 000 x and abc from a start of %d: %lld calls, "
+				 "%lld given up, %lld rows by the crate", word_forms[i].start,
+				 (long long) deltas[REGEXP_CALLS], (long long) deltas[REGEXP_GIVEN_UP],
+				 (long long) deltas[REGEXP_CRATE_ROWS]);
+	}
+	regexp_call_budget(NULL);
 	PG_RETURN_BOOL(true);
 }
 

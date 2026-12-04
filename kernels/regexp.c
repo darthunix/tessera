@@ -3,7 +3,10 @@
  * pattern that is a scalar, under a deterministic collation
  * (TESS_FUNCTION_DETERMINISTIC_COLLATION), the column read in the bytes
  * form where the expression gives it: regexp_replace(text, text, text), a
- * value of text with a replacement that is a scalar too; regexp_match(text,
+ * value of text with a replacement that is a scalar too, and its forms with
+ * flags, a start and a count, (text, text, text, text), (text, text, text,
+ * int4), (text, text, text, int4, int4) and (text, text, text, int4, int4,
+ * text), whose flags, start and count are scalars too; regexp_match(text,
  * text), a value of text[], and its subscript by a constant,
  * (regexp_match(s, p))[n], a value of text (TESS_FUNCTION_SUBSCRIPT);
  * substring(text, text), substring(s FROM p), a value of text; and the
@@ -15,9 +18,14 @@
  * tess_regex_compile with its replacement for regexp_replace and with an
  * empty one for regexp_match and substring, which share it, by
  * tess_regex_compile_filter, its groups read as groups that do not capture
- * as the core compiles a filter's, for a filter. Then, for each word of 64
+ * as the core compiles a filter's, for a filter; the forms of regexp_replace
+ * share the value of regexp_replace(text, text, text), as the core compiles
+ * the pattern alike for empty flags and for g. Then, for each word of 64
  * rows, regexp_replace finds into the compiled value and writes the results
- * into a buffer, copied here into text values of the call's context;
+ * into a buffer, copied here into text values of the call's context: the
+ * first match from the string's start by the find of today, any other
+ * start and count by the find from a start (replace_form), which gives up
+ * a string past its own budget of work to the core's function;
  * regexp_match gets the bounds of the pieces of each row that matched, of
  * which the array is made here as the core makes it, or of which the
  * subscript copies the text of piece n, the array's size checked first in
@@ -28,7 +36,9 @@
  * call, and says which rows it did not finish: the step calls again from
  * the first of them, each row alone once a call over several rows has
  * finished none, and gives the core's function a row that a call over it
- * alone does not finish (crate_word). It checks for interrupts before each call of the
+ * alone does not finish, or, of the find from a start, which takes each
+ * string in turn, the first string of a call that finished none
+ * (crate_word). It checks for interrupts before each call of the
  * crate, a write among them ("regexp word"), before each row it gives the
  * core's function ("regexp core row"), before it unpacks each compressed or
  * external value ("regexp unpack"), and before it makes each row's result
@@ -39,15 +49,19 @@
  * compiles it) and the bytes of the pattern and of the replacement, bounded
  * by the memory of its entries.
  *
- * The call's own core function (textregexreplace_noopt,
- * regexp_match_no_flags, with array_get_element for a subscript,
- * textregexsubstr, textregexeq, textregexne or regexp_like_no_flags) under
- * the call's collation computes rows a row at a time: all of a call when
- * the server is not in UTF-8, when the call has no collation, for a pattern
- * or a replacement past REGEXP_KEY_LONGEST bytes, for a pattern the crate
- * refused, and while the core has computed fewer rows of the entry than the
- * setting tessera.regexp_compile_rows says; a string that a whole budget
- * of a call does not finish alone; and a word with a string longer than
+ * The call's own core function (textregexreplace_noopt, textregexreplace,
+ * textregexreplace_extended under its three names, regexp_match_no_flags,
+ * with array_get_element for a subscript, textregexsubstr, textregexeq,
+ * textregexne or regexp_like_no_flags) under the call's collation, with
+ * every argument of the call, computes rows a row at a time: all of a call
+ * when the server is not in UTF-8, when the call has no collation, for a
+ * pattern or a replacement past REGEXP_KEY_LONGEST bytes, for flags other
+ * than empty and g, a start below 1 and a count below 0, of which it raises
+ * the errors, for a pattern the crate refused, and while the core has
+ * computed fewer rows of the entry than the setting
+ * tessera.regexp_compile_rows says; a string past its own budget of work in
+ * the crate, and a string that a whole budget of a call does not finish
+ * alone; and a word with a string longer than
  * the core takes, or, of regexp_replace, the rows of a word from the call
  * whose results bring the word's past one allocation. So the core
  * compiles every pattern first, with the
@@ -121,8 +135,8 @@
 /* A batch's rows whose mask the call keeps on its stack. */
 #define REGEXP_STACK_ROWS 1024
 
-/* The most arguments of a call whose core's function a step calls. */
-#define REGEXP_CORE_ARGS 3
+/* The most arguments of a call whose core's function a step calls: regexp_replace's six. */
+#define REGEXP_CORE_ARGS 6
 
 /* The most pieces of a match: the crate takes at most 32 groups. */
 #define REGEXP_PIECES 32
@@ -219,15 +233,25 @@ typedef struct RegexStep
 	bool		subscript;
 	/* The steps of the crate each call takes (regex_call_budget), once the crate computes. */
 	Size		budget;
+	/*
+	 * Of regexp_replace (replace_form): the characters before the first
+	 * search and the match to replace, 0 for every one; from, whether the
+	 * find from a start takes them, which searches and sizes each string in
+	 * turn, rather than the find of today, which takes the first match from
+	 * the string's start.
+	 */
+	Size		start;
+	Size		n;
+	bool		from;
 } RegexStep;
 
 /*
  * The counts of the cache: its entries and their memory, and, since the
  * process began, the patterns compiled, those the crate refused, the rows
- * the crate computed, the strings it gave up to the core's function, which
- * a whole budget of a call did not finish alone, and its calls over the
- * rows of a word that search, a find, a filter or a match, a write aside.
- * The kernels' test module reads them.
+ * the crate computed, the strings it gave up to the core's function, past
+ * their own budget of work or as strings a whole budget of a call did not
+ * finish alone, and its calls over the rows of a word that search, a find,
+ * a filter or a match, a write aside. The kernels' test module reads them.
  */
 typedef enum RegexCount
 {
@@ -257,13 +281,19 @@ static TessStatusCode regexp_filter_evaluate(TessFunctionCall *call);
 #define REGEXP_FLAGS (TESS_FUNCTION_STRICT | TESS_FUNCTION_DETERMINISTIC_COLLATION | \
 					  TESS_FUNCTION_BYTES)
 
-static const TessFunction regexp_replace_function = {
-	TESS_ABI_INITIALIZER(TESS_FUNCTION_ABI_VERSION, TessFunction),
-	.funcid = F_REGEXP_REPLACE_TEXT_TEXT_TEXT,
-	.kind = TESS_FUNCTION_VALUE,
-	.result_format = TESS_RESULT_DATUM,
-	.flags = REGEXP_FLAGS,
-	.evaluate = regexp_replace_evaluate,
+/* regexp_replace, without flags and in its forms with flags, a start and a count. */
+#define REGEXP_REPLACE(oid) \
+	{TESS_ABI_INITIALIZER(TESS_FUNCTION_ABI_VERSION, TessFunction), \
+	 .funcid = (oid), .kind = TESS_FUNCTION_VALUE, \
+	 .result_format = TESS_RESULT_DATUM, .flags = REGEXP_FLAGS, \
+	 .evaluate = regexp_replace_evaluate}
+
+static const TessFunction regexp_replace_functions[] = {
+	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT),
+	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT),
+	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4),
+	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4),
+	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT),
 };
 
 /* regexp_match(text, text), and with a third argument its subscript. */
@@ -528,12 +558,13 @@ regex_call_budget(void)
  * entry of the pattern for the use, made when missing, and compiled once
  * the core has computed the setting's rows of it. No entry where the
  * crate's answers are not the core's, a server not in UTF-8 or a call
- * without a collation, nor for a key past REGEXP_KEY_LONGEST bytes. A
- * failure to compile is the code returned, with the call's status;
+ * without a collation, nor for a key past REGEXP_KEY_LONGEST bytes, nor
+ * where the call's other arguments leave it to the core's function, taken
+ * false. A failure to compile is the code returned, with the call's status;
  * regex_step_end follows in either case.
  */
 static TessStatusCode
-regex_step_start(RegexStep *step, TessFunctionCall *call, RegexUse use)
+regex_step_start(RegexStep *step, TessFunctionCall *call, RegexUse use, bool taken)
 {
 	const char *pattern;
 	const char *replacement = "";
@@ -548,7 +579,7 @@ regex_step_start(RegexStep *step, TessFunctionCall *call, RegexUse use)
 	if (use == REGEX_USE_REPLACE)
 		step->replacement_copy = tess_string_bytes(call->args[2].scalar, &replacement,
 												   &replacement_len);
-	if (GetDatabaseEncoding() != PG_UTF8 || !OidIsValid(call->inputcollid) ||
+	if (!taken || GetDatabaseEncoding() != PG_UTF8 || !OidIsValid(call->inputcollid) ||
 		pattern_len > REGEXP_KEY_LONGEST || replacement_len > REGEXP_KEY_LONGEST)
 		return TESS_OK;
 	step->entry = regex_entry(call->inputcollid, use, pattern, pattern_len, replacement,
@@ -831,6 +862,8 @@ typedef struct CallMasks
 	TessRowMask rest;
 	/* The rows the call did not finish within its budget. */
 	TessRowMask unfinished;
+	/* The rows whose string passed its own budget of work, of the find from a start. */
+	TessRowMask given_up;
 } CallMasks;
 
 /* Word `word` of a column, from base on in the call's values, which the crate computes in calls. */
@@ -872,6 +905,11 @@ typedef TessStatusCode (*RegexCall) (RegexStep *step, CallWord *word, uint64 row
  * string and one more at most. A row that a call over it alone leaves
  * unfinished, which a whole budget does not finish, is computed by the
  * core's function (core_word), the word's other rows kept, and counted as
+ * given up. The find from a start (step->from) searches and sizes each
+ * string in turn, so a call of it that finished none of its strings and
+ * gave none up spent its whole budget on its first string alone, which
+ * goes to the core's function with no call over it alone; and the rows it
+ * gives up, past their own budget of work, go there too, each counted as
  * given up. *out gets the rows whose result is not NULL, or that a filter
  * keeps, and *rest the rows whose string the crate leaves, compressed or
  * external, whose results are not made. A word with a string longer than
@@ -907,9 +945,12 @@ crate_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, i
 		uint64		rows = alone ? todo & (~todo + 1) : todo;
 		uint64		done = 0;
 		uint64		unfinished;
+		uint64		given;
 		bool		to_core = false;
 
 		tess_loop_turn("regexp word");
+		/* Only the find from a start sets it. */
+		masks->given_up.bits[word] = 0;
 		code = call(step, &w, rows, &done, out, &to_core);
 		if (code != TESS_OK)
 			break;
@@ -922,18 +963,27 @@ crate_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, i
 		}
 		*rest |= masks->rest.bits[word];
 		unfinished = masks->unfinished.bits[word];
+		given = masks->given_up.bits[word];
 		todo = (todo & ~rows) | unfinished;
-		if (unfinished == 0 || done != 0)
-			continue;
-		if ((unfinished & (unfinished - 1)) == 0)
+		if (given != 0)
 		{
-			/* A call over the one string left it: a whole budget does not finish it. */
-			*out |= core_word(step, arg, unfinished, word, base, &computed);
-			regex_counts[REGEX_GIVEN_UP]++;
-			todo &= ~unfinished;
+			/* Past their own budget, which no budget of a call changes. */
+			*out |= core_word(step, arg, given, word, base, &computed);
+			regex_counts[REGEX_GIVEN_UP] += pg_popcount64(given);
 		}
-		/* A call that finished none of its strings: each row alone from now on. */
-		alone = true;
+		if (unfinished == 0 || done != 0 || given != 0)
+			continue;
+		if (step->from || (unfinished & (unfinished - 1)) == 0)
+		{
+			/* The call's first string took a whole budget alone, which does not finish it. */
+			uint64		first = unfinished & (~unfinished + 1);
+
+			*out |= core_word(step, arg, first, word, base, &computed);
+			regex_counts[REGEX_GIVEN_UP]++;
+			todo &= ~first;
+		}
+		/* A call of the find of today that finished none of its strings: each row alone from now on. */
+		alone = !step->from;
 	}
 	pfree(w.scratch);
 	return code;
@@ -956,8 +1006,9 @@ unpacked_rows(RegexStep *step, int word, uint64 rest, RegexCall call, TessRowMas
 	{
 		int			bit = pg_rightmost_one_pos64(look);
 		int			row = word * 64 + bit;
-		uint64		words[4] = {0};
-		CallMasks	masks = {{1, &words[0]}, {1, &words[1]}, {1, &words[2]}, {1, &words[3]}};
+		uint64		words[5] = {0};
+		CallMasks	masks = {{1, &words[0]}, {1, &words[1]}, {1, &words[2]}, {1, &words[3]},
+		{1, &words[4]}};
 		OneRow		one;
 		uint64		kept;
 		uint64		left;
@@ -990,7 +1041,7 @@ step_rows(RegexStep *step, RegexCall each)
 		call->non_nulls;
 	int			nrows = call->rows->nrows;
 	int			nwords = tess_row_mask_word_count(nrows);
-	uint64		local[4][REGEXP_STACK_ROWS / 64];
+	uint64		local[5][REGEXP_STACK_ROWS / 64];
 	CallMasks	masks;
 	TessStatusCode code = TESS_OK;
 
@@ -1004,6 +1055,7 @@ step_rows(RegexStep *step, RegexCall each)
 	masks.out = tess_scratch_mask(local[1], sizeof(local[1]), nrows);
 	masks.rest = tess_scratch_mask(local[2], sizeof(local[2]), nrows);
 	masks.unfinished = tess_scratch_mask(local[3], sizeof(local[3]), nrows);
+	masks.given_up = tess_scratch_mask(local[4], sizeof(local[4]), nrows);
 	for (int word = 0; code == TESS_OK && word < nwords; word++)
 	{
 		uint64		selected = call->rows->bits[word];
@@ -1017,6 +1069,7 @@ step_rows(RegexStep *step, RegexCall each)
 		if (code == TESS_OK)
 			code = unpacked_rows(step, word, rest, each, out);
 	}
+	tess_scratch_release(masks.given_up.bits, local[4]);
 	tess_scratch_release(masks.unfinished.bits, local[3]);
 	tess_scratch_release(masks.rest.bits, local[2]);
 	tess_scratch_release(masks.out.bits, local[1]);
@@ -1028,7 +1081,11 @@ step_rows(RegexStep *step, RegexCall each)
  * A call of regexp_replace over the rows `rows` of a word (RegexCall): the
  * find within the step's budget, then, after a turn of the loop "regexp
  * word", the write of the rows it answered within a new budget, given the
- * length it found, a pair over the rows of the call; each result made a
+ * length it found, a pair over the rows of the call: the find and the write
+ * of today, or, step->from, the find from a start and its write, given the
+ * step's start and count and the word's scratch area, which the find leaves
+ * set as the write needs it, the rows the find gave up in the word's mask
+ * given_up for crate_word to give the core's function; each result made a
  * text value into the call's values after a turn of the loop "regexp
  * results". A find that answered no row has no write. The buffer is
  * zeroed, as the entry point reads only initialized bytes, and freed after
@@ -1055,13 +1112,20 @@ replace_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *ou
 	/* A replacement's value, never a filter's, which has no replacement. */
 	Assert(step->entry->key.use == REGEX_USE_REPLACE);
 	masks->rows.bits[w->word] = rows;
-	code = tess_text_regexp_find(regex, w->arg, &masks->rows, w->word, w->scratch, w->nscratch,
-								 step->budget, &length, &masks->out, &masks->rest,
-								 &masks->unfinished, call->status);
+	if (step->from)
+		code = tess_text_regexp_find_from(regex, w->arg, &masks->rows, w->word, step->start,
+										  step->n, w->scratch, w->nscratch, step->budget, &length,
+										  &masks->out, &masks->rest, &masks->unfinished,
+										  &masks->given_up, call->status);
+	else
+		code = tess_text_regexp_find(regex, w->arg, &masks->rows, w->word, w->scratch, w->nscratch,
+									 step->budget, &length, &masks->out, &masks->rest,
+									 &masks->unfinished, call->status);
 	if (code != TESS_OK)
 		return code;
 	*done = masks->out.bits[w->word] & ~(masks->rest.bits[w->word] |
-										 masks->unfinished.bits[w->word]);
+										 masks->unfinished.bits[w->word] |
+										 masks->given_up.bits[w->word]);
 	if (*done == 0)
 		return TESS_OK;
 	/* Within the limit, as the results of the word's earlier calls are. */
@@ -1074,8 +1138,13 @@ replace_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *ou
 	tess_loop_turn("regexp word");
 	buffer = MemoryContextAllocZero(call->context, Max(length, 1));
 	masks->rows.bits[w->word] = *done;
-	code = tess_text_regexp_write(regex, w->arg, &masks->rows, w->word, step->budget, length,
-								  buffer, length, ends, call->status);
+	if (step->from)
+		code = tess_text_regexp_write_from(regex, w->arg, &masks->rows, w->word, step->start,
+										   step->n, w->scratch, w->nscratch, step->budget, length,
+										   buffer, length, ends, call->status);
+	else
+		code = tess_text_regexp_write(regex, w->arg, &masks->rows, w->word, step->budget, length,
+									  buffer, length, ends, call->status);
 	for (uint64 look = *done; code == TESS_OK && look != 0; look &= look - 1)
 	{
 		int			bit = pg_rightmost_one_pos64(look);
@@ -1096,26 +1165,105 @@ replace_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *ou
 	return TESS_OK;
 }
 
+/* The arguments of a form of regexp_replace, by its function's OID: 0 for none. */
+static int
+replace_nargs(Oid funcid)
+{
+	switch (funcid)
+	{
+		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT:
+			return 3;
+		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT:
+		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4:
+			return 4;
+		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4:
+			return 5;
+		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT:
+			return 6;
+	}
+	return 0;
+}
+
+/*
+ * The search a call of regexp_replace asks, read from its scalars as its
+ * core function reads them (textregexreplace, textregexreplace_extended):
+ * *start, the characters before the first search, the start less one, and
+ * *n, the match to replace, 0 for every one: the count where the form has
+ * one, else 0 for the flag g and 1 without it. False where the core's
+ * function computes the rows: flags other than empty and g, a start below
+ * 1 and a count below 0, of which it raises the errors, and the flags that
+ * do not change its compiling, which the step does not parse.
+ */
+static bool
+replace_form(const TessFunctionCall *call, Size *start, Size *n)
+{
+	Oid			funcid = call->function->funcid;
+	int32		first = 1;
+	int32		count = 1;
+
+	if (funcid != F_REGEXP_REPLACE_TEXT_TEXT_TEXT && funcid != F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT)
+	{
+		first = DatumGetInt32(call->args[3].scalar);
+		if (call->nargs > 4)
+			count = DatumGetInt32(call->args[4].scalar);
+	}
+	if (first < 1 || count < 0)
+		return false;
+	if (funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT ||
+		funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT)
+	{
+		const char *flags;
+		int			len;
+		struct varlena *copy = tess_string_bytes(call->args[call->nargs - 1].scalar, &flags,
+												 &len);
+		bool		every = len == 1 && flags[0] == 'g';
+
+		tess_string_free(copy);
+		if (len != 0 && !every)
+			return false;
+		/* Of the form without a count; a count given wins over g. */
+		if (funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT && every)
+			count = 0;
+	}
+	*start = first - 1;
+	*n = count;
+	return true;
+}
+
 /*
  * regexp_replace of a string column by a pattern and a replacement that
- * are scalars: by the crate, a word at a time, once the entry's pattern is
- * compiled; by the core's function, a row at a time, otherwise.
+ * are scalars, and its forms with flags, a start and a count that are
+ * scalars too, the count of the call's arguments its function's: by the
+ * crate, a word at a time, once the entry's pattern is compiled, where the
+ * form's arguments are taken (replace_form); by the core's function, a row
+ * at a time, otherwise.
  */
 static TessStatusCode
 regexp_replace_evaluate(TessFunctionCall *call)
 {
 	RegexStep	step;
+	Size		start = 0;
+	Size		n = 1;
+	bool		taken;
 	TessStatusCode code;
 
-	if (call == NULL || call->struct_size < TESS_FUNCTION_CALL_MIN_SIZE || call->nargs != 3 ||
-		call->args == NULL || call->rows == NULL || call->values == NULL ||
-		call->non_nulls == NULL || call->context == NULL)
-		return tess_call_invalid(call, "regexp_replace takes a column, a pattern and a replacement");
+	if (call == NULL || call->struct_size < TESS_FUNCTION_CALL_MIN_SIZE ||
+		call->nargs != replace_nargs(call->function->funcid) || call->args == NULL ||
+		call->rows == NULL || call->values == NULL || call->non_nulls == NULL ||
+		call->context == NULL)
+		return tess_call_invalid(call, "regexp_replace takes a column and scalars: a pattern, "
+								 "a replacement and the flags, start and count of its form");
 	for (int position = 0; position < call->nargs; position++)
 		if (call->args[position].struct_size < TESS_FUNCTION_ARG_MIN_SIZE ||
 			tess_text_is_column(call, position) != (position == 0))
-			return tess_call_invalid(call, "regexp_replace takes a column, a pattern and a replacement");
-	code = regex_step_start(&step, call, REGEX_USE_REPLACE);
+			return tess_call_invalid(call, "regexp_replace takes a column and scalars: a pattern, "
+									 "a replacement and the flags, start and count of its form");
+	taken = replace_form(call, &start, &n);
+	code = regex_step_start(&step, call, REGEX_USE_REPLACE, taken);
+	step.start = start;
+	step.n = n;
+	/* A start of 1 and the first match: the find of today, with its check of a held literal. */
+	step.from = start != 0 || n != 1;
 	if (code == TESS_OK)
 		code = step_rows(&step, replace_call);
 	regex_step_end(&step);
@@ -1305,7 +1453,7 @@ regexp_match_evaluate(TessFunctionCall *call)
 			tess_text_is_column(call, position) != (position == 0))
 			return tess_call_invalid(call, "regexp_match and substring take a column and a pattern, "
 									 "a subscript of regexp_match one more scalar");
-	code = regex_step_start(&step, call, REGEX_USE_MATCH);
+	code = regex_step_start(&step, call, REGEX_USE_MATCH, true);
 	/* substring's piece: the group 1, or the match of a pattern without groups. */
 	step.piece = 1;
 	if (call->nargs == 3)
@@ -1372,18 +1520,19 @@ regexp_filter_evaluate(TessFunctionCall *call)
 		if (call->args[position].struct_size < TESS_FUNCTION_ARG_MIN_SIZE ||
 			tess_text_is_column(call, position) != (position == 0))
 			return tess_call_invalid(call, "a filter by a regular expression takes a column and a pattern");
-	code = regex_step_start(&step, call, REGEX_USE_FILTER);
+	code = regex_step_start(&step, call, REGEX_USE_FILTER, true);
 	if (code == TESS_OK)
 		code = step_rows(&step, filter_call);
 	regex_step_end(&step);
 	return code;
 }
 
-/* Register regexp_replace, regexp_match, substring and the filters. */
+/* Register regexp_replace and its forms, regexp_match, substring and the filters. */
 void
 tess_register_regexp_functions(const TessFunctionRegistryOps *functions)
 {
-	functions->add(&regexp_replace_function);
+	for (int i = 0; i < lengthof(regexp_replace_functions); i++)
+		functions->add(&regexp_replace_functions[i]);
 	functions->add(&regexp_match_function);
 	functions->add(&substring_function);
 	for (int i = 0; i < lengthof(regexp_filter_functions); i++)
