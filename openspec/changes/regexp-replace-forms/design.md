@@ -504,24 +504,30 @@ of every function of regular expressions, takes a budget of the
 crate's steps from a setting; the budgets of a string stay as the shape
 of its work.
 
-- **The setting.** `tessera.regexp_call_budget`, an integer of at
-  least 1, in thousands of the crate's steps, so that a budget past the
+- **The setting.** `tessera.regexp_call_budget`, an integer of at least
+  1, in thousands of the crate's steps, so that a budget past the
   2 147 483 647 of an integer setting can be given; `PGC_USERSET`,
   defined in `nodes/module.c` beside `tessera.regexp_compile_rows`,
   before the prefix `tessera` is reserved, and named in the table of
   settings of `docs/nodes.md` as a second one that changes no plan. The
   step reads it by its name, as it reads the other, once a call of the
   step, and takes the default without the nodes' module. Its default is
-  1 000 000, a billion steps, until task 2.7 fixes it: a call over a
-  word should end within about a second on the target machine, so the
-  default is a second's cycles on that machine divided by the most
-  cycles a step that the count finds on the costliest kinds of steps,
-  the walks over pieces of a byte of the divisions, the parts of a
-  replacement and the bytes of a walk, rounded down. The target
-  platform is Linux on x86-64 (the roadmap's entry
-  `linux-x86-support`), where nothing counts yet: the count is of the
-  M5 Pro, and the default takes half of its second, a margin that the
-  count on x86-64 of that entry checks.
+  125 506, some 125 million steps: a call over a word should end within
+  about a second on the target machine, so the default is a second's
+  cycles on that machine divided by the most cycles a step that the
+  count finds on the costliest kinds of steps, the walks over pieces of
+  a byte of the divisions, the parts of a replacement and the bytes of a
+  walk, rounded down. The target platform is Linux on x86-64 (the
+  roadmap's entry `linux-x86-support`), where nothing counts yet: the
+  count is of the M5 Pro, and the default takes half of its second, a
+  margin that the count on x86-64 of that entry checks. The count found
+  at most 17.17 cycles a step, over 32 groups that may be empty matching
+  at every byte, with the M5 Pro's clock at 4.31 GHz: 0.5 × 4.31 × 10⁹ /
+  17.17 / 1000 gives 125 506. The comment of the setting in
+  `nodes/module.c` turns the formula round for another clock: the
+  longest a call takes is the budget times a thousand times the cycles a
+  step, over the clock, so a core of 3.0 GHz takes up to 0.72 s a call
+  at the default, and half a second there is a budget of 87 361.
 - **The steps and the units.** The units the budgets of a string already
   count: a byte a walk reads and the step at its end, a word of the
   scratch area a division clears or passes, a part of a replacement; and
@@ -1499,6 +1505,11 @@ of arguments in `runtime/expr.c`. No crate gains a dependency.
   string that a whole budget does not finish alone goes to the core.
   The way refused gave the rest of the word to the core.
 
+- 2026-12-04, on the default's number: 125 506 accepted, half a second
+  of the M5 Pro at 4.31 GHz over 17.17 cycles a step. The setting's
+  comment shows, on a concrete clock, how to estimate the time of a
+  call at a budget and the budget of a given time.
+
 ## Accepted after a count
 
 The approval leaves two things to the maintainer once they are counted.
@@ -1509,6 +1520,7 @@ The task that counts each stops for his word.
    above. The maintainer accepts the number before it takes the place
    of the provisional 1 000 000 in the delta spec of regexp-functions,
    this design and task 2.9.
+   Accepted: 125 506.
 2. **A4's sentence.** Task 2.9 writes the sentence of A4 in its three
    parts, with the times task 2.7 counted. The maintainer accepts it
    before the step's pull request is merged.
