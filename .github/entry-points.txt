@@ -221,8 +221,10 @@ tess_text_like                           batch     A4
 tess_text_pieces                         batch     A4
 tess_text_regexp_filter                  batch     A4
 tess_text_regexp_find                    batch     A4
+tess_text_regexp_find_from               batch     A4
 tess_text_regexp_match                   batch     A4
 tess_text_regexp_write                   batch     A4
+tess_text_regexp_write_from              batch     A4
 tess_text_sort_words                     batch
 tess_text_starts_with                    batch     A4
 tess_timestamp_add_interval              batch

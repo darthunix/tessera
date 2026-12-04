@@ -1,8 +1,9 @@
-//! The find, the write, the filter and the match of a word of regular
-//! expressions take no memory: with `--cfg count_allocations` the test
-//! links the allocator of `alloc-count`, which counts each thread's
-//! allocations; without it, as in the workspace's own runs, the same
-//! calls run uncounted. Only compiling a pattern allocates.
+//! The find, the write, the find from a start and its write, the filter
+//! and the match of a word of regular expressions take no memory: with
+//! `--cfg count_allocations` the test links the allocator of
+//! `alloc-count`, which counts each thread's allocations; without it, as
+//! in the workspace's own runs, the same calls run uncounted. Only
+//! compiling a pattern allocates.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -14,7 +15,8 @@ use std::ptr;
 use tessera_capi::c::{
     BytesColumn, Code, DatumColumn, Mask, Status, TessRegex, TextArg, tess_regex_compile,
     tess_regex_compile_filter, tess_regex_free, tess_text_regexp_filter, tess_text_regexp_find,
-    tess_text_regexp_match, tess_text_regexp_write,
+    tess_text_regexp_find_from, tess_text_regexp_match, tess_text_regexp_write,
+    tess_text_regexp_write_from,
 };
 
 #[cfg(count_allocations)]
@@ -227,6 +229,102 @@ fn a_word_is_found_and_written_without_memory() {
             assert_eq!(ends[4], length);
         } else {
             assert_eq!((ends[3], ends[4]), (length, UNTOUCHED));
+        }
+    });
+    // SAFETY: the value of the compile above, freed once.
+    unsafe { tess_regex_free(regex) };
+}
+
+/// A word of strings in both forms, one compressed among the `Datum`s,
+/// found from a start and written, for every match from the first
+/// character and for the second match from the second, by `[a-z]+` and
+/// `<\&>`: no call allocates.
+#[test]
+fn a_word_is_found_from_a_start_and_written_without_memory() {
+    let regex = compile("[a-z]+", Some(r"<\&>"));
+    let mut status = Status::new();
+    each_form(|column, other| {
+        for ((start, n), results) in [
+            (
+                (0, 0),
+                [
+                    &b"<http>://<www>.<example>.<com>/<a>"[..],
+                    b"<ftp>://<x>/",
+                    b"",
+                    b"<http>://<z>.<ru>/",
+                ],
+            ),
+            (
+                (1, 2),
+                [
+                    b"http://<www>.example.com/a",
+                    b"ftp://<x>/",
+                    b"",
+                    b"http://<z>.ru/",
+                ],
+            ),
+        ] {
+            let mut selection = [ALL];
+            let (mut non_null_words, mut rest_words) = ([0_u64], [0_u64]);
+            let (mut unfinished_words, mut given_up_words) = ([0_u64], [0_u64]);
+            let mut scratch = [0_u64; 2];
+            let mut length = 0;
+            // SAFETY: a compiled value, local arguments, masks, scratch
+            // area and status.
+            let code = quiet(|| unsafe {
+                tess_text_regexp_find_from(
+                    regex,
+                    column,
+                    &mask(&mut selection),
+                    0,
+                    start,
+                    n,
+                    scratch.as_mut_ptr(),
+                    scratch.len(),
+                    usize::MAX,
+                    &raw mut length,
+                    &mut mask(&mut non_null_words),
+                    &mut mask(&mut rest_words),
+                    &mut mask(&mut unfinished_words),
+                    &mut mask(&mut given_up_words),
+                    &raw mut status,
+                )
+            });
+            assert_eq!(code, Code::Ok, "{}", status.message());
+            assert_eq!((non_null_words[0], rest_words[0]), (0b11101, other));
+            assert_eq!((unfinished_words[0], given_up_words[0]), (0, 0));
+            let mut answered = [0b11101 & !other];
+            let mut buffer = vec![0_u8; length];
+            let mut ends = [UNTOUCHED; 64];
+            // SAFETY: as above, with a local buffer and slots.
+            let code = quiet(|| unsafe {
+                tess_text_regexp_write_from(
+                    regex,
+                    column,
+                    &mask(&mut answered),
+                    0,
+                    start,
+                    n,
+                    scratch.as_mut_ptr(),
+                    scratch.len(),
+                    usize::MAX,
+                    length,
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                    ends.as_mut_ptr(),
+                    &raw mut status,
+                )
+            });
+            assert_eq!(code, Code::Ok, "{}", status.message());
+            assert_eq!(&buffer[..ends[0]], results[0]);
+            assert_eq!(&buffer[ends[0]..ends[2]], results[1]);
+            assert_eq!(ends[3], ends[2]);
+            if other == 0 {
+                assert_eq!(&buffer[ends[3]..ends[4]], results[3]);
+                assert_eq!(ends[4], length);
+            } else {
+                assert_eq!((ends[3], ends[4]), (length, UNTOUCHED));
+            }
         }
     });
     // SAFETY: the value of the compile above, freed once.

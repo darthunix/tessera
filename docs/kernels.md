@@ -463,7 +463,7 @@ value detoasted and the other side's made from its bytes.
   of up to 16 bytes (`text/proofs.rs`).
 
 `regexp_replace(text, text, text)`, and the filters and the matches of
-regular expressions, are computed by the crate `pg-regex` through seven
+regular expressions, are computed by the crate `pg-regex` through nine
 more entry points, which `kernels/regexp.c` calls a word of 64 rows at a
 time:
 
@@ -501,6 +501,29 @@ time:
   hold: the call checks it before it writes a byte and each piece as it
   copies it, so it never writes past the buffer. Given the find's rows,
   length and budget, it takes the steps the find's sizing took.
+- `tess_text_regexp_find_from(regex, column, rows, word, start, n,
+  scratch, scratch_words, budget, length, non_nulls, rest, unfinished,
+  given_up, status)`: as the find, for the matches searched from
+  `start`, the characters of each string before its first search, and
+  of them for match `n`, from 1, or for every match for 0. Each string
+  is searched and sized in turn: for `n` of 1 or more its answer is kept
+  in the compiled pattern, and for 0 its length is counted by replacing
+  every match. `given_up` gets the rows whose string passed its own
+  budget of work in the crate, which no budget of a call finishes; the
+  rows answered are those in `non_nulls` and in none of `rest`,
+  `unfinished` and `given_up`.
+- `tess_text_regexp_write_from(regex, column, rows, word, start, n,
+  scratch, scratch_words, budget, length, buffer, buffer_len, ends,
+  status)`: the results of `rows`, the rows the last find from a start
+  answered, written as the write writes the find's, given that find's
+  start, `n` and budget, a scratch area as its own, and the length it
+  found: from the kept answers for `n` of 1 or more, and by replacing
+  every match again for 0. The compiled pattern keeps nothing of the
+  find's arguments, so the write trusts them: it checks the length
+  against the buffer and the scratch area before it writes a byte, and
+  each piece against the buffer as it copies it, so it never writes
+  past the buffer: other arguments fail it where their results do not
+  fit, and give results of no meaning where they fit.
 - `tess_text_regexp_filter(regex, column, negate, rows, word, scratch,
   scratch_words, budget, rest, unfinished, status)`: word `word` of
   `rows` narrowed to the rows whose string holds a match, or, `negate`,
