@@ -37,8 +37,10 @@ pub const MAX_COLUMNS: usize = 1664;
 /// The most rows of a group of rows.
 pub const GROUP_ROWS: usize = 1 << 20;
 
-/// The bytes the writer holds for the group in progress, by the `parquet`
-/// crate's estimate, past which a portion closes the group.
+/// The bytes the writer holds for the group in progress, by the larger of
+/// the `parquet` crate's two estimates, past which a portion closes the
+/// group: the memory of its encoders, and the encoded bytes of the group,
+/// which alone counts the pages a column keeps while its dictionary lasts.
 pub const GROUP_MEMORY: usize = 64 << 20;
 
 /// The most groups of rows a file holds: the format numbers them in 16
@@ -321,7 +323,11 @@ impl Writer {
             }
             start += len;
         }
-        if self.writer.memory_size() >= self.group_memory
+        if self
+            .writer
+            .memory_size()
+            .max(self.writer.in_progress_size())
+            >= self.group_memory
             && let Err(e) = self.writer.flush()
         {
             return Err(self.failure(&e));

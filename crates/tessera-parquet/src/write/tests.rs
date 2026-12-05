@@ -436,6 +436,31 @@ fn groups_close_by_rows_and_by_memory() {
 }
 
 #[test]
+fn groups_close_by_the_pages_a_dictionary_keeps() {
+    let dir = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        group_rows: GROUP_ROWS,
+        group_memory: 512 << 10,
+    };
+    let fields = [field("i", oid::INT4)];
+    let mut writer = Writer::with_limits(&fields, Compression::Uncompressed, true, limits).unwrap();
+    // 256 values: the dictionary stays, and the column keeps each page of
+    // 20,000 rows, a byte a row, in memory until the group closes, which
+    // the memory of its encoder, some 340 KB, does not count.
+    let value = |row: i64| (row * 97) % 256;
+    let portions: Vec<(Vec<Kept>, usize)> = (0..100)
+        .map(|p| (vec![ints((p * 8192..(p + 1) * 8192).map(value))], 8192))
+        .collect();
+    let (bytes, _) = write_all(&mut writer, &portions).unwrap();
+    let file = ParquetFile::open(&save(dir.path(), &bytes)).unwrap();
+    assert!(file.metadata().num_row_groups() > 1);
+    let expected: Vec<Option<u64>> = (0..100 * 8192)
+        .map(|row| Some(signed(value(row))))
+        .collect();
+    assert_eq!(read_words(&file, "i", oid::INT4), expected);
+}
+
+#[test]
 fn a_portion_across_the_rows_of_a_group_closes_two_groups() {
     let dir = tempfile::tempdir().unwrap();
     let limits = Limits {

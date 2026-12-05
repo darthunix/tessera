@@ -250,10 +250,14 @@ statement:
   buffers sized as the plan documents, wrapped without a copy into an
   Arrow array, the arrays into a `RecordBatch`, the batch into
   `ArrowWriter`;
-- after a portion, when the writer's estimate of its memory for the
-  group in progress, `ArrowWriter::memory_size`, reaches 64 MiB, a
-  flush that closes the group; `ArrowWriter` closes one at 1,048,576
-  rows by itself;
+- after a portion, when the larger of the writer's two estimates for
+  the group in progress reaches 64 MiB, a flush that closes the group;
+  `ArrowWriter` closes one at 1,048,576 rows by itself. The memory of
+  the encoders, `ArrowWriter::memory_size`, counts the bytes encoded and
+  the encoders' buffers, but not the pages a column keeps back while its
+  dictionary lasts, which it must write after the dictionary's page; the
+  encoded bytes, `ArrowWriter::in_progress_size`, count those pages but
+  not the encoders' buffers;
 - at the end, `ArrowWriter::finish`, the last group and the footer.
 
 `ArrowWriter` writes into a buffer of the writer's own, never into a
@@ -302,7 +306,10 @@ Refused: the crate's property of a group's bytes,
 `set_max_row_group_bytes`, which `ArrowWriter` enforces by itself. It
 watches the encoded bytes the crate estimates, not the memory the
 writer holds, which also holds the dictionaries' values; the flush on
-`memory_size` bounds what the goal bounds. Refused too: the crate's
+the larger estimate bounds what the goal bounds. Refused too: a flush
+on the sum of the two estimates, which would keep the group within the
+64 MiB but count the bytes encoded twice, and so close a group of
+columns without dictionaries at half the size. Refused too: the crate's
 lower writer of columns, which the tests' writer uses. It takes bytes
 as they are and needs no Arrow arrays, but the schema, the marks of the
 types and the statistics would be written by hand, a second copy of
@@ -450,7 +457,10 @@ What the writer holds at most, for a table of any size:
   string is copied a third time there, after its detoasted copy and
   the arena, and the writer makes a slice a value for `WriteInput`;
 - the group in progress, up to the 64 MiB the flush watches, plus one
-  portion's encoding;
+  portion's encoding. The flush watches the larger of the crate's two
+  estimates, the memory of the encoders and the encoded bytes of the
+  group; the group holds both, so it reaches twice the 64 MiB at most,
+  when the two are equal, as in a table of many columns of dictionaries;
 - the bytes of the groups one call closed, until the C side has
   written them. A call closes two at most: the one `ArrowWriter` closes
   at 1,048,576 rows in the middle of a portion, and the one the flush
@@ -616,9 +626,10 @@ as above.
   says to list such modules after `tessera_parquet` in
   `shared_preload_libraries`, whose hooks then run first and hand the
   statement on.
-- [`ArrowWriter`'s estimate of its memory is an estimate] → The flush
-  watches it after every portion; the group passes 64 MiB by at most one
-  portion's encoding.
+- [`ArrowWriter`'s estimates of its memory are estimates, and each
+  misses a part] → The flush watches the larger after every portion;
+  each passes 64 MiB by at most one portion's encoding, and the group
+  holds at most the two together; see "Memory".
 
 ## What we do not do
 
@@ -706,7 +717,8 @@ back, remove the module from `shared_preload_libraries`.
   each backend.
 - `crates/tessera-parquet/src/write/tests.rs`: the property test of
   the round trip, the marks of the footer, the groups by rows, by
-  memory and past the last, the codecs and statistics, the refusals.
+  memory, by the pages a dictionary keeps back and past the last, the
+  codecs and statistics, the refusals.
 - `test/sql/parquet_cancel.sql`: a copy cancelled at a turn of the
   loop that writes its bytes, at the top and inside an `EXCEPTION`
   block, and one held at that loop in a second session, a `psql` in the
