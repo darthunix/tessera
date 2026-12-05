@@ -341,10 +341,13 @@ column of strings or of `bytea` SHALL have them for its chunks only. The
 bounds of a string or a `bytea` may be cut to their first 64 bytes, as
 bounds that still hold, but a greatest value whose first 64 bytes cannot
 be raised to a greater bound of that length, such as bytes that are all
-`0xFF`, is kept whole. A chunk's pages SHALL be encoded through a
-dictionary while the dictionary stays small, and plainly after, but for
-`boolean`, always plainly. The footer SHALL keep the schema of Apache
-Arrow that the columns were written from, which other readers use.
+`0xFF`, is kept whole. A column SHALL be encoded through a dictionary,
+while the dictionary stays small, and plainly after, unless its values
+in the first rows the writer takes, at most 8,192 rows, are more than
+seven eighths distinct, `NULL`s left out: such a column, and a column
+of `boolean`, SHALL be encoded plainly. The footer SHALL keep the
+schema of Apache Arrow that the columns were written from, which other
+readers use.
 
 #### Scenario: Groups of rows
 - **WHEN** a table of 2,100,000 rows of integers is copied, and the
@@ -390,6 +393,16 @@ Arrow that the columns were written from, which other readers use.
   whole, the integers a column index and the `text` none
 - **Verified by:**
   `crates/tessera-parquet/src/write/tests.rs::codecs_statistics_and_dictionaries`
+
+#### Scenario: A dictionary where the first rows repeat
+- **WHEN** the writer writes columns whose first rows hold 8 values of
+  which 7 are distinct, 8 distinct values, only `NULL`s, and values
+  all distinct over the first rows that repeat after them
+- **THEN** the footer gives the first column and the column of `NULL`s
+  a dictionary, and the column of distinct values and the column whose
+  values repeat only after its first rows none
+- **Verified by:**
+  `crates/tessera-parquet/src/write/tests.rs::a_dictionary_where_the_first_rows_repeat`
 
 ### Requirement: The file replaced as a whole
 The module SHALL write the rows to a temporary file it creates new in

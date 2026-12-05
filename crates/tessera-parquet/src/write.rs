@@ -7,22 +7,27 @@
 //! array through `datum-arrow`'s [`WritePlan`], and the arrays a file
 //! through the `parquet` crate's [`ArrowWriter`]: a group of rows closes
 //! at [`GROUP_ROWS`] rows or once the writer holds [`GROUP_MEMORY`] bytes
-//! for it, and a file holds at most [`MAX_GROUPS`] groups.
+//! for it, and a file holds at most [`MAX_GROUPS`] groups. A column is
+//! encoded through a dictionary unless its values in the first portion
+//! are more than seven eighths distinct.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use arrow_array::cast::AsArray;
 use arrow_array::types::{
     Date32Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, TimestampMicrosecondType,
 };
-use arrow_array::{ArrayRef, BinaryArray, BooleanArray, PrimitiveArray, RecordBatch, StringArray};
+use arrow_array::{
+    Array, ArrayRef, BinaryArray, BooleanArray, PrimitiveArray, RecordBatch, StringArray,
+};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field as ArrowField, Schema, SchemaRef};
 use datum_arrow::{PgType, WriteInput, WriteOutput, WritePlan, mask_words};
 use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression as Codec;
 use parquet::errors::ParquetError;
-use parquet::file::properties::{EnabledStatistics, WriterProperties};
+use parquet::file::properties::{EnabledStatistics, WriterProperties, WriterPropertiesBuilder};
 use parquet::schema::types::ColumnPath;
 
 use crate::error::{
@@ -121,7 +126,11 @@ impl Default for Limits {
 pub struct Writer {
     plans: Vec<WritePlan>,
     schema: SchemaRef,
-    writer: ArrowWriter<Vec<u8>>,
+    /// The crate's properties of the file, until the first portion
+    /// chooses the columns' dictionaries and makes the writer.
+    properties: Option<WriterPropertiesBuilder>,
+    /// The crate's writer, made at the first portion, or at the end.
+    writer: Option<ArrowWriter<Vec<u8>>>,
     group_rows: usize,
     group_memory: usize,
     /// Whether the bytes in the writer's buffer were given by a call, so
@@ -202,14 +211,11 @@ impl Writer {
             arrow_fields.push(ArrowField::new(field.name, data_type, true));
             plans.push(plan);
         }
-        let schema = Arc::new(Schema::new(arrow_fields));
-        let writer =
-            ArrowWriter::try_new(Vec::new(), Arc::clone(&schema), Some(properties.build()))
-                .map_err(|e| broken_by("could not start a Parquet writer", &e))?;
         Ok(Writer {
             plans,
-            schema,
-            writer,
+            schema: Arc::new(Schema::new(arrow_fields)),
+            properties: Some(properties),
+            writer: None,
             group_rows: limits.group_rows.max(1),
             group_memory: limits.group_memory,
             given: false,
@@ -246,8 +252,11 @@ impl Writer {
     /// failed or finished, or a failure of the `parquet` crate.
     pub fn finish(&mut self) -> Result<&[u8]> {
         self.start()?;
-        let outcome = match self.writer.finish() {
-            Ok(_) => {
+        let outcome = self
+            .made(&[])
+            .and_then(|writer| writer.finish().map(|_| ()));
+        let outcome = match outcome {
+            Ok(()) => {
                 self.finished = true;
                 Ok(())
             }
@@ -263,7 +272,42 @@ impl Writer {
 
     /// The groups of rows written so far.
     pub fn groups(&self) -> usize {
-        self.writer.flushed_row_groups().len()
+        self.writer
+            .as_ref()
+            .map_or(0, |writer| writer.flushed_row_groups().len())
+    }
+
+    /// The crate's writer, made the first time with a dictionary for each
+    /// column whose array of `first`, the first portion's arrays, repeats
+    /// its values: none, at the end of an empty statement, keeps every
+    /// dictionary.
+    fn made(
+        &mut self,
+        first: &[ArrayRef],
+    ) -> std::result::Result<&mut ArrowWriter<Vec<u8>>, ParquetError> {
+        let writer = match self.writer.take() {
+            Some(writer) => writer,
+            None => {
+                let mut properties = self
+                    .properties
+                    .take()
+                    .ok_or_else(|| ParquetError::General("a writer made twice".into()))?;
+                for (field, array) in self.schema.fields().iter().zip(first) {
+                    if !repeats(array.as_ref()) {
+                        properties = properties.set_column_dictionary_enabled(
+                            ColumnPath::new(vec![field.name().clone()]),
+                            false,
+                        );
+                    }
+                }
+                ArrowWriter::try_new(
+                    Vec::new(),
+                    Arc::clone(&self.schema),
+                    Some(properties.build()),
+                )?
+            }
+        };
+        Ok(self.writer.insert(writer))
     }
 
     fn start(&mut self) -> Result<()> {
@@ -274,7 +318,9 @@ impl Writer {
         // writer so.
         self.failed = true;
         if self.given {
-            self.writer.inner_mut().clear();
+            if let Some(writer) = self.writer.as_mut() {
+                writer.inner_mut().clear();
+            }
             self.given = false;
         }
         Ok(())
@@ -283,16 +329,17 @@ impl Writer {
     fn end(&mut self, outcome: Result<()>) -> Result<&[u8]> {
         // The crate keeps some bytes in a buffer of its own: they are
         // passed on, so that a call gives every byte it made.
-        let outcome = outcome.and_then(|()| {
-            self.writer
+        let outcome = outcome.and_then(|()| match self.writer.as_mut() {
+            Some(writer) => writer
                 .sync()
-                .map_err(|e| broken_by("could not take the bytes of a Parquet writer", &e))
+                .map_err(|e| broken_by("could not take the bytes of a Parquet writer", &e)),
+            None => Ok(()),
         });
         match outcome {
             Ok(()) => {
                 self.failed = false;
                 self.given = true;
-                Ok(self.writer.inner().as_slice())
+                Ok(self.writer.as_ref().map_or(&[], |w| w.inner().as_slice()))
             }
             Err(error) => Err(error),
         }
@@ -312,27 +359,23 @@ impl Writer {
         }
         let batch = RecordBatch::try_new(Arc::clone(&self.schema), arrays)
             .map_err(|e| broken_by("a portion of a broken shape", &e))?;
-        // `ArrowWriter::write` splits a batch at each group it crosses by
-        // calling itself: no slice longer than a group crosses more than
-        // one, so its depth stays two.
-        let mut start = 0;
-        while start < rows {
-            let len = (rows - start).min(self.group_rows);
-            if let Err(e) = self.writer.write(&batch.slice(start, len)) {
-                return Err(self.failure(&e));
+        let (group_rows, group_memory) = (self.group_rows, self.group_memory);
+        let outcome = self.made(batch.columns()).and_then(|writer| {
+            // `ArrowWriter::write` splits a batch at each group it crosses
+            // by calling itself: no slice longer than a group crosses more
+            // than one, so its depth stays two.
+            let mut start = 0;
+            while start < rows {
+                let len = (rows - start).min(group_rows);
+                writer.write(&batch.slice(start, len))?;
+                start += len;
             }
-            start += len;
-        }
-        if self
-            .writer
-            .memory_size()
-            .max(self.writer.in_progress_size())
-            >= self.group_memory
-            && let Err(e) = self.writer.flush()
-        {
-            return Err(self.failure(&e));
-        }
-        Ok(())
+            if writer.memory_size().max(writer.in_progress_size()) >= group_memory {
+                writer.flush()?;
+            }
+            Ok(())
+        });
+        outcome.map_err(|e| self.failure(&e))
     }
 
     /// The error of a failure of the `parquet` crate: the group past the
@@ -495,6 +538,51 @@ impl Buffers {
             bits: rows.div_ceil(8),
         }
     }
+}
+
+/// Whether a column whose first portion is `array` repeats its values
+/// enough for a dictionary: unless more than seven eighths of its
+/// values there, `NULL`s left out, are distinct. A column of no value
+/// there keeps its dictionary, and so does one of booleans, which the
+/// crate encodes plainly anyway.
+pub(crate) fn repeats(array: &dyn Array) -> bool {
+    let values = array.len() - array.null_count();
+    let present = |row: &usize| array.is_valid(*row);
+    let distinct = match array.data_type() {
+        DataType::Utf8 => {
+            let strings = array.as_string::<i32>();
+            distinct(
+                (0..array.len())
+                    .filter(present)
+                    .map(|row| strings.value(row).as_bytes()),
+            )
+        }
+        DataType::Binary => {
+            let bytes = array.as_binary::<i32>();
+            distinct((0..array.len()).filter(present).map(|row| bytes.value(row)))
+        }
+        data_type => match data_type.primitive_width() {
+            Some(width) if width <= 8 => {
+                let data = array.to_data();
+                let words = &data.buffers()[0].as_slice()[data.offset() * width..];
+                distinct((0..array.len()).filter(present).map(|row| {
+                    let mut word = [0u8; 8];
+                    word[..width].copy_from_slice(&words[row * width..(row + 1) * width]);
+                    u64::from_le_bytes(word)
+                }))
+            }
+            _ => return true,
+        },
+    };
+    distinct * 8 <= values * 7
+}
+
+/// The count of distinct items of `items`.
+fn distinct<T: Ord>(items: impl Iterator<Item = T>) -> usize {
+    let mut items: Vec<T> = items.collect();
+    items.sort_unstable();
+    items.dedup();
+    items.len()
 }
 
 /// The bitmap of validity of `rows` values, or none where none is `NULL`.

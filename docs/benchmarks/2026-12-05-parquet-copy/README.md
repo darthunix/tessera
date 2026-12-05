@@ -231,8 +231,9 @@ roadmap.
 
 ## What the profiles name
 
-- **A dictionary only where it pays**: the roadmap's entry
-  `parquet-copy-dictionary-choice`.
+- **A dictionary only where it pays**: the maintainer had it fixed in
+  the same change, the writer choosing a column's dictionary from its
+  first rows, and counted again.
 
 ## Files
 

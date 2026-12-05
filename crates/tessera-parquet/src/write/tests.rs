@@ -563,6 +563,133 @@ fn an_empty_input_is_a_file_of_no_group() {
 }
 
 #[test]
+fn a_dictionary_where_the_first_rows_repeat() {
+    let dir = tempfile::tempdir().unwrap();
+    let fields = [
+        field("seven", oid::INT4),
+        field("eight", oid::INT4),
+        field("nulls", oid::INT4),
+        field("late", oid::INT4),
+        field("t", oid::TEXT),
+        field("by", oid::BYTEA),
+    ];
+    let strings = |values: &[&str]| {
+        Kept::bytes(
+            &values
+                .iter()
+                .map(|v| Some(v.as_bytes()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    // The first portion: 7 distinct values of 8, then 8 of 8, no value,
+    // 8 of 8 that the second portion repeats; strings of 7 and of 8.
+    let first = vec![
+        ints([1, 2, 3, 4, 5, 6, 7, 7]),
+        ints(1..=8),
+        Kept::words(&[None; 8]),
+        ints(1..=8),
+        strings(&["a", "b", "c", "d", "e", "f", "g", "g"]),
+        strings(&["a", "b", "c", "d", "e", "f", "g", "h"]),
+    ];
+    let second = vec![
+        ints([1; 64]),
+        ints([1; 64]),
+        Kept::words(&[None; 64]),
+        ints((0..64).map(|v| v % 8 + 1)),
+        strings(&["a"; 64]),
+        strings(&["a"; 64]),
+    ];
+    let mut writer = Writer::new(&fields, Compression::Snappy, true).unwrap();
+    let (bytes, _) = write_all(&mut writer, &[(first, 8), (second, 64)]).unwrap();
+    let file = ParquetFile::open(&save(dir.path(), &bytes)).unwrap();
+    let group = file.metadata().row_group(0);
+    let dictionary: Vec<bool> = (0..fields.len())
+        .map(|leaf| group.column(leaf).dictionary_page_offset().is_some())
+        .collect();
+    assert_eq!(dictionary, [true, false, true, false, true, false]);
+    assert_eq!(
+        read_words(&file, "late", oid::INT4),
+        (1..=8)
+            .chain((0..64).map(|v| v % 8 + 1))
+            .map(|v| Some(signed(v)))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn repeats_counts_the_distinct_values_of_every_type() {
+    use arrow_array::types::{
+        Date32Type, Float64Type, Int16Type, Int32Type, Int64Type, TimestampMicrosecondType,
+    };
+    use arrow_array::{BinaryArray, BooleanArray, PrimitiveArray, StringArray};
+    // `a` and `b` hold 7 distinct values of 8, `c` 8 of 8; the slices
+    // that drop the first value hold 7 of 7 and 6 of 7, and would hold
+    // 6 and 7 read from the array's start.
+    let a = [9i64, 9, 1, 2, 3, 4, 5, 6];
+    let b = [0i64, 1, 2, 3, 4, 5, 6, 6];
+    let c = [0i64, 1, 2, 3, 4, 5, 6, 7];
+    fn check(make: impl Fn(&[i64]) -> ArrayRef, name: &str, a: &[i64], b: &[i64], c: &[i64]) {
+        assert!(repeats(make(a).as_ref()), "{name}: 7 distinct of 8");
+        assert!(repeats(make(b).as_ref()), "{name}: 7 distinct of 8");
+        assert!(!repeats(make(c).as_ref()), "{name}: 8 distinct of 8");
+        assert!(!repeats(make(a).slice(1, 7).as_ref()), "{name}: 7 of 7");
+        assert!(repeats(make(b).slice(1, 7).as_ref()), "{name}: 6 of 7");
+    }
+    macro_rules! primitive {
+        ($t:ty, $f:expr) => {
+            check(
+                |values| {
+                    Arc::new(PrimitiveArray::<$t>::from_iter_values(
+                        values.iter().map($f),
+                    ))
+                },
+                stringify!($t),
+                &a,
+                &b,
+                &c,
+            )
+        };
+    }
+    // Values that differ only in their high bytes, so that every byte of
+    // a value counts.
+    primitive!(Int16Type, |&v| (v as i16) << 8);
+    primitive!(Int32Type, |&v| (v as i32) << 24);
+    primitive!(Date32Type, |&v| (v as i32) << 24);
+    primitive!(Int64Type, |&v| v << 56);
+    primitive!(TimestampMicrosecondType, |&v| v << 56);
+    primitive!(Float64Type, |&v| f64::from_bits((v as u64) << 56));
+    let text = |values: &[i64]| -> ArrayRef {
+        Arc::new(StringArray::from_iter_values(
+            values.iter().map(|v| format!("s{v}")),
+        ))
+    };
+    check(text, "text", &a, &b, &c);
+    let binary = |values: &[i64]| -> ArrayRef {
+        Arc::new(BinaryArray::from_iter_values(
+            values.iter().map(|v| vec![0, *v as u8]),
+        ))
+    };
+    check(binary, "bytea", &a, &b, &c);
+    // NULLs are left out: seven distinct values and a NULL of eight rows
+    // are seven of seven.
+    let with_null: ArrayRef = Arc::new(PrimitiveArray::<Int32Type>::from(vec![
+        None,
+        Some(1),
+        Some(2),
+        Some(3),
+        Some(4),
+        Some(5),
+        Some(6),
+        Some(7),
+    ]));
+    assert!(!repeats(with_null.as_ref()));
+    let nulls: ArrayRef = Arc::new(PrimitiveArray::<Int32Type>::from(vec![None::<i32>; 8]));
+    assert!(repeats(nulls.as_ref()));
+    let booleans: ArrayRef = Arc::new(BooleanArray::from(vec![true, false]));
+    assert!(repeats(booleans.as_ref()));
+}
+
+#[test]
 fn columns_refused_at_the_start() {
     let refused = |fields: &[Field<'_>], utf8| Writer::new(fields, Compression::Snappy, utf8).err();
     let none = refused(&[], true).unwrap();

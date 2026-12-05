@@ -150,6 +150,21 @@ The words used below:
       `docs/benchmarks/` as `docs/measuring.md` says, and what the
       profile names written as entries of the roadmap. Check: the
       counts
+- [x] 4.3 The dictionary chosen from the first rows: the spec's
+      promise and its scenario, the design's section and the recount's
+      plan; the writer made at its first portion with the dictionary
+      of each column turned off where its values there are more than
+      seven eighths distinct; the test of the scenario; the roadmap's
+      entry `parquet-copy-dictionary-choice` removed. Check: `make
+      rust-check`, the suites, `.github/scripts/check-specs.sh`
+- [ ] 4.4 The recount: the family's case `codes`, `cargo ab` against
+      the count's commit, cycles and instructions, the files' sizes,
+      pg_duckdb's cycles of `codes`; the record of the count updated.
+      Check: the counts
+- [ ] 4.5 Whether the writer can write in parallel: a profile of the
+      cases after 4.4, the ways weighed, threads of the writer and
+      parallel workers, what each would take and gain, for the
+      maintainer's decision. Check: the maintainer's decision
 
 ## 5. The pull request
 

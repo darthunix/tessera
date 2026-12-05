@@ -277,8 +277,10 @@ descriptors PostgreSQL counts and closes after an error.
 The writer's properties: the compression of the option; statistics of
 pages and chunks, the crate's default, for the columns of fixed width,
 and of chunks only for strings and `bytea`, as DuckDB writes them;
-dictionaries, the default, with the crate's fallback to plain pages;
-version 1 pages, which every reader reads; the schema of Arrow kept in
+a dictionary for a column whose first rows repeat, with the crate's
+fallback to plain pages, and none for a column whose first rows are
+nearly all distinct, as the next section says; version 1 pages, which
+every reader reads; the schema of Arrow kept in
 the footer. The crate cuts the least and greatest values of strings and
 bytes to 64 bytes, as bounds that still hold. A greatest value whose
 first 64 bytes cannot be raised to a greater bound of that length, bytes
@@ -314,6 +316,47 @@ lower writer of columns, which the tests' writer uses. It takes bytes
 as they are and needs no Arrow arrays, but the schema, the marks of the
 types and the statistics would be written by hand, a second copy of
 the mapping that `ArrowWriter` and `datum-arrow` already keep.
+
+### A dictionary where the first rows repeat
+
+A dictionary page lists a column chunk's distinct values once, and the
+pages after it hold a small index into the list for each row. It pays
+where values repeat. The `parquet` crate encodes every column so until
+the dictionary's page passes 1 MiB, then falls back to plain pages for
+the rest of the group. A column whose values are all distinct still
+pays the dictionary's work up to that size: each value goes into a
+hash table that grows by doubling, and the file keeps the dictionary
+and the indexes, larger than the plain values. The count of 60 columns
+of distinct integers, 250,000 rows, all under 1 MiB a column, spent 55
+per cent of its time in those hash tables and took 1.4 to 1.5 times
+the cycles of the core's CSV `COPY`; eight such columns of 2 million
+rows, which fall back after 262,144 values a group, 31 per cent.
+
+So the writer chooses a column's dictionary once, from the first
+portion it takes, at most 8,192 rows. It counts the distinct values the
+column's array holds there, `NULL`s left out, and turns the dictionary
+off for the file where they are more than seven eighths of the values;
+a column of no value there keeps it. The writer makes the crate's
+writer at that first portion, with the column's choice in its
+properties, rather than when the statement starts; an empty statement
+makes it at the end. DuckDB keeps a dictionary where a group's
+distinct values are at most a fifth of its rows, 122,880 rows by
+default, that is up to 24,576 values; values drawn evenly from some
+30,000 make seven eighths of 8,192 rows distinct, so the two rules
+part about there. The cost: a column whose values repeat only past its
+first rows, such as one of 100,000 values in turn, loses a dictionary
+that would pay, and its file grows, as DuckDB's does. A column chosen
+to keep its dictionary falls back as before.
+
+Refused: a choice for each group, from its first portion. The crate's
+writer fixes its properties for the file; writers of columns with
+properties a group come only from its deprecated `get_column_writers`,
+and the module would assemble its groups itself. Refused: a lower
+limit of the dictionary's page, which would cut the work of distinct
+values but take their dictionary from columns of some thousands of
+values, where it pays. Refused: a group kept whole and counted first,
+as DuckDB does, which would hold a group's arrays beside its encoded
+pages.
 
 ### The C entry points of the writer
 
@@ -584,6 +627,24 @@ to a file, and `pg_pmu` counts what runs inside the outer statement.
   case, so the family sets its own warm-ups and repetitions for the
   whole run to fit five minutes.
 
+- **The recount of the dictionary's choice.** `cargo ab measure --base`
+  the count's commit `--family copy --counters --cycles --rounds 2`,
+  and once with `--counters` alone for the instructions, the files'
+  sizes from each side's runs. The family gains `codes`, a table of a
+  million rows whose columns repeat: 10, 1,000 and 100,000 integers in
+  turn and 1,000 strings, so that dictionaries that pay are seen kept.
+  Hypotheses: `wide` drops near half its cycles, below CSV's, and its
+  file near pg_duckdb's 60 MB; `narrow` drops a third, near or below
+  pg_duckdb's, its file near 64 MB; `mixed`, whose columns are all
+  distinct, drops some; `urls` moves within a few per cent, since its
+  dictionary takes some 14,000 URLs before it falls back; `codes`
+  keeps its dictionaries and cycles but for the column of 100,000
+  values in turn, which is written plain, its file larger and its
+  cycles fewer. Threshold: no case takes more cycles than at the base
+  beyond the control's move, and `codes`' file grows by no more than
+  its column of 100,000 values written plain; past it, a stop for the
+  maintainer.
+
 ### The contracts
 
 The new part keeps a contract of its own,
@@ -685,6 +746,9 @@ back, remove the module from `shared_preload_libraries`.
   DuckDB writes them; an option of the `parquet` crate that drops a
   bound that cannot be cut, as DuckDB does, is left to the roadmap.
 - 2026-12-05: the proposal approved.
+- 2026-12-05: after the count, the dictionary that does not pay is
+  fixed in this change; whether the writer can write in parallel is
+  to be found.
 
 ## Files
 
@@ -730,7 +794,8 @@ back, remove the module from `shared_preload_libraries`.
 - `crates/tessera-parquet/src/write/tests.rs`: the property test of
   the round trip, the marks of the footer, the groups by rows, by
   memory, by the pages a dictionary keeps back and past the last, the
-  codecs and statistics, the refusals.
+  codecs and statistics, the dictionary chosen from the first rows,
+  the refusals.
 - `test/sql/parquet_cancel.sql`: a copy cancelled at a turn of the
   loop that writes its bytes, at the top and inside an `EXCEPTION`
   block, and one held at that loop in a second session, a `psql` in the

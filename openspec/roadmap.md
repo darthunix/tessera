@@ -151,8 +151,6 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `parquet-writer-boundary`: the boundary of the module
   `tessera_parquet` and of its crate, which a writer of Parquet files
   for `COPY` crossed beside the forecast
-- `parquet-copy-dictionary-choice`: a column of a file `COPY` writes
-  encoded by a dictionary only where the dictionary pays
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
@@ -666,39 +664,6 @@ contract.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw, parquet-copy
 - **Size:** small.
-
-### parquet-copy-dictionary-choice
-
-A column of a Parquet file that `COPY ... TO ... (FORMAT parquet)`
-writes, encoded by a dictionary only where the dictionary pays.
-
-- **What:** The writer chooses, a column at a time, whether to encode
-  the column by a dictionary, from what the dictionary would save: for
-  instance from the distinct values of the first portion of rows, or
-  from the size of the dictionary against the values it has encoded so
-  far. A column whose values are nearly all distinct is written plain
-  from its first value.
-- **Why:** The count of the change `parquet-copy`
-  (`docs/benchmarks/2026-12-05-parquet-copy`): `COPY` of `bench_wide`,
-  60 `integer` columns of 250 000 distinct values, takes 1.40 to 1.50
-  of the cycles of the core's CSV `COPY` and 2.83 to 2.84 of
-  pg_duckdb's, with 55 per cent of its samples in the dictionaries'
-  hash tables, and writes 89.5 MB against pg_duckdb's 60.0. The
-  columns of `bench_narrow` fall back to plain pages after 262 144
-  values a group: 31 per cent of its samples, 1.11 to 1.17 of
-  pg_duckdb's cycles, 73.1 MB against 64.0.
-- **Known:** The `parquet` crate's `ArrowWriter` falls back from a
-  dictionary only when the dictionary's page passes its limit, 1 MiB,
-  and its properties, a dictionary for a column among them, are fixed
-  when it is made. The module makes the writer when the receiver
-  starts, before any row (`parquet/copy.c`), with the properties of
-  `crates/tessera-parquet/src/write.rs`: a choice from the first
-  portion makes the writer at the first portion instead. A column of
-  few distinct values that come late keeps the first portion's choice
-  for the whole file, unless the crate gains a fallback of its own.
-- **Depends on:** nothing.
-- **Capabilities:** parquet-copy
-- **Size:** an OpenSpec change, with a measurement plan.
 
 ### pg-regex-boundary
 
