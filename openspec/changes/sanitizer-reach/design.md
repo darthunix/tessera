@@ -116,13 +116,17 @@ loss; the list does not.
 ### The kinds of sites
 
 - **Entry points**: each line of `entry-points.txt` but the class
-  `constant`, reached when its function ran.
-- **Slices from C**: each `unsafe` block of `tessera-capi`'s `c` module
-  and of `relhash`'s region and records that calls `from_raw_parts`,
-  `from_raw_parts_mut` or dereferences a pointer given by C, reached
-  when its first line ran.
+  `constant`, 144 today, reached when its function ran, by the count
+  of the function in the Rust's report: a macro makes some of them,
+  whose names no line holds whole.
+- **Slices from a pointer**: each call of `from_raw_parts` or
+  `from_raw_parts_mut` in the crates' code, 70 today, the tests, the
+  loom model and the writer of Parquet's test files aside, reached when
+  its line ran. A reference made by `&*` from a pointer is not one:
+  four lines, each reached by the code around it.
 - **Resets**: each call that resets or deletes a memory context in
-  `nodes/`, `runtime/` and `parquet/`, reached when its line ran.
+  `nodes/`, `runtime/` and `parquet/`, 69 today, reached when its line
+  ran.
 - **Errors in a batch**: each node's boundary of a batch, where the
   injection point of this change stands, reached when the suite of
   errors raised an error there; the suite's expected output names

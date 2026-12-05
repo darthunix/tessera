@@ -29,7 +29,7 @@ top.
 
 ## 3. The sites
 
-- [ ] 3.1 `sanitizer-sites.sh` lists the sites of the design's kinds
+- [x] 3.1 `sanitizer-sites.sh` lists the sites of the design's kinds
       with whether the reports of the runs together reached them.
       Check: its test over a tree with a site added and one removed
 - [ ] 3.2 `sanitizer-sites.txt` lists the unreached sites of today, each
