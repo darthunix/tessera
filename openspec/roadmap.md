@@ -92,32 +92,31 @@ capability regexp-functions. On 2026-12-02 he placed
 `regexp-match-batch` (done), `regexp-replace-forms` (done) and
 `regexp-case-insensitive` after `regexp-replace-batch`, in this order.
 On 2026-12-05 he took `sanitizer-reach` out of turn, first, after ASan
-came to see palloc's chunks. The queue:
+came to see palloc's chunks; it was done in CI's and the nightly runs of
+the sanitizers and of the random queries. The queue:
 
-1. `sanitizer-reach`: The reach of the sanitizers' runs, measured,
-   gated and tried
-2. `whole-word-decisions`: When and where a driver takes a word whole,
+1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
-3. `relhash-prefetch-by-size`: The prefetch hint of `relhash` by the
+2. `relhash-prefetch-by-size`: The prefetch hint of `relhash` by the
    size of the table
-4. `explain-rows-per-loop`: The rows a node removed, per loop as the
+3. `explain-rows-per-loop`: The rows a node removed, per loop as the
    core shows them
-5. `join-pruning-cost`: The cost of a pruning join over the partitions
+4. `join-pruning-cost`: The cost of a pruning join over the partitions
    left
-6. `bench-in-four-cells`: `tessera-bench` in the four cells of the
+5. `bench-in-four-cells`: `tessera-bench` in the four cells of the
    counters
-7. `linux-x86-support`: Linux on x86-64 checked as the target platform
-8. `oltp-guard-bench`: OLTP guard family of benchmarks
-9. `runs-left-from-section-9`: Runs left to the maintainer from
+6. `linux-x86-support`: Linux on x86-64 checked as the target platform
+7. `oltp-guard-bench`: OLTP guard family of benchmarks
+8. `runs-left-from-section-9`: Runs left to the maintainer from
    section 9
-10. `tpch-short-set`: TPC-H step 7: the short query set for A/B
-11. `tpch-parallel-and-jit`: TPC-H step 8: parallel series and the
+9. `tpch-short-set`: TPC-H step 7: the short query set for A/B
+10. `tpch-parallel-and-jit`: TPC-H step 8: parallel series and the
     `jit = on` control run
-12. `tpch-indexed-schema`: TPC-H step 9: schema with indexes on foreign
+11. `tpch-indexed-schema`: TPC-H step 9: schema with indexes on foreign
     keys and dates
-13. `tpch-sf10`: TPC-H step 10: SF10
-14. `backward-scan-mark-restore`: Backward scan and mark/restore
-15. `pg-duckdb-comparison`: Comparison with pg_duckdb
+12. `tpch-sf10`: TPC-H step 10: SF10
+13. `backward-scan-mark-restore`: Backward scan and mark/restore
+14. `pg-duckdb-comparison`: Comparison with pg_duckdb
 
 ## By measurement
 
@@ -1383,26 +1382,6 @@ dictionary and in the join.
   `tess_key_bytes` in `nodes/key_kind.h`.
 - **Capabilities:** aggregate, hash-table
 - **Size:** medium: one pull request.
-
-### sanitizer-reach
-
-The reach of the sanitizers' runs, measured, gated and tried. Taken by
-the maintainer on 2026-12-05; it is the change `sanitizer-reach`.
-
-- **What:** The coverage of the sanitizers' runs, C and Rust; a list of
-  the dangerous sites from the code, with a ratchet on those no run
-  reaches; the past faults of memory made again on purpose, each of
-  which its suite must report; nightly runs under a tiny `work_mem`,
-  through workers and with caches dropped; an injection point that
-  raises an error at each node's boundary of a batch; the random
-  queries' count of what ran.
-- **Why:** No job measures what the sanitizers' runs execute, and the
-  faults of memory so far were found by wrong answers and crashes
-  (a5f5ac6e, 24222429, 6abe638c).
-- **Known:** The design of the change.
-- **Depends on:** nothing.
-- **Capabilities:** ci, tools
-- **Size:** large: a pull request for each group of its tasks.
 
 ### whole-word-decisions
 
@@ -3243,8 +3222,11 @@ takes the "Not placed" item on subqueries in FROM (plan 9.8, lines
   cursor fetched backward. A strict mode for kernels fixes the order of
   evaluation, compares the SQLSTATE, and compares the order of rows
   where it is total. The runner keeps the SQL of a finding, not only
-  its seed; its record of which node and path ran, and the failure of
-  a run that never ran a path of its list, are `sanitizer-reach`'s.
+  its seed. Its record of which node ran and how, and the failure of a
+  night that never ran one of its list, `sanitizer-reach` made; a
+  rescan is not in the list, since 3000 queries rescan a node of
+  Tessera two to six times at most, and the correlated subquery above
+  would put it there.
 - **Why:** It draws none of these today. The calendar holds the most
   surviving mutants, and the time-zone caches of `kernels/date.c` are
   judged only by hand-written suites. Faults of rescans (f26ce59d) and
@@ -3315,7 +3297,7 @@ The join's rounds and tails as a Rust machine. From the review of
 
 Reads of bytes nothing wrote, by Valgrind or MSan. From the review of
 2026-11-01; narrowed on 2026-12-05, when ASan came to see palloc's
-chunks, and its coverage of the C moved to `sanitizer-reach`.
+chunks, and its coverage of the C was done by `sanitizer-reach`.
 
 - **What:** First a comparison of the two tools that see a read of
   bytes nothing wrote, over the suites of the spill, joins,
@@ -3549,6 +3531,18 @@ of S3R on 2026-11-25.
 Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
+
+- **Entry points of the spill that no node calls**
+  (`sanitizer-reach`). `tess_spill_pack`, `tess_spill_unpack`,
+  `tess_spill_columns_pack` and `tess_spill_columns_unpack` are
+  required in the runtime's table of kernels by `tess_spill_create`,
+  yet no C calls them: the spill set packs its chunks inside
+  `relspill`. `tess_table_spill_evict` only the test module of tables
+  calls, with no records; the nodes evict through
+  `tess_table_spill_evictions`. No run of the sanitizers reaches them,
+  and `.github/sanitizer-sites.txt` lists them for that. Suggested:
+  drop them and the requirement, or the tests' calls with them, unless
+  a caller is meant to come.
 
 - **PostgreSQL 19rc2 from a tarball fails two suites**
   (`regexp-replace-forms`). On the bench cluster's build of

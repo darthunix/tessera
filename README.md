@@ -73,7 +73,9 @@ first.
 - **Random queries.** Every push runs 3000 generated queries, plus the
   seeds that once found a bug, with Tessera on and off, and fails on any
   difference ([tessera-crosscheck](tools/tessera-crosscheck/README.md)).
-  Every night 20,000 more run with a new seed, under the sanitizers too.
+  Every night 20,000 more run with a new seed, under the sanitizers too,
+  and the night fails if its queries never ran a node of Tessera, or
+  one that spills or runs in workers.
   The queries mix joins of every kind, `EXISTS`, grouping, set
   operations, limits and parallel plans over data full of NULLs and edge
   values. The tool found five bugs before this gate went up, among them a
@@ -86,7 +88,14 @@ first.
   UndefinedBehaviorSanitizer, PostgreSQL patched so that ASan sees each
   palloc'd chunk and not only the memory contexts' blocks, and the
   Rust libraries built with ASan too; those runs measure the coverage
-  of Tessera's C and Rust. Tessera's C builds with warnings as errors.
+  of Tessera's C and Rust, and fail on a dangerous site that neither
+  reaches unless a list gives the reason: an entry point of the Rust
+  libraries, a slice made from a pointer, a reset of a memory context.
+  A suite raises an error at each boundary of a batch of a plan in
+  turn. Every night the past faults of memory come back as patches the
+  sanitizers must report, and the suites run again under them with a
+  `work_mem` of 64 kB, a gather above every plan, and the catalog's
+  caches dropped. Tessera's C builds with warnings as errors.
 - **Rust kernels** carry property tests, a loom model of the shared hash
   table's concurrent protocol, and Miri over the tests of their unsafe
   code, all in CI. Outside tests, clippy refuses `unwrap`, `expect` and
