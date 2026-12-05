@@ -15,22 +15,16 @@
 #include "utils/rel.h"
 
 /*
- * The formats read here: those whose scan primitives the core exports,
- * as its headers announce. The code of each follows the core's own scan
- * of the format, aocs_getnext and appendonlygettup. A fork whose
- * append-only code differs gets its branch here, under the macros of its
- * own headers.
+ * The formats read here. Tessera builds on a fork of the Greenplum family
+ * only with its patches for custom scans (compat.h), and the patch that
+ * exports the primitives of the scans of append-only tables goes with
+ * them, so the family alone tells that the primitives are there. The code
+ * of each format follows the core's own scan of it, aocs_getnext and
+ * appendonlygettup. A fork whose append-only code differs gets its branch
+ * here.
  */
-#if TESS_MPP && defined(AOCS_SCAN_PRIMITIVES)
-#define TESS_AO_COLUMN 1
-#else
-#define TESS_AO_COLUMN 0
-#endif
-#if TESS_MPP && defined(APPENDONLY_SCAN_PRIMITIVES)
-#define TESS_AO_ROW 1
-#else
-#define TESS_AO_ROW 0
-#endif
+#define TESS_AO_COLUMN TESS_MPP
+#define TESS_AO_ROW TESS_MPP
 
 struct TessAoReader
 {

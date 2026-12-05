@@ -4,11 +4,11 @@
  * rows the snapshot sees.
  *
  * Append-only tables are the Greenplum family's, and a fork's code that
- * reads them is its own: all of it is in ao_reader.c, which reads a
- * format only where the core exports the primitives of its scan and
- * announces them in its headers. Elsewhere tess_ao_reader_format is NULL
- * for every table and the other calls are errors, so a caller needs no
- * test of the core of its own.
+ * reads them is its own: all of it is in ao_reader.c, which reads them
+ * on a fork of the family, whose core exports the primitives of its
+ * scans. Elsewhere tess_ao_reader_format is NULL for every table and the
+ * other calls are errors, so a caller needs no test of the core of its
+ * own.
  */
 #ifndef TESSERA_AO_READER_H
 #define TESSERA_AO_READER_H
