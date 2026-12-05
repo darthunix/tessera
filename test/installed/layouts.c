@@ -1,6 +1,7 @@
 /*
  * The layouts the spec of string-bytes draws, of the structures by which
- * one module gives the bytes form to another, asserted against the
+ * one module gives the bytes form to another, and the description of a
+ * collation the spec of regexp-functions draws, asserted against the
  * installed headers on the machine that builds them; make installcheck
  * compiles this file and runs nothing.
  */
@@ -40,4 +41,12 @@ StaticAssertDecl(offsetof(TessFunctionCall, decimal_rows) == 80, "decimal_rows a
 StaticAssertDecl(offsetof(TessFunctionCall, result_scale) == 88, "result_scale at 88");
 StaticAssertDecl(offsetof(TessFunctionCall, bytes) == 96, "bytes at 96");
 StaticAssertDecl(TESS_FUNCTION_CALL_BYTES_SIZE == 104, "the bytes end the structure");
+StaticAssertDecl(sizeof(TessRegexCollation) == 24, "TessRegexCollation is 24 bytes");
+StaticAssertDecl(offsetof(TessRegexCollation, struct_size) == 0, "struct_size at 0");
+StaticAssertDecl(offsetof(TessRegexCollation, cases) == 8, "cases at 8");
+StaticAssertDecl(offsetof(TessRegexCollation, ncases) == 16, "ncases at 16");
+StaticAssertDecl(TESS_REGEX_COLLATION_MIN_SIZE == 24, "ncases ends the minimum");
+StaticAssertDecl(sizeof(*((TessRegexCollation *) 0)->cases) == 12, "a row of 12 bytes");
+StaticAssertDecl(TESS_REGEX_CASES_MAX == 4128, "at most 4 128 rows");
+StaticAssertDecl(TESS_REGEX_CASE_INSENSITIVE == 0x1, "the flag is bit 0");
 #endif

@@ -177,7 +177,10 @@ offset      size  holds
 - **THEN** each selected string that is not `NULL` gets the crate's
   answer by the table's cases, the compressed one is in `rest`, and no
   call but compiling allocates
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::a_word_without_regard_to_case`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_found_and_written_without_memory`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_filtered_and_matched_without_memory`
 
 #### Scenario: A flag or a table refused
 - **WHEN** a test compiles a pattern, also for a filter, with a bit of
@@ -188,7 +191,8 @@ offset      size  holds
   character of the pattern
 - **THEN** each of the first fails with a status, the last is reported
   refused, and nothing stays allocated
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::a_flag_or_a_table_refused`
 
 #### Scenario: No flag
 - **WHEN** the tests of the entry points compile with no bit of

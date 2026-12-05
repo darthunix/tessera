@@ -173,13 +173,13 @@
       master, the regression of `cases` among its checks; `cargo test
       --locked -p pg-regex-check --features steps`; `make rust-check`;
       no mutants, which leave the tool out
-- [ ] 2.5 The entry points `tess_regex_compile` and
+- [x] 2.5 The entry points `tess_regex_compile` and
       `tess_regex_compile_filter` take a word `uint32 flags`, its bit
       `TESS_REGEX_CASE_INSENSITIVE`, `0x1`, and a pointer to
       `TessRegexCollation`, its fields, offsets, minimum size and most
       rows, `TESS_REGEX_COLLATION_MIN_SIZE` and `TESS_REGEX_CASES_MAX`,
       as the spec draws them, which `tessera-capi` checks, the count
-      before any row, then the order and the Unicode scalar values, and
+      before any row, then the Unicode scalar values and the order, and
       turns into the crate's `Cases`; a bit not defined, a description
       missing or short with the bit, a count past the most, no table for
       a count above 0, or a table out of order or not of characters
