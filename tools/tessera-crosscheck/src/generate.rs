@@ -794,12 +794,14 @@ fn nondeterministic(expr: &Expr) -> bool {
 const REGEXP_CALL_BUDGETS: [u32; 2] = [1, 2];
 
 /// The settings: serial three times in four, work_mem small enough for the
-/// hash tables and sorts to spill now and then, and a small budget of a
-/// call of pg-regex half the time.
+/// hash tables and sorts to spill now and then, the least one half the
+/// time, since a grouping or a sort of these tables spills under it alone,
+/// and rarely then (the counts of what ran, oracle::ran), and a small
+/// budget of a call of pg-regex half the time.
 fn settings() -> impl Strategy<Value = Settings> {
     (
         prop_oneof![3 => Just(0_u8), 1 => Just(2_u8)],
-        select(vec!["4MB", "256kB", "64kB"]),
+        prop_oneof![1 => Just("4MB"), 1 => Just("256kB"), 2 => Just("64kB")],
         prop_oneof![
             Just(None),
             select(REGEXP_CALL_BUDGETS.to_vec()).prop_map(Some),
@@ -1237,14 +1239,18 @@ fn set_operation() -> impl Strategy<Value = (Select, SetOp, Select)> {
         ]),
         1..=3,
     );
-    let op = select(vec![
-        SetOp::Union,
-        SetOp::UnionAll,
-        SetOp::Intersect,
-        SetOp::IntersectAll,
-        SetOp::Except,
-        SetOp::ExceptAll,
-    ]);
+    // UNION three times as often as each other one: it takes Tessera's
+    // Append most often, the node the queries ran the least (of 3000
+    // queries of one seed, in the plans of 24 then against 9 with the six
+    // alike, and ran in 12 of them).
+    let op = prop_oneof![
+        3 => Just(SetOp::Union),
+        1 => Just(SetOp::UnionAll),
+        1 => Just(SetOp::Intersect),
+        1 => Just(SetOp::IntersectAll),
+        1 => Just(SetOp::Except),
+        1 => Just(SetOp::ExceptAll),
+    ];
     // A text column of both under one deterministic collation now and then,
     // by which their rows match.
     (types, op)
@@ -1325,7 +1331,7 @@ mod tests {
         }
         let mut runner = runner(3);
         let (mut grouped_nd, mut exists_collated) = (0, 0);
-        for _ in 0..500 {
+        for _ in 0..1000 {
             let query = query().new_tree(&mut runner).unwrap().current();
             let select = &query.select;
             assert!(!select.items.iter().any(stands_under_nd), "{}", query.sql());

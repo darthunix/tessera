@@ -35,7 +35,8 @@ use oracle::{Oracle, Verdict};
 #[derive(Parser)]
 #[command(
     about = "Random queries with Tessera on and off, compared; disagreements shrunk to small cases",
-    after_help = "Exit: 0 no finding, 1 findings (written under target/bench-runs/crosscheck), 2 an error."
+    after_help = "Exit: 0 no finding, 1 findings (written under target/bench-runs/crosscheck) or, with --reach, \
+                  a node or a way of running that no query ran, 2 an error."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -78,6 +79,47 @@ struct RunArgs {
     /// Do not run the seeds of seeds.txt first.
     #[arg(long)]
     no_replay: bool,
+    /// Fail when no query of the seeds ran one of the nodes and ways of
+    /// running a night must reach.
+    #[arg(long)]
+    reach: bool,
+}
+
+/// The nodes of Tessera and the ways they run (oracle::ran) that a night
+/// of the seeds of seeds.txt and its own must reach: those that 3000
+/// queries of one seed ran eight times or more. A rescan, which they ran
+/// two to six times a node, is not one.
+const REACH: &[&str] = &[
+    "TessAgg",
+    "TessAgg in workers",
+    "TessAgg spilled",
+    "TessAppend",
+    "TessFilter",
+    "TessFilter in workers",
+    "TessGather",
+    "TessGatherMerge",
+    "TessHashJoin",
+    "TessHashJoin in workers",
+    "TessHashJoin spilled",
+    "TessHeapScan",
+    "TessHeapScan in workers",
+    "TessLimit",
+    "TessPack",
+    "TessPack in workers",
+    "TessSend",
+    "TessSend in workers",
+    "TessSort",
+    "TessSort in workers",
+    "TessSort spilled",
+];
+
+/// The entries of REACH that no query ran.
+fn missed(ran: &BTreeMap<String, u32>) -> Vec<&'static str> {
+    REACH
+        .iter()
+        .copied()
+        .filter(|node| !ran.contains_key(*node))
+        .collect()
 }
 
 fn root() -> PathBuf {
@@ -430,6 +472,7 @@ fn run(args: RunArgs) -> Result<u8> {
     let deadline =
         (args.time_limit > 0).then(|| Instant::now() + Duration::from_secs(args.time_limit));
     let mut findings = 0;
+    let mut ran = BTreeMap::new();
     let mut report = |finding: &Finding| -> Result<()> {
         findings += 1;
         let path = write_finding(
@@ -472,6 +515,14 @@ fn run(args: RunArgs) -> Result<u8> {
             .map(|(node, count)| format!("{count} {node}"))
             .collect();
         println!("seed {seed} ran: {}", nodes.join(", "));
+        for (node, count) in counts.ran {
+            *ran.entry(node).or_default() += count;
+        }
+    }
+    let missed = missed(&ran);
+    if args.reach && !missed.is_empty() {
+        println!("MISSED: no query ran {}", missed.join(", "));
+        return Ok(1);
     }
     Ok(u8::from(findings > 0))
 }
@@ -504,6 +555,25 @@ mod tests {
     use super::*;
     use crate::ast::{Expr, Select, Settings};
     use crate::oracle::Outcome;
+
+    #[test]
+    fn a_night_misses_what_no_query_ran() {
+        // Each entry a node of Tessera, alone or with a way it ran.
+        for node in REACH {
+            let (name, way) = node.split_once(' ').unwrap_or((node, ""));
+            assert!(name.starts_with("Tess"), "{node}");
+            assert!(
+                ["", "spilled", "in workers", "rescanned"].contains(&way),
+                "{node}"
+            );
+        }
+        let mut ran: BTreeMap<String, u32> =
+            REACH.iter().map(|node| (node.to_string(), 1)).collect();
+        assert!(missed(&ran).is_empty());
+        ran.remove("TessAgg spilled");
+        ran.insert("TessAgg rescanned".into(), 1);
+        assert_eq!(missed(&ran), ["TessAgg spilled"]);
+    }
 
     /// A finding first met over the twin keeps the query over the twin and
     /// copies of the seed's files of it, which the SQL reads, though its
