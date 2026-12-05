@@ -13,6 +13,7 @@
 #include "utils/lsyscache.h"
 #include "storage/barrier.h"
 #include "utils/dsa.h"
+#include "utils/injection_point.h"
 #include "utils/ruleutils.h"
 
 #include "tessera/plan.h"
@@ -1412,6 +1413,13 @@ exec_rows(TessHashJoinState *state)
 			}
 			state->published = state->projection == NULL ? &state->batch :
 				tess_projection_wrap(state->projection, &state->batch);
+			/*
+			 * The boundary of a round served as rows to a parent of the
+			 * core, which tess_output_publish does not see: the rounds of
+			 * the spilled partitions and of the unmatched inner rows come
+			 * after both children are done (runtime/output.c).
+			 */
+			INJECTION_POINT("tessera-batch", "rows");
 			fetch_columns(state);
 			state->next_row = tess_row_mask_next(&state->batch.rows, -1);
 			state->serving = true;

@@ -761,6 +761,18 @@ chunk and zeroes every row.
 `tessera-loop` given the loop's name, through which a test marks a
 cancel pending in the loop's first turn (see `docs/node.md`).
 
+The injection point `tessera-batch` stands at both sides of the
+boundary of a batch: in `tess_input_next`, once the parent is done with
+the last one and before the child gives the next, and in
+`tess_output_publish`, once a node has made its next batch and before
+its parent, of Tessera or of the core, takes it; and in the hash join's
+rows to a parent of the core, which it serves without publishing, at
+each round. Its argument names the place: `pull`, `publish` or `rows`.
+A test raises an error at a pass it counts while the nodes below hold
+their memory and files, in a node's output too after its input is
+done, as a sort's; the suite `batch_errors` raises one at each pass of
+a plan in turn.
+
 A node whose rescan leaves its children to the executor, which rescans a
 child when its changed parameters say so, keeps that rescan its own, as
 `TessHashJoin` and `TessGather` do.

@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "executor/executor.h"
+#include "utils/injection_point.h"
 #include "utils/memutils.h"
 
 #include "tessera/plan.h"
@@ -322,6 +323,14 @@ tess_input_next(TessInput *input)
 			elog(ERROR, "Tessera input fetched a new batch before finishing the previous one");
 		forget_active(input);
 	}
+	/*
+	 * The boundary of a batch: the parent done with the last, the child
+	 * holding its state for the next. A test raises an error here, or
+	 * where a node publishes a batch (tess_output_publish), at a pass it
+	 * counts, so that every node's cleanup after an error runs while the
+	 * nodes below it hold their memory and files.
+	 */
+	INJECTION_POINT("tessera-batch", "pull");
 	if (!input->scan_started)
 	{
 		/* A scan's first batch goes as it is; the scan's choice is latched. */
