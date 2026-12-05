@@ -41,11 +41,6 @@ struct TessAoReader
 #endif
 #if TESS_AO_ROW
 	AppendOnlyScanDesc ao;		/* of an ao_row table */
-	/*
-	 * The core builds a block's bindings from the descriptor of a slot: an
-	 * empty slot of the relation's descriptor, which holds no row.
-	 */
-	TupleTableSlot *slot;
 #endif
 	/* The segment file and the row numbers of the last batch. */
 	int			segno;
@@ -99,8 +94,6 @@ tess_ao_reader_begin(Relation relation, Snapshot snapshot, int nattrs,
 			appendonly_beginscan(relation, snapshot, 0, NULL, NULL,
 								 SO_TYPE_SEQSCAN | SO_ALLOW_STRAT | SO_ALLOW_SYNC |
 								 SO_ALLOW_PAGEMODE);
-		reader->slot = MakeSingleTupleTableSlot(RelationGetDescr(relation),
-												&TTSOpsVirtual);
 		return reader;
 	}
 #endif
@@ -152,15 +145,15 @@ batch_visible(TessAoReader *reader, AppendOnlyVisimap *visimap, bool any_row, in
 #if TESS_AO_ROW
 /*
  * The reads of an ao_row block that run for every row and every value.
- * The core exports them as functions, and a call into the core for each
- * row and each value costs more than the read itself, so the reader
- * keeps its own copies of them, inline. Each keeps the block's state as
- * the core's function does, so the two can take turns on one block.
+ * The core keeps them in its static functions or exports them as
+ * functions, and a call into the core for each row and each value costs
+ * more than the read itself, so the reader keeps its own copies of them,
+ * inline. Each moves the block's state as the core does.
  *
  * Adapted from Greengage: compute_null_save and
  * memtuple_getattr_by_alignment of src/backend/access/common/memtuple.c,
  * VarBlockGetOffset and VarBlockReaderGetNextItemPtr of
- * src/backend/cdb/cdbvarblock.c, AppendOnlyExecutorReadBlock_NextTuple
+ * src/backend/cdb/cdbvarblock.c, AppendOnlyExecutorReadBlock_ScanNextTuple
  * and AppendOnlyExecutorReadBlock_BindingInit of
  * src/backend/access/appendonly/appendonlyam.c; changed to Tessera's
  * names and to the parts this reader needs.
@@ -226,19 +219,26 @@ ao_getattr(MemTuple tuple, MemTupleBinding *binding, int attnum, bool *isnull)
  * Makes the block's bindings fit the row, as
  * AppendOnlyExecutorReadBlock_BindingInit does: it counts the attributes
  * the row stores, which a column added after the row was written is not,
- * and calls the core only when the bindings change.
+ * and builds the bindings again only when that count changes.
  */
 static inline void
-ao_fit_bindings(AppendOnlyExecutorReadBlock *block, TupleTableSlot *slot, int64 rownum)
+ao_fit_bindings(AppendOnlyExecutorReadBlock *block, TupleDesc tupdesc, int64 rownum)
 {
 	int			largest = block->curLargestAttnum;
+	MemoryContext old;
 
-	while (largest < slot->tts_tupleDescriptor->natts &&
+	while (largest < tupdesc->natts &&
 		   !AO_ATTR_VAL_IS_MISSING(rownum, largest, block->segmentFileNum,
 								   block->attnum_to_rownum))
 		largest++;
-	if (unlikely(block->mt_bind == NULL || largest != block->curLargestAttnum))
-		AppendOnlyExecutorReadBlock_BindingInit(block, slot, rownum);
+	if (likely(block->mt_bind != NULL && largest == block->curLargestAttnum))
+		return;
+	old = MemoryContextSwitchTo(block->memoryContext);
+	if (block->mt_bind != NULL)
+		destroy_memtuple_binding(block->mt_bind);
+	block->mt_bind = create_memtuple_binding(tupdesc, largest);
+	MemoryContextSwitchTo(old);
+	block->curLargestAttnum = largest;
 }
 
 /* Where item index of a varblock starts, from the block's start. */
@@ -256,18 +256,18 @@ ao_item_offset(VarBlockReader *reader, int index)
 }
 
 /*
- * The block kind of a varblock, AoExecutorBlockKind_VarBlock, which only
- * appendonlyam.c names; the value is stored in the block's header.
+ * The kinds of a block, AoExecutorBlockKind_VarBlock and
+ * AoExecutorBlockKind_SingleRow, which only appendonlyam.c names.
  */
 #define AO_VARBLOCK_KIND 1
+#define AO_SINGLE_ROW_KIND 2
 
 /*
  * The next tuple of the block with its row number and length, or false at
- * the block's end, as AppendOnlyExecutorReadBlock_NextTuple gives it. It
- * moves the same state: the varblock reader's next item, the counts of
- * items and rows, and at the end the first row number of the next block,
- * which a block that does not store its own takes. The core reads a
- * block that holds one large row.
+ * the block's end, as AppendOnlyExecutorReadBlock_ScanNextTuple walks it.
+ * It moves the same state: the varblock reader's next item or the single
+ * row, the counts of items and rows, and at the end the first row number
+ * of the next block, which a block that does not store its own takes.
  */
 static inline bool
 ao_next_tuple(AppendOnlyExecutorReadBlock *block, MemTuple *tuple, int64 *rownum,
@@ -309,7 +309,20 @@ ao_next_tuple(AppendOnlyExecutorReadBlock *block, MemTuple *tuple, int64 *rownum
 			}
 		}
 	}
-	return AppendOnlyExecutorReadBlock_NextTuple(block, tuple, rownum, len);
+	/* A block that holds one large row. */
+	Assert(block->executorBlockKind == AO_SINGLE_ROW_KIND);
+	if (block->singleRow == NULL)
+	{
+		block->blockFirstRowNum += block->rowCount;
+		return false;
+	}
+	*tuple = (MemTuple) block->singleRow;
+	*len = block->singleRowLen;
+	*rownum = block->blockFirstRowNum;
+	block->singleRow = NULL;
+	block->singleRowLen = 0;
+	block->totalRowsScanned++;
+	return true;
 }
 
 /*
@@ -341,7 +354,7 @@ ao_row_next(TessAoReader *reader, int maxrows, Datum **values, bool **isnull,
 				ao->needNextBuffer = true;
 				break;
 			}
-			ao_fit_bindings(block, reader->slot, reader->rownums[nrows]);
+			ao_fit_bindings(block, tupdesc, reader->rownums[nrows]);
 			for (int i = 0; i < reader->nattrs; i++)
 			{
 				int			attno = reader->attnos[i];
@@ -630,10 +643,7 @@ tess_ao_reader_end(TessAoReader *reader)
 #endif
 #if TESS_AO_ROW
 	if (reader->ao != NULL)
-	{
 		appendonly_endscan((TableScanDesc) reader->ao);
-		ExecDropSingleTupleTableSlot(reader->slot);
-	}
 #endif
 	pfree(reader->attnos);
 	pfree(reader);
