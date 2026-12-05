@@ -71,7 +71,8 @@ PL/pgSQL's `GET DIAGNOSTICS`.
 - **THEN** each raises its SQLSTATE of the list above, the last
   `42501` as the core's `COPY` with `FORMAT csv` does, and none writes
   a file
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Options and forms refused`
 
 #### Scenario: Every other COPY is the core's
 - **WHEN** a session that loaded the module copies a table to `STDOUT`
@@ -79,7 +80,9 @@ PL/pgSQL's `GET DIAGNOSTICS`.
   that did not load it names `FORMAT parquet`
 - **THEN** the first give the output and the rows that the core gives
   them without the module, and the last raises `22023`
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Every other COPY is
+  the core's`
 
 #### Scenario: A statement run twice from a function
 - **WHEN** a PL/pgSQL function runs `COPY (query) TO` a file with
@@ -125,7 +128,9 @@ such as `58P01`, `42501` or `53100`.
   file, and to a path that is a named pipe
 - **THEN** both raise `42809`, and the link, its file and the pipe are
   left as they were
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Targets that are not
+  regular files`
 
 #### Scenario: A member of pg_write_server_files
 - **WHEN** a role that is a member of `pg_write_server_files`, not a

@@ -64,6 +64,11 @@ PG_FUNCTION_INFO_V1(tessera_parquet_test_holds);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_point);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_every_row);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace_in_worker);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_fresh_dir);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_mode);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_set_mode);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_symlink);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_fifo);
 
 extern PGDLLEXPORT void tessera_parquet_test_replace_open(const char *name,
 														  const void *private_data,
@@ -269,6 +274,77 @@ tessera_parquet_test_remove(PG_FUNCTION_ARGS)
 
 	if (unlink(path) != 0)
 		file_error("remove", path);
+	PG_RETURN_VOID();
+}
+
+/*
+ * parquet_test_fresh_dir(path text): an empty directory at the path, of
+ * mode 0700, whatever an earlier run left there.
+ */
+Datum
+tessera_parquet_test_fresh_dir(PG_FUNCTION_ARGS)
+{
+	char	   *path = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	struct stat st;
+
+	if (lstat(path, &st) == 0 && !rmtree(path, true))
+		elog(ERROR, "could not remove directory \"%s\"", path);
+	if (pg_mkdir_p(path, 0700) != 0)
+		file_error("make the directory", path);
+	PG_RETURN_VOID();
+}
+
+/*
+ * parquet_test_mode(path text) returns text: the permission bits of what
+ * is at the path, a link not followed, in octal, such as 0644; NULL where
+ * nothing is.
+ */
+Datum
+tessera_parquet_test_mode(PG_FUNCTION_ARGS)
+{
+	char	   *path = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	struct stat st;
+
+	if (lstat(path, &st) != 0)
+	{
+		if (errno == ENOENT)
+			PG_RETURN_NULL();
+		file_error("stat", path);
+	}
+	PG_RETURN_TEXT_P(cstring_to_text(psprintf("%04o", (unsigned) (st.st_mode & 07777))));
+}
+
+/* parquet_test_set_mode(path text, mode int): sets the permission bits. */
+Datum
+tessera_parquet_test_set_mode(PG_FUNCTION_ARGS)
+{
+	char	   *path = text_to_cstring(PG_GETARG_TEXT_PP(0));
+
+	if (chmod(path, (mode_t) PG_GETARG_INT32(1)) != 0)
+		file_error("change the mode of", path);
+	PG_RETURN_VOID();
+}
+
+/* parquet_test_symlink(target text, link text): makes a symbolic link. */
+Datum
+tessera_parquet_test_symlink(PG_FUNCTION_ARGS)
+{
+	char	   *target = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	char	   *link = text_to_cstring(PG_GETARG_TEXT_PP(1));
+
+	if (symlink(target, link) != 0)
+		file_error("make the link", link);
+	PG_RETURN_VOID();
+}
+
+/* parquet_test_fifo(path text): makes a named pipe. */
+Datum
+tessera_parquet_test_fifo(PG_FUNCTION_ARGS)
+{
+	char	   *path = text_to_cstring(PG_GETARG_TEXT_PP(0));
+
+	if (mkfifo(path, 0600) != 0)
+		file_error("make the pipe", path);
 	PG_RETURN_VOID();
 }
 

@@ -85,7 +85,7 @@ The words used below:
 
 ## 3. The statement in C
 
-- [ ] 3.1 `parquet/copy.c`, its first half: the hook installed in
+- [x] 3.1 `parquet/copy.c`, its first half: the hook installed in
       `_PG_init`, working on a copy of a statement given read only; the
       refusal of `FROM`, `STDOUT` and `PROGRAM`; the rights; the
       options; the path and the kind of the target; every accepted

@@ -135,6 +135,9 @@ extern bool parquet_analyze(Relation relation, AcquireSampleRowsFunc *func,
 /* node.c */
 extern void parquet_register(void);
 
+/* Installs the hook of COPY ... TO ... (FORMAT parquet), copy.c. */
+extern void parquet_copy_init(void);
+
 /* scan.c */
 extern ParquetScan *parquet_scan_begin(Oid relid, List *patterns, List *attnums);
 extern void parquet_scan_rescan(ParquetScan *scan);
