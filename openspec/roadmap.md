@@ -91,30 +91,33 @@ first was done as the capability pg-regex, and the second as the
 capability regexp-functions. On 2026-12-02 he placed
 `regexp-match-batch` (done), `regexp-replace-forms` (done) and
 `regexp-case-insensitive` after `regexp-replace-batch`, in this order.
-The queue:
+On 2026-12-05 he took `sanitizer-reach` out of turn, first, after ASan
+came to see palloc's chunks. The queue:
 
-1. `whole-word-decisions`: When and where a driver takes a word whole,
+1. `sanitizer-reach`: The reach of the sanitizers' runs, measured,
+   gated and tried
+2. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
-2. `relhash-prefetch-by-size`: The prefetch hint of `relhash` by the
+3. `relhash-prefetch-by-size`: The prefetch hint of `relhash` by the
    size of the table
-3. `explain-rows-per-loop`: The rows a node removed, per loop as the
+4. `explain-rows-per-loop`: The rows a node removed, per loop as the
    core shows them
-4. `join-pruning-cost`: The cost of a pruning join over the partitions
+5. `join-pruning-cost`: The cost of a pruning join over the partitions
    left
-5. `bench-in-four-cells`: `tessera-bench` in the four cells of the
+6. `bench-in-four-cells`: `tessera-bench` in the four cells of the
    counters
-6. `linux-x86-support`: Linux on x86-64 checked as the target platform
-7. `oltp-guard-bench`: OLTP guard family of benchmarks
-8. `runs-left-from-section-9`: Runs left to the maintainer from
+7. `linux-x86-support`: Linux on x86-64 checked as the target platform
+8. `oltp-guard-bench`: OLTP guard family of benchmarks
+9. `runs-left-from-section-9`: Runs left to the maintainer from
    section 9
-9. `tpch-short-set`: TPC-H step 7: the short query set for A/B
-10. `tpch-parallel-and-jit`: TPC-H step 8: parallel series and the
+10. `tpch-short-set`: TPC-H step 7: the short query set for A/B
+11. `tpch-parallel-and-jit`: TPC-H step 8: parallel series and the
     `jit = on` control run
-11. `tpch-indexed-schema`: TPC-H step 9: schema with indexes on foreign
+12. `tpch-indexed-schema`: TPC-H step 9: schema with indexes on foreign
     keys and dates
-12. `tpch-sf10`: TPC-H step 10: SF10
-13. `backward-scan-mark-restore`: Backward scan and mark/restore
-14. `pg-duckdb-comparison`: Comparison with pg_duckdb
+13. `tpch-sf10`: TPC-H step 10: SF10
+14. `backward-scan-mark-restore`: Backward scan and mark/restore
+15. `pg-duckdb-comparison`: Comparison with pg_duckdb
 
 ## By measurement
 
@@ -271,8 +274,7 @@ model test or a proof reaches it; most C calls PostgreSQL and stays.
 - `crosscheck-draws`: What the random queries never draw
 - `condition-logic-test`: A random test of the logic of conditions
 - `join-output-machine`: The join's rounds and tails as a Rust machine
-- `unwritten-bytes-and-c-coverage`: Reads of bytes nothing wrote, by
-  Valgrind or MSan, and the coverage of the C
+- `unwritten-bytes`: Reads of bytes nothing wrote, by Valgrind or MSan
 - `linux-arm64-ci`: PostgreSQL on Linux AArch64 in CI
 - `grouping-phases-machine`: The grouping's phases as a Rust machine
 - `float-aggregate-transitions`: The float transitions of the generic
@@ -1381,6 +1383,26 @@ dictionary and in the join.
   `tess_key_bytes` in `nodes/key_kind.h`.
 - **Capabilities:** aggregate, hash-table
 - **Size:** medium: one pull request.
+
+### sanitizer-reach
+
+The reach of the sanitizers' runs, measured, gated and tried. Taken by
+the maintainer on 2026-12-05; it is the change `sanitizer-reach`.
+
+- **What:** The coverage of the sanitizers' runs, C and Rust; a list of
+  the dangerous sites from the code, with a ratchet on those no run
+  reaches; the past faults of memory made again on purpose, each of
+  which its suite must report; nightly runs under a tiny `work_mem`,
+  through workers and with caches dropped; an injection point that
+  raises an error at each node's boundary of a batch; the random
+  queries' count of what ran.
+- **Why:** No job measures what the sanitizers' runs execute, and the
+  faults of memory so far were found by wrong answers and crashes
+  (a5f5ac6e, 24222429, 6abe638c).
+- **Known:** The design of the change.
+- **Depends on:** nothing.
+- **Capabilities:** ci, tools
+- **Size:** large: a pull request for each group of its tasks.
 
 ### whole-word-decisions
 
@@ -3220,10 +3242,9 @@ takes the "Not placed" item on subqueries in FROM (plan 9.8, lines
   is a Tessera node, so that it rescans; subqueries in FROM; a scroll
   cursor fetched backward. A strict mode for kernels fixes the order of
   evaluation, compares the SQLSTATE, and compares the order of rows
-  where it is total. The runner records which node and path ran
-  (native or Datum, a spill, workers), fails a run in which a path of
-  its list never ran, and keeps the SQL of a finding, not only its
-  seed.
+  where it is total. The runner keeps the SQL of a finding, not only
+  its seed; its record of which node and path ran, and the failure of
+  a run that never ran a path of its list, are `sanitizer-reach`'s.
 - **Why:** It draws none of these today. The calendar holds the most
   surviving mutants, and the time-zone caches of `kernels/date.c` are
   judged only by hand-written suites. Faults of rescans (f26ce59d) and
@@ -3290,11 +3311,11 @@ The join's rounds and tails as a Rust machine. From the review of
 - **Size:** medium: three pull requests, the model, the machine and the
   node.
 
-### unwritten-bytes-and-c-coverage
+### unwritten-bytes
 
-Reads of bytes nothing wrote, by Valgrind or MSan, and the coverage of
-the C. From the review of 2026-11-01; narrowed on 2026-12-05, when ASan
-came to see palloc's chunks.
+Reads of bytes nothing wrote, by Valgrind or MSan. From the review of
+2026-11-01; narrowed on 2026-12-05, when ASan came to see palloc's
+chunks, and its coverage of the C moved to `sanitizer-reach`.
 
 - **What:** First a comparison of the two tools that see a read of
   bytes nothing wrote, over the suites of the spill, joins,
@@ -3302,10 +3323,7 @@ came to see palloc's chunks.
   PostgreSQL built with `USE_VALGRIND`, and MemorySanitizer over
   PostgreSQL, Tessera's C and Rust built with it. What each finds, at
   what cost in time and in work on the build; then a job of the one
-  chosen. `RANDOMIZE_ALLOCATED_MEMORY` in the assert build of CI. Per
-  release, a run of the suites and the random queries on a PostgreSQL
-  configured with `--enable-coverage`, which lists each C function
-  nothing reaches.
+  chosen. `RANDOMIZE_ALLOCATED_MEMORY` in the assert build of CI.
 - **Why:** ASan does not track whether memory was written, so a read of
   bytes nothing wrote is invisible to both runs of the sanitizers: a
   key hashed by its bytes, words compared, a spill file written with
@@ -3318,8 +3336,7 @@ came to see palloc's chunks.
   (a5f5ac6e) and of a key kept on disk as its address (24222429), ASan
   sees since CI's PostgreSQL carries the patches of
   `.github/postgres-asan`, and the Rust code's reads since its
-  libraries are built with ASan in those jobs. No job measures which
-  lines of C the tests reach.
+  libraries are built with ASan in those jobs.
 - **Known:** Memcheck runs 20 to 30 times slower, only on Linux, and
   reports a byte nothing wrote only where it decides a branch or leaves
   by a system call; it does not see a chunk palloc'd again, which the
@@ -3329,7 +3346,7 @@ came to see palloc's chunks.
   wrote for unwritten.
 - **Depends on:** nothing.
 - **Capabilities:** ci
-- **Size:** the comparison, then one pull request each.
+- **Size:** the comparison, then one pull request.
 
 ### linux-arm64-ci
 

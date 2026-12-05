@@ -1,0 +1,198 @@
+## Context
+
+See proposal.md, "Why", for the motivation. This section gives the
+state of the checks that shapes the design.
+
+- The job `sanitizers` of `ci.yml` builds PostgreSQL by
+  `build-postgres.sh` in the flavour `asan` (the memory contexts'
+  annotations made ASan's poisoning) and `asan-every-chunk` (a
+  `malloc()` block for each chunk of an AllocSet), the Rust libraries
+  with `RUST_SANITIZER=address`, and runs the suites: the first run
+  judged by their output and the server's log, the second, whose count
+  of memory changes what spills, by the log alone. The nightly random
+  queries run over `asan-every-chunk`. A job runs the Rust tests of the
+  workspace under ASan.
+- Nothing measures what those runs execute. `test/sql/coverage.sql`
+  measures something else: the level at which an expression runs.
+- `.github/scripts/check-entry-points.sh` lists the entry points of the
+  Rust libraries against `.github/entry-points.txt`, each with a class;
+  223 lines, 144 of them not of the class `constant`.
+- The C of the nodes, the runtime and the reader holds 69 resets or
+  deletes of memory contexts, 15 in `parquet/scan.c` and 14 in
+  `nodes/hashjoin_spill.c`; about 530 calls raise an error, and 11
+  places hold a `PG_TRY` or a callback of resources.
+- Injection points exist in the spill (`tessera-spill-header`,
+  `tessera-spill-body`) and in the reader of Parquet files; test
+  modules (`test/tessera_spill_test.c`) arm them, and the builds of CI
+  have `--enable-injection-points`.
+
+## Goals / Non-Goals
+
+Goals:
+
+- Say, for each dangerous site, whether a run under the sanitizers
+  reached it, and fail CI when a site falls out of reach unseen.
+- Show, by faults made on purpose, that a run that reaches a site
+  reports the fault there.
+- Reach the paths the suites reach rarely: spills everywhere, workers,
+  caches dropped, errors in the middle of a batch.
+
+Non-goals:
+
+- A percentage of lines as a goal or a gate.
+- Reads of bytes nothing wrote, races, and the coverage of PostgreSQL's
+  own code.
+
+## Decisions
+
+### Measure the runs that the sanitizers judge
+
+Coverage is taken in the builds of the sanitizers' runs, not in a build
+of its own: the second run spills where the first does not, and a site
+reached only without ASan is not a site the sanitizers saw. The C of
+Tessera alone is measured, by gcov (`--coverage` through `PG_CFLAGS` and
+the link of the modules): PostgreSQL's own code is not this change's,
+and instrumenting it would cost every run. GCC writes a process's counts
+when it exits and merges the counts of processes under a lock, so the
+backends, the workers and the postmaster all count, if the cluster is
+stopped in the fast mode; a process ASan stops writes nothing, which
+matters only for a run that failed anyway.
+
+The Rust is measured by `-Cinstrument-coverage` beside
+`-Zsanitizer=address`, merged by the `llvm-profdata` of the pinned
+nightly. A static library of Rust does not carry the profiler's
+runtime, so each module links the toolchain's own,
+`libprofiler_builtins-*.rlib`, an archive the linker takes as it is,
+ahead of any other: a profiler's runtime of another LLVM reads the
+counts of this one wrong. The processes write into a pool of four files
+for each module (`LLVM_PROFILE_FILE=…/%4m.profraw`), merged under a
+lock; a file for each process wrote 655 MB over two suites.
+
+The local pilot of 2026-12-05, on macOS arm64 against the flavour
+`asan`, the suites `parallel` and `spill`, with no report:
+
+- the Rust alone: 45.6 % of the lines of Tessera's crates reached;
+- a scan with `parallel_leader_participation = off`: the files of the
+  two workers hold the counts of the filter's kernel
+  (`tessera-kernels/src/int/filter.rs`), the leader's do not, so a
+  worker's counts are written when it exits;
+- the C by gcov and the Rust together: Apple clang's `--coverage` links
+  Apple's profiler's runtime, which, alone, crashed each process at its
+  exit on the counts of Rust; with Rust's runtime first both wrote,
+  60 files of gcov and the pool of Rust.
+
+On Linux the C is GCC's, whose gcov runtime is `libgcov` and shares no
+symbol with Rust's; the job's run is the pilot's last check (task 2.1).
+Should the two not work together in a module, the Rust is measured by a
+build of its own without ASan over the same suites in the same flavour:
+Rust's branches do not depend on ASan, and the build's memory
+accounting is PostgreSQL's, which the flavour sets.
+
+### A site is named by its function, not its line
+
+A site's name is its file, its function and its ordinal among the
+sites of its kind in that function, as the script finds them. Lines
+move with every edit above them; a function's sites move only when it
+changes, which is when its reach should be looked at again.
+
+### A ratchet, not a threshold
+
+The script writes every site with whether a run reached it. The file of
+unreached sites, each with its reason, is the gate: a site unreached and
+not listed fails the job, and so does a listed site that a run reached,
+whose line must go. A threshold would let one new reach pay for one new
+loss; the list does not.
+
+### The kinds of sites
+
+- **Entry points**: each line of `entry-points.txt` but the class
+  `constant`, reached when its function ran.
+- **Slices from C**: each `unsafe` block of `tessera-capi`'s `c` module
+  and of `relhash`'s region and records that calls `from_raw_parts`,
+  `from_raw_parts_mut` or dereferences a pointer given by C, reached
+  when its first line ran.
+- **Resets**: each call that resets or deletes a memory context in
+  `nodes/`, `runtime/` and `parquet/`, reached when its line ran.
+- **Errors in a batch**: each node's boundary of a batch, where the
+  injection point of this change stands, reached when the suite of
+  errors raised an error there; the suite's expected output names
+  them, so this kind needs no coverage.
+
+### The past faults as patches
+
+Each fault is a patch under `.github/sanitizer-faults/`, with the
+suite that must catch it and the kind of report expected in its first
+line. A patch makes the fault again at the code of today, not at its
+commit: it is written against `main`, and when a later change makes it
+stop applying the job fails, and the patch is refreshed with that
+change. The job runs at night: each patch costs a build of Tessera and
+one suite.
+
+### Stress runs judged by their reports
+
+The stress settings go in a `--temp-config` of pg_regress. They change
+plans and the counts of spills, so the runs are judged as the second run
+of CI is, by the sanitizers' reports and pg_regress's last line. A suite
+that sets `work_mem` itself keeps its own value; the setting reaches
+the rest.
+
+### An injection point at the boundary of a batch
+
+Each node gets `INJECTION_POINT("tessera-batch", node)` where it returns
+a batch to its parent, so that its children hold their batches, the
+spill its files and Rust its tables when the point fires. The test
+module that arms it counts the passes and, at the Nth, raises an error
+or sets the interrupt the next `CHECK_FOR_INTERRUPTS` takes. A suite
+runs each of its queries in a loop of N from 1, each step in a
+subtransaction, until the query ends without the point firing; each
+step's error is the expected one, and the next query runs in the same
+session, so a resource left behind is found by the next.
+
+### The runner counts what ran
+
+`tessera-crosscheck` reads the plan of each query it runs with Tessera
+on through `EXPLAIN (ANALYZE, FORMAT JSON)`, and counts the nodes with
+their path, spills, workers and rescans. A list in the tool names the
+combinations a night must reach; a night that misses one fails, after
+its last query. The generator raises the weight of the forms that lead
+to the combinations drawn least, within the seed, so that a seed still
+gives the same queries on the same build.
+
+## Risks / Trade-offs
+
+- The coverage of the instrumented Rust has worked inside a module
+  loaded by PostgreSQL on macOS only so far; on Linux the fallback
+  measures a build without ASan.
+- The patches of past faults rot with the code they break; each refresh
+  is work that falls on the change that broke it.
+- A run with `debug_discard_caches=1` is slow; only a part of the suites
+  takes it, chosen by their time.
+- The injection point adds a call at each batch's boundary in builds
+  with injection points, which CI's builds of release do not have.
+
+## Steps
+
+The work goes in the order of the tasks: the measurement first, since
+its numbers decide what the list of unreached sites holds; then the
+gate; then the faults tried; then the runs that raise the reach.
+
+## Files
+
+- `.github/scripts/build-postgres.sh`, `rust.mk`: the flags of coverage.
+- `.github/scripts/sanitizer-sites.sh`, `.github/sanitizer-sites.txt`
+  (the unreached sites and their reasons).
+- `.github/sanitizer-faults/*.patch`.
+- `.github/workflows/ci.yml`, `nightly.yml`.
+- `nodes/*.c` (the injection point), `test/tessera_batch_error_test.c`,
+  `test/sql/batch_errors.sql` and its expected output.
+- `tools/tessera-crosscheck/src`.
+
+## Tests
+
+- A call made only in a worker shows in the report (done for the Rust
+  in the local pilot; the C and Linux in the job's).
+- The script's lists over a tree with a site added and one removed.
+- Each patch of a past fault caught by its suite, and the suite clean
+  without it.
+- The suite of errors, its expected output naming each node.
+- The runner's counts over a seed whose plans are known.
