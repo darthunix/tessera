@@ -530,19 +530,25 @@ jobs:
   # freed, so that a read of a chunk palloc'd again is reported too. The
   # Rust libraries are built with ASan as well, by the nightly of Miri
   # (rust.mk's RUST_SANITIZER), so that their reads of PostgreSQL's
-  # memory and of their own are checked too.
+  # memory and of their own are checked too. The first run also on
+  # Linux AArch64, where the kernels' vector code is NEON's.
   sanitizers:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - flavour: asan
+            runner: ubuntu-24.04
             name: Sanitizers (ubuntu-24.04, ASan and UBSan)
           - flavour: asan-every-chunk
+            runner: ubuntu-24.04
             name: Sanitizers (ubuntu-24.04, ASan and UBSan, a block for each chunk)
+          - flavour: asan
+            runner: ubuntu-24.04-arm
+            name: Sanitizers (ubuntu-24.04-arm, ASan and UBSan)
     env:
       LANG: C.UTF-8
       # No leak reports: memory contexts free what malloc's view calls
@@ -618,7 +624,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: sanitizers-logs-${{ matrix.flavour }}
+          name: sanitizers-logs-${{ matrix.flavour }}-${{ runner.arch }}
           path: |
             test/log
             test/regression.diffs
