@@ -17,10 +17,9 @@
 /*
  * The formats read here: those whose scan primitives the core exports,
  * as its headers announce. The code of each follows the core's own scan
- * of the format, aocs_getnext and appendonlygettup, and the example the
- * core keeps of these primitives, src/test/modules/test_ao_scan. A fork
- * whose append-only code differs gets its branch here, under the macros
- * of its own headers.
+ * of the format, aocs_getnext and appendonlygettup. A fork whose
+ * append-only code differs gets its branch here, under the macros of its
+ * own headers.
  */
 #if TESS_MPP && defined(AOCS_SCAN_PRIMITIVES)
 #define TESS_AO_COLUMN 1
@@ -151,6 +150,168 @@ batch_visible(TessAoReader *reader, AppendOnlyVisimap *visimap, bool any_row, in
 
 #if TESS_AO_ROW
 /*
+ * The reads of an ao_row block that run for every row and every value.
+ * The core exports them as functions, and a call into the core for each
+ * row and each value costs more than the read itself, so the reader
+ * keeps its own copies of them, inline. Each keeps the block's state as
+ * the core's function does, so the two can take turns on one block.
+ *
+ * Adapted from Greengage: compute_null_save and
+ * memtuple_getattr_by_alignment of src/backend/access/common/memtuple.c,
+ * VarBlockGetOffset and VarBlockReaderGetNextItemPtr of
+ * src/backend/cdb/cdbvarblock.c, AppendOnlyExecutorReadBlock_NextTuple
+ * and AppendOnlyExecutorReadBlock_BindingInit of
+ * src/backend/access/appendonly/appendonlyam.c; changed to Tessera's
+ * names and to the parts this reader needs.
+ *
+ * Copyright (c) 2025, Greengage Community
+ * Portions Copyright (c) 2006-2009, Greenplum Inc.
+ * Portions Copyright (c) 2012-Present VMware, Inc. or its affiliates.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this code except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+ * implied. See the License for the specific language governing
+ * permissions and limitations under the License.
+ */
+
+/*
+ * The bytes that the NULL attributes stored before an attribute save: a
+ * memtuple keeps no room for a NULL, so a later attribute moves forward.
+ */
+static inline int
+ao_null_save(short *null_saves, unsigned char *nullp, int nbyte,
+			 unsigned char nbit)
+{
+	unsigned char last = nullp[nbyte] & (nbit - 1);
+	int			ret = 0;
+
+	for (int b = 0; b < nbyte; b++, null_saves += 32)
+		ret += null_saves[nullp[b] & 0xF] + null_saves[16 + (nullp[b] >> 4)];
+	return ret + null_saves[last & 0xF] + null_saves[16 + (last >> 4)];
+}
+
+/* Attribute attnum, one-based, of a memtuple, as memtuple_getattr reads it. */
+static inline Datum
+ao_getattr(MemTuple tuple, MemTupleBinding *binding, int attnum, bool *isnull)
+{
+	bool		hasnull = memtuple_get_hasnull(tuple);
+	unsigned char *nullp = hasnull ? tuple->PRIVATE_mt_bits : NULL;
+	char	   *start = (char *) tuple + (hasnull ? binding->null_bitmap_extra_size : 0);
+	MemTupleBindingCols *cols = memtuple_get_islarge(tuple) ?
+		&binding->large_bind : &binding->bind;
+	MemTupleAttrBinding *attr = &cols->bindings[attnum - 1];
+	char	   *ptr;
+
+	if (hasnull && (nullp[attr->null_byte] & attr->null_mask))
+	{
+		*isnull = true;
+		return (Datum) 0;
+	}
+	*isnull = false;
+	ptr = start + attr->offset;
+	if (hasnull)
+		ptr -= ao_null_save(cols->null_saves, nullp, attr->null_byte, attr->null_mask);
+	/* A value of variable length is at the offset stored in its place. */
+	if (attr->flag != MTB_ByVal_Native && attr->flag != MTB_ByVal_Ptr)
+		ptr = start + (attr->len == 2 ? *(uint16 *) ptr : *(uint32 *) ptr);
+	return fetchatt(TupleDescAttr(binding->tupdesc, attnum - 1), ptr);
+}
+
+/*
+ * Makes the block's bindings fit the row, as
+ * AppendOnlyExecutorReadBlock_BindingInit does: it counts the attributes
+ * the row stores, which a column added after the row was written is not,
+ * and calls the core only when the bindings change.
+ */
+static inline void
+ao_fit_bindings(AppendOnlyExecutorReadBlock *block, TupleDesc tupdesc, int64 rownum)
+{
+	int			largest = block->curLargestAttnum;
+
+	while (largest < tupdesc->natts &&
+		   !AO_ATTR_VAL_IS_MISSING(rownum, largest, block->segmentFileNum,
+								   block->attnum_to_rownum))
+		largest++;
+	if (unlikely(block->mt_bind == NULL || largest != block->curLargestAttnum))
+		AppendOnlyExecutorReadBlock_BindingInit(block, tupdesc, rownum);
+}
+
+/* Where item index of a varblock starts, from the block's start. */
+static inline VarBlockByteOffset
+ao_item_offset(VarBlockReader *reader, int index)
+{
+	uint8	   *offsets = (uint8 *) reader->header + reader->offsetToOffsetArray;
+	VarBlockByteOffset24 offset24;
+
+	if (VarBlockGet_offsetsAreSmall(reader->header))
+		return ((VarBlockByteOffset16 *) offsets)[index];
+	memcpy(&offset24, offsets + index * VARBLOCK_BYTE_OFFSET_24_LEN,
+		   VARBLOCK_BYTE_OFFSET_24_LEN);
+	return offset24.byteOffset24;
+}
+
+/*
+ * The block kind of a varblock, AoExecutorBlockKind_VarBlock, which only
+ * appendonlyam.c names; the value is stored in the block's header.
+ */
+#define AO_VARBLOCK_KIND 1
+
+/*
+ * The next tuple of the block with its row number and length, or false at
+ * the block's end, as AppendOnlyExecutorReadBlock_NextTuple gives it. It
+ * moves the same state: the varblock reader's next item, the counts of
+ * items and rows, and at the end the first row number of the next block,
+ * which a block that does not store its own takes. The core reads a
+ * block that holds one large row.
+ */
+static inline bool
+ao_next_tuple(AppendOnlyExecutorReadBlock *block, MemTuple *tuple, int64 *rownum,
+			  int32 *len)
+{
+	if (block->executorBlockKind == AO_VARBLOCK_KIND)
+	{
+		VarBlockReader *reader = &block->varBlockReader;
+		int			count = VarBlockGet_itemCount(reader->header);
+
+		/* The end tested in the loop costs fewer instructions a row. */
+		for (;;)
+		{
+			int			index = reader->nextIndex;
+			VarBlockByteOffset offset;
+			VarBlockByteLen item_len;
+			uint8	   *item;
+
+			if (index >= count)
+			{
+				block->blockFirstRowNum += block->rowCount;
+				return false;
+			}
+			offset = ao_item_offset(reader, index);
+			item_len = (index < count - 1 ? ao_item_offset(reader, index + 1) :
+						(VarBlockByteOffset) (VARBLOCK_HEADER_LEN +
+											  VarBlockGet_itemLenSum(reader->header))) - offset;
+			item = reader->nextItemPtr;
+			reader->nextItemPtr += item_len;
+			reader->nextIndex++;
+			block->currentItemCount++;
+			block->totalRowsScanned++;
+			if (item_len > 0)
+			{
+				*tuple = (MemTuple) item;
+				*len = item_len;
+				*rownum = block->blockFirstRowNum + block->currentItemCount - 1;
+				return true;
+			}
+		}
+	}
+	return AppendOnlyExecutorReadBlock_NextTuple(block, tuple, rownum, len);
+}
+
+/*
  * The next rows of an ao_row scan. A memtuple gives any attribute at
  * once, so only those asked for are read, and an attribute added after
  * the row was written has its missing value.
@@ -174,21 +335,20 @@ ao_row_next(TessAoReader *reader, int maxrows, Datum **values, bool **isnull,
 			MemTuple	tuple;
 			int32		tuple_len;
 
-			if (!AppendOnlyExecutorReadBlock_NextTuple(block, &tuple, &reader->rownums[nrows],
-													   &tuple_len))
+			if (!ao_next_tuple(block, &tuple, &reader->rownums[nrows], &tuple_len))
 			{
 				ao->needNextBuffer = true;
 				break;
 			}
-			AppendOnlyExecutorReadBlock_BindingInit(block, tupdesc, reader->rownums[nrows]);
+			ao_fit_bindings(block, tupdesc, reader->rownums[nrows]);
 			for (int i = 0; i < reader->nattrs; i++)
 			{
 				int			attno = reader->attnos[i];
 
 				if (attno < block->mt_bind->natts)
 					values[attno][nrows] =
-						memtuple_getattr_inline(tuple, block->mt_bind, attno + 1,
-												&isnull[attno][nrows]);
+						ao_getattr(tuple, block->mt_bind, attno + 1,
+								   &isnull[attno][nrows]);
 				else
 					values[attno][nrows] =
 						getmissingattr(tupdesc, attno + 1, &isnull[attno][nrows]);
