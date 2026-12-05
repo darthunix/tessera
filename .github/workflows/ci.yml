@@ -630,6 +630,39 @@ jobs:
             test/regression.diffs
           if-no-files-found: ignore
 
+  # The Rust tests of the workspace under ASan, on both architectures,
+  # so that the kernels' vector code of each, AVX2's and NEON's, runs
+  # under it. Miri checks the unsafe code more closely, but cuts the
+  # vector code out and runs few property cases; here every test runs
+  # as it does in the job Rust, its debug build. The host's target is
+  # named, so that the build scripts and the procedural macros are built
+  # without ASan; rustdoc takes the flag of its own.
+  rust-asan:
+    name: Rust under ASan (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      TESSERA_REQUIRE_SIMD: "1"
+      RUSTUP_TOOLCHAIN: nightly-2026-09-11
+      RUSTFLAGS: -Zsanitizer=address
+      RUSTDOCFLAGS: -Zsanitizer=address
+      CARGO_TARGET_DIR: target/asan-tests
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=1:strict_string_checks=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: The pinned nightly
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: asan
+      - name: The tests of the workspace
+        run: |
+          cargo test --workspace --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+
   # Miri over the tests of the unsafe code (plan 9.6): every test of
   # relhash, the crate of the hash table, whose promise is that no call
   # touches memory outside its blocks, and those of the reader of Parquet
