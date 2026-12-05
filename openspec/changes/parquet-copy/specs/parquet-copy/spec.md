@@ -434,7 +434,10 @@ core's does.
 - **THEN** the wrapper over the path returns the old file's rows, the
   directory holds no temporary file, and the session's next copy
   writes its file
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/An error or a cancel
+  leaves the target`; `test/sql/parquet_cancel.sql::-- spec:
+  parquet-copy/An error or a cancel leaves the target`
 
 #### Scenario: A temporary name taken
 - **WHEN** a file and a symbolic link exist at the names of a new

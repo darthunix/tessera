@@ -20,6 +20,7 @@
 #include "nodes/extensible.h"
 #include "port.h"
 #include "storage/fd.h"
+#include "storage/latch.h"
 #include "utils/builtins.h"
 #include "utils/injection_point.h"
 #include "utils/lsyscache.h"
@@ -27,6 +28,7 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 #include "utils/tuplestore.h"
+#include "utils/wait_event.h"
 
 #include "tessera/runtime.h"
 
@@ -54,6 +56,7 @@ PG_FUNCTION_INFO_V1(tessera_parquet_test_write);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_rewrite);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_head_dictionaries);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_schema);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_hold);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_remove);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_cut);
@@ -92,6 +95,8 @@ extern PGDLLEXPORT void tessera_parquet_test_count_every_row(const char *name,
 #define MTIME_OF(st) ((st).st_mtim)
 #endif
 
+extern PGDLLEXPORT void tessera_parquet_test_hold_turn(const char *name,
+														 const void *private_data, void *arg);
 extern PGDLLEXPORT void tessera_parquet_test_cancel(const char *name, const void *private_data,
 													void *arg);
 
@@ -462,6 +467,58 @@ tessera_parquet_test_cancel_after(PG_FUNCTION_ARGS)
 	windows_seen = 0;
 	InjectionPointAttach("tessera-parquet-window", library, "tessera_parquet_test_cancel",
 						 &at, sizeof(at));
+	PG_RETURN_VOID();
+}
+
+/* The backend that holds at a turn of a loop, and the loop's name. */
+typedef struct LoopHold
+{
+	int			pid;
+	char		loop[32];
+} LoopHold;
+
+/*
+ * The callback of "tessera-loop", given the loop's name: the backend
+ * named holds at a turn of the loop named, under the wait event
+ * "ParquetTestHold", until a signal cancels its statement or ends it.
+ */
+void
+tessera_parquet_test_hold_turn(const char *name, const void *private_data, void *arg)
+{
+	const LoopHold *hold = private_data;
+	static uint32 event = 0;
+
+	if (hold->pid != MyProcPid || strcmp(arg, hold->loop) != 0)
+		return;
+	if (event == 0)
+		event = WaitEventExtensionNew("ParquetTestHold");
+	for (;;)
+	{
+		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 100L, event);
+		ResetLatch(MyLatch);
+		CHECK_FOR_INTERRUPTS();
+	}
+}
+
+/*
+ * parquet_test_hold(module text, loop text): from now on this backend
+ * holds at the first turn of the loop named until a signal cancels its
+ * statement or ends it, so that another session can find it waiting and
+ * signal it; with loop NULL, no backend holds. The callback is loaded
+ * from module, this module's file without its suffix.
+ */
+Datum
+tessera_parquet_test_hold(PG_FUNCTION_ARGS)
+{
+	LoopHold	hold = {.pid = MyProcPid};
+
+	InjectionPointDetach("tessera-loop");
+	if (PG_ARGISNULL(1))
+		PG_RETURN_VOID();
+	strlcpy(hold.loop, text_to_cstring(PG_GETARG_TEXT_PP(1)), sizeof(hold.loop));
+	InjectionPointAttach("tessera-loop",
+						 module_from_pkglib(text_to_cstring(PG_GETARG_TEXT_PP(0))),
+						 "tessera_parquet_test_hold_turn", &hold, sizeof(hold));
 	PG_RETURN_VOID();
 }
 

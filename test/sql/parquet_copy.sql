@@ -479,9 +479,11 @@ ROLLBACK;
 CREATE FOREIGN TABLE rolled (a int, b text) SERVER pq OPTIONS (files :'rolled');
 SELECT differ_off_on('TABLE rolled', 'TABLE t') AS rows_differ;
 
+-- spec: parquet-copy/An error or a cancel leaves the target
 -- An error leaves the target as it was: a value refused after the first
 -- group of rows was written, at the top and inside an EXCEPTION block,
--- and a temporary file the server may not create, inside such a block.
+-- and a temporary file the server may not create, inside such a block;
+-- the cancels and the end of a backend are parquet_cancel's.
 \set kept :dir '/kept.parquet'
 COPY (SELECT a, b FROM t) TO :'kept' (FORMAT parquet);
 CREATE FOREIGN TABLE kept (a int, b text) SERVER pq OPTIONS (files :'kept');

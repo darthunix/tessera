@@ -354,7 +354,9 @@ row group". Its spec and design gain "read or written", in a commit of
 this change, since that capability is not yet in `openspec/specs/`.
 
 The C loop that writes a call's bytes takes a turn of the runtime every
-mebibyte, so a cancel ends it.
+mebibyte, so a cancel ends it. A turn checks for a cancel before it
+writes, so one that comes while the last bytes are written is checked
+again right before the rename, which it must not let through.
 
 ### A whole file or none
 
@@ -685,7 +687,9 @@ back, remove the module from `shared_preload_libraries`.
   mode, that make a fresh directory, a symbolic link and a named pipe,
   and that describe a file's columns in their order with their
   physical types and codecs, which
-  `crates/tessera-parquet-testing/src/lib.rs` reads from the footer.
+  `crates/tessera-parquet-testing/src/lib.rs` reads from the footer,
+  and that hold a backend at a turn of a loop until a signal ends it;
+  `test/sql/parquet_cancel.sql`: the cancels and the end of a backend.
 - `bench/pg/copy.sql`, `bench/pg/run.sh`, `bench/pg/README.md`: the
   family and the module's digest.
 - `docs/parquet.md`, `README.md`: COPY, the preload and the order of
@@ -701,6 +705,11 @@ back, remove the module from `shared_preload_libraries`.
 - `crates/tessera-parquet/src/write/tests.rs`: the property test of
   the round trip, the marks of the footer, the groups by rows, by
   memory and past the last, the codecs and statistics, the refusals.
+- `test/sql/parquet_cancel.sql`: a copy cancelled at a turn of the
+  loop that writes its bytes, at the top and inside an `EXCEPTION`
+  block, and one held at that loop in a second session, a `psql` in the
+  background, and ended by `pg_terminate_backend`; the suite runs only
+  on a build with injection points.
 - `crates/tessera-parquet/src/c/tests.rs`: the entry points and their
   statuses, under Miri in CI.
 - `crates/tessera-parquet/src/write/proofs.rs`: Kani's proofs.

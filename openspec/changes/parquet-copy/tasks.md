@@ -120,7 +120,7 @@ The words used below:
       partitioned table by the value of each core in one expected file;
       `docs/parquet.md` (a section on `COPY`) and the preload line of
       `README.md`. Check: `make installcheck`; the three cores
-- [ ] 3.4 The cancel and the end of a backend: an injection point in
+- [x] 3.4 The cancel and the end of a backend: an injection point in
       the loop that writes a call's bytes, the scenarios of a cancel
       and of `pg_terminate_backend` that leave the target, skipped as
       `parquet_cancel` skips in a build without injection points.

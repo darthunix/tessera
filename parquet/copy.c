@@ -682,6 +682,8 @@ publish(CopyFile *file, int fd, const char *target)
 		ereport(ERROR,
 				(errcode_for_file_access(),
 				 errmsg("could not close file \"%s\": %m", file->temp)));
+	/* A cancel that came while the last bytes were written ends it here. */
+	CHECK_FOR_INTERRUPTS();
 	if (rename(file->temp, target) != 0)
 		ereport(ERROR,
 				(errcode_for_file_access(),
