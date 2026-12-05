@@ -8,7 +8,10 @@
 # of an AllocSet is a malloc() block of its own, which ASan quarantines
 # once freed (build-postgres.sh). A disagreement or a crash fails the
 # run, which goes on to its last query; the shrunk cases are the
-# artifact, and the date repeats them. The
+# artifact, and the date repeats them, and so is the coverage of the
+# code the queries reached (coverage-report.sh). The past faults of
+# memory made again on purpose, each of which its suite must report
+# under the sanitizers (sanitizer-faults.sh). The
 # suites against PostgreSQL's master as it is that night, beside the
 # revision postgres.env pins, so that a change of the core's interfaces
 # is seen before the pin moves. The crate pg-regex against that
@@ -200,6 +203,47 @@ jobs:
             target/bench-runs/crosscheck
             target/bench-runs/crosscheck-server.log
           if-no-files-found: ignore
+
+  # The patches of .github/sanitizer-faults over the build of CI's first
+  # run of the sanitizers, whose PostgreSQL it shares.
+  sanitizer-faults:
+    name: Past faults of memory under ASan (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LANG: C.UTF-8
+      # As in CI's first run of the sanitizers (ci.yml).
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=0:detect_odr_violation=0:strict_string_checks=1
+      UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
+      RUSTUP_TOOLCHAIN: nightly-2026-09-11
+      RUST_SANITIZER: address
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revision
+        id: revision
+        run: |
+          . .github/postgres.env
+          echo "revision=$POSTGRES_MASTER" >> "$GITHUB_OUTPUT"
+          echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
+      - name: Address space for ASan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - uses: actions/cache@v4
+        id: postgres
+        with:
+          path: ~/postgres
+          key: postgres-asan-gcc-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
+      - name: Build PostgreSQL with the sanitizers
+        if: steps.postgres.outputs.cache-hit != 'true'
+        run: CC=gcc .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan
+      - name: The pinned nightly
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Each fault reported by its suite
+        run: .github/scripts/sanitizer-faults.sh
 
   fuzz:
     if: github.event_name != 'pull_request'

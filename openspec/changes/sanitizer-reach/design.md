@@ -148,12 +148,25 @@ fewer: 120 entry points, 63 resets and 53 slices.
 ### The past faults as patches
 
 Each fault is a patch under `.github/sanitizer-faults/`, with the
-suite that must catch it and the kind of report expected in its first
-line. A patch makes the fault again at the code of today, not at its
+suite that must catch it and the kind of report expected in its
+header. A patch makes the fault again at the code of today, not at its
 commit: it is written against `main`, and when a later change makes it
 stop applying the job fails, and the patch is refreshed with that
 change. The job runs at night: each patch costs a build of Tessera and
 one suite.
+
+Two of the three faults cannot come back as they were. Made again,
+a5f5ac6e's expanded value in a spilled row fails the reader's check of
+a value read back ("runs past its chunk of values") before any read of
+memory, and 24222429's key of text no longer goes to disk as a word:
+a hashed key goes as its hash. Their class, a value by reference kept
+past the batch that holds it, is tried where the code still allows it:
+the grouping's dictionary of keys keeps a key of text as its pointer,
+and `agg` reports the read after the batch's reset. 6abe638c comes
+back where it was found, the parallel stack of a set operation added
+in the middle of the walk, in `union_parallel`. The read past a value
+in `datum_bytes` is reported in `join`. Each was tried locally on
+2026-12-05, each report a use-after-poison.
 
 ### Stress runs judged by their reports
 

@@ -1,0 +1,18 @@
+Suite: join
+Report: use-after-poison
+A read of one byte past a by-reference value in datum_bytes, as Rust
+makes it, not through memcpy: only the Rust libraries built with ASan
+report it.
+
+diff --git a/crates/tessera-capi/src/c/spill.rs b/crates/tessera-capi/src/c/spill.rs
+index 0226532d..51b295c7 100644
+--- a/crates/tessera-capi/src/c/spill.rs
++++ b/crates/tessera-capi/src/c/spill.rs
+@@ -630,6 +630,7 @@ unsafe fn datum_bytes<'a>(datum: u64, typlen: i16) -> Result<&'a [u8]> {
+             -2 => CStr::from_ptr(pointer.cast()).to_bytes_with_nul().len(),
+             other => bail!("a type of length {other}"),
+         };
++        core::hint::black_box(*pointer.add(len));
+         Ok(slice::from_raw_parts(pointer, len))
+     }
+ }

@@ -1,0 +1,22 @@
+Suite: agg
+Report: use-after-poison
+The class of a5f5ac6e and 24222429, a value by reference kept past the
+batch that holds it: the grouping's dictionary of keys keeps a key of
+text as the pointer into its child's batch, not as a copy, and the
+reset of the batch frees it before the next batch's keys are compared
+with it. Both faults themselves the code now refuses by construction:
+an expanded value read back fails the reader's check, and a hashed key
+goes to disk as its hash.
+
+diff --git a/nodes/agg_keydict.c b/nodes/agg_keydict.c
+index f7fce4a3..588c4fe0 100644
+--- a/nodes/agg_keydict.c
++++ b/nodes/agg_keydict.c
+@@ -535,6 +535,7 @@ keydict_copy(KeyDict *dict, Datum value)
+ 
+ 	if (dict->typbyval)
+ 		return value;
++	return value;
+ 	size = tess_value_size(value, dict->typlen, &expanded);
+ 	if (size > KEYDICT_BLOCK_LEN / 4)
+ 		copy = palloc(size);
