@@ -414,6 +414,8 @@ jobs:
         run: .github/scripts/test-check-trust.sh
       - name: The cases of the check of entry points
         run: .github/scripts/test-check-entry-points.sh
+      - name: The cases of the list of the sanitizers' sites
+        run: .github/scripts/test-sanitizer-sites.sh
       - name: The specs against the repository
         env:
           DO_NOT_TRACK: "1"
