@@ -1,0 +1,20 @@
+Suite: union_parallel
+Report: use-after-poison
+The fault of 6abe638c: the planner of set operations adds the node's
+parallel stack in the middle of its walk of the core's paths, and
+add_path frees the core's path the walk goes on to read, the very
+template of the iteration.
+
+diff --git a/nodes/agg_planner.c b/nodes/agg_planner.c
+index 0b2beb5a..bf18142d 100644
+--- a/nodes/agg_planner.c
++++ b/nodes/agg_planner.c
+@@ -2346,7 +2346,7 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
+ 				path = key_stack_path(root, output_rel, output_rel, partial, keys, NULL,
+ 									  agg->groupClause, 0, agg->path.rows);
+ 				if (path != NULL)
+-					paths = lappend(paths, path);
++					add_path(output_rel, &path->path);
+ 			}
+ 		}
+ 		if (branches != agg->subpath)

@@ -43,9 +43,12 @@ tried, and raises it where it is low.
   beside lists the sites no run reaches, each with its reason. CI fails
   when a site is not reached and not listed, and when a listed site is
   reached, so that the list only shrinks.
-- **The past faults, tried.** Each fault above comes back as a patch
-  that makes it again, with the suite that must catch it, and so does a
-  read of one byte past a value in `datum_bytes`, which only the
+- **The past faults, tried.** The faults above come back as patches
+  that make them again in the code of today, each with the suite that
+  must catch it: 6abe638c as it was; the class of a5f5ac6e and 24222429,
+  a value by reference kept past its batch, where the code still allows
+  it, since both faults themselves it now refuses by construction; and
+  a read of one byte past a value in `datum_bytes`, which only the
   instrumented Rust sees. A nightly job applies each patch, runs its
   suite under the sanitizers, and fails unless ASan reports the fault.
 - **Stress runs.** Each night the suites run again, judged by the

@@ -38,10 +38,11 @@ top.
 
 ## 4. The past faults
 
-- [ ] 4.1 The patches of a5f5ac6e, 24222429, 6abe638c and of a read past
-      a value in `datum_bytes`, each with its suite and its report, and
-      the nightly job that tries them. Check: each patch caught locally
-      by its suite, the suite clean without it
+- [x] 4.1 The patches of 6abe638c, of the class of a5f5ac6e and
+      24222429 and of a read past a value in `datum_bytes`, each with
+      its suite and its report, and the nightly job that tries them.
+      Check: each patch caught locally by its suite, the suite clean
+      without it
 
 ## 5. The stress runs
 
