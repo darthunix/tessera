@@ -4,7 +4,9 @@
 # random queries with Tessera on and off: the seeds of seeds.txt, then
 # 20,000 queries of a seed from Bangkok's date, so that each night draws
 # new ones, over a build of the pinned master and under AddressSanitizer
-# and UndefinedBehaviorSanitizer. A disagreement or a crash fails the
+# and UndefinedBehaviorSanitizer, the master patched so that each chunk
+# of an AllocSet is a malloc() block of its own, which ASan quarantines
+# once freed (build-postgres.sh). A disagreement or a crash fails the
 # run, which goes on to its last query; the shrunk cases are the
 # artifact, and the date repeats them. The
 # suites against PostgreSQL's master as it is that night, beside the
@@ -151,10 +153,10 @@ jobs:
         id: postgres
         with:
           path: ~/postgres
-          key: postgres-asan-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh') }}
+          key: postgres-asan-every-chunk-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
       - name: Build PostgreSQL with the sanitizers
         if: steps.postgres.outputs.cache-hit != 'true'
-        run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan
+        run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan-every-chunk
       - name: Toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
