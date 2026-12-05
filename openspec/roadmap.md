@@ -304,17 +304,26 @@ faults, and S3R makes each race a case with a name.
 
 ### regexp-case-insensitive
 
-The flag `i`, and `~*` and `!~*`, under the collations `C` and
-`POSIX`.
+The flag `i`, and `~*` and `!~*`, under every deterministic collation;
+it is the change `regexp-case-insensitive`.
 
-- **What:** Matching without regard to case where the call's collation
-  is `C` or `POSIX`, under which the core pairs the cases of ASCII
-  letters alone; every other collation left to the core.
+- **What:** Matching without regard to case in batches on `pg-regex`:
+  `~*` and `!~*` of `text` and `char(n)`, `regexp_like` and
+  `regexp_match` with flags and the subscript of the second, and `i`
+  and `c` beside `g` in `regexp_replace`. Tessera gives the crate the
+  lower and upper case of the pattern's characters and of ASCII by the
+  core's own mapping for the call's collation, and the crate folds the
+  pattern as the core's engine does. On PostgreSQL 18, which exports no
+  such mapping, Tessera copies the core's strategies for the C
+  character type, the builtin provider and libc; ICU there is left to
+  the core, and so is a nondeterministic collation, whose error the
+  core raises.
 - **Why:** The maintainer placed it after `regexp-replace-forms` on
   2026-12-02.
-- **Known:** Under other collations the core pairs cases by the
-  collation's rules of characters, as the Turkish `i` with `İ`, which
-  the crate's forms do not follow.
+- **Known:** The core pairs cases by the collation's rules of
+  characters, as the Turkish `i` with `İ`, and only the lower and upper
+  case of each pattern character, so a title case such as `ǅ` does not
+  match itself.
 - **Depends on:** nothing. The step of the forms of `regexp_replace`
   reads their flags for each batch and leaves `i` to the core's
   function; `i` adds a use of the cache for the flags with which the
