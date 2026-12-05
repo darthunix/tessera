@@ -38,26 +38,29 @@
 
 ## 2. The forms
 
-- [ ] 2.1 `bench/pg/regexp.sql` gains the design's ten cases, each
+- [x] 2.1 `bench/pg/regexp.sql` gains the design's ten cases, each
       naming its collation, eight over the family's table and two over
       the table `bench_regexp_cases` it makes once, `bench_regexp`'s `u`
       with `site` written in turn as `ſite`, `Site`, `SITE` and `site`,
       and their names join the two lists of cases whose plans the family
       writes to `plans.txt`; the flags of `guard_flags_refused` become
       `gx`, with its comment there and in `bench/pg/README.md`, which
-      describes the new cases; and the twin `regexp_g_path` reads its
-      column under `COLLATE "C"`, as `regexp_ci_g_path` does, so that
-      both take `max` by the same comparison, a change of an existing
-      case's SQL that the record of the count names. No code changes:
-      this commit is the base of the count. Check: on a local cluster,
-      its database's `datlocprovider`, `datcollate` and `datctype` read
-      and written into the pull request; each new case run once with
-      `EXPLAIN (VERBOSE)`, its call computed, but for the twin
-      `regexp_word`, which a batch filter computes, by the core's
-      interpreter, inside TessFilter's filter or a batch projection's
-      row expression, or by the step's rows of the core for
-      `regexp_replace` with `gi` and for the guards, its plan a batch
-      node's, as the count needs; no count
+      describes the new cases; and the four twins `regexp_filter_path`,
+      `regexp_like_q29`, `regexp_g_path` and `regexp_match_piece` read
+      their column under `COLLATE "C"`, as their cases do, so that each
+      pair differs by case alone, changes of existing cases' SQL that
+      the record of the count names. No code changes: this commit is the
+      base of the count. Check: on a local cluster, its database's
+      `datlocprovider`, `datcollate` and `datctype` read and written
+      into the pull request; each new case run once with `EXPLAIN
+      (VERBOSE)`, its call computed, but for the twin `regexp_word`,
+      which a batch filter computes, by the core's interpreter, inside
+      TessFilter's filter or a batch projection's row expression, or by
+      the step's rows of the core for `regexp_replace` with `gi` and
+      `guard_flags_refused`, `guard_ci_flags` by the interpreter inside
+      TessFilter's filter, its plan a batch node's, as the count needs;
+      the changed existing cases run once in both modes, their plans
+      and results read; no count
 - [ ] 2.2 `pg-regex`, once the pull request of 1.2 is merged: first the
       diagnosis the roadmap's entry `pg-regex-boundary` asks of a fourth
       departure over its boundary, the caller's cases being an input the

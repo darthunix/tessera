@@ -251,10 +251,13 @@ query down, and where it can, does it speed one up.
   matches. A ratio below one is the win.
 - **regexp** (`regexp.sql`): regular expressions whose pattern, and
   replacement, are not columns, over the family's own table
-  `bench_regexp` of 200 000 rows, few enough that a run where the
-  core's function computes every row stays within five minutes: URLs
-  of 60 to 100 bytes, 73 on average, as ClickBench's `Referer`, http or
-  https, with `www.` or without, and strings of 8 to 16 characters.
+  `bench_regexp` of 200 000 rows, few enough that a run of a group of
+  cases where the core's function computes every row stays within five
+  minutes: URLs of 60 to 100 bytes, 73 on average, as ClickBench's
+  `Referer`, http or https, with `www.` or without, and strings of 8 to
+  16 characters. A whole run at the default 31 repetitions passes five
+  minutes: a count runs the family by groups of cases (`CASES`), each
+  within five minutes, and a whole run needs `REPETITIONS` lowered.
   Cases of `regexp_replace(text, text, text)` (`regexp_*`): query 29's
   key by `\1`, grouped; the host by `\1` in an output; digits without
   a literal over the short strings; and 40 patterns that take turns,
@@ -276,12 +279,30 @@ query down, and where it can, does it speed one up.
   (`regexp_match_*`, `regexp_substring_host`): the array of
   `regexp_match` of the scheme and the first word of the path, its
   piece 2 by a subscript, and the host by `substring(u FROM pattern)`.
-  Guards of a pattern the crate `pg-regex` refuses, a class escape,
-  which the core's function computes in every mode: in
-  `regexp_replace` (`guard_refused`) and in a filter by `~`
-  (`guard_filter_refused`); and a guard of the flags `gi`, which
-  Tessera leaves to the core's function (`guard_flags_refused`). A
-  ratio below one is the win.
+  Matching without regard to case (`regexp_ci_*`), each case naming
+  its collation, as the cases of a letter follow it, beside a twin:
+  read with case, or under another collation or pattern. Under
+  `COLLATE "C"`: a word of the path by `~*`, `regexp_like` by query
+  29's pattern with `i`, each run of what is not a letter by
+  `regexp_replace` with `gi`, piece 2 of `regexp_match` with `i`, and
+  the literal `PHOTO` by `~*`, 32 literals once folded, beside
+  `regexp_word`, `photo` by `~`; their twins `regexp_filter_path`,
+  `regexp_like_q29`, `regexp_g_path` and `regexp_match_piece` read
+  their column under `COLLATE "C"` too, so that each pair differs by
+  case alone. The word of the path under the builtin provider's
+  `pg_c_utf8`, beside the same under `C`. And over the family's table
+  `bench_regexp_cases`, the URLs with the host's `site` written in turn
+  as `ſite`, `Site`, `SITE` and `site`, under `pg_c_utf8`: a pattern
+  beyond ASCII, `ſite1`, whose `ſ` folds to `ſ` and `S`, of two bytes
+  and one, beside `Site1`, each keeping three spellings of four of the
+  hosts that begin so. Guards of a pattern the crate `pg-regex`
+  refuses, a class escape, which the core's function computes in every
+  mode: in `regexp_replace` (`guard_refused`) and in a filter by `~`
+  (`guard_filter_refused`); and guards of flags Tessera leaves to the
+  core's function: `gx` in `regexp_replace` (`guard_flags_refused`)
+  and `ix` in `regexp_like` (`guard_ci_flags`), `x`, the expanded
+  syntax, changing nothing of patterns without a space. A ratio below
+  one is the win.
 - **copy** (`copy.sql`): `COPY ... TO` a file, in mode on to a Parquet
   file by `tessera_parquet`, which the family loads by `LOAD`, and in
   mode off by the core's `COPY` of the same rows in the CSV format, or
