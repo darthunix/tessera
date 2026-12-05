@@ -51,6 +51,9 @@ SELECT g, (SELECT string_agg(md5(g::text || i::text), '') FROM generate_series(1
 	g % 5
 FROM generate_series(5301, 5320) g;
 INSERT INTO ao_large SELECT g, md5(g::text), g % 5 FROM generate_series(5321, 10000) g;
+-- Some of the rows that fill a block of their own are deleted: the row
+-- number of such a block says whether its row is visible.
+DELETE FROM ao_large WHERE id BETWEEN 5001 AND 5320 AND id % 3 = 0;
 
 \set q 'SELECT count(*), sum(length(t)), sum(k), sum(id::int8 * k) FROM ao_large'
 SET tessera.enable = off;
