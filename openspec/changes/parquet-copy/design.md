@@ -451,8 +451,10 @@ database's encoding, as the reader's are.
 
 What the writer holds at most, for a table of any size:
 
-- the portion in C: 16 MiB, or one row larger than that; and the
-  detoasted values of the row being added;
+- the portion in C: 16 MiB, or one row larger than that, in arenas
+  that double as they fill, from 1 KiB a column of strings, and so hold
+  at most twice their bytes; and the detoasted values of the row being
+  added;
 - the same portion in Arrow's buffers while the writer encodes it: a
   string is copied a third time there, after its detoasted copy and
   the arena, and the writer makes a slice a value for `WriteInput`;

@@ -309,7 +309,9 @@ drop_copy_file(CopyFile *file)
 	if (file->temp != NULL)
 	{
 		if (unlink(file->temp) != 0 && errno != ENOENT)
-			elog(WARNING, "could not remove file \"%s\": %m", file->temp);
+			ereport(WARNING,
+					(errcode_for_file_access(),
+					 errmsg("could not remove file \"%s\": %m", file->temp)));
 		pfree(file->temp);
 	}
 	pfree(file);
@@ -443,8 +445,11 @@ arena_reserve(CopyReceiver *r, PortionColumn *col, size_t len)
 
 	if (need <= col->arena_cap)
 		return;
-	/* A portion's arena holds 16 MiB or one value, below the gigabyte. */
-	cap = Max(need, Max(col->arena_cap * 2, (size_t) 64 * 1024));
+	/*
+	 * A portion's arena holds 16 MiB or one value, below the gigabyte; a
+	 * small start keeps a portion of many columns of strings small.
+	 */
+	cap = Max(need, Max(col->arena_cap * 2, (size_t) 1024));
 	if (cap > MaxAllocSize)
 		cap = need;
 	if (col->arena == NULL)
