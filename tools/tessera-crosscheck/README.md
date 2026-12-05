@@ -224,3 +224,18 @@ seed goes into
 stays fixed. A seed draws the same queries only from the same generator, so
 a change to the generator rechecks those seeds by hand. The lasting record
 of a fixed finding is its shrunk query, added as a case to a suite.
+
+## What ran
+
+Each seed's line counts its queries by how their modes ended, and a second
+line counts what ran of their plans with Tessera on, read from `EXPLAIN
+(ANALYZE, FORMAT JSON)` after the query: each node of Tessera by its name,
+and again as `spilled` where it shows a Disk Usage, `in workers` below a
+Gather that launched any, and `rescanned` where it ran more loops than the
+processes that ran it, each counted once a query. A node of no loop never
+ran and counts for nothing, though the nodes below it may have; a query
+whose Tessera mode did not give rows counts only whether its plan has a
+node of Tessera. The analysis runs the query a third time, so a run under a
+time limit draws fewer queries, and a crash in it is a finding, as one of
+the query's run with Tessera: it shrinks with the analysis, and its file
+analyzes the query with Tessera on.

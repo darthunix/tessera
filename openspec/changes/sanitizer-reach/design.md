@@ -232,12 +232,20 @@ that loses one shows there.
 ### The runner counts what ran
 
 `tessera-crosscheck` reads the plan of each query it runs with Tessera
-on through `EXPLAIN (ANALYZE, FORMAT JSON)`, and counts the nodes with
-their path, spills, workers and rescans. A list in the tool names the
-combinations a night must reach; a night that misses one fails, after
-its last query. The generator raises the weight of the forms that lead
-to the combinations drawn least, within the seed, so that a seed still
-gives the same queries on the same build.
+on through `EXPLAIN (ANALYZE, FORMAT JSON)`, and counts each node of
+Tessera by its name, and again when it spilled (its Disk Usage shown),
+ran in workers (below a Gather that launched any) or was rescanned (more
+loops than the processes that ran it). A node of no loop never ran and
+counts for nothing, though the nodes below it may have, as below a send
+when no worker launched; a query whose Tessera mode gave no rows counts
+only whether its plan has a node of Tessera, from `EXPLAIN` without
+`ANALYZE`. The analysis runs the query once more, so a night under its
+time limit draws fewer queries, and a crash in it is a finding, as one
+of the query's run with Tessera, shrunk with the analysis. A list in the
+tool names the combinations a night must reach; a night that misses one
+fails, after its last query. The generator raises the weight of the
+forms that lead to the combinations drawn least, within the seed, so
+that a seed still gives the same queries on the same build.
 
 ## Risks / Trade-offs
 

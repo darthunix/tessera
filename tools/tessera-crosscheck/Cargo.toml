@@ -13,6 +13,7 @@ clap.workspace = true
 parquet.workspace = true
 postgres.workspace = true
 proptest.workspace = true
+serde_json.workspace = true
 # The writer of the Parquet twin of the table of strings.
 tessera-parquet = { path = "../../crates/tessera-parquet", features = ["test-files"] }
 tessera-pgtool.workspace = true

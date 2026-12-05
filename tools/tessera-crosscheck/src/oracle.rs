@@ -146,6 +146,63 @@ fn joins_inner(plan: &str, joins: usize) -> bool {
     plan.matches(KEY).count() >= joins && kinds.all(|kind| inner(&kind))
 }
 
+/// The nodes of Tessera that ran in a plan of EXPLAIN ANALYZE in JSON, each
+/// by its name, and again with each way it ran: "spilled", its Disk Usage
+/// shown; "in workers", below a Gather that launched any; and "rescanned",
+/// more loops than the processes that ran it. A node of no loop never ran
+/// and counts for nothing, though those below it may have: a gather that
+/// launched no worker reads the plan below its send itself. A plan
+/// without ANALYZE shows no loop.
+fn ran(plan: &str) -> Vec<String> {
+    fn walk(node: &serde_json::Value, processes: u64, ran: &mut Vec<String>) {
+        let loops = node["Actual Loops"].as_u64().unwrap_or(0);
+        let name = node["Custom Plan Provider"].as_str().filter(|_| loops > 0);
+        if let Some(name) = name {
+            ran.push(name.to_string());
+            if node.get("Disk Usage").is_some() {
+                ran.push(format!("{name} spilled"));
+            }
+            if processes > 1 {
+                ran.push(format!("{name} in workers"));
+            }
+            if loops > processes {
+                ran.push(format!("{name} rescanned"));
+            }
+        }
+        // The leader runs the plan below a Gather too.
+        let processes = match node["Workers Launched"].as_u64() {
+            Some(launched) if launched > 0 => launched + 1,
+            _ => processes,
+        };
+        for child in node["Plans"].as_array().into_iter().flatten() {
+            walk(child, processes, ran);
+        }
+    }
+    let mut ran = Vec::new();
+    if let Ok(plans) = serde_json::from_str::<serde_json::Value>(plan) {
+        for plan in plans.as_array().into_iter().flatten() {
+            walk(&plan["Plan"], 1, &mut ran);
+        }
+    }
+    ran
+}
+
+/// The analysis of a query's plan as it runs, before the query (`Oracle::ran`).
+pub const ANALYZE: &str = "EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON)";
+
+/// What ran of the plan of a query with Tessera on (`Oracle::ran`).
+#[derive(Debug, Default)]
+pub struct Ran {
+    /// Whether the plan has a node of Tessera.
+    pub planned: bool,
+    /// The nodes of Tessera that ran and the ways they ran (`ran`), from
+    /// EXPLAIN ANALYZE; none without it.
+    pub nodes: Vec<String>,
+    /// EXPLAIN ANALYZE's outcome when it lost the connection: a crash in a
+    /// third run of the query, which its two runs before did not have.
+    pub lost: Option<Outcome>,
+}
+
 /// How one mode of a query ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -516,18 +573,41 @@ impl<'c> Oracle<'c> {
         Ok(joins_inner(&plan, joins))
     }
 
-    /// Whether the plan of `query` with Tessera on has a node of Tessera.
-    pub fn uses_tessera(&mut self, query: &Query) -> Result<bool> {
+    /// What ran of the plan of `query` with Tessera on: with `analyze`, the
+    /// nodes of the plan EXPLAIN ANALYZE gives, or its crash; when that
+    /// does not finish or without `analyze`, whether the plan alone has a
+    /// node of Tessera.
+    pub fn ran(&mut self, query: &Query, analyze: bool) -> Result<Ran> {
+        const TESSERA: &str = "\"Custom Plan Provider\": \"Tess";
         self.reconnect()?;
-        self.client.batch_execute(&format!(
-            "{} SET tessera.enable = on;",
-            query.settings.statements()
-        ))?;
-        let Outcome::Rows(Some(plan)) = self.run(&format!("EXPLAIN (FORMAT JSON) {}", query.sql()))
-        else {
-            return Ok(false);
+        self.client
+            .batch_execute(&format!("{} {ON}", query.settings.statements()))?;
+        let sql = query.sql();
+        if analyze {
+            match self.run(&format!("{ANALYZE} {sql}")) {
+                Outcome::Rows(Some(plan)) => {
+                    return Ok(Ran {
+                        planned: plan.contains(TESSERA),
+                        nodes: ran(&plan),
+                        lost: None,
+                    });
+                }
+                lost @ Outcome::Lost(_) => {
+                    return Ok(Ran {
+                        lost: Some(lost),
+                        ..Ran::default()
+                    });
+                }
+                _ => {}
+            }
+        }
+        let Outcome::Rows(Some(plan)) = self.run(&format!("EXPLAIN (FORMAT JSON) {sql}")) else {
+            return Ok(Ran::default());
         };
-        Ok(plan.contains("\"Custom Plan Provider\": \"Tess"))
+        Ok(Ran {
+            planned: plan.contains(TESSERA),
+            ..Ran::default()
+        })
     }
 
     /// Runs one query of a mode under the limit, set in the query's own
@@ -613,6 +693,44 @@ mod tests {
             code: code.into(),
             message: "m".into(),
         }
+    }
+
+    #[test]
+    fn what_ran_is_each_node_of_tessera_and_the_ways_it_ran() {
+        let plan = r#"[{"Plan": {"Custom Plan Provider": "TessAgg", "Actual Loops": 1,
+            "Plans": [{"Node Type": "Gather", "Workers Launched": 2, "Actual Loops": 1, "Plans": [
+                {"Custom Plan Provider": "TessHashJoin", "Disk Usage": 64, "Actual Loops": 3,
+                 "Plans": [{"Node Type": "Nested Loop", "Actual Loops": 3, "Plans": [
+                     {"Custom Plan Provider": "TessHeapScan", "Actual Loops": 30}]}]}]},
+            {"Custom Plan Provider": "TessSort", "Actual Loops": 4},
+            {"Node Type": "Nested Loop", "Actual Loops": 0, "Plans": [
+                {"Custom Plan Provider": "TessAppend", "Actual Loops": 0}]},
+            {"Custom Plan Provider": "TessLimit", "Actual Loops": 0}]}}]"#;
+        assert_eq!(
+            ran(plan),
+            [
+                "TessAgg",
+                "TessHashJoin",
+                "TessHashJoin spilled",
+                "TessHashJoin in workers",
+                "TessHeapScan",
+                "TessHeapScan in workers",
+                "TessHeapScan rescanned",
+                "TessSort",
+                "TessSort rescanned",
+            ]
+        );
+        // Below a send that never ran, a gather that launched no worker ran
+        // the plan itself.
+        let plan = r#"[{"Plan": {"Custom Plan Provider": "TessGather", "Workers Launched": 0,
+            "Actual Loops": 1, "Plans": [{"Custom Plan Provider": "TessSend", "Actual Loops": 0,
+                "Plans": [{"Custom Plan Provider": "TessFilter", "Actual Loops": 1}]}]}}]"#;
+        assert_eq!(ran(plan), ["TessGather", "TessFilter"]);
+        // A node that never ran counts for nothing, nor does the plan alone.
+        let plan = r#"[{"Plan": {"Node Type": "Gather", "Workers Planned": 2,
+            "Plans": [{"Custom Plan Provider": "TessAgg"}]}}]"#;
+        assert!(ran(plan).is_empty());
+        assert!(ran("not a plan").is_empty());
     }
 
     #[test]
