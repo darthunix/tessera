@@ -78,6 +78,11 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_forms'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_case()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_case'
+LANGUAGE C STRICT;
+
 SELECT tessera_test_kernels_module_registry() AS registry \gset
 \echo :registry
 SELECT tessera_test_kernels_module_arithmetic() AS arithmetic \gset
@@ -163,8 +168,97 @@ SELECT tessera_test_kernels_module_regexp_budget() AS regexp_budget \gset
 -- with no call over it alone.
 SELECT tessera_test_kernels_module_regexp_forms() AS regexp_forms \gset
 \echo :regexp_forms
+-- Without regard to case, under "C", pg_c_utf8, "und-x-icu" and a
+-- collation of libc for a language, en_US.UTF-8 or, where the machine
+-- lacks it, C.UTF-8: the step of each function over the same column,
+-- whose strings hold both cases and letters whose cases differ by
+-- collation, against the core's function under the collation at every
+-- row, the crate computing every row of a pattern of ASCII and of one
+-- with é and ſ, but on PostgreSQL 18 under ICU, which the core computes;
+-- and the table of cases Tessera gives the crate under each of them and
+-- a Turkish collation of libc, made where the machine has it, against the
+-- core's folding of the characters of the worlds of case, of i, I, ı and
+-- İ and of ASCII. In CI a collation missing fails the test.
+DO $$ BEGIN CREATE COLLATION kernels_lc (provider = libc, locale = 'en_US.UTF-8');
+EXCEPTION WHEN OTHERS THEN CREATE COLLATION kernels_lc (provider = libc, locale = 'C.UTF-8');
+END $$;
+DO $$ BEGIN CREATE COLLATION kernels_tr (provider = libc, locale = 'tr_TR.UTF-8');
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+SELECT tessera_test_kernels_module_regexp_case() AS regexp_case \gset
+\echo :regexp_case
 RESET tessera.regexp_compile_rows;
+-- spec: regexp-functions/A Turkish default and a Turkish collation
+-- In a database whose locale is libc's tr_TR.UTF-8, made where the
+-- machine has that locale: ~* of i and of I over i, I, ı and İ, under the
+-- default collation and under a Turkish collation of libc, computed by
+-- the crate with Tessera on and by the core with it off, the same; and the
+-- table of cases Tessera gives the crate under both against the core's
+-- folding, which with glibc's data pairs i with I under the default, whose
+-- rules up to 127 are C's, and with İ under the explicit one. The block
+-- prints nothing when it passes, so that this output does not depend on
+-- the machine; CI makes the locale, and the test above fails without it.
+SELECT EXISTS (SELECT FROM pg_collation WHERE collname = 'kernels_tr') AS turkish \gset
+\if :turkish
+\set main_database :DBNAME
+CREATE DATABASE kernels_turkish TEMPLATE template0 ENCODING 'UTF8'
+    LOCALE_PROVIDER libc LOCALE 'tr_TR.UTF-8';
+\connect kernels_turkish
+CREATE EXTENSION tessera;
+LOAD 'tessera_nodes';
+LOAD 'tessera_kernels';
+LOAD :'module_test';
+CREATE COLLATION kernels_tr (provider = libc, locale = 'tr_TR.UTF-8');
+CREATE FUNCTION tessera_test_kernels_module_regexp_turkish()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_turkish'
+LANGUAGE C STRICT;
+CREATE FUNCTION tessera_test_kernels_module_regexp_crate_rows()
+RETURNS int8
+AS :'module_test', 'tessera_test_kernels_module_regexp_crate_rows'
+LANGUAGE C STRICT;
+SET tessera.regexp_compile_rows = 1;
+CREATE TABLE kernels_i AS
+SELECT i AS id, (ARRAY['i', 'I', 'ı', 'İ', 'Iı', 'iİ', ''])[i % 7 + 1] AS s
+FROM generate_series(1, 200) AS i;
+-- Each filter twice with Tessera on, the second computed by the crate,
+-- then with it off: an error where they differ.
+CREATE FUNCTION kernels_turkish_same() RETURNS boolean
+LANGUAGE plpgsql AS $$
+DECLARE
+    query text;
+    before int8;
+    with_tessera text;
+    without_tessera text;
+BEGIN
+    FOREACH query IN ARRAY ARRAY[
+        $q$SELECT string_agg(id::text, ',' ORDER BY id) FROM kernels_i WHERE s ~* 'i'$q$,
+        $q$SELECT string_agg(id::text, ',' ORDER BY id) FROM kernels_i WHERE s ~* 'I'$q$,
+        $q$SELECT string_agg(id::text, ',' ORDER BY id) FROM kernels_i WHERE s COLLATE kernels_tr ~* 'i'$q$,
+        $q$SELECT string_agg(id::text, ',' ORDER BY id) FROM kernels_i WHERE s COLLATE kernels_tr ~* 'I'$q$] LOOP
+        EXECUTE query;
+        before := tessera_test_kernels_module_regexp_crate_rows();
+        EXECUTE query INTO with_tessera;
+        IF tessera_test_kernels_module_regexp_crate_rows() = before THEN
+            RAISE EXCEPTION '%: no row by the crate', query;
+        END IF;
+        PERFORM set_config('tessera.enable', 'off', true);
+        EXECUTE query INTO without_tessera;
+        PERFORM set_config('tessera.enable', 'on', true);
+        IF with_tessera IS DISTINCT FROM without_tessera THEN
+            RAISE EXCEPTION '%: % against the core''s %', query, with_tessera, without_tessera;
+        END IF;
+    END LOOP;
+    RETURN true;
+END $$;
+SELECT kernels_turkish_same() AND tessera_test_kernels_module_regexp_turkish() AS turkish_same \gset
+\connect :main_database
+DROP DATABASE kernels_turkish WITH (FORCE);
+DROP COLLATION kernels_tr;
+\endif
+DROP COLLATION kernels_lc;
 
+DROP FUNCTION tessera_test_kernels_module_regexp_case();
 DROP FUNCTION tessera_test_kernels_module_regexp_forms();
 DROP FUNCTION tessera_test_kernels_module_regexp_budget();
 DROP FUNCTION tessera_test_kernels_module_regexp_array_size();

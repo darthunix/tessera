@@ -156,16 +156,18 @@ replaces the match the count names, or every match for a count of 0 and
 for the flag `g` without a count, searched from the start; the step
 reads the letters `g`, `i` and `c` of the flags, any number of each in
 any order, the last of `i` and `c` deciding whether case matters, as the
-core reads them, and any other letter, such as `x`, flags whose case
-does not matter, a start below 1 and a count below 0 leave every row to
-the call's core function, `textregexreplace` or
+core reads them, and any other letter, such as `x`, a start below 1
+and a count below 0 leave every row to the call's core function,
+`textregexreplace` or
 `textregexreplace_extended`, which raises its errors, and so does a
 string whose matches pass its own budget of work in the crate; and
 under the same flag, as predicates with a column and a pattern that is
 not a column, `textregexeq` and `textregexne` (`~` and `!~` of text, so
 `SIMILAR TO` and `NOT SIMILAR TO` too), `bpcharregexeq` and
-`bpcharregexne` (of a bpchar with its trailing spaces),
-`regexp_like(text, text)` and `regexp_like(text, text, text)`, whose
+`bpcharregexne` (of a bpchar with its trailing spaces), `texticregexeq`,
+`texticregexne`, `bpcharicregexeq` and `bpcharicregexne` (`~*` and
+`!~*`, without regard to case), `regexp_like(text, text)` and
+`regexp_like(text, text, text)`, whose
 flags are not a column either and are read as those of `regexp_replace`
 but `g`, which leaves the rows to the core's `regexp_like` and its
 error: the crate compiles the pattern as the core
@@ -201,7 +203,18 @@ group takes no part, the core's `textregexsubstr` computing the rows the
 crate does not; `substring(s SIMILAR p ESCAPE e)` is that call once the
 planner has put the body of its function of SQL in its place, and the
 crate refuses the translation of a double quote after the escape, which
-the core's function computes;
+the core's function computes. A pattern read without regard to case,
+of `~*`, `!~*` and flags whose last of `i` and `c` is `i`, has an entry
+of its own in the cache, and the crate compiles it by the lower and
+upper case of its characters and of ASCII under the call's collation,
+which the step takes from the core's mapping of one character,
+`pg_towlower` and `pg_towupper`, as the core's `REG_ICASE` folds a
+pattern, and gives the crate for that compiling alone; PostgreSQL 18,
+which does not export that mapping, gets it from a copy of its
+strategies for a collation of the C character type, the builtin provider
+and libc, and leaves the rows of such a pattern under a collation of ICU
+to the core's function, and so does every release where a case is not a
+Unicode scalar value;
 the date functions in every shape: `date_pli`, `date_mii` (a date plus or
 minus days, an infinite date kept, 22008 "date out of range" past the
 dates) and `date_mi` (the days between, "cannot subtract infinite dates")

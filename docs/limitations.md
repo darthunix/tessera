@@ -41,28 +41,32 @@ decides. The [nodes guide](nodes.md) explains each node's planning.
 
 A clause the [expression compiler](expr.md) takes runs in batches, over the
 kernels of the function registry. Any other clause runs row by row inside
-`TessFilter`, through the core's interpreter: for example `ILIKE`, `~*`
-and `!~*`, `regexp_count`, `regexp_instr`, `regexp_substr` and
+`TessFilter`, through the core's interpreter: for example `ILIKE`,
+`regexp_count`, `regexp_instr`, `regexp_substr` and
 `regexp_split_to_array`, `upper` and `lower`,
 string concatenation, `md5`, `date_trunc` of a date, `round` of a
 numeric, interval comparisons, and text ordering comparisons under a
 collation; the suite's `row` lines list those it checks. Of the regular
-expressions, only `~`, `!~`, `SIMILAR TO`, `NOT SIMILAR TO`,
-`regexp_like` and `regexp_match`, without flags and with them, and the
-subscript of `regexp_match` by a constant, and `substring(text FROM
+expressions, only `~`, `!~`, `~*`, `!~*`, `SIMILAR TO`, `NOT SIMILAR
+TO`, `regexp_like` and `regexp_match`, without flags and with them, and
+the subscript of `regexp_match` by a constant, and `substring(text FROM
 text)`, with `SIMILAR` too, of a column by a pattern and flags that are
 not columns, and `regexp_replace(text, text, text)` and its forms with
 flags, a start and a count, of a column by a pattern, a replacement,
 flags, a start and a count that are not columns, run in batches
 ([function.md](function.md)). The crate computes their rows where the
-flags keep case: empty, or of the letters `c`, `i` and, for
-`regexp_replace`, `g`, with no `i` or a `c` after the last `i`; flags
-with any other letter, such as `x`, `g` of `regexp_like` and
-`regexp_match`, flags whose last of `i` and `c` is `i`, and of
-`regexp_replace` a start below 1 and a count below 0 leave the batch's
-rows to the core's function, a row at a time; a slice of
-`regexp_match`'s array and a subscript that is not a constant run row
-by row.
+flags are empty or of the letters `c`, `i` and, for `regexp_replace`,
+`g`, with regard to case or, of `~*`, `!~*` and flags whose last of `i`
+and `c` is `i`, without it, by the lower and upper case of the
+pattern's characters under the call's collation, which Tessera takes
+from the core; flags with any other letter, such as `x`, `g` of
+`regexp_like` and `regexp_match`, and of `regexp_replace` a start below
+1 and a count below 0 leave the batch's rows to the core's function, a
+row at a time, and so do, without regard to case, a collation of ICU
+on PostgreSQL 18, whose mapping of a character's case Tessera does not
+build there, and a mapping that gives a case that is not a Unicode
+scalar value; a slice of `regexp_match`'s array and a subscript that
+is not a constant run row by row.
 
 ## Aggregation
 

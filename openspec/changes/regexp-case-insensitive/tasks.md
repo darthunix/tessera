@@ -253,7 +253,7 @@
       <the commit of 2.1> --disasm --module nodes`; no mutants, as the
       diff holds no Rust: the check of builds with assertions, the
       compiler's and the kernels' module tests stand for them
-- [ ] 2.7 Matching without regard to case in `kernels/regexp.c`: the
+- [x] 2.7 Matching without regard to case in `kernels/regexp.c`: the
       cache's key gains the case; the builder of the table of cases, in
       one place, over the entry's collation's `pg_locale_t` and the
       pattern: the pattern's code points and the 128 ASCII characters,

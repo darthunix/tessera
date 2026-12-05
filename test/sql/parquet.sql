@@ -1007,7 +1007,10 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- under IS NULL in a filter and in an output column; and substring by a
 -- pattern among the pieces, the group 1 of a pattern and the multibyte
 -- match of one without groups, and the subscript of regexp_match by a
--- constant, of each group of a pattern; with tessera.regexp_compile_rows
+-- constant, of each group of a pattern; without regard to case, under
+-- the database's collation, ~*, !~*, regexp_like and regexp_match with i,
+-- the latter's subscript, and regexp_replace with i and gi, of patterns
+-- in capitals with É; with tessera.regexp_compile_rows
 -- at 1 and each pattern computed first over a table of one row, so that
 -- the crate computes the file's rows, the filters', the matches' and the
 -- pieces' among them.
@@ -1026,6 +1029,12 @@ SELECT count(*) FROM (SELECT regexp_match(u, '^([sé])([0-9]+)$'), regexp_match(
                       FROM regexp_warm GROUP BY 1, 2, 3) AS q;
 SELECT count(*) FROM (SELECT substring(u FROM '^[sé]([0-9]+)$'), substring(u FROM 'é[0-4]'), count(*)
                       FROM regexp_warm GROUP BY 1, 2) AS q;
+SELECT count(*) FILTER (WHERE u ~* '(S|É)1|É4'), count(*) FILTER (WHERE u !~* 'É[0-4]$'),
+       count(*) FILTER (WHERE regexp_like(u, '^S(1)?[0-9]$', 'i'))
+FROM regexp_warm;
+SELECT count(*) FROM (SELECT regexp_match(u, '^([SÉ])([0-9]+)$', 'i'), regexp_replace(u, '[A-ZÉ]', '_', 'gi'),
+                             regexp_replace(u, '(S|É)([0-9]+)', '\2-\1', 'i'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3) AS q;
 -- The crate computed rows of the files: its count of rows grew, for a
 -- filter alone, for regexp_match alone, for substring alone and for the
 -- subscript alone too.
@@ -1078,6 +1087,9 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('piece', 'substring(s FROM ''^[sé]([0-9]+)$'')'), ('piece', 'substring(s FROM ''é[0-4]'')'),
              ('piece', '(regexp_match(s, ''^([sé])([0-9]+)$''))[1]'),
              ('piece', '(regexp_match(s, ''^([sé])([0-9]+)$''))[2]'),
+             ('piece', 'regexp_replace(s, ''[A-ZÉ]'', ''_'', ''gi'')'),
+             ('piece', 'regexp_replace(s, ''(S|É)([0-9]+)'', ''\2-\1'', ''i'')'),
+             ('piece', '(regexp_match(s, ''^([SÉ])([0-9]+)$'', ''i''))[2]'),
              ('predicate', 's LIKE ''s1%'''), ('predicate', 's NOT LIKE ''%é%'''),
              ('predicate', 'starts_with(s, ''s1'')'), ('predicate', 's = ''s3'''),
              ('predicate', 's <> ''s3'''), ('predicate', 's IN (''s1'', ''é2'', '''')'),
@@ -1085,6 +1097,9 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('predicate', 's NOT LIKE repeat(''%s'', 33)'),
              ('predicate', 's ~ ''(s|é)1|é4'''), ('predicate', 's !~ ''é[0-4]$'''),
              ('predicate', 'regexp_like(s, ''^s(1)?[0-9]$'')'),
+             ('predicate', 's ~* ''(S|É)1|É4'''), ('predicate', 's !~* ''É[0-4]$'''),
+             ('predicate', 'regexp_like(s, ''^S(1)?[0-9]$'', ''i'')'),
+             ('array', 'regexp_match(s, ''^([SÉ])([0-9]+)$'', ''i'')'),
              ('array', 'regexp_match(s, ''^([sé])([0-9]+)$'')'),
              ('array', 'regexp_match(s, ''é([0-4])'')'), ('array', 'regexp_match(s, ''[0-9]'')')) x(kind, e)
 ORDER BY tbl, kind, e;

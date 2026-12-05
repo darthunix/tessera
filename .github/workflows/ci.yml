@@ -601,6 +601,9 @@ jobs:
           if [ "${{ matrix.coverage }}" = true ]; then
             sudo apt-get install -y -qq lcov
           fi
+      # As in the job postgres: the locales of libc the suites ask under.
+      - name: Locales of libc
+        run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
       # The runners' kernels randomize mmap with more bits than ASan's
       # shadow layout takes; the default of older kernels fits it.
       - name: Address space for ASan
@@ -864,6 +867,14 @@ jobs:
         run: |
           brew install icu4c pkgconf
           echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig" >> "$GITHUB_ENV"
+      # The locales of libc for a language and Turkish, which a runner of
+      # Ubuntu may lack, made before any cluster: the suites' collations of
+      # libc, the kernels' test of the cases Tessera gives pg-regex, which
+      # fails here without them, and the random queries ask under them.
+      # The runner of macOS has both.
+      - name: Locales of libc
+        if: runner.os == 'Linux'
+        run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
       - uses: actions/cache@v4
         id: postgres
         with:

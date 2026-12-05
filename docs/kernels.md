@@ -485,7 +485,10 @@ time:
   or not aligned for a count above 0, a value that is not a Unicode
   scalar value or rows out of order fail the call, in this order, which
   keeps nothing; the count is checked before any row is read.
-  `kernels/regexp.c` passes 0 and NULL.
+  `kernels/regexp.c` passes the bit for a pattern read without regard
+  to case, with a table it builds for that compiling alone, the
+  pattern's characters and the 128 of ASCII with their cases under the
+  call's collation, and 0 otherwise.
 - `tess_regex_compile_filter(pattern, pattern_len, flags, collation,
   regex, memory, status)`: the pattern compiled for a filter, its
   groups read as groups that do not capture, as the core compiles the
@@ -579,7 +582,8 @@ constant, of `substring(text, text)` and of the filters `~`, `!~` and
 patterns for the process in a cache found by the call's collation, the
 use of the pattern, which says how the crate compiles it and which calls
 it serves (a filter, a match, which `regexp_match`, its subscript and
-`substring` share, or `regexp_replace` with its replacement), and the
+`substring` share, or `regexp_replace` with its replacement), whether
+case matters, and the
 bytes of the pattern and of the replacement, empty but for
 `regexp_replace`'s use, looked up at each call, bounded by 64 MiB of its
 entries' memory (an entry, its key's bytes and its compiled value's
@@ -592,7 +596,8 @@ call's own core function, `textregexreplace_noopt`, `textregexreplace`,
 `textregexreplace_extended`, `regexp_match_no_flags` or `regexp_match`,
 of whose array a subscript takes its element by `array_get_element`,
 copying the element alone, `textregexsubstr`, `textregexeq`,
-`textregexne`, `regexp_like_no_flags` or `regexp_like`, a row at a time,
+`textregexne`, `texticregexeq`, `texticregexne`, `regexp_like_no_flags`
+or `regexp_like`, a row at a time,
 which compiles the pattern and
 raises its errors; then the crate compiles it, and computes its rows a
 word at a time, in calls of the crate each within a budget of
@@ -632,10 +637,11 @@ pattern's pieces, and for `substring` that of its first piece, the group
 context, with no array. The core's function computes every row of a call
 in a server not in UTF-8, of a call without a collation, of a pattern or
 a replacement past 4 000 bytes, of a pattern the crate refused, of flags
-with a letter other than `g`, `i` and `c`, with `g` but of
-`regexp_replace`, or whose last of `i` and `c` is `i`, and of a form of
-`regexp_replace` whose start is below 1 or whose count is below 0; and a
-word with a string
+with a letter other than `g`, `i` and `c`, or with `g` but of
+`regexp_replace`, of a form of `regexp_replace` whose start is below 1
+or whose count is below 0, and of a pattern read without regard to case
+under a collation of ICU on PostgreSQL 18, or whose table of cases holds
+a case that is not a Unicode scalar value; and a word with a string
 longer than 268 435 454 bytes, which the core refuses, or, of
 `regexp_replace`, the rows of a word from the call whose results bring
 the word's, summed over its calls, past 1 GB. A compressed or external

@@ -215,16 +215,19 @@ comparison of floating-point numbers, of booleans or of the order of
 strings, a `timestamp` compared with a `timestamptz`, and any clause on
 strings under a nondeterministic collation. `EXPLAIN` shows the
 clauses the source checks as `Source Exact` and those left as the
-filter's `Filter`. Of the regular expressions, `~`, `!~`, `SIMILAR TO`,
-`NOT SIMILAR TO` and `regexp_like` without flags and with them, of a
+filter's `Filter`. Of the regular expressions, `~`, `!~`, `~*`, `!~*`,
+`SIMILAR TO`, `NOT SIMILAR TO` and `regexp_like` without flags and with
+them, of a
 column by a pattern and flags that are not columns, in a clause,
 `regexp_match` without flags and with them, its subscript by a constant
 and `substring(text FROM text)` of a column by such a pattern, and
 `regexp_replace(text, text, text)` and its forms with flags, a start and
 a count, of a column by a pattern, a replacement, flags, a start and a
 count that are not columns, all four in a clause as in an output, are
-computed in batches over the column's bytes
-([function.md](function.md)); the others row by row.
+computed in batches over the column's bytes, without regard to case by
+the cases of the call's collation, as [function.md](function.md) says,
+which also says what PostgreSQL 18 leaves to the core; the others row by
+row.
 
 ## Groups of rows skipped
 

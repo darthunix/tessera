@@ -81,7 +81,11 @@ in batches" states. `~*` and `!~*` of `name` SHALL be left to the core.
   single members and bracket expressions with `^`, and a quantified
   group that captures; and by `~*` and `!~*` of a `char(n)` column
 - **THEN** they keep the rows the core keeps
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Filters without regard
+  to case`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Filters without
+  regard to case`
 
 #### Scenario: Matches and replacements without regard to case
 - **WHEN** queries compute, under the collations `"C"` and
@@ -91,7 +95,11 @@ in batches" states. `~*` and `!~*` of `name` SHALL be left to the core.
   `Datum` values, with patterns of letters of both cases and beyond
   ASCII, groups, and references to them in the replacement
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Matches and
+  replacements without regard to case`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Matches and
+  replacements without regard to case`
 
 #### Scenario: Collations of libc and the default
 - **WHEN** queries filter by `~*`, and compute `regexp_match` and
@@ -100,7 +108,11 @@ in batches" states. `~*` and `!~*` of `name` SHALL be left to the core.
   the suite makes where the machine has them, with patterns holding `i`,
   `I`, `é` and a letter of title case
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Collations of libc and
+  the default`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Collations of
+  libc and the default`
 
 #### Scenario: A Turkish default and a Turkish collation
 - **WHEN** a database whose locale is libc's `tr_TR.UTF-8` filters by
@@ -111,7 +123,9 @@ in batches" states. `~*` and `!~*` of `name` SHALL be left to the core.
 - **THEN** the results are those of the core, and every case equals
   the core's under both; with glibc's data, as in CI, `i` pairs with
   `I` under the default collation and with `İ` under the explicit one
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/kernels_module.sql::-- spec: regexp-functions/A Turkish
+  default and a Turkish collation`
 
 #### Scenario: The rows the crate computes under a collation
 - **WHEN** the kernels' test module calls the step of each function
@@ -122,7 +136,8 @@ in batches" states. `~*` and `!~*` of `name` SHALL be left to the core.
 - **THEN** every row equals the core's; the crate computes the rows of
   both patterns under each collation, but on PostgreSQL 18 under
   `"und-x-icu"`, whose rows the core's function computes
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_case()`
 
 ### Requirement: Compiling without regard to case
 The entry points `tess_regex_compile` and `tess_regex_compile_filter` of

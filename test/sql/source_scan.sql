@@ -1009,6 +1009,91 @@ SELECT regexp_crate_rows() - :crate_before AS crate_rows, regexp_given_up() - :g
 SELECT tessera_test_scan_source_asks();
 DROP TABLE ht_given;
 DROP FOREIGN TABLE ft_given;
+-- spec: regexp-functions/Filters without regard to case
+-- spec: regexp-functions/Matches and replacements without regard to case
+-- spec: regexp-functions/Collations of libc and the default
+-- Matching without regard to case reads s and n in the bytes form, the
+-- strings of s of up to 10 000 bytes and its empty ones, and the NULL
+-- rows of n, by patterns of a capital X, which the source's x match
+-- without regard to case alone: ~*, !~* and regexp_like with i and ci
+-- under "C", "POSIX", ucs_basic, pg_c_utf8 and "und-x-icu"; regexp_match
+-- and its subscript with i, and regexp_replace with i, gi, ig and ic and
+-- with a start, a count and i, under "C" and pg_c_utf8; and ~*,
+-- regexp_match and regexp_replace with i, of patterns that hold I, i, é
+-- and ǅ too, under the default collation and the collations of libc for
+-- a language and Turkish, made as types.sql makes them. Each query is
+-- computed first over a table of one row, so that the crate computes
+-- the source's rows; the rows kept and the groups are the heap's, and
+-- the crate's count of rows grows over each query under "C" and
+-- pg_c_utf8.
+CREATE TABLE ci_warm AS SELECT 1 AS a, '4xx'::text AS s, '1'::text AS n;
+DO $$ BEGIN CREATE COLLATION source_lc (provider = libc, locale = 'en_US.UTF-8');
+EXCEPTION WHEN OTHERS THEN CREATE COLLATION source_lc (provider = libc, locale = 'C.UTF-8');
+END $$;
+DO $$ BEGIN CREATE COLLATION source_tr (provider = libc, locale = 'tr_TR.UTF-8');
+EXCEPTION WHEN OTHERS THEN CREATE COLLATION source_tr (provider = libc, locale = 'C.UTF-8');
+END $$;
+-- Each query, its collation put for %1$s, over the table of one row, then
+-- over the source and over the heap: for each collation, the queries
+-- whose results differ, or same, and, where counted, the queries whose
+-- rows the crate did not compute.
+CREATE FUNCTION source_ci_same(collations text[], queries text[], counted bool) RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    coll text;
+    query text;
+    before int8;
+    differ text;
+    core text;
+BEGIN
+    FOREACH coll IN ARRAY collations LOOP
+        differ := '';
+        core := '';
+        FOREACH query IN ARRAY queries LOOP
+            query := format(query, coll);
+            EXECUTE replace(query, 'ft_bytes', 'ci_warm');
+            before := regexp_crate_rows();
+            IF source_same(query) NOT LIKE 'same, %' THEN
+                differ := differ || query || ' ';
+            END IF;
+            IF counted AND regexp_crate_rows() = before THEN
+                core := core || query || ' ';
+            END IF;
+        END LOOP;
+        RETURN NEXT coll || ': ' || CASE WHEN differ = '' THEN 'same' ELSE 'differ: ' || differ END ||
+            CASE WHEN NOT counted THEN '' WHEN core = '' THEN ', by the crate'
+                 ELSE ', not by the crate: ' || core END;
+    END LOOP;
+END $$;
+CREATE FUNCTION source_ci_filters() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~* '^4[0-9]?X' GROUP BY 1$q$,
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s !~* 'X{200}$' GROUP BY 1$q$,
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(s COLLATE %1$s, '(2|3)0X|5X{3}', 'i') GROUP BY 1$q$,
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(n COLLATE %1$s, '^1[0-2]?X?$', 'ci') GROUP BY 1$q$,
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~* '^[^A-W]' OR n COLLATE %1$s ~* '[A-Z]' GROUP BY 1$q$] $f$;
+SELECT tessera_test_scan_source_asks();
+EXPLAIN (COSTS OFF) SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE "C" ~* '^4[0-9]?X' GROUP BY 1;
+SELECT source_ci_same(ARRAY['"C"', 'pg_c_utf8'], source_ci_filters(), true);
+SELECT source_ci_same(ARRAY['"POSIX"', 'ucs_basic', '"und-x-icu"'], source_ci_filters(), false);
+SELECT source_ci_same(ARRAY['"C"', 'pg_c_utf8'], ARRAY[
+    $q$SELECT regexp_match(s COLLATE %1$s, '^([0-9]+)(X*)$', 'i') AS k, count(*) FROM ft_bytes GROUP BY 1$q$,
+    $q$SELECT (regexp_match(s COLLATE %1$s, '^([0-9]+)X', 'i'))[1] AS k, count(*) FROM ft_bytes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '^([0-9]+)(X*)$', '<\1>', 'i') AS k, count(*) FROM ft_bytes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '[0-9]X', '<\&>', 'gi') AS k, count(*) FROM ft_bytes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, 'X{100}', '-', 'ig') AS k, count(*) FROM ft_bytes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '^[0-9]+X', '#', 'ic') AS k, count(*) FROM ft_bytes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, 'X{100}', '<\&>', 2, 3, 'i') AS k, count(*) FROM ft_bytes GROUP BY 1$q$], true);
+SELECT source_ci_same(ARRAY['"default"', 'source_lc', 'source_tr'], ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~* '^4[0-9]?X|I|é|ǅ' GROUP BY 1$q$,
+    $q$SELECT regexp_match(s COLLATE %1$s, '^([0-9]+)(X*)$', 'i') AS k, count(*) FROM ft_bytes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '[0-9]X|i|ǅ', '<\&>', 'gi') AS k, count(*) FROM ft_bytes GROUP BY 1$q$], false);
+SELECT tessera_test_scan_source_asks();
+DROP FUNCTION source_ci_same(text[], text[], bool);
+DROP FUNCTION source_ci_filters();
+DROP COLLATION source_lc;
+DROP COLLATION source_tr;
+DROP TABLE ci_warm;
 DROP FUNCTION source_crate_windows(text[]);
 DROP FUNCTION regexp_crate_rows();
 -- spec: regexp-functions/The same results at any budget

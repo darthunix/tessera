@@ -10,10 +10,11 @@
  * text) and regexp_match(text, text, text), whose flags are a scalar too,
  * values of text[], and their subscript by a constant, (regexp_match(s,
  * p))[n], a value of text (TESS_FUNCTION_SUBSCRIPT); substring(text,
- * text), substring(s FROM p), a value of text; and the filters, ~ and !~
- * of text and of char(n), regexp_like(text, text) and regexp_like(text,
- * text, text), predicates. The flags of a call are read for each batch
- * (read_flags): g, of regexp_replace alone, i and c.
+ * text), substring(s FROM p), a value of text; and the filters, ~, !~,
+ * ~* and !~* of text and of char(n), regexp_like(text, text) and
+ * regexp_like(text, text, text), predicates. The flags of a call are read
+ * for each batch (read_flags): g, of regexp_replace alone, i and c; ~* and
+ * !~* are calls without regard to case.
  *
  * The crate pg-regex computes them through the entry points of
  * tessera/text.h: a pattern compiled once into a TessRegex, by
@@ -24,7 +25,11 @@
  * share the value of regexp_replace(text, text, text), and the forms of
  * regexp_like and regexp_match with flags those without, as the core
  * compiles the pattern alike for empty flags, for g and for flags whose
- * last of i and c is c. Then, for each word of 64
+ * last of i and c is c, and ~* and !~* the value of regexp_like with i. A
+ * pattern without regard to case is compiled by its table of cases, the
+ * lower and upper case of its characters and of ASCII under the call's
+ * collation, built once a compiling (regex_cases), on PostgreSQL 18 by a
+ * copy of its strategies. Then, for each word of 64
  * rows, regexp_replace finds into the compiled value and writes the results
  * into a buffer, copied here into text values of the call's context: the
  * first match from the string's start by the find of today, any other
@@ -52,20 +57,24 @@
  * compiled values are
  * kept for the process in a cache of entries found by the collation, the
  * use of the pattern (the calls it serves, which says how the crate
- * compiles it) and the bytes of the pattern and of the replacement, bounded
- * by the memory of its entries.
+ * compiles it), whether case matters, and the bytes of the pattern and of
+ * the replacement, bounded by the memory of its entries.
  *
  * The call's own core function (textregexreplace_noopt, textregexreplace,
  * textregexreplace_extended under its three names, regexp_match_no_flags
  * or regexp_match, with array_get_element for a subscript,
- * textregexsubstr, textregexeq, textregexne, regexp_like_no_flags or
- * regexp_like) under the call's collation, with every argument of the
- * call but a subscript, computes rows a row at a time: all of a call when
- * the server is not in UTF-8, when the call has no collation, for a
- * pattern or a replacement past REGEXP_KEY_LONGEST bytes, for flags with
- * a letter other than g, i and c, with g but of regexp_replace or whose
- * last of i and c is i, a start below 1 and a count below 0, of which it
- * raises the errors, for a pattern the crate refused, and while the core has
+ * textregexsubstr, textregexeq, textregexne, texticregexeq,
+ * texticregexne, regexp_like_no_flags or regexp_like) under the call's
+ * collation, with every argument of the call but a subscript, computes
+ * rows a row at a time: all of a call when the server is not in UTF-8,
+ * when the call has no collation, for a pattern or a replacement past
+ * REGEXP_KEY_LONGEST bytes, for flags with a letter other than g, i and c,
+ * or with g but of regexp_replace, a start below 1 and a count below 0, of
+ * which it raises the errors, for a pattern the crate refused, for a
+ * pattern without regard to case whose cases Tessera does not give the
+ * crate, on PostgreSQL 18 under ICU, marked as its entry is made, and where
+ * a case is not a Unicode scalar value, marked as it compiles
+ * (regex_cases), and while the core has
  * computed fewer rows of the entry than the setting
  * tessera.regexp_compile_rows says; a string past its own budget of work in
  * the crate, and a string that a whole budget of a call does not finish
@@ -98,8 +107,17 @@
  */
 #include "postgres.h"
 
+#if PG_VERSION_NUM < 190000
+#include <wctype.h>
+#endif
+
+#include "catalog/pg_collation_d.h"
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
+#include "common/int.h"
+#if PG_VERSION_NUM < 190000
+#include "common/unicode_case.h"
+#endif
 #include "fmgr.h"
 #include "lib/ilist.h"
 #include "mb/pg_wchar.h"
@@ -114,6 +132,7 @@
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/pg_locale.h"
 
 #include "tessera/runtime_loop.h"
 #include "tessera/text.h"
@@ -170,9 +189,10 @@ typedef enum RegexUse
 } RegexUse;
 
 /*
- * The key of an entry: the call's collation, the use of the pattern, and
- * the bytes of the pattern and of the replacement, empty but for a
- * replacement's use; of the caller for a lookup, and the entry's own
+ * The key of an entry: the call's collation, the use of the pattern,
+ * whether case matters, as the core compiles a pattern with REG_ICASE
+ * apart, and the bytes of the pattern and of the replacement, empty but
+ * for a replacement's use; of the caller for a lookup, and the entry's own
  * copies, in one allocation, in the cache.
  */
 typedef struct RegexKey
@@ -180,6 +200,7 @@ typedef struct RegexKey
 	uint32		hash;
 	Oid			collation;
 	RegexUse	use;
+	bool		icase;
 	uint32		pattern_len;
 	uint32		replacement_len;
 	const char *pattern;
@@ -346,6 +367,10 @@ static const TessFunction regexp_filter_functions[] = {
 	REGEXP_FILTER(F_TEXTREGEXNE),
 	REGEXP_FILTER(F_BPCHARREGEXEQ),
 	REGEXP_FILTER(F_BPCHARREGEXNE),
+	REGEXP_FILTER(F_TEXTICREGEXEQ),
+	REGEXP_FILTER(F_TEXTICREGEXNE),
+	REGEXP_FILTER(F_BPCHARICREGEXEQ),
+	REGEXP_FILTER(F_BPCHARICREGEXNE),
 	REGEXP_FILTER(F_REGEXP_LIKE_TEXT_TEXT),
 	REGEXP_FILTER(F_REGEXP_LIKE_TEXT_TEXT_TEXT),
 };
@@ -363,6 +388,8 @@ PGDLLEXPORT void tess_regexp_test_counts(int64 *counts);
 PGDLLEXPORT void tess_regexp_test_bound(Size bound);
 PGDLLEXPORT void tess_regexp_test_array_limit(Size limit);
 PGDLLEXPORT void tess_regexp_test_results_limit(Size limit);
+PGDLLEXPORT bool tess_regexp_test_cases(Oid collation, const char *pattern, int pattern_len,
+										uint32 (**rows)[3], Size *nrows);
 
 void
 tess_regexp_test_counts(int64 *counts)
@@ -388,6 +415,179 @@ tess_regexp_test_results_limit(Size limit)
 	results_limit = limit != 0 ? limit : MaxAllocSize;
 }
 
+/* A row of a table of cases: a character, its lower case and its upper case. */
+typedef uint32 RegexCase[3];
+
+#if PG_VERSION_NUM < 190000
+/*
+ * PostgreSQL 18 keeps its mapping of one character static in
+ * regc_pg_locale.c: pg_set_regex_collation chooses a strategy by the
+ * collation's ctype_is_c and provider, and pg_wc_tolower and pg_wc_toupper
+ * map by it. This is a copy of those strategies a server in UTF-8 reaches,
+ * over 18's exports and the fields of its pg_locale_t. ICU's, u_tolower
+ * and u_toupper, would need ICU linked into this module, which the rule
+ * "No collation library of Tessera's own" of string-bytes forbids: its
+ * patterns stay with the core (regex_cases_given).
+ */
+typedef enum CaseStrategy
+{
+	CASES_C,
+	CASES_BUILTIN,
+	CASES_LIBC,
+	CASES_ICU
+} CaseStrategy;
+
+static CaseStrategy
+case_strategy(pg_locale_t locale)
+{
+	if (locale->ctype_is_c)
+		return CASES_C;
+	if (locale->provider == COLLPROVIDER_BUILTIN)
+		return CASES_BUILTIN;
+	if (locale->provider == COLLPROVIDER_ICU)
+		return CASES_ICU;
+	return CASES_LIBC;
+}
+
+/*
+ * 18's pg_wc_toupper, or pg_wc_tolower, of c under strategy: libc's wide
+ * functions keep the rules of C up to 127 for the default collation, and,
+ * where wchar_t is narrower, fall through to its one-byte functions, which
+ * leave c past 0xFFFF as it is.
+ */
+static pg_wchar
+case_of(pg_wchar c, pg_locale_t locale, CaseStrategy strategy, bool upper)
+{
+	switch (strategy)
+	{
+		case CASES_C:
+			break;
+		case CASES_BUILTIN:
+			return upper ? unicode_uppercase_simple(c) : unicode_lowercase_simple(c);
+		case CASES_LIBC:
+			if (locale->is_default && c <= (pg_wchar) 127)
+				break;
+			if (sizeof(wchar_t) >= 4 || c <= (pg_wchar) 0xFFFF)
+				return upper ? towupper_l((wint_t) c, locale->info.lt) :
+					towlower_l((wint_t) c, locale->info.lt);
+			return c;
+		case CASES_ICU:
+			pg_unreachable();
+	}
+	if (c > (pg_wchar) 127)
+		return c;
+	return upper ? pg_ascii_toupper((unsigned char) c) : pg_ascii_tolower((unsigned char) c);
+}
+#endif
+
+/*
+ * Whether Tessera gives the crate the cases of collation: on PostgreSQL 18
+ * not under ICU (case_strategy), whose entries without regard to case are
+ * marked left to the core's function when they are made.
+ */
+static bool
+regex_cases_given(Oid collation)
+{
+#if PG_VERSION_NUM >= 190000
+	return true;
+#else
+	return case_strategy(pg_newlocale_from_collation(collation)) != CASES_ICU;
+#endif
+}
+
+static int
+regex_case_cmp(const void *a, const void *b)
+{
+	return pg_cmp_u32((*(const RegexCase *) a)[0], (*(const RegexCase *) b)[0]);
+}
+
+/* Whether c is a Unicode scalar value: not a surrogate, nor past U+10FFFF. */
+static inline bool
+unicode_scalar(pg_wchar c)
+{
+	return c <= 0x10FFFF && (c < 0xD800 || c > 0xDFFF);
+}
+
+/*
+ * The table of cases of a pattern compiled without regard to case, the
+ * one place that reaches a collation's rules of characters: the code
+ * points of pattern, where it is valid UTF-8, and the 128 of ASCII, which
+ * the crate's ranges of letters and digits lie in, ascending with no
+ * repeat, each with its lower and its upper case by the collation's
+ * mapping of one character, the one the core's allcases and range fold
+ * by: pg_towlower and pg_towupper on PostgreSQL 19 and later, the copy of
+ * 18's strategies on 18 (case_of). The rows are made in context, *nrows of
+ * them, at most TESS_REGEX_CASES_MAX for a pattern of REGEXP_KEY_LONGEST
+ * bytes; the caller frees them once the pattern is compiled. False, with
+ * no rows, where Tessera does not give the crate the collation's cases
+ * (regex_cases_given) or the mapping gives a case that is not a Unicode
+ * scalar value, which the C API refuses and no library known gives: the
+ * entry's rows are then the core's, which answers by its own sets.
+ */
+static bool
+regex_cases(Oid collation, const char *pattern, int pattern_len, MemoryContext context,
+			RegexCase **rows, Size *nrows)
+{
+	pg_locale_t locale = pg_newlocale_from_collation(collation);
+	RegexCase  *table;
+	Size		n = 0;
+	Size		kept = 0;
+
+#if PG_VERSION_NUM < 190000
+	CaseStrategy strategy = case_strategy(locale);
+
+	if (strategy == CASES_ICU)
+		return false;
+#endif
+	table = MemoryContextAlloc(context, (128 + pattern_len) * sizeof(RegexCase));
+	for (pg_wchar c = 0; c < 128; c++)
+		table[n++][0] = c;
+	if (pg_verifymbstr(pattern, pattern_len, true))
+		for (int at = 0; at < pattern_len; at += pg_utf_mblen((const unsigned char *) pattern + at))
+			table[n++][0] = utf8_to_unicode((const unsigned char *) pattern + at);
+	qsort(table, n, sizeof(RegexCase), regex_case_cmp);
+	for (Size i = 0; i < n; i++)
+	{
+		pg_wchar	c = table[i][0];
+		pg_wchar	lower;
+		pg_wchar	upper;
+
+		if (kept > 0 && table[kept - 1][0] == c)
+			continue;
+#if PG_VERSION_NUM >= 190000
+		lower = pg_towlower(c, locale);
+		upper = pg_towupper(c, locale);
+#else
+		lower = case_of(c, locale, strategy, false);
+		upper = case_of(c, locale, strategy, true);
+#endif
+		if (!unicode_scalar(lower) || !unicode_scalar(upper))
+		{
+			pfree(table);
+			return false;
+		}
+		table[kept][0] = c;
+		table[kept][1] = lower;
+		table[kept][2] = upper;
+		kept++;
+	}
+	Assert(kept <= TESS_REGEX_CASES_MAX);
+	*rows = table;
+	*nrows = kept;
+	return true;
+}
+
+/*
+ * For the kernels' test module: the table of cases of pattern under
+ * collation (regex_cases), in the current context, or false.
+ */
+bool
+tess_regexp_test_cases(Oid collation, const char *pattern, int pattern_len, uint32 (**rows)[3],
+					   Size *nrows)
+{
+	return regex_cases(collation, pattern, pattern_len, CurrentMemoryContext, rows, nrows);
+}
+
 static uint32
 regex_key_hash(const void *key, Size keysize)
 {
@@ -401,7 +601,8 @@ regex_key_match(const void *left, const void *right, Size keysize)
 	const RegexKey *b = right;
 
 	return a->hash != b->hash || a->collation != b->collation || a->use != b->use ||
-		a->pattern_len != b->pattern_len || a->replacement_len != b->replacement_len ||
+		a->icase != b->icase || a->pattern_len != b->pattern_len ||
+		a->replacement_len != b->replacement_len ||
 		memcmp(a->pattern, b->pattern, a->pattern_len) != 0 ||
 		memcmp(a->replacement, b->replacement, a->replacement_len) != 0;
 }
@@ -434,17 +635,21 @@ regex_evict(RegexEntry *keep)
 
 /*
  * The entry of a pattern and a replacement for a use under a collation,
- * made when missing, the most recently used now. The copies of its key
- * come first and are freed if the hash table cannot take the entry, so a
- * failure leaks nothing.
+ * with regard to case or without it (icase), made when missing, the most
+ * recently used now; one without regard to case under a collation whose
+ * cases Tessera does not give the crate marked left to the core's
+ * function as it is made (regex_cases_given). The mark and the copies of
+ * its key come first, and the copies are freed if the hash table cannot
+ * take the entry, so a failure leaks nothing.
  */
 static RegexEntry *
-regex_entry(Oid collation, RegexUse use, const char *pattern, int pattern_len,
+regex_entry(Oid collation, RegexUse use, bool icase, const char *pattern, int pattern_len,
 			const char *replacement, int replacement_len)
 {
 	RegexKey	key;
 	RegexEntry *entry;
 	char	   *copy;
+	bool		left;
 
 	if (regex_cache == NULL)
 	{
@@ -458,12 +663,14 @@ regex_entry(Oid collation, RegexUse use, const char *pattern, int pattern_len,
 		regex_cache = hash_create("Tessera patterns of regular expressions", 64, &ctl,
 								  HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
 	}
-	key.hash = hash_combine(hash_combine(murmurhash32(collation), murmurhash32(use)),
+	key.hash = hash_combine(hash_combine(murmurhash32(collation),
+										 murmurhash32((uint32) use << 1 | icase)),
 							hash_combine(hash_bytes((const unsigned char *) pattern, pattern_len),
 										 hash_bytes((const unsigned char *) replacement,
 													replacement_len)));
 	key.collation = collation;
 	key.use = use;
+	key.icase = icase;
 	key.pattern_len = pattern_len;
 	key.replacement_len = replacement_len;
 	key.pattern = pattern;
@@ -474,6 +681,7 @@ regex_entry(Oid collation, RegexUse use, const char *pattern, int pattern_len,
 		dlist_move_head(&regex_order, &entry->order);
 		return entry;
 	}
+	left = icase && !regex_cases_given(collation);
 	copy = MemoryContextAlloc(TopMemoryContext, Max(pattern_len + replacement_len, 1));
 	memcpy(copy, pattern, pattern_len);
 	memcpy(copy + pattern_len, replacement, replacement_len);
@@ -489,7 +697,7 @@ regex_entry(Oid collation, RegexUse use, const char *pattern, int pattern_len,
 	}
 	entry->core_rows = 0;
 	entry->regex = NULL;
-	entry->refused = false;
+	entry->refused = left;
 	entry->memory = sizeof(RegexEntry) + pattern_len + replacement_len;
 	dlist_push_head(&regex_order, &entry->order);
 	regex_counts[REGEX_ENTRIES]++;
@@ -500,25 +708,45 @@ regex_entry(Oid collation, RegexUse use, const char *pattern, int pattern_len,
 
 /*
  * The entry's compiled value, as its use compiles it, a match's with its
- * empty replacement, or its mark that the crate refused the pattern. The
- * value is compiled first and stored after, with no call between that can
- * fail, so a failure leaks nothing.
+ * empty replacement, or its mark that the crate refused the pattern.
+ * Without regard to case, the pattern is compiled by its table of cases
+ * under the entry's collation (regex_cases), made in context and freed
+ * once compiled, so the compiled value keeps nothing of it; where the
+ * table has a case that is not a Unicode scalar value, the entry is marked
+ * left to the core's function with no value compiled. The value is
+ * compiled first and stored after, with no call between that can fail, so
+ * a failure leaks nothing.
  */
 static TessStatusCode
-regex_compile(RegexEntry *entry, TessStatus *status)
+regex_compile(RegexEntry *entry, MemoryContext context, TessStatus *status)
 {
+	TessRegexCollation collation = {.struct_size = sizeof(TessRegexCollation)};
+	RegexCase  *cases = NULL;
+	uint32		flags = 0;
 	TessRegex  *regex;
 	Size		memory;
 	TessStatusCode code;
 
-	/* With regard to case, no flag: no collation's facts are read. */
+	if (entry->key.icase)
+	{
+		if (!regex_cases(entry->key.collation, entry->key.pattern, entry->key.pattern_len, context,
+						 &cases, &collation.ncases))
+		{
+			entry->refused = true;
+			return TESS_OK;
+		}
+		collation.cases = (const uint32 (*)[3]) cases;
+		flags = TESS_REGEX_CASE_INSENSITIVE;
+	}
 	if (entry->key.use == REGEX_USE_FILTER)
-		code = tess_regex_compile_filter(entry->key.pattern, entry->key.pattern_len, 0, NULL,
-										 &regex, &memory, status);
+		code = tess_regex_compile_filter(entry->key.pattern, entry->key.pattern_len, flags,
+										 &collation, &regex, &memory, status);
 	else
 		code = tess_regex_compile(entry->key.pattern, entry->key.pattern_len,
-								  entry->key.replacement, entry->key.replacement_len, 0,
-								  NULL, &regex, &memory, status);
+								  entry->key.replacement, entry->key.replacement_len, flags,
+								  &collation, &regex, &memory, status);
+	if (cases != NULL)
+		pfree(cases);
 	if (code != TESS_OK)
 		return code;
 	entry->regex = regex;
@@ -585,16 +813,17 @@ regex_call_budget(void)
 /*
  * Start a step over a call whose column is argument 0 and pattern argument
  * 1, and, for a replacement's use, whose replacement is argument 2: the
- * entry of the pattern for the use, made when missing, and compiled once
- * the core has computed the setting's rows of it. No entry where the
- * crate's answers are not the core's, a server not in UTF-8 or a call
- * without a collation, nor for a key past REGEXP_KEY_LONGEST bytes, nor
- * where the call's other arguments leave it to the core's function, taken
- * false. A failure to compile is the code returned, with the call's status;
- * regex_step_end follows in either case.
+ * entry of the pattern for the use, with regard to case or without it
+ * (icase), made when missing, and compiled once the core has computed the
+ * setting's rows of it. No entry where the crate's answers are not the
+ * core's, a server not in UTF-8 or a call without a collation, nor for a
+ * key past REGEXP_KEY_LONGEST bytes, nor where the call's other arguments
+ * leave it to the core's function, taken false. A failure to compile is the
+ * code returned, with the call's status; regex_step_end follows in either
+ * case.
  */
 static TessStatusCode
-regex_step_start(RegexStep *step, TessFunctionCall *call, RegexUse use, bool taken)
+regex_step_start(RegexStep *step, TessFunctionCall *call, RegexUse use, bool icase, bool taken)
 {
 	const char *pattern;
 	const char *replacement = "";
@@ -612,11 +841,11 @@ regex_step_start(RegexStep *step, TessFunctionCall *call, RegexUse use, bool tak
 	if (!taken || GetDatabaseEncoding() != PG_UTF8 || !OidIsValid(call->inputcollid) ||
 		pattern_len > REGEXP_KEY_LONGEST || replacement_len > REGEXP_KEY_LONGEST)
 		return TESS_OK;
-	step->entry = regex_entry(call->inputcollid, use, pattern, pattern_len, replacement,
+	step->entry = regex_entry(call->inputcollid, use, icase, pattern, pattern_len, replacement,
 							  replacement_len);
 	if (step->entry->regex == NULL && !step->entry->refused &&
 		step->entry->core_rows >= regex_compile_rows())
-		return regex_compile(step->entry, call->status);
+		return regex_compile(step->entry, call->context, call->status);
 	return TESS_OK;
 }
 
@@ -1254,13 +1483,13 @@ read_flags(Datum flags, bool *every, bool *icase)
  * core function reads them (textregexreplace, textregexreplace_extended):
  * *start, the characters before the first search, the start less one, and
  * *n, the match to replace, 0 for every one: the count where the form has
- * one, else 0 for the flag g and 1 without it. False where the core's
- * function computes the rows: flags the step does not take (read_flags),
- * a start below 1 and a count below 0, of which it raises the errors, and
- * flags whose case does not matter.
+ * one, else 0 for the flag g and 1 without it; and *icase, whether its
+ * flags make case not matter. False where the core's function computes the
+ * rows: flags the step does not take (read_flags), a start below 1 and a
+ * count below 0, of which it raises the errors.
  */
 static bool
-replace_form(const TessFunctionCall *call, Size *start, Size *n)
+replace_form(const TessFunctionCall *call, Size *start, Size *n, bool *icase)
 {
 	Oid			funcid = call->function->funcid;
 	int32		first = 1;
@@ -1278,9 +1507,8 @@ replace_form(const TessFunctionCall *call, Size *start, Size *n)
 		funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT)
 	{
 		bool		every = false;
-		bool		icase;
 
-		if (!read_flags(call->args[call->nargs - 1].scalar, &every, &icase) || icase)
+		if (!read_flags(call->args[call->nargs - 1].scalar, &every, icase))
 			return false;
 		/* Of the form without a count; a count given wins over g. */
 		if (funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT && every)
@@ -1295,8 +1523,9 @@ replace_form(const TessFunctionCall *call, Size *start, Size *n)
  * regexp_replace of a string column by a pattern and a replacement that
  * are scalars, and its forms with flags, a start and a count that are
  * scalars too, the count of the call's arguments its function's: by the
- * crate, a word at a time, once the entry's pattern is compiled, where the
- * form's arguments are taken (replace_form), as they always are of
+ * crate, a word at a time, once the entry's pattern is compiled, with
+ * regard to case or, of flags whose last of i and c is i, without it,
+ * where the form's arguments are taken (replace_form), as they always are of
  * regexp_replace(text, text, text), whose call reads none; by the core's
  * function, a row at a time, otherwise.
  */
@@ -1306,6 +1535,7 @@ regexp_replace_evaluate(TessFunctionCall *call)
 	RegexStep	step;
 	Size		start = 0;
 	Size		n = 1;
+	bool		icase = false;
 	bool		taken = true;
 	TessStatusCode code;
 
@@ -1321,8 +1551,8 @@ regexp_replace_evaluate(TessFunctionCall *call)
 			return tess_call_invalid(call, "regexp_replace takes a column and scalars: a pattern, "
 									 "a replacement and the flags, start and count of its form");
 	if (call->function->funcid != F_REGEXP_REPLACE_TEXT_TEXT_TEXT)
-		taken = replace_form(call, &start, &n);
-	code = regex_step_start(&step, call, REGEX_USE_REPLACE, taken);
+		taken = replace_form(call, &start, &n, &icase);
+	code = regex_step_start(&step, call, REGEX_USE_REPLACE, icase, taken);
 	step.start = start;
 	step.n = n;
 	/* A start of 1 and the first match: the find of today, with its check of a held literal. */
@@ -1510,8 +1740,9 @@ match_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out,
  * subscript by a scalar, the argument after their own, and
  * substring(text FROM text), of a string column by a pattern that is a
  * scalar, an entry they share: by the crate, a word at a time, once the
- * entry's pattern is compiled with its groups, where the flags are taken
- * (read_flags) and case matters, regexp_match each row's array, its
+ * entry's pattern is compiled with its groups, with regard to case or,
+ * of flags whose last of i and c is i, without it, where the flags are
+ * taken (read_flags), regexp_match each row's array, its
  * subscript the text of piece n and substring that of its first piece,
  * the group 1 or the match of a pattern without groups; by the core's
  * function, a row at a time, otherwise: regexp_match_no_flags or
@@ -1542,8 +1773,8 @@ regexp_match_evaluate(TessFunctionCall *call)
 			tess_text_is_column(call, position) != (position == 0))
 			return tess_call_invalid(call, "regexp_match and substring take a column and a pattern, "
 									 "regexp_match its flags and a subscript one more scalar");
-	taken = own == 2 || (read_flags(call->args[2].scalar, NULL, &icase) && !icase);
-	code = regex_step_start(&step, call, REGEX_USE_MATCH, taken);
+	taken = own == 2 || read_flags(call->args[2].scalar, NULL, &icase);
+	code = regex_step_start(&step, call, REGEX_USE_MATCH, icase, taken);
 	/* substring's piece: the group 1, or the match of a pattern without groups. */
 	step.piece = 1;
 	if (call->nargs == own + 1)
@@ -1576,7 +1807,8 @@ filter_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out
 	Assert(step->entry->key.use == REGEX_USE_FILTER);
 	masks->rows.bits[w->word] = rows;
 	code = tess_text_regexp_filter(step->entry->regex, w->arg,
-								   funcid == F_TEXTREGEXNE || funcid == F_BPCHARREGEXNE,
+								   funcid == F_TEXTREGEXNE || funcid == F_BPCHARREGEXNE ||
+								   funcid == F_TEXTICREGEXNE || funcid == F_BPCHARICREGEXNE,
 								   &masks->rows, w->word, w->scratch, w->nscratch, step->budget,
 								   &masks->rest, &masks->unfinished, step->call->status);
 	if (code != TESS_OK)
@@ -1592,17 +1824,19 @@ filter_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out
 }
 
 /*
- * ~ and !~ of a string column and regexp_like by a pattern that is a
- * scalar, and regexp_like's form with flags, a scalar too: by the crate, a
- * word at a time, once the entry's pattern is compiled for a filter, where
- * the flags are taken (read_flags) and case matters; by the core's
- * function, a row at a time, otherwise.
+ * ~, !~, ~* and !~* of a string column and regexp_like by a pattern that
+ * is a scalar, and regexp_like's form with flags, a scalar too: by the
+ * crate, a word at a time, once the entry's pattern is compiled for a
+ * filter, with regard to case or, of ~*, !~* and flags whose last of i and
+ * c is i, without it, where the flags are taken (read_flags); by the
+ * core's function, a row at a time, otherwise.
  */
 static TessStatusCode
 regexp_filter_evaluate(TessFunctionCall *call)
 {
 	RegexStep	step;
-	bool		icase = false;
+	Oid			funcid;
+	bool		icase;
 	bool		taken;
 	TessStatusCode code;
 
@@ -1616,8 +1850,11 @@ regexp_filter_evaluate(TessFunctionCall *call)
 			tess_text_is_column(call, position) != (position == 0))
 			return tess_call_invalid(call, "a filter by a regular expression takes a column and a "
 									 "pattern, regexp_like its flags too");
-	taken = call->nargs == 2 || (read_flags(call->args[2].scalar, NULL, &icase) && !icase);
-	code = regex_step_start(&step, call, REGEX_USE_FILTER, taken);
+	funcid = call->function->funcid;
+	icase = funcid == F_TEXTICREGEXEQ || funcid == F_TEXTICREGEXNE ||
+		funcid == F_BPCHARICREGEXEQ || funcid == F_BPCHARICREGEXNE;
+	taken = call->nargs == 2 || read_flags(call->args[2].scalar, NULL, &icase);
+	code = regex_step_start(&step, call, REGEX_USE_FILTER, icase, taken);
 	if (code == TESS_OK)
 		code = step_rows(&step, filter_call);
 	regex_step_end(&step);

@@ -78,7 +78,8 @@ jobs:
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
       # The locales of libc for a language and Turkish, which a runner of
       # Ubuntu may lack, made before any cluster, so that its initdb
-      # imports them and the comparison of pg-regex asks under them.
+      # imports them, the suites and the random queries ask under them,
+      # and the comparison of pg-regex too.
       - name: Locales of libc
         run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
       # The pinned build is CI's own; a build of each night's master would
@@ -172,6 +173,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config lcov
+      # As in the job postgres: the locales of libc the random queries ask
+      # under.
+      - name: Locales of libc
+        run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
       - name: Address space for ASan
         run: sudo sysctl vm.mmap_rnd_bits=28
       - uses: actions/cache@v4
@@ -313,6 +318,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
+      # As in the job postgres: the locales of libc the suites ask under.
+      - name: Locales of libc
+        run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
       - name: Address space for ASan
         run: sudo sysctl vm.mmap_rnd_bits=28
       - uses: actions/cache@v4
