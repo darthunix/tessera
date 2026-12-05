@@ -634,7 +634,7 @@
 
 ## 3. The count
 
-- [ ] 3.1 The design's measurement plan on an idle machine, after the
+- [x] 3.1 The design's measurement plan on an idle machine, after the
       maintainer's word, on PostgreSQL 19rc2 built for release: the run
       that builds both sides and measures nothing, which ends with its
       expected error; the four counts of three cases each against the
