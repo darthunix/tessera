@@ -351,7 +351,8 @@ DROP FUNCTION readers_of(text, text);
 -- A COPY to a Parquet file cancelled while it writes, at the top and
 -- inside an EXCEPTION block, and one whose backend another session ends
 -- by pg_terminate_backend while it writes: each leaves the old file at
--- the target and no temporary file, and the next copy writes its file.
+-- the target, no temporary file and no writer alive, and the next copy
+-- writes its file.
 -- The errors that leave the target are parquet_copy's.
 \set copy_dir :abs_builddir '/results/parquet_copy_cancel'
 \set target :copy_dir '/target.parquet'
@@ -359,6 +360,8 @@ CREATE FUNCTION parquet_test_fresh_dir(text) RETURNS void
     AS :'parquet_test', 'tessera_parquet_test_fresh_dir' LANGUAGE C STRICT;
 CREATE FUNCTION parquet_test_hold(text, text) RETURNS void
     AS :'parquet_test', 'tessera_parquet_test_hold' LANGUAGE C;
+CREATE FUNCTION parquet_test_writers() RETURNS bigint
+    AS :'parquet_test', 'tessera_parquet_test_writers' LANGUAGE C STRICT;
 -- The temporary files in a directory: the names that begin with a dot.
 CREATE FUNCTION temporaries(dir text) RETURNS bigint LANGUAGE sql AS $$
     SELECT count(*) FROM pg_ls_dir(dir) f WHERE f LIKE '.%'
@@ -404,11 +407,13 @@ SELECT loop_turns(:'loop_module', 'parquet copy write',
 SELECT interrupt_loop(:'loop_module', 'parquet copy write', 2, false, false);
 COPY (SELECT 2 AS a) TO :'target' (FORMAT parquet);
 SELECT interrupt_loop(:'loop_module', NULL, 0, false, false);
-SELECT a, temporaries(:'copy_dir') AS temporaries FROM t_target;
+SELECT a, temporaries(:'copy_dir') AS temporaries, parquet_test_writers() AS writers
+FROM t_target;
 -- And inside an EXCEPTION block.
 SELECT loop_cancelled(:'loop_module', 'parquet copy write',
     format('COPY (SELECT 2 AS a) TO %L (FORMAT parquet)', :'target'), 2) AS cancelled;
-SELECT a, temporaries(:'copy_dir') AS temporaries FROM t_target;
+SELECT a, temporaries(:'copy_dir') AS temporaries, parquet_test_writers() AS writers
+FROM t_target;
 -- Ended: a second session, a psql of this server's in the background,
 -- holds at the first turn, its temporary file made; this one finds it
 -- waiting and ends it.
@@ -428,8 +433,8 @@ SELECT a, temporaries(:'copy_dir') AS temporaries FROM t_target;
 COPY (SELECT 4 AS a) TO :'target' (FORMAT parquet);
 SELECT a, temporaries(:'copy_dir') AS temporaries FROM t_target;
 DROP FOREIGN TABLE t_target;
-DROP FUNCTION parquet_test_fresh_dir(text), parquet_test_hold(text, text), temporaries(text),
-    held_backend(), exited(int);
+DROP FUNCTION parquet_test_fresh_dir(text), parquet_test_hold(text, text),
+    parquet_test_writers(), temporaries(text), held_backend(), exited(int);
 DROP FUNCTION loop_turns(text, text, text), loop_cancelled(text, text, text, integer, boolean),
     loop_flagged(text, text, text), loop_cancelled_everywhere(text, text, text),
     workers_launched(text);

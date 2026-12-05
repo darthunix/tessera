@@ -67,6 +67,7 @@ PG_FUNCTION_INFO_V1(tessera_parquet_test_windows);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_asks);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_bytes);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_holds);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_writers);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_point);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_every_row);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace_in_worker);
@@ -693,6 +694,22 @@ Datum
 tessera_parquet_test_holds(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_INT64((int64) holds_alive());
+}
+
+/*
+ * parquet_test_writers(): the writers of COPY alive in this backend,
+ * counted by tessera_parquet's library.
+ */
+Datum
+tessera_parquet_test_writers(PG_FUNCTION_ARGS)
+{
+	static uint64 (*writers) (void) = NULL;
+
+	if (writers == NULL)
+		writers = (uint64 (*) (void)) load_external_function("$libdir/tessera_parquet",
+															  "tess_parquet_test_writers",
+															  true, NULL);
+	PG_RETURN_INT64((int64) writers());
 }
 
 /* A row of parquet_test_bytes: a column's bytes of a row, as one ask gave it. */

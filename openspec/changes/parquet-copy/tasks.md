@@ -125,7 +125,7 @@ The words used below:
       and of `pg_terminate_backend` that leave the target, skipped as
       `parquet_cancel` skips in a build without injection points.
       Check: `make installcheck`
-- [ ] 3.5 The contract's checks: each `pending` of `contract.md`
+- [x] 3.5 The contract's checks: each `pending` of `contract.md`
       replaced by its check, the suite's marks and the tests above, and
       the agent reviews it names, with their reports kept for the pull
       request. Check: `.github/scripts/check-specs.sh`

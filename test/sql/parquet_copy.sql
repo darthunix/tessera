@@ -25,6 +25,8 @@ CREATE FUNCTION parquet_test_raw_text(bytea) RETURNS text
     AS :'parquet_test', 'tessera_parquet_test_raw_text' LANGUAGE C STRICT;
 CREATE FUNCTION parquet_test_schema(text) RETURNS text
     AS :'parquet_test', 'tessera_parquet_test_schema' LANGUAGE C STRICT;
+CREATE FUNCTION parquet_test_writers() RETURNS bigint
+    AS :'parquet_test', 'tessera_parquet_test_writers' LANGUAGE C STRICT;
 CREATE SERVER pq FOREIGN DATA WRAPPER tessera_parquet;
 
 -- The SQLSTATE a statement raises, or ok: the paths of the files, which
@@ -482,14 +484,16 @@ SELECT differ_off_on('TABLE rolled', 'TABLE t') AS rows_differ;
 -- spec: parquet-copy/An error or a cancel leaves the target
 -- An error leaves the target as it was: a value refused after the first
 -- group of rows was written, at the top and inside an EXCEPTION block,
--- and a temporary file the server may not create, inside such a block;
--- the cancels and the end of a backend are parquet_cancel's.
+-- and a temporary file the server may not create, inside such a block,
+-- and no writer is left alive; the cancels and the end of a backend are
+-- parquet_cancel's.
 \set kept :dir '/kept.parquet'
 COPY (SELECT a, b FROM t) TO :'kept' (FORMAT parquet);
 CREATE FOREIGN TABLE kept (a int, b text) SERVER pq OPTIONS (files :'kept');
 COPY (SELECT CASE WHEN g < 1100000 THEN date '2000-01-01' ELSE 'infinity' END AS d
       FROM generate_series(1, 1100000) g) TO :'kept' (FORMAT parquet);
-SELECT differ_off_on('TABLE kept', 'TABLE t') AS rows_differ, temporaries(:'dir') AS temporaries;
+SELECT differ_off_on('TABLE kept', 'TABLE t') AS rows_differ, temporaries(:'dir') AS temporaries,
+       parquet_test_writers() AS writers;
 DO $$
 BEGIN
     EXECUTE format($c$COPY (SELECT CASE WHEN g < 1100000 THEN date '2000-01-01'
@@ -499,7 +503,8 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'caught %', SQLSTATE;
 END $$;
-SELECT differ_off_on('TABLE kept', 'TABLE t') AS rows_differ, temporaries(:'dir') AS temporaries;
+SELECT differ_off_on('TABLE kept', 'TABLE t') AS rows_differ, temporaries(:'dir') AS temporaries,
+       parquet_test_writers() AS writers;
 SELECT parquet_test_fresh_dir(:'dir' || '/closed');
 SELECT parquet_test_set_mode(:'dir' || '/closed', 320);
 DO $$
@@ -510,7 +515,7 @@ EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'caught %', SQLSTATE;
 END $$;
 SELECT parquet_test_set_mode(:'dir' || '/closed', 448);
-SELECT files(:'dir' || '/closed') AS nothing_left;
+SELECT files(:'dir' || '/closed') AS nothing_left, parquet_test_writers() AS writers;
 -- The session's next copy writes its file.
 COPY (SELECT a * 2 AS a, b FROM t) TO :'kept' (FORMAT parquet);
 SELECT differ_off_on('TABLE kept', 'SELECT a * 2, b FROM t') AS rows_differ,
@@ -615,7 +620,7 @@ DROP ROLE parquet_copy_reader, parquet_copy_writer;
 DROP FUNCTION copy_state(text, text, text), sqlstate_of(text), files(text),
     temporaries(text), differ(text, text), differ_off_on(text, text),
     explain_lines(text, text, text), copy_twice(), by_version(text, text),
-    parquet_test_schema(text),
+    parquet_test_schema(text), parquet_test_writers(),
     parquet_test_fresh_dir(text), parquet_test_mode(text),
     parquet_test_set_mode(text, int), parquet_test_symlink(text, text),
     parquet_test_fifo(text), parquet_test_raw_text(bytea);

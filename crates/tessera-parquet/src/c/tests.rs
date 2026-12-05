@@ -2387,6 +2387,18 @@ fn finish(writer: *mut WriterHandle) -> Result<Vec<u8>, String> {
 }
 
 #[test]
+fn the_writers_alive_are_counted() {
+    let names = fields_of(&[("i", oid::INT8)]);
+    let start = tess_parquet_test_writers();
+    let writer = writer_of(&names, COMPRESSION_SNAPPY).unwrap();
+    assert_eq!(tess_parquet_test_writers(), start + 1);
+    assert!(writer_of(&names, 99).is_err());
+    assert_eq!(tess_parquet_test_writers(), start + 1, "none for a failure");
+    unsafe { tess_parquet_writer_free(writer) };
+    assert_eq!(tess_parquet_test_writers(), start);
+}
+
+#[test]
 fn a_file_written_through_the_c_entries_reads_back() {
     let names = fields_of(&[("i", oid::INT8), ("t", oid::TEXT)]);
     for compression in [COMPRESSION_SNAPPY, COMPRESSION_UNCOMPRESSED] {

@@ -1599,8 +1599,36 @@ pub extern "C" fn tess_parquet_test_holds() -> u64 {
     HOLDS.with(std::cell::Cell::get)
 }
 
+thread_local! {
+    /// The writers of this thread, a backend's in PostgreSQL, made and not
+    /// yet freed: what [`tess_parquet_test_writers`] counts.
+    static WRITERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// A writer of a Parquet file, as `TessParquetWriter`.
 pub struct WriterHandle(Writer);
+
+impl WriterHandle {
+    fn new(writer: Writer) -> Self {
+        WRITERS.with(|writers| writers.set(writers.get() + 1));
+        Self(writer)
+    }
+}
+
+impl Drop for WriterHandle {
+    fn drop(&mut self) {
+        WRITERS.with(|writers| writers.set(writers.get() - 1));
+    }
+}
+
+/// The writers of [`tess_parquet_writer_new`] made on this thread and not
+/// yet freed, so that a test sees a failed `COPY` leave none. Counted on
+/// each thread, since a PostgreSQL backend is one, so that tests on other
+/// threads do not move it.
+#[unsafe(no_mangle)]
+pub extern "C" fn tess_parquet_test_writers() -> u64 {
+    WRITERS.with(std::cell::Cell::get)
+}
 
 /// A column of the rows written, as `TessParquetField`.
 #[repr(C)]
@@ -1733,7 +1761,7 @@ pub unsafe extern "C" fn tess_parquet_writer_new(
                 return Err(broken("a null output"));
             }
             let writer = Writer::new(&fields, compression, server_utf8)?;
-            put(out, Box::into_raw(Box::new(WriterHandle(writer))))
+            put(out, Box::into_raw(Box::new(WriterHandle::new(writer))))
         })
     }
 }

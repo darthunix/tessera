@@ -106,6 +106,7 @@ tess_parquet_test_panic                  constant
 tess_parquet_test_rewrite                accepted  A7
 tess_parquet_test_schema                 accepted  A7
 tess_parquet_test_write                  accepted  A7
+tess_parquet_test_writers                constant
 tess_parquet_text                        batch     A4
 tess_parquet_text_size                   batch     A2 A4
 tess_parquet_values                      batch     A2

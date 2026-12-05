@@ -701,15 +701,18 @@ back, remove the module from `shared_preload_libraries`.
   reach, each file read back through the wrapper with Tessera off and
   on, each rule of the core compared with the core's `COPY`; one table
   of 2.1 million rows shared by the scenarios of groups, copied whole
-  and by a query ordered by its key.
+  and by a query ordered by its key; after each error, the temporary
+  files and the writers alive, which the writer's library counts in
+  each backend.
 - `crates/tessera-parquet/src/write/tests.rs`: the property test of
   the round trip, the marks of the footer, the groups by rows, by
   memory and past the last, the codecs and statistics, the refusals.
 - `test/sql/parquet_cancel.sql`: a copy cancelled at a turn of the
   loop that writes its bytes, at the top and inside an `EXCEPTION`
   block, and one held at that loop in a second session, a `psql` in the
-  background, and ended by `pg_terminate_backend`; the suite runs only
-  on a build with injection points.
+  background, and ended by `pg_terminate_backend`, each followed by the
+  temporary files and, but after the end, the writers alive; the suite
+  runs only on a build with injection points.
 - `crates/tessera-parquet/src/c/tests.rs`: the entry points and their
-  statuses, under Miri in CI.
+  statuses, and the count of the writers alive, under Miri in CI.
 - `crates/tessera-parquet/src/write/proofs.rs`: Kani's proofs.
