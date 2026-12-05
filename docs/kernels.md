@@ -505,13 +505,19 @@ time:
   scratch, scratch_words, budget, length, non_nulls, rest, unfinished,
   given_up, status)`: as the find, for the matches searched from
   `start`, the characters of each string before its first search, and
-  of them for match `n`, from 1, or for every match for 0. Each string
-  is searched and sized in turn: for `n` of 1 or more its answer is kept
-  in the compiled pattern, and for 0 its length is counted by replacing
-  every match. `given_up` gets the rows whose string passed its own
-  budget of work in the crate, which no budget of a call finishes; the
-  rows answered are those in `non_nulls` and in none of `rest`,
-  `unfinished` and `given_up`.
+  of them for match `n`, from 1, or for every match for 0. For `n` of 1
+  the strings go in parts of 1, 1, 2, 4 and on, each searched by the
+  crate's search of the first match of a batch from a start
+  (`Regex::find_batch_from`) and then sized, as the find does from the
+  first character, until a part is not finished; for any other `n` each
+  string is searched and sized in turn. For `n` of 1 or more the
+  answers are kept in the compiled pattern, and for 0 each length is
+  counted by replacing every match.
+  So a call whose lowest row in `unfinished` is its first string spent
+  its whole budget on that string. `given_up` gets the rows whose string
+  passed its own budget of work in the crate, which no budget of a call
+  finishes; the rows answered are those in `non_nulls` and in none of
+  `rest`, `unfinished` and `given_up`.
 - `tess_text_regexp_write_from(regex, column, rows, word, start, n,
   scratch, scratch_words, budget, length, buffer, buffer_len, ends,
   status)`: the results of `rows`, the rows the last find from a start
@@ -587,10 +593,11 @@ other rows kept. A form of `regexp_replace` with a start other than 1, a
 count other than 1, or the flag `g` without a count (every match) calls
 the find from a start and its write, a pair over the rows of one call,
 the word's scratch area kept from the find to its write: that find
-searches and sizes each string in turn, so the first string of a call of
-it that finished none took a whole budget alone and goes to the core's
-function with no call over it alone, and so does a string it gives up
-past its own budget of work. The step checks for interrupts before each
+searches and sizes its first string before any other, so the first
+string of a call of it that finished none took a whole budget alone and
+goes to the core's function with no call over it alone, and so does a
+string it gives up past its own budget of work.
+The step checks for interrupts before each
 call of the crate, a write among them (the loop "regexp word"), before
 each row it gives to the core's function ("regexp core row"), before it
 unpacks each compressed or external value ("regexp unpack"), and before

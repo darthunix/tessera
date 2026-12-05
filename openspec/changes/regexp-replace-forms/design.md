@@ -124,7 +124,10 @@ The core's functions, in `src/backend/utils/adt/regexp.c` and
    │     write, as today                            │
    │   else, one scratch area kept through both:    │
    │   tess_text_regexp_find_from(start - 1, N)     │
-   │     N of 1 or more: the Nth match of each      │
+   │     N of 1: the first match, the strings in    │
+   │       parts of 1, 1, 2, 4 and on, kept in the  │
+   │       compiled value                           │
+   │     N of 2 or more: the Nth match of each      │
    │       string, kept in the compiled value       │
    │     N of 0: the length of every match replaced │
    │   the rows a call did not finish: the turn,    │
@@ -154,6 +157,13 @@ The core's functions, in `src/backend/utils/adt/regexp.c` and
    the next place: the match's end, one character further after an
    empty match, none past the end; the call's budget spent:
    BudgetSpent; the string's own: GaveUp
+
+ the crate, for the first match of a batch from a start
+   Regex::find_batch_from(strings, start, scratch, answers, budget)
+     │  for each string, the byte where the start's character begins
+     ▼
+   the search of find_batch from that byte: the first match, as
+   next_match gives it, with no marks kept for a next search
 ```
 
 ## Decisions
@@ -210,7 +220,11 @@ batch; `regexp_replace(text, text, text)` has none, and its call goes
 to the find of today past them. A start of 1 and an `N` of 1 are the
 form without flags: the step calls the find of today, whose call over
 a batch keeps its check of a literal every match holds over sixteen
-strings. Every other start and `N` go to the find from a start.
+strings. Every other start and `N` go to the find from a start. There
+an `N` of 1 is the first match from the start, which the crate finds
+for a batch of strings at once, as the find of today does from the
+first character; an `N` of 2 or more, and every match, are searched a
+string at a time.
 
 ### The cache: one use with regexp_replace of three arguments
 
@@ -255,6 +269,17 @@ impl Regex {
     pub fn find_batch(
         &self,
         haystacks: &[&[u8]],
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+        budget: &mut u64,
+    ) -> Result<usize, CallError>;
+
+    /// The first match of each string from its character `start` on,
+    /// as `matches` gives it, within `budget` steps as `find_batch`.
+    pub fn find_batch_from(
+        &self,
+        haystacks: &[&[u8]],
+        start: usize,
         scratch: &mut [u64],
         answers: &mut [Captures],
         budget: &mut u64,
@@ -329,7 +354,36 @@ to `n + 1` matches, so a call over a batch would need room for an
 unbounded number of answers, which a call cannot take; the state of
 one string's search lies on the caller's stack. The cost is a call a
 match, which needs no setup but the walk's start state. `find_batch`
-stays for the first match of a batch.
+stays for the first match of a batch, and `find_batch_from` gives the
+first match of a batch from a start.
+
+Why a search of the first match from a start apart from `matches`:
+`regexp_replace` with a start and without `g` asks the first match
+alone. Through `matches` each string paid the setup of a search of
+every match: the walk back that marks every start, the clearing of
+the words of the marks and the look up them, a check of the budget
+before each unit, a call a string and a sizing a string. Over the
+family's addresses that was some 1 250 instructions a row more than
+the first match of `find_batch` over the same strings, which brought a
+start of 9 to the core's cycles. `find_batch_from` is the search of
+`find_batch` from the byte of the start: for each string, the count of
+the characters before the start, a step a byte it passes, then the
+same units from that byte, the leftmost start found by the walk back
+down to it, with no mark. Its first match is the first `next_match`
+gives, as the property tests and the corpus check. Its bound is
+`find_batch`'s grown by a step a byte of the strings, and it checks
+the budget once where what is left covers that, as `find_batch` does.
+`^` has no match from a start past 0, and from 0 the call is
+`find_batch` itself.
+
+The place of a search is a type of its own, the first byte or a
+character, so that the search of the first byte keeps its code: the
+place there is a constant, and `find_batch`'s walks are those of
+before, instruction for instruction. The search from a character is a
+call a string, also where the budget covers the batch: inlined into
+the loop over the strings, which then holds the character, its walks
+kept four of their values on the stack, a load each a byte. Out of
+line its walks are as short as `find_batch`'s.
 
 Why the start in characters: PostgreSQL counts every start so, in
 `regexp_replace`, `regexp_instr`, `regexp_count` and `regexp_substr`;
@@ -350,6 +404,12 @@ Refused:
   the searches, which only the crate sees, and the marks of the starts
   kept between them.
 - **An `Iterator` of results**, as above.
+- **`find_batch` given a start.** Each caller of the first match from
+  the first character would pass a start of 0 and pay its branch; a
+  method of its own leaves `find_batch`'s code as it is.
+- **The first match from a start by `matches`, a string at a time**,
+  as above: the marks and a check before each unit, for an answer that
+  needs neither.
 
 ### The bound of every match: budgets for each string
 
@@ -581,7 +641,9 @@ of its work.
   the pattern a step a byte and one a string, and for each pass over the
   words a word for each 64 bytes of the strings together and one a
   string, the bound the crate documents and its tests hold), the budget
-  covers;
+  covers, and `find_batch_from` before one whose bound, so grown by a
+  step a byte of the strings for the count of the characters before
+  the start, the budget covers;
   `Replacement::length` before a string, whose most steps it knows
   before it visits a part (its step and its parts, its bytes, the
   replacement's text, and the string again for each reference to a
@@ -650,10 +712,16 @@ of its work.
   none, and a call over the rest after it would spend a whole budget on
   the same searches again, as 64 strings of 4 MB would some 30 times;
   one row a call from there wastes no budget. The find from a start
-  searches and sizes each string in turn, so a call that leaves its own
-  first row unfinished has spent its whole budget on that row alone:
-  that call is the call over the row alone, and the row goes to the
-  core with no second call.
+  searches and sizes its first string before any other, so a call that
+  leaves its own first row unfinished has spent its whole budget on
+  that row alone: that call is the call over the row alone, and the row
+  goes to the core with no second call. For the first match it takes
+  the strings in parts of 1, 1, 2, 4 and on, each part as many strings
+  as those before it, searched and then sized: a call that runs out in
+  a part throws away the searches of that part alone, at most as many
+  strings as it finished. Each part is a search of its own, which drops
+  the check of a held literal after 16 strings it refused none of, so a
+  word of 64 strings may make that check on 48 of them, not 16.
 - **A word in several calls.** When a call's budget runs out, the rest
   of the word does not go to the core. The entry point says which rows
   it did not finish, none at once where it answered every row, with no
@@ -946,12 +1014,27 @@ extern TessStatusCode tess_text_regexp_write_from(const TessRegex *regex,
                                                   TessStatus *status);
 ```
 
-- For `n` of 1 or more, the find takes each string's `n`th match by
-  `next_match` and keeps the answers of the strings it answered, in
-  their order, in the compiled value's room of 64 answers, as the find
-  of today keeps its answers, and counts the length by
-  `Replacement::length` over them. The write, given those rows, writes
-  them from that room.
+- For `n` of 1, the find takes the strings in parts of 1, 1, 2, 4 and
+  on, each part as many strings as those before it: the first matches
+  of a part by one `find_batch_from`, then their lengths by one
+  `Replacement::length`, as the find of today does for the whole word,
+  and the next part while the budget lasts. So a call that does not
+  finish its first string has spent its whole budget on it alone, which
+  the step reads so (see "The step"), and a call that runs out in a
+  part throws away the searches of that part alone, no more than the
+  strings it finished. A batch of every string at once could spend the
+  budget on the searches of the others before the first is sized, and
+  the first string alone, then all the others, could spend each later
+  call's budget on searches it throws away, a row a call. A first match
+  is never given up: its walk to the end is one walk of the string,
+  within the string's own budget of walks.
+- For `n` of 2 or more, the find takes each string's `n`th match by
+  `next_match`, a string at a time.
+- For `n` of 1 or more, the find keeps the answers of the strings it
+  answered, in their order, in the compiled value's room of 64
+  answers, as the find of today keeps its answers, and counts the
+  length by `Replacement::length` over them. The write, given those
+  rows, writes them from that room.
 - For `n` of 0, the find counts each string's length by
   `replace_every`. The write checks the buffer against the length it is
   given before it writes a byte, then runs `replace_every` again over
@@ -1621,6 +1704,10 @@ of arguments in `runtime/expr.c`. No crate gains a dependency.
   the budget, and where `pg-regex` checks it, may change, as the crate
   is not published yet; the steps charged stay as they are, so the
   default of the setting holds.
+- 2026-12-05, on a start past 1 no faster than the core: the first
+  match from a start searched by the crate for a batch of strings, as
+  the first match from the first character is, with the count of the
+  characters before the start as one more unit.
 
 ## Accepted after a count
 
@@ -1645,8 +1732,9 @@ The task that counts each stops for his word.
   walks, the count of a call's steps in every build and its check
   before each unit, `CallError::BudgetSpent` and `CallError::GaveUp`.
 - `crates/pg-regex/src/lib.rs`, `crates/pg-regex/README.md`:
-  `Regex::matches`, `Matches`, the budget of `find_batch`, their
-  documentation, the bound and the budgets, and an example of `g`.
+  `Regex::matches`, `Matches`, `Regex::find_batch_from`, the budget of
+  `find_batch`, their documentation, the bound and the budgets, and an
+  example of `g`.
 - `crates/pg-regex/src/replace.rs`: `replace_every` and the budget of
   the replacement.
 - `crates/pg-regex/src/model.rs`, `crates/pg-regex/src/count.rs`,
@@ -1666,7 +1754,8 @@ The task that counts each stops for his word.
   `tools/pg-regex-check/src/compare.rs`: the world of every match, the
   list written by hand, the live comparison.
 - `tools/pg-regex-check/src/count.rs`,
-  `tools/pg-regex-check/src/main.rs`: the count of every match.
+  `tools/pg-regex-check/src/main.rs`: the count of every match, and of
+  the first match from a start.
 - `runtime/expr.c`, `docs/expr.md`: calls of up to six arguments;
   `openspec/specs/regexp-functions/design.md`: its sentence of a
   compiler of three arguments.
@@ -1721,7 +1810,16 @@ The task that counts each stops for his word.
   by `^x` and ten `\&`; a write at the budget its sizing took, `x` by
   `^x` and 600 `\&`; the test of
   allocations, the fuzz target, unit tests of a start inside a
-  character of several bytes, at the end and past it.
+  character of several bytes, at the end and past it. The first match
+  of a batch from a start against the model's first match from it and
+  the first of `next_match`, with groups and without, by property
+  tests, and against the corpus of every match, a batch for each
+  start; starts of 0, 1, on characters of several bytes, at the count
+  and past it, `^` and `$`, by hand; its budgets from none up to its
+  work, the count of the characters as a unit, a budget that ends inside
+  the second string, the bound grown by the count covered with no check
+  and a step less checked unit by unit in the same steps; its room too
+  short, and no allocation.
 - `crates/tessera-capi/tests/text.rs`: the find from a start and its
   write over a word in the bytes form and as `Datum` values, rows not
   selected, `NULL` and compressed values, the second word of a mask,
@@ -1733,10 +1831,12 @@ The task that counts each stops for his word.
   third string, their rows not finished in their mask, and a find and
   its write as pairs over a word in two calls, the write given the rows
   each find answered and the length found, one call's budget running out
-  in the sizing after the batch's searches; under Miri too, with small
-  patterns. `crates/tessera-capi/tests/regexp_alloc.rs`: no allocation
-  in the find from a start and its write, under `--cfg
-  count_allocations`.
+  in the sizing after the batch's searches; the first match from a
+  start with a budget that ends inside the word, and with the first
+  string's own steps, which finish it alone; under Miri too, with
+  small patterns. `crates/tessera-capi/tests/regexp_alloc.rs`: no
+  allocation in the find from a start and its write, for every match,
+  the second and the first, under `--cfg count_allocations`.
 - `test/tessera_kernels_module_test.c` and
   `test/sql/kernels_module.sql`:
   `tessera_test_kernels_module_regexp_forms()` calls the step of each
@@ -1789,5 +1889,6 @@ The task that counts each stops for his word.
   start and `N`, in outputs and conditions, and a part of its queries
   with the budget of a call at 1.
 - `tools/pg-regex-check`: its tests of the world of every match and of
-  the count of every match.
+  the count of every match and of the first match from a start, its
+  calls as Tessera makes them within a budget.
 - The check of every row in builds with assertions, over all of these.

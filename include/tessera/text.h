@@ -267,12 +267,16 @@ extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
  * steps of the crate. Of regexp_replace, start is the function's start
  * less one and n its count: every value of either is valid here, so the
  * caller rejects a start below 1 and a negative count before the call,
- * as the core does. Each string is searched and sized in turn, so a call
- * whose lowest row in unfinished is the first string it searched has
- * spent its whole budget on that string; a row given up before it took a
- * part of the budget. For n of 1 or more the answers of the
- * strings answered are kept in regex; for 0 each string's length is
- * counted by replacing every match, which the write does again. Word
+ * as the core does. The first string is searched and sized before any
+ * other, so a call whose lowest row in unfinished is the first string it
+ * searched has spent its whole budget on that string; a row given up
+ * before it took a part of the budget. For n of 1 the strings go in
+ * parts of 1, 1, 2, 4 and on, each searched together and then sized
+ * together, as tess_text_regexp_find does, until a part is not finished;
+ * for any other n each string is searched and sized in turn. For
+ * n of 1 or more the answers of the strings answered are kept in regex;
+ * for 0 each string's length is counted by replacing every match, which
+ * the write does again. Word
  * `word` of given_up gets the rows whose string passed its own budget of
  * work in the crate, which no budget of a call finishes; their results
  * are not counted, nor those of the rows in unfinished, and neither are

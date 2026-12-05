@@ -260,12 +260,54 @@ fn every(
     Ok(bytes)
 }
 
+/// The first match of each of `strings` from its character `start`, by
+/// the crate's search of a batch, into the room of `compiled` in their
+/// order, and the bytes of their results, sized as [`find`] sizes them,
+/// within `budget`: the bytes, and the count of the strings sized, from
+/// the first. The strings go in parts of 1, 1, 2, 4 and on, each part as
+/// many strings as those before it, each searched and then sized. The
+/// first string goes alone: where the budget does not finish it, the
+/// call spent the whole budget on that string alone, as where each string
+/// is searched and sized in turn. A part the budget does not finish is
+/// the last, and its searches, the only work thrown away, are at most as
+/// many as the strings finished before it. A first match never passes
+/// the string's own budget of work, which holds every walk to an end, so
+/// no string is given up.
+fn first_from(
+    compiled: &mut TessRegex,
+    strings: &[&[u8]],
+    start: usize,
+    scratch: &mut [u64],
+    budget: &mut u64,
+) -> Result<(usize, usize), CallError> {
+    let (regex, replacement) = (&compiled.regex, &compiled.replacement);
+    let (mut length, mut sized) = (0_usize, 0);
+    // At most 64 strings: parts ending at 1, 2, 4 and on to 64.
+    for shift in 0..=WORD.trailing_zeros() {
+        let end = strings.len().min(1 << shift);
+        if sized == end {
+            break;
+        }
+        // A part not finished leaves nothing of the budget.
+        if *budget == 0 {
+            break;
+        }
+        let (part, answers) = (&strings[sized..end], &mut compiled.answers[sized..end]);
+        let answered = regex.find_batch_from(part, start, scratch, answers, budget)?;
+        let (bytes, done) = replacement.length(&part[..answered], &answers[..answered], budget)?;
+        length = length.saturating_add(bytes);
+        sized += done;
+    }
+    Ok((length, sized))
+}
+
 /// [`tess_text_regexp_find_from`] over a column of either form within
-/// `budget` steps of the crate, each string searched and sized in turn:
-/// the masks of [`gather`], the rows not finished, the rows given up, and
-/// the bytes of the results of the others, whose answers go to the
-/// compiled value's room in the order of their rows, no match for `n` of
-/// 0, which the write searches again.
+/// `budget` steps of the crate: the masks of [`gather`], the rows not
+/// finished, the rows given up, and the bytes of the results of the
+/// others, whose answers go to the compiled value's room in the order of
+/// their rows, no match for `n` of 0, which the write searches again. For
+/// `n` of 1 the strings are found by [`first_from`]; for any other `n`
+/// each string is searched and sized in turn.
 #[allow(clippy::too_many_arguments, reason = "the scalars of a C entry point")]
 fn find_from(
     compiled: &mut TessRegex,
@@ -282,6 +324,10 @@ fn find_from(
     let strings = &strings[..count];
     scratch_fits(strings, scratch)?;
     let in_place = present & !other;
+    if n == 1 {
+        let (length, sized) = first_from(compiled, strings, start, scratch, &mut budget)?;
+        return Ok((present, other, not_finished(in_place, sized), 0, length));
+    }
     let (mut given_up, mut answered, mut length) = (0, 0, 0_usize);
     for (index, (bit, &haystack)) in ones(in_place).zip(strings).enumerate() {
         let found = if n == 0 {
@@ -734,16 +780,21 @@ pub unsafe extern "C" fn tess_text_regexp_write(
 /// of the crate. Of `regexp_replace`, `start` is the function's start less
 /// one and `n` its count: every value of either is valid here, so the
 /// caller rejects a start below 1 and a negative count before the call,
-/// as the core does. Each string is searched and sized in turn, so a call
-/// whose lowest row in `unfinished` is the first string it searched has
-/// spent its whole budget on that string; a row given up before it took a
-/// part of the budget. For `n` of 1 or more the call keeps the answers
-/// of the strings it answered in `regex`, in the order of their rows; for
-/// 0 it counts each string's length by replacing every match, which the
-/// write does again. Word `word` of `given_up` gets the rows whose string
-/// passed its own budget of work in the crate (`CallError::GaveUp`),
-/// which no budget of a call finishes; their results are not counted, nor
-/// are those of the rows in `unfinished`. The rows the call answered, the
+/// as the core does. The first string is searched and sized before any
+/// other, so a call whose lowest row in `unfinished` is the first string
+/// it searched has spent its whole budget on that string; a row given up
+/// before it took a part of the budget. For `n` of 1 the strings go in
+/// parts of 1, 1, 2, 4 and on, each searched together, by the crate's
+/// search of the first match of a batch from a start, and then sized
+/// together, as the find does, until a part is not finished; for any
+/// other `n` each string is searched and sized in turn. For `n` of 1
+/// or more the call keeps the answers of the strings it answered in
+/// `regex`, in the order of their rows; for 0 it counts each string's
+/// length by replacing every match, which the write does again. Word
+/// `word` of `given_up` gets the rows whose string passed its own budget
+/// of work in the crate (`CallError::GaveUp`), which no budget of a call
+/// finishes; their results are not counted, nor are those of the rows in
+/// `unfinished`. The rows the call answered, the
 /// selected rows in `non_nulls` but in none of `rest`, `unfinished` and
 /// `given_up`, are those whose results [`tess_text_regexp_write_from`]
 /// then writes.

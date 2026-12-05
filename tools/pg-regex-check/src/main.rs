@@ -56,8 +56,12 @@
 //! that sizes its result and one that writes it into a buffer, named
 //! `sizing` and `write` in place of `match` and `replacement`. `--start`
 //! gives the start, a character from 1 as `regexp_replace`'s, 1 without
-//! it. Such a count is not split by the match, as a string's answer
-//! depends on its start.
+//! it. Without `--every`, `--start` counts the first match from it, as
+//! `regexp_replace` with a start and without `g` replaces it: the calls
+//! of `Regex::find_batch_from` and `Replacement::length` as Tessera makes
+//! them, over the strings of a call in parts of 1, 1, 2, 4 and on, each
+//! searched and then sized, and one `write`. Neither count is split by
+//! the match, as a string's answer depends on its start.
 //!
 //! `count --budget <steps>` gives each call over a batch of 64 strings a
 //! budget of the crate's steps, new for each call and for each of its
@@ -65,11 +69,13 @@
 //! As Tessera does, a call that runs out is followed by one from the first
 //! string it did not finish; a call of the first match over several
 //! strings that finishes none is followed by one over its first string
-//! alone, as its sizing comes after the batch's searches; and a string
-//! that a whole budget does not finish alone is given up, as one past its
-//! own budget is. Every count says how many strings were given up and how
-//! many calls a batch took; a count of steps adds the steps and words of
-//! the calls in all, which the budget is charged.
+//! alone, as its sizing comes after the batch's searches, but from a
+//! start past the first character, where the first string is searched
+//! and sized alone first; and a string that a whole budget does not
+//! finish alone is given up, as one past its own budget is. Every count
+//! says how many strings were given up and how many calls a batch took;
+//! a count of steps adds the steps and words of the calls in all, which
+//! the budget is charged.
 //!
 //! `count --compile` counts instead the cycles and instructions of
 //! compiling each pattern with the replacement as Tessera compiles them,
@@ -170,9 +176,10 @@ enum Command {
         /// of `Replacement::replace_every`, instead of the first match.
         #[arg(long, conflicts_with_all = ["filter", "compile"])]
         every: bool,
-        /// The character every match is searched from, 1 the first, as
-        /// `regexp_replace`'s start; 1 without it.
-        #[arg(long, requires = "every")]
+        /// The character the matches are searched from, 1 the first, as
+        /// `regexp_replace`'s start; 1 without it. Without `--every`, the
+        /// first match from it, by `Regex::find_batch_from`.
+        #[arg(long, conflicts_with_all = ["filter", "compile", "copy"])]
         start: Option<NonZeroUsize>,
         /// The budget of a call in the crate's steps, new for each call
         /// over a batch and for each of its passes; none without it.
@@ -287,7 +294,8 @@ fn main() -> Result<()> {
             let calls = count::Calls {
                 replacement: (!filter).then_some(replacement.as_str()),
                 // The crate counts the characters from 0.
-                every: every.then(|| start.map_or(0, |start| start.get() - 1)),
+                start: start.map_or(0, |start| start.get() - 1),
+                every,
                 budget,
             };
             // The file is there unless `--compile` or `--copy` is, which

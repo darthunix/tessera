@@ -32,6 +32,7 @@ pub struct pg_regex::Regex
 impl pg_regex::Regex
 pub fn pg_regex::Regex::find(&self, haystack: &[u8], scratch: &mut [u64], budget: &mut u64) -> core::result::Result<pg_regex::Captures, pg_regex::CallError>
 pub fn pg_regex::Regex::find_batch(&self, haystacks: &[&[u8]], scratch: &mut [u64], answers: &mut [pg_regex::Captures], budget: &mut u64) -> core::result::Result<usize, pg_regex::CallError>
+pub fn pg_regex::Regex::find_batch_from(&self, haystacks: &[&[u8]], start: usize, scratch: &mut [u64], answers: &mut [pg_regex::Captures], budget: &mut u64) -> core::result::Result<usize, pg_regex::CallError>
 pub fn pg_regex::Regex::groups(&self) -> usize
 pub fn pg_regex::Regex::matches<'a>(&'a self, haystack: &'a [u8], start: usize, scratch: &'a mut [u64], budget: &'a mut u64) -> pg_regex::Matches<'a>
 pub fn pg_regex::Regex::memory_usage(&self) -> usize

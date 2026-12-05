@@ -237,8 +237,9 @@ fn a_word_is_found_and_written_without_memory() {
 
 /// A word of strings in both forms, one compressed among the `Datum`s,
 /// found from a start and written, for every match from the first
-/// character and for the second match from the second, by `[a-z]+` and
-/// `<\&>`: no call allocates.
+/// character, for the second match from the second, and for the first
+/// match from the second and from the tenth, by `[a-z]+` and `<\&>`: no
+/// call allocates.
 #[test]
 fn a_word_is_found_from_a_start_and_written_without_memory() {
     let regex = compile("[a-z]+", Some(r"<\&>"));
@@ -261,6 +262,24 @@ fn a_word_is_found_from_a_start_and_written_without_memory() {
                     b"ftp://<x>/",
                     b"",
                     b"http://<z>.ru/",
+                ],
+            ),
+            (
+                (1, 1),
+                [
+                    b"h<ttp>://www.example.com/a",
+                    b"f<tp>://x/",
+                    b"",
+                    b"h<ttp>://z.ru/",
+                ],
+            ),
+            (
+                (9, 1),
+                [
+                    b"http://ww<w>.example.com/a",
+                    b"ftp://x/",
+                    b"",
+                    b"http://z.<ru>/",
                 ],
             ),
         ] {

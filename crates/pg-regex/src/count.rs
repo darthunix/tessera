@@ -845,6 +845,93 @@ mod tests {
         assert!(checked("a+b", &[&long], u64::MAX).0 > 0);
     }
 
+    /// The checks of the budget a call of `pattern` from the character
+    /// `start` over `haystacks` makes within `budget`, the strings it
+    /// answers, and its work, its steps and words together, which the
+    /// budget is charged down to 0.
+    fn checked_from(
+        pattern: &str,
+        haystacks: &[&[u8]],
+        start: usize,
+        budget: u64,
+    ) -> (u64, usize, u64) {
+        let regex = Regex::new(pattern).expect("a pattern the crate takes");
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        let mut scratch = vec![0; Regex::scratch_words(longest)];
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        let mut left = budget;
+        let before = crate::search::checks();
+        let (done, count) = counted(|| {
+            regex.find_batch_from(haystacks, start, &mut scratch, &mut answers, &mut left)
+        });
+        let answered = done.expect("room enough");
+        let work = count.steps + count.words;
+        assert_eq!(left, budget.saturating_sub(work), "{pattern:?} at {budget}");
+        (crate::search::checks() - before, answered, work)
+    }
+
+    /// A call from a start whose bound, that of `find_batch` grown by a
+    /// step a byte for the count of the characters before the start, the
+    /// budget left covers searches a batch of strings of at most 4 KiB
+    /// with no check of the budget; a step less, or a string of one byte
+    /// more, and each unit is checked, every string answered in the same
+    /// steps either way. `[a-z]+` from the character 8 of an address,
+    /// after a count of its 8 bytes before it, and of a shorter one whole;
+    /// groups from a character past two of two bytes; and an empty match
+    /// from past every string, after a count of each whole.
+    #[test]
+    fn a_covered_batch_from_a_start_unchecked() {
+        let cases: [(&str, &[&[u8]], usize); 3] = [
+            ("[a-z]+", &[b"http://www.example.com/a", b"ftp://x"], 8),
+            ("(a*)(b)", &["\u{e9}\u{e9}aab".as_bytes(), b"aab", b""], 2),
+            ("x*", &[b"xyz", "\u{20ac}".as_bytes()], 9),
+        ];
+        for (pattern, haystacks, start) in cases {
+            let regex = Regex::new(pattern).expect("a pattern the crate takes");
+            let most = bound(&regex, haystacks);
+            let bytes: u64 = haystacks.iter().map(|hay| hay.len() as u64).sum();
+            let most = most.steps + most.words + bytes;
+            let all = haystacks.len();
+            let (checks, answered, work) = checked_from(pattern, haystacks, start, most);
+            assert_eq!((checks, answered), (0, all), "{pattern:?}");
+            let (checks, answered, steps) = checked_from(pattern, haystacks, start, most - 1);
+            assert!(checks > 0, "{pattern:?}");
+            assert_eq!((answered, steps), (all, work), "{pattern:?}");
+        }
+        let short = b"a".repeat(4096);
+        assert_eq!(checked_from("a+b", &[&short], 1, u64::MAX).0, 0);
+        let long = b"a".repeat(4097);
+        assert!(checked_from("a+b", &[&long], 1, u64::MAX).0 > 0);
+    }
+
+    /// The count of the characters before a start is a unit: with nothing
+    /// left before it, it does not start; with a step left, it runs whole,
+    /// a step a byte before the start's character, 8 for `[a-z]+` from the
+    /// character 8 of an address, and the search after it does not start.
+    /// A budget that ends inside the second string answers the first. `^`
+    /// from a start past 0, and the empty string, take no step and no
+    /// check: they are answered with nothing left.
+    #[test]
+    fn a_budget_before_the_count() {
+        let address: &[u8] = b"http://www.example.com/a";
+        assert_eq!(checked_from("[a-z]+", &[address], 8, 0), (1, 0, 0));
+        assert_eq!(checked_from("[a-z]+", &[address], 8, 1).1, 0);
+        assert_eq!(checked_from("[a-z]+", &[address], 8, 1).2, 8);
+        let (_, _, first) = checked_from("[a-z]+", &[address], 8, u64::MAX);
+        let (_, answered, work) = checked_from("[a-z]+", &[address, address], 8, first + 1);
+        assert!(answered == 1 && work > first, "{work} after {first}");
+        assert_eq!(checked_from("^[a-z]+", &[address], 8, 0), (0, 1, 0));
+        assert_eq!(checked_from("[a-z]+", &[b""], 8, 0), (0, 1, 0));
+        // The check of a held literal from the start's byte: `google` of
+        // `[a-z ](goo)(gle)` looked for over `abcdefgh` from the
+        // character 3, after the count of 3 bytes, 6 steps, the 5 bytes
+        // from the start and the end.
+        assert_eq!(
+            checked_from("[a-z ](goo)(gle)", &[b"abcdefgh"], 3, u64::MAX).2,
+            3 + 6
+        );
+    }
+
     /// A string whose most steps of a sizing the budget left covers,
     /// which the sizing knows before it visits a part, is measured with no
     /// check, and a write whose most steps, a step a string and a part and
