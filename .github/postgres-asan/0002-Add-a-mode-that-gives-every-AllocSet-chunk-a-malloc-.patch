@@ -1,0 +1,79 @@
+From 0b421010ca876fc5fd37a0dc79b4faaf31395d99 Mon Sep 17 00:00:00 2001
+Message-ID: <0b421010ca876fc5fd37a0dc79b4faaf31395d99.1796443206.git.darthunix@gmail.com>
+In-Reply-To: <cover.1796443206.git.darthunix@gmail.com>
+References: <cover.1796443206.git.darthunix@gmail.com>
+From: Denis Smirnov <darthunix@gmail.com>
+Date: Sat, 5 Dec 2026 11:00:01 +0700
+Subject: [PATCH 2/3] Add a mode that gives every AllocSet chunk a malloc()
+ block of its own
+
+With ALLOCSET_MALLOC_EVERY_CHUNK defined, an AllocSet's chunk limit is
+zero, so every chunk but a zero-sized one takes the path of large
+chunks: a block of its own from malloc(), which pfree(), a repalloc()
+that moves it, and a reset or deletion of the context return with
+free().  AddressSanitizer keeps freed blocks in its quarantine, so a use
+of the chunk is reported even after the memory was palloc'd again, which
+the poisoning of free lists and kept blocks cannot see.  With that
+poisoning the end of the chunk is exact to the byte, past the padding
+of its block.
+
+The chunk headers stay as they are, so GetMemoryChunkContext() and the
+other functions that read them work unchanged.  Generation, Slab and
+Bump contexts keep their blocks.
+
+It is slow and costs much memory: a block header and ASan's redzones
+for every chunk, and a quarantine of up to 256 MB per process by default
+(ASAN_OPTIONS=quarantine_size_mb).  MemoryContextMemAllocated() and
+GetMemoryChunkSpace() count a block per chunk, so code that decides by
+them, such as when to spill to disk, decides differently than in a
+normal build.
+
+This is the idea of John Naylor's and Zoho's malloc-only memory context
+on pgsql-hackers, and of Andres Freund's "every allocation a large
+allocation", done within aset.c.
+---
+ src/backend/utils/mmgr/aset.c  |  5 +++++
+ src/include/pg_config_manual.h | 11 +++++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/src/backend/utils/mmgr/aset.c b/src/backend/utils/mmgr/aset.c
+index 8c525426c2e..66ac5f7f5f3 100644
+--- a/src/backend/utils/mmgr/aset.c
++++ b/src/backend/utils/mmgr/aset.c
+@@ -356,6 +356,11 @@ AllocSetComputeChunkLimit(Size maxBlockSize)
+ 		   (Size) ((maxBlockSize - ALLOC_BLOCKHDRSZ) / ALLOC_CHUNK_FRACTION))
+ 		allocChunkLimit >>= 1;
+ 
++#ifdef ALLOCSET_MALLOC_EVERY_CHUNK
++	/* every chunk but a zero-sized one gets its own block */
++	allocChunkLimit = 0;
++#endif
++
+ 	return allocChunkLimit;
+ }
+ 
+diff --git a/src/include/pg_config_manual.h b/src/include/pg_config_manual.h
+index 2dbbb474ba0..e94aaff5245 100644
+--- a/src/include/pg_config_manual.h
++++ b/src/include/pg_config_manual.h
+@@ -301,6 +301,17 @@
+ #define MEMORY_CONTEXT_CHECKING
+ #endif
+ 
++/*
++ * Define this to make every chunk of an AllocSet memory context a separate
++ * malloc() block, as chunks larger than the context's chunk limit already
++ * are.  pfree() and context resets then return each chunk to malloc(), so
++ * that AddressSanitizer keeps it in its quarantine and reports a later use
++ * of it, even after the same memory has been palloc'd again.  This is slow
++ * and costs much more memory, and it changes what MemoryContextMemAllocated()
++ * reports, so it is meant for runs under ASan only.
++ */
++/* #define ALLOCSET_MALLOC_EVERY_CHUNK */
++
+ /*
+  * Define this to cause palloc()'d memory to be filled with random data, to
+  * facilitate catching code that depends on the contents of uninitialized
+-- 
+2.54.0
+
