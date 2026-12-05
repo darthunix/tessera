@@ -511,13 +511,14 @@ regex_compile(RegexEntry *entry, TessStatus *status)
 	Size		memory;
 	TessStatusCode code;
 
+	/* With regard to case, no flag: no collation's facts are read. */
 	if (entry->key.use == REGEX_USE_FILTER)
-		code = tess_regex_compile_filter(entry->key.pattern, entry->key.pattern_len, &regex,
-										 &memory, status);
+		code = tess_regex_compile_filter(entry->key.pattern, entry->key.pattern_len, 0, NULL,
+										 &regex, &memory, status);
 	else
 		code = tess_regex_compile(entry->key.pattern, entry->key.pattern_len,
-								  entry->key.replacement, entry->key.replacement_len,
-								  &regex, &memory, status);
+								  entry->key.replacement, entry->key.replacement_len, 0,
+								  NULL, &regex, &memory, status);
 	if (code != TESS_OK)
 		return code;
 	entry->regex = regex;

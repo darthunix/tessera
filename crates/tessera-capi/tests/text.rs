@@ -5,8 +5,9 @@
 //! the bytes form, compared by a property test and, under Miri, which is
 //! too slow for it, by fixed cases of every entry point. The entry points
 //! of regular expressions, of a replacement, a filter and a match, over a
-//! word of both forms, against the crate `pg-regex` called directly, with
-//! patterns small enough for Miri.
+//! word of both forms, with regard to case and without it, against the
+//! crate `pg-regex` called directly, with patterns small enough for Miri,
+//! and the flags and descriptions of a collation their compiling refuses.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -16,14 +17,15 @@
 
 use std::ptr::{self, NonNull};
 
-use pg_regex::{CallError, Captures, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
 use proptest::prelude::*;
 use tessera_capi::c::{
-    BytesColumn, Code, DatumColumn, Mask, Status, TessRegex, TextArg, tess_regex_compile,
-    tess_regex_compile_filter, tess_regex_free, tess_text_compare, tess_text_lengths,
-    tess_text_like, tess_text_pieces, tess_text_regexp_filter, tess_text_regexp_find,
-    tess_text_regexp_find_from, tess_text_regexp_match, tess_text_regexp_write,
-    tess_text_regexp_write_from, tess_text_sort_words, tess_text_starts_with,
+    BytesColumn, Code, DatumColumn, Mask, REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX, RegexCollation,
+    Status, TessRegex, TextArg, tess_regex_compile, tess_regex_compile_filter, tess_regex_free,
+    tess_text_compare, tess_text_lengths, tess_text_like, tess_text_pieces,
+    tess_text_regexp_filter, tess_text_regexp_find, tess_text_regexp_find_from,
+    tess_text_regexp_match, tess_text_regexp_write, tess_text_regexp_write_from,
+    tess_text_sort_words, tess_text_starts_with,
 };
 use tessera_testing::{property, words};
 
@@ -1033,40 +1035,68 @@ impl Drop for Compiled {
 /// `tess_regex_compile` of a pattern and a replacement: the value and the
 /// memory it reports, both handed unset, as C's variables are.
 fn compile(pattern: &[u8], replacement: &[u8]) -> (Compiled, usize) {
-    let mut status = Status::new();
-    // SAFETY: local byte strings and status.
-    let (regex, memory) = unsafe {
-        unset2(|regex, memory| {
-            tess_regex_compile(
-                pattern.as_ptr().cast(),
-                pattern.len(),
-                replacement.as_ptr().cast(),
-                replacement.len(),
-                regex,
-                memory,
-                &raw mut status,
-            )
-        })
-    };
-    (Compiled(regex), memory)
+    compile_as(pattern, Some(replacement), 0, ptr::null())
 }
 
 /// `tess_regex_compile_filter` of a pattern, as [`compile`] calls
 /// `tess_regex_compile`.
 fn compile_filter(pattern: &[u8]) -> (Compiled, usize) {
+    compile_as(pattern, None, 0, ptr::null())
+}
+
+/// `tess_regex_compile` of a pattern and a replacement, or without one
+/// `tess_regex_compile_filter` of the pattern, given `flags` and
+/// `collation`, into the places `regex` and `memory`: the call's code and
+/// message.
+fn compile_call(
+    pattern: &[u8],
+    replacement: Option<&[u8]>,
+    flags: u32,
+    collation: *const RegexCollation,
+    regex: *mut *mut TessRegex,
+    memory: *mut usize,
+) -> (Code, String) {
     let mut status = Status::new();
-    // SAFETY: a local byte string and status.
-    let (regex, memory) = unsafe {
-        unset2(|regex, memory| {
-            tess_regex_compile_filter(
+    // SAFETY: local byte strings, places and status; a description of the
+    // caller's, or one the call must not read.
+    let code = unsafe {
+        match replacement {
+            Some(replacement) => tess_regex_compile(
                 pattern.as_ptr().cast(),
                 pattern.len(),
+                replacement.as_ptr().cast(),
+                replacement.len(),
+                flags,
+                collation,
                 regex,
                 memory,
                 &raw mut status,
-            )
-        })
+            ),
+            None => tess_regex_compile_filter(
+                pattern.as_ptr().cast(),
+                pattern.len(),
+                flags,
+                collation,
+                regex,
+                memory,
+                &raw mut status,
+            ),
+        }
     };
+    (code, status.message())
+}
+
+/// [`compile_call`] that succeeds: the value and the memory it reports,
+/// both handed unset, as C's variables are.
+fn compile_as(
+    pattern: &[u8],
+    replacement: Option<&[u8]>,
+    flags: u32,
+    collation: *const RegexCollation,
+) -> (Compiled, usize) {
+    let (regex, memory) = unset2(|regex, memory| {
+        compile_call(pattern, replacement, flags, collation, regex, memory).0
+    });
     (Compiled(regex), memory)
 }
 
@@ -1421,6 +1451,8 @@ fn replaced(regex: &Regex, replacement: &Replacement, string: &[u8]) -> Vec<u8> 
 /// tests, an empty one, one that matches none of them. The calls read its
 /// second word.
 struct Urls {
+    /// The strings of its rows, row `r` holding `samples[r % samples.len()]`.
+    samples: &'static [&'static [u8]],
     strings: Vec<Option<Vec<u8>>>,
     selected: Vec<bool>,
     forms: Forms,
@@ -1450,7 +1482,7 @@ impl Urls {
 
     /// The mask of [`Urls`] over other strings, row `r` holding
     /// `samples[r % samples.len()]`.
-    fn of(samples: &[&[u8]]) -> Self {
+    fn of(samples: &'static [&'static [u8]]) -> Self {
         let nrows = 128;
         let strings: Vec<Option<Vec<u8>>> = (0..nrows)
             .map(|row| (row % 11 != 1).then(|| samples[row % samples.len()].to_vec()))
@@ -1463,6 +1495,7 @@ impl Urls {
         let mut values = forms.values.clone();
         values[COMPRESSED] = compressed.compressed();
         Urls {
+            samples,
             strings,
             selected,
             forms,
@@ -1498,21 +1531,13 @@ impl Urls {
 
 /// Query 29's pattern by `\1`, or under Miri, which takes minutes to
 /// compile it, one of a smaller automaton, over the second word of
-/// [`Urls`]: each result is the crate's, at its row's place in `ends`,
-/// the compressed value is in `rest`, and the first word of the masks,
-/// the slots of the other rows and the first word's strings are left
-/// alone. The memory reported is the crate's.
+/// [`Urls`], as [`found_and_written`] checks it. The memory reported is
+/// the crate's.
 #[test]
 fn a_word_of_regexp_replace_found_and_written() {
-    let pattern = if cfg!(miri) {
-        r"^https?://([a-z.]+)/"
-    } else {
-        r"^https?://(?:www\.)?([^/]+)/.*$"
-    };
+    let pattern = q29();
     let replacement = r"\1";
     let urls = Urls::new();
-    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
-    let rows = Rows::of(&urls.selected);
     let (compiled, memory) = compile(pattern.as_bytes(), replacement.as_bytes());
     assert!(!compiled.0.is_null());
     let regex = Regex::new(pattern).unwrap();
@@ -1521,14 +1546,25 @@ fn a_word_of_regexp_replace_found_and_written() {
         memory,
         regex.memory_usage() + replacement.memory_usage() + size_of::<TessRegex>()
     );
+    found_and_written(&urls, &compiled, &regex, &replacement);
+}
+
+/// The second word of `urls` in both forms found and written by
+/// `compiled`: each result is that of `regex` and `replacement`, the
+/// crate called directly, at its row's place in `ends`, the compressed
+/// value is in `rest`, and the first word of the masks, the slots of the
+/// other rows and the first word's strings are left alone.
+fn found_and_written(urls: &Urls, compiled: &Compiled, regex: &Regex, replacement: &Replacement) {
+    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
+    let rows = Rows::of(&urls.selected);
     for as_bytes in [false, true] {
         let column = arg_of(&datums, &bytes, as_bytes);
-        let found = regexp_find(&compiled, &column, &rows, 1, Regex::scratch_words(64));
+        let found = regexp_find(compiled, &column, &rows, 1, Regex::scratch_words(64));
         assert_eq!(found.code, Code::Ok, "{}", found.message);
         let (present, other, strings) = urls.second_word(as_bytes);
         let results: Vec<(usize, Vec<u8>)> = strings
             .iter()
-            .map(|&(place, string)| (place, replaced(&regex, &replacement, string)))
+            .map(|&(place, string)| (place, replaced(regex, replacement, string)))
             .collect();
         assert_eq!(found.non_nulls, [UNTOUCHED_MASK, present]);
         assert_eq!(found.rest, [UNTOUCHED_MASK, other], "bytes form {as_bytes}");
@@ -1538,7 +1574,7 @@ fn a_word_of_regexp_replace_found_and_written() {
         let answered = found.answered(&rows);
         assert_eq!(answered.words[1], present & !other);
         let (code, message, buffer, ends) =
-            regexp_write(&compiled, &column, &answered, 1, usize::MAX, length, length);
+            regexp_write(compiled, &column, &answered, 1, usize::MAX, length, length);
         assert_eq!(code, Code::Ok, "{message}");
         let mut start = 0;
         for (place, result) in &results {
@@ -1864,123 +1900,145 @@ fn regexp_match_within(
     }
 }
 
-/// The bounds of the pieces of a match of each of [`SAMPLES`] by the
-/// crate called directly, once a string, as Miri is slow: the match for a
+/// The bounds of the pieces of a match of each of `samples` by the crate
+/// called directly, once a string, as Miri is slow: the match for a
 /// pattern without groups, else each group's; none without a match.
-fn pieces_of(regex: &Regex) -> [Option<Vec<(usize, usize)>>; 6] {
+fn pieces_of(regex: &Regex, samples: &[&[u8]]) -> Vec<Option<Vec<(usize, usize)>>> {
     let mut scratch = [0; Regex::scratch_words(64)];
-    SAMPLES.map(|string| {
-        let answer = regex.find(string, &mut scratch, &mut { u64::MAX }).unwrap();
-        answer.matched().then(|| {
-            let first = usize::from(regex.groups() > 0);
-            (first..=regex.groups())
-                .map(|index| {
-                    let range = answer.get(index).unwrap();
-                    (range.start, range.end)
-                })
-                .collect()
+    samples
+        .iter()
+        .map(|string| {
+            let answer = regex.find(string, &mut scratch, &mut { u64::MAX }).unwrap();
+            answer.matched().then(|| {
+                let first = usize::from(regex.groups() > 0);
+                (first..=regex.groups())
+                    .map(|index| {
+                        let range = answer.get(index).unwrap();
+                        (range.start, range.end)
+                    })
+                    .collect()
+            })
         })
-    })
+        .collect()
 }
 
-/// The answer of [`pieces_of`] for one of [`SAMPLES`].
+/// The answer of [`pieces_of`] for one of the samples of `urls`.
 fn answer_of<'a>(
-    answers: &'a [Option<Vec<(usize, usize)>>; 6],
+    answers: &'a [Option<Vec<(usize, usize)>>],
+    urls: &Urls,
     string: &[u8],
 ) -> &'a Option<Vec<(usize, usize)>> {
-    &answers[SAMPLES.iter().position(|&sample| sample == string).unwrap()]
+    &answers[urls
+        .samples
+        .iter()
+        .position(|&sample| sample == string)
+        .unwrap()]
 }
 
 /// Over the second word of [`Urls`] in both forms: Q29's pattern and
 /// `^https?://(www\.)?[a-z]+`, whose quantified group only a filter
-/// takes, compiled for a filter, filtered and filtered negated; and Q29's
-/// pattern, one of three groups and one without groups, compiled with an
-/// empty replacement, matched, into bounds of 32 pieces as the C step
-/// gives. Under Miri, which takes minutes to compile Q29's pattern, one
-/// of a smaller automaton stands for it. A filter keeps the rows the
-/// crate finds a match in, or, negated, the others; a match gives the
-/// rows that match, the pieces, and the crate's bounds at the slots the
-/// spec draws, `2 * (p * i + k)` and the next; the compressed value is in
-/// `rest`, the first words of the masks and every other slot are left
-/// alone, and the memory reported is the crate's.
+/// takes, compiled for a filter, filtered and filtered negated, as
+/// [`filtered`] checks them; and Q29's pattern, one of three groups and
+/// one without groups, compiled with an empty replacement, matched, as
+/// [`matched`] checks them. Under Miri, which takes minutes to compile
+/// Q29's pattern, one of a smaller automaton stands for it. The memory
+/// reported is the crate's.
 #[test]
 fn a_word_filtered_and_matched() {
-    let q29 = if cfg!(miri) {
-        r"^https?://([a-z.]+)/"
-    } else {
-        r"^https?://(?:www\.)?([^/]+)/.*$"
-    };
     let urls = Urls::new();
-    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
-    let rows = Rows::of(&urls.selected);
     let empty = Replacement::new("").memory_usage() + size_of::<TessRegex>();
-    for pattern in [q29, r"^https?://(www\.)?[a-z]+"] {
+    for pattern in [q29(), r"^https?://(www\.)?[a-z]+"] {
         let (compiled, memory) = compile_filter(pattern.as_bytes());
         assert!(!compiled.0.is_null(), "{pattern}");
         let regex = Regex::new_without_groups(pattern).unwrap();
         assert_eq!(memory, regex.memory_usage() + empty);
-        let answers = pieces_of(&regex);
-        for as_bytes in [false, true] {
-            let column = arg_of(&datums, &bytes, as_bytes);
-            let (present, other, strings) = urls.second_word(as_bytes);
-            let matching = strings
-                .iter()
-                .filter(|(_, string)| answer_of(&answers, string).is_some())
-                .fold(0_u64, |rows, (place, _)| rows | 1 << place);
-            assert!(matching != 0 && matching != present & !other, "{pattern}");
-            for negate in [false, true] {
-                let kept = if negate {
-                    present & !other & !matching
-                } else {
-                    matching
-                };
-                let filtered = regexp_filter(&compiled, &column, &rows, 1, negate, 2, 128);
-                assert_eq!(filtered.code, Code::Ok, "{}", filtered.message);
-                assert_eq!(filtered.rows, [rows.words[0], kept], "{pattern} {negate}");
-                assert_eq!(
-                    filtered.rest,
-                    [UNTOUCHED_MASK, other],
-                    "bytes form {as_bytes}"
-                );
-            }
-        }
+        let answers = pieces_of(&regex, urls.samples);
+        let matches: Vec<bool> = answers.iter().map(Option::is_some).collect();
+        filtered(&urls, &compiled, &matches, pattern);
     }
     // Three groups, the last empty for some strings; `(.*)$` or `([^/]*)`
     // in its place would take Miri more than a minute to compile.
-    for pattern in [q29, r"^([a-z]+)://([a-z.]+)/([a-z]*)", r"[a-z]+\.[a-z]+"] {
+    for pattern in [q29(), r"^([a-z]+)://([a-z.]+)/([a-z]*)", r"[a-z]+\.[a-z]+"] {
         let (compiled, memory) = compile(pattern.as_bytes(), b"");
         assert!(!compiled.0.is_null(), "{pattern}");
         let regex = Regex::new(pattern).unwrap();
         assert_eq!(memory, regex.memory_usage() + empty);
-        let pieces = regex.groups().max(1);
-        let answers = pieces_of(&regex);
-        for as_bytes in [false, true] {
-            let column = arg_of(&datums, &bytes, as_bytes);
-            let (_, other, strings) = urls.second_word(as_bytes);
-            let matched = regexp_match(&compiled, &column, &rows, 1, 2, 128 * 32, 128);
-            assert_eq!(matched.code, Code::Ok, "{}", matched.message);
-            assert_eq!(matched.pieces as usize, pieces);
+        matched(&urls, &compiled, &regex, pattern);
+    }
+}
+
+/// The second word of `urls` in both forms filtered by `compiled`, a
+/// filter of `pattern`, and filtered negated: a filter keeps the rows
+/// whose sample `matches` marks, some but not all, or, negated, the
+/// others; the compressed value is in `rest`, and the first words of the
+/// masks are left alone.
+fn filtered(urls: &Urls, compiled: &Compiled, matches: &[bool], pattern: &str) {
+    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
+    let rows = Rows::of(&urls.selected);
+    let sample = |string| urls.samples.iter().position(|&sample| sample == string);
+    for as_bytes in [false, true] {
+        let column = arg_of(&datums, &bytes, as_bytes);
+        let (present, other, strings) = urls.second_word(as_bytes);
+        let matching = strings
+            .iter()
+            .filter(|&&(_, string)| matches[sample(string).unwrap()])
+            .fold(0_u64, |rows, (place, _)| rows | 1 << place);
+        assert!(matching != 0 && matching != present & !other, "{pattern}");
+        for negate in [false, true] {
+            let kept = if negate {
+                present & !other & !matching
+            } else {
+                matching
+            };
+            let filtered = regexp_filter(compiled, &column, &rows, 1, negate, 2, 128);
+            assert_eq!(filtered.code, Code::Ok, "{}", filtered.message);
+            assert_eq!(filtered.rows, [rows.words[0], kept], "{pattern} {negate}");
             assert_eq!(
-                matched.rest,
+                filtered.rest,
                 [UNTOUCHED_MASK, other],
                 "bytes form {as_bytes}"
             );
-            let mut expected = vec![UNTOUCHED_END; 128 * 32];
-            let mut matching = 0_u64;
-            for (place, string) in strings {
-                let Some(bounds) = answer_of(&answers, string) else {
-                    continue;
-                };
-                matching |= 1 << place;
-                for (piece, &(start, end)) in bounds.iter().enumerate() {
-                    expected[2 * (pieces * place + piece)] = start;
-                    expected[2 * (pieces * place + piece) + 1] = end;
-                }
-            }
-            assert!(matching != 0, "{pattern}");
-            assert_eq!(matched.rows, [UNTOUCHED_MASK, matching], "{pattern}");
-            assert_eq!(matched.bounds, expected, "{pattern}");
         }
+    }
+}
+
+/// The second word of `urls` in both forms matched by `compiled`, of
+/// `pattern` with an empty replacement, into bounds of 32 pieces as the C
+/// step gives: the rows that match, the pieces, and the bounds of
+/// `regex`, the crate called directly, at the slots the spec draws,
+/// `2 * (p * i + k)` and the next; the compressed value is in `rest`, and
+/// the first words of the masks and every other slot are left alone.
+fn matched(urls: &Urls, compiled: &Compiled, regex: &Regex, pattern: &str) {
+    let (datums, bytes) = (urls.datums(), urls.forms.bytes());
+    let rows = Rows::of(&urls.selected);
+    let pieces = regex.groups().max(1);
+    let answers = pieces_of(regex, urls.samples);
+    for as_bytes in [false, true] {
+        let column = arg_of(&datums, &bytes, as_bytes);
+        let (_, other, strings) = urls.second_word(as_bytes);
+        let matched = regexp_match(compiled, &column, &rows, 1, 2, 128 * 32, 128);
+        assert_eq!(matched.code, Code::Ok, "{}", matched.message);
+        assert_eq!(matched.pieces as usize, pieces);
+        assert_eq!(
+            matched.rest,
+            [UNTOUCHED_MASK, other],
+            "bytes form {as_bytes}"
+        );
+        let mut expected = vec![UNTOUCHED_END; 128 * 32];
+        let mut matching = 0_u64;
+        for (place, string) in strings {
+            let Some(bounds) = answer_of(&answers, urls, string) else {
+                continue;
+            };
+            matching |= 1 << place;
+            for (piece, &(start, end)) in bounds.iter().enumerate() {
+                expected[2 * (pieces * place + piece)] = start;
+                expected[2 * (pieces * place + piece) + 1] = end;
+            }
+        }
+        assert!(matching != 0, "{pattern}");
+        assert_eq!(matched.rows, [UNTOUCHED_MASK, matching], "{pattern}");
+        assert_eq!(matched.bounds, expected, "{pattern}");
     }
 }
 
@@ -2074,6 +2132,243 @@ fn regexp_filter_patterns_refused() {
     assert!(compiled.0.is_null() && memory == 0);
     let (compiled, memory) = compile_filter(b"(a)|b");
     assert!(!compiled.0.is_null() && memory > 0);
+}
+
+/// The rows of a table of cases, as `Cases` takes them: those of `C`,
+/// where an ASCII letter has two cases and `É`, `é`, `İ` and `ı` are
+/// their own cases alone; or, `turkish`, those with `é` paired with `É`,
+/// and `i` with `İ` and `I` with `ı`, as a Turkish collation pairs them.
+fn case_table(turkish: bool) -> Vec<(char, char, char)> {
+    let ascii = ('\0'..='\u{7f}').map(|c| (c, c.to_ascii_lowercase(), c.to_ascii_uppercase()));
+    let beyond = if turkish {
+        [
+            ('É', 'é', 'É'),
+            ('é', 'é', 'É'),
+            ('İ', 'i', 'İ'),
+            ('ı', 'ı', 'I'),
+        ]
+    } else {
+        ['É', 'é', 'İ', 'ı'].map(|c| (c, c, c))
+    };
+    let mut rows: Vec<_> = ascii.chain(beyond).collect();
+    if turkish {
+        rows[usize::from(b'I')] = ('I', 'ı', 'I');
+        rows[usize::from(b'i')] = ('i', 'i', 'İ');
+    }
+    rows
+}
+
+/// The rows of a table of cases as C lays them out, three `uint32` a row.
+fn c_rows(rows: &[(char, char, char)]) -> Vec<[u32; 3]> {
+    rows.iter()
+        .map(|&(c, lower, upper)| [c, lower, upper].map(u32::from))
+        .collect()
+}
+
+/// A description of a collation over `rows`, as C fills it.
+fn collation(rows: &[[u32; 3]]) -> RegexCollation {
+    RegexCollation {
+        struct_size: size_of::<RegexCollation>(),
+        cases: rows.as_ptr(),
+        ncases: rows.len(),
+    }
+}
+
+/// Addresses of both cases, a word's rows holding them as [`Urls`] holds
+/// its own: an `I` and no `i`, an `é`, none, an `İ`, an `É`, and an `i`.
+const CASES: [&[u8]; 6] = [
+    b"HTTP://WWW.Example.COM/I",
+    "https://caf\u{e9}.fr/".as_bytes(),
+    b"",
+    "Https://\u{130}stanbul.tr/".as_bytes(),
+    "ftp://x/\u{c9}".as_bytes(),
+    b"http://web.ru/i",
+];
+
+/// With the flag, by the table of `C` and by a Turkish one, over the
+/// second word of [`Urls`] of [`CASES`] in both forms: Q29's pattern in
+/// capitals by `\1` found and written, and matched with an empty
+/// replacement, each answer that of the crate compiled by the same table
+/// without regard to case, as [`found_and_written`] and [`matched`] check
+/// it, and the memory reported the crate's; and
+/// `^HTTPS?://(WWW\.)?[A-Z]+`, `É` and `i` compiled for a filter,
+/// filtered and filtered negated, as [`filtered`] checks it, the samples
+/// kept those the crate keeps by each table, which differ for `É` and
+/// `i`. Under Miri a smaller Q29 stands for it, as above, and the table of
+/// `C` reads `É` and `i` alone.
+#[test]
+fn a_word_without_regard_to_case() {
+    let urls = Urls::of(&CASES);
+    let q29 = q29().to_ascii_uppercase();
+    let replacement = Replacement::new(r"\1");
+    let empty = Replacement::new("").memory_usage() + size_of::<TessRegex>();
+    // The samples each filter keeps, by the table of `C` and the Turkish:
+    // the crate's answers, as Miri takes half a minute to compile some.
+    let kept: [(&str, [&[usize]; 2]); 3] = [
+        (r"^HTTPS?://(WWW\.)?[A-Z]+", [&[0, 1, 5], &[0, 1, 5]]),
+        ("É", [&[4], &[1, 4]]),
+        ("i", [&[0, 5], &[3, 5]]),
+    ];
+    for (turkish, table) in [false, true].map(|turkish| (turkish, case_table(turkish))) {
+        let rows = c_rows(&table);
+        let collation = collation(&rows);
+        let flag = REGEX_CASE_INSENSITIVE;
+        // Under Miri, which takes minutes over all of it, the table of `C`
+        // reads only the filters whose samples differ by the table; the
+        // Turkish one reads all.
+        let all = turkish || !cfg!(miri);
+        for (pattern, [c, turkish_kept]) in kept {
+            let kept = if turkish { turkish_kept } else { c };
+            if !all && c == turkish_kept {
+                continue;
+            }
+            let matches: Vec<bool> = (0..CASES.len()).map(|at| kept.contains(&at)).collect();
+            let (compiled, _) = compile_as(pattern.as_bytes(), None, flag, &collation);
+            filtered(&urls, &compiled, &matches, pattern);
+        }
+        if !all {
+            continue;
+        }
+        let options = Options::new().case_insensitive(Cases::new(&table).unwrap());
+        let regex = Regex::with_options(&q29, options).unwrap();
+        // Read with regard to case, `http` would not match `HTTP`; Miri's
+        // pattern leaves the path after its match.
+        assert!(replaced(&regex, &replacement, CASES[5]).starts_with(b"web.ru"));
+        let (compiled, memory) = compile_as(q29.as_bytes(), Some(br"\1"), flag, &collation);
+        assert!(!compiled.0.is_null());
+        let held = regex.memory_usage() + size_of::<TessRegex>();
+        assert_eq!(memory, held + replacement.memory_usage());
+        found_and_written(&urls, &compiled, &regex, &replacement);
+        let (compiled, memory) = compile_as(q29.as_bytes(), Some(b""), flag, &collation);
+        assert_eq!(memory, regex.memory_usage() + empty);
+        matched(&urls, &compiled, &regex, &q29);
+    }
+}
+
+/// A bit of the flags other than the one defined; with the bit, no
+/// description, one not aligned, one too short, also a lone size, whose
+/// fields after it a read would show under Miri, a count past the most
+/// over a table of the most, which a read of a row past it would show, a
+/// count of one with no table, a table not aligned, one out of order and
+/// one that holds a surrogate or a value past Unicode: each fails the
+/// call, compiling and for a filter, with a status, and the places of the
+/// value and the memory are left as they were; nothing is allocated past
+/// the call, as Miri's check of leaks shows. Faults two at a time fail
+/// on the one checked first: the flag before the description, the size
+/// before the count, the count before the table, a value before the
+/// order. With the bit, a table that lacks a
+/// character of the pattern, and a null one of no rows: refused, a null
+/// value and no memory, and the call succeeds. A table of the most rows
+/// is taken, and without the bit a description that cannot be read is
+/// not read.
+#[test]
+fn a_flag_or_a_table_refused() {
+    let flag = REGEX_CASE_INSENSITIVE;
+    let rows = c_rows(&case_table(false));
+    let ascii = collation(&rows);
+    let most: Vec<[u32; 3]> = (0..REGEX_CASES_MAX as u32).map(|c| [c; 3]).collect();
+    let past = RegexCollation {
+        ncases: REGEX_CASES_MAX + 1,
+        ..collation(&most[..REGEX_CASES_MAX])
+    };
+    let short = RegexCollation {
+        struct_size: RegexCollation::MIN_SIZE - 1,
+        ..collation(&rows)
+    };
+    let no_table = RegexCollation {
+        cases: ptr::null(),
+        ncases: 1,
+        ..collation(&rows)
+    };
+    let short_past = RegexCollation {
+        struct_size: RegexCollation::MIN_SIZE - 1,
+        ..past
+    };
+    let past_no_table = RegexCollation {
+        cases: ptr::null(),
+        ..past
+    };
+    // A table one byte past its rows' start, read nowhere.
+    let skewed_table = RegexCollation {
+        cases: rows.as_ptr().cast::<u8>().wrapping_add(1).cast(),
+        ncases: rows.len() - 1,
+        ..collation(&rows)
+    };
+    // A description four bytes into words, and one of a size alone.
+    let words = [0_u64; 4];
+    let skewed = words.as_ptr().cast::<u8>().wrapping_add(4).cast();
+    let size_alone = 8_usize;
+    let mut disorder = rows.clone();
+    disorder.swap(65, 66);
+    let mut surrogate = rows.clone();
+    surrogate[97][2] = 0xD800;
+    let mut beyond = rows.clone();
+    beyond[127][0] = 0x11_0000;
+    let mut both = surrogate.clone();
+    both.swap(65, 66);
+    let (disorder, surrogate, beyond, both) = (
+        collation(&disorder),
+        collation(&surrogate),
+        collation(&beyond),
+        collation(&both),
+    );
+    // A dangling pointer, misaligned for the description.
+    let unread = ptr::without_provenance::<RegexCollation>(1);
+    for (flags, collation, what) in [
+        (0x2, &raw const ascii, "unknown flag"),
+        (flag | 0x8000_0000, &raw const ascii, "unknown flag"),
+        (0x2, ptr::null(), "unknown flag"),
+        (0x2, unread, "unknown flag"),
+        (flag, ptr::null(), "null description"),
+        (flag, skewed, "description of a collation not aligned"),
+        (flag, &raw const short, "smaller"),
+        (flag, (&raw const size_alone).cast(), "smaller"),
+        (flag, &raw const short_past, "smaller"),
+        (flag, &raw const past, "4129 cases"),
+        (flag, &raw const past_no_table, "4129 cases"),
+        (flag, &raw const no_table, "null table"),
+        (flag, &raw const skewed_table, "table of cases not aligned"),
+        (flag, &raw const disorder, "out of order"),
+        (flag, &raw const surrogate, "not a character"),
+        (flag, &raw const beyond, "not a character"),
+        (flag, &raw const both, "not a character"),
+    ] {
+        for replacement in [Some(&b"x"[..]), None] {
+            let (mut regex, mut memory) = (ptr::dangling_mut(), usize::MAX - 7);
+            let (code, message) =
+                compile_call(b"a", replacement, flags, collation, &mut regex, &mut memory);
+            assert_eq!(code, Code::InvalidArgument, "{what}");
+            assert!(message.contains(what), "{message}");
+            assert_eq!((regex, memory), (ptr::dangling_mut(), usize::MAX - 7));
+        }
+    }
+    let most = collation(&most);
+    let none = RegexCollation {
+        cases: ptr::null(),
+        ..collation(&[])
+    };
+    // Miri takes most of a minute to compile by 4 128 rows; the count
+    // past them, the read it watches, is checked above.
+    let most = if cfg!(miri) {
+        None
+    } else {
+        Some(&raw const most)
+    };
+    for replacement in [Some(&b"x"[..]), None] {
+        for (pattern, flags, collation, taken) in [
+            ("ß", flag, Some(&raw const ascii), false),
+            ("a", flag, most, true),
+            ("a", flag, Some(&raw const none), false),
+            ("a", 0, Some(unread), true),
+        ] {
+            let Some(collation) = collation else {
+                continue;
+            };
+            let (compiled, memory) = compile_as(pattern.as_bytes(), replacement, flags, collation);
+            assert_eq!(!compiled.0.is_null(), taken, "{pattern}");
+            assert_eq!(memory > 0, taken, "{pattern}");
+        }
+    }
 }
 
 /// Five of Q29's addresses, a word of rows all in place.

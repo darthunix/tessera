@@ -163,19 +163,63 @@ extern TessStatusCode tess_text_sort_words(const TessTextArg *column,
 typedef struct TessRegex TessRegex;
 
 /*
+ * The bit of the flags of tess_regex_compile and tess_regex_compile_filter
+ * that compiles a pattern without regard to case, by the table of cases of
+ * a TessRegexCollation. A flags word with any other bit fails the call.
+ */
+#define TESS_REGEX_CASE_INSENSITIVE 0x1
+
+/*
+ * The most rows of a table of cases: the characters of a pattern of 4 000
+ * bytes and the 128 of ASCII.
+ */
+#define TESS_REGEX_CASES_MAX 4128
+
+/*
+ * The facts of the collation a pattern is compiled by without regard to
+ * case, borrowed for the call alone, as the spec of regexp-functions draws
+ * it. cases points to ncases rows of three uint32, at most
+ * TESS_REGEX_CASES_MAX: a character, its lower case and its upper case
+ * under the collation, each a Unicode scalar value, the rows ascending
+ * strictly by the character; NULL only for no rows. A pattern that needs a
+ * character the rows lack is refused. Fields after these may come in later
+ * versions: struct_size, at least TESS_REGEX_COLLATION_MIN_SIZE, says
+ * which the caller fills.
+ */
+typedef struct TessRegexCollation
+{
+	Size		struct_size;
+	const uint32 (*cases)[3];
+	Size		ncases;
+} TessRegexCollation;
+
+#define TESS_REGEX_COLLATION_MIN_SIZE \
+	TESS_ABI_SIZE_INCLUDING_FIELD(TessRegexCollation, ncases)
+
+/*
  * Compile pattern_len bytes of pattern and replacement_len bytes of
  * replacement into *regex, which the caller owns until it gives it to
  * tess_regex_free, and the bytes it holds into *memory; a NULL *regex
  * and a *memory of 0 when either is longer than 4 000 bytes or is not
- * UTF-8, or the crate refuses the pattern. The one call of these that
- * allocates, once a pattern: Rust's allocator aborts the process when
- * memory runs out, and the bound of 4 000 bytes and the crate's limits
- * bound what compiling asks.
+ * UTF-8, or the crate refuses the pattern. With TESS_REGEX_CASE_INSENSITIVE
+ * in flags, the pattern is read without regard to case by the table of
+ * collation, read only while compiling; with no bit, collation is not read
+ * and may be NULL. Another bit, and with the bit a collation that is NULL,
+ * not aligned or smaller than TESS_REGEX_COLLATION_MIN_SIZE, a count past
+ * TESS_REGEX_CASES_MAX, a table NULL or not aligned for a count above 0, a
+ * value that is not a Unicode scalar value or rows out of order, fail the
+ * call in this order, which then writes and keeps nothing; the count is
+ * checked before any row is read.
+ * The one call of these that allocates, once a pattern: Rust's allocator
+ * aborts the process when memory runs out, and the bound of 4 000 bytes,
+ * that of the rows and the crate's limits bound what compiling asks.
  */
 extern TessStatusCode tess_regex_compile(const char *pattern,
 										 Size pattern_len,
 										 const char *replacement,
 										 Size replacement_len,
+										 uint32 flags,
+										 const TessRegexCollation *collation,
 										 TessRegex **regex,
 										 Size *memory,
 										 TessStatus *status);
@@ -187,10 +231,13 @@ extern TessStatusCode tess_regex_compile(const char *pattern,
  * caller owns until it gives it to tess_regex_free, and the bytes it
  * holds into *memory; a NULL *regex and a *memory of 0 when the pattern
  * is longer than 4 000 bytes or is not UTF-8, or the crate refuses it.
- * It allocates as tess_regex_compile does.
+ * It reads flags and collation, fails, and allocates as tess_regex_compile
+ * does.
  */
 extern TessStatusCode tess_regex_compile_filter(const char *pattern,
 												Size pattern_len,
+												uint32 flags,
+												const TessRegexCollation *collation,
 												TessRegex **regex,
 												Size *memory,
 												TessStatus *status);

@@ -1,5 +1,6 @@
 //! The find, the write, the find from a start and its write, the filter
-//! and the match of a word of regular expressions take no memory: with
+//! and the match of a word of regular expressions take no memory, of a
+//! pattern compiled with regard to case or without it: with
 //! `--cfg count_allocations` the test links the allocator of
 //! `alloc-count`, which counts each thread's allocations; without it, as
 //! in the workspace's own runs, the same calls run uncounted. Only
@@ -13,10 +14,10 @@
 use std::ptr;
 
 use tessera_capi::c::{
-    BytesColumn, Code, DatumColumn, Mask, Status, TessRegex, TextArg, tess_regex_compile,
-    tess_regex_compile_filter, tess_regex_free, tess_text_regexp_filter, tess_text_regexp_find,
-    tess_text_regexp_find_from, tess_text_regexp_match, tess_text_regexp_write,
-    tess_text_regexp_write_from,
+    BytesColumn, Code, DatumColumn, Mask, REGEX_CASE_INSENSITIVE, RegexCollation, Status,
+    TessRegex, TextArg, tess_regex_compile, tess_regex_compile_filter, tess_regex_free,
+    tess_text_regexp_filter, tess_text_regexp_find, tess_text_regexp_find_from,
+    tess_text_regexp_match, tess_text_regexp_write, tess_text_regexp_write_from,
 };
 
 #[cfg(count_allocations)]
@@ -132,12 +133,22 @@ fn mask(words: &mut [u64; 1]) -> Mask {
 
 /// A pattern compiled by `tess_regex_compile`, or for a filter by
 /// `tess_regex_compile_filter` without a replacement, a value the caller
-/// frees.
-fn compile(pattern: &str, replacement: Option<&str>) -> *mut TessRegex {
+/// frees: with regard to case, or, `ascii`, without it by the cases of
+/// ASCII under `C`.
+fn compile(pattern: &str, replacement: Option<&str>, ascii: bool) -> *mut TessRegex {
+    let rows: Vec<[u32; 3]> = (0..=0x7f_u8)
+        .map(|c| [c, c.to_ascii_lowercase(), c.to_ascii_uppercase()].map(u32::from))
+        .collect();
+    let collation = RegexCollation {
+        struct_size: size_of::<RegexCollation>(),
+        cases: rows.as_ptr(),
+        ncases: rows.len(),
+    };
+    let flags = if ascii { REGEX_CASE_INSENSITIVE } else { 0 };
     let mut regex = ptr::null_mut();
     let mut memory = 0;
     let mut status = Status::new();
-    // SAFETY: local byte strings, places and status.
+    // SAFETY: local byte strings, description, places and status.
     let code = unsafe {
         match replacement {
             Some(replacement) => tess_regex_compile(
@@ -145,6 +156,8 @@ fn compile(pattern: &str, replacement: Option<&str>) -> *mut TessRegex {
                 pattern.len(),
                 replacement.as_ptr().cast(),
                 replacement.len(),
+                flags,
+                &collation,
                 &raw mut regex,
                 &raw mut memory,
                 &raw mut status,
@@ -152,6 +165,8 @@ fn compile(pattern: &str, replacement: Option<&str>) -> *mut TessRegex {
             None => tess_regex_compile_filter(
                 pattern.as_ptr().cast(),
                 pattern.len(),
+                flags,
+                &collation,
                 &raw mut regex,
                 &raw mut memory,
                 &raw mut status,
@@ -165,10 +180,21 @@ fn compile(pattern: &str, replacement: Option<&str>) -> *mut TessRegex {
 
 /// A word of strings in both forms, one compressed among the `Datum`s,
 /// found and written by a pattern of groups and a replacement that names
-/// them: neither call allocates.
+/// them, and by the pattern in capitals without regard to case: neither
+/// call allocates.
 #[test]
 fn a_word_is_found_and_written_without_memory() {
-    let regex = compile(r"^([a-z]+)://([a-z.]+)/", Some(r"\2 by \1: \&"));
+    for (pattern, ascii) in [
+        (r"^([a-z]+)://([a-z.]+)/", false),
+        (r"^([A-Z]+)://([A-Z.]+)/", true),
+    ] {
+        found_and_written(compile(pattern, Some(r"\2 by \1: \&"), ascii));
+    }
+}
+
+/// The calls of [`a_word_is_found_and_written_without_memory`] by
+/// `regex`, a value of [`compile`], which they free.
+fn found_and_written(regex: *mut TessRegex) {
     let mut status = Status::new();
     each_form(|column, other| {
         let mut selection = [ALL];
@@ -231,7 +257,7 @@ fn a_word_is_found_and_written_without_memory() {
             assert_eq!((ends[3], ends[4]), (length, UNTOUCHED));
         }
     });
-    // SAFETY: the value of the compile above, freed once.
+    // SAFETY: a value of `compile`, the caller's, freed once.
     unsafe { tess_regex_free(regex) };
 }
 
@@ -242,7 +268,7 @@ fn a_word_is_found_and_written_without_memory() {
 /// call allocates.
 #[test]
 fn a_word_is_found_from_a_start_and_written_without_memory() {
-    let regex = compile("[a-z]+", Some(r"<\&>"));
+    let regex = compile("[a-z]+", Some(r"<\&>"), false);
     let mut status = Status::new();
     each_form(|column, other| {
         for ((start, n), results) in [
@@ -352,12 +378,32 @@ fn a_word_is_found_from_a_start_and_written_without_memory() {
 
 /// A word of strings in both forms, one compressed among the `Datum`s,
 /// filtered, also negated, by a pattern with a quantified group that only
-/// a filter takes, and matched by a pattern of two groups: no call
-/// allocates.
+/// a filter takes, and matched by a pattern of two groups, and by both in
+/// capitals without regard to case: no call allocates.
 #[test]
 fn a_word_is_filtered_and_matched_without_memory() {
-    let filter = compile(r"^([a-z]+)://(www\.)?[a-z]", None);
-    let pieces = compile(r"^([a-z]+)://([a-z.]+)/", Some(""));
+    for (filter, pieces, ascii) in [
+        (
+            r"^([a-z]+)://(www\.)?[a-z]",
+            r"^([a-z]+)://([a-z.]+)/",
+            false,
+        ),
+        (
+            r"^([A-Z]+)://(WWW\.)?[A-Z]",
+            r"^([A-Z]+)://([A-Z.]+)/",
+            true,
+        ),
+    ] {
+        filtered_and_matched(
+            compile(filter, None, ascii),
+            compile(pieces, Some(""), ascii),
+        );
+    }
+}
+
+/// The calls of [`a_word_is_filtered_and_matched_without_memory`] by
+/// `filter` and `pieces`, values of [`compile`], which they free.
+fn filtered_and_matched(filter: *mut TessRegex, pieces: *mut TessRegex) {
     let mut status = Status::new();
     each_form(|column, other| {
         let mut scratch = [0_u64; 2];
@@ -429,7 +475,7 @@ fn a_word_is_filtered_and_matched_without_memory() {
         };
         assert_eq!(bounds[16..20], last);
     });
-    // SAFETY: the values of the compiles above, each freed once.
+    // SAFETY: values of `compile`, the caller's, each freed once.
     unsafe {
         tess_regex_free(filter);
         tess_regex_free(pieces);

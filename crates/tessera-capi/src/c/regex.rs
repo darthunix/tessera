@@ -12,8 +12,11 @@
 //! value to [`tess_regex_free`]. A filter's pattern is compiled by
 //! [`tess_regex_compile_filter`], its groups read as groups that do not
 //! capture, and a match's by [`tess_regex_compile`]; both with an empty
-//! replacement, which nothing reads. A word of `regexp_replace` is then
-//! computed in two calls. [`tess_text_regexp_find`] puts the answer of
+//! replacement, which nothing reads. Either reads the pattern with regard
+//! to case, or, with the flag [`REGEX_CASE_INSENSITIVE`], without it, by
+//! the table of cases of a [`RegexCollation`], read only while compiling.
+//! A word of `regexp_replace` is then computed in two calls.
+//! [`tess_text_regexp_find`] puts the answer of
 //! each string into the compiled value and gives the bytes of all the
 //! results, so that the caller can give a buffer of that size, and
 //! [`tess_text_regexp_write`] writes the results into it one after
@@ -33,11 +36,11 @@
 //! every entry point does.
 
 use std::ffi::c_char;
-use std::mem::MaybeUninit;
-use std::{ptr, str};
+use std::mem::{MaybeUninit, offset_of};
+use std::{ptr, slice, str};
 
 use anyhow::{Context, Result, ensure};
-use pg_regex::{CallError, Captures, Refusal, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
 use tessera_core::{check_rows, ones};
 use tessera_kernels::text::{Strings, Text};
 
@@ -56,6 +59,116 @@ const WORD: usize = 64;
 /// length.
 const LONGEST: usize = 4_000;
 
+/// The bit of the flags of [`tess_regex_compile`] and
+/// [`tess_regex_compile_filter`] that compiles a pattern without regard
+/// to case (`TESS_REGEX_CASE_INSENSITIVE`); every other bit is refused.
+pub const REGEX_CASE_INSENSITIVE: u32 = 0x1;
+
+/// The most rows of a table of cases (`TESS_REGEX_CASES_MAX`): the
+/// characters of a pattern of [`LONGEST`] bytes and the 128 of ASCII.
+pub const REGEX_CASES_MAX: usize = LONGEST + 128;
+
+/// `TessRegexCollation`: the facts of a collation a pattern is compiled
+/// by without regard to case, borrowed for the call. `cases` points to
+/// `ncases` rows of a character, its lower case and its upper case, each
+/// a Unicode scalar value, the rows ascending strictly by the character;
+/// null only for no rows. Fields after these may come; `struct_size`
+/// says which the caller fills.
+#[repr(C)]
+#[derive(Debug)]
+pub struct RegexCollation {
+    /// The size the caller allocated, at least [`RegexCollation::MIN_SIZE`].
+    pub struct_size: usize,
+    /// The table of cases.
+    pub cases: *const [u32; 3],
+    /// Its rows, at most [`REGEX_CASES_MAX`].
+    pub ncases: usize,
+}
+
+impl RegexCollation {
+    /// The size through `ncases` (`TESS_REGEX_COLLATION_MIN_SIZE`).
+    pub const MIN_SIZE: usize = offset_of!(RegexCollation, ncases) + size_of::<usize>();
+}
+
+/// The rows of the table of cases that `flags` ask `collation` for, as
+/// the crate's [`Cases`] take them: none without
+/// [`REGEX_CASE_INSENSITIVE`], and no description read then. Fails, in
+/// this order, on another bit, and with the bit on a description that is
+/// missing, not aligned or smaller than its fields, a count past
+/// [`REGEX_CASES_MAX`], or a table missing or not aligned for a count
+/// above 0, all before any row is read, and then on a value of a row
+/// that is not a Unicode scalar value. The order of the rows is left to
+/// [`Cases::new`], after.
+///
+/// # Safety
+///
+/// With the bit, `collation` must be null or point to a description of
+/// at least the `struct_size` it holds, whose `cases`, for an `ncases`
+/// within the most, point to that many rows.
+unsafe fn case_rows(
+    flags: u32,
+    collation: *const RegexCollation,
+) -> Result<Option<Vec<(char, char, char)>>> {
+    ensure!(
+        flags & !REGEX_CASE_INSENSITIVE == 0,
+        "an unknown flag of a pattern: {flags:#x}"
+    );
+    if flags == 0 {
+        return Ok(None);
+    }
+    ensure!(!collation.is_null(), "a null description of a collation");
+    ensure!(
+        collation.is_aligned(),
+        "a description of a collation not aligned"
+    );
+    // Each field read through its own pointer, the size first, as a
+    // caller built against older headers fills only what it knows.
+    // SAFETY: the caller's contract; `MIN_SIZE` covers the fields read.
+    let (cases, ncases) = unsafe {
+        let struct_size = (&raw const (*collation).struct_size).read();
+        ensure!(
+            struct_size >= RegexCollation::MIN_SIZE,
+            "a description of a collation is smaller than its required fields"
+        );
+        (
+            (&raw const (*collation).cases).read(),
+            (&raw const (*collation).ncases).read(),
+        )
+    };
+    ensure!(
+        ncases <= REGEX_CASES_MAX,
+        "a table of {ncases} cases, past {REGEX_CASES_MAX}"
+    );
+    if ncases == 0 {
+        return Ok(Some(Vec::new()));
+    }
+    ensure!(!cases.is_null(), "a null table of cases");
+    ensure!(cases.is_aligned(), "a table of cases not aligned");
+    // SAFETY: the caller's contract, the count within the most.
+    let rows = unsafe { slice::from_raw_parts(cases, ncases) };
+    let rows = rows
+        .iter()
+        .map(|row| match row.map(char::from_u32) {
+            [Some(c), Some(lower), Some(upper)] => Some((c, lower, upper)),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+        .context("a case that is not a character of Unicode")?;
+    Ok(Some(rows))
+}
+
+/// The crate's reading of a pattern: `without_groups` or with its groups,
+/// and without regard to case by `rows` where they are given. Fails on
+/// rows that do not ascend strictly by the character.
+fn options(without_groups: bool, rows: Option<&[(char, char, char)]>) -> Result<Options<'_>> {
+    let options = Options::new().without_groups(without_groups);
+    let Some(rows) = rows else {
+        return Ok(options);
+    };
+    let cases = Cases::new(rows).context("a table of cases out of order")?;
+    Ok(options.case_insensitive(cases))
+}
+
 /// `TessRegex`, opaque to C: a pattern and a replacement compiled by
 /// [`tess_regex_compile`], or a pattern compiled for a filter by
 /// [`tess_regex_compile_filter`], and the room of the answers of one word's
@@ -70,22 +183,17 @@ pub struct TessRegex {
 }
 
 impl TessRegex {
-    /// `pattern`, compiled by `way`, `Regex::new` or
-    /// `Regex::new_without_groups`, and `replacement`, or `None` when
-    /// either is longer than [`LONGEST`] or not UTF-8, or the crate
-    /// refuses the pattern.
-    fn compile(
-        pattern: &[u8],
-        replacement: &[u8],
-        way: fn(&str) -> Result<Regex, Refusal>,
-    ) -> Option<Box<TessRegex>> {
+    /// `pattern`, compiled as `options` read it, and `replacement`, or
+    /// `None` when either is longer than [`LONGEST`] or not UTF-8, or the
+    /// crate refuses the pattern.
+    fn compile(pattern: &[u8], replacement: &[u8], options: Options<'_>) -> Option<Box<TessRegex>> {
         if pattern.len().max(replacement.len()) > LONGEST {
             return None;
         }
         let pattern = str::from_utf8(pattern).ok()?;
         let replacement = str::from_utf8(replacement).ok()?;
         Some(Box::new(TessRegex {
-            regex: way(pattern).ok()?,
+            regex: Regex::with_options(pattern, options).ok()?,
             replacement: Replacement::new(replacement),
             answers: [Captures::default(); WORD],
         }))
@@ -548,21 +656,39 @@ unsafe fn give(
 /// until it gives it to [`tess_regex_free`], and the bytes the value holds
 /// into `*memory`; a null `*regex` and a `*memory` of 0 when either is
 /// longer than 4 000 bytes or is not UTF-8, or the crate refuses the
-/// pattern. The only entry point that allocates, through Rust's
-/// allocator, which aborts the process when memory runs out; the bound of
-/// 4 000 bytes and the crate's limits bound what compiling asks.
+/// pattern. With the bit [`REGEX_CASE_INSENSITIVE`] of `flags`, the
+/// pattern is read without regard to case by the table of cases of
+/// `collation`, read only while compiling, and refused where it needs a
+/// character the table lacks; with no bit, `collation` is not read. The
+/// only entry point that allocates, through Rust's allocator, which aborts
+/// the process when memory runs out; the bound of 4 000 bytes, that of
+/// [`REGEX_CASES_MAX`] rows and the crate's limits bound what compiling
+/// asks.
+///
+/// Another bit of `flags`, and with the bit a description that is null,
+/// not aligned or smaller than [`RegexCollation::MIN_SIZE`], a count past
+/// [`REGEX_CASES_MAX`], a table null or not aligned for a count above 0,
+/// a value that is not a Unicode scalar value or rows that do not ascend
+/// strictly by the character fail the call, in this order, which then
+/// writes nothing and keeps nothing; no row is read past a count that
+/// fails.
 ///
 /// # Safety
 ///
 /// `pattern` and `replacement` must point to as many bytes as their
 /// lengths say, or be anything for a length of 0, and `regex` and `memory`
-/// to writable places; `status` as for every entry point.
+/// to writable places; with the bit, `collation` must be null or point to
+/// a description of at least the `struct_size` it holds, whose `cases`,
+/// for an `ncases` of at most [`REGEX_CASES_MAX`], point to that many rows
+/// when aligned; `status` as for every entry point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_regex_compile(
     pattern: *const c_char,
     pattern_len: usize,
     replacement: *const c_char,
     replacement_len: usize,
+    flags: u32,
+    collation: *const RegexCollation,
     regex: *mut *mut TessRegex,
     memory: *mut usize,
     status: *mut Status,
@@ -573,7 +699,9 @@ pub unsafe extern "C" fn tess_regex_compile(
             give(regex, memory, || {
                 let pattern = text::bytes(pattern, pattern_len)?;
                 let replacement = text::bytes(replacement, replacement_len)?;
-                Ok(TessRegex::compile(pattern, replacement, Regex::new))
+                let rows = case_rows(flags, collation)?;
+                let options = options(false, rows.as_deref())?;
+                Ok(TessRegex::compile(pattern, replacement, options))
             })
         })
     }
@@ -581,22 +709,25 @@ pub unsafe extern "C" fn tess_regex_compile(
 
 /// `tess_regex_compile_filter`: `pattern`, of `pattern_len` bytes,
 /// compiled for a filter, its groups read as groups that do not capture
-/// (`Regex::new_without_groups`), with an empty replacement, into
-/// `*regex`, as [`tess_regex_compile`] compiles a pattern: a value the
-/// caller owns until it gives it to [`tess_regex_free`], the bytes it
-/// holds in `*memory`, and a null `*regex` and a `*memory` of 0 when the
-/// pattern is longer than 4 000 bytes or is not UTF-8, or the crate
-/// refuses it. It allocates as [`tess_regex_compile`] does.
+/// (`Options::without_groups`), with an empty replacement, into `*regex`,
+/// as [`tess_regex_compile`] compiles a pattern: a value the caller owns
+/// until it gives it to [`tess_regex_free`], the bytes it holds in
+/// `*memory`, and a null `*regex` and a `*memory` of 0 when the pattern is
+/// longer than 4 000 bytes or is not UTF-8, or the crate refuses it. It
+/// reads `flags` and `collation`, fails, and allocates as
+/// [`tess_regex_compile`] does.
 ///
 /// # Safety
 ///
 /// `pattern` must point to `pattern_len` bytes, or be anything for a
-/// length of 0, and `regex` and `memory` to writable places; `status` as
-/// for every entry point.
+/// length of 0, and `regex` and `memory` to writable places; `collation`
+/// as for [`tess_regex_compile`]; `status` as for every entry point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_regex_compile_filter(
     pattern: *const c_char,
     pattern_len: usize,
+    flags: u32,
+    collation: *const RegexCollation,
     regex: *mut *mut TessRegex,
     memory: *mut usize,
     status: *mut Status,
@@ -606,7 +737,9 @@ pub unsafe extern "C" fn tess_regex_compile_filter(
         guard(status, || {
             give(regex, memory, || {
                 let pattern = text::bytes(pattern, pattern_len)?;
-                Ok(TessRegex::compile(pattern, b"", Regex::new_without_groups))
+                let rows = case_rows(flags, collation)?;
+                let options = options(true, rows.as_deref())?;
+                Ok(TessRegex::compile(pattern, b"", options))
             })
         })
     }
@@ -1105,11 +1238,27 @@ pub unsafe extern "C" fn tess_text_regexp_match(
 
 #[cfg(test)]
 mod tests {
-    use std::mem::MaybeUninit;
+    use std::mem::{MaybeUninit, offset_of};
 
     use pg_regex::{Captures, Regex};
 
-    use super::write_bounds;
+    use super::{REGEX_CASES_MAX, RegexCollation, write_bounds};
+
+    /// `TessRegexCollation` as the spec of regexp-functions draws it.
+    #[test]
+    fn the_description_s_layout_matches_the_header() {
+        assert_eq!(size_of::<RegexCollation>(), 24);
+        assert_eq!(RegexCollation::MIN_SIZE, 24);
+        assert_eq!(
+            [
+                offset_of!(RegexCollation, struct_size),
+                offset_of!(RegexCollation, cases),
+                offset_of!(RegexCollation, ncases),
+            ],
+            [0, 8, 16]
+        );
+        assert_eq!((size_of::<[u32; 3]>(), REGEX_CASES_MAX), (12, 4_128));
+    }
 
     /// A piece without bounds, a group that takes no part, which the
     /// crate's forms never give, gets `usize::MAX` at both its slots, and

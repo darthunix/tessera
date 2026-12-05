@@ -468,18 +468,31 @@ more entry points, which `kernels/regexp.c` calls a word of 64 rows at a
 time:
 
 - `tess_regex_compile(pattern, pattern_len, replacement,
-  replacement_len, regex, memory, status)`: the pattern and the
-  replacement compiled into `*regex`, owned by the caller, and the bytes
-  it holds into `*memory`; a NULL `*regex` when either is longer than
-  4 000 bytes or is not UTF-8, or the crate refuses the pattern. It
-  allocates, as "Ownership and aliasing" says.
-- `tess_regex_compile_filter(pattern, pattern_len, regex, memory,
-  status)`: the pattern compiled for a filter, its groups read as groups
-  that do not capture, as the core compiles the pattern of `~`, `!~` and
-  `regexp_like`, with an empty replacement; otherwise as
-  `tess_regex_compile`, and it allocates as that one does. A match
-  compiles its pattern by `tess_regex_compile` with an empty
-  replacement.
+  replacement_len, flags, collation, regex, memory, status)`: the
+  pattern and the replacement compiled into `*regex`, owned by the
+  caller, and the bytes it holds into `*memory`; a NULL `*regex` when
+  either is longer than 4 000 bytes or is not UTF-8, or the crate
+  refuses the pattern. It allocates, as "Ownership and aliasing" says.
+  `flags` is 0, or `TESS_REGEX_CASE_INSENSITIVE` to read the pattern
+  without regard to case by the table of cases of `collation`, a
+  `TessRegexCollation`, read only while compiling: rows of a
+  character, its lower case and its upper case, at most
+  `TESS_REGEX_CASES_MAX`, ascending strictly by the character, and a
+  pattern that needs a character the rows lack refused. Without the
+  bit, `collation` is not read and may be NULL. Another bit, and with
+  the bit a `collation` that is NULL, not aligned or smaller than
+  `TESS_REGEX_COLLATION_MIN_SIZE`, a count past the most, a table NULL
+  or not aligned for a count above 0, a value that is not a Unicode
+  scalar value or rows out of order fail the call, in this order, which
+  keeps nothing; the count is checked before any row is read.
+  `kernels/regexp.c` passes 0 and NULL.
+- `tess_regex_compile_filter(pattern, pattern_len, flags, collation,
+  regex, memory, status)`: the pattern compiled for a filter, its
+  groups read as groups that do not capture, as the core compiles the
+  pattern of `~`, `!~` and `regexp_like`, with an empty replacement;
+  otherwise as `tess_regex_compile`, its flags and collation among it,
+  and it allocates as that one does. A match compiles its pattern by
+  `tess_regex_compile` with an empty replacement.
 - `tess_regex_free(regex)`: frees a compiled pattern; NULL does nothing.
 - `tess_text_regexp_find(regex, column, rows, word, scratch,
   scratch_words, budget, length, non_nulls, rest, unfinished, status)`:
