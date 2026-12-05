@@ -1,0 +1,123 @@
+SET
+SET
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:41: NOTICE:  relation "bench_regexp" already exists, skipping
+CREATE TABLE AS
+VACUUM
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:47: NOTICE:  relation "bench_regexp_turn_rows" already exists, skipping
+CREATE TABLE AS
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:51: NOTICE:  relation "bench_regexp_turns" already exists, skipping
+CREATE TABLE AS
+VACUUM
+CREATE TABLE
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE TRIGGER
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+COPY 0
+DEALLOCATE ALL

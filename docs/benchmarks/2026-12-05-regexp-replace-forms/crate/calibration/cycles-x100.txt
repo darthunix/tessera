@@ -1,0 +1,8 @@
+1 strings of 1000000 bytes, 1000000.0 on average, in batches of 64, every match from the character 1, no budget; the medians of 5 readings after one
+"x{100}z|x" by "\\1":
+  sizing       313.08 cycles and 1307.93 instructions a byte, 313082307.0 cycles and 1307931754.0 instructions a string
+  write          0.00 cycles and   0.00 instructions a byte,   250.0 cycles and   224.0 instructions a string
+  the call     313.08 cycles and 1307.93 instructions a byte, 313082570.0 cycles and 1307931978.0 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,   453.0 cycles and   398.0 instructions a string
+  given up 1 strings, 1 past their own budget and 0 past a call's; 1 calls over 1 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 313.08 (cores Some(13) to Some(14)), 323.84 (cores Some(14) to Some(15)), 319.08 (cores Some(15) to Some(14)), 297.50 (cores Some(14) to Some(14)), 289.32 (cores Some(14) to Some(17)); 0 blocks run again

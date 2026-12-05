@@ -14,8 +14,10 @@ copy it; `(?:...)` groups without capturing. `^` and `$`, the
 
 PostgreSQL's `regexp_replace` finds the match of a pattern in a string,
 divides it among the pattern's groups, and writes a replacement in its
-place. The crate `pg-regex` gives PostgreSQL's answers to the same
-question, fast and over many strings at once, with no PostgreSQL to run.
+place; with the flag `g` it replaces every match, and with a start it
+searches from a character inside the string. The crate `pg-regex`
+gives PostgreSQL's answers to the same questions, fast and over many
+strings at once, with no PostgreSQL to run.
 It is a crate of the workspace meant for use outside Tessera. Its
 documentation holds the rules of its API: the forms of a pattern it
 takes, its limits, the rules of the match and of the replacement, the
@@ -80,10 +82,20 @@ the group `b` in PostgreSQL and `bb` in Perl (see "PostgreSQL's tree").
 - **Work bounded by the bytes.** A call's work grows at most as the
   bytes and the number of its strings, times a constant of the
   pattern, whatever the pattern and the strings, as
-  [`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs) states.
-  The cost: where PostgreSQL's order of trying would be quadratic, its
-  work growing as the square of the length, the crate stops it within
-  a budget and finishes another way.
+  [`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs) states;
+  all the matches of a string of `n` bytes, at most `n + 1` times a
+  constant of the pattern and of the replacement. The cost: where
+  PostgreSQL's order of trying would be quadratic, its work growing as
+  the square of the length, the crate stops it within a budget and
+  finishes another way; and where the walks of a string's matches
+  overlap past a budget of the string, the crate gives the string up,
+  and its caller leaves it to PostgreSQL.
+- **A call its caller can stop.** Every call over strings takes a
+  budget of steps and does at most that budget and one unit of work,
+  so that a caller inside a database can check for a cancel between
+  its calls. The cost: a count of the steps in every build, a check
+  before each unit where the budget does not cover the work, and a
+  string a call does not finish taken again from its start.
 - **Free of Tessera and of PostgreSQL.** The crate builds and packs by
   itself, with the two dependencies its contract allows and no unsafe
   code ([contract.md](contract.md)). The cost: what a caller such as
@@ -157,6 +169,9 @@ The modules follow the picture: `parse.rs` reads the forms, `tree.rs`
 builds PostgreSQL's tree, `literals.rs` and `automata.rs` build what a
 call searches with, `search.rs` finds the match and divides it,
 `replace.rs` writes the replacement, and `lib.rs` is the API over them.
+The matches after the first are a sequence of searches from a place
+inside the string, each the same search of the match from there (see
+"The matches of a string one after another").
 
 ## A crate of its own
 
@@ -247,9 +262,12 @@ is left out too:
   the neighbours.
 - **`^` and `$` inside a pattern, flags, embedded options and
   directors.** Flags are the letters of `regexp_replace`'s fourth
-  argument, such as `i` or `g`. Options and directors, such as `***=`,
-  change how the rest of the pattern is read. All of them are rare, and
-  each is a rule of its own.
+  argument that change how a pattern is compiled, such as `i` or `n`.
+  Options and directors, such as `***=`, change how the rest of the
+  pattern is read. All of them are rare, and each is a rule of its own.
+  The flag `g` is no form of a pattern: it compiles nothing, and its
+  caller reads the matches one after another (see "The matches of a
+  string one after another").
 - **Anchors beside a `|` outside a group.** PostgreSQL splits a pattern
   at `|` first, so `^a|b` is `^a` or `b`, and matches `b` in `/b`.
 
@@ -630,6 +648,13 @@ the bytes of all the replaced strings, and
 [`Replacement::write`](../../../crates/pg-regex/src/replace.rs) writes
 them into the caller's buffer. They are two so that the caller owns
 the buffer and sizes it between them, and the crate allocates nothing.
+The write takes the length its sizing found and checks the buffer
+against it before a byte, so it does not size the strings again; it
+checks each piece against the buffer as it copies it, so a length other
+than the sizing's ends it with an error, a part perhaps written, never
+past the buffer. The sizing charges a step a byte it counts, as the
+write charges a byte it copies, so a write given what its sizing found
+needs no more budget than its sizing took.
 
 ## Calls over a batch, without memory
 
@@ -661,10 +686,311 @@ passed:
 
 So a call's work stays within the bytes and the strings of the batch,
 times a constant of the pattern: the automata built and the scans, and
-two passes over the words a concatenation. The crate keeps a count of
-that work in its tests and under the feature `model` (see "Tests against
-PostgreSQL"). The tests hold calls to the bound exactly in small cases,
+two passes over the words a concatenation. The crate counts that work
+in every build, as the budget of a call charges it (see "The budget of
+a call"), and its tests hold calls to the bound exactly in small cases,
 and over drawn patterns and batches in a property test.
+
+## The matches of a string one after another
+
+`regexp_replace` with the flag `g` replaces every match of a string,
+and with a start it searches from a character inside it; `regexp_count`,
+`regexp_instr`, `regexp_substr`, `regexp_matches` and the splits read
+the matches after the first the same way. PostgreSQL's loop
+(`replace_text_regexp` in `varlena.c`) searches from a place, takes the
+leftmost match at or after it and the longest there, and searches again
+from the match's end, one character further after an empty match. A
+search from a place still ties `^` to the string's start.
+
+[`Regex::matches`](../../../crates/pg-regex/src/lib.rs) sets a string's
+search up, and `Matches::next_match` gives its next match with its
+groups; the documentation holds the rules. The start counts characters,
+as PostgreSQL counts every start: a start in bytes could fall inside a
+character. A search from a place is the search of the first match from
+that place, with what it can share among the searches of the string:
+
+- The literals a match begins with are searched from the place, and the
+  walks from their possible starts share, over all the searches of the
+  string, the budget one search has, one walk of the string. A literal
+  every match holds is checked once, from the start's byte.
+- Where the walk back from the string's end would give the start, or
+  that budget is spent, the walk back is made once for the string, down
+  to the place of the search that needs it, and marks every position
+  where a match starts in the scratch area; that search and every later
+  one take the first mark at or after their place. A division clears
+  and marks the bits of its own piece, its end among them, so the
+  search saves the word of that end before the division and puts it
+  back after: the marks at and past the end lie in it, and no search
+  reads its bits below the end. An empty match may be marked inside a
+  character, but an empty match then starts at the place too, which
+  comes first.
+- The end comes from the candidate's own walk where that walk reached
+  it, or from a walk forward from the start the marks gave, charged to
+  the string's budget of walks (see "The budgets of a string").
+
+The call gives `Result<Option<Captures>, CallError>`, not an `Iterator`
+of results. An iterator that repeats its error after a string is given
+up makes `flatten`, `filter_map(Result::ok)` and `count` never end, and
+`map_while(Result::ok)` or `take_while` end silently, as if the string
+had no more matches; one that gives its error once and ends lets `nth`
+or `skip` pass over it. A hang or a wrong answer that no type shows;
+here the caller meets the error at each step. And it is one string at a
+time, not a batch: a string of `n` bytes has up to `n + 1` matches, so a
+call over a batch would need room for a number of answers that grows
+with the bytes. The state of one string's search lies on the caller's
+stack, and a call a match needs no setup but the walk's start state.
+
+Refused:
+
+- **`find_batch` widened with a start and `N`.** It gives the `N`th
+  match, not every match, and each later function would need a call of
+  its own.
+- **A search from a byte place, the loop left to the caller.** The
+  bound over every match needs the steps of the walks counted across
+  the searches, which only the crate sees, and the marks of the starts
+  kept between them.
+
+## The first match of a batch from a start
+
+`regexp_replace` with a start and without `g` asks the first match
+from the start alone.
+[`Regex::find_batch_from`](../../../crates/pg-regex/src/lib.rs) gives
+it for each string of a batch: the search of `find_batch` from the
+byte where the start's character begins. For each string it counts the
+characters before the start, a step a byte it passes, then does the
+same units from that byte, the leftmost start found by the walk back
+down to it, with no mark kept for a next search. Its first match is the
+first `next_match` gives, as the property tests and the corpus check.
+`^` has no match from a start past 0, and from 0 the call is
+`find_batch` itself.
+
+Through `matches` each string paid the setup of a search of every
+match: the walk back that marks every start, the clearing of the words
+of the marks and the look up them, a check of the budget before each
+unit, and a call a string. Over a caller's URLs that was some 1 250
+instructions a row more than the first match of `find_batch` over the
+same strings, which brought a start of 9 to PostgreSQL's cycles. Through
+`find_batch_from` a start of 9 takes the instructions of no start.
+
+The place of a search is a type of its own, the first byte or a
+character, so that `find_batch` keeps its code: there the place is a
+constant, and its walks are those it had, instruction for instruction.
+The search from a character is a call a string, also where the budget
+covers the batch: inlined into the loop over the strings, which then
+holds the character, its walks kept four of their values on the stack,
+a load each a byte; out of line, they are as short as `find_batch`'s.
+
+Refused:
+
+- **`find_batch` given a start.** Each caller of the first match from
+  the first character would pass a start of 0 and pay its branch.
+- **The first match from a start by `matches`, a string at a time**:
+  the marks and a check before each unit, for an answer that needs
+  neither.
+
+## The budgets of a string
+
+Every match of a string of `n` bytes is a sequence of up to `n + 1`
+searches. Its work has four parts:
+
+- **The starts**: the literals' scans over parts of the string that do
+  not overlap, the walks from their possible starts within one walk of
+  the string over all the searches, and the marks made once: a few
+  walks of the string.
+- **The divisions**: each match pays a whole division. A concatenation
+  of the pattern costs a constant times the bytes the matches take and
+  a constant times the matches, as "The bound" of `Regex::matches`
+  states. The second is the larger where the matches are short, as for
+  32 groups `y?(y?)` before an `x`, some 64 concatenations, over
+  matches of one byte.
+- **The walks to the ends**, which can overlap: a walk forward from a
+  match's start goes on past the match's end while a longer match may
+  still follow, and can pass the starts of the next matches.
+  `x[^y]*z|x` over `n` letters `x` has `n` matches of one `x`, and each
+  walk reads to the string's end: `n * n / 2` steps. We know of no way
+  that gives the longest end of every start in linear work with walks
+  of a fixed number of automata. PostgreSQL's engine does the same work
+  there, and checks for interrupts once a match.
+- **The replacement**, for `replace_every`: a step a match and one for
+  each part of the replacement, whatever the parts give. A replacement
+  of 4 000 bytes holds up to 2 000 references: `(x)(y*)` over a string
+  of `x` with 2 000 `\2` visits 2 001 parts a match and writes nothing.
+
+The first two are bounded by `n + 1` times a constant of the pattern,
+and the budget of a call bounds them with the rest. The last two get a
+budget each, whose rules the documentation of `Regex::matches` and of
+`Replacement::replace_every` holds; past either the call gives the
+string up with `CallError::GaveUp`, and the caller leaves it to
+PostgreSQL, where the same work can be cancelled.
+
+- **The walks**: the walks forward from a start to its match's end,
+  where the marks gave the start or a candidate's walk ran out before
+  the end, share `(n + 1) * (4 * min(s, 16) + 4)` steps, `s` the
+  pattern's size as the limits of `Regex::new` measure it. A pattern
+  without `*`, `+` or `{m,}` has matches of at most `s` characters, at
+  most `4 * s` bytes, and a walk reads them, a byte more where the
+  automaton shows the match a byte late, and a last one: `4 * s + 2`
+  steps at most, which the allowance of a match covers for `s` up to
+  16. So any such pattern up to a size of 16 stays within the budget
+  whatever its overlaps, and over ASCII up to 66. A pattern is given up
+  only where a long branch keeps a walk alive past a short match and
+  fails late: `x[^y]*z|x` over some 40 `x` and more, or `x{100}z|x` over
+  a long string of `x`, whose walks read 101 bytes for a match of one.
+  `x{67}z|x` is the costliest walk kept, 68 steps a match of one byte.
+  The cap of 16 keeps the budget within 68 steps a byte; without it, a
+  size of 10 000 would allow 40 004. The walks of the candidates are
+  not charged, also where one reaches its match's end: they share one
+  walk of the string over all its searches, so they add at most
+  `n + 1` steps, which the bound counts among the starts, and cannot
+  overlap past that; nor is the one match of a pattern tied by `^`. So
+  a pattern a step past its allowance is given up a little later than
+  its walks alone would say: `x{68}z|x`, 69 steps a match of one byte,
+  is kept over 1 000 `x` and given up over 10 000.
+- **The replacement**: each match costs a step and a step a part, and
+  a string's matches share `64 * (n + 1) + p` of them, `p` the
+  replacement's parts, so that the replacement of one match always
+  fits. A replacement of up to 63 parts never passes it, and one of
+  more gives a string up only where its matches are many: 2 000 `\2`
+  replace the one match of any string, and give up `(x)(y*)` over
+  1 000 `x` after 33 matches.
+
+The count tests hold the patterns above to these budgets, the strings
+kept and those given up.
+
+Refused:
+
+- **A bound that grows with the matches, documented as such.** Work
+  that grows as the square of a string: a value of 256 MB would hold a
+  call for days.
+- **A budget of the walks that does not depend on the pattern**, as
+  four times the string's length and one: `.{10}|.` over `abcdefghi`
+  needs 54 steps where it would allow 40, so ordinary bounded
+  repetitions beside a shorter branch would be given up.
+- **The pattern's size without a cap.** It would keep every bounded
+  pattern within the budget, but let a call walk up to 40 004 steps a
+  byte.
+- **The divisions in a budget of a string too.** It would give up
+  strings of many short matches of a pattern of many groups, whose work
+  is linear.
+- **The states of the walks kept at each position**, so that the
+  searches share them: memory a byte times the automaton's states.
+
+## The replacement of every match
+
+[`Replacement::replace_every`](../../../crates/pg-regex/src/replace.rs)
+gives the string `regexp_replace` returns with every match from a start
+replaced, to a closure of the caller, a piece at a time: the bytes
+before the first match, those before the start among them, the
+replacement of each match as `Replacement` reads it for one match, the
+bytes between the matches, and those after the last. A caller that
+writes the string into memory of its own does it in two calls, one
+that counts the bytes and one that copies them; the two give the same
+pieces and take the same steps, so the copy fits the budget the count
+took. The crate writes no buffer of its own here, so its rule that a
+call without room for its answer writes nothing holds unchanged. The
+loop over the parts is written again in it, not shared with the one of
+`length` and `write`, whose machine code a shared function changed.
+
+The `N`th match is one answer: the caller takes it by `next_match`, `N`
+times, and replaces it by `length` and `write`, as the first match.
+
+Refused:
+
+- **`length_every` and `write_every` over the caller's buffer.** A
+  write that finds too little room only once it has written part breaks
+  the rule that it writes nothing, or searches three times.
+
+## The budget of a call
+
+A call has no place to stop and resume, and a caller inside a database
+must be able to stop a query within seconds. So every call over
+strings, `find`, `find_batch`, `find_batch_from`, the matches,
+`replace_every`, `length` and `write`, takes a budget of **steps**,
+`&mut u64`, which it lessens; the documentation of `Regex::find_batch`
+holds the rules, and of each call its units. A step is a byte an
+automaton reads or the end it reaches, a byte a search of literals
+passes, a word of the scratch area a division clears or passes, a part
+of a replacement, and a byte of a replaced string the sizing counts or
+the write copies; the crate counts them in every build, as its tests
+counted them. A call's work is a sequence of **units**: a count of the
+characters before a start; a scan of the literals, or a check of a held
+literal or of the common start; a walk; the clearing of a division's
+words or of the marks, and a look down or up them; the step of a string
+or of a match a replacement replaces, and of each part; and the sizing,
+the copy or the giving of one piece of a replaced string.
+
+The call checks the budget before each unit and charges the unit's
+steps after it, what the unit did, not what it might have done: `^ab`
+over `axxx` costs the two steps of its walk. So a call does at most its
+budget and one unit, a unit at most the larger of one more step than
+its string has bytes and the replacement's longest literal piece. No
+check comes after a call's last step: a unit that may end a string's
+work without a step is not checked, so a budget of exactly a call's
+work answers all its strings. Where it runs out, `find_batch`,
+`find_batch_from` and `length` give the count of the strings they
+answered, from the first; `find`, `write`, the matches and
+`replace_every` give `CallError::BudgetSpent`; and the work on the
+string not finished is lost: a new budget takes it again from its
+start. `BudgetSpent` is apart from `GaveUp`, as a new budget may finish
+a string, and no budget finishes one past its own.
+
+A check before each unit is a load and a branch, and a way out of each
+walk and division; over short strings of many units it cost some 50
+instructions a row of a match with two groups. Where what is left
+covers the most steps the units can take, known before they start, no
+unit could find the budget spent, so the call checks once before them
+and charges each unit as before: `find_batch` before a batch of strings
+of at most 4 KiB whose bound of work, which their lengths give, the
+budget covers, and `find_batch_from` before one whose bound, grown by a
+step a byte for the count of the characters, the budget covers;
+`length` before a string, whose most steps it knows before it visits a
+part, so that a string not covered is sized once, its units checked;
+and `write` before the call, its most steps a step a string and a part
+of each and a step a byte of its buffer. A piece past the buffer, which
+only a length other than the sizing's brings, ends a covered write as
+it ends a checked one, its steps before that piece charged. The bounds
+are counted past `usize`, a string's in `u128` and a batch's in `u64`,
+one past it covering nothing, so that a target of 32 bits gets no false
+cover. The answers, the steps and the strings finished are those of a
+check before each unit. The 4 KiB keep the bound's own error small: a
+search left unchecked over a string longer than its bound says, were
+the bound ever wrong, would pass the budget by some milliseconds at
+most.
+
+The search of a covered batch is a copy of its own with no check, out
+of line, and the checked search of a string is out of line too, a call
+a string only where the budget does not cover the batch: inlined
+together, or the checked one in the loop over the strings, the copies
+kept a walk's values on the stack, a load a byte more. The walk back
+that finds the leftmost start is a function of its own for the same
+reason. A walk returns the place where it stopped, and its steps are
+that place less its start, which the walks forward and back take
+through `black_box`: from a plain start the compiler keeps a second
+index in the loop, an instruction more a byte. The walk to the end and
+the walk within a count keep their loops without it.
+
+Refused:
+
+- **No budget, and a call that holds its caller.** A pattern of 32
+  groups over a value of 256 MB walks it some 190 times for its first
+  match, some 50 s at a nanosecond a step, and every match costs more.
+- **A check at each byte of a walk.** The walks are the hot loops.
+- **A unit admitted only where its upper cost fits the budget left.**
+  Every string longer than the budget would be left even for `^x`, and
+  a budget above the work done would not answer all its strings.
+- **Walks resumable in chunks**: the state of a walk kept between
+  calls.
+- **A limit of time**: a clock read in the calls, and answers that
+  depend on the load of the machine, which no test could hold.
+- **A caller's flag of a pending interrupt read by the crate**: the
+  crate is free of its callers, and a budget of steps serves any.
+- **Coarser units, the work of a string charged as one unit**: a unit
+  could pass a caller's bound over a long string with a long
+  replacement; one check where the budget covers the work keeps the
+  units and their bound.
+- **The check made once a string of the search**: the bound of each
+  string and the call of a copy out of line cost short strings more
+  than their checks.
 
 ## Errors
 
@@ -680,13 +1006,18 @@ rather than return an error. A refusal is a small value, a
 [`Refusal`](../../../crates/pg-regex/src/error.rs), whose kind and
 place [`Regex::new`](../../../crates/pg-regex/src/lib.rs) describes. A
 call takes no memory: its walks read the automata and write only what
-the caller gave. `Regex::find_batch` checks the room of the scratch
-area and of the slots before its first walk, and `Replacement::write`
-takes the length of its strings before it copies a byte. So a call
-without room for its answer stops before it writes anything, and a
-caller never reads half an answer; the
-[`CallError`](../../../crates/pg-regex/src/search.rs) it returns says
-which room was short.
+the caller gave, and a search of every match keeps its state on the
+caller's stack and its marks in the scratch area. `Regex::find_batch`
+checks the room of the scratch area and of the slots before its first
+walk, and `Replacement::write` checks the buffer against the length it
+is given before it copies a byte. So a call without room for its answer
+stops before it writes anything, and a caller never reads half an
+answer; the [`CallError`](../../../crates/pg-regex/src/search.rs) it
+returns says which room was short. A write given a length other than
+its sizing's may write a part of its answer before its error, never
+past the buffer. The error says too that the call's budget ran out,
+`BudgetSpent`, or that a string passed its own budget, `GaveUp`; the
+enumeration is not exhaustive, so a later error is no break of the API.
 
 ## Tests against PostgreSQL
 
@@ -733,6 +1064,18 @@ right by definition.
      every escape, as `\1`, `\&`, `\\` and a `\` at the end, over
      every string of up to two characters of `a`, `b` and `é`, for the
      strings `regexp_replace` returns;
+   - the world of every match: the patterns of the world of
+     replacements over every string of up to three characters of `a`,
+     `b` and `é`, each searched from every start from 1 to two past its
+     characters. The bounds of match `N` and of its groups are asked of
+     `regexp_instr` with the start, `N` and the subexpression, for each
+     `N` to one past the count `regexp_count` gives, whose loop finds
+     the same matches; asking up to two past the string's characters
+     made the live comparison twelve times slower. It also holds the
+     strings `regexp_replace(s, p, r, start, 0)` returns for `[\&]` and
+     `<\1>` from the starts 1 and 2. The crate's matches, the first
+     match of a batch from each start, and the strings of
+     `replace_every` are compared with it;
    - a list written by hand. It holds patterns that must be refused,
      such as `^a|b`, and patterns that must be taken, with strings
      chosen for each. Among them are query 29's pattern over addresses,
@@ -740,12 +1083,18 @@ right by definition.
      limit, the edges of brackets, divisions past their budget, and
      settled states after characters of two to four bytes, and
      patterns taken for a test alone, as `^https?://(www\.)?([^/]+)/`.
+     Its lines of every match hold starts on characters of two to four
+     bytes, at the end and past it, empty matches between characters of
+     several bytes and at the end, patterns tied by `^` or `$`, query
+     29's pattern over two addresses, and digits among letters, each
+     replaced with `[\&]` and `<\1>` too.
      Its patterns are compiled both ways where taken. As its patterns
      must be taken, a crate that refuses everything cannot pass.
 
    The bounds come from `regexp_instr`, converted from characters to
    bytes. The answers are written into files of the crate's tests,
-   under seven megabytes, which Rust tests read with no server. So they
+   some eight megabytes, the world of every match one and a half of
+   them, which Rust tests read with no server. So they
    also judge the crate's **mutants**, copies of the code with one
    change each, which the tests must catch. A job of CI makes the files
    again on PostgreSQL 18, 19 and master and fails when they differ
@@ -755,9 +1104,13 @@ right by definition.
    of up to three groups nested three deep and strings with characters
    of one to four bytes, and adds patterns at the limits of the counts,
    of the size and of the building, and the patterns of the list written
-   by hand that must be taken. It runs in CI on PostgreSQL 18, 19 and
-   master. Every night it runs on that night's master with larger
-   bounds, and once more with CI's bounds in a database of a collation
+   by hand that must be taken. It searches each drawn string, and the
+   list's strings, for every match from a drawn start, and replaces
+   every match from it. Where the crate gives a string up, the matches
+   it gave before are compared with PostgreSQL's first ones, and the
+   string is counted. It runs in CI on PostgreSQL 18, 19 and master.
+   Every night it runs on that night's master with larger bounds, and
+   once more with CI's bounds in a database of a collation
    other than `C`, whose answers must not change. A drawn pattern that
    the crate takes and PostgreSQL finds too complex is counted, not
    failed; a pattern at a limit, or one of the list that must be taken,
@@ -769,19 +1122,23 @@ right by definition.
    divides by trying every `m` of every concatenation: PostgreSQL's rule
    written as plainly as it can be. For a pattern compiled without its
    groups it decides a test and gives the match's bounds by the same
-   table, from the parsed pattern read so. It shares only the parser
-   with the crate, as the contract's rule "A reference apart from the
-   engine" asks, and is itself checked against the corpus. Property
-   tests compare the crate with it on patterns and strings drawn past
-   the small worlds, long strings over few letters among them, where
-   the divisions run past their budget. It is compiled for the unit
-   tests and under the feature `model`, off by default and outside the
-   public API, which the fuzz target turns on. The mutants leave it out,
-   as an oracle is not the code under test.
+   table, from the parsed pattern read so. Every match is PostgreSQL's
+   loop over its match from a place, `^` at the string's start, and the
+   string with every match replaced is built from them. It shares only
+   the parser with the crate, as the contract's rule "A reference apart
+   from the engine" asks, and is itself checked against the corpus.
+   Property tests compare the crate with it on patterns and strings
+   drawn past the small worlds, long strings over few letters among
+   them, where the divisions run past their budget. It is compiled for
+   the unit tests and under the feature `model`, off by default and
+   outside the public API, which the fuzz target turns on. The mutants
+   leave it out, as an oracle is not the code under test.
 4. **Fuzzing.** A fuzz target compiles any text as a pattern, both
    ways, and walks the patterns taken over any bytes, so that nothing
-   may panic. It compares them with the model over short strings of
-   valid UTF-8.
+   may panic. It searches every match from a drawn start and replaces
+   every match in the two calls a caller makes, checks the first match
+   from the start against the first of every match, and compares them
+   with the model over short strings of valid UTF-8.
 
 ## The tool
 
@@ -791,13 +1148,24 @@ server. `count` counts the cycles and instructions a byte of a batch
 call, over the strings of a column of a Parquet file or of a file of
 lines. It reads the processor's counters with the crate `pmu`. With
 `--filter` it compiles the patterns without their groups and counts the
-match alone. Every count of calls is also split by the match: the
-strings are divided by the answer of `find_batch` first, then each part
-is counted apart, which bounds from above what a call that answers only
-whether a string matches could save. Built with its feature
-`steps`, the tool's `count --steps` gives the crate's own count of steps
-instead, which needs no counters. That build refuses to count cycles, as
-counting steps costs time.
+match alone. A count of the first match from the string's start is
+also split by the match: the strings are divided by the answer of
+`find_batch` first, then each part is counted apart, which bounds from
+above what a call that answers only whether a string matches could
+save. Built with its feature `steps`, the tool's `count --steps` gives
+the crate's own count of steps instead, which needs no counters. That
+build refuses to count cycles, as counting steps costs time. `--every`
+counts every match of each string from `--start`, by the two passes of
+`replace_every`, one that sizes each result and one that writes it, and
+`--start` alone the first match from a start by `find_batch_from`;
+neither count is split by the match, as a string's answer depends on
+its start. `--budget` gives each call over a
+batch of 64 strings, and each pass, a budget of the crate's steps, and
+calls again as a caller in a database would: from the first string a
+call did not finish, and a string that a whole budget does not finish
+alone given up. Every count says how many strings were given up and
+how many calls a batch took. `--copy` counts the zeroing of a buffer
+allocated anew and the copy of as many bytes into it, with their times.
 
 The tool counted the match and the replacement by `\1` of batches of 64
 strings, over a million values of `Referer` on an Apple M5 Pro, the
@@ -814,18 +1182,29 @@ one and a half times, as their possible starts or candidates fail and
 spend the budget before the walk that finishes. Before the count, a
 bound was set for these three: twice their earlier cost at most.
 
+The same tool counted the costliest kinds of steps, with no budget,
+over a string of a million bytes, each pass apart: 32 groups that may
+be empty over empty matches took 17.17 cycles a step, the most; 32
+groups `y?(y?)` before an `x` 13.2; `x{67}z|x` 4.9; `(x)(y*)` with 63
+references 4.3; and at full size, over 268 435 454 bytes, a walk 2.3, a
+count of characters 0.5 and a scan of literals 0.08. A caller that
+bounds the time of a call by a budget takes the most of these with a
+margin. Every match of `[^a-z]+` over URLs costs some 44 cycles a byte
+a pass, some 270 cycles a match beyond its bytes, and every match of a
+literal that most strings lack some 2 cycles a byte a pass.
+
 ## What we decided not to do
 
 - **Flags, quantifiers that prefer the shortest, back references,
   classes of the locale.** Left to PostgreSQL; each later form comes
   with its corpus of answers.
-- **Other functions of PostgreSQL that need more than the first
-  match**, such as `regexp_count`, `regexp_matches` and
-  `regexp_split_to_table`, and the forms with a start. The crate gives
-  the first match, its groups and the replacement of `regexp_replace`;
-  `~`, `regexp_like`, `regexp_match` and `substring` by a pattern read
-  them, compiled with or without the groups as PostgreSQL compiles
-  them.
+- **Other functions of PostgreSQL**, such as `regexp_count`,
+  `regexp_matches` and `regexp_split_to_table`. The crate gives the
+  first match, the matches one after another from a start, their
+  groups, and the replacement of one match and of every match; a
+  caller's functions read them, compiled with or without the groups as
+  PostgreSQL compiles them. A call that gives the matches of a batch of
+  strings at once would need room that grows with the bytes.
 - **A call that answers only whether a string holds a match**, as
   above.
 - **Encodings other than UTF-8.**
@@ -850,24 +1229,27 @@ bound was set for these three: twice their earlier cost at most.
 - **`crates/pg-regex/Cargo.toml`**: the crate's dependencies, the
   feature model, and alloc-count for the tests under its cfg.
 - **`crates/pg-regex/README.md`**: the crate's page.
-- **`crates/pg-regex/src/lib.rs`**: the public API, Regex, and the
-  crate's documentation.
+- **`crates/pg-regex/src/lib.rs`**: the public API, Regex, Matches,
+  and the crate's documentation.
 - **`crates/pg-regex/src/parse.rs`**: the parser of the forms, its
   reading without groups, and the limits of counts and of size.
 - **`crates/pg-regex/src/tree.rs`**: PostgreSQL's tree.
 - **`crates/pg-regex/src/literals.rs`**: the literals and their
   searches.
 - **`crates/pg-regex/src/automata.rs`**: the building of the automata
-  within the bounds of memory and of building, the settled states and
-  the walks.
-- **`crates/pg-regex/src/search.rs`**: the match, the division, Captures
-  and CallError.
-- **`crates/pg-regex/src/replace.rs`**: Replacement.
+  within the bounds of memory and of building, the settled states, and
+  the walks with their charges of the budget.
+- **`crates/pg-regex/src/search.rs`**: the match, the division, the
+  search from a place and its marks, the budgets of a call and of a
+  string's walks, the covered and the checked searches, Captures and
+  CallError.
+- **`crates/pg-regex/src/replace.rs`**: Replacement, the replacement of
+  every match and its budget.
 - **`crates/pg-regex/src/error.rs`**: Refusal.
-- **`crates/pg-regex/src/model.rs`**: the model, of a match and of a
-  test.
-- **`crates/pg-regex/src/count.rs`**: the count of a call's work and its
-  bound.
+- **`crates/pg-regex/src/model.rs`**: the model, of a match, of a
+  test and of every match.
+- **`crates/pg-regex/src/count.rs`**: the count of a call's work, its
+  bound, the bound of every match and the budgets.
 - **`crates/pg-regex/src/properties.rs`**: the property tests.
 - **`crates/pg-regex/src/tests.rs`**: the unit tests of the parser, the
   tree and the limits.
@@ -880,7 +1262,7 @@ bound was set for these three: twice their earlier cost at most.
 - **`crates/pg-regex/fuzz/`**: the fuzz target.
 - **`tools/pg-regex-check/`**: the tool of the corpus, the comparison
   and the count, with the recognizer of the forms, the generator of the
-  worlds and the list written by hand.
+  worlds, the world of every match and the list written by hand.
 - **`.github/workflows/ci.yml`**, **`.github/workflows/fuzz.yml`** and
   **`.github/workflows/nightly.yml`**: the jobs of the crate alone, of
   each PostgreSQL version, of fuzzing and of the nights.
@@ -897,22 +1279,36 @@ bound was set for these three: twice their earlier cost at most.
 
 - **`crates/pg-regex/tests/corpus.rs`**: the refusals and the answers
   against the files of PostgreSQL's answers: the two worlds of
-  refusals, the worlds of answers, of tests and of replacements, and
-  the list written by hand, each pattern compiled both ways where
-  taken, and the patterns refused by one way alone for a limit
-  bounded.
+  refusals, the worlds of answers, of tests, of replacements and of
+  every match, and the list written by hand, each pattern compiled both
+  ways where taken, and the patterns refused by one way alone for a
+  limit bounded. The world of every match compares the matches, the
+  first match of a batch from each start and the strings of
+  `replace_every`.
 - **`crates/pg-regex/src/model.rs`**: the model against the files of
   answers, of replacements and of the list written by hand, of a match
   and of a test.
 - **`crates/pg-regex/src/properties.rs`**: the crate against the model
-  over drawn patterns and strings, of a match and of a test, a batch
-  against each string alone within the bound of work, calls refused for
-  their room, and the compiled values shared by threads, and a refusal
-  and an answer that own no memory, checked by the compiler.
+  over drawn patterns and strings, of a match, of a test, of every match
+  from drawn starts, of the string with every match replaced and of the
+  first match of a batch from a start; a batch against each string
+  alone within the bound of work, and within budgets from none up to its
+  whole work, each string answered as alone and the rest not finished;
+  the covered and the checked paths in the same steps; calls refused
+  for their room; and the compiled values shared by threads, and a
+  refusal and an answer that own no memory, checked by the compiler.
 - **`crates/pg-regex/src/count.rs`**: the work of calls against its
   bound, exactly for small cases: patterns slow for backtracking,
   batches of empty strings, a long string among short ones, divisions
-  past their budget, settled states, and replacements.
+  past their budget, settled states, and replacements; every match
+  within its bound, the strings the budgets of a string keep and give
+  up, as `x[^y]*z|x` over 64 `x`, `x{100}z|x` and `(x)(y*)` with 2 000
+  `\2` given up and `x{67}z|x`, `.{100}|.` and Q29's addresses kept;
+  budgets that leave nothing, then a step, before each kind of unit;
+  budgets of a call's whole work; a write at its sizing's budget; and
+  the checks a covered batch, a covered replacement and a covered
+  batch from a start make, none, against a step less, each unit
+  checked.
 - **`crates/pg-regex/src/tests.rs`**: the forms taken, the forms
   refused and their places, both ways, the limits and where the two
   ways part, the time of compiling the
@@ -922,12 +1318,17 @@ bound was set for these three: twice their earlier cost at most.
   its memory; in `literals.rs`, the literals taken; in `search.rs`, the
   stops where every rest matches, the starts from the literals, the
   check dropped after sixteen strings, the slots written again, the
-  candidates down the words, and the automata built; in `replace.rs`,
-  the replacement.
+  candidates down the words, the automata built, starts inside
+  characters of two to four bytes, at the end and past it, the marks
+  kept across divisions, the first match from a start by hand, and its
+  room too short; in `replace.rs`, the replacement, a write given a
+  length not its sizing's, and a write past its buffer.
 - **`crates/pg-regex/tests/alloc.rs`**: no allocation in a call, under
-  `--cfg count_allocations`, with a pattern compiled either way.
-- **`crates/pg-regex/fuzz/`**: any text and any bytes, in the fuzz
-  workflow.
+  `--cfg count_allocations`, with a pattern compiled either way, for
+  every match and every replacement too, a string given up and calls
+  stopped by their budget among them.
+- **`crates/pg-regex/fuzz/`**: any text and any bytes, every match from
+  any start, in the fuzz workflow.
 - **`tools/pg-regex-check/`**: the tool's own tests, which
   `make rust-check` runs, with its feature `steps` too. One of them
   checks the list written by hand: every pattern to take is of the

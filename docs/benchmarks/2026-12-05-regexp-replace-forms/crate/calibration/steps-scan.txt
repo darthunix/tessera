@@ -1,0 +1,4 @@
+1 strings of 268435454 bytes, 268435454.0 on average, in batches of 64, no budget: the crate's steps
+"zz" by "": match 1.000 steps a byte, 268435454.0 a string, 0 words; replacement 2.000 a byte, 536870910.0 a string, 0 words
+  in all 805306364 steps and words, 3.000 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 1 calls over 1 batches of 64, 1 at most a batch

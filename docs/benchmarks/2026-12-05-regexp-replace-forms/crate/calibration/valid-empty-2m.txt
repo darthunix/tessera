@@ -1,0 +1,8 @@
+1 strings of 2000000 bytes, 2000000.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps; the medians of 5 readings after one
+"(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)(x?)" by "\\1":
+  sizing       1073.03 cycles and 6692.27 instructions a byte, 2146061752.0 cycles and 13384549009.0 instructions a string
+  write          0.00 cycles and   0.00 instructions a byte,   287.0 cycles and   218.0 instructions a string
+  the call     1073.03 cycles and 6692.27 instructions a byte, 2146062056.0 cycles and 13384549227.0 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,   434.0 cycles and   398.0 instructions a string
+  given up 1 strings, 0 past their own budget and 1 past a call's; 1 calls over 1 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 1078.85 (cores Some(15) to Some(17)), 1071.16 (cores Some(17) to Some(13)), 1071.35 (cores Some(13) to Some(15)), 1073.18 (cores Some(15) to Some(17)), 1073.03 (cores Some(17) to Some(16)); 0 blocks run again

@@ -1,0 +1,3 @@
+Now drawing from 'AC Power'
+ -InternalBattery-0 (id=34996323)	100%; charged; 0:00 remaining present: true
+Fri Dec  4 22:28:13 +07 2026

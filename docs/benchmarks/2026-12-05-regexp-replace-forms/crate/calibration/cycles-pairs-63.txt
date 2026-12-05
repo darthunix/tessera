@@ -1,0 +1,8 @@
+1 strings of 1000000 bytes, 1000000.0 on average, in batches of 64, every match from the character 1, no budget; the medians of 5 readings after one
+"(x)(y*)" by "\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2\\2":
+  sizing       290.05 cycles and 2227.06 instructions a byte, 290046227.0 cycles and 2227055509.0 instructions a string
+  write        308.70 cycles and 2421.06 instructions a byte, 308695273.0 cycles and 2421055531.0 instructions a string
+  the call     598.40 cycles and 4648.11 instructions a byte, 598400136.0 cycles and 4648111039.0 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,   449.0 cycles and   398.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 1 calls over 1 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 603.84 (cores Some(16) to Some(16)), 597.93 (cores Some(16) to Some(16)), 598.40 (cores Some(16) to Some(17)), 597.14 (cores Some(17) to Some(14)), 611.10 (cores Some(14) to Some(16)); 0 blocks run again

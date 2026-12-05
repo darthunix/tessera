@@ -1,0 +1,4 @@
+1 strings of 1000000 bytes, 1000000.0 on average, in batches of 64, every match from the character 1, no budget: the crate's steps
+"x{100}z|x" by "\\1": sizing 70.347 steps a byte, 70346706.0 a string, 15626 words; write 0.000 a byte, 0.0 a string, 0 words
+  in all 70362332 steps and words, 70.362 a byte
+  given up 1 strings, 1 past their own budget and 0 past a call's; 1 calls over 1 batches of 64, 1 at most a batch

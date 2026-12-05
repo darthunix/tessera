@@ -1,0 +1,120 @@
+SET
+SET
+SELECT 200000
+VACUUM
+SELECT 128
+SELECT 800
+VACUUM
+CREATE TABLE
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE TRIGGER
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+COPY 0
+DEALLOCATE ALL

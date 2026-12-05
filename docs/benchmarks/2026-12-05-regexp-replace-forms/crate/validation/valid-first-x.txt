@@ -1,0 +1,12 @@
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, a call's budget of 125506000 steps; the medians of 5 readings after one
+"[0-9]+" by "#":
+  match         22.00 cycles and  47.42 instructions a byte,   264.0 cycles and   569.1 instructions a string
+  replacement    6.14 cycles and  18.71 instructions a byte,    73.7 cycles and   224.5 instructions a string
+  the call      28.14 cycles and  66.13 instructions a byte,   337.6 cycles and   793.6 instructions a string
+  the reads      0.51 cycles and   0.52 instructions a byte,     6.1 cycles and     6.2 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 199977 strings of 2399792 bytes match, 23 of 203 do not
+  matching      22.08 cycles and  47.43 instructions a byte,   265.0 cycles and   569.1 instructions a string
+  bound         22.08 cycles and  47.42 instructions a byte,   265.0 cycles and   569.1 instructions a string
+  not matching   5.83 cycles and  35.87 instructions a byte,    51.4 cycles and   316.6 instructions a string
+  the call's readings, cycles a byte: 28.26 (cores Some(15) to Some(17)), 28.41 (cores Some(17) to Some(15)), 28.14 (cores Some(15) to Some(16)), 28.04 (cores Some(16) to Some(15)), 28.04 (cores Some(15) to Some(16)); 0 blocks run again

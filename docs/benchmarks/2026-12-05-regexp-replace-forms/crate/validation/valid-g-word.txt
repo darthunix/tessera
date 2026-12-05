@@ -1,0 +1,8 @@
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps; the medians of 5 readings after one
+"/photo/" by "/p/":
+  sizing         1.72 cycles and   9.17 instructions a byte,   126.1 cycles and   672.8 instructions a string
+  write          1.90 cycles and  10.02 instructions a byte,   139.2 cycles and   735.2 instructions a string
+  the call       3.62 cycles and  19.20 instructions a byte,   265.2 cycles and  1408.0 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.4 cycles and     6.2 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 3.61 (cores Some(12) to Some(17)), 3.62 (cores Some(17) to Some(13)), 3.62 (cores Some(13) to Some(16)), 3.60 (cores Some(16) to Some(14)), 3.63 (cores Some(14) to Some(15)); 0 blocks run again

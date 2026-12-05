@@ -1,11 +1,14 @@
 # regexp-functions: how it is built
 
 The functions of regular expressions look for a match of a regular
-expression, the **pattern**, in a string. This part computes five kinds
+expression, the **pattern**, in a string. This part computes six kinds
 of them a batch of rows at a time with the crate `pg-regex`:
 
 - `regexp_replace(text, text, text)`, which replaces the first match
   with a **replacement**;
+- the **forms** of `regexp_replace` with flags, a start and a count,
+  which replace every match, with the flag `g`, or the match a count
+  names, searched from a start;
 - the **filters** `~` and `!~`, of `text` and of `char(n)`, and
   `regexp_like(text, text)`, which keep the rows whose string holds a
   match, or, for `!~`, holds none; `SIMILAR TO` comes with them;
@@ -16,7 +19,9 @@ of them a batch of rows at a time with the crate `pg-regex`:
   the first group.
 
 The crate gives the core's answers for the patterns it takes, and every
-other case is left to the core's own function. This page explains how
+other case is left to the core's own function. Each call of the crate
+works within a budget of steps that a setting gives, so that a cancel
+takes effect within about a second. This page explains how
 the part is built and why. What it promises is in its spec,
 [spec.md](spec.md), and the rules of its build in its contract,
 [contract.md](contract.md).
@@ -28,9 +33,10 @@ of rows in one call of a kernel. It is registered by the OID of the
 function in `pg_proc`, as a **value**, which writes a result for each
 selected row, or as a **predicate**, which narrows the mask of the
 selected rows in place and serves in a filter only
-(`docs/function.md`). At the executor's start, an expression whose
-function is registered, whose first argument is a column and whose
-other arguments are not, becomes a **step** of a chain; every other
+(`docs/function.md`). At the executor's start, a call of one to six
+arguments whose function is registered, whose first argument is a
+column and whose other arguments are not, becomes a **step** of a
+chain; every other
 expression is computed a row at a time by the core's interpreter
 (`runtime/expr.c`, `runtime/project.c`). The arguments that are not
 columns, **scalars**, are evaluated again for each batch. A string
@@ -50,6 +56,32 @@ The core's functions, in `src/backend/utils/adt/regexp.c` and
   sensitive, under the call's collation, and replaces the first match
   (`replace_text_regexp` in `varlena.c`). It compiles the pattern
   without its groups where the replacement names none.
+- `regexp_replace(text, text, text, text)`, OID 2285, is
+  `textregexreplace`, whose fourth argument holds **flags**. Flags that
+  begin with a digit raise `invalid_parameter_value`, 22023, with a hint
+  to cast the argument to an integer. `parse_re_flags` reads the rest:
+  `g` sets no flag of compiling and asks for every match; `i`, `n`, `x`
+  and the others change how the pattern is compiled; `c`, `s` and `t`
+  clear flags that are clear already; any other letter raises 22023.
+  `regexp_replace(text, text, text, int4, int4, text)`, OID 6251, is
+  `textregexreplace_extended`, with a **start**, the character from
+  which the search begins, counted from 1, and a count `N`, the number
+  of the match to replace, 0 for every one; OID 6252, without flags,
+  and OID 6253, without `N` and flags, run the same C. A start below 1
+  raises 22023, and so does an `N` below 0; then the flags are read. An
+  `N` given wins over `g`; without it, `N` is 0 for `g`, else 1. These
+  errors come before the pattern is compiled, at each row the core
+  evaluates, so a query that evaluates no row raises none. All four
+  forms are strict.
+- `replace_text_regexp` searches from the start while it is not past
+  the string's length in characters. It counts each match; for an `N`
+  above 0 it passes the matches before the `N`th, replaces that one and
+  stops; for 0 it replaces each. The next search begins at the match's
+  end, one character further after an empty match. It checks for
+  interrupts once a match. A search from a place inside the string
+  still ties `^` to the string's start: the start state there is chosen
+  by the character before the place (`rege_dfa.c`), so a pattern tied
+  by `^` matches once at most, at the start.
 - `~` and `!~` of `text` are `textregexeq` and `textregexne`; those of
   `char(n)`, `bpcharregexeq` and `bpcharregexne`, run the same C
   functions over the string with its trailing spaces.
@@ -102,12 +134,20 @@ of the forms it takes and refuses every other. It compiles in two ways:
 not capture, as the core compiles a filter's pattern. Its call over a
 batch gives each string the match and the groups the core gives, for
 valid UTF-8 with no zero byte, and its replacement writes the strings
-`regexp_replace` returns. Only compiling takes memory: the automata
-within 4 MiB and their building within some 21 MiB, through Rust's
-allocator, in a tenth of a second at most. A call over a batch takes a
-**scratch area** the caller gives, a bit for each byte of the longest
-string, and a slot of some 530 bytes for each string's answer, and
-nothing else.
+`regexp_replace` returns. It also gives the matches of one string one
+after another from a start counted in characters, as `g` reads them,
+the string with every match replaced, a piece at a time, and the first
+match of each string of a batch from a start. Only compiling takes
+memory: the automata within 4 MiB and their building within some 21
+MiB, through Rust's allocator, in a tenth of a second at most. A call
+over a batch takes a **scratch area** the caller gives, a bit for each
+byte of the longest string, and a slot of some 530 bytes for each
+string's answer, and nothing else. Every call over strings takes a
+**budget** of the crate's **steps**, a byte a walk reads and the like,
+which it lessens: it does at most its budget and one **unit** of work,
+and says which strings it did not finish. A string whose matches pass
+the string's own budget of work is **given up**: the crate gives no
+answer for it, and its caller leaves it to the core.
 
 ## The problem
 
@@ -137,6 +177,24 @@ that captures under a quantifier, which `Regex::new` refuses, as it
 cannot divide a match among such groups; the core itself compiles a
 filter without its groups.
 
+The forms of `regexp_replace` with flags, a start and a count take four
+to six arguments, and Tessera's compiler of expressions took three at
+most, so an expression with such a call went whole to the core's
+interpreter. The flag `g` is the common one: a run of spaces collapsed,
+a tag removed, the characters past ASCII removed. Over the family
+`regexp`, every run of what is not a small letter replaced in a URL
+took some 12 900 cycles a row for the whole query, and the second run
+of digits some 2 400: the core searches again from the end of each
+match, building its automata's states anew.
+
+And a call of the crate over a word could not be stopped. Its walks
+have no place to check for a cancel, and a value of up to 256 MB with a
+pattern of 32 groups held one call some 50 s for its first match.
+Every match costs more: the walks of a string's matches can overlap,
+so that work grew as the square of the string, and the worst patterns
+of bounded work still came to some 4 minutes. A cancel should take
+effect within seconds.
+
 ## Goals and what they cost
 
 - **The core's results and the core's errors** for every call taken.
@@ -164,35 +222,62 @@ filter without its groups.
   function runs inside the batch function, never in place of it. The
   cost: the rows the core computes go through a call frame of the
   step's own, some 42 cycles a row more than a direct call.
+- **Every match of a string within a bound of work**, a constant of the
+  pattern and of the replacement times the string's length. The cost:
+  two budgets for each string in the crate, and a string past either
+  given up to the core's function.
+- **A cancel within about a second**, whatever the pattern and the
+  string. The cost: a setting of the work of a call, a word of 64 rows
+  in several calls where a call's budget runs out, a check for
+  interrupts between the calls and before each row's result, and a few
+  per cent of the cycles of the first match, the filters and the
+  matches, the price of the budget's checks and charges.
+- **The forms in fewer cycles than the core's function.** The cost:
+  every match searched twice, once to size the results and once to
+  write them, since the room for the matches of a word would grow with
+  its bytes.
 
 ## The whole
 
 ```
  a batch of the input
    │  the column: bytes form or Datum values; the pattern, the
-   │  replacement, the subscript: scalars, evaluated for each batch
+   │  replacement, the subscript, the flags, the start and N:
+   │  scalars, evaluated for each batch
    ▼
  the step of a filter, a match or a replacement (kernels/regexp.c)
    │
-   ├─ server not in UTF-8, or no collation ─┐
+   ├─ server not in UTF-8, no collation,  ─┐
+   │   flags neither empty nor g, a start  │
+   │   below 1, an N below 0               │
    ├─ the cache: (collation, use, pattern, replacement)
-   │     missing: a new entry ──────────────┤
-   │     fewer rows by the core than the    │
-   │       setting says ────────────────────┤
-   │     the crate refused it ──────────────┼─► the core's function
-   │                                        │   of the call, a row
-   │     the setting's rows reached: ───────┘   at a time, in a
-   │       a filter: tess_regex_compile_filter  scratch context
-   │       else: tess_regex_compile             reset after each row
-   ├─ for each word of 64 rows of the mask, a scratch area:
-   │     a filter: tess_text_regexp_filter ──► the word narrowed
-   │     a match:  tess_text_regexp_match ──► the rows that match
-   │                 and the bounds of their pieces; C makes each
-   │                 row's array of text, or the text of piece n
-   │     a replacement: tess_text_regexp_find ──► the length of
-   │                 the results; tess_text_regexp_write ──► the
-   │                 results; C makes a text value of each
-   ├─ compressed or external values: unpacked, then a column of one
+   │     missing: a new entry ─────────────┤
+   │     fewer rows by the core than       │
+   │       the setting says ───────────────┤
+   │     the crate refused it ─────────────┼─► the core's function
+   │                                       │   of the call, a row at
+   │     the setting's rows reached: ──────┘   a time, in a scratch
+   │       a filter: tess_regex_compile_filter context reset after
+   │       else: tess_regex_compile            each row, a turn of
+   ├─ the budget of a call, the setting        "regexp core row"
+   │   tessera.regexp_call_budget              before each row
+   ├─ for each word of 64 rows of the mask,          ▲
+   │   a scratch area, and a turn of "regexp word"   │
+   │   before each call of the crate:                │
+   │     a filter: tess_text_regexp_filter           │
+   │     a match:  tess_text_regexp_match            │
+   │     a replacement: tess_text_regexp_find and    │
+   │       tess_text_regexp_write, or, for another   │
+   │       start or N, tess_text_regexp_find_from    │
+   │       and tess_text_regexp_write_from           │
+   │     the rows a call did not finish: a new       │
+   │       call from the first of them; a row a      │
+   │       whole budget does not finish alone, and   │
+   │       a string given up ────────────────────────┘
+   ├─ a turn of "regexp results" before each row's result: C makes
+   │   a text value, the array of text, or the text of piece n
+   ├─ compressed or external values: a turn of "regexp unpack",
+   │   unpacked, then a column of one row
    └─ builds with assertions: each row against the core's function
 ```
 
@@ -201,8 +286,10 @@ in the cache at each batch, by the collation, the use and the bytes of
 both, as the core finds its compiled pattern at each row. The entry's
 **use** says which way its pattern is compiled and which calls it
 serves: a filter; a match, for `regexp_match`, its subscript and
-`substring`; or a replacement. A batch then costs the lookup and one
-call of Rust a word for a filter or a match, two for a replacement.
+`substring`; or a replacement, for every form of `regexp_replace`. A
+batch then costs the lookup and one call of Rust a word for a filter or
+a match, two for a replacement, and more only where a call's budget
+runs out within a word.
 
 ## The functions registered
 
@@ -211,6 +298,11 @@ deterministic collation (`TESS_FUNCTION_DETERMINISTIC_COLLATION`), a
 column first and the other arguments scalars:
 
 - `regexp_replace(text, text, text)`, OID 2284, a value of `text`;
+- its forms, values of `text`: `regexp_replace(text, text, text,
+  text)`, OID 2285; `regexp_replace(text, text, text, int4)`, OID 6253;
+  `regexp_replace(text, text, text, int4, int4)`, OID 6252; and
+  `regexp_replace(text, text, text, int4, int4, text)`, OID 6251 (see
+  "The forms of regexp_replace");
 - `regexp_match(text, text)`, OID 3396, a value of `text[]`, with the
   flag `TESS_FUNCTION_SUBSCRIPT`: its subscript by a constant is a value
   of `text` (see "A subscript of the array, with no array made");
@@ -227,8 +319,10 @@ Registered as predicates on the same terms:
 - `regexp_like(text, text)`, OID 6263.
 
 A pattern or a replacement that is a column leaves the expression to
-the core, as for LIKE. A collation that is not deterministic leaves it
-to the core too, which raises its error at the first row.
+the core, as for LIKE, and so do flags, a start or a count that is a
+column: the compiler takes one column a call. A collation that is not
+deterministic leaves it to the core too, which raises its error at the
+first row.
 
 The crate's answers do not depend on the collation, as long as it is
 deterministic. Its forms hold no class of characters and no rule of
@@ -243,17 +337,108 @@ Refused, each left to the core's function:
 - **`TESS_FUNCTION_COLLATION_INSENSITIVE`**, which the functions of the
   pieces of strings take. It would give a batch step to a collation
   that is not deterministic, where the core raises an error.
-- **The forms with flags**, `regexp_like(text, text, text)` and
-  `regexp_match(text, text, text)`, also with empty flags, and the forms
-  of `regexp_replace` with flags, a start or a count. Each needs answers
-  the crate does not give yet, such as every match of a string for the
-  flag `g`.
+- **The forms with flags of the other functions**,
+  `regexp_like(text, text, text)` and `regexp_match(text, text, text)`,
+  also with empty flags. Each would read the flags as the forms of
+  `regexp_replace` do, and only `g` and empty flags are taken there.
 - **`~*` and `!~*`**: matching without regard to case, which the crate
   does not do.
 - **`~` of `name`**, `nameregexeq`: `name` is the type of the catalogs,
   a value of fixed length, not a string the text kernels read.
 - **A filter as a value**, `SELECT s ~ p`: Tessera's predicates are
   filters, as LIKE is.
+
+## The forms of regexp_replace
+
+The step turns each call into the crate's **start**, the characters
+before the first search, and `n`, the match to replace, 0 for every
+one:
+
+- OID 2284, without flags: a start of 0 and `n` of 1, past the reading
+  of the other forms' arguments, which it has not;
+- OID 2285: a start of 0, and `n` of 1 for empty flags, 0 for `g`;
+- OID 6253: the start less one, and `n` of 1;
+- OID 6252: the start less one, and `N`;
+- OID 6251: the start less one, and `N`, where the flags are empty or
+  `g`, which `N` overrides, as in the core.
+
+It reads the flags' bytes, the start and `N` from the call's scalars
+for each batch, before it looks up its entry, a comparison of a few
+bytes a batch: flags given by a parameter of a generic plan may be `g`
+at one execution and `i` at the next. Flags of any other text, a start
+below 1 and an `N` below 0 leave every row of the call to the core's
+function, with no entry of the cache, as a call without a collation
+does. The core checks them before it compiles the pattern, so it raises
+its errors at the first row it evaluates, and none without a row. A
+`NULL` scalar is folded by the consumer, as the forms are strict.
+
+Then the step calls one of two pairs of entry points, a find and its
+write:
+
+- A start of 0 and `n` of 1 is the form without flags. The step calls
+  the find of the first match, whose call over a word keeps the check
+  of a literal every match holds over a batch of strings (design of
+  pg-regex).
+- Any other start or `n` calls the find from a start:
+  - `n` of 1, the first match from the start, is found for a batch of
+    strings at once, by `Regex::find_batch_from`, as the first match
+    from the first character is;
+  - `n` of 2 or more is found a string at a time, by `Regex::matches`
+    and `Matches::next_match`, `n` times;
+  - `n` of 0, every match, is sized a string at a time by
+    `Replacement::replace_every`, and its write runs it again over the
+    same strings, copying each piece.
+
+For `n` of 1 or more the find keeps each answer in the compiled value's
+room of 64 answers, as the find of the first match does, and the write
+replaces that one match, the text before it and after it kept. That is
+the core's rule for `N`.
+
+The forms share the cache's use "a replacement", and so its entries,
+their first rows and their compiled values, with
+`regexp_replace(text, text, text)`. The core compiles the pattern of
+each of them as an advanced regular expression for empty flags and for
+`g`, as `g` sets no flag of compiling, and drops the groups by the same
+rule of the replacement; the start and `N` are arguments of the search,
+not of compiling.
+
+The compiler of expressions, `runtime/expr.c`, takes calls of one to
+six arguments, the most of these forms: each step of a chain keeps a
+slot a scalar argument, and each evaluation a slot an argument on its
+stack. So the frame of `expr_column` takes 912 bytes in a build for
+PostgreSQL 19, where three arguments took 816. The rows of the core
+take six arguments too (see "The core's function where the crate does
+not apply").
+
+Refused:
+
+- **The letters that change nothing, `c`, `s`, `t`, and `g` twice,
+  taken.** The step would parse flags, a copy of the core's static
+  `parse_re_flags`, for flags few queries write.
+- **`i`.** Matching without regard to case needs the crate's folding of
+  case.
+- **The flags decided by the planner where they are a constant.** The
+  flags of a parameter of a generic plan are known only when a batch
+  comes, so the step reads them for each batch, as it reads the pattern.
+- **A use of the cache for each form, or for `g`, and the start and `N`
+  in the key.** The same compiled value would count twice in the
+  cache's bound, and its first rows go twice to the core, for calls the
+  core compiles alike.
+- **One search for every match, with room for the matches.** A string
+  has up to a match a byte and one, and an answer takes some 530 bytes,
+  or 16 for the bounds of a match alone: room that grows with the
+  bytes, and needs a bound and a way past it. The second search costs
+  what the first does, and the count shows the forms well below the
+  core's cycles with it.
+- **A buffer sized by a bound of the results, written in one pass.**
+  The bound, the string's length and one times the replacement's text,
+  and its references to groups times the length, passes a gigabyte on
+  long strings whose results do not.
+- **The core's limit of arguments, `FUNC_MAX_ARGS`, in the compiler**:
+  slots on the stack of every evaluation for no function that takes
+  them. **Seven, for `regexp_instr`**: no registered function takes
+  seven yet. **A list of arguments allocated for a call**: an
+  allocation at each evaluation.
 
 ## SIMILAR TO
 
@@ -296,8 +481,8 @@ pattern:
 - **a match**: `regexp_match`, its subscript and `substring`, compiled
   by the core with the groups, by the crate with `Regex::new`; they
   share an entry, as the core compiles them alike;
-- **a replacement**: `regexp_replace`, with its replacement, compiled
-  by the crate with `Regex::new`.
+- **a replacement**: every form of `regexp_replace` the step takes,
+  with its replacement, compiled by the crate with `Regex::new`.
 
 The use is in the key because the core compiles a pattern with the
 flags of the call, and the crate compiles a filter's otherwise than a
@@ -514,7 +699,7 @@ against the corpus and the model, whose saving no count shows yet.
 
 ## The calls of a word
 
-Seven entry points of `tessera-capi`, declared in `tessera/text.h`,
+Nine entry points of `tessera-capi`, declared in `tessera/text.h`,
 whose rules `docs/kernels.md` states; the spec draws the layout of a
 match's bounds:
 
@@ -536,25 +721,67 @@ extern TessStatusCode tess_regex_compile_filter(const char *pattern,
                                                 Size *memory,
                                                 TessStatus *status);
 extern void tess_regex_free(TessRegex *regex);
-/* The rows of word `word` of the mask, at most 64. */
+/*
+ * The rows of word `word` of the mask, at most 64, within `budget`
+ * steps of the crate; the rows not finished go to `unfinished`.
+ */
 extern TessStatusCode tess_text_regexp_find(TessRegex *regex,
                                             const TessTextArg *column,
                                             const TessRowMask *rows,
                                             uint32 word,
                                             uint64 *scratch,
                                             Size scratch_words,
+                                            Size budget,
                                             Size *length,
                                             TessRowMask *non_nulls,
                                             TessRowMask *rest,
+                                            TessRowMask *unfinished,
                                             TessStatus *status);
+/* The rows the last find answered, given as `rows`. */
 extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
                                              const TessTextArg *column,
                                              const TessRowMask *rows,
                                              uint32 word,
+                                             Size budget,
+                                             Size length,
                                              char *buffer,
                                              Size buffer_len,
                                              Size *ends,
                                              TessStatus *status);
+/*
+ * From the character `start` of each string, match `n`, or every
+ * match for 0; the rows past their own budget go to `given_up`.
+ */
+extern TessStatusCode tess_text_regexp_find_from(TessRegex *regex,
+                                                 const TessTextArg *column,
+                                                 const TessRowMask *rows,
+                                                 uint32 word,
+                                                 Size start,
+                                                 Size n,
+                                                 uint64 *scratch,
+                                                 Size scratch_words,
+                                                 Size budget,
+                                                 Size *length,
+                                                 TessRowMask *non_nulls,
+                                                 TessRowMask *rest,
+                                                 TessRowMask *unfinished,
+                                                 TessRowMask *given_up,
+                                                 TessStatus *status);
+/* The rows the last find from a start answered, with its arguments. */
+extern TessStatusCode tess_text_regexp_write_from(const TessRegex *regex,
+                                                  const TessTextArg *column,
+                                                  const TessRowMask *rows,
+                                                  uint32 word,
+                                                  Size start,
+                                                  Size n,
+                                                  uint64 *scratch,
+                                                  Size scratch_words,
+                                                  Size budget,
+                                                  Size length,
+                                                  char *buffer,
+                                                  Size buffer_len,
+                                                  Size *ends,
+                                                  TessStatus *status);
 extern TessStatusCode tess_text_regexp_filter(TessRegex *regex,
                                               const TessTextArg *column,
                                               bool negate,
@@ -562,7 +789,9 @@ extern TessStatusCode tess_text_regexp_filter(TessRegex *regex,
                                               uint32 word,
                                               uint64 *scratch,
                                               Size scratch_words,
+                                              Size budget,
                                               TessRowMask *rest,
+                                              TessRowMask *unfinished,
                                               TessStatus *status);
 extern TessStatusCode tess_text_regexp_match(TessRegex *regex,
                                              const TessTextArg *column,
@@ -570,11 +799,13 @@ extern TessStatusCode tess_text_regexp_match(TessRegex *regex,
                                              uint32 word,
                                              uint64 *scratch,
                                              Size scratch_words,
+                                             Size budget,
                                              Size *bounds,
                                              Size bounds_len,
                                              uint32 *pieces,
                                              TessRowMask *matched,
                                              TessRowMask *rest,
+                                             TessRowMask *unfinished,
                                              TessStatus *status);
 ```
 
@@ -589,19 +820,50 @@ replacement.
 
 Each call over a word reads the selected strings of the word in place,
 as the other text kernels do, gathers them in an array of 64 on its
-stack, and calls `find_batch` into the compiled value's room. Then:
+stack, and calls the crate into the compiled value's room, within the
+budget it is given (see "The budget of a call: a setting"). The rows it
+did not finish within the budget go to the mask `unfinished`, the rows
+from the first it did not finish; a call that answered every row gives
+the mask at once, with no look over the word. Then:
 
-- `tess_text_regexp_find` returns the length of all the results of
-  `regexp_replace`, and `tess_text_regexp_write` writes them one after
-  another into the buffer, and the end of each into `ends` at the row's
-  place in the word. The answers stay in the compiled value between the
-  two calls: a process runs one call at a time, and nothing else uses
-  the value between them. The step makes a text value of each result,
-  copying it, as it makes the values of the pieces of strings.
+- `tess_text_regexp_find` calls `find_batch` over the word, and then
+  `Replacement::length` over the answers, within the same budget. It
+  returns the length of all the results it answered.
+  `tess_text_regexp_write` takes those rows as its rows, the budget and
+  the length found, which it checks against the buffer before a byte;
+  it writes the results one after another into the buffer, and the end
+  of each into `ends` at the row's place in the word, each piece
+  checked against the buffer as it is copied. The answers stay in the
+  compiled value between the two calls: a process runs one call at a
+  time, and nothing else uses the value between them. The step makes a
+  text value of each result, copying it, as it makes the values of the
+  pieces of strings.
+- `tess_text_regexp_find_from` does the same from a start, for match
+  `n` or for every match. For `n` of 1 it takes the strings in parts of
+  1, 1, 2, 4 and on, each part as many strings as those before it: the
+  first matches of a part by one `Regex::find_batch_from`, then their
+  lengths by one `Replacement::length`, and the next part while the
+  budget lasts. For `n` of 2 or more it takes each string's `n`th match
+  by `next_match`, a string at a time, and keeps the answers in the
+  room. For 0 it counts the length of each string with every match
+  replaced by `replace_every`. In each case it searches and sizes its
+  first string before any other, so a call that does not finish its
+  first string has spent its whole budget on it alone. The rows whose
+  string passed its own budget of work go to the mask `given_up`.
+  `tess_text_regexp_write_from` takes the rows the find answered, and
+  the find's start, `n`, budget, length and a scratch area as its
+  arguments, which the step keeps alive from the find to the write:
+  `TessRegex` gains nothing. It writes from the room for `n` of 1 or
+  more, and by `replace_every` again for 0. It checks the length
+  against the buffer and the scratch area before it writes a byte, and
+  each piece against the buffer as it copies it, so it never writes
+  past the buffer. It trusts its arguments to be the find's: other ones
+  fail it with a status where their results do not fit, and otherwise
+  give results of no meaning.
 - `tess_text_regexp_filter` narrows the word to the rows whose string
   holds a match, or, negated, holds none. The negation of `!~` is
   applied in Rust, as `tess_text_like` applies NOT LIKE's, so that the
-  step handles both the same way.
+  step handles both the same way. A row not finished leaves the word.
 - `tess_text_regexp_match` gives the rows that matched, the pattern's
   pieces, its groups or 1 without groups, and the bounds of each piece
   of each such row, at the slots the spec draws: the stride is the
@@ -610,7 +872,10 @@ stack, and calls `find_batch` into the compiled value's room. Then:
   crate's answer; the crate's forms never give one today, and the call
   marks it, so that the step makes a `NULL` element, as the core does.
 
-A compressed or external value is left in `rest`. The step unpacks it
+The rows a find answered are the selected rows that are not `NULL` and
+not in `rest`, `unfinished` or `given_up`, so the step gives them to
+the write as its rows, and the write needs no mask of its own. A
+compressed or external value is left in `rest`. The step unpacks it
 and computes it as a column of one row, as the other text kernels do.
 
 Refused:
@@ -636,6 +901,34 @@ Refused:
   and in the room of 64.
 - **The bounds by a stride of 32 pieces for every pattern**: the
   pattern's own stride costs the caller one multiplication.
+- **`tess_text_regexp_find` and `tess_text_regexp_write` widened** with
+  a start, `n` and a scratch area for the write. Every call of them
+  would change, and the form without flags keeps `find_batch` with its
+  check of a held literal over a batch.
+- **The start, `n`, the rows answered and the length kept in
+  `TessRegex`** for the write: hidden state between two calls, which a
+  write with another scratch area would read wrong, and four words more
+  in every compiled value. **A scratch area kept by the compiled
+  value**: memory allocated outside a compiling.
+- **The find of the first match searching and sizing each string in
+  turn**, as the find from a start does: the batch would lose
+  `find_batch`'s check of a held literal, dropped after sixteen strings
+  it refused none of, a scan of every string that query 29's pattern
+  pays. A call over the first row alone keeps the step's rule there
+  (see "A word in several calls").
+- **A batch of every string at once for the first match from a
+  start**, then their lengths. It could spend the budget on the other
+  strings' searches before the first is sized; and the first string
+  alone, then all the others, could spend each later call's budget on
+  searches it throws away, a row a call. In parts, a call that runs out
+  throws away the searches of one part, no more strings than it
+  finished. The price: each part is a search of its own, so a pattern
+  with a literal every match holds checks it on up to 48 strings of a
+  word, not 16.
+- **The rows given up or not finished in `rest`**, which the step
+  unpacks and gives to the crate again as a column of one row; and
+  **one mask for both**: the step must tell a string a new budget may
+  finish from one past its own budget, which no budget finishes.
 
 ## regexp_match's array, made on the C side
 
@@ -648,10 +941,27 @@ pattern's pieces and a lower bound of 1, as the core's
 core makes its elements from its 4-byte characters turned back into
 UTF-8, which are the string's own bytes for valid UTF-8, and
 `construct_md_array` stores every element with a header of 4 bytes. So
-the arrays are the core's to the byte. An array past 1 GB fails in
-`construct_md_array` with the core's error, as the core's does, since
-the same function makes both; a string longer than the core takes goes
-to the core's function.
+the arrays are the core's to the byte. A string longer than the core
+takes goes to the core's function.
+
+**The array's size before its pieces.** The step sums the size of a
+row's array before it copies a piece, as `construct_md_array` sums its
+elements: each piece with its header of 4 bytes and aligned as `text`
+is, then the array's header. Past the gigabyte one allocation holds it
+raises the error the core would raise there: that of
+`construct_md_array`, `program_limit_exceeded` and "array size exceeds
+the maximum allowed", with the core's own message of each version,
+where the elements' sum passes it, and that of the allocation where
+only the header takes the whole past it. So a string of 128 MiB with
+16 nested groups never copies 2 GiB first, as the core's own function
+would, and no row goes to the core for it: the result of one row is a
+gigabyte at most, some tenths of a second to copy. No piece is longer
+than its string, so where an array of the word's longest string, each
+piece as long as that string, fits the limit, no row's array can pass
+it: the step checks that once a word and sums no row's pieces. A word
+where one could pass it sums each row's pieces, in the same order and
+with the same errors. The sum of each row cost some 47 instructions a
+row of a subscript.
 
 Refused:
 
@@ -672,7 +982,11 @@ the step of a match, which gives each row the text of piece `n` from
 the bounds the crate found, copied once from its string into the
 call's memory, and makes no array. A row gets `NULL` without a match,
 for an `n` outside 1 to the pattern's pieces, and for a group that
-takes no part.
+takes no part. The core builds the whole array first, so it raises the
+array's error for every `n`, an `n` outside the array among them; the
+step of a subscript checks the size of the whole array the same way
+before it gives the piece, and raises the same error. `substring`
+keeps its path, as `textregexsubstr` builds no array.
 
 The subscript reaches Tessera's expressions as a `SubscriptingRef`
 over the call. The compiler's lookup of a call, `call_of` in
@@ -738,30 +1052,42 @@ Refused:
 ## The core's function where the crate does not apply
 
 The step computes rows a row at a time with its call's own core
-function under the call's collation: `textregexreplace_noopt`,
-`textregexeq`, `textregexne`, `regexp_like_no_flags`,
-`regexp_match_no_flags`, the same and `array_get_element` for a
-subscript, or `textregexsubstr`. It does so for:
+function under the call's collation, with every argument of the call:
+`textregexreplace_noopt`, `textregexreplace`,
+`textregexreplace_extended` under its three names, `textregexeq`,
+`textregexne`, `regexp_like_no_flags`, `regexp_match_no_flags`, the
+same and `array_get_element` for a subscript, or `textregexsubstr`. It
+does so for:
 
 - all the rows of a call, when the server's encoding is not UTF-8,
   where the crate's answers are not the core's; when the call has no
   collation, where the core raises its error; when the pattern or the
-  replacement is longer than 4 000 bytes; while the core's function has
-  computed fewer rows of the entry than the setting says; and when the
-  crate refused the pattern;
+  replacement is longer than 4 000 bytes; for flags other than empty
+  and `g`, a start below 1 and a count below 0, whose errors the core
+  raises; while the core's function has computed fewer rows of the
+  entry than the setting says; and when the crate refused the pattern;
+- a string the crate gives up: past its own budget of work, or one that
+  a whole budget of a call does not finish alone (see "The budget of a
+  call: a setting"); the word's other rows keep the crate's results;
 - a word with a string longer than 268 435 454 bytes, which the core
   refuses with its error, as above;
-- a word of 64 rows of `regexp_replace` whose results pass a gigabyte
-  together, the most one allocation holds; a filter makes no result,
+- the rows of a word of `regexp_replace` from the call whose results
+  bring the word's past a gigabyte, the most one allocation holds (see
+  "A word's results within one allocation"); a filter makes no result,
   and a match makes each row's result apart.
 
 A filter keeps a row where the core's function returns true. The step
 stays in the batch node, so the rest of the query keeps its batches.
 
 These **rows of the core**, which the three uses share, call the core's
-function through a call frame of the step's own, which reads whether
-the result is `NULL`, in the step's **scratch context**, a memory
-context reset after each row. A value's result by reference is copied
+function through a call frame of the step's own, of six arguments, the
+most of a call the step computes, which reads whether the result is
+`NULL`, in the step's **scratch context**, a memory context reset after
+each row. The step turns the loop "regexp core row" before each row it
+gives the core's function: the core's `regexp_replace` with a start
+past the end turns the whole string into 4-byte characters and checks
+for no cancel, so a cancel waits for one such row, as it would without
+Tessera, not for 64. A value's result by reference is copied
 into the call's memory first; a subscript reads its element out of the
 core's array before the reset, so only the element is copied.
 `regexp_match_no_flags` and `textregexsubstr` need both: they return
@@ -782,7 +1108,10 @@ filter's pattern the crate refuses, whose rows the core's interpreter
 computed before a row at a time, kept its cycles within their spread
 and took some 67 instructions a row more: its result is a `bool` and is
 not copied. That cost is accepted for the rows the core computes, which
-are the rare ones once a pattern is the crate's.
+are the rare ones once a pattern is the crate's. Flags that Tessera
+leaves to the core, as `gi`, took 1.002 of the cycles they took through
+the core's interpreter, some 7 cycles and 212 instructions a row more,
+over strings of some 12 bytes.
 
 Refused: **`DirectFunctionCall` in the call's memory**: it fails on a
 `NULL` result, and it keeps each row's work until the call's memory is
@@ -798,7 +1127,9 @@ step keeps nothing past its call:
 
 - **The scratch area** of a word is sized by the longest selected
   string of the word in place, a bit a byte, taken from the call's
-  memory and freed when the word is done, for every use.
+  memory and freed when the word is done, for every use. The find from
+  a start and its write search with it both, so it lives from the find
+  to its write.
 - **The buffer of the replacements** of a word is sized by the length
   the find gave, and freed when the step has made the text values of
   the results, which live in the call's memory for the batch.
@@ -822,7 +1153,9 @@ step keeps nothing past its call:
 
 In a build with assertions, the step computes each row the crate
 decided again with the core's function, through the same call frame and
-scratch context as the rows of the core, and compares: for a filter,
+scratch context as the rows of the core, with every argument of the
+call, so that the check covers the flags, the start and `N` too, and
+compares: for a filter,
 whether the row stays; for a value, whether it is `NULL`, and the bytes
 of its text or its array. A difference raises an internal error that
 names the function and the row. A string that is not valid UTF-8 or
@@ -834,99 +1167,282 @@ and the key dictionary's do (`nodes/sort_topn.c`,
 suite and every random query of `tessera-crosscheck` checks each row
 the crate computes.
 
+## The budget of a call: a setting
+
+A call of the crate over a word has no place to check for a cancel. So
+every call of the crate over a word, of a filter, a match and a
+replacement, with or without flags, takes a budget of the crate's steps
+from a setting, and Tessera checks for interrupts between the calls.
+The crate checks the budget before each unit of its work and charges
+the unit's steps after it, so a call does at most its budget and one
+unit (design of pg-regex). A **unit** is at most the larger of one more
+step than its string has bytes, 268 435 455 for the longest string the
+core takes, and the replacement's longest literal piece, 4 000 bytes at
+most.
+
+### The setting
+
+`tessera.regexp_call_budget` is an integer of at least 1, in thousands
+of the crate's steps, so that a budget past the 2 147 483 647 of an
+integer setting can be given. Any session may change it. The nodes'
+module defines it beside `tessera.regexp_compile_rows`, before it
+reserves the prefix `tessera`, and the table of settings in
+`docs/nodes.md` names it as a second setting that changes no plan. A
+query's results never depend on its value: only how soon a cancel
+takes effect, and which long rows the core computes.
+
+The step reads its value once a call of the step, through the address
+of the integer the nodes' module defines. It finds that address by the
+name once a backend, by `find_option` of the core's
+`utils/guc_tables.h`, so a `SET` takes effect at the next call, and a
+call reads one word of memory. Without the nodes' module, or while the
+name is a placeholder that a `SET` made before the module loaded, the
+step takes the default and looks again at the next call. The struct of
+an integer setting differs before PostgreSQL 19, so its field is read
+under a check of the version.
+
+Its default is 125 506. A call over a word should end within about a
+second on the target machine. So the default is a second's cycles
+divided by the most cycles a step that a count finds on the costliest
+kinds of steps, rounded down. The target platform is Linux on x86-64,
+where nothing counts yet. The count is of an Apple M5 Pro, and the
+default takes half of its second, a margin for the target: the most was
+17.1664 cycles a step, over 32 groups that may be empty matching at
+every byte, with the clock at 4.309 GHz, and 0.5 × 4.309 × 10⁹ /
+17.1664 / 1000 gives 125 506. The comment of the setting in
+`nodes/module.c` turns the formula round for another clock, with the
+rounded 17.17: a core of 3.0 GHz takes 0.72 s for the budget at the
+default, and its last unit up to some 0.18 s more, and half a second
+there is a budget of 87 361.
+
+Refused:
+
+- **A budget for the new forms alone.** The rule is general: the first
+  match of 32 groups over 256 MB would hold a cancel some 50 s.
+- **A budget a batch, not a call.** A batch holds up to 16 words: a
+  cancel would wait for sixteen budgets.
+- **A limit of time.** A clock read in the crate's calls, and strings
+  given to the core by the load of the machine, which no test could
+  hold.
+- **PostgreSQL's flag of a pending interrupt passed to the crate**, as
+  the calls in pieces of `tessera-core` read it. The crate is free of
+  PostgreSQL and of Tessera; a budget of steps serves any caller and
+  keeps its calls whole.
+- **A budget in the step by the bytes of a word.** The step does not
+  see the crate's steps, and a pattern of many groups costs many steps
+  a byte.
+- **The setting read by its name once a call.** A lookup by the name
+  and a parse of the value cost some 40 instructions a row. **Read once
+  an expression**: a `SET` inside a statement would wait for the next
+  statement.
+
+### A word in several calls
+
+When a call's budget runs out, the rest of the word does not go to the
+core. The entry point says which rows it did not finish; the step turns
+its loop of interrupts and calls the crate again from the first of
+them, with a new budget. Only a string that a whole budget does not
+finish alone, in a call over it alone, goes to the core's function, as
+a string past its own budget does.
+
+The find of the first match searches the strings of its call by
+`find_batch`, then sizes them, so the first row a call leaves
+unfinished may not have spent a budget alone: `^x{15}` with ten `\&`
+over 64 strings of 15 `x` runs out in the sizing, after the batch's
+searches. And a find whose searches spend the budget before it sizes
+any answers none, so a call over the rest after it would spend a whole
+budget on the same searches again, as 64 strings of 4 MB would some 30
+times. So once a call over several rows has left its own first row
+unfinished, every later call of the word is over a row alone, which it
+finishes or gives to the core. The find from a start searches and sizes
+its first string before any other, so a call of it that leaves its
+first row unfinished has spent its whole budget on that row alone: the
+row goes to the core with no second call. Either way a word ends after
+as many calls as it has strings and one more at most.
+
+A find and its write are a pair over the rows of one call: the find's
+answers lie in the compiled value's room until its write, which takes
+as its rows the rows the find answered, and the next call of the word
+is a new pair. A find that answered no row has no write, as there is
+nothing to write. The write of every match finds the matches again, so
+it does no more than its find did and stays within the same budget; it
+fails with a status only with arguments other than the find's.
+
+At the default, a string of up to some 25 MB under an everyday pattern
+of 2 to 5 steps a byte never goes to the core; a longer one may, as a
+replacement over 240 MiB whose search spends the budget before its
+sizing. The crate's count over the family `regexp`'s strings at the
+default gives none to the core and takes one call a word.
+
+### A word's results within one allocation
+
+The bytes of the results of a word of `regexp_replace` are summed over
+its calls. When a call's results would bring the word's past the
+gigabyte one allocation holds, the rows of that call and the word's
+rows after it go to the core's function, and the rows of its earlier
+calls keep the crate's results, which are made. So the crate makes at
+most a gigabyte of results of a word in place however many calls it
+takes, as when a word took one call and its results one buffer; a
+compressed or external value is a word of its own. A word whose strings
+each give a little but which gives more than a gigabyte in all, as nine
+strings of 115 MiB that do not match in calls of their own, leaves its
+rows past the gigabyte to the core, which makes each in an allocation of
+its own.
+
+Refused:
+
+- **The rest of a word to the core when a call's budget runs out.** A
+  word of 64 strings of middle length, or the strings of the bytes form
+  in place, which share one budget, would lose their last strings to
+  the core's function at some twenty times the crate's cost; a new call
+  costs a turn of the loop.
+- **A limit of the results checked a call at a time**: a word in
+  several calls would make more results in place than one word could
+  before. **The whole word to the core**: it would throw away results
+  already made.
+
+### The checks for interrupts
+
+The step turns four loops of `tessera/runtime_loop.h`, each a check for
+interrupts:
+
+- "regexp word" before each call of the crate over a word, a resumed
+  call, a write, and the call over a value unpacked as a column of one
+  row among them;
+- "regexp results" before each row's result is made, a text value or
+  the array of `regexp_match`;
+- "regexp core row" before each row given to the core's function;
+- "regexp unpack" before each compressed or external value is
+  unpacked, as PostgreSQL's decompressor checks nothing, so that the
+  making of one row's result and the unpacking of the next value never
+  fall between the same two checks.
+
+A turn checks before it calls its injection point, so a cancel marked
+at one turn takes effect at the next: a cancel marked at the turn
+before a find ends the query at the turn before its write. The rules of
+bounded calls ask no turn of a loop bounded by a batch; these are there
+for the budget's promise, and the suite `interrupt_loops` reaches each
+by its name. A turn costs some tens of cycles a word against the
+thousands of its search, and the turn before each row's result some 4
+to 5 instructions a row.
+
 ## Bounds and interrupts
 
 Under the rules of bounded calls, `.github/entry-points.txt` gives
 `tess_regex_compile`, `tess_regex_compile_filter` and `tess_regex_free`
-the class `constant`, one pattern a call, and `tess_text_regexp_find`,
-`tess_text_regexp_write`, `tess_text_regexp_filter` and
-`tess_text_regexp_match` the class `batch`, one word of at most 64
-strings. The work on each value rests on the accepted bound A4, one
-value of a row, which covers a regular expression of `pg-regex` over
-it, as the batch functions of regular expressions compute it, the
-string that replaces its match, and the compiling of its pattern within
-the crate's limits. The work of a filter and of a match on a value is a
-subset of the find's, and compiling without groups builds fewer
-automata than with them. The node checks for interrupts once a batch,
-as for LIKE.
+the class `constant`, one pattern a call, and the six calls over a
+word the class `batch`, one word of at most 64 strings. The work on
+each value rests on the accepted bound A4, one value of a row, which
+covers the batch functions of regular expressions with a reason of
+their own. The core's comparison and its LIKE check nothing inside a
+value, while its engine of regular expressions checks while it
+compiles and while it walks. The crate's calls have no place to stop
+and resume, so each works within the budget of a call, and the step
+checks between them.
 
-The reason of A4 for comparisons and LIKE does not carry over: the
-core's comparison and its LIKE check nothing inside a value, while its
-engine of regular expressions checks while it compiles and while it
-walks. The crate's calls have no place to stop and resume, so the
-bound is accepted as a cost. Its size: a value of up to 256 MB, longer
-ones going to the core. Query 29's pattern walks such a value about
-twice where its host is the whole of it, half a second; a pattern of 32
-groups walks it up to some 190 times, some 50 s at a nanosecond a step.
-Compiling takes up to a tenth of a second, some 400 million cycles,
-past the 40 million that the rules call long; it happens at most once
-a pattern and a use each time it enters the cache. A backend that
-cannot be stopped while a pattern compiles is accepted for that tenth
-of a second.
+Between two checks the step does one of these at most:
+
+- (a) one call of the crate over a word within the setting's budget
+  and one unit, its copies counted among its steps, with the zeroing of
+  the write's buffer before it;
+- (b) one row of the core's function, a string a whole budget does not
+  finish alone among them, with the unpacking of its own value, which
+  the core's function does itself; or the unpacking of one compressed
+  or external value the crate then computes, a gigabyte at most. Both
+  are work that PostgreSQL does with no check without Tessera, so
+  their times are recorded, not held to a threshold;
+- (c) the making of one row's result, a text value or the array of
+  `regexp_match`, a gigabyte at most by the check of the array's size.
+
+Counted on an Apple M5 Pro at 4.31 GHz, at the default: (a) the budget
+took at most 2.15 billion cycles, 0.50 s, on the costliest steps
+counted, the largest unit past it, a walk of the longest string the
+core takes, 0.54 billion, 0.12 s, and the zeroing of a gigabyte 18
+million, 4 ms; (b) a row of the core's `regexp_replace` over 268 435 454
+bytes with a start past the end 0.74 billion cycles, 0.17 s, and the
+unpacking of a gigabyte compressed by pglz 0.41 billion, 0.10 s; (c)
+`regexp_match` with 16 nested groups over just below 64 MiB, its call
+of the crate included, 1.36 billion, 0.32 s. (a) and (c) stay within
+about a second, the gate the count was held to; the default keeps half
+of it as the margin for the target. Compiling takes up to a tenth of a
+second, some 400 million cycles, past the 40 million that the rules
+call long; it happens at most once a pattern and a use each time it
+enters the cache, and a backend that cannot be stopped while a pattern
+compiles is accepted for that tenth of a second.
+
+Refused:
+
+- **No budget of a call, and minutes before a cancel.** Only strings
+  past their own budget would be given up, and the 32 groups `y?(y?)`
+  before an `x`, a tail that fails late and a replacement of 63 `\1`
+  over 256 MB stay within those budgets and would hold a call for some
+  4 minutes.
+- **A check of the budget at each byte of a walk.** The walks are the
+  crate's hot loops; a check before each unit costs an addition and a
+  comparison a unit.
+- **A unit admitted only where its upper cost fits the budget left.**
+  Every string longer than the budget would go to the core even for
+  `^x`, and a budget above the work done would not answer all its
+  strings.
+- **Walks resumable in chunks**, which stop at each megabyte and go on
+  in the next call: the state of a walk kept between calls, where the
+  next call now takes a string again from its start. One unit, a walk
+  of the longest string, takes 0.12 s.
 
 ## The rows the core computes for a taken pattern
 
 A pattern is **taken** when the crate has compiled it, after the
 core's function computed its first rows. The contract's rule "The
 crate computes a taken pattern" names each kind of row of a taken
-pattern that the core's function may still compute. Every other row is
-the crate's, so a fault that sends other rows to the core fails a
-check.
+pattern that the core's function may still compute:
 
-It was: the crate computes every row of a taken pattern. The rule's
-words passed over two fallbacks of the step that send a whole word, up
-to 64 rows or one unpacked value, to the core's function ("The core's
-function where the crate does not apply"):
-
-- a word with a string longer than 268 435 454 bytes: the core's
-  function raises its error on that string, so the query ends in that
-  error and gets no result of the word;
-- a word of `regexp_replace` whose results pass a gigabyte together,
-  the most one allocation holds: the core's function computes its rows
-  one at a time.
-
-Once the step bounds the work of each call of the crate, and the crate
-finds every match of a string, it will be: the crate computes every
-row of a taken pattern but these:
-
-- the strings the crate gives up. A string is given up past its own
-  budget of work, or when a whole budget of a call does not finish it
-  in a call over it alone. The setting `tessera.regexp_call_budget`
-  gives the budget of a call;
-- the words whose results pass one allocation;
+- the strings the crate gives up, past their own budget of work, or as
+  strings that a whole budget of a call does not finish alone;
+- the words whose results pass one allocation: the rows of a word of
+  `regexp_replace` from the call whose results bring the word's past
+  it;
 - the words with a string longer than the core takes, which end in the
   core's error.
 
-The strings given up will be counted: the kernels' test module will
-count them beside the rows the crate computes, so a row that reaches
-the core in another way fails a test. The two whole-word fallbacks
-call the core's function directly and keep no count, and no suite
-reaches them, as none holds a string of 256 MB or a word of results
-past a gigabyte. So the rule's check names a review of the two
-conditions in `kernels/regexp.c` that send a word to the core's
-function, and says that they are not counted. Until the crate gives
-strings up, the kernels' tests show the rule as before, and "Bounds
-and interrupts" and "What we decided not to do" describe the code: a
-call of the crate has no budget, the crate gives no string up, and the
-forms that need every match are left to the core's function.
+Every other row is the crate's, so a fault that sends other rows to the
+core fails a check. The strings given up are counted: the cache counts
+them, with the calls a word took, beside the rows the crate computed,
+and the kernels' test module reads the counts, so a row that reaches
+the core in another way fails a test. The other two fallbacks call the
+core's function directly and count no string given up. The word with a
+string longer than the core takes is reached by no suite, as none holds
+a string of 256 MB. The results past one allocation are reached by the
+kernels' test with the limit lowered for it, which checks every row
+against the core's function and reads the rows the crate computed and
+the calls the word took: the crate keeps the rows of the earlier calls,
+and the core's function computes those from the call that brings the
+word's results past the limit. So the rule's check names a review of
+the conditions in `kernels/regexp.c` that send a word, or its rows from
+a call on, to the core's function, and says that they are not counted
+as strings given up.
 
-Why: a cancel should take effect within seconds, so the work of each
-call of the crate needs a bound. A bound of a string's work cannot keep
-every row with the crate once the crate finds every match of a string.
-For each match, the crate walks forward from its start to its end, and
-a walk goes on past the end while a longer match may still follow.
-These walks can overlap: `x[^y]*z|x` over `n` letters `x` has `n`
-matches of one `x`, and each walk reads to the string's end, some
-`n * n / 2` steps. No way is known that gives the longest end of every
-start in linear work with walks of a fixed number of automata. So a
-budget for each string bounds its walks, and a string past it must go
-somewhere. A budget of a call, which the setting gives, will bound the
-rest of the crate's work: a call that runs out of it will go on in a
-new call from the first string it did not finish, and only a string
-that a whole budget does not finish alone will be given up. The core's
-function will compute the strings given up. The core's engine checks
-for interrupts while it compiles and while it walks a string, so a
-cancel takes effect there, as it would without Tessera.
+It was: the crate computes every row of a taken pattern. The rule's
+words passed over the two whole-word fallbacks, which were in the code
+before: a word with a string longer than 268 435 454 bytes, on which
+the core's function raises its error, so the query gets no result of
+the word; and a word of `regexp_replace` whose results pass a gigabyte
+together, whose rows the core's function computes one at a time.
+
+Why it is narrowed: a cancel should take effect within seconds, so the
+work of each call of the crate needs a bound, and a bound of a string's
+work cannot keep every row with the crate once the crate finds every
+match of a string. For each match, the crate walks forward from its
+start to its end, and a walk goes on past the end while a longer match
+may still follow. These walks can overlap: `x[^y]*z|x` over `n`
+letters `x` has `n` matches of one `x`, and each walk reads to the
+string's end, some `n * n / 2` steps. No way is known that gives the
+longest end of every start in linear work with walks of a fixed number
+of automata. So a budget for each string bounds its walks, and a string
+past it must go somewhere. The budget of a call, which the setting
+gives, bounds the rest of the crate's work, and only a string that a
+whole budget does not finish alone is given up. The core's engine
+checks for interrupts while it compiles and while it walks a string, so
+a cancel takes effect there, as it would without Tessera.
 
 What it costs: a string given up is computed by the core's function,
 some 2 to 26 times dearer than by the crate by the counts of the
@@ -935,25 +1451,19 @@ string whose work passes a budget is given up, and there the core's own
 work grows as fast.
 
 What is kept: the rule's purpose. Every row the core computes for a
-taken pattern is of a kind the rule names, and each kind will be
-counted by a test or is read by the review. The rule's three tests
-stay its checks.
+taken pattern is of a kind the rule names, and each kind is counted by
+a test or read by the review.
 
 Refused:
 
 - **A bound that grows as the square of a string, documented as
   such.** It keeps every row with the crate, but a string of 256 MB
   would hold a call for days, and no cancel could stop it.
-- **No budget of a call, and minutes before a cancel.** Only strings
-  past their own budget would be given up. But a string of 256 MB with
-  a pattern of 32 groups and a replacement of 63 parts stays within
-  those budgets and would hold a call for some 4 minutes, during which
-  a cancel waits.
 - **The forms that need every match left to the core's function for
-  good**, as the flag `g`, a start and a count. Common queries would
-  pay the core's price. And the rule would still break: the first match
-  of a pattern of 32 groups over 256 MB takes some 50 s, past a cancel
-  within seconds, so a budget of a call would give strings up anyway.
+  good.** Common queries would pay the core's price. And the rule would
+  still break: the first match of a pattern of 32 groups over 256 MB
+  takes some 50 s, past a cancel within seconds, so a budget of a call
+  gives strings up anyway.
 
 ## Where the code lives
 
@@ -970,18 +1480,34 @@ both use are shared through `kernels/internal.h`. The entry points live
 in `crates/tessera-capi/src/c/regex.rs`.
 
 The crate's own forecast named this use: entry points of Tessera's C
-API over its calls. The crate gained two things for it, each one a
+API over its calls. The crate gained four things for it, each one a
 caller of the crate other than Tessera would need too: the memory a
 compiled pattern and a replacement hold, which a cache bounded by
-memory needs and only the crate can tell; and the second way to
-compile, which PostgreSQL itself uses for every call that asks for no
-piece of the match.
+memory needs and only the crate can tell; the second way to compile,
+which PostgreSQL itself uses for every call that asks for no piece of
+the match; the matches of a string one after another from a start,
+with the replacement of every match and the first match of a batch
+from a start, by PostgreSQL's rules of a start, of the next search and
+of `N`; and the budgets of a call and of a string, the crate's own
+bound of work, which any engine inside a database needs to stay
+cancellable, as PostgreSQL's own engine checks for interrupts inside a
+search. None names a word of 64 rows, a mask or a setting: the setting
+and its thousands, the masks of the rows not finished and given up, the
+turns of the step's loops and the pairs of a find and its write stay in
+`tessera-capi` and the kernels.
 
-The subscript reaches two parts outside this one: the C API of batch
-functions, `tessera/function.h`, by a flag, and the compiler of
-expressions, `runtime/expr.c`, by the lookup of a call that sees the
-subscript. The flag keeps the compiler free of regular expressions:
-any function whose result is an array can take it.
+The functions reach three parts outside this one. The subscript reaches
+the C API of batch functions, `tessera/function.h`, by a flag, and the
+compiler of expressions, `runtime/expr.c`, by the lookup of a call that
+sees the subscript. The forms reach the compiler again by the count of
+a call's arguments, one number that no flag or function changes and
+that the C API, a call's `nargs` and a pointer to its arguments, does
+not bound. The flag and the count keep the compiler free of regular
+expressions: it finds an implementation by the OID of a call's function
+and reads its kind, an equivalent's casts and the flags of the C API,
+and any function whose result is an array, or that takes six arguments,
+can take them. The budget reaches the nodes' module, which defines the
+setting beside the other one of this part.
 
 The batch functions are a capability of their own, `regexp-functions`,
 named for the functions of regular expressions: their results, their
@@ -1053,15 +1579,51 @@ cycles deciding, instructions beside them; the runs are kept under
   turns 1.004, against their controls' 0.984 and 0.997; the pattern
   the crate refuses, all its rows the core's, 1.038, as "The core's
   function where the crate does not apply" says.
+- The forms of `regexp_replace` over the same family, against the
+  core's interpreter a row at a time, at the default budget of a call:
+  every match of `[0-9]+` over the short strings 0.542 of the cycles,
+  some 1 765 a row for the whole case against 3 259; of `[^a-z]+` over
+  the URLs 0.482, 6 229 against 12 909; of the literal `/photo/`, which
+  one URL in twenty holds, 0.325, 483 against 1 487; the first word
+  from the ninth character 0.854, 1 031 against 1 207; the second run
+  of digits 0.560, 1 353 against 2 417. The flags `gi`, which the
+  core's function computes in both, took 1.002 against a control of
+  0.984. A pass of every match, its sizing or its write, costs the
+  crate some 44 cycles a byte of the URLs and some 67 of the short
+  strings, some 270 cycles a match beyond its bytes; the whole case is
+  still about twice as fast as the core.
+- The budget of a call costs the paths that were batch functions
+  before it, against the same family before the budget: query 29's key
+  1.006 of the cycles, `[0-9]+` over the short strings 1.024, the
+  pattern the crate refuses 1.001, the filter of the host 1.054, three
+  digits by `!~` 1.024 against a control of 1.012, `regexp_match` with
+  two groups 1.045 and its piece 1.043. What it keeps is the steps
+  charged string by string, the check for interrupts before each row's
+  result, and the check of the stack's depth where an expression is
+  evaluated; some 9 to 21 instructions a row are not explained. The
+  setting read by its name, the size of each row's array summed, the
+  rows not finished found by a walk of the word, and a check of the
+  budget before each unit where the budget covers the work were cut;
+  with them the same paths took 1.05 to 1.15 of their cycles (see "The
+  budget of a call: a setting" and the design of pg-regex).
+- The crate alone, at the default, over the family's strings: no
+  string given up, and one call a word of 64 strings.
 
 ## What we decided not to do
 
-- **The other forms and functions of regular expressions**: the flags,
-  among them `g` and `i`, the forms with a start and a count, `~*` and
-  `!~*`, and `regexp_count`, `regexp_instr`, `regexp_substr`,
-  `regexp_matches`, `regexp_split_to_table` and
-  `regexp_split_to_array`. Each needs answers or forms the crate does
-  not give yet, and its own corpus of the core's answers.
+- **The other forms and functions of regular expressions**: the flags
+  other than `g`, among them `i`, and the forms with flags of
+  `regexp_like` and `regexp_match`; `~*` and `!~*`; and
+  `regexp_count`, `regexp_instr`, `regexp_substr`, `regexp_matches`,
+  `regexp_split_to_table` and `regexp_split_to_array`. Each needs
+  answers or forms the crate does not give yet, and its own corpus of
+  the core's answers. The functions that read the matches after the
+  first can read them as the forms of `regexp_replace` do.
+- **A replacement that names no group compiled without its groups**,
+  as the core compiles it. It would take `(ab)+` in
+  `regexp_replace(s, '(ab)+', '', 'g')`, which `Regex::new` refuses,
+  but it changes the forms every `regexp_replace` takes and the cache's
+  use of a replacement.
 - **A call of the crate that answers only "matches"**, as above.
 - **A subscript of an array that no batch function makes**, a slice,
   and a subscript that is not a constant, as above.
@@ -1069,41 +1631,53 @@ cycles deciding, instructions beside them; the runs are kept under
   The reader would depend on `pg-regex`, which the contract's rule "The
   automata in one library" forbids.
 - **A handle kept in the call of a batch function**, as above.
-- **A check for interrupts inside a value**: the crate's call has no
-  place to stop and resume, and the bound is accepted.
+- **A check for interrupts inside a value**: the crate's calls have no
+  place to stop and resume, and the budget of a call bounds them.
 - **A count on x86-64**: the counts are of the M5 Pro, as the crate's
-  were.
+  were, and the default of the budget keeps half a second of the M5 Pro
+  as the margin until the target is counted.
 
 ## Files
 
 - `kernels/regexp.c`: the batch functions, their cache, the steps of
-  a filter, a match, a piece and a replacement, the rows of the core in
-  a scratch context, and the check of builds with assertions.
+  a filter, a match, a piece and a replacement, the forms of
+  regexp_replace and their reading of the flags, the start and N, the
+  reading of the budget, the calls of a word, the turns of the
+  loops of interrupts, the check of an array's size, the rows of the
+  core in a scratch context, and the check of builds with assertions.
 - `kernels/internal.h`, `kernels/text.c`: the string helpers the text
   functions share.
 - `kernels/int.c`, `kernels/Makefile`: the functions registered at the
   module's start, and the file built.
 - `include/tessera/text.h`: the declarations of the entry points.
+- `include/tessera/runtime_loop.h`: the turn of a loop that checks for
+  interrupts.
 - `include/tessera/function.h`, `runtime/expr.c`: the flag of a
-  subscript, and the lookup of a call that takes a subscript of a
-  flagged function's call.
+  subscript, the lookup of a call that takes a subscript of a flagged
+  function's call, and the count of a call's arguments.
 - `crates/tessera-capi/src/c/regex.rs`,
   `crates/tessera-capi/Cargo.toml`: the entry points and the dependency
   on the crate.
-- `nodes/module.c`: the setting of the rows before a pattern is
-  compiled.
+- `nodes/module.c`: the settings of the rows before a pattern is
+  compiled and of the budget of a call.
 - `.github/entry-points.txt`: the classes of the entry points and the
   bound they rest on.
 - `.github/workflows/ci.yml`: the test of allocations and the check of
   the crates that depend on the crate.
 - `docs/kernels.md`, `docs/function.md`, `docs/expr.md`,
   `docs/nodes.md`, `docs/limitations.md`, `docs/parquet.md`: the guides
-  that name the functions, the flag of a subscript and the subscripts
-  the compiler takes, the exception of memory and the setting.
+  that name the functions and the forms, the entry points, the flag of
+  a subscript, the calls the compiler takes, the exception of memory
+  and the settings.
 - `tools/pg-regex-check/src/count.rs`,
-  `tools/pg-regex-check/src/main.rs`: the count of compiling, and the
-  count of a filter's match split by the strings that match, over the
-  strings of a file.
+  `tools/pg-regex-check/src/main.rs`: the count of compiling, the count
+  of a filter's match split by the strings that match, and the count of
+  every match, of the first match from a start, of a budget of a call
+  and of a copy, over the strings of a file.
+- `tools/tessera-crosscheck/src/generate.rs`,
+  `tools/tessera-crosscheck/src/ast.rs`,
+  `tools/tessera-crosscheck/README.md`: the functions and the forms in
+  the random queries, and the budget of a call in a session's settings.
 - `bench/pg/regexp.sql`, `bench/pg/README.md`: the family of the
   counts.
 - `docs/benchmarks/README.md`: the list of the kept counts, those of
@@ -1113,55 +1687,92 @@ cycles deciding, instructions beside them; the runs are kept under
 
 ## Tests
 
-- `crates/tessera-capi/tests/text.rs`: the seven entry points over a
+- `crates/tessera-capi/tests/text.rs`: the nine entry points over a
   word in the bytes form and as `Datum` values, rows not selected,
-  `NULL` and compressed values, the second word of a mask, a filter
-  negated, a filter's pattern with `(www\.)?`, patterns with three
-  groups and without groups, the bounds at their slots, refused
-  patterns, a pattern that is not UTF-8, and a scratch area, a buffer
-  and an array of bounds too short; under Miri too, with small
-  patterns, as CI runs every test of the crate under Miri.
+  `NULL` and compressed values, the second word of a mask, multibyte
+  strings, a filter negated, a filter's pattern with `(www\.)?`,
+  patterns with three groups and without groups, the bounds at their
+  slots, refused patterns, a pattern that is not UTF-8, and a scratch
+  area, a buffer and an array of bounds too short. The find from a
+  start and its write from starts of 0, 1 and past the strings, for
+  counts of 0, 1, 2 and past the count, a string of 64 `x` given up
+  before the rows answered, and a write given another count than the
+  find's, which fails and writes nothing past the buffer. Every call
+  over a word within a budget that ends inside its third string, the
+  rows from it not finished and taken again by a second pair of calls;
+  a word whose sizing runs out after the batch's searches; the first
+  match from a start within a budget that ends inside a later part.
+  Under Miri too, with small patterns, as CI runs every test of the
+  crate under Miri.
 - `crates/tessera-capi/tests/regexp_alloc.rs`: no allocation in a find
-  and a write, nor in a filter and a match, under `--cfg
+  and a write, in a find from a start and its write, for every match,
+  the second and the first, nor in a filter and a match, under `--cfg
   count_allocations`, as the crate's own test.
 - `test/tessera_kernels_module_test.c` and
   `test/sql/kernels_module.sql`: the steps over a column of 200 rows,
   four words, until each pattern passes the setting's rows, against the
-  core's functions: of `regexp_replace`; of the five filters; of
-  `regexp_match`, bare, with subscripts and as `substring`, with a
-  pattern filtered past the setting's rows whose `regexp_match` then
-  starts with the core's function; then, with the bound lowered for the
-  test, entries of every use made first and gaining their compiled
-  values after, past the bound; and the counts of the cache: its memory
-  within the bound, the patterns compiled and refused, and the rows the
-  crate computed. The kernels' module keeps these counts in its
-  production code and gives them, and lowers its bound, by functions of
-  its library that the test module reaches with
+  core's functions: of `regexp_replace`; of each of its forms, with a
+  string of 64 `x` given up in place and a long one given up
+  compressed; of the five filters; of `regexp_match`, bare, with
+  subscripts and as `substring`, with a pattern filtered past the
+  setting's rows whose `regexp_match` then starts with the core's
+  function; each function at a budget of 1, at a value that takes
+  several calls a word and at the default, with a word whose searches
+  spend the budget, a call a string and one more, and a word's results
+  past a limit lowered for the test; the array's size past a limit
+  lowered for the test, for the array and its subscripts, before a
+  piece is made, in a word of one call and of several; then, with the
+  bound lowered for the test, entries of every use made first and
+  gaining their compiled values after, past the bound; and the counts
+  of the cache: its memory within the bound, the patterns compiled and
+  refused, the rows the crate computed, the strings given up and the
+  calls a word took. The kernels' module keeps these counts in its
+  production code and gives them, and lowers its limits, by functions
+  of its library that the test module reaches with
   `load_external_function`, as no module of Tessera links another. So a
-  fault that leaves every row to the core's function fails a test,
-  which a comparison of results alone would not show.
+  fault that leaves rows to the core's function fails a test, which a
+  comparison of results alone would not show.
 - `test/sql/types.sql`, over a table's `Datum` values, and
   `test/sql/source_scan.sql`, over the test source's bytes form: the
   spec's scenarios, Tessera on against off; many patterns in turns in a
   session; a pattern given by a parameter that changes between
-  executions; a long compressed value; `char(n)`, `SIMILAR TO`,
-  `~ ANY`, and filters under `NOT`, `OR` and `CASE`; subscripts left to
-  the core. The suites set the setting to 1 and compute each pattern
-  over a first batch before the rows under test, so that the crate
-  computes those rows and the check of builds with assertions compares
-  them, and they show that the crate computed rows; some cases keep the
-  default and show the core's function computing the first rows.
-- `test/sql/parquet.sql`: the functions among those of a Parquet
-  column; `test/sql/coverage.sql`: `t ~ '^name 1'`, a subscript and
-  `substring` in batches, and a slice and a subscript of an array that
-  no batch function makes by the core.
+  executions, and flags given by one, `g` then `i`; a long compressed
+  value; `char(n)`, `SIMILAR TO`, `~ ANY`, and filters under `NOT`,
+  `OR` and `CASE`; subscripts left to the core; the forms' starts and
+  counts, the core's errors of the forms, and strings past the crate's
+  budget of work; the setting of a call's budget, its values, and every
+  function at 1, at a value that takes several calls a word and at the
+  default. The suites set the setting of the rows before compiling to
+  1 and compute each pattern over a first batch before the rows under
+  test, so that the crate computes those rows and the check of builds
+  with assertions compares them, and they show that the crate computed
+  rows; some cases keep the default and show the core's function
+  computing the first rows.
+- `test/sql/interrupt_loops.sql`: the turns of the four loops counted
+  for a replacement, a filter and a match, and for a value unpacked as
+  a column of one row; a cancel marked at the turn before a word's
+  find, which ends the query before its write; at the turn before a
+  row's result, which ends it before the next; at the turn before a
+  compressed value is unpacked; and at the turn before a row of the
+  core of `regexp_replace(s, 'x', '-', 2147483647)`, whose function
+  checks nothing, which ends it before the next row of the core.
+- `test/sql/parquet.sql`: the functions and the forms among those of a
+  Parquet column; `test/sql/coverage.sql`: `t ~ '^name 1'`, a
+  subscript, `substring`, a call with `g` and a call of six arguments
+  in batches, and a slice and a subscript of an array that no batch
+  function makes by the core.
 - `tools/tessera-crosscheck`: its runs with Tessera on set the setting
-  to 1 and draw `regexp_replace` with patterns of the crate's forms,
-  one it refuses, and replacements with and without references to
-  groups; the filters, `SIMILAR TO` and `NOT SIMILAR TO` in conditions;
-  and `regexp_match`, its subscripts and `substring` in outputs and
-  under `IS NULL`, with patterns only a filter takes among them, in the
-  random queries of CI and of the nights.
+  of the rows before compiling to 1 and draw `regexp_replace` with
+  patterns of the crate's forms, one it refuses, and replacements with
+  and without references to groups, also with empty flags, `g` and
+  `gi`, with a start and with a start and `N`; the filters, `SIMILAR
+  TO` and `NOT SIMILAR TO` in conditions; and `regexp_match`, its
+  subscripts and `substring` in outputs and under `IS NULL`, with
+  patterns only a filter takes among them; half of its sessions set the
+  budget of a call to 1 or 2, so that strings given up and words in
+  several calls meet the core's results, in the random queries of CI
+  and of the nights.
 - `tools/pg-regex-check`: its own tests of the count over the strings
-  of a file and of the count split by the match.
+  of a file, of the count split by the match, and of the counts of
+  every match and of the first match from a start within a budget.
 - The check of every row in builds with assertions, over all of these.

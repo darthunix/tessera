@@ -1,0 +1,8 @@
+1 strings of 268435454 bytes, 268435454.0 on average, in batches of 64, every match from the character 268435456, a call's budget of 125506000 steps; the medians of 5 readings after one
+"zz" by "":
+  sizing         1.37 cycles and   9.00 instructions a byte, 368852383.0 cycles and 2415919584.0 instructions a string
+  write          0.00 cycles and   0.00 instructions a byte,   255.0 cycles and   218.0 instructions a string
+  the call       1.37 cycles and   9.00 instructions a byte, 368852745.0 cycles and 2415919802.0 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,   473.0 cycles and   398.0 instructions a string
+  given up 1 strings, 0 past their own budget and 1 past a call's; 1 calls over 1 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 1.50 (cores Some(16) to Some(16)), 1.21 (cores Some(16) to Some(16)), 1.01 (cores Some(16) to Some(14)), 1.50 (cores Some(14) to Some(14)), 1.37 (cores Some(14) to Some(17)); 0 blocks run again

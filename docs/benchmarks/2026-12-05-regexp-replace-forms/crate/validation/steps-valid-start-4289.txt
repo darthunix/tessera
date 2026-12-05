@@ -1,0 +1,3 @@
+== u.txt '[a-z]+' --start 9 (first match)
+  in all 45227902 steps and words, 3.083 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
