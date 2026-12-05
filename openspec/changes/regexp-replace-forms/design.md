@@ -1708,6 +1708,16 @@ of arguments in `runtime/expr.c`. No crate gains a dependency.
   match from a start searched by the crate for a batch of strings, as
   the first match from the first character is, with the count of the
   characters before the start as one more unit.
+- 2026-12-05, on the count of task 3.1: the old paths stay slower than
+  at the base by the cost of the budget's promises, accepted. In
+  cycles, against the base: `regexp_digits` 1.024,
+  `regexp_filter_host` 1.054, `regexp_filter_not_digits` 1.024 with a
+  control of 1.012, `regexp_match_host` 1.045 and
+  `regexp_match_piece` 1.043; `regexp_q29` 1.006 and `guard_refused`
+  1.001 are within their spread. Most of it is the steps charged
+  string by string, the check for interrupts before each row's result
+  and the check of the stack's depth; some 9 to 21 instructions a row
+  are not explained.
 
 ## Accepted after a count
 
