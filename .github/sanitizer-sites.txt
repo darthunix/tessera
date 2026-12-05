@@ -1,0 +1,34 @@
+# The dangerous sites that no run of the sanitizers reaches, a line for
+# each: its name, as .github/scripts/sanitizer-sites.sh gives it, and
+# why no run reaches it. The script fails on an unreached site this list
+# does not name, and on the line of a site that a run reached or that is
+# no longer a site, so that the list only shrinks. The runs are those of
+# CI's job of the sanitizers on x86-64, joined.
+
+# The spill set packs its chunks inside relspill; the runtime only
+# requires these entry points in its table of kernels, and no C calls
+# them.
+entry:tess_spill_columns_pack the spill set packs inside relspill; no C calls it
+entry:tess_spill_columns_unpack the spill set unpacks inside relspill; no C calls it
+entry:tess_spill_pack the spill set packs inside relspill; no C calls it
+entry:tess_spill_unpack the spill set unpacks inside relspill; no C calls it
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_columns_pack#1 in tess_spill_columns_pack, which no C calls
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_columns_pack#2 in tess_spill_columns_pack, which no C calls
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_columns_unpack#1 in tess_spill_columns_unpack, which no C calls
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_columns_unpack#2 in tess_spill_columns_unpack, which no C calls
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_pack#1 in tess_spill_pack, which no C calls
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_pack#2 in tess_spill_pack, which no C calls
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_unpack#1 in tess_spill_unpack, which no C calls
+slice:crates/tessera-capi/src/c/spill.rs:tess_spill_unpack#2 in tess_spill_unpack, which no C calls
+
+# The nodes evict through tess_table_spill_evictions; the test module
+# of tables alone calls tess_table_spill_evict, and with no records.
+slice:crates/tessera-capi/src/c/shared_spill.rs:tess_table_spill_evict#1 the records of tess_table_spill_evict, which only a test calls, without them
+
+# relhash's own table and methods, for its tests and benchmarks: Tessera
+# keeps its tables in palloc'd memory and calls the free functions over
+# its own chunks.
+slice:crates/relhash/src/table/owned.rs:drop#1 the drop of OwnedTable's block, for tests and benchmarks
+slice:crates/relhash/src/table/owned.rs:words_mut#1 a #[cfg(test)] function of OwnedTable's block
+slice:crates/relhash/src/table/region.rs:chunk_list#1 Table::mark and Table::scan_unmarked, its callers, serve relhash's tests
+slice:crates/relhash/src/table/region.rs:chunk_list#2 Table::mark and Table::scan_unmarked, its callers, serve relhash's tests
