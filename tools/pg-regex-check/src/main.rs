@@ -25,7 +25,23 @@
 //! asks under a collation of libc made for that locale, as `tr_TR.UTF-8`,
 //! whose data differ between machines, and skips the run where the
 //! machine lacks the locale, but fails where `GITHUB_ACTIONS` is set, so
-//! that CI always compares under it.
+//! that CI always compares under it. Before its draws it checks the table
+//! of `cases`: under ICU's root and `pg_unicode_fast` the row of `ᾳ` is
+//! `ᾳ` and `ᾼ`, which only `initcap` brings among its candidates; under
+//! the corpus's collations the table for the characters of the worlds of
+//! case is the cases the corpus derives; and a collation of ICU but the
+//! root is refused, the default of a database of ICU's `lt` among them.
+//!
+//! `cargo pg-regex-check cases <file> --collation <name>` starts the same
+//! cluster and writes to the file the lower and the upper case of the
+//! characters of each `--pattern` and of ASCII but U+0000 under the
+//! collation, for a count without regard to case with no server. As the
+//! count's strings are not the server's, the table is complete: for each
+//! character the quoted probe asks the character, those of its `lower`,
+//! `upper` and `initcap` under the collation, and ASCII. It refuses every
+//! collation of ICU but the root, `default` too where the database's is
+//! such, whose tailored full mappings may leave the simple one out. `cargo pg-regex-check cases c.txt --collation C
+//! --pattern '/(?:PHOTO|VIDEO)/'`.
 //!
 //! `cargo pg-regex-check count <hits.parquet>` counts the cycles and
 //! instructions of the crate's calls over values of a column of a Parquet
@@ -37,10 +53,16 @@
 //! target/release/pg-regex-check count <file>`. A run stops past five
 //! minutes. `cargo run --release -p pg-regex-check --features steps --
 //! count --steps <file>` gives the crate's own count of steps instead,
-//! with no counters; a build with that feature counts no cycles, as the
-//! count of steps would slow its walks. Its steps of a replacement are
-//! those of one sizing and one write, the bytes of the results counted
-//! in both: twice what runs before the crate's budget of a call counted.
+//! with no counters, of a filter's match alone too with `--filter`; a
+//! build with that feature counts no cycles, as the count of steps would
+//! slow its walks. Its steps of a replacement are those of one sizing and
+//! one write, the bytes of the results counted in both: twice what runs
+//! before the crate's budget of a call counted.
+//!
+//! `count --cases <file>`, beside each mode of `count`, compiles the
+//! patterns without regard to case by `Regex::with_options` and the table
+//! a run of `cases` wrote to the file, which is read before any count;
+//! a pattern with a character the table lacks is refused.
 //!
 //! `count --lines <file>` reads the strings from a file, one a line,
 //! instead of a Parquet column. A line is its bytes up to `\n`, as they
@@ -50,8 +72,8 @@
 //! of the family `regexp` of `bench/pg` hold no such byte, and psql
 //! writes one to a file so: `\copy (SELECT u FROM bench_regexp) TO
 //! 'u.txt'`. `count --filter` compiles the patterns as a filter does,
-//! `~`, `!~` or `regexp_like`, with `Regex::new_without_groups`, and
-//! counts the match alone, with no replacement.
+//! `~`, `!~` or `regexp_like`, without their groups, and counts the match
+//! alone, with no replacement.
 //!
 //! Every count of calls is also split by the match. The strings are
 //! first divided by the answer of `find_batch`; then the match alone is
@@ -89,14 +111,17 @@
 //! finish alone is given up, as one past its own budget is. Every count
 //! says how many strings were given up and how many calls a batch took;
 //! a count of steps adds the steps and words of the calls in all, which
-//! the budget is charged.
+//! the budget is charged. The budget is in the tool's unit, a step, where
+//! the setting `tessera.regexp_call_budget` counts thousands of steps: its
+//! default of 125 506 is `--budget 125506000`.
 //!
 //! `count --compile` counts instead the cycles and instructions of
 //! compiling each pattern with the replacement as Tessera compiles them,
-//! `Regex::new` and `Replacement::new`, the medians of 21 compilings after
-//! one, with no file: the default set, with the pattern of the family
-//! `regexp` of `bench/pg` whose forms take turns, or the patterns of
-//! `--pattern`. Run it as the count of calls, `sudo -n
+//! `Regex::with_options` with the groups and `Replacement::new`, or with
+//! `--filter` the pattern alone without its groups, the medians of 21
+//! compilings after one, with no file: the default set, with the pattern
+//! of the family `regexp` of `bench/pg` whose forms take turns, or the
+//! patterns of `--pattern`. Run it as the count of calls, `sudo -n
 //! target/release/pg-regex-check count --compile`.
 //!
 //! `count --copy <bytes>` counts the cycles and instructions of zeroing a
@@ -106,6 +131,7 @@
 //! the kernel's work on the new pages that the counters leave out: `sudo
 //! -n target/release/pg-regex-check count --copy 1073741823`.
 
+mod cases;
 mod compare;
 mod corpus;
 mod count;
@@ -154,6 +180,22 @@ enum Command {
         #[command(flatten)]
         bounds: compare::Bounds,
     },
+    /// Write the cases of the characters of patterns and of ASCII under
+    /// a collation, for a count without regard to case.
+    Cases {
+        /// The file the table goes to.
+        file: PathBuf,
+        /// The collation, by its name: `C`, `POSIX`, `ucs_basic`, one of
+        /// the builtin provider or of libc, or ICU's root `und-x-icu`.
+        #[arg(long)]
+        collation: String,
+        /// A pattern whose characters the table holds, beside ASCII.
+        #[arg(long = "pattern")]
+        patterns: Vec<String>,
+        /// The port of the tool's own server.
+        #[arg(long, default_value_t = 5473)]
+        port: u16,
+    },
     /// Count the crate's calls over values of a Parquet file or lines of
     /// a file, or its compiling of each pattern, by the counters; or the
     /// zeroing and the copy of a buffer.
@@ -179,16 +221,20 @@ enum Command {
         /// The replacement.
         #[arg(long, default_value = r"\1")]
         replacement: String,
-        /// Compile the patterns as a filter does, with
-        /// `Regex::new_without_groups`, and count the match alone.
-        #[arg(long, conflicts_with_all = ["replacement", "steps", "compile"])]
+        /// Compile the patterns as a filter does, without their groups,
+        /// and count the match alone.
+        #[arg(long, conflicts_with = "replacement")]
         filter: bool,
+        /// Compile the patterns without regard to case by the table of
+        /// cases in this file, which `cases` wrote.
+        #[arg(long, value_name = "FILE", conflicts_with = "copy")]
+        cases: Option<PathBuf>,
         /// The crate's own count of steps instead of the counters, in a
         /// build with `--features steps`.
         #[arg(long)]
         steps: bool,
         /// The cycles and instructions of compiling each pattern with the
-        /// replacement instead, with no file.
+        /// replacement, or alone with `--filter`, instead, with no file.
         #[arg(long, conflicts_with_all = ["file", "lines", "steps"])]
         compile: bool,
         /// Every match of each string, from `--start`, by the two passes
@@ -251,17 +297,17 @@ fn with_cluster(port: u16, work: impl FnOnce(&Cluster) -> Result<()>) -> Result<
     result.and(cluster.stop().map(|_| ()))
 }
 
-/// A connection to a database of the cluster, made again for every run,
-/// whose collation is the ICU locale `locale`.
-fn collated(cluster: &Cluster, locale: &str) -> Result<postgres::Client> {
+/// A connection to the database `name` of the cluster, made again for
+/// every run, whose collation is the ICU locale `locale`.
+fn collated(cluster: &Cluster, name: &str, locale: &str) -> Result<postgres::Client> {
     let mut admin = cluster.connect_to("postgres")?;
     // Each alone: neither runs in a string of several commands.
-    admin.batch_execute("DROP DATABASE IF EXISTS pg_regex_icu")?;
+    admin.batch_execute(&format!("DROP DATABASE IF EXISTS {name}"))?;
     admin.batch_execute(&format!(
-        "CREATE DATABASE pg_regex_icu TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE '{}'",
+        "CREATE DATABASE {name} TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE '{}'",
         locale.replace('\'', "''")
     ))?;
-    let mut client = cluster.connect_to("pg_regex_icu")?;
+    let mut client = cluster.connect_to(name)?;
     // Under C `a` sorts after `B`, the byte being larger; under a
     // locale's collation, before.
     let sorted: bool = client.query_one("SELECT 'a' < 'B'", &[])?.get(0);
@@ -309,9 +355,15 @@ fn main() -> Result<()> {
             libc_locale,
             bounds,
         } => with_cluster(port, |cluster| {
+            // The table of `cases` first, as a count reads one with no
+            // server.
+            cases::regression(
+                &mut cluster.connect()?,
+                &mut collated(cluster, "pg_regex_lt", "lt")?,
+            )?;
             let mut client = match &icu_locale {
                 None => cluster.connect()?,
-                Some(locale) => collated(cluster, locale)?,
+                Some(locale) => collated(cluster, "pg_regex_icu", locale)?,
             };
             let Some(locale) = &libc_locale else {
                 // The cluster's own database has no locale: C.
@@ -333,6 +385,14 @@ fn main() -> Result<()> {
                 Err(error) => Err(error.into()),
             }
         }),
+        Command::Cases {
+            file,
+            collation,
+            patterns,
+            port,
+        } => with_cluster(port, |cluster| {
+            cases::write(&mut cluster.connect()?, &collation, &patterns, &file)
+        }),
         Command::Count {
             file,
             column,
@@ -341,6 +401,7 @@ fn main() -> Result<()> {
             mut patterns,
             replacement,
             filter,
+            cases,
             steps,
             compile,
             every,
@@ -348,6 +409,12 @@ fn main() -> Result<()> {
             budget,
             copy,
         } => {
+            // Read before any count.
+            let table = cases.as_deref().map(cases::read).transpose()?;
+            let cases = match &table {
+                Some((collation, rows)) => Some((collation.as_str(), cases::cases(rows)?)),
+                None => None,
+            };
             if patterns.is_empty() {
                 patterns = count::PATTERNS
                     .iter()
@@ -361,6 +428,7 @@ fn main() -> Result<()> {
                 start: start.map_or(0, |start| start.get() - 1),
                 every,
                 budget,
+                cases,
             };
             // The file is there unless `--compile` or `--copy` is, which
             // take none.
@@ -374,8 +442,112 @@ fn main() -> Result<()> {
                     steps,
                 ),
                 (None, Some(size)) => count::copy(size.get()),
-                (None, None) => count::compile(&patterns, &replacement),
+                (None, None) => {
+                    count::compile(&patterns, (!filter).then_some(replacement.as_str()), cases)
+                }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("pg-regex-check").chain(args.iter().copied()))
+    }
+
+    /// The new combinations parse, into what they say: `cases` with its
+    /// collation, `--cases` beside each mode of `count`, and `--filter`
+    /// with `--steps` and with `--compile`; `cases` without a collation,
+    /// and `--cases` with `--copy`, do not.
+    #[test]
+    fn the_combinations_of_cases_and_filters() {
+        let Command::Cases {
+            file,
+            collation,
+            patterns,
+            ..
+        } = parse(&[
+            "cases",
+            "c.txt",
+            "--collation",
+            "pg_c_utf8",
+            "--pattern",
+            "ſite1",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("not cases");
+        };
+        assert_eq!(
+            (file, collation.as_str(), &patterns[..]),
+            (
+                PathBuf::from("c.txt"),
+                "pg_c_utf8",
+                &["ſite1".to_string()][..]
+            )
+        );
+        for args in [
+            &["cases", "c.txt", "--collation", "C"][..],
+            &["count", "--cases", "c.txt", "--lines", "u.txt"],
+            &["count", "--cases", "c.txt", "--filter", "--lines", "u.txt"],
+            &[
+                "count",
+                "--cases",
+                "c.txt",
+                "--every",
+                "--start",
+                "3",
+                "u.parquet",
+            ],
+            &[
+                "count", "--cases", "c.txt", "--start", "3", "--lines", "u.txt",
+            ],
+            &["count", "--cases", "c.txt", "--compile"],
+            &["count", "--cases", "c.txt", "--filter", "--compile"],
+            &[
+                "count",
+                "--filter",
+                "--steps",
+                "--budget",
+                "125506000",
+                "--lines",
+                "u.txt",
+            ],
+        ] {
+            assert!(parse(args).is_ok(), "{args:?}");
+        }
+        let Command::Count {
+            filter,
+            steps,
+            cases,
+            budget,
+            ..
+        } = parse(&[
+            "count", "--filter", "--steps", "--cases", "c.txt", "--budget", "7", "u.txt",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("not count");
+        };
+        assert_eq!(
+            (filter, steps, cases, budget),
+            (true, true, Some(PathBuf::from("c.txt")), Some(7))
+        );
+        for args in [
+            &["cases", "c.txt"][..],
+            &["cases", "--collation", "C"],
+            &["count", "--cases", "c.txt", "--copy", "10"],
+            &["count", "--cases"],
+            &["count", "--filter", "--every", "u.txt"],
+            &["count", "--filter", "--replacement", "x", "u.txt"],
+            &["count", "--compile", "--steps"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
         }
     }
 }

@@ -143,7 +143,7 @@
       pg-regex-check`; `make rust-check`;
       `.github/scripts/check-specs.sh`; no mutants, which leave the tool
       and the crate's tests out
-- [ ] 2.4 `pg-regex-check`: a command `cases`, which writes to a file
+- [x] 2.4 `pg-regex-check`: a command `cases`, which writes to a file
       the cases of the characters of given patterns and of ASCII under a
       named collation, by the quoted probe against a running server over
       the candidates of the design's "Cases for strings the tool does
