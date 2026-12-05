@@ -260,13 +260,15 @@ statement:
 file. After each call the C side takes the bytes the buffer holds and
 writes them; the next call clears the buffer. The crate counts the
 file's offsets apart from the buffer, so clearing it changes no offset.
-The crate keeps up to 8 KiB in a buffer of its own before it passes
-them on, so a group's last bytes may come with a later call; the file
-is the same.
-So the Rust side does no input or output: the module creates, writes,
-syncs, renames and removes the files with PostgreSQL's own functions,
-whose errors are PostgreSQL's errors of files, with their SQLSTATEs,
-and whose descriptors PostgreSQL counts and closes after an error.
+The crate keeps some bytes in a buffer of its own; the writer passes
+them on by `ArrowWriter::sync` at the end of each call, so a call gives
+every byte it made. A portion goes to `ArrowWriter` in slices no longer
+than a group: its `write` splits a batch at each group it crosses by
+calling itself, and a slice crosses one at most. So the Rust side does
+no input or output: the module creates, writes, syncs, renames and
+removes the files with PostgreSQL's own functions, whose errors are
+PostgreSQL's errors of files, with their SQLSTATEs, and whose
+descriptors PostgreSQL counts and closes after an error.
 
 The writer's properties: the compression of the option; statistics of
 pages and chunks, the crate's default, for the columns of fixed width,

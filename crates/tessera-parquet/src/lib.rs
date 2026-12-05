@@ -1,5 +1,6 @@
 //! The reader of Parquet files under Tessera's Parquet foreign data
-//! wrapper, `tessera_parquet`.
+//! wrapper, `tessera_parquet`, and the writer of its `COPY ... TO ...
+//! (FORMAT parquet)`.
 //!
 //! The wrapper's C code calls it through the entry points of [`c`],
 //! declared in `parquet/tessera_parquet_reader.h`; the Rust items below
@@ -16,6 +17,8 @@
 //!   reader gives before any value is made.
 //! - [`GroupStats`] and [`Dictionary`]: what a footer and a dictionary
 //!   page say of a column's chunk, for the skipping of groups of rows.
+//! - [`write::Writer`]: the bytes of a Parquet file made from portions of
+//!   rows kept by column, for `COPY`.
 
 mod bytes;
 pub mod c;
@@ -28,6 +31,7 @@ mod pages;
 mod reader;
 pub mod snappy;
 mod stats;
+pub mod write;
 
 #[cfg(any(test, feature = "test-files"))]
 pub mod testing;

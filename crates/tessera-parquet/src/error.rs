@@ -1,17 +1,20 @@
-//! The errors of the reader: each with the SQLSTATE the wrapper raises for
-//! it, a message for people and, for a value that failed, its row.
+//! The errors of the reader and the writer: each with the SQLSTATE the
+//! module raises for it, a message for people and, for a value that
+//! failed, its row and, where the writer knows it, its column.
 
 use std::fmt;
 
 /// The result of a call of the reader.
 pub type Result<T, E = Error> = core::result::Result<T, E>;
 
-/// An error of the reader, with the SQLSTATE PostgreSQL raises for it.
+/// An error of the reader or the writer, with the SQLSTATE PostgreSQL
+/// raises for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
     sqlstate: [u8; 5],
     message: String,
     row: Option<usize>,
+    column: Option<usize>,
 }
 
 /// `58P01`, `undefined_file`: a file that does not exist.
@@ -33,6 +36,13 @@ pub const OBJECT_NOT_IN_PREREQUISITE_STATE: &str = "55000";
 pub const INVALID_PARAMETER_VALUE: &str = "22023";
 /// `XX000`, `internal_error`: a call of a broken shape, or a panic.
 pub const INTERNAL_ERROR: &str = "XX000";
+/// `42701`, `duplicate_column`: two columns of one name written.
+pub const DUPLICATE_COLUMN: &str = "42701";
+/// `22021`, `character_not_in_repertoire`: a string written whose bytes
+/// are not UTF-8 or hold a zero byte.
+pub const CHARACTER_NOT_IN_REPERTOIRE: &str = "22021";
+/// `54000`, `program_limit_exceeded`: rows past the groups a file holds.
+pub const PROGRAM_LIMIT_EXCEEDED: &str = "54000";
 
 impl Error {
     /// An error of `sqlstate`, five characters of PostgreSQL's codes.
@@ -45,12 +55,19 @@ impl Error {
             sqlstate: code,
             message: message.into(),
             row: None,
+            column: None,
         }
     }
 
     /// The same error, of the value of `row`.
     pub(crate) fn at(mut self, row: usize) -> Self {
         self.row = Some(row);
+        self
+    }
+
+    /// The same error, of the column of index `column` of a writer.
+    pub(crate) fn in_column(mut self, column: usize) -> Self {
+        self.column = Some(column);
         self
     }
 
@@ -68,6 +85,11 @@ impl Error {
     /// The row of the value that failed, where a value did.
     pub fn row(&self) -> Option<usize> {
         self.row
+    }
+
+    /// The index of the column a writer failed on, where it knows one.
+    pub fn column(&self) -> Option<usize> {
+        self.column
     }
 }
 
@@ -126,6 +148,8 @@ mod tests {
             ("42703", "no column", Some(3))
         );
         assert_eq!(error.to_string(), "no column (42703)");
+        assert_eq!(error.column(), None);
+        assert_eq!(error.in_column(2).column(), Some(2));
     }
 
     #[test]

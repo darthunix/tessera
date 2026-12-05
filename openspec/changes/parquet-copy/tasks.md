@@ -54,7 +54,7 @@ The words used below:
 
 ## 2. The writer in Rust
 
-- [ ] 2.1 The module `write` of `crates/tessera-parquet`: a writer of a
+- [x] 2.1 The module `write` of `crates/tessera-parquet`: a writer of a
       schema from the columns' types, modifiers and names, refusing two
       equal names and none, with `datum-arrow`'s write plans, the
       checked `Utf8` arrays and the refusal of a zero byte,
