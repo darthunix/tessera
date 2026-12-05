@@ -28,7 +28,7 @@ pub use replace::Replacement;
 pub use search::{CallError, Captures};
 
 use parse::Parsed;
-use search::{Budget, Covered, Engine, Searching};
+use search::{Budget, Character, Covered, Engine, First, Place, Searching};
 
 /// A compiled pattern of PostgreSQL's advanced regular expressions: read
 /// as `regexp_replace` without flags reads it, by [`new`](Regex::new), or
@@ -342,7 +342,9 @@ impl Regex {
     /// no match. An empty match is a match, at the leftmost position it
     /// can start. The call answers the strings in order, within `budget`,
     /// and gives the count of the strings it answered, from the first: all
-    /// of them unless the budget runs out first.
+    /// of them unless the budget runs out first. The first match from a
+    /// character past the first is
+    /// [`find_batch_from`](Regex::find_batch_from)'s.
     ///
     /// The answers are PostgreSQL's for strings of valid UTF-8 without the
     /// character U+0000, the strings a `text` of a server in UTF-8 can
@@ -441,6 +443,21 @@ impl Regex {
         answers: &mut [Captures],
         budget: &mut u64,
     ) -> Result<usize, CallError> {
+        self.find_batch_at(haystacks, First, scratch, answers, budget)
+    }
+
+    /// The search of [`find_batch`](Regex::find_batch) and of
+    /// [`find_batch_from`](Regex::find_batch_from), each string from
+    /// `place`.
+    #[inline(always)]
+    fn find_batch_at(
+        &self,
+        haystacks: &[&[u8]],
+        place: impl Place,
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+        budget: &mut u64,
+    ) -> Result<usize, CallError> {
         // The bytes in `u64`; a sum that would pass it stays at its
         // largest, which nothing covers.
         let (longest, bytes) = haystacks.iter().fold((0, 0_u64), |(longest, bytes), hay| {
@@ -455,22 +472,26 @@ impl Regex {
         if answers.len() < haystacks.len() {
             return Err(CallError::TooFewSlots);
         }
-        if self
-            .engine
-            .covers(haystacks.len() as u64, bytes, longest, *budget)
-        {
-            return Ok(self.answer_covered(haystacks, scratch, answers, budget));
+        // The bound of the searches, grown by the most steps of the
+        // places.
+        let covered = budget.checked_sub(place.most(bytes)).is_some_and(|left| {
+            self.engine
+                .covers(haystacks.len() as u64, bytes, longest, left)
+        });
+        if covered {
+            return Ok(self.answer_covered(haystacks, place, scratch, answers, budget));
         }
-        Ok(self.answer_each(haystacks, scratch, answers, budget))
+        Ok(self.answer_each(haystacks, place, scratch, answers, budget))
     }
 
-    /// The answers of `haystacks` in order, within `budget`, and the count
-    /// of the strings answered: the loop of
+    /// The answers of `haystacks` in order, each from `place`, within
+    /// `budget`, and the count of the strings answered: the loop of
     /// [`find_batch`](Regex::find_batch), its arguments checked.
     #[inline(always)]
     fn answer_each(
         &self,
         haystacks: &[&[u8]],
+        place: impl Place,
         scratch: &mut [u64],
         answers: &mut [Captures],
         budget: &mut impl Budget,
@@ -484,7 +505,10 @@ impl Regex {
         let mut refused = false;
         for (answered, (hay, answer)) in haystacks.iter().zip(answers).enumerate() {
             // The only error of a string is the budget's.
-            let Ok(found) = self.engine.find_each(hay, scratch, held, answer, budget) else {
+            let Ok(found) = self
+                .engine
+                .find_each(hay, place, scratch, held, answer, budget)
+            else {
                 return answered;
             };
             if let Some(refusal) = found {
@@ -503,14 +527,101 @@ impl Regex {
     fn answer_covered(
         &self,
         haystacks: &[&[u8]],
+        place: impl Place,
         scratch: &mut [u64],
         answers: &mut [Captures],
         budget: &mut u64,
     ) -> usize {
         let mut covered = Covered(*budget);
-        let answered = self.answer_each(haystacks, scratch, answers, &mut covered);
+        let answered = self.answer_each(haystacks, place, scratch, answers, &mut covered);
         *budget = covered.0;
         answered
+    }
+
+    /// PostgreSQL's first match of each string of a batch from its
+    /// character `start` on, 0 for the first, in the slot of the same
+    /// index: the first match that [`matches`](Regex::matches) gives from
+    /// that start, with its groups, or no match. It is the match that
+    /// `regexp_replace` with a start and without the flag `g` replaces.
+    /// From 0 the call is [`find_batch`](Regex::find_batch).
+    ///
+    /// # The rules
+    ///
+    /// The start counts characters, as for `matches`. The search of a
+    /// string begins at the byte where the character `start` begins, a
+    /// byte other than 0x80 to 0xBF beginning one. A start at the string's
+    /// count of characters searches once, at its end; past it, there is no
+    /// match. `^` ties a match to the string's start, so a pattern that
+    /// begins with it has no match from a start past 0. The match starts at
+    /// the leftmost position at or after that byte and is the longest
+    /// there, divided among the groups as `find_batch` divides its match.
+    /// The answers are PostgreSQL's on the terms `find_batch` states, and
+    /// the call takes no memory: `scratch` is as for `find_batch`.
+    ///
+    /// # The budget of a call
+    ///
+    /// The call answers the strings in order within `budget`, and gives
+    /// the count of the strings it answered, from the first, as
+    /// `find_batch` does. Its steps, its units, its check before each unit
+    /// and what a budget that runs out leaves are those of "The budget of
+    /// a call" there, with one more unit a string: the count of the
+    /// characters before the start, made before the string's search, a
+    /// step a byte it passes. A count over the empty string, or for a
+    /// pattern that begins with `^`, does no step and is no unit.
+    ///
+    /// So the bound of a call's work, which `find_batch` compares with
+    /// the budget left before the first string, grows by a step a byte of
+    /// the strings. Where what is left covers the bound grown so, and no
+    /// string is longer than 4 KiB, the call checks the budget once,
+    /// before the first string, and no unit after.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::ScratchTooSmall`] when `scratch` is too short for the
+    /// longest string, and [`CallError::TooFewSlots`] when `answers` has
+    /// fewer slots than `haystacks` has strings; the call then writes
+    /// nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::Regex;
+    ///
+    /// let word = Regex::new("[a-z]+")?;
+    /// let strings: [&[u8]; 3] = [b"http://www.example.com/a", b"ftp://x/", "\u{e9}t\u{e9}x".as_bytes()];
+    /// let mut scratch = vec![0; Regex::scratch_words(24)];
+    /// let mut answers = [Default::default(); 3];
+    /// let mut budget = u64::MAX;
+    ///
+    /// // From the character 8: `regexp_replace` with a start of 9. The
+    /// // second string has 8 characters, and the third fewer.
+    /// let answered = word.find_batch_from(&strings, 8, &mut scratch, &mut answers, &mut budget);
+    /// assert_eq!(answered, Ok(3));
+    /// assert_eq!(answers[0].get(0), Some(8..10));
+    /// assert!(!answers[1].matched() && !answers[2].matched());
+    ///
+    /// // From the character 1, the byte 2 of the third string, past `é`.
+    /// word.find_batch_from(&strings, 1, &mut scratch, &mut answers, &mut budget)?;
+    /// assert_eq!(answers.map(|answer| answer.get(0)), [Some(1..4), Some(1..3), Some(2..3)]);
+    ///
+    /// // `^` matches at the start alone.
+    /// let scheme = Regex::new("^[a-z]+")?;
+    /// scheme.find_batch_from(&strings, 1, &mut scratch, &mut answers, &mut budget)?;
+    /// assert!(answers.iter().all(|answer| !answer.matched()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn find_batch_from(
+        &self,
+        haystacks: &[&[u8]],
+        start: usize,
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+        budget: &mut u64,
+    ) -> Result<usize, CallError> {
+        if start == 0 {
+            return self.find_batch(haystacks, scratch, answers, budget);
+        }
+        self.find_batch_at(haystacks, Character(start), scratch, answers, budget)
     }
 
     /// PostgreSQL's matches of `haystack` one after another, from its
@@ -519,7 +630,11 @@ impl Regex {
     /// `regexp_instr` and the other functions that read the matches after
     /// the first find. The call only sets the search up; each
     /// [`Matches::next_match`] gives the next match with its groups.
-    /// [`Replacement::replace_every`] replaces them.
+    /// [`Replacement::replace_every`] replaces them. Of a batch of strings
+    /// whose first match alone is asked, as `regexp_replace` with a start
+    /// and without `g` asks it, [`find_batch_from`](Regex::find_batch_from)
+    /// gives the same first match of each, and keeps nothing for a next
+    /// search.
     ///
     /// # The rules
     ///

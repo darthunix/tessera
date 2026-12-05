@@ -1312,10 +1312,31 @@ fn regexp_write_from(
     (code, status.message(), buffer, ends)
 }
 
+/// The steps a find from the character `start` for the first match takes
+/// for a string, as a find over it alone, by the crate called directly:
+/// those of its search, by the crate's search of the first match of a
+/// batch from a start, and those of its sizing.
+fn first_steps(
+    regex: &Regex,
+    replacement: &Replacement,
+    string: &[u8],
+    start: usize,
+) -> (u64, u64) {
+    let mut scratch = vec![0; Regex::scratch_words(string.len())];
+    let mut answer = [Captures::default()];
+    let mut budget = u64::MAX;
+    let found = regex.find_batch_from(&[string], start, &mut scratch, &mut answer, &mut budget);
+    assert_eq!(found, Ok(1));
+    let searched = u64::MAX - budget;
+    replacement.length(&[string], &answer, &mut budget).unwrap();
+    (searched, u64::MAX - budget - searched)
+}
+
 /// The result of `regexp_replace` of a string from its character `start`
 /// for match `n`, or every match for 0, by the crate called directly, and
 /// the steps of its search and sizing, which a find from a start is
-/// charged for it; `None` for a string the crate gives up.
+/// charged for it, the first match found as [`first_steps`] finds it;
+/// `None` for a string the crate gives up.
 fn replaced_from(
     regex: &Regex,
     replacement: &Replacement,
@@ -1329,6 +1350,21 @@ fn replaced_from(
         assert_eq!(error, CallError::GaveUp);
         None
     };
+    if n == 1 {
+        let (searched, sized) = first_steps(regex, replacement, string, start);
+        let mut matches = regex.matches(string, start, &mut scratch, &mut budget);
+        let answer = [matches.next_match().unwrap().unwrap_or_default()];
+        let (length, _) = replacement
+            .length(&[string], &answer, &mut { u64::MAX })
+            .unwrap();
+        out.resize(length, 0);
+        replacement
+            .write(&[string], &answer, length, &mut out, &mut [0], &mut {
+                u64::MAX
+            })
+            .unwrap();
+        return Some((out, searched + sized));
+    }
     if n == 0 {
         let piece = |piece: &[u8]| out.extend_from_slice(piece);
         if let Err(error) =
@@ -2358,11 +2394,15 @@ fn a_word_found_from_a_start_and_written() {
 /// the rows not finished count from the second string searched, the
 /// first row given up among the strings before it. Then Q29's addresses, from the start
 /// and the number of a match, within a budget that ends inside the
-/// word's third string, the steps of the first two strings and one: the
+/// word's third string, the steps of the first two strings and one, or,
+/// for the first match, which searches and then sizes the strings in
+/// parts of 1, 1, 2 and on, those and the third's search and one, which
+/// end inside the searches of the part of the third and the fourth: the
 /// rows from the third on are set in `unfinished` and get no result, and
 /// a find from the third row, within a budget of exactly its strings'
-/// steps, answers the rest; each find and its write a pair over the rows
-/// of one call, the write within the find's budget.
+/// steps, answers the rest; for the first match a budget of the first
+/// string's own steps finishes it alone; each find and its write a pair
+/// over the rows of one call, the write within the find's budget.
 #[test]
 fn regexp_from_a_start_given_up_and_not_finished() {
     let long = vec![b'x'; 64];
@@ -2474,9 +2514,10 @@ fn regexp_from_a_start_given_up_and_not_finished() {
         nrows: 5,
         words: vec![from_third],
     };
+    let first: u64 = 0b00001;
     for (pattern, replacement, froms) in [
-        (q29, r"\1", [(0, 1), (0, 0)]),
-        (r"[a-z]+", r"<\&>", [(3, 2), (3, 0)]),
+        (q29, r"\1", [(0, 1), (0, 0), (2, 1)]),
+        (r"[a-z]+", r"<\&>", [(3, 2), (3, 0), (3, 1)]),
     ] {
         let (compiled, _) = compile(pattern.as_bytes(), replacement.as_bytes());
         let regex = Regex::new(pattern).unwrap();
@@ -2486,14 +2527,33 @@ fn regexp_from_a_start_given_up_and_not_finished() {
                 .iter()
                 .map(|string| replaced_from(&regex, &replacement, string, from).unwrap())
                 .unzip();
-            let budget = (steps[0] + steps[1] + 1) as usize;
-            let rest_budget = steps[2..].iter().sum::<u64>() as usize;
+            let mut cases = vec![(steps[0] + steps[1] + 1, first_two)];
+            if from.1 == 1 {
+                // The first two strings, each a part of its own, and the
+                // search of the third, the first of the next part, and a
+                // step, which ends inside the search of the fourth: the
+                // part not finished is the last, and the two before it
+                // stay finished. And the first string's own steps, which
+                // finish it alone.
+                let (third, _) = first_steps(&regex, &replacement, ADDRESSES[2], from.0);
+                cases = vec![
+                    (steps[0] + steps[1] + third + 1, first_two),
+                    (steps[0], first),
+                ];
+            }
+            let rest_budget = steps[2..].iter().sum::<u64>();
+            cases.push((rest_budget, from_third));
             for as_bytes in [false, true] {
                 let column = arg_of(&datums, &bytes, as_bytes);
-                for (rows, budget, answered) in [
-                    (&rows, budget, first_two),
-                    (&third_on, rest_budget, from_third),
-                ] {
+                for &(budget, answered) in &cases {
+                    let (rows, budget) = (
+                        if answered == from_third {
+                            &third_on
+                        } else {
+                            &rows
+                        },
+                        budget as usize,
+                    );
                     let found = regexp_find_from(&compiled, &column, rows, 0, from, 1, budget, 5);
                     assert_eq!(found.code, Code::Ok, "{}", found.message);
                     assert_eq!(

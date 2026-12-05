@@ -73,6 +73,34 @@ fn a_call_takes_no_memory() {
                 quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut budget));
             assert_eq!(answered, Ok(0));
         }
+        // The first match from a start, the count of the characters before
+        // it among the units, within budgets that end inside the batch and
+        // past it, and its error.
+        for start in [1, 9, 200] {
+            for within in [30, u64::MAX] {
+                let mut budget = within;
+                let found = quiet(|| {
+                    regex.find_batch_from(
+                        &haystacks,
+                        start,
+                        &mut scratch,
+                        &mut answers,
+                        &mut budget,
+                    )
+                });
+                assert!(found.is_ok());
+            }
+        }
+        assert_eq!(
+            quiet(|| regex.find_batch_from(
+                &haystacks,
+                9,
+                &mut scratch[..1],
+                &mut answers,
+                &mut budget
+            )),
+            Err(CallError::ScratchTooSmall)
+        );
         assert_eq!(
             quiet(|| regex.find(haystacks[0], &mut scratch, &mut 0)),
             Err(CallError::BudgetSpent)

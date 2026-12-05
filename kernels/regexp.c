@@ -38,8 +38,8 @@
  * which rows it did not finish: the step calls again from the first of
  * them, each row alone once a call over several rows has
  * finished none, and gives the core's function a row that a call over it
- * alone does not finish, or, of the find from a start, which takes each
- * string in turn, the first string of a call that finished none
+ * alone does not finish, or, of the find from a start, which takes its
+ * first string alone first, the first string of a call that finished none
  * (crate_word). It checks for interrupts before each call of the
  * crate, a write among them ("regexp word"), before each row it gives the
  * core's function ("regexp core row"), before it unpacks each compressed or
@@ -239,9 +239,9 @@ typedef struct RegexStep
 	/*
 	 * Of regexp_replace (replace_form): the characters before the first
 	 * search and the match to replace, 0 for every one; from, whether the
-	 * find from a start takes them, which searches and sizes each string in
-	 * turn, rather than the find of today, which takes the first match from
-	 * the string's start.
+	 * find from a start takes them, which searches and sizes its first
+	 * string before any other, rather than the find of today, which takes
+	 * the first match from the string's start.
 	 */
 	Size		start;
 	Size		n;
@@ -922,18 +922,18 @@ typedef TessStatusCode (*RegexCall) (RegexStep *step, CallWord *word, uint64 row
  * string and one more at most. A row that a call over it alone leaves
  * unfinished, which a whole budget does not finish, is computed by the
  * core's function (core_word), the word's other rows kept, and counted as
- * given up. The find from a start (step->from) searches and sizes each
- * string in turn, so a call of it that finished none of its strings and
- * gave none up spent its whole budget on its first string alone, which
- * goes to the core's function with no call over it alone; and the rows it
- * gives up, past their own budget of work, go there too, each counted as
- * given up. *out gets the rows whose result is not NULL, or that a filter
- * keeps, and *rest the rows whose string the crate leaves, compressed or
- * external, whose results are not made. A word with a string longer than
- * the core takes is computed by the core's function, with no call, and so
- * are a replacement's rows from the call whose results would bring the
- * word's past one allocation on, the rows of its earlier calls kept:
- * neither keeps a count.
+ * given up. The find from a start (step->from) searches and sizes its
+ * first string before any other, so a call of it that finished none of
+ * its strings and gave none up spent its whole budget on its first
+ * string alone, which goes to the core's function with no call over it
+ * alone; and the rows it gives up, past their own budget of work, go
+ * there too, each counted as given up. *out gets the rows whose result is
+ * not NULL, or that a filter keeps, and *rest the rows whose string the
+ * crate leaves, compressed or external, whose results are not made. A
+ * word with a string longer than the core takes is computed by the core's
+ * function, with no call, and so are a replacement's rows from the call
+ * whose results would bring the word's past one allocation on, the rows
+ * of its earlier calls kept: neither keeps a count.
  */
 static TessStatusCode
 crate_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, int base,

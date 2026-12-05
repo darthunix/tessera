@@ -583,6 +583,54 @@
       HEAD~ --disasm --module kernels`;
       `.github/scripts/check-specs.sh`; the instructions a row of the
       four cases of 2.13 counted the same way
+- [x] 2.15 The first match from a start past the first character, as the
+      maintainer decided on 2026-12-05 after the count of task 3.1 found
+      `regexp_start` at the core's cycles: `pg-regex` gains
+      `Regex::find_batch_from`, the search of `find_batch` from the byte
+      where a start's character begins, the first match that
+      `Regex::matches` gives from that start for each string of a batch,
+      or none, `^` none from a start past 0, and from 0 `find_batch`
+      itself; its units those of `find_batch` and the count of the
+      characters before the start, a step a byte, checked before each
+      unit and charged after, and checked once where the budget covers
+      the bound of `find_batch` grown by a step a byte of the strings;
+      no allocation. The place of a search a type of its own, so that
+      `find_batch`'s code stays, the search from a character a call a
+      string, whose walks are then as short as `find_batch`'s.
+      `tessera-capi`'s find from a start for `n` of 1 takes the strings
+      in parts of 1, 1, 2, 4 and on, each searched by it and then sized
+      by one `Replacement::length`, until a part is not finished, the
+      answers in the room as before: a call that does not finish its
+      first string spent its whole budget on it, as the step reads it,
+      and a call that runs out throws away the searches of one part, no
+      more than the strings it finished; every other `n` as before. No
+      result changes: a first match gives no string up, the step and the
+      C API stay, their comments saying the first string goes first.
+      `pg-regex-check count --start` without `--every` counts the first
+      match from a start as Tessera calls it. Tests: the crate against
+      the model's first match from a start and the first of
+      `next_match`, with groups and without, against the corpus of every
+      match, by hand over starts of 0, 1, on characters of several
+      bytes, at the count and past it, `^` and `$`; budgets from none to
+      the whole work, the count as a unit, a budget ending inside the
+      second string, the covered and the checked path in the same steps,
+      the room too short, no allocation; `tessera-capi`'s find from a
+      start for a count of 1 over starts 1, 2 and past the strings, both
+      forms, `NULL` and compressed values, a budget ending inside the
+      searches of a part after two finished and one of the first
+      string's own steps, no allocation; the tool's calls within a
+      budget. The crate's documentation and README, the spec delta of
+      pg-regex, its public API, the design and `docs/kernels.md` say so.
+      Check: `make rust-check`; `cargo public-api -p pg-regex -sss`
+      against `openspec/specs/pg-regex/public-api.txt`; `cargo publish
+      --dry-run --locked --allow-dirty -p pg-regex`; the tests of
+      allocations as CI runs them; the corpus tests; the fuzz target
+      briefly; Miri over `tessera-capi`; the mutants of the diff;
+      `tessera-bench --base HEAD~ --disasm --module kernels`; the SQL
+      suites on PostgreSQL master with assertions and injection points;
+      `.github/scripts/check-specs.sh`; the instructions a row of a
+      start of 9, of 2 and of 1, and of `regexp_nth` and `regexp_q29`,
+      counted on the bench cluster
 
 ## 3. The count
 

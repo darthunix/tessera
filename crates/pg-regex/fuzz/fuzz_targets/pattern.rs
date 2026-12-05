@@ -16,13 +16,15 @@
 //! two past it, lies within the string after the one before it, within
 //! the bound of every match, and over short strings of valid UTF-8 is the
 //! model's, or the first ones of a string given up; from 0, the first is
-//! the batch's answer. Every match is replaced too, in the two calls a
-//! caller makes, one that counts the bytes and one that copies them within
-//! the steps the first took: both give the same pieces and the same error,
-//! their work is the search's and the replacement's, the string given up
-//! only past a budget; and the string is the one rebuilt from the matches
-//! found, each replaced as the batch's write replaces it, and over short
-//! strings of valid UTF-8 the model's.
+//! the batch's answer, and from the start, the answer of the string's
+//! batch from it, within the bound of a batch and a step a byte. Every
+//! match is replaced too, in the two calls a caller makes, one that
+//! counts the bytes and one that copies them within the steps the first
+//! took: both give the same pieces and the same error, their work is the
+//! search's and the replacement's, the string given up only past a
+//! budget; and the string is the one rebuilt from the matches found, each
+//! replaced as the batch's write replaces it, and over short strings of
+//! valid UTF-8 the model's.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -275,6 +277,22 @@ fn every(
     // With room enough and no budget of a call, only the string's own
     // budget gives it up.
     assert!(matches!(error, None | Some(CallError::GaveUp)), "{error:?}");
+    // The first match alone from the start, by a batch of the string: the
+    // first of every match, which is never given up.
+    let mut first = [Captures::default()];
+    let mut room = vec![u64::MAX; Regex::scratch_words(hay.len())];
+    let (done, alone) =
+        counted(|| regex.find_batch_from(&[hay], start, &mut room, &mut first, &mut { u64::MAX }));
+    assert_eq!(done, Ok(1));
+    assert_eq!(
+        first[0].matched().then_some(first[0]),
+        found.first().copied()
+    );
+    let most = bound(regex, &[hay]);
+    assert!(
+        alone.steps <= most.steps + hay.len() as u64 && alone.words <= most.words,
+        "{alone:?} past {most:?}"
+    );
     assert_eq!(u64::MAX - budget, work.steps + work.words);
     let most = every_bound(regex, hay.len(), found.len());
     assert!(

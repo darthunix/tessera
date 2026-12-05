@@ -40,6 +40,11 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   length times a constant of the pattern and of the replacement: a
   string whose walks or whose replacement would pass a budget of its
   own is given up, and left to PostgreSQL.
+- **The first match from a start.** [`Regex::find_batch_from`] gives
+  the first of those matches for each string of a batch, as
+  `regexp_replace` with a start and without `g` finds it, within the
+  work of the first match and a count of the characters before the
+  start.
 - **No memory taken by a call.** Once a pattern is compiled and a
   replacement parsed, a call over a batch uses only the room its caller
   gives. A match's steps grow with the bytes and the strings, times a

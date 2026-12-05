@@ -452,7 +452,7 @@ proptest! {
         .concat();
         let mut bits = vec![0; Regex::scratch_words(passing.len())];
         let mut passed = crate::Captures::default();
-        prop_assert_ne!(regex.engine.find(&passing, &mut bits, true, &mut passed, &mut { u64::MAX }), Ok(Some(true)));
+        prop_assert_ne!(regex.engine.find(&passing, crate::search::First, &mut bits, true, &mut passed, &mut { u64::MAX }), Ok(Some(true)));
         let mut texts = vec![passing; 16 * first];
         texts.extend(drawn.into_iter().map(String::into_bytes));
         let haystacks: Vec<&[u8]> = texts.iter().map(Vec::as_slice).collect();
@@ -640,6 +640,152 @@ proptest! {
         };
         let unit = unit.max(replacement.len() as u64);
         one_after_another(&drawn, &mut scratch, unit, &cuts, replace)?;
+    }
+}
+
+/// The first match of each of `drawn` from its character `start`, by a
+/// batch of `find_batch_from` of each of `regexes`, compiled from
+/// `pattern`, over a scratch area left full: the model's first match from
+/// that start, and the first that `matches` gives; the call's work within
+/// the bound of `find_batch` and a step a byte for the count of the
+/// characters, all of it charged to the budget, with no check where the
+/// budget covers that bound. Within a budget, from none up to its whole
+/// work, the batch answers its strings from the first, as they are
+/// answered with no bound, and leaves the rest not finished with nothing
+/// of its budget left; it does at most its budget and one unit, a unit
+/// one more step than the longest string has bytes; and a budget of its
+/// whole work answers all in the same steps, whether it covers the bound,
+/// with no check, or each unit is checked.
+fn first_from_as_the_model(
+    regexes: &[Regex],
+    model: &Model,
+    pattern: &str,
+    drawn: &[String],
+    start: usize,
+    cuts: &[u64],
+) -> Result<(), TestCaseError> {
+    let haystacks: Vec<&[u8]> = drawn.iter().map(String::as_bytes).collect();
+    let strings = haystacks.len();
+    let longest = drawn.iter().map(String::len).max().unwrap_or(0);
+    let bytes: usize = drawn.iter().map(String::len).sum();
+    for regex in regexes {
+        let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
+        let mut answers = vec![Captures::default(); strings];
+        let mut left = u64::MAX;
+        let checks = crate::search::checks();
+        let (done, count) = crate::count::counted(|| {
+            regex.find_batch_from(&haystacks, start, &mut scratch, &mut answers, &mut left)
+        });
+        prop_assert_eq!(done, Ok(strings));
+        // Strings of 200 characters at most: the bound is covered.
+        prop_assert_eq!(crate::search::checks(), checks);
+        let work = u64::MAX - left;
+        prop_assert_eq!(work, count.steps + count.words);
+        let most = crate::count::bound(regex, &haystacks);
+        prop_assert!(
+            count.steps <= most.steps + bytes as u64 && count.words <= most.words,
+            "{:?} from {}: {:?} past {:?} and {}",
+            pattern,
+            start,
+            count,
+            most,
+            bytes
+        );
+        for (text, answer) in drawn.iter().zip(&answers) {
+            let expected = model.matches(text, start).into_iter().next();
+            prop_assert_eq!(
+                answer.matched().then(|| pieces(regex, answer)),
+                expected,
+                "{:?} on {:?} from {}",
+                pattern,
+                text,
+                start
+            );
+            let (mut alone, mut budget) = (vec![0; Regex::scratch_words(text.len())], u64::MAX);
+            let mut matches = regex.matches(text.as_bytes(), start, &mut alone, &mut budget);
+            let first = matches.next_match().map(Option::unwrap_or_default);
+            prop_assert_eq!(
+                first,
+                Ok(*answer),
+                "{:?} on {:?} from {}",
+                pattern,
+                text,
+                start
+            );
+        }
+        let unit = longest as u64 + 1;
+        let budgets = [0, 1, work.saturating_sub(1), work]
+            .into_iter()
+            .chain(cuts.iter().map(|cut| cut % (work + 1)));
+        let mut within = vec![Captures::default(); strings];
+        for budget in budgets {
+            let mut left = budget;
+            let (done, count) = crate::count::counted(|| {
+                regex.find_batch_from(&haystacks, start, &mut scratch, &mut within, &mut left)
+            });
+            let answered = done.expect("room enough");
+            let spent = count.steps + count.words;
+            prop_assert!(
+                spent <= budget + unit,
+                "{} past {} and {}",
+                spent,
+                budget,
+                unit
+            );
+            prop_assert_eq!(left, budget.saturating_sub(spent));
+            prop_assert_eq!(&within[..answered], &answers[..answered]);
+            if answered < strings {
+                prop_assert_eq!(left, 0);
+            }
+            if budget >= work {
+                prop_assert_eq!((answered, spent), (strings, work));
+            }
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// The first match of each string of a batch from a start, from the
+    /// first character to two past the last of the longest string, is the
+    /// model's first match from it, which is PostgreSQL's, and the first
+    /// that `matches` gives, with the right sides' automata forward and
+    /// without them, within the bounds and the budgets of a call.
+    #[test]
+    fn the_first_match_from_a_start_as_the_model(
+        pattern in pattern(),
+        drawn in prop::collection::vec(any_text(), 0..8),
+        start in any::<usize>(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let Some(regex) = compiled(&pattern, Regex::new)? else {
+            return Ok(());
+        };
+        let model = Model::new(&pattern).expect("the model takes what the crate takes");
+        let most = drawn.iter().map(|text| text.chars().count()).max().unwrap_or(0);
+        let start = start % (most + 3);
+        let two_walks = regex.clone().without_forwards();
+        first_from_as_the_model(&[regex, two_walks], &model, &pattern, &drawn, start, &cuts)?;
+    }
+
+    /// Compiled without groups, the first match from a start is the
+    /// model's too.
+    #[test]
+    fn the_first_match_of_a_test_from_a_start_as_the_model(
+        pattern in tested(),
+        drawn in prop::collection::vec(any_text(), 0..8),
+        start in any::<usize>(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let Some(regex) = compiled(&pattern, Regex::new_without_groups)? else {
+            return Ok(());
+        };
+        let model = Model::new_without_groups(&pattern).expect("the model takes what the crate takes");
+        let most = drawn.iter().map(|text| text.chars().count()).max().unwrap_or(0);
+        let start = start % (most + 3);
+        first_from_as_the_model(&[regex], &model, &pattern, &drawn, start, &cuts)?;
     }
 }
 

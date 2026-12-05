@@ -267,9 +267,10 @@ impl Room {
 pub struct Calls<'a> {
     /// The replacement; none for a filter, whose match is counted alone.
     pub replacement: Option<&'a str>,
-    /// Every match from this character, 0 the first, instead of the first
-    /// match.
-    pub every: Option<usize>,
+    /// The character the search begins at, 0 the first.
+    pub start: usize,
+    /// Every match from the start instead of the first.
+    pub every: bool,
     /// The budget of a call in the crate's steps; none without it.
     pub budget: Option<u64>,
 }
@@ -277,9 +278,11 @@ pub struct Calls<'a> {
 impl Calls<'_> {
     /// The words of a count's first line that say how its calls are made.
     fn said(&self) -> String {
-        let every = self.every.map_or(String::new(), |start| {
-            format!(", every match from the character {}", start + 1)
-        });
+        let every = match (self.every, self.start) {
+            (true, start) => format!(", every match from the character {}", start + 1),
+            (false, 0) => String::new(),
+            (false, start) => format!(", the first match from the character {}", start + 1),
+        };
         let budget = self.budget.map_or(", no budget".into(), |budget| {
             format!(", a call's budget of {budget} steps")
         });
@@ -287,12 +290,14 @@ impl Calls<'_> {
     }
 }
 
-/// A compiled pattern's calls: its first match, replaced unless a
-/// filter's, or every match from a start, replaced in two passes.
+/// A compiled pattern's calls: its first match from a start, replaced
+/// unless a filter's, or every match from it, replaced in two passes.
 struct Form<'a> {
     regex: &'a Regex,
     replacing: Option<&'a Replacement>,
-    every: Option<usize>,
+    /// The character the search begins at, 0 the first.
+    start: usize,
+    every: bool,
 }
 
 impl Form<'_> {
@@ -300,7 +305,7 @@ impl Form<'_> {
     /// replacement, or for every match the pass that sizes and the one
     /// that writes.
     fn names(&self) -> (&'static str, &'static str) {
-        if self.every.is_some() {
+        if self.every {
             ("sizing", "write")
         } else {
             ("match", "replacement")
@@ -418,7 +423,9 @@ impl Meter for Steps {
 /// match calls again over the first string alone after a call over
 /// several that finished none, as `find_batch` searches the strings before
 /// `length` sizes them; every match searches and sizes each string in
-/// turn, so the first string of a call has spent a whole budget alone.
+/// turn, and the first match from a character past the first its first
+/// string alone before the others, so there the first string of a call
+/// has spent a whole budget alone.
 fn calls(
     meter: &mut impl Meter,
     form: &Form,
@@ -435,11 +442,12 @@ fn calls(
     while from < strings.len() {
         let call = &strings[from..if alone { from + 1 } else { strings.len() }];
         tally.calls += 1;
-        let finished = match form.every {
-            None => first(meter, form, call, room, budget)?,
-            Some(start) => every(meter, form, start, call, room, budget, &mut tally)?,
+        let finished = match (form.every, form.start) {
+            (true, _) => every(meter, form, call, room, budget, &mut tally)?,
+            (false, 0) => first(meter, form, call, room, budget)?,
+            (false, _) => first_from(meter, form, call, room, budget)?,
         };
-        alone = finished == 0 && call.len() > 1 && form.every.is_none();
+        alone = finished == 0 && call.len() > 1 && !form.every && form.start == 0;
         if alone {
             continue;
         }
@@ -495,14 +503,73 @@ fn first(
     })
 }
 
-/// One call of every match from the character `start` over `call`: each
+/// One call of the first match from the form's character past the first
+/// over `call`, as Tessera makes it: the strings in parts of 1, 1, 2, 4
+/// and on, each as many as those before it, each searched by
+/// `find_batch_from` and then sized by `length`, within `budget`, until
+/// a part is not finished; and `write` within a new one, over the strings
+/// sized; the count of those strings, from the first.
+fn first_from(
+    meter: &mut impl Meter,
+    form: &Form,
+    call: &[&[u8]],
+    room: &mut Room,
+    budget: u64,
+) -> Result<usize> {
+    let Some(replacing) = form.replacing else {
+        bail!("the first match from a start is counted with a replacement");
+    };
+    let Room {
+        scratch,
+        answers,
+        buffer,
+        ends,
+    } = room;
+    let answers = &mut answers[..call.len()];
+    let mut left = budget;
+    let (mut length, mut sized) = (0, 0);
+    for shift in 0..=BATCH.trailing_zeros() {
+        let end = call.len().min(1 << shift);
+        // Every string sized, or nothing left after a part not finished.
+        if sized == end || left == 0 {
+            break;
+        }
+        let (strings, slots) = (&call[sized..end], &mut answers[sized..end]);
+        let answered = meter.block(false, || {
+            Ok(form
+                .regex
+                .find_batch_from(strings, form.start, scratch, slots, &mut left)?)
+        })?;
+        let (bytes, done) = meter.block(true, || {
+            Ok(replacing.length(&strings[..answered], &slots[..answered], &mut left)?)
+        })?;
+        length += bytes;
+        sized += done;
+    }
+    meter.block(true, || {
+        // Grown in the calls made before the counted ones.
+        if buffer.len() < length {
+            buffer.resize(length, 0);
+        }
+        replacing.write(
+            &call[..sized],
+            &answers[..sized],
+            length,
+            &mut buffer[..length],
+            &mut ends[..sized],
+            &mut { budget },
+        )?;
+        Ok(sized)
+    })
+}
+
+/// One call of every match from the form's character over `call`: each
 /// string's matches replaced by `replace_every` within `budget`, the
 /// bytes counted, then within a new one written into the buffer; the
 /// count of the strings answered or given up, from the first.
 fn every(
     meter: &mut impl Meter,
     form: &Form,
-    start: usize,
     call: &[&[u8]],
     room: &mut Room,
     budget: u64,
@@ -521,7 +588,7 @@ fn every(
         for (at, &hay) in call.iter().enumerate() {
             let mut length = 0;
             let sized =
-                replacing.replace_every(form.regex, hay, start, scratch, &mut left, |piece| {
+                replacing.replace_every(form.regex, hay, form.start, scratch, &mut left, |piece| {
                     length += piece.len();
                 });
             match sized {
@@ -547,7 +614,7 @@ fn every(
             .zip(lengths)
             .filter(|(_, length)| length.is_some())
         {
-            replacing.replace_every(form.regex, hay, start, scratch, &mut left, |piece| {
+            replacing.replace_every(form.regex, hay, form.start, scratch, &mut left, |piece| {
                 buffer[at..at + piece.len()].copy_from_slice(piece);
                 at += piece.len();
             })?;
@@ -782,6 +849,7 @@ pub fn run(
                 let form = Form {
                     regex: &regex,
                     replacing: Some(&replacing),
+                    start: calls.start,
                     every: calls.every,
                 };
                 let (meter, tally) = self::steps(&form, &haystacks, calls.budget, started)?;
@@ -824,6 +892,7 @@ pub fn run(
         let form = Form {
             regex: &regex,
             replacing: replacing.as_ref(),
+            start: calls.start,
             every: calls.every,
         };
         let (all, tally) = passes(&counters, &form, &haystacks, calls.budget, started)?;
@@ -862,9 +931,9 @@ pub fn run(
                 )
             })
             .collect();
-        // Every match is not split: a string's answer depends on its
-        // start.
-        if form.every.is_some() {
+        // Every match, and the first from a start, are not split: a
+        // string's answer depends on its start.
+        if form.every || form.start > 0 {
             println!(
                 "  the call's readings, cycles a byte: {}; {retries} blocks run again",
                 each.join(", ")
@@ -1247,7 +1316,8 @@ mod tests {
         let form = Form {
             regex: &regex,
             replacing: Some(&replacing),
-            every: None,
+            start: 0,
+            every: false,
         };
         let (meter, tally) = steps(&form, &values, None, Instant::now()).unwrap();
         let (found, replaced) = (meter.found, meter.replaced);
@@ -1306,7 +1376,8 @@ mod tests {
         let form = Form {
             regex: &regex,
             replacing: Some(&replacing),
-            every: None,
+            start: 0,
+            every: false,
         };
         let strings: [&[u8]; 5] = [b"http://www.example.com/a"; 5];
         let mut room = Room::new(&strings);
@@ -1325,6 +1396,50 @@ mod tests {
         assert_eq!(by(Some(1)), took(9, 0, 5));
     }
 
+    /// The first match from a start by a budget of a call, as Tessera
+    /// makes the calls. Without one, or with the steps of the whole batch,
+    /// one call. With the steps of one string's search and sizing alone, a
+    /// call for each string: the first string, searched and sized before
+    /// the others, finishes, and the others find nothing left. With those
+    /// of two strings and a step, two strings a call, the third and fourth
+    /// a part whose search runs out, and the last alone: three calls. With
+    /// one step, every string given up after one call, as the first string
+    /// of each spent a whole budget alone; the find of today calls again
+    /// over it alone.
+    #[test]
+    fn a_budget_of_the_first_match_from_a_start() {
+        let regex = Regex::new("[a-z]+").unwrap();
+        let replacing = Replacement::new(r"<\&>");
+        let form = Form {
+            regex: &regex,
+            replacing: Some(&replacing),
+            start: 8,
+            every: false,
+        };
+        let strings: [&[u8]; 5] = [b"http://www.example.com/a"; 5];
+        let mut room = Room::new(&strings);
+        let mut left = u64::MAX;
+        let mut answers = [Captures::default(); 1];
+        let one = &strings[..1];
+        regex
+            .find_batch_from(one, 8, &mut room.scratch, &mut answers, &mut left)
+            .unwrap();
+        replacing.length(one, &answers, &mut left).unwrap();
+        let one = u64::MAX - left;
+        let mut by = |budget| calls(&mut Plain, &form, &strings, &mut room, budget).unwrap();
+        assert_eq!(by(None), took(1, 0, 0));
+        assert_eq!(by(Some(5 * one)), took(1, 0, 0));
+        assert_eq!(by(Some(one)), took(5, 0, 0));
+        assert_eq!(by(Some(2 * one + 1)), took(3, 0, 0));
+        assert_eq!(by(Some(1)), took(5, 0, 5));
+        by(None);
+        let written = b"http://w<ww>.example.com/a".repeat(5);
+        assert_eq!(&room.buffer[..written.len()], written);
+        let today = Form { start: 0, ..form };
+        let mut by = |budget| calls(&mut Plain, &today, &strings, &mut room, budget).unwrap();
+        assert_eq!(by(Some(1)), took(9, 0, 5));
+    }
+
     /// Every match by a budget of a call. Without one, or with the steps
     /// of the whole batch, one call. With the steps of one string's
     /// sizing, a call for each string, each with a new budget and its
@@ -1339,7 +1454,8 @@ mod tests {
         let form = Form {
             regex: &regex,
             replacing: Some(&replacing),
-            every: Some(3),
+            start: 3,
+            every: true,
         };
         let strings: [&[u8]; 4] = [b"a1b22c333"; 4];
         let mut room = Room::new(&strings);
@@ -1373,7 +1489,8 @@ mod tests {
         let form = Form {
             regex: &late,
             replacing: Some(&replacing),
-            every: Some(0),
+            start: 0,
+            every: true,
         };
         let mut room = Room::new(&strings);
         assert_eq!(

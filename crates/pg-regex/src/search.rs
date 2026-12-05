@@ -586,42 +586,51 @@ impl Engine {
     /// [`find`](Engine::find), out of line where every unit is checked: a
     /// string the budget does not cover, rare and long, pays a call, and
     /// the search of a batch the budget covers, the common one, keeps its
-    /// copy inlined and the registers of its walks.
+    /// copy inlined and the registers of its walks. A search from a
+    /// character is out of line too: inlined into the loop over the
+    /// strings, which then holds the character, its walks kept four of
+    /// their values on the stack, a load each a byte.
     #[inline(always)]
-    pub(crate) fn find_each<B: Budget>(
+    pub(crate) fn find_each<B: Budget, P: Place>(
         &self,
         hay: &[u8],
+        place: P,
         bits: &mut [u64],
         held: bool,
         answer: &mut Captures,
         budget: &mut B,
     ) -> Result<Option<bool>, CallError> {
         if B::CHECKED {
-            self.find_checked(hay, bits, held, answer, budget)
-        } else {
-            self.find(hay, bits, held, answer, budget)
+            return self.find_apart(hay, place, bits, held, answer, budget);
         }
+        if P::APART {
+            return self.find_apart(hay, place, bits, held, answer, budget);
+        }
+        self.find(hay, place, bits, held, answer, budget)
     }
 
     /// [`find`](Engine::find) out of line, for
     /// [`find_each`](Engine::find_each).
     #[inline(never)]
-    fn find_checked<B: Budget>(
+    fn find_apart<B: Budget, P: Place>(
         &self,
         hay: &[u8],
+        place: P,
         bits: &mut [u64],
         held: bool,
         answer: &mut Captures,
         budget: &mut B,
     ) -> Result<Option<bool>, CallError> {
-        self.find(hay, bits, held, answer, budget)
+        self.find(hay, place, bits, held, answer, budget)
     }
 
-    /// The match's start, and its end where the walk that found the start
-    /// gave it; none without a match.
+    /// The match's start at or after the byte `from`, and its end where the
+    /// walk that found the start gave it; none without a match. With `^`,
+    /// `from` is 0.
     fn start(
         &self,
         hay: &[u8],
+        from: impl Into<usize>,
         budget: &mut impl Budget,
     ) -> Result<Option<(usize, Option<usize>)>, CallError> {
         let length = hay.len();
@@ -630,10 +639,10 @@ impl Engine {
         }
         // No match starts before `from`: the candidates before it found
         // none, and a match begins with a literal.
-        let mut from = 0;
+        let mut from = from.into();
         if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
             // Within one walk of the string in steps.
-            match candidates(starts, whole, hay, 0, &mut (length + 1), budget)? {
+            match candidates(starts, whole, hay, from, &mut (length + 1), budget)? {
                 Candidates::Found(found) => return Ok(found),
                 Candidates::Back(at) => from = at,
             }
@@ -646,24 +655,31 @@ impl Engine {
         Ok(leftmost_start(leftmost, hay, from, budget)?.map(|start| (start, None)))
     }
 
-    /// Writes the answer for one string into `answer`, `bits` holding a
-    /// bit for each of its positions, within `budget`; whether the check of
-    /// the literal every match holds, made when `held`, refused the string,
-    /// or none when the check was not made: when not `held`, or when the
+    /// Writes the answer for one string into `answer`, its first match
+    /// from `place`, `bits` holding a bit for each of its positions, within
+    /// `budget`; whether the check of the literal every match holds, made
+    /// when `held`, refused the string, or none when the check was not
+    /// made: when not `held`, when the place leaves no match, or when the
     /// comparison at the start, made only before it, refused the string.
     /// [`CallError::BudgetSpent`] when the budget runs out first, the
     /// answer then of no meaning.
     pub(crate) fn find(
         &self,
         hay: &[u8],
+        place: impl Place,
         bits: &mut [u64],
         held: bool,
         answer: &mut Captures,
         budget: &mut impl Budget,
     ) -> Result<Option<bool>, CallError> {
         let length = hay.len();
+        let Some(at) = place.of(self, hay, budget)? else {
+            *answer = Captures::default();
+            return Ok(None);
+        };
+        let from: usize = at.into();
         // Without the check that follows it, the comparison spares
-        // nothing.
+        // nothing. Only `^` keeps a prefix, and `from` is then 0.
         if held && !self.prefix.is_empty() {
             budget.check()?;
             let begins = hay.starts_with(&self.prefix);
@@ -675,8 +691,8 @@ impl Engine {
         }
         let checked = if let (true, Some(literal)) = (held, &self.held) {
             budget.check()?;
-            let found = literal.find(hay, Span::from(0..length));
-            budget.charge(found.map_or(length, |span| span.start) + 1);
+            let found = literal.find(hay, Span::from(from..length));
+            budget.charge(found.map_or(length, |span| span.start) - from + 1);
             if found.is_none() {
                 *answer = Captures::default();
                 return Ok(Some(true));
@@ -685,22 +701,24 @@ impl Engine {
         } else {
             None
         };
-        self.answer(hay, bits, answer, budget)?;
+        self.answer(hay, at, bits, answer, budget)?;
         Ok(checked)
     }
 
-    /// Writes the answer for one string once its literals are found.
+    /// Writes the answer for one string from the byte `from` once its
+    /// literals are found.
     #[inline]
     fn answer(
         &self,
         hay: &[u8],
+        from: impl Into<usize>,
         bits: &mut [u64],
         answer: &mut Captures,
         budget: &mut impl Budget,
     ) -> Result<(), CallError> {
         *answer = Captures::default();
         let length = hay.len();
-        let Some((start, known)) = self.start(hay, budget)? else {
+        let Some((start, known)) = self.start(hay, from, budget)? else {
             return Ok(());
         };
         let end = match (known, &self.whole, self.end) {
@@ -986,30 +1004,118 @@ fn leftmost_start(
     Ok(first)
 }
 
+/// Where the search of each string of a batch begins: its first byte, for
+/// [`Regex::find_batch`](crate::Regex::find_batch), or a character past
+/// the first, for [`Regex::find_batch_from`](crate::Regex::find_batch_from).
+/// Each is a type of its own, so that the search of the first byte keeps
+/// its code, the place a constant there.
+pub(crate) trait Place: Copy {
+    /// The byte where a string's search begins, found: [`First`] itself,
+    /// a constant 0, for the first byte, else a number.
+    type At: Into<usize> + Copy;
+
+    /// Whether each string's search is a call of its own, also where the
+    /// budget is not checked ([`Engine::find_each`]).
+    const APART: bool;
+
+    /// The most steps the places of strings of `bytes` bytes in all take.
+    fn most(self, bytes: u64) -> u64;
+
+    /// The byte of `hay` where its search begins, within the call's
+    /// `budget`; none where no match lies from there.
+    fn of(
+        self,
+        engine: &Engine,
+        hay: &[u8],
+        budget: &mut impl Budget,
+    ) -> Result<Option<Self::At>, CallError>;
+}
+
+/// The first byte: no step.
+#[derive(Clone, Copy)]
+pub(crate) struct First;
+
+impl Place for First {
+    type At = First;
+    const APART: bool = false;
+
+    #[inline(always)]
+    fn most(self, _: u64) -> u64 {
+        0
+    }
+
+    #[inline(always)]
+    fn of(self, _: &Engine, _: &[u8], _: &mut impl Budget) -> Result<Option<First>, CallError> {
+        Ok(Some(First))
+    }
+}
+
+/// The first byte is 0.
+impl From<First> for usize {
+    #[inline(always)]
+    fn from(_: First) -> usize {
+        0
+    }
+}
+
+/// The byte where this character begins, past the first: the count of
+/// the characters before it, [`place_of`], a step a byte at most.
+#[derive(Clone, Copy)]
+pub(crate) struct Character(pub(crate) usize);
+
+impl Place for Character {
+    type At = usize;
+    const APART: bool = true;
+
+    #[inline(always)]
+    fn most(self, bytes: u64) -> u64 {
+        bytes
+    }
+
+    #[inline(always)]
+    fn of(
+        self,
+        engine: &Engine,
+        hay: &[u8],
+        budget: &mut impl Budget,
+    ) -> Result<Option<usize>, CallError> {
+        // `^` matches at the string's start alone: from a character past
+        // it, no match, and nothing to count.
+        if engine.start {
+            return Ok(None);
+        }
+        place_of(hay, self.0, budget)
+    }
+}
+
 /// The byte where the character `start` of `hay` begins, a byte other
 /// than 0x80 to 0xBF beginning one; the string's length for a start at
 /// its count of characters, none past it. A unit of the call's `budget`,
 /// a step a byte of the characters before the start; a count of none,
 /// or over the empty string, does no step and is no unit.
-fn place_of(hay: &[u8], start: usize, budget: &mut u64) -> Result<Option<usize>, CallError> {
+fn place_of(
+    hay: &[u8],
+    start: usize,
+    budget: &mut impl Budget,
+) -> Result<Option<usize>, CallError> {
     if start == 0 {
         return Ok(Some(0));
     }
     if hay.is_empty() {
         return Ok(None);
     }
-    check(budget)?;
+    budget.check()?;
     let mut chars = 0;
     for (at, &byte) in hay.iter().enumerate() {
         if byte & 0xc0 != 0x80 {
             if chars == start {
-                charge(budget, at);
+                budget.charge(at);
                 return Ok(Some(at));
             }
             chars += 1;
         }
     }
-    charge(budget, hay.len());
+    budget.charge(hay.len());
     Ok((chars == start).then_some(hay.len()))
 }
 
@@ -1617,5 +1723,143 @@ mod tests {
         }
         expected.push(84..84);
         assert_eq!(every("(a*)(x?)", hay.as_bytes(), 0), expected);
+    }
+
+    /// The first match of each of `haystacks` from the character `start`
+    /// by one batch, over a scratch area left full, each against the first
+    /// that `matches` gives: the bounds of each match, none without one.
+    fn first_from(
+        pattern: &str,
+        haystacks: &[&[u8]],
+        start: usize,
+    ) -> Vec<Option<core::ops::Range<usize>>> {
+        let regex = crate::Regex::new(pattern).unwrap();
+        let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+        let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(longest)];
+        let mut answers = vec![Captures::default(); haystacks.len()];
+        let found = regex.find_batch_from(haystacks, start, &mut scratch, &mut answers, &mut {
+            u64::MAX
+        });
+        assert_eq!(found, Ok(haystacks.len()), "{pattern:?}");
+        for (hay, answer) in haystacks.iter().zip(&answers) {
+            let mut budget = u64::MAX;
+            let mut matches = regex.matches(hay, start, &mut scratch, &mut budget);
+            let first = matches.next_match().unwrap().unwrap_or_default();
+            assert_eq!(*answer, first, "{pattern:?} on {hay:?} from {start}");
+        }
+        answers.iter().map(|answer| answer.get(0)).collect()
+    }
+
+    /// The first match from a start, by a batch: from 0, as `find_batch`;
+    /// from 1, and from characters of two to four bytes, at the byte where
+    /// each begins; at a string's count of characters, once at its end,
+    /// and past it none, the strings of a batch each at its own count; `^`
+    /// from 0 alone; `$` at the end; and groups divided as the first match
+    /// of `matches` divides them.
+    #[test]
+    #[allow(
+        clippy::single_range_in_vec_init,
+        reason = "the bounds of one match, not a range of values"
+    )]
+    fn the_first_match_from_a_start() {
+        // `a`, `é`, `€`, `😀` and `b`: one, two, three, four and one bytes.
+        let several = "aé€😀b".as_bytes();
+        let begins = [0, 1, 3, 6, 10, 11];
+        let ends = [1, 3, 6, 10, 11];
+        for start in 0..5 {
+            let at = begins[start];
+            assert_eq!(first_from(".", &[several], start), [Some(at..ends[start])]);
+            assert_eq!(first_from("x*", &[several], start), [Some(at..at)]);
+            assert_eq!(
+                first_from("[^a]+", &[several], start),
+                [Some(at.max(1)..11)]
+            );
+        }
+        let batch: [&[u8]; 4] = [several, b"ab", b"", "é".as_bytes()];
+        assert_eq!(
+            first_from("x*", &batch, 1),
+            [Some(1..1), Some(1..1), None, Some(2..2)]
+        );
+        assert_eq!(
+            first_from("x*", &batch, 2),
+            [Some(3..3), Some(2..2), None, None]
+        );
+        assert_eq!(
+            first_from("x*", &batch, 5),
+            [Some(11..11), None, None, None]
+        );
+        assert_eq!(first_from("x*", &batch, 6), [None, None, None, None]);
+        assert_eq!(
+            first_from("x*", &batch, usize::MAX),
+            [None, None, None, None]
+        );
+        assert_eq!(
+            first_from("x*", &batch, 0),
+            [Some(0..0), Some(0..0), Some(0..0), Some(0..0)]
+        );
+        assert_eq!(
+            first_from("^.", &batch, 0),
+            [Some(0..1), Some(0..1), None, Some(0..2)]
+        );
+        assert_eq!(first_from("^x*", &batch, 1), [None, None, None, None]);
+        assert_eq!(first_from("^x*$", &[b""], 1), [None]);
+        assert_eq!(
+            first_from(".$", &batch, 1),
+            [Some(10..11), Some(1..2), None, None]
+        );
+        assert_eq!(
+            first_from("b$", &batch, 4),
+            [Some(10..11), None, None, None]
+        );
+        let regex = crate::Regex::new("([a-c])(b*)").unwrap();
+        let hay: &[u8] = b"cabbab";
+        let mut scratch = [0; 1];
+        let mut answers = [Captures::default()];
+        regex
+            .find_batch_from(&[hay], 2, &mut scratch, &mut answers, &mut { u64::MAX })
+            .unwrap();
+        assert_eq!(
+            (0..=2)
+                .map(|group| answers[0].get(group))
+                .collect::<Vec<_>>(),
+            [Some(2..4), Some(2..3), Some(3..4)]
+        );
+        assert_eq!(first_from("(a)(b+)", &[hay], 2), [Some(4..6)]);
+        assert_eq!(first_from("(a)(b+)", &[hay], 1), [Some(1..4)]);
+    }
+
+    /// A call from a start refused for its room writes nothing, as
+    /// `find_batch`'s: a scratch area too short for the longest string,
+    /// and fewer slots than strings.
+    #[test]
+    fn the_room_of_a_call_from_a_start() {
+        let regex = crate::Regex::new("(a*)").unwrap();
+        let marked = regex.find(b"aa", &mut [0], &mut { u64::MAX }).unwrap();
+        let long = [b'a'; 64];
+        let mut answers = [marked; 2];
+        let (mut scratch, mut budget) = ([u64::MAX; 1], u64::MAX);
+        assert_eq!(
+            regex.find_batch_from(&[b"a", &long], 3, &mut scratch, &mut answers, &mut budget),
+            Err(CallError::ScratchTooSmall)
+        );
+        assert_eq!(
+            (answers, scratch, budget),
+            ([marked; 2], [u64::MAX], u64::MAX)
+        );
+        let mut scratch = [u64::MAX; 2];
+        assert_eq!(
+            regex.find_batch_from(
+                &[b"a", &long],
+                3,
+                &mut scratch,
+                &mut answers[..1],
+                &mut budget
+            ),
+            Err(CallError::TooFewSlots)
+        );
+        assert_eq!(
+            (answers, scratch, budget),
+            ([marked; 2], [u64::MAX; 2], u64::MAX)
+        );
     }
 }

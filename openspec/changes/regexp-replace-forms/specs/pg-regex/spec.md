@@ -77,10 +77,73 @@ other than PostgreSQL's. The calls SHALL take no memory.
   `.github/workflows/ci.yml::-p pg-regex --test alloc`;
   `crates/pg-regex/fuzz/fuzz_targets/pattern.rs::fuzz_target!`
 
+### Requirement: The first match of a batch from a start
+For a compiled [`Regex`](../../../crates/pg-regex/src/lib.rs), a batch
+of strings and a start counted in characters, the crate SHALL give
+each string, by
+[`Regex::find_batch_from`](../../../crates/pg-regex/src/lib.rs), whose
+documentation holds the rules and the budget, the first of the matches
+`Regex::matches` gives from that start, with the bounds of its groups,
+or no match: the match `regexp_replace` with a start and without the
+flag `g` replaces. Its work SHALL stay within the bound of
+`Regex::find_batch` and a step a byte for the count of the characters
+before the start, and the call SHALL take no memory.
+
+#### Scenario: The first match over a small world
+- **WHEN** every pattern of the world of every match is searched for
+  its first match over every string of up to three characters of `a`,
+  `b` and `é`, in a batch for each start from the first character to
+  two past the last
+- **THEN** each match given and the bounds of its groups are the first
+  PostgreSQL gives from that start, read from its corpus of answers
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_every_match`
+
+#### Scenario: The first match as the model and as every match
+- **WHEN** patterns of the forms, with their groups and without, drawn
+  at random, are searched for their first match over batches of
+  strings drawn at random from a drawn start; and starts of 0, of 1,
+  on characters of two to four bytes, at a string's count of
+  characters and past it, with `^` and `$`, are searched by hand
+- **THEN** each answer is the first match that the reference apart
+  from the engine gives from that start, and the first that
+  `Regex::matches` gives, its groups too; `^` matches from 0 alone
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::the_first_match_from_a_start_as_the_model`;
+  `crates/pg-regex/src/properties.rs::the_first_match_of_a_test_from_a_start_as_the_model`;
+  `crates/pg-regex/src/search.rs::the_first_match_from_a_start`
+
+#### Scenario: The count of the characters within the budget
+- **WHEN** a batch is searched from a start within budgets from none up
+  to its whole work; with a budget of the bound of `find_batch` and a
+  step a byte of the strings, and a step less; with nothing left, and
+  then one step, before the count of the characters; and with a budget
+  that ends inside the second string
+- **THEN** the call does at most its budget and one unit and answers
+  its strings from the first; the budget of the bound so grown is
+  checked once, and a step less before each unit, in the same steps;
+  with nothing left the count does not start and with a step it runs
+  whole; and the first string is answered alone
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::the_first_match_from_a_start_as_the_model`;
+  `crates/pg-regex/src/count.rs::a_covered_batch_from_a_start_unchecked`;
+  `crates/pg-regex/src/count.rs::a_budget_before_the_count`
+
+#### Scenario: No memory, and no answer written without room
+- **WHEN** batches are searched from starts in a build that counts
+  allocations; and a batch is searched from a start with a scratch area
+  too short for its longest string, and with fewer slots than strings
+- **THEN** no call allocates; the calls without room return their
+  errors and write nothing
+- **Verified by:**
+  `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
+  `crates/pg-regex/src/search.rs::the_room_of_a_call_from_a_start`
+
 ### Requirement: The budget of a call
 A call of the crate over strings, as
 [`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs), `find`,
-`Regex::matches`, `Replacement::replace_every`,
+`Regex::find_batch_from`, `Regex::matches`,
+`Replacement::replace_every`,
 [`Replacement::length`](../../../crates/pg-regex/src/replace.rs) and
 `write`, SHALL take a budget of the steps it may do, which it lessens,
 and whose documentation holds the steps counted and the units of work.

@@ -72,6 +72,37 @@ fn replaced_every(regex: &Regex, replacement: &str, text: &str, start: usize) ->
     String::from_utf8(out).expect("UTF-8 from UTF-8")
 }
 
+/// The first match of each string of `cases` from its start, by one
+/// batch of `find_batch_from` a start over every string searched from it,
+/// against the first of the matches the corpus gives, `expected`, in the
+/// order of `cases`.
+fn first_from(regex: &Regex, pattern: &str, cases: &[(&String, usize)], expected: &[&str]) {
+    let longest = cases.iter().map(|(text, _)| text.len()).max().unwrap_or(0);
+    let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
+    let starts = cases.iter().map(|&(_, start)| start).max().unwrap_or(0);
+    for start in 0..=starts {
+        let (texts, firsts): (Vec<&[u8]>, Vec<&str>) = cases
+            .iter()
+            .zip(expected)
+            .filter(|((_, from), _)| *from == start)
+            .map(|((text, _), every)| (text.as_bytes(), every.split(' ').next().unwrap_or("-")))
+            .unzip();
+        let mut answers = vec![Captures::default(); texts.len()];
+        let answered =
+            regex.find_batch_from(&texts, start, &mut scratch, &mut answers, &mut { u64::MAX });
+        assert_eq!(answered, Ok(texts.len()), "{pattern:?} from {start}");
+        for ((text, captures), first) in texts.iter().zip(&answers).zip(firsts) {
+            let found = answer(
+                captures
+                    .matched()
+                    .then(|| pieces(regex, captures))
+                    .as_deref(),
+            );
+            assert_eq!(found, first, "{pattern:?} on {text:?} from {start}");
+        }
+    }
+}
+
 /// The match of an answer of the corpus, its groups left out.
 fn the_match(expected: &str) -> &str {
     expected.split(';').next().unwrap_or_default()
@@ -286,13 +317,14 @@ fn the_world_of_every_match() {
             "match" => {
                 let fields: Vec<&str> = fields.collect();
                 assert_eq!(fields.len(), cases.len(), "{pattern:?}");
-                for (&(text, start), expected) in cases.iter().zip(fields) {
+                for (&(text, start), expected) in cases.iter().zip(&fields) {
                     assert_eq!(
                         every(&regex, text, start),
-                        expected,
+                        *expected,
                         "{pattern:?} on {text:?} from {start}"
                     );
                 }
+                first_from(&regex, &pattern, &cases, &fields);
                 searched += 1;
             }
             "replace" => {
