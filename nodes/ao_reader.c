@@ -41,6 +41,11 @@ struct TessAoReader
 #endif
 #if TESS_AO_ROW
 	AppendOnlyScanDesc ao;		/* of an ao_row table */
+	/*
+	 * The core builds a block's bindings from the descriptor of a slot: an
+	 * empty slot of the relation's descriptor, which holds no row.
+	 */
+	TupleTableSlot *slot;
 #endif
 	/* The segment file and the row numbers of the last batch. */
 	int			segno;
@@ -94,6 +99,8 @@ tess_ao_reader_begin(Relation relation, Snapshot snapshot, int nattrs,
 			appendonly_beginscan(relation, snapshot, 0, NULL, NULL,
 								 SO_TYPE_SEQSCAN | SO_ALLOW_STRAT | SO_ALLOW_SYNC |
 								 SO_ALLOW_PAGEMODE);
+		reader->slot = MakeSingleTupleTableSlot(RelationGetDescr(relation),
+												&TTSOpsVirtual);
 		return reader;
 	}
 #endif
@@ -222,16 +229,16 @@ ao_getattr(MemTuple tuple, MemTupleBinding *binding, int attnum, bool *isnull)
  * and calls the core only when the bindings change.
  */
 static inline void
-ao_fit_bindings(AppendOnlyExecutorReadBlock *block, TupleDesc tupdesc, int64 rownum)
+ao_fit_bindings(AppendOnlyExecutorReadBlock *block, TupleTableSlot *slot, int64 rownum)
 {
 	int			largest = block->curLargestAttnum;
 
-	while (largest < tupdesc->natts &&
+	while (largest < slot->tts_tupleDescriptor->natts &&
 		   !AO_ATTR_VAL_IS_MISSING(rownum, largest, block->segmentFileNum,
 								   block->attnum_to_rownum))
 		largest++;
 	if (unlikely(block->mt_bind == NULL || largest != block->curLargestAttnum))
-		AppendOnlyExecutorReadBlock_BindingInit(block, tupdesc, rownum);
+		AppendOnlyExecutorReadBlock_BindingInit(block, slot, rownum);
 }
 
 /* Where item index of a varblock starts, from the block's start. */
@@ -334,7 +341,7 @@ ao_row_next(TessAoReader *reader, int maxrows, Datum **values, bool **isnull,
 				ao->needNextBuffer = true;
 				break;
 			}
-			ao_fit_bindings(block, tupdesc, reader->rownums[nrows]);
+			ao_fit_bindings(block, reader->slot, reader->rownums[nrows]);
 			for (int i = 0; i < reader->nattrs; i++)
 			{
 				int			attno = reader->attnos[i];
@@ -623,7 +630,10 @@ tess_ao_reader_end(TessAoReader *reader)
 #endif
 #if TESS_AO_ROW
 	if (reader->ao != NULL)
+	{
 		appendonly_endscan((TableScanDesc) reader->ao);
+		ExecDropSingleTupleTableSlot(reader->slot);
+	}
 #endif
 	pfree(reader->attnos);
 	pfree(reader);
