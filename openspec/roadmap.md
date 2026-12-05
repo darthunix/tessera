@@ -153,6 +153,12 @@ is wanted; several wait for a measured case. `greengage-port` and
   for `COPY` crossed beside the forecast
 - `parquet-copy-parallel`: `COPY` of a table to a Parquet file by
   PostgreSQL's parallel workers; the maintainer added it on 2026-12-05
+- `copy-to-stdout-parquet`, `parquet-codecs`, `parquet-copy-types`,
+  `parquet-copy-progress`, `parquet-copy-batches`,
+  `parquet-uncut-bounds-option`: what the change `parquet-copy` left
+  undone
+- `parquet-copy-past-the-line`: the URLs with Snappy past the core's
+  CSV and the wide table past pg_duckdb, after `parquet-copy`
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
@@ -723,6 +729,128 @@ threads in the backend on 2026-12-05.
 - **Depends on:** nothing; it meets `parquet-writer-boundary`.
 - **Capabilities:** parquet-copy
 - **Size:** large: several pull requests.
+
+### copy-to-stdout-parquet
+
+`COPY ... TO STDOUT (FORMAT parquet)` and psql's `\copy`. Left by the
+change `parquet-copy`, which writes a file on the server only.
+
+- **What:** Send the file's bytes through the protocol of `COPY`, as
+  the core's binary format does, so that a client writes the file on
+  its side.
+- **Why:** A user without the right to write the server's files, or
+  with the file wanted on the client, has no way now but a file on the
+  server.
+- **Known:** The module would speak the protocol itself, and bytes
+  sent before an error cannot be taken back: a client gets half a file
+  and an error, where the target on the server is replaced whole or
+  not at all. pg_duckdb refuses `TO STDOUT` too.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-copy
+- **Size:** one pull request.
+
+### parquet-codecs
+
+Codecs of Parquet beyond Snappy, such as zstd, in the reader and the
+writer together. Left by the change `parquet-copy`, whose writer
+takes only the codecs the reader decodes.
+
+- **What:** A codec read by the reader and written by `COPY`'s option
+  `COMPRESSION`, so that every file Tessera writes reads back.
+- **Why:** zstd is the codec many writers use by default, and its
+  files are smaller than Snappy's; the reader refuses such a file now.
+- **Known:** zstd needs a crate with a library in C, which the policy
+  of external crates weighs; the reader's own decoder of Snappy is
+  proved by Kani, a second decoder would want the same.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw, parquet-copy
+- **Size:** one pull request a codec.
+
+### parquet-copy-types
+
+More types written by `COPY` to Parquet: `numeric` into decimals,
+`uuid`, `time`, arrays. Left by the change `parquet-copy`, which writes
+the types `datum-arrow` converts.
+
+- **What:** Write plans of `datum-arrow` for these types, read back
+  by the wrapper, and their marks in the footer.
+- **Why:** A user casts such a column today, as the error says, and
+  `numeric` is common in the tables people export.
+- **Known:** `datum-arrow`'s forecast names `numeric` and `Decimal128`
+  as a change of its own; the reader needs the same types to read the
+  files back.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-copy, parquet-fdw
+- **Size:** one pull request a type.
+
+### parquet-copy-progress
+
+The progress of a `COPY` to Parquet in `pg_stat_progress_copy`. Left by
+the change `parquet-copy`.
+
+- **What:** Report the rows and bytes written as the core's `COPY TO`
+  reports them.
+- **Why:** A long `COPY` shows nothing in the view now, where the
+  core's does.
+- **Known:** Its test needs a second session that reads the view while
+  a copy is held at a point.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-copy
+- **Size:** small.
+
+### parquet-copy-batches
+
+Tessera's batches straight from a batch node into the writer of
+`COPY` to Parquet. Left by the change `parquet-copy`.
+
+- **What:** Where the top node of a `COPY`'s query is Tessera's, give
+  its batches to the writer by column, past the core's receiver of
+  rows.
+- **Why:** The receiver's copies of the rows into portions took 13 to
+  17 per cent of a profile in `docs/benchmarks/2026-12-05-parquet-copy`.
+- **Known:** The core gives `COPY` rows, and a query's top node is
+  often the core's; a table read through Tessera's scan is the case
+  that gains.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-copy
+- **Size:** one pull request.
+
+### parquet-uncut-bounds-option
+
+An option of the `parquet` crate that drops the bounds of a chunk
+whose greatest value cannot be cut to 64 bytes and keeps its count of
+`NULL`s, as DuckDB writes. Left by the change `parquet-copy`.
+
+- **What:** Propose the option to the `parquet` crate, and set it in
+  the writer of `COPY`.
+- **Why:** The crate keeps such a value whole, a string or `bytea` of
+  bytes all `0xFF` among them, one a group and a column, so the footer
+  grows by their size; past 4 GiB the writer refuses the file.
+- **Known:** Dropping the statistics of strings would drop their
+  counts of `NULL`s, which the wrapper reads.
+- **Depends on:** the `parquet` crate.
+- **Capabilities:** parquet-copy
+- **Size:** small here, beside the crate's review.
+
+### parquet-copy-past-the-line
+
+The two cases of `COPY` to Parquet that stay past a line after the
+change `parquet-copy`: the URLs with Snappy past the core's CSV, and
+the wide table past pg_duckdb.
+
+- **What:** Profile `wide` beside pg_duckdb's `COPY` by the same
+  method, and weigh whether Snappy's cost on strings can fall.
+- **Why:** In `docs/benchmarks/2026-12-05-parquet-copy` `urls` with
+  Snappy takes 1.13 to 1.15 of CSV's cycles, Snappy 58 per cent of its
+  profile, some five cycles a byte; `wide`, 60 columns of distinct
+  integers, 1.07 to 1.10 of pg_duckdb's, with fewer instructions in
+  both.
+- **Known:** CSV compresses nothing, and uncompressed the URLs take
+  0.47 to 0.48 of its cycles. Of `wide`'s profile the scan takes 35
+  per cent and the encoders 30.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-copy
+- **Size:** a measurement, then small.
 
 ### pg-regex-boundary
 

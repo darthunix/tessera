@@ -1,7 +1,6 @@
-# Spec Delta
+# parquet-copy Specification
 
 ## Purpose
-
 `COPY ... TO ... (FORMAT parquet)`: the module `tessera_parquet`
 writes the rows of a table or of a query into a Parquet file on the
 server. A Parquet file keeps a table by columns: its rows come in
@@ -23,7 +22,7 @@ and where, the rows and the columns copied, the values, the layout of
 the file and its replacement as a whole; [design.md](design.md)
 explains the whole and the reasons.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: COPY to a Parquet file
 In a backend that has loaded the module, however it was loaded, the

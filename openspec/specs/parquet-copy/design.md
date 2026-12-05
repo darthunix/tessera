@@ -1,26 +1,28 @@
-# Design
+# parquet-copy: how it is built
 
-## Context
+`COPY ... TO '<file>' (FORMAT parquet)` writes the rows of a table or
+of a query into a Parquet file on the server. A Parquet file keeps a
+table by columns: its rows come in **groups of rows**, each column of
+a group is a **column chunk**, compressed and encoded apart, and the
+file's **footer**, at its end, says where each chunk lies and what it
+holds. This page explains how the statement is built and why. What it
+promises is in its spec, [spec.md](spec.md), and the rules of its
+build in its contract, [contract.md](contract.md).
 
-The proposal says why a writer is needed; the spec,
-[specs/parquet-copy/spec.md](specs/parquet-copy/spec.md), says what it
-promises. This design says how it is built.
+## The problem
 
-- **Was.** The module `tessera_parquet` (folder `parquet/`) holds a
-  foreign data wrapper, a source of Tessera's batches and a batch node,
-  over a reader in Rust, `crates/tessera-parquet`, which it links as a
-  static library. The module is loaded when the wrapper's handler is
-  first called, so it needs no preload. The crate `datum-arrow`
-  converts PostgreSQL's values both ways; its write plans
-  (`WritePlan`) fill Apache Arrow's buffers from `Datum` words and
-  bytes, but nothing calls them outside the crate's tests. The
-  workspace's `parquet` crate has its writer of Arrow's data,
-  `ArrowWriter`, and the Snappy codec, but only the tests use them.
-- **Will be.** The module also takes `COPY ... TO ... (FORMAT
-  parquet)`, through PostgreSQL's hook of utility statements, and runs
-  the rows through a new module of the crate, `write`, into a file. The
-  module is preloaded, beside Tessera's other modules, for the hook to
-  be there before any such statement.
+The module `tessera_parquet` (folder `parquet/`) holds a foreign data
+wrapper, a source of Tessera's batches and a batch node, over a reader
+in Rust, `crates/tessera-parquet`, which it links as a static library.
+It reads Parquet files; nothing in PostgreSQL wrote them. The crate
+`datum-arrow` converts PostgreSQL's values both ways: its write plans
+(`WritePlan`) fill Apache Arrow's buffers from `Datum` words and
+bytes. The workspace's `parquet` crate has a writer of Arrow's data,
+`ArrowWriter`, and the Snappy codec. This part joins them: the module
+takes `COPY ... TO ... (FORMAT parquet)` through PostgreSQL's hook of
+utility statements and runs the rows through the crate's module
+`write` into a file. The module is preloaded, beside Tessera's other
+modules, so that the hook is there before any such statement.
 
 Three facts of PostgreSQL shape the design. Its `COPY` chooses among
 its own formats inside the core (text, CSV and binary on PostgreSQL 18,
@@ -32,18 +34,19 @@ with a receiver of rows, a `DestReceiver`, that gets one row at a time.
 And the core's `COPY TO` a file has rules a user relies on: who may
 write, absolute paths, which rows and columns a table gives.
 
-## Goals / Non-Goals
-
-**Goals:**
+## Goals and what they cost
 
 - The rules of the core's `COPY TO` for everything that is not the
   format: rights, paths, rows, columns, privileges, row security, the
   count reported, the order of the checks. A user who knows the core's
-  statement knows this one.
+  statement knows this one. The cost: the hook repeats the core's
+  checks in the core's order, and a later core may change them; each
+  rule's test compares the module with the core's own `COPY`.
 - Every file written reads back through the wrapper into the same
   types and values. The writer writes only the codecs and types the
-  reader reads.
-- A target is replaced whole or left as it was.
+  reader reads, so a type the reader lacks is refused, not written.
+- A target is replaced whole or left as it was. The cost: a temporary
+  file beside it, so the directory must be writable.
 - The Rust code stays as the reader's is: no PostgreSQL call, no error
   raised across its frames, every object owned by PostgreSQL's
   resource owners, every call bounded in its work.
@@ -51,16 +54,13 @@ write, absolute paths, which rows and columns a table gives.
   footer's metadata, which grows with the pages written and nothing
   else.
 
-**Non-Goals:**
+Not built: `COPY ... FROM` a Parquet file, since the wrapper reads
+files and `INSERT INTO t SELECT * FROM` a foreign table loads one;
+`TO STDOUT` and psql's `\copy`; writing through the wrapper, `INSERT`
+into a foreign table; a writer in several processes. "What we do not
+do" at the end says why.
 
-- `COPY ... FROM` a Parquet file. The wrapper reads files; `INSERT INTO
-  t SELECT * FROM` a foreign table loads one.
-- `TO STDOUT` and psql's `\copy`.
-- Writing through the wrapper, `INSERT` into a foreign table.
-- The fastest possible writer. This change builds the path and counts
-  it; what the count finds goes to the roadmap.
-
-## The whole in one picture
+## The whole
 
 ```
  COPY t TO '/d/t.parquet' (FORMAT parquet)
@@ -93,12 +93,10 @@ Every step from the hook to the rename runs in the backend that runs
 the statement. A parallel plan reads the rows in parallel; the writer
 is one, in the leader.
 
-## Decisions
+## The statement: `COPY` through the hook of utility statements
 
-### The statement: `COPY` through the hook of utility statements
-
-The maintainer chose `COPY` (2026-12-05), after a comparison with
-Codex and Fable. A Parquet file cannot take more rows once its footer
+`COPY` was chosen over two other forms. A Parquet file cannot take
+more rows once its footer
 is written, so a write through the wrapper would make each `INSERT` a
 new file, and the wrapper's table a set of files with rules of its own;
 a function such as `tessera_parquet_write(query, path)` would take its
@@ -126,11 +124,11 @@ Refused: pluggable formats of the core. `copyapi.h` has the routines of
 a format, `CopyToRoutine`, but `CopyToGetRoutine` in `copyto.c` chooses
 among the formats built in, on PostgreSQL 18, 19 and master alike.
 
-### The preload
+## The preload
 
 The hook exists only in a backend that has loaded the module, and no
 earlier event loads it: the core refuses the format while it parses the
-options. The maintainer chose (2026-12-05) to preload the module,
+options. So the module is preloaded,
 `shared_preload_libraries = 'tessera, tessera_nodes, tessera_kernels,
 tessera_parquet'`, in the README. A session also has the hook once the
 module is loaded by `LOAD` or by the wrapper's first use. The wrapper
@@ -141,7 +139,7 @@ preloads, finding a handler of the format by a function of the catalog,
 as the core finds a wrapper's handler. It needs no preload of its own,
 but adds an interface to the bridge's C API for one module.
 
-### The core's rules, in the core's order
+## The core's rules, in the core's order
 
 The hook first refuses the forms it does not take, `FROM`, `STDOUT`
 and `PROGRAM`. Then it follows `DoCopy` and `BeginCopyTo`, the core's
@@ -205,7 +203,7 @@ bytes of a text or binary format, which the writer would have to parse
 back; `datum-arrow` refuses the binary format of `COPY` for that
 reason.
 
-### Rows into portions, kept by column
+## Rows into portions, kept by column
 
 The receiver keeps rows in a **portion**, rows kept by column, and
 calls the writer once a portion. A portion ends at 8,192 rows, or
@@ -237,10 +235,10 @@ spares no copy, since the values must be copied out of the row anyway,
 and would make the Rust side build slices from raw pointers, which no
 proof can bound. Refused too: Tessera's batches straight from a batch
 node at the top of the plan. It may spare the rows, but the core gives
-`COPY` rows, and a query's top node is often the core's; it is an entry
-of the roadmap, after the count.
+`COPY` rows, and a query's top node is often the core's; it waits for
+a case that shows the rows' cost.
 
-### The writer: `datum-arrow` and `ArrowWriter`, no file
+## The writer: `datum-arrow` and `ArrowWriter`, no file
 
 The module `write` of `crates/tessera-parquet` holds one `Writer` a
 statement:
@@ -320,7 +318,7 @@ as they are and needs no Arrow arrays, but the schema, the marks of the
 types and the statistics would be written by hand, a second copy of
 the mapping that `ArrowWriter` and `datum-arrow` already keep.
 
-### A dictionary where the first rows repeat
+## A dictionary where the first rows repeat
 
 A dictionary page lists a column chunk's distinct values once, and the
 pages after it hold a small index into the list for each row. It pays
@@ -364,7 +362,7 @@ values, where it pays. Refused: a group kept whole and counted first,
 as DuckDB does, which would hold a group's arrays beside its encoded
 pages.
 
-### The C entry points of the writer
+## The C entry points of the writer
 
 A new header of the module, `parquet/tessera_parquet_writer.h`, beside
 the reader's, with the reader's conventions: a call that can fail
@@ -403,18 +401,17 @@ of the contract of `bounded-calls`:
 - `free` is `accepted A2`: it drops one group's buffers and the
   footer's metadata.
 
-The accepted bound of a unit of a Parquet file is worded for reading
-in the open change `bounded-rust-calls`: "its footer and the mapping of
-its columns, one dictionary page, or the selection and the pages of one
-row group". Its spec and design gain "read or written", in a commit of
-this change, since that capability is not yet in `openspec/specs/`.
+The accepted bound of `bounded-calls` on a unit of a Parquet file
+names a file "read or written": "its footer and the mapping of its
+columns, one dictionary page, or the selection, the pages or the
+writing of one row group".
 
 The C loop that writes a call's bytes takes a turn of the runtime every
 mebibyte, so a cancel ends it. A turn checks for a cancel before it
 writes, so one that comes while the last bytes are written is checked
 again right before the rename, which it must not let through.
 
-### A whole file or none
+## A whole file or none
 
 The rows go to a temporary file beside the target, named by a dot, the
 target's file name, `.tmp.`, the backend's process number and a counter
@@ -468,24 +465,23 @@ but first opens an existing target for reading and writing and syncs it,
 so a target the server may write but not read would fail at the end, a
 right the core does not ask.
 
-The maintainer chose (2026-12-05) to replace a file at the target, as
-the core does. The core truncates and rewrites the same file in place,
-so a failure leaves half a file; the rename never does. The new file
-is a new inode: a process that has the old one open reads the old one,
-and the reader's cache of footers, keyed by the inode and the time of
-change, sees the new one. A rename replaces a symbolic link, a pipe or
-a device at the path rather than writing through it, so the module
-refuses such a target before any row (spec, "Who may write and
-where"). A file at the target is opened for writing and closed before
-any row, so that a file the server may not write is refused at once,
-`42501`, as the core refuses it. A file of another user in a directory
-with the sticky bit, such as `/tmp`, may be written but not renamed
-over; the module refuses it before any row too, `42501`, when the
-directory has the bit and neither the file nor the directory belongs
-to the server's user, the system's own rule, rather than fail at the
-rename after every row.
+A file at the target is replaced, as the core replaces it. The core
+truncates and rewrites the same file in place, so a failure leaves half
+a file; the rename never does. The new file is a new inode: a process
+that has the old one open reads the old one, and the reader's cache of
+footers, keyed by the inode and the time of change, sees the new one. A
+rename replaces a symbolic link, a pipe or a device at the path rather
+than writing through it, so the module refuses such a target before any
+row (spec, "Who may write and where"). A file at the target is opened
+for writing and closed before any row, so that a file the server may not
+write is refused at once, `42501`, as the core refuses it. A file of
+another user in a directory with the sticky bit, such as `/tmp`, may be
+written but not renamed over; the module refuses it before any row too,
+`42501`, when the directory has the bit and neither the file nor the
+directory belongs to the server's user, the system's own rule, rather
+than fail at the rename after every row.
 
-### Errors
+## Errors
 
 Every error is raised by the C side after the Rust call has returned: a
 refused type or name at `new`, before any file is made; a value out of
@@ -497,7 +493,7 @@ failure gives the column's index and, where it has one, the row's place
 in the portion; the message, in UTF-8, is converted back to the
 database's encoding, as the reader's are.
 
-### Memory
+## Memory
 
 What the writer holds at most, for a table of any size:
 
@@ -536,8 +532,8 @@ the statement's resource. When Rust's allocator fails, the backend
 aborts, by Rust's rule for its collections, as the wrapper's reader
 does, and PostgreSQL restarts every backend of the cluster, where its
 own allocator would raise an error. The bounds above keep what one
-statement asks for near 200 MiB; a quota of Rust's memory that a part
-checks before the work that allocates is an entry of the roadmap.
+statement asks for near 200 MiB; a quota of Rust's memory, checked by
+a part before the work that allocates, is not built yet.
 Refused: the statistics of pages for strings and `bytea`, the crate's
 default, which could keep a whole value for every page. The wrapper
 reads of a string's bounds only its emptiness, which a chunk's give, and
@@ -546,13 +542,11 @@ strings and `bytea`, which would bound the footer whatever the values,
 but the crate drops a chunk's count of `NULL`s with its bounds, and the
 wrapper reads the counts. DuckDB drops the bounds of a chunk whose
 greatest value cannot be cut and keeps its count of `NULL`s, so it never
-keeps a whole value; the crate has no such option, and adding one to it
-is an entry of the roadmap.
+keeps a whole value; the crate has no such option yet.
 
-### What Kani proves, and what it does not
+## What Kani proves, and what it does not
 
-The maintainer asked (2026-12-05) that the writer's entry points be
-covered by Kani's proofs. Kani proves the code of the writer's own
+Kani proves the code of the writer's own
 arithmetic, over every input within small bounds:
 
 - **A portion's shape.** For up to 3 rows, an arena of up to 8 bytes,
@@ -576,105 +570,62 @@ a property test that writes random columns of every type, `NULL`s and
 edges and reads them back through the crate's own reader; Miri over
 the tests of the entry points, which live with the reader's in
 `src/c/tests.rs`, the tests CI's Miri runs; the SQL suite; and the
-mutants of the pull request, which only Rust tests judge, so each
+mutants of the changed lines, which only Rust tests judge, so each
 entry point has its Rust tests. The conversions of values that
 `datum-arrow` makes are proved in that crate.
 
-### Measurement plan
+## What it gained
 
-The maintainer asked (2026-12-05) that the writer be counted in the
-processor's cycles by `pg_pmu`. A `COPY` is a utility statement, which
-`EXPLAIN` does not take, so a case runs it through a function that
-executes a statement, `bench_exec`, and `EXPLAIN (ANALYZE, PMU)` counts
-that function's call: the whole statement, its planning, the reading
-of the rows, the writing of the file and its syncs. SPI runs a `COPY`
-to a file, and `pg_pmu` counts what runs inside the outer statement.
+Counted on an Apple M5 Pro with PostgreSQL 19 built for release, by
+`pg_pmu`, cycles deciding and instructions beside them, 11 readings a
+case; the runs are kept under `docs/benchmarks/`, which lists them. A
+`COPY` is a utility statement, which `EXPLAIN` does not take, so the
+family `copy` of `bench/pg` runs it through a function that executes a
+statement, `bench_exec`, and `EXPLAIN (ANALYZE, PMU)` counts that call
+whole: the planning, the reading of the rows, the writing of the file
+and its syncs. Mode on copies to Parquet with Snappy; mode off copies
+the same rows by the core's `COPY` in CSV, Tessera on in both; the
+`COPY` of pg_duckdb to a Parquet file, DuckDB in one thread, is
+counted beside. Cycles a row against the core's CSV and against
+pg_duckdb, lower is better:
 
-- **Family.** `bench/pg/copy.sql`, which defines `bench_exec` as the
-  ClickBench count does, loads `tessera_parquet` by `LOAD`, since
-  `run.sh`'s list of modules to preload does not hold it, and has a pair
-  function of its own, a statement a mode, since `measure_pair` of
-  `exec.sql` runs one statement in both. `bench/pg/run.sh` records the
-  module's library's digest with the others' and passes the family's
-  variables `core_format` and `writer`.
-- **Modes.** Mode `on` copies to Parquet; mode `off` copies the same
-  rows by the core's `COPY` in the CSV format, or in the binary format
-  with `-v core_format=binary`. Unlike the other families' `measure`,
-  the family's pair function does not switch `tessera.enable` with the
-  mode: it is on in both, so that a pair differs only in the format.
-- **Cases.** `bench_narrow`, eight `integer` columns of 2 M rows;
-  `bench_wide`, 60 `integer` columns of 250 k rows; `bench_mixed`,
-  strings and integers with `NULL`s, 500 k rows; a table of the family
-  of URLs of 60 to 100 bytes, as the regexp family's; each with Snappy,
-  and `bench_narrow` and the URLs uncompressed too. Each table is
-  copied by its name and as `COPY (SELECT * FROM t)`: the core reads a
-  table without its executor and the module reads it through a query,
-  so the pair tells the cost of the executor from the writer's. A query
-  that keeps half of `bench_narrow`'s rows runs with Tessera's nodes;
-  its inner plan is written beside the counts, to show they ran.
-- **Readings.** Cycles decide, instructions beside, on PostgreSQL 19.
-  The times and the sizes of the files are recorded after the counts,
-  as `docs/measuring.md` asks.
-- **pg_duckdb.** The same cases by pg_duckdb's `COPY ... TO` a Parquet
-  file, on its build of PostgreSQL 19, with its cycles beside
-  Tessera's. Whether pg_duckdb takes a `COPY` inside `bench_exec` is
-  checked first; if it does not, the comparison is timed instead and
-  says so. pg_duckdb's hook takes a `COPY` in the format `parquet`, so
-  the family's statements stay as they are: with `writer` set to
-  `duckdb` the family loads no module of its own, runs DuckDB in one
-  thread with no workers under its scan, and allows its execution
-  inside a function. `run.sh` preloads pg_duckdb after Tessera's
-  modules when `EXTRA_PRELOAD` names it.
-- **Threshold.** The core's CSV `COPY` of the same rows is the line: a
-  case where the writer takes more cycles than it stops the close for
-  a profile, and the outcome explains the case before the maintainer
-  decides. The two do different work, the writer builds dictionaries,
-  compresses and syncs its file, so a loss is a question, not a fault
-  by itself. The binary format and pg_duckdb are read beside, without
-  a threshold: nothing existed before to compare with. The case that
-  takes the most cycles against pg_duckdb's is profiled, and what the
-  profile names becomes an entry of the roadmap. On macOS `pg_pmu`
-  counts the kernel's cycles too, so the writer's count holds the
-  writes of its file and its syncs; the outcome says so beside the
-  line.
-- **Rules.** `docs/measuring.md`: a release build, an idle machine,
-  asked of the maintainer before the load, five minutes a run at most,
-  the run kept in `docs/benchmarks/`. A run holds both modes and every
-  case, so the family sets its own warm-ups and repetitions for the
-  whole run to fit five minutes.
+- `narrow`, eight `integer` columns of 2 million rows, each value
+  distinct: 0.34 of CSV's, 0.72 of pg_duckdb's;
+- `narrow_half`, the half of those rows a filter of Tessera keeps:
+  0.37 and 0.48;
+- `wide`, 60 `integer` columns of 250 000 rows: 0.53 to 0.58, and 1.07
+  to 1.10;
+- `mixed`, strings and integers with `NULL`s: 0.69 to 0.75, and 0.67
+  to 0.68;
+- `urls`, 200 000 URLs: 1.13 to 1.15, and 0.84 to 0.85; Snappy takes
+  58 per cent of its profile;
+- `urls_plain`, the same uncompressed: 0.47 to 0.48, and 0.61 to 0.62;
+- `codes`, a million rows of 10, 1,000 and 100,000 integers in turn
+  and 1,000 strings, whose dictionaries pay: 0.57 and 0.76.
 
-- **The recount of the dictionary's choice.** `cargo ab measure --base`
-  the count's commit `--family copy --counters --cycles --rounds 2`,
-  and once with `--counters` alone for the instructions, the files'
-  sizes from each side's runs. The family gains `codes`, a table of a
-  million rows whose columns repeat: 10, 1,000 and 100,000 integers in
-  turn and 1,000 strings, so that dictionaries that pay are seen kept.
-  Hypotheses: `wide` drops near half its cycles, below CSV's, and its
-  file near pg_duckdb's 60 MB; `narrow` drops a third, near or below
-  pg_duckdb's, its file near 64 MB; `mixed`, whose columns are all
-  distinct, drops some; `urls` moves within a few per cent, since its
-  dictionary takes some 14,000 URLs before it falls back; `codes`
-  keeps its dictionaries and cycles but for the column of 100,000
-  values in turn, which is written plain, its file larger and its
-  cycles fewer. Threshold: no case takes more cycles than at the base
-  beyond the control's move, and `codes`' file grows by no more than
-  its column of 100,000 values written plain; past it, a stop for the
-  maintainer.
+Instructions are fewer than both in every case: 0.30 to 0.68 of CSV's,
+0.39 to 0.82 of pg_duckdb's. The files are as large as pg_duckdb's,
+60.1 MB for `wide` against 60.0, and 1.6 to 1.9 times smaller than
+CSV's. The choice of a dictionary from the first rows took `wide` to
+0.37 to 0.39 of the cycles of a writer that kept every column's
+dictionary, and `narrow` to 0.59 to 0.64. Where the time goes, in per
+cent of a profile: on the tables of integers the conversion to Arrow
+and the encoders 44 to 57, the scan 21 to 35, the receiver's copies 13
+to 17 and the file's writes 2 to 6; on the URLs with Snappy the
+encoders and the codec 72.
 
-### The contracts
+## The contracts
 
-The new part keeps a contract of its own,
-[contract.md](contract.md), in this change's folder until it closes.
-The change also touches the module and the crate of `parquet-fdw`
-beside its forecast: `_PG_init` and the Makefile of the module, and the
-crate's C entry points and modules. Its forecast gains "a writer beside
-the reader", and the deviation gets an entry of the roadmap for
-simplifying the module, as `CONTRIBUTING.md` asks. The rule "Only the
-public C API" of `parquet-fdw` holds for the new code: it reads no
-private structure of Tessera. `datum-arrow` changes nothing: its
-forecast named this writer as "its callers only". The accepted bound
-of `bounded-calls` on a unit of a Parquet file gains "read or written",
-as above.
+The part keeps a contract of its own, [contract.md](contract.md). The
+writer lives in the module and the crate of `parquet-fdw`, whose
+contract names a writer of Parquet files beside the reader: the
+module's `_PG_init` and Makefile, and the crate's modules and C entry
+points of a writer; not the reader, its windows, its clauses, the node
+or the wrapper. The rule "Only the public C API" of `parquet-fdw` holds
+for the writer's code: it reads no private structure of Tessera.
+`datum-arrow` is used as any caller uses it. The accepted bound of
+`bounded-calls` on a unit of a Parquet file names a file written, as
+above.
 
 ## Risks / Trade-offs
 
@@ -682,11 +633,11 @@ as above.
   Arrow's buffer] → Counted with the URLs' case. The arena with its
   `rows + 1` offsets is already the layout of Arrow's strings, so a
   plan of `datum-arrow` that takes it whole could spare the last copy
-  and the slices; an entry of the roadmap if the count says so. The
-  count: the copies into the arena and out of it take 8 per cent of
-  the samples of the uncompressed URLs, a case at half the cycles of
-  CSV's `COPY`; sparing one saves at most half of that, below the few
-  per cent that `docs/measuring.md` drops, so no entry.
+  and the slices. The count: the copies into the arena and out of it
+  take 8 per cent of the samples of the uncompressed URLs, a case at
+  half the cycles of CSV's `COPY`; sparing one saves at most half of
+  that, below the few per cent that `docs/measuring.md` drops, so the
+  copy stays.
 - [The check of UTF-8 costs cycles on every string] → Counted; the
   unchecked constructor stays refused for the reason above, whatever
   the cost. The count: 1.9 per cent of the samples of the uncompressed
@@ -728,71 +679,58 @@ as above.
 
 - `TO STDOUT` and `\copy`: the module would speak the protocol of
   `COPY` itself, and bytes sent before an error cannot be taken back.
-  pg_duckdb refuses it too. An entry of the roadmap.
+  pg_duckdb refuses it too.
 - Other codecs, such as zstd: the reader decodes Snappy and plain
   pages only, and a file Tessera writes must read back. Codecs go into
-  the reader and the writer together, an entry of the roadmap; zstd
-  needs a crate with a library in C, which the policy of external
-  crates weighs.
+  the reader and the writer together; zstd needs a crate with a
+  library in C, which the policy of external crates weighs.
 - `numeric`, `uuid`, `time`, arrays and the rest: `datum-arrow` has no
   plan for them; its forecast names `numeric` and `Decimal128` as a
   change of its own. A user casts such a column, as the error says.
 - `timestamp(p)` below microseconds: `datum-arrow` refuses it in both
   directions; a cast to `timestamp` writes it.
 - The progress of a `COPY` in `pg_stat_progress_copy`, which the core
-  reports: an entry of the roadmap, with a test from a second session.
+  reports; its test needs a second session.
 - Options of the size of a group or of a page: fixed here, an option
   when a user needs one.
-- Batches straight from Tessera's nodes, and a writer a parallel
-  worker: entries of the roadmap, after the count.
-- `COPY ... FROM` a Parquet file and writing through the wrapper: see
-  Non-Goals.
+- Batches straight from Tessera's nodes: they may spare the receiver's
+  copies, 13 to 17 per cent of a profile, but a query's top node is
+  often the core's.
+- A table written by several processes. The writer works in the
+  backend alone. Threads in the backend were weighed and refused:
+  Tessera starts no thread in a backend, and threads need the signals
+  blocked in them, no call of PostgreSQL, a join at each error and
+  cancel, and a count of cycles over all threads. PostgreSQL's
+  parallel workers, each encoding groups of its own for the leader to
+  write, keep the module's rules, at the price of a parallel context
+  and of shared memory that carries the groups.
+- `COPY ... FROM` a Parquet file and writing through the wrapper: the
+  wrapper reads files, and `INSERT INTO t SELECT * FROM` a foreign
+  table loads one; a Parquet file takes no rows after its footer, so
+  each `INSERT` would be a file of its own.
 
-## Migration Plan
-
-Nothing to migrate: a new statement form. A server that does not
-preload the module answers `FORMAT parquet` as before, `22023`. To roll
-back, remove the module from `shared_preload_libraries`.
-
-## Decisions of the maintainer
-
-- 2026-12-05: `COPY ... TO`, not a write through the wrapper.
-- 2026-12-05: the module is preloaded; no hook in the bridge.
-- 2026-12-05: a file at the target is replaced, as the core does.
-- 2026-12-05: the Rust entry points are covered by Kani, and the
-  writer is counted in cycles by `pg_pmu`.
-- 2026-12-05: an option `COMPRESSION`, Snappy by default.
-- 2026-12-05: strings and `bytea` get statistics of chunks only, as
-  DuckDB writes them; an option of the `parquet` crate that drops a
-  bound that cannot be cut, as DuckDB does, is left to the roadmap.
-- 2026-12-05: the proposal approved.
-- 2026-12-05: after the count, the dictionary that does not pay is
-  fixed in this change; whether the writer can write in parallel is
-  to be found.
-- 2026-12-05: the writer stays in one process in this change; a table
-  written by PostgreSQL's parallel workers goes to the roadmap, and
-  threads in the backend are not taken.
+A server that does not preload the module answers `FORMAT parquet` as
+the core does, `22023`; removing the module from
+`shared_preload_libraries` takes the statement away.
 
 ## Files
 
 - `parquet/copy.c`: the hook, the core's rules, the receiver and its
   portions, the temporary file, its resource and its rename.
 - `parquet/tessera_parquet_writer.h`: the writer's entry points.
-- `parquet/node.c`: `_PG_init` installs the hook.
-- `parquet/Makefile`: `copy.o`.
+- `parquet/node.c`: the module's start installs the hook.
+- `parquet/Makefile`: the object of `parquet/copy.c`.
 - `crates/tessera-parquet/src/write.rs`: the writer.
 - `crates/tessera-parquet/src/write/tests.rs`,
   `crates/tessera-parquet/src/write/proofs.rs`: its tests and proofs.
-- `crates/tessera-parquet/src/c.rs`, `src/c/tests.rs`: the entry
-  points and their tests.
+- `crates/tessera-parquet/src/c.rs`,
+  `crates/tessera-parquet/src/c/tests.rs`: the entry points and their
+  tests.
 - `.github/entry-points.txt`: their lines.
-- `openspec/changes/bounded-rust-calls/specs/bounded-calls/spec.md`
-  and its `design.md`: "read or written" in the bound of a unit of a
-  Parquet file.
 - `test/sql/parquet_copy.sql`, `test/expected/parquet_copy.out`: the
   suite, one expected file for every core, where a statement that
   differs between the cores prints whether it gave its core's value;
-  `test/tessera_parquet_test.c`: functions that make a `text` whose
+  `test/tessera_parquet_test.c`: functions that make a text whose
   bytes are not UTF-8 or hold a zero byte, that set and read a file's
   mode, that make a fresh directory, a symbolic link and a named pipe,
   and that describe a file's columns in their order with their
