@@ -215,6 +215,20 @@ next query runs in the same session, so a resource left behind is
 found by the next. A cancel, which `interrupt_loops` already marks at
 the turns of loops through `tessera-loop`, is not repeated here.
 
+The queries: a filter over a scan; a grouping in memory and one that
+spills; a join whose table spills, with text on both sides, under a
+grouping of Tessera, and an inner and a full join that spill under a
+parent of the core, which takes their rows; a sort whose runs go to
+disk and a limit over it; the branches of a union; and in workers, a
+grouping and a join over a shared table. Each pass of each failed in
+turn, locally on 2026-12-05, under both flavours of the sanitizers,
+with no report: the suite in 74 seconds under `asan` and 141 under
+`asan-every-chunk`. The sort that spills failed at 992 passes, 652 of
+them in its output after its input is done, which the point in the
+publish alone reaches. The expected output tells, for each query in
+one process, at which places of the point its passes failed: a change
+that loses one shows there.
+
 ### The runner counts what ran
 
 `tessera-crosscheck` reads the plan of each query it runs with Tessera

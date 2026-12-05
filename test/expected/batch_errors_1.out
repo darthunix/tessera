@@ -1,0 +1,25 @@
+-- An error at a pull of a batch, the boundary where a node is done with
+-- a batch of its child and asks for the next, while the nodes below it
+-- hold their memory, tables and files: the injection point
+-- "tessera-batch", whose callback raises an error at the pull it counts.
+-- Each query runs with the error at its first pull, then at its second,
+-- and so on until a run ends with no pull left to fail, each run in a
+-- subtransaction: every node's cleanup after an error runs at every
+-- boundary of the plan, and the session goes on to the next. Under the
+-- sanitizers a cleanup that frees too early, or a later query that
+-- reads what an error left behind, is reported; here each query gives,
+-- at the end, the rows of its run with no error. Without injection
+-- points the suite ends here.
+\getenv libdir PG_LIBDIR
+\getenv dlsuffix PG_DLSUFFIX
+\set spill_test :libdir '/tessera_spill_test' :dlsuffix
+\set interrupt_test :libdir '/tessera_interrupt_test' :dlsuffix
+\set batch_module :libdir '/tessera_interrupt_test'
+CREATE FUNCTION tessera_test_spill_injection()
+RETURNS boolean
+AS :'spill_test', 'tessera_test_spill_injection'
+LANGUAGE C STRICT;
+SELECT NOT tessera_test_spill_injection() AS skip \gset
+\if :skip
+DROP FUNCTION tessera_test_spill_injection();
+\quit

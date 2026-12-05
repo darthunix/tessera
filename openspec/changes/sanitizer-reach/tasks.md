@@ -57,7 +57,7 @@ top.
       batch, in `tess_input_next`, `tess_output_publish` and the hash
       join's rows, and the test module's callback that raises an error
       at its Nth pass. Check: `make installcheck`
-- [ ] 6.2 The suite `batch_errors`, each of its queries with N from 1,
+- [x] 6.2 The suite `batch_errors`, each of its queries with N from 1,
       under both runs of the sanitizers; its expected output shows each
       plan. Check: `make installcheck` under `asan` and
       `asan-every-chunk`
