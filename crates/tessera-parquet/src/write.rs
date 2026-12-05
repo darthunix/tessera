@@ -347,8 +347,8 @@ fn array_of(
     asked: &[u64],
 ) -> Result<ArrayRef> {
     let data_type = plan.data_type();
-    let validity_bytes = rows.div_ceil(8);
-    let mut validity = vec![0u8; validity_bytes];
+    let sizes = Buffers::of(rows, 0);
+    let mut validity = vec![0u8; sizes.bits];
     match *column {
         PortionColumn::Datums { values, nulls } => {
             if !mask_fits(nulls, rows) {
@@ -361,7 +361,7 @@ fn array_of(
             };
             macro_rules! primitive {
                 ($variant:ident, $arrow:ty, $native:ty) => {{
-                    let mut out = vec![<$native>::default(); rows];
+                    let mut out = vec![<$native>::default(); sizes.values];
                     plan.write(
                         &input,
                         asked,
@@ -379,7 +379,7 @@ fn array_of(
             }
             match data_type {
                 DataType::Boolean => {
-                    let mut bits = vec![0u8; validity_bytes];
+                    let mut bits = vec![0u8; sizes.bits];
                     plan.write(
                         &input,
                         asked,
@@ -418,8 +418,9 @@ fn array_of(
                 values: &slices,
                 nulls,
             };
-            let mut out_offsets = vec![0i32; rows + 1];
-            let mut data = vec![0u8; span(offsets, rows)];
+            let sizes = Buffers::of(rows, span(offsets, rows));
+            let mut out_offsets = vec![0i32; sizes.offsets];
+            let mut data = vec![0u8; sizes.data];
             let written = plan.write(
                 &input,
                 asked,
@@ -457,6 +458,31 @@ fn array_of(
                 }
                 _ => Err(broken("strings for a column of words")),
             }
+        }
+    }
+}
+
+/// The sizes of the outputs of one `WritePlan::write` of `rows` values
+/// holding `data` bytes, as its documentation asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Buffers {
+    /// A value a row.
+    pub(crate) values: usize,
+    /// An offset a row, and the end of the last.
+    pub(crate) offsets: usize,
+    /// The bytes of the values.
+    pub(crate) data: usize,
+    /// A bit a row, rounded up to a byte.
+    pub(crate) bits: usize,
+}
+
+impl Buffers {
+    pub(crate) fn of(rows: usize, data: usize) -> Self {
+        Buffers {
+            values: rows,
+            offsets: rows + 1,
+            data,
+            bits: rows.div_ceil(8),
         }
     }
 }
@@ -522,3 +548,6 @@ fn broken_by(what: &str, error: &dyn std::fmt::Display) -> Error {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;

@@ -79,7 +79,7 @@ The words used below:
       returns, which CI's Miri runs. Check: Miri;
       `.github/scripts/check-entry-points.sh`; the review of each new
       line that the contract of `bounded-calls` asks
-- [ ] 2.3 Kani's proofs of the design, a portion's shape and the
+- [x] 2.3 Kani's proofs of the design, a portion's shape and the
       buffers of a write, in `src/write/proofs.rs`, the file excluded
       from the mutants' builds. Check: the proofs
 
