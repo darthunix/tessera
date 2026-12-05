@@ -172,9 +172,20 @@ in `datum_bytes` is reported in `join`. Each was tried locally on
 
 The stress settings go in a `--temp-config` of pg_regress. They change
 plans and the counts of spills, so the runs are judged as the second run
-of CI is, by the sanitizers' reports and pg_regress's last line. A suite
-that sets `work_mem` itself keeps its own value; the setting reaches
-the rest.
+of CI is, by the sanitizers' reports and pg_regress's last line
+(`suites-by-reports.sh`, which that run now calls too). A suite that
+sets `work_mem` itself keeps its own value; the setting reaches the
+rest.
+
+Locally on 2026-12-05, under `asan` with use after return reported, on
+macOS arm64: all the suites under `work_mem` of 64 kB in 374 seconds,
+12 of them with other output, and under `debug_parallel_query=regress`
+in 557, 13 with other output, neither with a report. Under
+`debug_discard_caches=1` the suites under ten seconds without it took
+from one second to four minutes (`filter` 252 seconds, `coverage` 156),
+about eleven minutes the 37 measured, with no report; `expr`, whose
+loop over expressions up to 2000 levels deep had not ended after four
+minutes, is left out.
 
 ### An injection point at the boundary of a batch
 

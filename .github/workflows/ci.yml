@@ -638,11 +638,7 @@ jobs:
       # pg_regress's last line says.
       - name: Regression suites, for the sanitizers' reports alone
         if: matrix.flavour == 'asan-every-chunk'
-        run: |
-          make -C test installcheck EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster" 2>&1 | tee "$RUNNER_TEMP/suites.log" || true
-          grep -q -E '^# (All [0-9]+ tests passed|[0-9]+ of [0-9]+ tests failed)\.$' "$RUNNER_TEMP/suites.log"
-          test -s test/log/postmaster.log
-          ! grep -q -E 'AddressSanitizer|runtime error:|TRAP:|terminated by signal' test/log/postmaster.log
+        run: .github/scripts/suites-by-reports.sh EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster"
       - name: Coverage
         if: matrix.coverage
         run: .github/scripts/coverage-report.sh coverage/${{ matrix.flavour }}

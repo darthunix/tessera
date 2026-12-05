@@ -11,7 +11,9 @@
 # artifact, and the date repeats them, and so is the coverage of the
 # code the queries reached (coverage-report.sh). The past faults of
 # memory made again on purpose, each of which its suite must report
-# under the sanitizers (sanitizer-faults.sh). The
+# under the sanitizers (sanitizer-faults.sh). The suites under the
+# sanitizers again, under settings that change what they reach, judged
+# by the sanitizers' reports alone (suites-by-reports.sh). The
 # suites against PostgreSQL's master as it is that night, beside the
 # revision postgres.env pins, so that a change of the core's interfaces
 # is seen before the pin moves. The crate pg-regex against that
@@ -244,6 +246,86 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Each fault reported by its suite
         run: .github/scripts/sanitizer-faults.sh
+
+  # The suites under settings that take them where they seldom go: a
+  # work_mem of 64 kB, so that every node that can spill does, unless a
+  # suite sets its own; a gather above every plan that allows one, so
+  # that the nodes run in workers; and the core's caches dropped at
+  # every chance, so that a pointer kept into one is read after it is
+  # freed, over the suites that take less than ten seconds under ASan,
+  # since every lookup of the catalog is then read again, but expr,
+  # whose loop over expressions up to 2000 levels deep had not ended
+  # after four minutes. Plans and spills change, so the reports alone
+  # judge.
+  sanitizer-stress:
+    name: Suites under ${{ matrix.name }}, with the sanitizers (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: a work_mem of 64 kB
+            config: work_mem = 64kB
+            regress: ""
+          - name: a gather above every plan
+            config: debug_parallel_query = regress
+            regress: ""
+          - name: caches dropped
+            config: debug_discard_caches = 1
+            regress: >-
+              request row_mask batch plan shared_stats output project_provider
+              builder unary modules function node transfer kernel_ops binding
+              settings bridge kernels input source heap_deform table forward
+              heap_batch planner project limit pack interrupts rows spill
+              filter parquet_cancel coverage kernels_module spill_damage
+              union_parallel union index
+    env:
+      LANG: C.UTF-8
+      # As in CI's job of the sanitizers (ci.yml), use after return
+      # reported, as in its run judged by its reports.
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=1:detect_odr_violation=0:strict_string_checks=1
+      UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
+      RUSTUP_TOOLCHAIN: nightly-2026-09-11
+      RUST_SANITIZER: address
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revision
+        id: revision
+        run: |
+          . .github/postgres.env
+          echo "revision=$POSTGRES_MASTER" >> "$GITHUB_OUTPUT"
+          echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
+      - name: Address space for ASan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - uses: actions/cache@v4
+        id: postgres
+        with:
+          path: ~/postgres
+          key: postgres-asan-gcc-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
+      - name: Build PostgreSQL with the sanitizers
+        if: steps.postgres.outputs.cache-hit != 'true'
+        run: CC=gcc .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan
+      - name: The pinned nightly
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and install Tessera
+        run: |
+          make
+          make install
+      - name: The suites, for the sanitizers' reports alone
+        run: |
+          echo "${{ matrix.config }}" > "$RUNNER_TEMP/stress.conf"
+          .github/scripts/suites-by-reports.sh ${{ matrix.regress && format('REGRESS="{0}"', matrix.regress) || '' }} \
+            EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster --temp-config=$RUNNER_TEMP/stress.conf"
+      - name: The sanitizers' reports
+        if: failure()
+        run: |
+          grep -n -B2 -A60 -E 'AddressSanitizer|runtime error:|TRAP:|terminated by signal' test/log/postmaster.log 2>/dev/null | head -300 || true
 
   fuzz:
     if: github.event_name != 'pull_request'
