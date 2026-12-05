@@ -907,6 +907,47 @@ SELECT source_same('SELECT length(s), count(*) FROM ft_bytes WHERE (regexp_match
                     GROUP BY 1');
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 SELECT tessera_test_scan_source_asks();
+-- spec: regexp-functions/Flags that keep case
+-- regexp_like with the flags empty, c, ic and cc, and regexp_match and
+-- its subscript with empty flags and c, read s and n in the bytes form,
+-- the strings of s of up to 10 000 bytes and its empty ones, and the NULL
+-- rows of n, each form in a window of its own: the crate's count of rows
+-- grows over each. They share the entries of the calls without flags,
+-- whose patterns the sections above computed, and a pattern of a capital
+-- X, which case matters to, as ic does and i would not, over the
+-- source's x, is computed first over the table of one row, so that the
+-- crate computes the source's rows. The rows kept and the groups are the
+-- heap's, and no Datum value is asked.
+-- Each query over the source and over the heap, and whether the crate
+-- computed rows.
+CREATE FUNCTION source_crate_windows(queries text[]) RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    query text;
+    before int8;
+    outcome text;
+BEGIN
+    FOREACH query IN ARRAY queries LOOP
+        before := regexp_crate_rows();
+        outcome := source_same(query);
+        RETURN NEXT format('%s: %s, %s', query, outcome,
+                           CASE WHEN regexp_crate_rows() > before THEN 'by the crate'
+                                ELSE 'not by the crate' END);
+    END LOOP;
+END $$;
+SELECT count(*) FROM regexp_warm WHERE regexp_like(u, '^4[0-9]?X');
+SELECT tessera_test_scan_source_asks();
+EXPLAIN (COSTS OFF) SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(s, '(2|3)0x|5x{3}', 'c')
+                    GROUP BY 1;
+SELECT source_crate_windows(ARRAY[
+    'SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(s, ''^4[0-9]?x'', '''') GROUP BY 1',
+    'SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(s, ''(2|3)0x|5x{3}'', ''c'') GROUP BY 1',
+    'SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(s, ''^4[0-9]?X'', ''ic'') GROUP BY 1',
+    'SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(n, ''^1[0-2]?$'', ''cc'') GROUP BY 1',
+    'SELECT regexp_match(s, ''^([0-9]+)(x*)$'', ''c'') AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT (regexp_match(n, ''^([0-9])([0-9]?)$'', ''''))[2] AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT (regexp_match(s, ''^([0-9]+)x'', ''c''))[1] AS k, count(*) FROM ft_bytes GROUP BY 1']);
+SELECT tessera_test_scan_source_asks();
 -- spec: regexp-functions/Every match replaced
 -- spec: regexp-functions/A start and the number of a match
 -- spec: regexp-functions/Strings past the crate's budget of work
@@ -917,7 +958,8 @@ SELECT tessera_test_scan_source_asks();
 -- match no string, with \1, \& and no reference; starts of 1, inside the
 -- strings, one past the longest and far past it, with counts of 0, 1, 2
 -- and past the strings' matches, empty flags and g, which a count
--- overrides. Each pattern is first computed over the table of one row by
+-- overrides; the flags gc and cg, and c with a start and a count, which
+-- keep case. Each pattern is first computed over the table of one row by
 -- regexp_replace(text, text, text), whose entry of the cache the forms
 -- share, so that the crate computes the source's rows. The groups are the
 -- heap's, and no Datum value of s is asked. Then x[^y]*z|x with g over a
@@ -950,6 +992,10 @@ SELECT source_same('SELECT regexp_replace(s, ''x'', ''-'', 9597), regexp_replace
                            regexp_replace(s, ''x{100}'', ''<\&>'', 1, 200), regexp_replace(s, ''x{100}'', ''<\&>'', 1, 2, ''g''),
                            count(*) FROM ft_bytes GROUP BY 1, 2, 3, 4');
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+SELECT source_crate_windows(ARRAY[
+    'SELECT regexp_replace(s, ''[0-9]x'', ''<\&>'', ''gc'') AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT regexp_replace(s, ''^[0-9]+'', ''#'', ''cg'') AS k, count(*) FROM ft_bytes GROUP BY 1',
+    'SELECT regexp_replace(s, ''x{100}'', ''<\&>'', 2, 3, ''c'') AS k, count(*) FROM ft_bytes GROUP BY 1']);
 SELECT tessera_test_scan_source_asks();
 CREATE FOREIGN TABLE ft_given (a int4, s text OPTIONS (width '7918'))
     SERVER scan_server OPTIONS (rows '2000', bytes 'plain');
@@ -963,6 +1009,7 @@ SELECT regexp_crate_rows() - :crate_before AS crate_rows, regexp_given_up() - :g
 SELECT tessera_test_scan_source_asks();
 DROP TABLE ht_given;
 DROP FOREIGN TABLE ft_given;
+DROP FUNCTION source_crate_windows(text[]);
 DROP FUNCTION regexp_crate_rows();
 -- spec: regexp-functions/The same results at any budget
 -- The budget of a call of the crate, tessera.regexp_call_budget, over the

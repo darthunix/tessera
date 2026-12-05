@@ -914,6 +914,8 @@ analyze_value(Node *node, Index relid, int *nvars)
  * predicate over one value and either a scalar or another value over the
  * batch, the operand, which the predicate must accept in any shape; with
  * a scalar the column comes first or moves first through the commutator.
+ * A predicate of more arguments, up to MAX_ARGS, takes the value first
+ * and scalars after it, with no operand.
  */
 static bool
 analyze_filter(Node *node, Index relid, int *column_arg, int *column_operand)
@@ -929,13 +931,15 @@ analyze_filter(Node *node, Index relid, int *column_arg, int *column_operand)
 		return false;
 	function = call_of(node, &args, &opno, &inputcollid);
 	if (!usable(function, inputcollid, TESS_FUNCTION_PREDICATE) ||
-		list_length(args) != 2 ||
+		list_length(args) < 2 ||
 		!analyze_args(args, relid, &nvars, column_arg, column_operand) ||
 		nvars < 1)
 		return false;
 	if (*column_operand >= 0 && (function->flags & TESS_FUNCTION_ANY_SHAPE) == 0)
 		return false;
-	return shape_fits(function, *column_arg, 2, opno, inputcollid);
+	if (list_length(args) > 2 && (*column_arg != 0 || *column_operand >= 0))
+		return false;
+	return shape_fits(function, *column_arg, list_length(args), opno, inputcollid);
 }
 
 bool

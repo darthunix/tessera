@@ -785,10 +785,22 @@ use for each set of flags; and the rows of the core. The building of the
 table of cases is in the step, and its passing in the entry points. The
 promise of `TESS_FUNCTION_SUBSCRIPT` is the C API of batch functions,
 which the forecast names under "A subscript or another form of a call's
-result": a flag of the description in `tessera/function.h`; no code of
-`runtime/expr.c` changes. That is the boundary of the roadmap's entry
+result": a flag of the description in `tessera/function.h`. The filter
+of the compiler of expressions took a predicate of exactly two
+arguments, a value and a scalar or an operand, so `regexp_like(text,
+text, text)` registered as a predicate stayed a row at a time; the
+filter now takes a predicate of one value and scalars after it, up to
+the six arguments any call takes, its rules for two arguments kept, in
+`runtime/expr.c`, with no name of a function of regular expressions
+there. The forecast names that change: "the count of arguments the
+compiler of expressions, `runtime/expr.c`, takes, for a function of
+more". That is the boundary of the roadmap's entry
 `regexp-functions-boundary`, which asks its diagnosis before the next
-change adds to it: the task that changes the promise makes it first.
+change adds to it: the task that changes the promise and the filter
+makes it first. The boundary has not worn: the compiler reads no count
+of a flagged function's own arguments, as it bounds every call by the
+same six, and names no function of regular expressions; the fact the
+diagnosis found is the filter of two arguments.
 The rules hold: "No memory in a call over a batch", as the calls are
 those of today; "Kept memory within a bound", as the table lives for a
 compiling and the compiled value gains nothing; "The automata in one
@@ -805,7 +817,8 @@ The word of flags and `TessRegexCollation` of the entry points in
 `crates/tessera-capi/src/c/regex.rs` and `include/tessera/text.h`; the
 steps, the flags, the key's case and the table of cases, with its
 builder by release, in `kernels/regexp.c`; the promise of the flag in
-`include/tessera/function.h`. No crate gains a dependency, and no
+`include/tessera/function.h`; the filter of a predicate of more than two
+arguments in `runtime/expr.c`. No crate gains a dependency, and no
 module links a library of collations.
 
 ## Was and will be
@@ -828,6 +841,9 @@ module links a library of collations.
   flags and a description of the collation's facts, its table of cases.
 - **`TESS_FUNCTION_SUBSCRIPT`.** Was: at most two arguments of a
   function's own. Will be: at most five.
+- **The filter of the compiler.** Was: a predicate of two arguments.
+  Will be: also a predicate of one value and scalars after it, up to
+  six arguments.
 - **The contracts.** Was: PostgreSQL's answers under every deterministic
   collation; every row of a taken pattern the crate's but the kinds
   named. Will be: for a pattern without regard to case, under the
@@ -1129,6 +1145,12 @@ None open: the maintainer answered every question of the plan on
      in `Options`, whose panic would break the crate's promise that no
      call panics; two loose parameters, which the classes would widen
      again.
+- 2026-12-05, on a finding of the task of the forms with flags: the
+  filter of the compiler of expressions widened to a predicate of one
+  value and scalars after it, up to the six arguments of any call, so
+  that `regexp_like(text, text, text)` runs in batches. Refused:
+  `regexp_like` with flags left to the core, and `regexp_match` with
+  flags alone taken.
 
 ## Files
 
@@ -1166,6 +1188,9 @@ None open: the maintainer answered every question of the plan on
   `TessRegexCollation` of the compiling entry points.
 - `include/tessera/function.h`, `docs/function.md`: the promise of
   `TESS_FUNCTION_SUBSCRIPT`.
+- `runtime/expr.c`, `include/tessera/expr.h`, `docs/expr.md`,
+  `test/tessera_expr_test.c`: the filter of a predicate of one value and
+  scalars after it, and its tests.
 - `kernels/regexp.c`: the functions registered, the flags, the key's
   case, the table of cases and its builder by release, the function
   that gives the builder to the test module, the rows of the core.
@@ -1220,6 +1245,15 @@ None open: the maintainer answered every question of the plan on
   `test/sql/parquet.sql`: the forms among the functions of a Parquet
   column; `test/sql/coverage.sql`: `~*`, `regexp_like` with flags and
   `(regexp_match(t, p, 'i'))[1]` in batches.
+- `test/tessera_expr_test.c`, through `test/sql/expr.sql`: the filter
+  of a predicate of three arguments, alone, with a `NULL` scalar, under
+  `OR` and `NOT`, and the shapes it refuses, also of a predicate of any
+  shape: a column after a scalar, a second column, more than six
+  arguments.
+- `test/tessera_kernels_module_test.c`: the steps of `regexp_like` and
+  `regexp_match` with flags, the subscript among them, against the
+  core's functions of three arguments, and the counts of arguments they
+  refuse.
 - `tools/tessera-crosscheck`: the forms and the collations drawn.
 - `tools/pg-regex-check`: its tests of the worlds of case, of the cases
   derived from the server and of the count without regard to case.

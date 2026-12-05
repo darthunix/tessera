@@ -204,7 +204,7 @@
       EXTRA_REGRESS_OPTS="--temp-instance=$PWD/test/tmp_check"` on
       PostgreSQL master with assertions, the suites unchanged;
       `.github/scripts/check-specs.sh`; the mutants of the diff
-- [ ] 2.6 The forms with flags of `regexp_like` and `regexp_match`, with
+- [x] 2.6 The forms with flags of `regexp_like` and `regexp_match`, with
       regard to case: first the diagnosis the roadmap's entry
       `regexp-functions-boundary` asks before the next change of the C
       API of batch functions: whether the compiler reads the count of a
@@ -213,29 +213,46 @@
       Architecture; if the boundary has worn, a stop for the maintainer.
       Then the promise of `TESS_FUNCTION_SUBSCRIPT` widened to five
       arguments of a function's own, in `include/tessera/function.h` and
-      `docs/function.md`; `kernels/regexp.c` reads the flags of a call,
-      the letters `g`, `i` and `c`, for `regexp_replace` as well, in one
-      function in place of `replace_form`'s check of empty flags and
-      `g`, takes `c` and the letters written twice, and leaves to the
-      core's function, as before, every call whose case does not matter;
+      `docs/function.md`; the filter of the compiler, `runtime/expr.c`,
+      which took a predicate of two arguments alone, widened, as the
+      maintainer chose on 2026-12-05, to a predicate of one value and
+      scalars after it, up to the six arguments of any call, its rules
+      for two arguments kept and no function of regular expressions
+      named there, `docs/expr.md` and `include/tessera/expr.h` saying
+      so, and `test/tessera_expr_test.c` testing such a filter and the
+      shapes it refuses, a column after a scalar, a second column and
+      more than six arguments; `kernels/regexp.c` reads the flags of a
+      call, the letters `g`, `i` and `c`, for `regexp_replace` as well,
+      in one function in place of `replace_form`'s check of empty flags
+      and `g`, takes `c` and the letters written twice, and leaves to
+      the core's function, as before, every call whose case does not
+      matter;
       `regexp_like(text, text, text)` and `regexp_match(text, text,
       text)` registered, the latter with the flag, its step telling the
       subscript by its count of arguments and calling its core's
-      function without it. The entry `regexp-functions-boundary` records
-      the diagnosis. `test/sql/types.sql` and `test/sql/source_scan.sql`
-      gain the scenarios of the requirement "regexp_like and
-      regexp_match with flags" with their marks, the scenario "Every
-      match replaced" the flags `gc` and `cg` and `c` with a start and a
-      count, and the scenario "Flags and arguments left to the core" its
-      new flags; `test/sql/coverage.sql` lists `regexp_like` with flags,
-      its expected file's diff read before it is copied;
-      `docs/limitations.md` and `docs/parquet.md` name the forms. Check:
-      `make && make install`; `make installcheck
+      function without it; `test/tessera_kernels_module_test.c` calls
+      the steps of both with flags that keep case, the subscript among
+      them, and with `i`, against the core's functions of three
+      arguments, and the counts of arguments they refuse. The entry
+      `regexp-functions-boundary` records the diagnosis and the change
+      of the filter. `test/sql/types.sql`
+      and `test/sql/source_scan.sql` gain the scenarios of the
+      requirement "regexp_like and regexp_match with flags" with their
+      marks, the scenario "Every match replaced" the flags `gc` and `cg`
+      and `c` with a start and a count, and the scenario "Flags and
+      arguments left to the core" its new flags; `test/sql/coverage.sql`
+      lists `regexp_like` with flags and, for the scenario "A subscript
+      of a function of three arguments", `(regexp_match(t, p,
+      'i'))[1]` in batches, its expected file's diff read before it is
+      copied; `docs/limitations.md` and `docs/parquet.md`
+      name the forms. Check: `make && make install`; `make installcheck
       EXTRA_REGRESS_OPTS="--temp-instance=$PWD/test/tmp_check"` on
       PostgreSQL master with assertions and injection points;
-      `.github/scripts/check-specs.sh`; no mutants, as the diff holds no
-      Rust: the check of builds with assertions and the kernels' module
-      tests stand for them
+      `.github/scripts/check-specs.sh`; the machine code of the filter
+      of two arguments read against the base, `tessera-bench --base
+      <the commit of 2.1> --disasm --module nodes`; no mutants, as the
+      diff holds no Rust: the check of builds with assertions, the
+      compiler's and the kernels' module tests stand for them
 - [ ] 2.7 Matching without regard to case in `kernels/regexp.c`: the
       cache's key gains the case; the builder of the table of cases, in
       one place, over the entry's collation's `pg_locale_t` and the
@@ -287,8 +304,8 @@
       `lc` on a machine without them, the counts of the crate's rows
       read under `"C"` and `pg_c_utf8` alone; `test/sql/parquet.sql` the
       forms among the functions of a Parquet column;
-      `test/sql/coverage.sql` `~*` and `(regexp_match(t, p, 'i'))[1]` in
-      batches, its expected file's diff read before it is copied;
+      `test/sql/coverage.sql` `~*` in batches, its expected file's diff
+      read before it is copied;
       `docs/function.md`, `docs/limitations.md` and `docs/parquet.md`
       say how the crate follows a collation's cases and what PostgreSQL
       18 leaves to the core. Check: `make && make install`; `make
