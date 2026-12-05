@@ -13,10 +13,12 @@
 # (every case by default; the plans are written for those timed), and
 # REPETITIONS, the runs of each case in each mode (the family's own, 31,
 # by default): a development A/B times the cases a change touches, fewer
-# times, to stay within minutes. METRIC=instructions, or cycles, makes
-# every command count instead of time: a reading is then the instructions,
-# or the cycles, pg_pmu counts in a case's execution, the server preloads
-# pg_pmu besides Tessera, and REPETITIONS is 3 by default.
+# times, to stay within minutes; and CORE_FORMAT, the format of the core's
+# COPY in the copy family's mode off, csv by default or binary.
+# METRIC=instructions, or cycles, makes every command count instead of
+# time: a reading is then the instructions, or the cycles, pg_pmu counts
+# in a case's execution, the server preloads pg_pmu besides Tessera, and
+# REPETITIONS is 3 by default.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/bench/pg
@@ -140,12 +142,13 @@ measure)
         echo "workers $WORKERS"
         echo "cases ${CASES:-all}"
         echo "repetitions ${REPETITIONS:-default}"
+        echo "core_format ${CORE_FORMAT:-default}"
         echo "scale $("$BIN/psql" -X -tAc 'SELECT scale FROM bench_scale')"
         echo "shared_buffers $("$BIN/psql" -X -tAc 'SHOW shared_buffers')"
         echo "status:"; git -C "$ROOT" status --short --untracked-files=no
         echo "sha256:"
         $SHA256 "$LIB/tessera$DLSUFFIX" "$LIB/tessera_nodes$DLSUFFIX" \
-            "$LIB/tessera_kernels$DLSUFFIX" \
+            "$LIB/tessera_kernels$DLSUFFIX" "$LIB/tessera_parquet$DLSUFFIX" \
             "$LIB/libtessera_runtime.a" "$BIN/postgres"
     } > "$OUT/source.txt"
     { pmset -g batt 2>/dev/null | head -2; date; } > "$OUT/power.txt"
@@ -154,6 +157,7 @@ measure)
     (cd "$OUT" && PGOPTIONS="${PGOPTIONS:-} -c bench.cases=${CASES:-} -c bench.metric=$METRIC \
         -c client_connection_check_interval=1000" "$BIN/psql" -X \
         -v workers="$WORKERS" ${REPETITIONS:+-v repetitions="$REPETITIONS"} \
+        ${CORE_FORMAT:+-v core_format="$CORE_FORMAT"} \
         -f "$HERE/$FAMILY.sql" > run.log 2>&1) || {
         # Such as a system that cannot count: pg_pmu's error and its hint.
         grep -E '(ERROR|DETAIL|HINT):' "$OUT/run.log" | head -5 >&2

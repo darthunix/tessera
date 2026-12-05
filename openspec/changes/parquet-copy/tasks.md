@@ -132,7 +132,7 @@ The words used below:
 
 ## 4. The count
 
-- [ ] 4.1 The family `bench/pg/copy.sql`, its `bench_exec`, and its
+- [x] 4.1 The family `bench/pg/copy.sql`, its `bench_exec`, and its
       entry in `bench/pg/README.md`: the cases of the measurement plan,
       each table by its name and as a query, mode `off` the core's CSV
       or binary `COPY` by the variable `core_format`, the module loaded

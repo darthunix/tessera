@@ -282,6 +282,30 @@ query down, and where it can, does it speed one up.
   (`guard_filter_refused`); and a guard of the flags `gi`, which
   Tessera leaves to the core's function (`guard_flags_refused`). A
   ratio below one is the win.
+- **copy** (`copy.sql`): `COPY ... TO` a file, in mode on to a Parquet
+  file by `tessera_parquet`, which the family loads by `LOAD`, and in
+  mode off by the core's `COPY` of the same rows in the CSV format, or
+  the binary one with `CORE_FORMAT=binary`. Tessera is on in both modes,
+  so that a pair differs only in the format. Each table is copied by its
+  name (`*_table`) and as `COPY (SELECT * FROM t)` (`*_query`): the core
+  reads a table without its executor and the module through a query, so
+  the two cases of a table tell the executor's cost from the writer's.
+  The tables: `bench_narrow`, eight integer columns of 2 M rows, with
+  Snappy and uncompressed (`narrow_plain_*`); `bench_wide`, 60 integer
+  columns of 250 000 rows; `bench_mixed`, strings and integers with
+  NULLs, 500 000 rows; and the family's own `bench_copy_urls`, the URLs
+  of the regexp family's table, 200 000 rows, with Snappy and
+  uncompressed (`urls_plain_*`); and `narrow_half`, the half of
+  `bench_narrow`'s rows a filter keeps, which Tessera's nodes run. A
+  statement runs through a function, `bench_exec`, so that a count of
+  `pg_pmu`, which `EXPLAIN` gives a call of and no utility statement,
+  counts it whole: its planning, the reading of the rows, the writing
+  of the file and, for Parquet, its syncs. The files are written in the
+  data directory, each run over the last; `sizes.txt` holds their
+  sizes and `plans.txt` the plans of the queries. One warm-up and five
+  repetitions by default (`-v warmups=`, `REPETITIONS`), so that a run
+  of both modes stays within five minutes. A ratio below one is the
+  win.
 - **anyagg** (`anyagg.sql`): aggregates that `TessAgg` computes through
   the core's transition and final functions over the batches, or folds
   itself: without `GROUP BY`, `max` of text, `sum` and `avg` of int8,
