@@ -7,8 +7,8 @@
 //! concatenation. It is slow, and needs memory for its tables; it is not
 //! part of the crate's API.
 
-use crate::Refusal;
-use crate::parse::{Node, Parsed, parse, parse_without_groups};
+use crate::parse::{Node, Parsed, parse, parse_with, parse_without_groups};
+use crate::{Options, Refusal};
 
 /// For each boundary of a character in the string, the boundaries a part
 /// can reach from it: a part matches the piece from `i` to `j` when bit
@@ -339,6 +339,12 @@ impl Model {
     /// groups read as groups that do not capture, or the crate's refusal.
     pub fn new_without_groups(pattern: &str) -> Result<Model, Refusal> {
         Ok(Model::of(parse_without_groups(pattern)?))
+    }
+
+    /// The model of a pattern the crate takes read as `options` say, or
+    /// the crate's refusal.
+    pub fn with_options(pattern: &str, options: Options<'_>) -> Result<Model, Refusal> {
+        Ok(Model::of(parse_with(pattern, options)?))
     }
 
     fn of(parsed: Parsed) -> Model {

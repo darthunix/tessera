@@ -8,7 +8,7 @@
     reason = "a test reports a failure by panicking"
 )]
 
-use pg_regex::{CallError, Captures, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
 
 #[cfg(count_allocations)]
 use alloc_count::allocations;
@@ -29,30 +29,67 @@ fn quiet<T>(calls: impl FnOnce() -> T) -> T {
     out
 }
 
+/// The rows of the rules of `C` for ASCII, as a caller gives them for a
+/// pattern of ASCII read without regard to case.
+fn ascii_rows() -> Vec<(char, char, char)> {
+    ('\u{1}'..='\u{7f}')
+        .map(|c| (c, c.to_ascii_lowercase(), c.to_ascii_uppercase()))
+        .collect()
+}
+
+/// The patterns compiled the four ways: with their groups and without
+/// them, `with_groups` and `without_groups`, each with regard to case and
+/// without it, by the rows of `C`; each with whether it is read without
+/// regard to case.
+fn four_ways(with_groups: &[&str], without_groups: &[&str]) -> Vec<(Regex, bool)> {
+    let rows = ascii_rows();
+    let cases = Cases::new(&rows).unwrap();
+    let ignoring = Options::new().case_insensitive(cases);
+    let groups = with_groups.iter().flat_map(|pattern| {
+        [
+            (Regex::new(pattern), false),
+            (Regex::with_options(pattern, ignoring), true),
+        ]
+    });
+    let tests = without_groups.iter().flat_map(|pattern| {
+        [
+            (Regex::new_without_groups(pattern), false),
+            (
+                Regex::with_options(pattern, ignoring.without_groups(true)),
+                true,
+            ),
+        ]
+    });
+    groups
+        .chain(tests)
+        .map(|(regex, folded)| (regex.unwrap(), folded))
+        .collect()
+}
+
 /// Matching and replacing take no memory, for calls that succeed and calls
 /// refused for a scratch area, slots or a buffer too small, or stopped by
-/// their budget, with patterns compiled either way.
+/// their budget, with patterns compiled the four ways.
 #[test]
 fn a_call_takes_no_memory() {
     let haystacks: [&[u8]; 4] = [b"http://www.example.com/a", b"", b"ftp://x/", &[0xff; 100]];
-    let with_groups = [
-        r"^https?://(?:www\.)?([^/]+)/.*$",
-        "(a*)(b*)c",
-        "x",
-        "(.)(.)(.)$",
-        // The searches of literals: one byte, a substring, several
-        // literals, with no literal held before them; the string "" and
-        // `ftp://x/` shorter than the packed search of several literals
-        // takes.
-        "w[0-9]*",
-        "example",
-        "(?:ftp|www|xyz)",
-    ]
-    .map(|pattern| Regex::new(pattern).unwrap());
-    // For a test of a match: quantified groups and a `|` over one.
-    let without_groups = [r"^https?://(www\.)?([^/]+)/", "(a|b)+c", "(x)|(w+)"]
-        .map(|pattern| Regex::new_without_groups(pattern).unwrap());
-    for regex in with_groups.iter().chain(&without_groups) {
+    let regexes = four_ways(
+        &[
+            r"^https?://(?:www\.)?([^/]+)/.*$",
+            "(a*)(b*)c",
+            "x",
+            "(.)(.)(.)$",
+            // The searches of literals: one byte, a substring, several
+            // literals, with no literal held before them; the string "" and
+            // `ftp://x/` shorter than the packed search of several literals
+            // takes.
+            "w[0-9]*",
+            "example",
+            "(?:ftp|www|xyz)",
+        ],
+        // For a test of a match: quantified groups and a `|` over one.
+        &[r"^https?://(www\.)?([^/]+)/", "(a|b)+c", "(x)|(w+)"],
+    );
+    for (regex, folded) in &regexes {
         let mut scratch = vec![u64::MAX; Regex::scratch_words(100)];
         let mut answers = [Captures::default(); 4];
         let mut budget = u64::MAX;
@@ -67,11 +104,20 @@ fn a_call_takes_no_memory() {
             Err(CallError::TooFewSlots)
         );
         // Budgets that stop the call before its first unit, and after it.
+        // A unit charges a step at least, so the one a budget of 1 lets
+        // start answers no string past the first. Read without regard to
+        // case, `(a|b)+c` has no literal to search, and its one walk
+        // answers the first address; with regard to case, the check of
+        // the `c` every match holds comes first and finds one there.
         for within in [0, 1] {
             let mut budget = within;
             let answered =
                 quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut budget));
-            assert_eq!(answered, Ok(0));
+            let most = if *folded { within } else { 0 };
+            assert!(
+                answered.is_ok_and(|count| count as u64 <= most),
+                "{regex:?}"
+            );
         }
         // The first match from a start, the count of the characters before
         // it among the units, within budgets that end inside the batch and
@@ -232,7 +278,7 @@ fn replace_every(
 /// starts at, inside and past the strings, for strings it finishes,
 /// strings given up by the walks and by the replacement, calls stopped by
 /// their budget and a scratch area too small, with patterns compiled
-/// either way.
+/// the four ways.
 #[test]
 fn every_match_takes_no_memory() {
     let late = [b'x'; 64];
@@ -244,21 +290,21 @@ fn every_match_takes_no_memory() {
         b"12ab345cd6",
         &late,
     ];
-    let with_groups = [
-        r"^https?://(?:www\.)?([^/]+)/.*$",
-        "(a*)(b*)c",
-        "x*",
-        "(.)(.)$",
-        "[0-9]+",
-        "w[0-9]*",
-        "(?:ftp|www|xyz)",
-        "x[^y]*z|x",
-    ]
-    .map(|pattern| Regex::new(pattern).unwrap());
-    let without_groups =
-        ["(a|b)+c", "(x)|(w+)"].map(|pattern| Regex::new_without_groups(pattern).unwrap());
+    let regexes = four_ways(
+        &[
+            r"^https?://(?:www\.)?([^/]+)/.*$",
+            "(a*)(b*)c",
+            "x*",
+            "(.)(.)$",
+            "[0-9]+",
+            "w[0-9]*",
+            "(?:ftp|www|xyz)",
+            "x[^y]*z|x",
+        ],
+        &["(a|b)+c", "(x)|(w+)"],
+    );
     let replacement = Replacement::new(r"[\1\&\\x]");
-    for regex in with_groups.iter().chain(&without_groups) {
+    for (regex, _) in &regexes {
         for start in [0, 2, 200] {
             let errors = every(regex, &haystacks, start, &mut { u64::MAX });
             assert!(errors.iter().all(|error| *error == CallError::GaveUp));
@@ -318,13 +364,13 @@ fn every_match_takes_no_memory() {
 fn a_long_batch_takes_no_memory() {
     let mut haystacks: Vec<&[u8]> = vec![b"x google y"; 16];
     haystacks.extend([&b"no literal"[..], b"google", b"fo"]);
-    for pattern in [
+    let patterns = [
         "[a-z]google",
         "^x.*google",
         "[a-z ](goo)(gle)",
         "(?:foo|bar|baz)",
-    ] {
-        let regex = Regex::new(pattern).unwrap();
+    ];
+    for (regex, _) in four_ways(&patterns, &patterns) {
         let mut scratch = vec![0; Regex::scratch_words(10)];
         let mut answers = vec![Captures::default(); haystacks.len()];
         quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX }))

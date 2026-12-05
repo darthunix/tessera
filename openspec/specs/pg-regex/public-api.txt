@@ -17,9 +17,17 @@ pub fn pg_regex::Captures::get(&self, index: usize) -> core::option::Option<core
 pub const fn pg_regex::Captures::matched(&self) -> bool
 impl core::default::Default for pg_regex::Captures
 pub fn pg_regex::Captures::default() -> pg_regex::Captures
+pub struct pg_regex::Cases<'a>
+impl<'a> pg_regex::Cases<'a>
+pub fn pg_regex::Cases<'a>::new(rows: &'a [(char, char, char)]) -> core::option::Option<pg_regex::Cases<'a>>
 pub struct pg_regex::Matches<'a>
 impl pg_regex::Matches<'_>
 pub fn pg_regex::Matches<'_>::next_match(&mut self) -> core::result::Result<core::option::Option<pg_regex::Captures>, pg_regex::CallError>
+pub struct pg_regex::Options<'a>
+impl<'a> pg_regex::Options<'a>
+pub const fn pg_regex::Options<'a>::case_insensitive(self, cases: pg_regex::Cases<'a>) -> pg_regex::Options<'a>
+pub const fn pg_regex::Options<'a>::new() -> pg_regex::Options<'a>
+pub const fn pg_regex::Options<'a>::without_groups(self, yes: bool) -> pg_regex::Options<'a>
 pub struct pg_regex::Refusal
 impl pg_regex::Refusal
 pub const fn pg_regex::Refusal::kind(&self) -> pg_regex::RefusalKind
@@ -39,6 +47,7 @@ pub fn pg_regex::Regex::memory_usage(&self) -> usize
 pub fn pg_regex::Regex::new(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>
 pub fn pg_regex::Regex::new_without_groups(pattern: &str) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>
 pub const fn pg_regex::Regex::scratch_words(longest: usize) -> usize
+pub fn pg_regex::Regex::with_options(pattern: &str, options: pg_regex::Options<'_>) -> core::result::Result<pg_regex::Regex, pg_regex::Refusal>
 pub struct pg_regex::Replacement
 impl pg_regex::Replacement
 pub fn pg_regex::Replacement::length(&self, haystacks: &[&[u8]], answers: &[pg_regex::Captures], budget: &mut u64) -> core::result::Result<(usize, usize), pg_regex::CallError>

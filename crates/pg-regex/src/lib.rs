@@ -33,7 +33,9 @@ use search::{Budget, Character, Covered, Engine, First, Place, Searching};
 /// A compiled pattern of PostgreSQL's advanced regular expressions: read
 /// as `regexp_replace` without flags reads it, by [`new`](Regex::new), or
 /// without its groups, as `~` reads it, by
-/// [`new_without_groups`](Regex::new_without_groups).
+/// [`new_without_groups`](Regex::new_without_groups); or either way
+/// without regard to case, as with the flag `i`, by
+/// [`with_options`](Regex::with_options).
 ///
 /// A compiled pattern is read-only: it serves any number of calls, from
 /// several threads at once, and a call takes no memory (see
@@ -42,6 +44,129 @@ use search::{Budget, Character, Covered, Engine, First, Place, Searching};
 pub struct Regex {
     parsed: Parsed,
     engine: Engine,
+}
+
+/// The lower and the upper case of characters under a collation, as its
+/// caller read them: rows of a character, its lower case and its upper
+/// case, ascending by the character, which
+/// [`Options::case_insensitive`] reads a pattern by. Borrowed: it owns no
+/// memory, and a pattern compiled by it keeps nothing of it.
+///
+/// A row is the collation's mapping of one character, the one PostgreSQL
+/// reads when it compiles a pattern with the flag `i`: the lower case
+/// its `tolower` of one character gives and the upper case its `toupper`
+/// gives, which PostgreSQL 19 exports as `pg_towlower` and `pg_towupper`
+/// of `utils/pg_locale.h`. A character that is its own case has itself
+/// in that place, as a digit has itself in both. These are not the
+/// mappings of whole strings that `lower` and `upper` of SQL apply, which
+/// may give several characters for one: by Unicode's simple mappings, the
+/// upper case of `ß` is `ß` itself, where `upper('ß')` may give `SS`.
+///
+/// The rows hold the characters a pattern folds, as
+/// [`Regex::with_options`] states; a row of a character the pattern does
+/// not fold is read by nothing. The rows of the pattern's characters and
+/// of the 128 ASCII characters hold every character the forms fold.
+///
+/// # Examples
+///
+/// ```
+/// use pg_regex::Cases;
+///
+/// // The rules of `C`: an ASCII letter has two cases, any other
+/// // character itself alone.
+/// let rows: Vec<_> = ('\0'..='\u{7f}')
+///     .map(|c| (c, c.to_ascii_lowercase(), c.to_ascii_uppercase()))
+///     .collect();
+/// assert!(Cases::new(&rows).is_some());
+///
+/// // Out of order, or a character twice: refused.
+/// assert!(Cases::new(&[('b', 'b', 'B'), ('a', 'a', 'A')]).is_none());
+/// assert!(Cases::new(&[('a', 'a', 'A'), ('a', 'a', 'A')]).is_none());
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct Cases<'a> {
+    rows: &'a [(char, char, char)],
+}
+
+impl<'a> Cases<'a> {
+    /// The rows, or none where they do not ascend strictly by their first
+    /// character: each character once, the rows sorted by it. The check
+    /// passes the rows once.
+    #[must_use]
+    pub fn new(rows: &'a [(char, char, char)]) -> Option<Cases<'a>> {
+        Cases::ascending(rows)
+    }
+
+    /// The check of [`new`](Cases::new), a function of its own as
+    /// cargo-mutants mutates no function named `new`.
+    fn ascending(rows: &'a [(char, char, char)]) -> Option<Cases<'a>> {
+        rows.is_sorted_by(|before, after| before.0 < after.0)
+            .then_some(Cases { rows })
+    }
+
+    /// The lower and the upper case of `c`, none where the rows lack it.
+    pub(crate) fn of(self, c: char) -> Option<(char, char)> {
+        let at = self.rows.binary_search_by_key(&c, |&(c, _, _)| c).ok()?;
+        self.rows.get(at).map(|&(_, lower, upper)| (lower, upper))
+    }
+}
+
+/// How [`Regex::with_options`] reads a pattern: with its groups or
+/// without them, and with regard to case or without it. `Options::new()`,
+/// the default, is the reading of [`Regex::new`]: the groups that capture
+/// kept, and case mattering. Each choice gives the options changed, so
+/// that they are written one after another.
+///
+/// # Examples
+///
+/// ```
+/// use pg_regex::{Cases, Options, Regex};
+///
+/// let rows = [('a', 'a', 'A'), ('b', 'b', 'B')];
+/// let cases = Cases::new(&rows).ok_or("rows out of order")?;
+/// // As `~*` reads `(a)b`: without its groups, without regard to case.
+/// let test = Options::new().without_groups(true).case_insensitive(cases);
+/// assert_eq!(Regex::with_options("(a)b", test)?.groups(), 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options<'a> {
+    without_groups: bool,
+    cases: Option<Cases<'a>>,
+}
+
+impl<'a> Options<'a> {
+    /// The reading of [`Regex::new`].
+    #[must_use]
+    pub const fn new() -> Options<'a> {
+        Options {
+            without_groups: false,
+            cases: None,
+        }
+    }
+
+    /// Without the pattern's groups when `yes`, every group read as one
+    /// that does not capture, as [`Regex::new_without_groups`] reads it;
+    /// with them when not, the default.
+    #[must_use]
+    pub const fn without_groups(self, yes: bool) -> Options<'a> {
+        Options {
+            without_groups: yes,
+            ..self
+        }
+    }
+
+    /// Without regard to case, by the lower and the upper case of the
+    /// characters `cases` gives, as PostgreSQL reads a pattern with the
+    /// flag `i` under the collation they come from (see
+    /// [`Regex::with_options`]).
+    #[must_use]
+    pub const fn case_insensitive(self, cases: Cases<'a>) -> Options<'a> {
+        Options {
+            cases: Some(cases),
+            ..self
+        }
+    }
 }
 
 #[cfg(test)]
@@ -256,6 +381,119 @@ impl Regex {
         Regex::compile(parse::parse_without_groups(pattern)?)
     }
 
+    /// Compiles `pattern` read as `options` say, or refuses it: with its
+    /// groups, as [`new`](Regex::new) reads it, or without them, as
+    /// [`new_without_groups`](Regex::new_without_groups) reads it; and
+    /// with regard to case, as those read it, or without it, as PostgreSQL
+    /// reads a pattern with the flag `i`.
+    ///
+    /// # Without regard to case
+    ///
+    /// With [`Options::case_insensitive`], the pattern is read by the
+    /// lower and the upper case of characters that its [`Cases`] give, as
+    /// PostgreSQL's compiler reads it with `REG_ICASE` by its collation's
+    /// mapping of one character. The pattern is folded, not the string: a
+    /// part of the pattern stands for a set of characters, and a character
+    /// of the string matches where it lies in that set, compared as it is.
+    ///
+    /// - A character that stands for itself, written as itself or as an
+    ///   escape, and a member of a bracket expression that is not a range,
+    ///   stand for their lower case and their upper case, and for the
+    ///   character itself only where it is one of them. A character that is
+    ///   both its cases, as a digit, stands for itself.
+    /// - A range `x-y` stands for its characters and for the lower and the
+    ///   upper case of each.
+    /// - A bracket expression with `^` stands for every character that none
+    ///   of its members, read so, stands for.
+    /// - `.` stands for any character, as with regard to case.
+    ///
+    /// So, by Unicode's simple mappings, which PostgreSQL's builtin
+    /// collation `pg_c_utf8` and its collations of ICU follow: `k` matches
+    /// `k` and `K`, not the Kelvin sign `K`, whose lower case is
+    /// `k`; the Kelvin sign matches `k` and itself; `ſ`, whose upper case
+    /// is `S`, matches `ſ` and `S`, not `s`; and `ǅ`, a letter of title
+    /// case whose lower case is `ǆ` and upper case `Ǆ`, matches `ǆ` and
+    /// `Ǆ` but not `ǅ`, as `[ǅ]` does. PostgreSQL's range `[ǅ-ǅ]`
+    /// matches all three; it is beyond ASCII, a range the forms leave
+    /// out. By a Turkish collation of libc, whose upper case of `i` is `İ`
+    /// and lower case of `I` is `ı`, `i` matches `i` and `İ`, not `I`.
+    ///
+    /// The rows hold each character read so: each character outside a
+    /// range, and each character of each range. A pattern with a character
+    /// the rows lack is refused, so that its caller leaves it to
+    /// PostgreSQL. The rows of the pattern's characters and of the 128
+    /// ASCII characters hold every one, as the ranges the forms take are of
+    /// ASCII. The cases are read only while compiling: no code of the
+    /// caller runs then, and the compiled pattern keeps nothing of them.
+    ///
+    /// # The forms taken and the limits
+    ///
+    /// The forms and the limits of `new`, or those of `new_without_groups`
+    /// without the groups, the same with regard to case and without it, and
+    /// a pattern refused at the same place for the same reason: a character
+    /// read so is one part of size one, as it is written. Only the memory
+    /// of the automata may differ, as a pattern read so has other automata:
+    /// near their bound, a pattern may be taken one way and refused the
+    /// other. The literals a match begins with are those of every case,
+    /// within the same bound of 64 literals of up to 16 bytes: a match of
+    /// `google` begins with one of 64, from `google` to `GOOGLE`, and a
+    /// longer word is cut shorter. A literal every match holds is a run of
+    /// characters that are their own cases alone, as `://`.
+    ///
+    /// # The answers
+    ///
+    /// Each call over strings of a pattern so compiled gives the answers
+    /// PostgreSQL gives for the pattern with the flag `i` beside the flags
+    /// the call names, on the terms the call states, under a deterministic
+    /// collation whose lower and upper case of each character the pattern
+    /// folds are those of the rows. So a caller that gives each pattern the
+    /// cases of its call's collation, by PostgreSQL's mapping of one
+    /// character, gets PostgreSQL's answers under that collation:
+    /// without its groups for `~*` and `regexp_like` with `i`, with them
+    /// for `regexp_match` and `regexp_replace` with `i`.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`], of the kinds and at the places that
+    /// [`new`](Regex::new) names, and without the groups those of
+    /// [`new_without_groups`](Regex::new_without_groups); and, without
+    /// regard to case, [`RefusalKind::Form`] at the byte where a character
+    /// whose cases the rows lack is read, or its `\` where it is written
+    /// as an escape, or where a range that holds one begins.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::{Cases, Options, Regex, RefusalKind};
+    ///
+    /// // The rules of `C`, for the pattern's characters and ASCII.
+    /// let rows: Vec<_> = ('\0'..='\u{7f}')
+    ///     .map(|c| (c, c.to_ascii_lowercase(), c.to_ascii_uppercase()))
+    ///     .collect();
+    /// let c = Options::new().case_insensitive(Cases::new(&rows).ok_or("out of order")?);
+    /// let domain = Regex::with_options(r"^HTTPS?://(?:WWW\.)?([^/]+)/.*$", c)?;
+    /// let addresses: [&[u8]; 2] = [b"http://www.Example.com/a", b"HTTP://example.com/"];
+    /// let mut scratch = [0; Regex::scratch_words(24)];
+    /// let mut answers = [Default::default(); 2];
+    /// domain.find_batch(&addresses, &mut scratch, &mut answers, &mut { u64::MAX })?;
+    /// assert_eq!(answers.map(|answer| answer.get(1)), [Some(11..22), Some(7..18)]);
+    ///
+    /// // A Turkish `i`: its upper case is `İ`, and `I` is that of `ı`.
+    /// let turkish = [('I', 'ı', 'I'), ('i', 'i', 'İ')];
+    /// let turkish = Options::new().case_insensitive(Cases::new(&turkish).ok_or("out of order")?);
+    /// let i = Regex::with_options("i", turkish)?;
+    /// assert!(i.find("İ".as_bytes(), &mut scratch, &mut { u64::MAX })?.matched());
+    /// assert!(!i.find(b"I", &mut scratch, &mut { u64::MAX })?.matched());
+    ///
+    /// // `é` has no row among those of ASCII: refused, for PostgreSQL.
+    /// let refusal = Regex::with_options("caf[eé]", c).unwrap_err();
+    /// assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 5));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn with_options(pattern: &str, options: Options<'_>) -> Result<Regex, Refusal> {
+        Regex::compile(parse::parse_with(pattern, options)?)
+    }
+
     /// The engine of a parsed pattern, or the refusal of its limits of
     /// memory.
     fn compile(parsed: Parsed) -> Result<Regex, Refusal> {
@@ -333,24 +571,27 @@ impl Regex {
     }
 
     /// PostgreSQL's answer for each string of a batch, in the slot of the
-    /// same index: the match `regexp_replace` without flags finds, the
-    /// leftmost start and of the matches there the longest, divided among
-    /// the pattern's groups by PostgreSQL's tree of the pattern, each
-    /// concatenation giving its left side the longest piece that lets the
-    /// right side match the rest, before the parts inside either side are
-    /// divided, and each group covering the piece its part was given; or
-    /// no match. An empty match is a match, at the leftmost position it
-    /// can start. The call answers the strings in order, within `budget`,
-    /// and gives the count of the strings it answered, from the first: all
-    /// of them unless the budget runs out first. The first match from a
-    /// character past the first is
-    /// [`find_batch_from`](Regex::find_batch_from)'s.
+    /// same index: the match `regexp_replace` without flags finds, or with
+    /// the flag `i` for a pattern compiled without regard to case (see
+    /// [`with_options`](Regex::with_options)): the leftmost start and of
+    /// the matches there the longest, divided among the pattern's groups
+    /// by PostgreSQL's tree of the pattern, each concatenation giving its
+    /// left side the longest piece that lets the right side match the
+    /// rest, before the parts inside either side are divided, and each
+    /// group covering the piece its part was given; or no match. An empty
+    /// match is a match, at the leftmost position it can start. The call
+    /// answers the strings in order, within `budget`, and gives the count
+    /// of the strings it answered, from the first: all of them unless the
+    /// budget runs out first. The first match from a character past the
+    /// first is [`find_batch_from`](Regex::find_batch_from)'s.
     ///
     /// The answers are PostgreSQL's for strings of valid UTF-8 without the
     /// character U+0000, the strings a `text` of a server in UTF-8 can
-    /// hold, under a deterministic collation. For other bytes the call
-    /// does not panic, and its bounds lie within the string, at the
-    /// boundaries of characters where the bytes are UTF-8.
+    /// hold, under a deterministic collation: for a pattern compiled
+    /// without regard to case, one whose lower and upper case of each
+    /// character the pattern folds are those it was compiled by. For other
+    /// bytes the call does not panic, and its bounds lie within the string,
+    /// at the boundaries of characters where the bytes are UTF-8.
     ///
     /// The call takes no memory: `scratch`, of at least
     /// [`scratch_words`](Regex::scratch_words) of the longest string, is
@@ -542,8 +783,10 @@ impl Regex {
     /// character `start` on, 0 for the first, in the slot of the same
     /// index: the first match that [`matches`](Regex::matches) gives from
     /// that start, with its groups, or no match. It is the match that
-    /// `regexp_replace` with a start and without the flag `g` replaces.
-    /// From 0 the call is [`find_batch`](Regex::find_batch).
+    /// `regexp_replace` with a start and without the flag `g` replaces,
+    /// with the flag `i` for a pattern compiled without regard to case (see
+    /// [`with_options`](Regex::with_options)). From 0 the call is
+    /// [`find_batch`](Regex::find_batch).
     ///
     /// # The rules
     ///
@@ -626,7 +869,9 @@ impl Regex {
 
     /// PostgreSQL's matches of `haystack` one after another, from its
     /// character `start` on, 0 for the first: the matches that
-    /// `regexp_replace` with the flag `g` replaces, and that `regexp_count`,
+    /// `regexp_replace` with the flag `g` replaces, with `gi` for a pattern
+    /// compiled without regard to case (see
+    /// [`with_options`](Regex::with_options)), and that `regexp_count`,
     /// `regexp_instr` and the other functions that read the matches after
     /// the first find. The call only sets the search up; each
     /// [`Matches::next_match`] gives the next match with its groups.

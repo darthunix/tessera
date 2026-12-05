@@ -4,24 +4,26 @@
 use proptest::prelude::*;
 
 use crate::model::Model;
-use crate::{CallError, Captures, RefusalKind, Regex};
+use crate::{CallError, Captures, Cases, Options, RefusalKind, Regex};
 
-/// An atom with no group, its quantifier, or none.
-fn piece() -> impl Strategy<Value = String> {
-    let atom = prop_oneof![
-        Just("a"),
-        Just("b"),
-        Just("é"),
-        Just("😀"),
-        Just("."),
-        Just("[^a]"),
-        Just("[^é]"),
-        Just("[^😀]"),
-        Just("[ab]"),
-        Just("[a-c]"),
-        Just("\\."),
-        Just("\\n"),
-    ];
+/// The atoms of the patterns drawn: characters of one to four bytes and
+/// bracket expressions.
+const ATOMS: &[&str] = &[
+    "a", "b", "é", "😀", ".", "[^a]", "[^é]", "[^😀]", "[ab]", "[a-c]", "\\.", "\\n",
+];
+
+/// The atoms of the patterns drawn without regard to case: letters of
+/// both cases and those whose cases leave them out or are of other
+/// lengths in bytes, as `ſ` and the Kelvin sign, ranges of both cases and
+/// bracket expressions with `^`.
+const CASE_ATOMS: &[&str] = &[
+    "a", "A", "b", "é", "É", "s", "S", "ſ", "k", "\u{212a}", "ǅ", "σ", "ς", "Σ", "i", "I", "ı",
+    "İ", ".", "[^A]", "[^ſ]", "[aB]", "[a-c]", "[A-C]", "[ǅ]", "\\.",
+];
+
+/// An atom of `atoms` with no group, its quantifier, or none.
+fn piece(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
+    let atom = prop::sample::select(atoms);
     let quantifier = prop_oneof![
         Just(""),
         Just(""),
@@ -37,8 +39,8 @@ fn piece() -> impl Strategy<Value = String> {
 
 /// A part with no group that captures: pieces, groups that do not capture
 /// and `|` inside them, quantified or not.
-fn plain() -> impl Strategy<Value = String> {
-    piece().prop_recursive(2, 4, 2, |inner| {
+fn plain(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
+    piece(atoms).prop_recursive(2, 4, 2, |inner| {
         let sequence = prop::collection::vec(inner, 1..3).prop_map(|parts| parts.concat());
         let quantifier = prop_oneof![Just(""), Just("?"), Just("*"), Just("{1,2}")];
         prop_oneof![
@@ -51,8 +53,8 @@ fn plain() -> impl Strategy<Value = String> {
 
 /// A part that may hold groups that capture: plain parts, groups that
 /// capture, and groups that do not capture around them, never quantified.
-fn capturing() -> impl Strategy<Value = String> {
-    plain().prop_recursive(3, 8, 3, |inner| {
+fn capturing(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
+    plain(atoms).prop_recursive(3, 8, 3, |inner| {
         let sequence = prop::collection::vec(inner, 1..3).prop_map(|parts| parts.concat());
         prop_oneof![
             3 => sequence.clone().prop_map(|body| format!("({body})")),
@@ -66,10 +68,10 @@ fn capturing() -> impl Strategy<Value = String> {
 /// The sizes keep patterns short, some 55 characters, with a group that
 /// captures in three of four: a pattern past a bound of memory is rare,
 /// and a test of 256 patterns takes about a second.
-fn pattern() -> impl Strategy<Value = String> {
+fn pattern(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
     (
         any::<bool>(),
-        prop::collection::vec(capturing(), 1..3),
+        prop::collection::vec(capturing(atoms), 1..3),
         any::<bool>(),
     )
         .prop_map(|(start, parts, end)| {
@@ -85,8 +87,8 @@ fn pattern() -> impl Strategy<Value = String> {
 /// A part of a pattern for a test of a match: pieces, and groups that
 /// capture or do not around them, quantified or not, with a `|` inside
 /// or not.
-fn tested_part() -> impl Strategy<Value = String> {
-    piece().prop_recursive(3, 8, 3, |inner| {
+fn tested_part(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
+    piece(atoms).prop_recursive(3, 8, 3, |inner| {
         let sequence = prop::collection::vec(inner, 1..3).prop_map(|parts| parts.concat());
         let open = prop_oneof![Just("("), Just("(?:")];
         let quantifier = prop_oneof![Just(""), Just("?"), Just("*"), Just("+"), Just("{1,2}")];
@@ -101,8 +103,8 @@ fn tested_part() -> impl Strategy<Value = String> {
 
 /// A pattern for a test of a match: one or two parts, with or without
 /// anchors, or two branches of a `|` outside every group.
-fn tested() -> impl Strategy<Value = String> {
-    let parts = || prop::collection::vec(tested_part(), 1..3).prop_map(|parts| parts.concat());
+fn tested(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
+    let parts = || prop::collection::vec(tested_part(atoms), 1..3).prop_map(|parts| parts.concat());
     prop_oneof![
         (any::<bool>(), parts(), any::<bool>()).prop_map(|(start, body, end)| {
             format!(
@@ -143,6 +145,75 @@ fn long_text() -> impl Strategy<Value = String> {
 /// A string, short of many letters in three of four, long of few in one.
 fn any_text() -> impl Strategy<Value = String> {
     prop_oneof![3 => text(), 1 => long_text()]
+}
+
+/// A string of letters of both cases, those of [`CASE_ATOMS`] and their
+/// cases among them, of other characters of one to four bytes and of
+/// newlines.
+fn case_text() -> impl Strategy<Value = String> {
+    let letters = "aAbBcCéÉsSſkK\u{212a}ǅǆǄσςΣiIıİ😀.\n";
+    prop::collection::vec(
+        prop::sample::select(letters.chars().collect::<Vec<_>>()),
+        0..64,
+    )
+    .prop_map(|chars| chars.into_iter().collect())
+}
+
+/// The lower and the upper case of a character by the rules of `C`: an
+/// ASCII letter has two, any other character itself alone.
+pub(crate) fn ascii(c: char) -> (char, char) {
+    (c.to_ascii_lowercase(), c.to_ascii_uppercase())
+}
+
+/// The lower and the upper case of a character by Unicode's simple
+/// mappings, as `pg_c_utf8` and ICU give them: the full mappings of Rust
+/// where they give one character, which are the simple ones, and the
+/// character itself where they give more but for `İ`, whose simple lower
+/// case is `i`. Exact for the characters the tests draw.
+pub(crate) fn simple(c: char) -> (char, char) {
+    fn one(mut chars: impl Iterator<Item = char>, c: char) -> char {
+        match (chars.next(), chars.next()) {
+            (Some(only), None) => only,
+            _ => c,
+        }
+    }
+    if c == 'İ' {
+        return ('i', 'İ');
+    }
+    (one(c.to_lowercase(), c), one(c.to_uppercase(), c))
+}
+
+/// The lower and the upper case of a character by a Turkish collation of
+/// libc: `i` and `I` by the Turkish rules, every other by
+/// [`simple`].
+pub(crate) fn turkish(c: char) -> (char, char) {
+    match c {
+        'i' => ('i', 'İ'),
+        'I' => ('ı', 'I'),
+        _ => simple(c),
+    }
+}
+
+/// The rows a caller gives to compile `pattern` without regard to case
+/// by `case`: those of the pattern's characters and of ASCII but U+0000,
+/// ascending.
+pub(crate) fn rows(pattern: &str, case: fn(char) -> (char, char)) -> Vec<(char, char, char)> {
+    let mut chars: Vec<char> = pattern.chars().chain('\u{1}'..='\u{7f}').collect();
+    chars.sort_unstable();
+    chars.dedup();
+    chars
+        .into_iter()
+        .map(|c| {
+            let (lower, upper) = case(c);
+            (c, lower, upper)
+        })
+        .collect()
+}
+
+/// A mapping of case drawn: of `C`, of Unicode's simple mappings, or of a
+/// Turkish `i`.
+fn mapping() -> impl Strategy<Value = fn(char) -> (char, char)> {
+    prop::sample::select(vec![ascii as fn(char) -> (char, char), simple, turkish])
 }
 
 /// A replacement of escapes, characters and a `\` at the end or not.
@@ -355,7 +426,7 @@ fn every_as_the_model(
 /// only patterns of the forms.
 fn compiled(
     pattern: &str,
-    compile: fn(&str) -> Result<Regex, crate::Refusal>,
+    compile: impl FnOnce(&str) -> Result<Regex, crate::Refusal>,
 ) -> Result<Option<Regex>, TestCaseError> {
     match compile(pattern) {
         Ok(regex) => Ok(Some(regex)),
@@ -379,7 +450,7 @@ proptest! {
     /// with the right sides' automata forward and without them.
     #[test]
     fn the_crate_answers_as_the_model(
-        pattern in pattern(),
+        pattern in pattern(ATOMS),
         texts in prop::collection::vec(any_text(), 1..4),
         replacement in replacement(),
     ) {
@@ -408,7 +479,7 @@ proptest! {
     /// 0.3 per cent, long ones with a `|` outside every group.
     #[test]
     fn a_test_answers_as_the_model(
-        pattern in tested(),
+        pattern in tested(ATOMS),
         texts in prop::collection::vec(any_text(), 1..4),
         replacement in replacement(),
     ) {
@@ -437,7 +508,7 @@ proptest! {
     /// match begins with, the literal every match holds, and the one it
     /// holds past that start.
     #[test]
-    fn a_batch_answers_each_string_alone(pattern in pattern(), drawn in prop::collection::vec(any_text(), 0..8), first in 0..2usize) {
+    fn a_batch_answers_each_string_alone(pattern in pattern(ATOMS), drawn in prop::collection::vec(any_text(), 0..8), first in 0..2usize) {
         let Some(regex) = compiled(&pattern, Regex::new)? else {
             return Ok(());
         };
@@ -483,7 +554,7 @@ proptest! {
     /// steps of a whole sizing, writes every string in those steps.
     #[test]
     fn a_batch_within_a_budget(
-        pattern in pattern(),
+        pattern in pattern(ATOMS),
         drawn in prop::collection::vec(any_text(), 0..8),
         replacement in replacement(),
         cuts in prop::collection::vec(any::<u64>(), 4),
@@ -574,7 +645,7 @@ proptest! {
     /// automata forward and without them.
     #[test]
     fn every_match_as_the_model(
-        pattern in pattern(),
+        pattern in pattern(ATOMS),
         texts in prop::collection::vec((any_text(), any::<usize>()), 1..4),
         replacement in replacement(),
     ) {
@@ -590,7 +661,7 @@ proptest! {
     /// the string with every match replaced.
     #[test]
     fn every_match_of_a_test_as_the_model(
-        pattern in tested(),
+        pattern in tested(ATOMS),
         texts in prop::collection::vec((any_text(), any::<usize>()), 1..4),
         replacement in replacement(),
     ) {
@@ -613,7 +684,7 @@ proptest! {
     /// work finishes every string.
     #[test]
     fn every_match_within_a_budget(
-        pattern in pattern(),
+        pattern in pattern(ATOMS),
         drawn in prop::collection::vec(any_text(), 0..8),
         start in 0..4usize,
         replacement in replacement(),
@@ -755,7 +826,7 @@ proptest! {
     /// without them, within the bounds and the budgets of a call.
     #[test]
     fn the_first_match_from_a_start_as_the_model(
-        pattern in pattern(),
+        pattern in pattern(ATOMS),
         drawn in prop::collection::vec(any_text(), 0..8),
         start in any::<usize>(),
         cuts in prop::collection::vec(any::<u64>(), 4),
@@ -774,7 +845,7 @@ proptest! {
     /// model's too.
     #[test]
     fn the_first_match_of_a_test_from_a_start_as_the_model(
-        pattern in tested(),
+        pattern in tested(ATOMS),
         drawn in prop::collection::vec(any_text(), 0..8),
         start in any::<usize>(),
         cuts in prop::collection::vec(any::<u64>(), 4),
@@ -786,6 +857,100 @@ proptest! {
         let most = drawn.iter().map(|text| text.chars().count()).max().unwrap_or(0);
         let start = start % (most + 3);
         first_from_as_the_model(&[regex], &model, &pattern, &drawn, start, &cuts)?;
+    }
+}
+
+/// The checks of a pattern compiled without regard to case as `options`
+/// say: the first match and the replaced string of each string, every
+/// match from a drawn start and every match replaced, and the first match
+/// of the batch from a start, each the model's for the same options.
+fn case_as_the_model(
+    pattern: &str,
+    options: Options<'_>,
+    texts: &[(String, usize)],
+    replacement: &str,
+    cuts: &[u64],
+) -> Result<(), TestCaseError> {
+    let Some(regex) = compiled(pattern, |pattern| Regex::with_options(pattern, options))? else {
+        return Ok(());
+    };
+    let model =
+        Model::with_options(pattern, options).expect("the model takes what the crate takes");
+    let replacing = crate::Replacement::new(replacement);
+    let two_walks = regex.clone().without_forwards();
+    for (text, _) in texts {
+        let found = model.find(text);
+        prop_assert_eq!(
+            answer(&regex, text),
+            found.clone(),
+            "{:?} on {:?}",
+            pattern,
+            text
+        );
+        prop_assert_eq!(
+            answer(&two_walks, text),
+            found.clone(),
+            "{:?} by two walks on {:?}",
+            pattern,
+            text
+        );
+        prop_assert_eq!(
+            replaced(&regex, &replacing, text),
+            Model::replaced(text, found.as_deref(), replacement),
+            "{:?} {:?} on {:?}",
+            pattern,
+            replacement,
+            text
+        );
+    }
+    let regexes = [regex, two_walks];
+    every_as_the_model(&regexes, &model, pattern, texts, replacement)?;
+    let drawn: Vec<String> = texts.iter().map(|(text, _)| text.clone()).collect();
+    let most = drawn
+        .iter()
+        .map(|text| text.chars().count())
+        .max()
+        .unwrap_or(0);
+    let start = texts.first().map_or(0, |&(_, start)| start % (most + 3));
+    first_from_as_the_model(&regexes, &model, pattern, &drawn, start, cuts)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// Compiled without regard to case by the rows of a drawn mapping for
+    /// the pattern's characters and ASCII, the crate gives the model's
+    /// first match, every match and the strings replaced, over strings of
+    /// letters of both cases, with the right sides' automata forward and
+    /// without them.
+    #[test]
+    fn case_as_the_model_with_groups(
+        pattern in pattern(CASE_ATOMS),
+        case in mapping(),
+        texts in prop::collection::vec((case_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let rows = rows(&pattern, case);
+        let cases = Cases::new(&rows).expect("rows ascending");
+        let options = Options::new().case_insensitive(cases);
+        case_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+    }
+
+    /// Compiled without regard to case and without its groups, the crate
+    /// gives the model's answers too.
+    #[test]
+    fn case_as_the_model_without_groups(
+        pattern in tested(CASE_ATOMS),
+        case in mapping(),
+        texts in prop::collection::vec((case_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let rows = rows(&pattern, case);
+        let cases = Cases::new(&rows).expect("rows ascending");
+        let options = Options::new().without_groups(true).case_insensitive(cases);
+        case_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
     }
 }
 

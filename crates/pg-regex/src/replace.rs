@@ -46,7 +46,11 @@ fn push_text(parts: &mut Vec<Part>, start: usize, end: usize) {
 ///
 /// For a string the pattern does not match, `regexp_replace` returns the
 /// string itself; for one it matches, the part before the match, the
-/// replacement, and the part after it.
+/// replacement, and the part after it. Over the matches of a pattern
+/// compiled without regard to case (see
+/// [`Regex::with_options`](crate::Regex::with_options)), the strings are
+/// those `regexp_replace` returns with the flag `i` beside the others,
+/// under the collation whose cases the pattern was compiled by.
 ///
 /// In the text, `\1` to `\9` stand for the piece of that group, and for
 /// nothing when the pattern has no such group; `\&` stands for the whole
@@ -434,13 +438,14 @@ impl Replacement {
     /// Gives `emit`, a piece at a time and in order, the string
     /// `regexp_replace` returns for `haystack` with every match of `regex`
     /// from its character `start` on replaced, as with the flag `g` or a
-    /// count of 0: the bytes before the first match, those before the
-    /// start among them; the replacement of each match, read for that match
-    /// as for the first; the bytes between the matches; and the bytes after
-    /// the last. The matches are those
-    /// [`Regex::matches`](crate::Regex::matches) gives, on its terms and
-    /// over `scratch`, the call's only room. A string with no match from
-    /// the start, as from a start past its end, is given whole.
+    /// count of 0, and `i` for a pattern compiled without regard to case:
+    /// the bytes before the first match, those before the start among
+    /// them; the replacement of each match, read for that match as for the
+    /// first; the bytes between the matches; and the bytes after the last.
+    /// The matches are those [`Regex::matches`](crate::Regex::matches)
+    /// gives, on its terms and over `scratch`, the call's only room. A
+    /// string with no match from the start, as from a start past its end,
+    /// is given whole.
     ///
     /// The call takes no memory and writes no buffer. A caller that keeps
     /// the string calls it twice: once to count the bytes of the pieces,

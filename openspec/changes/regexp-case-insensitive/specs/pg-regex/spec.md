@@ -5,17 +5,17 @@ The crate SHALL compile a pattern without regard to case, with its
 groups, and without them for a test of a match as for `~*`, by
 `Regex::with_options` and a table of the lower and upper case of
 characters that its caller gives, `Cases`, whose documentation, at
-[`Regex`](../../../crates/pg-regex/src/lib.rs), holds the rules of the
-reading, its forms and its limits; it SHALL refuse a pattern that needs
-the cases of a character the table lacks, and run no code of its caller
-while it compiles. Every call over
-strings of a pattern so compiled SHALL give the answers PostgreSQL gives
-for the pattern with the flag `i` added to those the call's requirement
-names, under a deterministic collation whose lower and upper case of
-each character the pattern folds are those the caller gave, on the
-terms the call states; a pattern compiled so without its groups SHALL
-answer as the requirement "Patterns compiled for a test of a match"
-states, with `i`.
+[`Regex::with_options`](../../../crates/pg-regex/src/lib.rs), holds the
+rules of the reading, its forms and its limits; it SHALL refuse a
+pattern that needs the cases of a character the table lacks, and run
+no code of its caller while it compiles. Every call over strings of a
+pattern so compiled SHALL give the answers PostgreSQL gives for the
+pattern with the flag `i` added to those the call's requirement names,
+under a deterministic collation whose lower and upper case of each
+character the pattern folds are those the caller gave, on the terms
+the call states; a pattern compiled so without its groups SHALL answer
+as the requirement "Patterns compiled for a test of a match" states,
+with `i`.
 
 #### Scenario: Case over small worlds
 - **WHEN** every pattern of a world of case, of one piece of `a`, `A`,
@@ -56,7 +56,9 @@ states, with `i`.
   drawn with capitals, ASCII and multibyte UTF-8
 - **THEN** the answers are what the reference apart from the engine
   says for the same patterns
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::case_as_the_model_with_groups`;
+  `crates/pg-regex/src/properties.rs::case_as_the_model_without_groups`
 
 #### Scenario: Cases not given, no memory, no panic
 - **WHEN** a table of cases is made of rows out of order; a pattern is
@@ -68,7 +70,12 @@ states, with `i`.
   arbitrary bytes
 - **THEN** the table is refused, and the pattern; no call allocates,
   none panics, and every bound lies within the string
-- **Verified by:** pending
+- **Verified by:** `crates/pg-regex/src/tests.rs::cases_ascending`;
+  `crates/pg-regex/src/tests.rs::a_character_the_rows_lack`;
+  `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
+  `crates/pg-regex/tests/alloc.rs::every_match_takes_no_memory`;
+  `.github/workflows/ci.yml::-p pg-regex --test alloc`;
+  `crates/pg-regex/fuzz/fuzz_targets/pattern.rs::fuzz_target!`
 
 ## MODIFIED Requirements
 
