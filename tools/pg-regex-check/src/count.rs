@@ -10,7 +10,9 @@
 //! the strings it finds a match in, then over the others, each part in
 //! batches of its own. With `--steps`, in a build with the feature
 //! `steps`, it gives the crate's own count of steps instead, which needs
-//! no counters. With `--every`, every match of each string from a start
+//! no counters, of a filter's match alone too. With `--cases`, the
+//! patterns are compiled without regard to case by a file of cases that
+//! `cases` wrote. With `--every`, every match of each string from a start
 //! is counted instead of the first, by the two passes of
 //! `Replacement::replace_every`, one that sizes and one that writes. With
 //! `--budget`, each call over a batch takes a budget of the crate's
@@ -18,7 +20,8 @@
 //! does; the count says how many strings were given up and how many calls
 //! a batch took. With `--compile`, the cycles and instructions of
 //! compiling each pattern and the replacement as Tessera compiles them,
-//! which needs no file; with `--copy`, those of zeroing a buffer and of
+//! or with `--filter` the pattern alone without its groups, which needs
+//! no file; with `--copy`, those of zeroing a buffer and of
 //! copying one, which needs none either.
 
 use std::fs::File;
@@ -32,7 +35,7 @@ use arrow_array::Array;
 use arrow_array::cast::AsArray;
 use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::{ArrowReaderOptions, ParquetRecordBatchReaderBuilder};
-use pg_regex::{CallError, Captures, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
 use pmu::{Counters, Reading};
 
 /// The patterns counted by default: Q29's; its start alone; a class
@@ -192,17 +195,22 @@ fn lines(path: &Path, rows: usize, started: Instant) -> Result<Strings> {
     Ok(out)
 }
 
-/// `pattern` compiled as Tessera compiles it for `regexp_replace`, with
-/// `Regex::new`, or with `filter` as for a filter, `~` or `regexp_like`,
-/// with `Regex::new_without_groups`. A pattern the crate refuses so is an
-/// error.
-fn regex(pattern: &str, filter: bool) -> Result<Regex> {
-    let compiled = if filter {
-        Regex::new_without_groups(pattern)
-    } else {
-        Regex::new(pattern)
-    };
-    compiled.with_context(|| format!("the crate refuses {pattern:?}"))
+/// How Tessera compiles a pattern for `regexp_replace`, with its groups,
+/// or with `filter` for a filter, `~` or `regexp_like`, without them; and
+/// with `cases` without regard to case by them.
+fn options(filter: bool, cases: Option<Cases<'_>>) -> Options<'_> {
+    let options = Options::new().without_groups(filter);
+    match cases {
+        Some(cases) => options.case_insensitive(cases),
+        None => options,
+    }
+}
+
+/// `pattern` compiled as [`options`] say. A pattern the crate refuses so
+/// is an error.
+fn regex(pattern: &str, filter: bool, cases: Option<Cases<'_>>) -> Result<Regex> {
+    Regex::with_options(pattern, options(filter, cases))
+        .with_context(|| format!("the crate refuses {pattern:?}"))
 }
 
 /// The strings of a part of the split.
@@ -273,6 +281,9 @@ pub struct Calls<'a> {
     pub every: bool,
     /// The budget of a call in the crate's steps; none without it.
     pub budget: Option<u64>,
+    /// Without regard to case: the collation and its cases, by which the
+    /// patterns are compiled; with regard to case without them.
+    pub cases: Option<(&'a str, Cases<'a>)>,
 }
 
 impl Calls<'_> {
@@ -286,7 +297,15 @@ impl Calls<'_> {
         let budget = self.budget.map_or(", no budget".into(), |budget| {
             format!(", a call's budget of {budget} steps")
         });
-        format!("{every}{budget}")
+        let case = self.cases.map_or(String::new(), |(collation, _)| {
+            format!(", without regard to case under {collation}")
+        });
+        format!("{every}{budget}{case}")
+    }
+
+    /// The cases the patterns are compiled by, none with regard to case.
+    fn cases(&self) -> Option<Cases<'_>> {
+        self.cases.map(|(_, cases)| cases)
     }
 }
 
@@ -416,16 +435,20 @@ impl Meter for Steps {
 }
 
 /// The calls over the batch `strings` as Tessera makes them, each block
-/// counted by `meter`. Each call takes `budget` anew, none without it, for
+/// counted by `meter`, in the order of `crate_word` of
+/// `kernels/regexp.c`. Each call takes `budget` anew, none without it, for
 /// its search and again for its write, and the next call begins at the
 /// first string it did not finish. A string is given up past its own
-/// budget, or where a whole budget does not finish it alone: the first
-/// match calls again over the first string alone after a call over
-/// several that finished none, as `find_batch` searches the strings before
-/// `length` sizes them; every match searches and sizes each string in
-/// turn, and the first match from a character past the first its first
-/// string alone before the others, so there the first string of a call
-/// has spent a whole budget alone.
+/// budget, or where a whole budget does not finish it alone. The find of
+/// today, of a filter or of the first match from the first character,
+/// searches a call's strings before it sizes any: once a call of it has
+/// finished none of its strings, every later call of the batch is over
+/// its first string alone, so that no call spends a budget again on
+/// searches it cannot size, and a string such a call does not finish is
+/// given up. Every match, and the first match from a character past the
+/// first, search and size each string in turn, so a call of theirs that
+/// finished none spent a whole budget on its first string alone, which is
+/// given up with no call over it alone.
 fn calls(
     meter: &mut impl Meter,
     form: &Form,
@@ -438,6 +461,7 @@ fn calls(
         batches: 1,
         ..Tally::default()
     };
+    let today = !form.every && form.start == 0;
     let (mut from, mut alone) = (0, false);
     while from < strings.len() {
         let call = &strings[from..if alone { from + 1 } else { strings.len() }];
@@ -447,14 +471,16 @@ fn calls(
             (false, 0) => first(meter, form, call, room, budget)?,
             (false, _) => first_from(meter, form, call, room, budget)?,
         };
-        alone = finished == 0 && call.len() > 1 && !form.every && form.start == 0;
-        if alone {
+        if finished > 0 {
+            from += finished;
             continue;
         }
-        if finished == 0 {
+        if !today || call.len() == 1 {
             tally.past_call += 1;
+            from += 1;
         }
-        from += finished.max(1);
+        // Sticky for the rest of the batch, as Tessera's `alone`.
+        alone = today;
     }
     tally.most = tally.calls;
     Ok(tally)
@@ -835,20 +861,17 @@ pub fn run(
         bail!("--steps needs the build with --features steps");
         #[cfg(feature = "steps")]
         {
-            let Some(replacement) = replacement else {
-                bail!("--steps counts a replacement, not a filter");
-            };
             println!(
                 "{count} strings of {bytes} bytes, {:.1} on average, in batches of {BATCH}{}: the crate's steps",
                 bytes as f64 / count as f64,
                 calls.said()
             );
-            let replacing = Replacement::new(replacement);
+            let replacing = replacement.map(Replacement::new);
             for pattern in patterns {
-                let regex = regex(pattern, false)?;
+                let regex = regex(pattern, replacement.is_none(), calls.cases())?;
                 let form = Form {
                     regex: &regex,
-                    replacing: Some(&replacing),
+                    replacing: replacing.as_ref(),
                     start: calls.start,
                     every: calls.every,
                 };
@@ -858,10 +881,16 @@ pub fn run(
                 let (byte, string) = a(found.steps);
                 let (replaced_byte, replaced_string) = a(replaced.steps);
                 let (search, replace) = form.names();
-                println!(
-                    "{pattern:?} by {replacement:?}: {search} {byte:.3} steps a byte, {string:.1} a string, {} words; {replace} {replaced_byte:.3} a byte, {replaced_string:.1} a string, {} words",
-                    found.words, replaced.words
-                );
+                match replacement {
+                    Some(replacement) => println!(
+                        "{pattern:?} by {replacement:?}: {search} {byte:.3} steps a byte, {string:.1} a string, {} words; {replace} {replaced_byte:.3} a byte, {replaced_string:.1} a string, {} words",
+                        found.words, replaced.words
+                    ),
+                    None => println!(
+                        "{pattern:?} as a filter: {search} {byte:.3} steps a byte, {string:.1} a string, {} words",
+                        found.words
+                    ),
+                }
                 // The budget of a call is charged the steps and the words.
                 let all = found.steps + found.words + replaced.steps + replaced.words;
                 println!(
@@ -888,7 +917,7 @@ pub fn run(
     let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
     let replacing = replacement.map(Replacement::new);
     for pattern in patterns {
-        let regex = regex(pattern, replacement.is_none())?;
+        let regex = regex(pattern, replacement.is_none(), calls.cases())?;
         let form = Form {
             regex: &regex,
             replacing: replacing.as_ref(),
@@ -1046,22 +1075,24 @@ pub fn copy(size: usize) -> Result<()> {
 /// The counts of a compiling and the core it began on.
 type Compiling = (Reading, Option<usize>);
 
-/// One compiling of `pattern` and `replacement`, `Regex::new` and
-/// `Replacement::new` as Tessera compiles them, read until its block of
-/// counts reads something, and the core it began on; `retries` counts
-/// the tries that read zero.
+/// One compiling of `pattern` read as `options` say, by
+/// `Regex::with_options`, and of `replacement`, none for a filter, by
+/// `Replacement::new`, as Tessera compiles them, read until its block of
+/// counts reads something, and the core it began on; `retries` counts the
+/// tries that read zero.
 fn compiling(
     counters: &Counters,
     pattern: &str,
-    replacement: &str,
+    options: Options,
+    replacement: Option<&str>,
     retries: &mut usize,
 ) -> Result<Compiling> {
     for _ in 0..TRIES {
         let core = pmu::cpu_number();
         let start = counters.read()?;
         let compiled = black_box((
-            Regex::new(black_box(pattern)),
-            Replacement::new(black_box(replacement)),
+            Regex::with_options(black_box(pattern), options),
+            replacement.map(|replacement| Replacement::new(black_box(replacement))),
         ));
         let end = counters.read()?;
         // Freed past the block: the count is of compiling alone.
@@ -1075,20 +1106,28 @@ fn compiling(
     bail!("the counters read zero {TRIES} times running")
 }
 
-/// The compiling of `pattern` and `replacement` that warms up, the
-/// compilings after it, each with the core it began on, and the tries
-/// that read zero.
+/// The compiling of `pattern`, read as `options` say, and `replacement`
+/// that warms up, the compilings after it, each with the core it began
+/// on, and the tries that read zero.
 fn compilings(
     counters: &Counters,
     pattern: &str,
-    replacement: &str,
+    options: Options,
+    replacement: Option<&str>,
     started: Instant,
 ) -> Result<(Compiling, Vec<Compiling>, usize)> {
-    Regex::new(pattern).with_context(|| format!("the crate refuses {pattern:?}"))?;
+    Regex::with_options(pattern, options)
+        .with_context(|| format!("the crate refuses {pattern:?}"))?;
     let mut retries = 0;
     let mut all = Vec::with_capacity(COMPILINGS + 1);
     for _ in 0..=COMPILINGS {
-        all.push(compiling(counters, pattern, replacement, &mut retries)?);
+        all.push(compiling(
+            counters,
+            pattern,
+            options,
+            replacement,
+            &mut retries,
+        )?);
         within(started)?;
     }
     // The first warms the caches and the predictors up. It is printed
@@ -1100,10 +1139,11 @@ fn compilings(
 /// The lines of a pattern's compilings, `readings` not empty: the medians
 /// of a compiling's cycles and instructions, the least and the most
 /// cycles, and each reading's cycles with the core it began on, after
-/// those of the `first`, which warmed up.
+/// those of the `first`, which warmed up; a pattern without a
+/// replacement is a filter's.
 fn compiled(
     pattern: &str,
-    replacement: &str,
+    replacement: Option<&str>,
     first: &Compiling,
     readings: &[Compiling],
     retries: usize,
@@ -1115,8 +1155,11 @@ fn compiled(
         .iter()
         .map(|(reading, core)| format!("{} (core {core:?})", reading.cycles))
         .collect();
+    let what = replacement.map_or("as a filter".into(), |replacement| {
+        format!("by {replacement:?}")
+    });
     format!(
-        "{pattern:?} by {replacement:?}:\n  \
+        "{pattern:?} {what}:\n  \
          compiling    {} cycles and {} instructions, the medians; cycles from {} to {}\n  \
          the readings, cycles: {} (core {:?}) to warm up, then {}; {retries} blocks run again",
         median(cycles.clone()),
@@ -1130,19 +1173,35 @@ fn compiled(
 }
 
 /// Counts the cycles and instructions of compiling each pattern with
-/// `replacement` as Tessera compiles them, with no file.
-pub fn compile(patterns: &[String], replacement: &str) -> Result<()> {
+/// `replacement` as Tessera compiles them, or without one as a filter's,
+/// without its groups, and with `cases` without regard to case under
+/// that collation, with no file.
+pub fn compile(
+    patterns: &[String],
+    replacement: Option<&str>,
+    cases: Option<(&str, Cases<'_>)>,
+) -> Result<()> {
     let started = Instant::now();
     // The crate's count of steps rides in this build's code.
     if cfg!(feature = "steps") {
         bail!("this build counts steps: build without --features steps to count cycles");
     }
     let counters = Counters::open()?;
+    let options = options(replacement.is_none(), cases.map(|(_, cases)| cases));
+    let what = if replacement.is_some() {
+        "Regex::with_options with the groups and Replacement::new"
+    } else {
+        "Regex::with_options without the groups"
+    };
+    let case = cases.map_or(String::new(), |(collation, _)| {
+        format!(", without regard to case under {collation}")
+    });
     println!(
-        "Regex::new and Replacement::new as Tessera compiles them; the medians of {COMPILINGS} readings after one"
+        "{what} as Tessera compiles them{case}; the medians of {COMPILINGS} readings after one"
     );
     for pattern in patterns {
-        let (first, readings, retries) = compilings(&counters, pattern, replacement, started)?;
+        let (first, readings, retries) =
+            compilings(&counters, pattern, options, replacement, started)?;
         println!(
             "{}",
             compiled(pattern, replacement, &first, &readings, retries)
@@ -1266,10 +1325,14 @@ mod tests {
             "[0-9]{3}",
             r"^https?://(?:www\.)?([^/]+)/.*$",
         ] {
-            assert_eq!(regex(pattern, true).unwrap().groups(), 0, "{pattern:?}");
+            assert_eq!(
+                regex(pattern, true, None).unwrap().groups(),
+                0,
+                "{pattern:?}"
+            );
         }
-        assert!(regex(capture, false).is_err());
-        assert!(regex(r"(a)\1", true).is_err());
+        assert!(regex(capture, false, None).is_err());
+        assert!(regex(r"(a)\1", true, None).is_err());
     }
 
     /// The parts are the strings with a match and the others, each in the
@@ -1288,7 +1351,7 @@ mod tests {
             .collect();
         let haystacks: Vec<&[u8]> = values.iter().map(String::as_bytes).collect();
         let (matching, others) =
-            split(&regex("a", true).unwrap(), &haystacks, Instant::now()).unwrap();
+            split(&regex("a", true, None).unwrap(), &haystacks, Instant::now()).unwrap();
         let with = |a: bool| -> Vec<&[u8]> {
             haystacks
                 .iter()
@@ -1361,14 +1424,77 @@ mod tests {
         }
     }
 
+    /// A filter's steps over a file of a few lines, with regard to case
+    /// and without it by the rules of `C`: those the crate counts for the
+    /// same `find_batch`, the same strings matched, none of a replacement;
+    /// and at a budget of half the batch's work, two calls; at one step,
+    /// after the call over all four, a call over each string alone, the two
+    /// that match given up and the two others finished, the search of the
+    /// literals refusing them at once: five calls; and over three strings
+    /// that match, each given up after the first call: four.
+    #[cfg(feature = "steps")]
+    #[test]
+    fn the_steps_of_a_filter_with_and_without_case() {
+        use pg_regex::count::{Count, counted};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("u.txt");
+        std::fs::write(
+            &path,
+            "https://www.site1.ru/photo/news-item/x.html\nhttp://site2.ru/video/a\n\
+             https://site3.ru/blog/b\nhttp://www.site4.ru/shop/photos\n",
+        )
+        .unwrap();
+        let strings = lines(&path, 10, Instant::now()).unwrap();
+        let haystacks = strings.slices();
+        let rows: Vec<_> = ('\u{1}'..='\u{7f}')
+            .map(|c| (c, c.to_ascii_lowercase(), c.to_ascii_uppercase()))
+            .collect();
+        let c = Cases::new(&rows).unwrap();
+        let mut matched = Vec::new();
+        for (pattern, cases) in [("/(?:photo|video)/", None), ("/(?:PHOTO|VIDEO)/", Some(c))] {
+            let regex = regex(pattern, true, cases).unwrap();
+            let form = Form {
+                regex: &regex,
+                replacing: None,
+                start: 0,
+                every: false,
+            };
+            let (meter, tally) = steps(&form, &haystacks, None, Instant::now()).unwrap();
+            assert_eq!(tally, took(1, 0, 0), "{pattern:?}");
+            assert_eq!(meter.replaced, Count::default(), "{pattern:?}");
+            let mut scratch = vec![0; Regex::scratch_words(64)];
+            let mut answers = [Captures::default(); 4];
+            let (done, count) = counted(|| {
+                regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX })
+            });
+            assert_eq!(done.unwrap(), 4);
+            assert_eq!(meter.found, count, "{pattern:?}");
+            assert!(count.steps > 0);
+            matched.push(answers.map(|answer| answer.matched()));
+            let all = count.steps + count.words;
+            let mut room = Room::new(&haystacks);
+            let mut by = |budget| calls(&mut Plain, &form, &haystacks, &mut room, budget).unwrap();
+            assert_eq!(by(Some(all)), took(1, 0, 0), "{pattern:?}");
+            assert_eq!(by(Some(all / 2)), took(2, 0, 0), "{pattern:?}");
+            assert_eq!(by(Some(1)), took(5, 0, 2), "{pattern:?}");
+            let three = [haystacks[0]; 3];
+            let mut room = Room::new(&three);
+            assert_eq!(
+                calls(&mut Plain, &form, &three, &mut room, Some(1)).unwrap(),
+                took(4, 0, 3),
+                "{pattern:?}"
+            );
+        }
+        assert_eq!(matched, [[true, true, false, false]; 2]);
+    }
+
     /// The first match by a budget of a call. Without one, or with the
     /// steps of the whole batch, one call. With the steps of one string's
-    /// search and sizing, every string answered, so each call takes a new
-    /// budget and so does its write, as the search leaves none; the search
-    /// of the second string spends the rest, so each call over several
-    /// strings finishes none and is followed by one over its first alone,
-    /// and the last string takes one. With one step, every string given
-    /// up, as no call over it alone finishes it.
+    /// search and sizing, every string answered: the search of the second
+    /// string spends the rest, so the call over all five finishes none,
+    /// and each string then takes a call over it alone, six calls. With
+    /// one step, every string given up after the call over it alone.
     #[test]
     fn a_budget_of_the_first_match() {
         let regex = Regex::new(PATTERNS[0]).unwrap();
@@ -1392,8 +1518,8 @@ mod tests {
         let mut by = |budget| calls(&mut Plain, &form, &strings, &mut room, budget).unwrap();
         assert_eq!(by(None), took(1, 0, 0));
         assert_eq!(by(Some(5 * one)), took(1, 0, 0));
-        assert_eq!(by(Some(one)), took(9, 0, 0));
-        assert_eq!(by(Some(1)), took(9, 0, 5));
+        assert_eq!(by(Some(one)), took(6, 0, 0));
+        assert_eq!(by(Some(1)), took(6, 0, 5));
     }
 
     /// The first match from a start by a budget of a call, as Tessera
@@ -1404,8 +1530,8 @@ mod tests {
     /// of two strings and a step, two strings a call, the third and fourth
     /// a part whose search runs out, and the last alone: three calls. With
     /// one step, every string given up after one call, as the first string
-    /// of each spent a whole budget alone; the find of today calls again
-    /// over it alone.
+    /// of each spent a whole budget alone; the find of today, after its
+    /// call over all five, calls over each string alone.
     #[test]
     fn a_budget_of_the_first_match_from_a_start() {
         let regex = Regex::new("[a-z]+").unwrap();
@@ -1437,7 +1563,7 @@ mod tests {
         assert_eq!(&room.buffer[..written.len()], written);
         let today = Form { start: 0, ..form };
         let mut by = |budget| calls(&mut Plain, &today, &strings, &mut room, budget).unwrap();
-        assert_eq!(by(Some(1)), took(9, 0, 5));
+        assert_eq!(by(Some(1)), took(6, 0, 5));
     }
 
     /// Every match by a budget of a call. Without one, or with the steps
@@ -1542,7 +1668,7 @@ mod tests {
             reading(200, 80, None),
         ];
         assert_eq!(
-            compiled("a+", r"\1", &reading(900, 99, Some(1)), &readings, 2),
+            compiled("a+", Some(r"\1"), &reading(900, 99, Some(1)), &readings, 2),
             r#""a+" by "\\1":
   compiling    200 cycles and 80 instructions, the medians; cycles from 100 to 300
   the readings, cycles: 900 (core Some(1)) to warm up, then 300 (core Some(4)), 100 (core Some(5)), 200 (core None); 2 blocks run again"#

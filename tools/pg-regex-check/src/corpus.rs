@@ -155,7 +155,7 @@ impl Asked<'_> {
 }
 
 /// `name` quoted as an identifier of SQL.
-fn identifier(name: &str) -> String {
+pub fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
@@ -798,7 +798,7 @@ pub fn derived_cases(
 /// the lower case the one that is lower case in Unicode, as the crate
 /// reads them as one set; one, that one twice; none, [`NO_CASE`] twice.
 /// None for more than two, which PostgreSQL's `allcases` never gives.
-fn case_row(c: char, mut found: Vec<char>) -> Option<(char, char, char)> {
+pub fn case_row(c: char, mut found: Vec<char>) -> Option<(char, char, char)> {
     found.sort_unstable_by_key(|&d| (!d.is_lowercase(), d));
     match found[..] {
         [] => Some((c, NO_CASE, NO_CASE)),
@@ -835,6 +835,15 @@ pub fn case_strings() -> Vec<String> {
     all
 }
 
+/// The characters of the patterns and the strings of a world of case.
+pub fn case_characters() -> BTreeSet<char> {
+    case_world()
+        .iter()
+        .chain(&case_strings())
+        .flat_map(|text| text.chars())
+        .collect()
+}
+
 /// A file of a world of case under `collation`: a line `collation`; a
 /// line `strings`, the strings of the world joined by tabs; a line
 /// `cases` for each row of the cases derived among the characters of the
@@ -846,12 +855,7 @@ pub fn case_strings() -> Vec<String> {
 fn case_file(client: &mut Client, collation: &str) -> Result<String> {
     let strings = case_strings();
     let patterns = case_world();
-    let characters: BTreeSet<char> = patterns
-        .iter()
-        .chain(&strings)
-        .flat_map(|text| text.chars())
-        .collect();
-    let rows = derived_cases(client, collation, &characters)?;
+    let rows = derived_cases(client, collation, &case_characters())?;
     let mut text = header(
         &format!("the world of case under the collation {collation}"),
         &[
