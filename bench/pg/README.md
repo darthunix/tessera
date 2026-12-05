@@ -295,21 +295,23 @@ query down, and where it can, does it speed one up.
   columns of 250 000 rows; `bench_mixed`, strings and integers with
   NULLs, 500 000 rows; and the family's own `bench_copy_urls`, the URLs
   of the regexp family's table, 200 000 rows, with Snappy and
-  uncompressed (`urls_plain_*`); and `narrow_half`, the half of
-  `bench_narrow`'s rows a filter keeps, which Tessera's nodes run. A
-  statement runs through a function, `bench_exec`, so that a count of
-  `pg_pmu`, which `EXPLAIN` gives a call of and no utility statement,
-  counts it whole: its planning, the reading of the rows, the writing
-  of the file and, for Parquet, its syncs. The files are written in the
-  data directory, each run over the last; `sizes.txt` holds their
+  uncompressed (`urls_plain_*`); the family's own `bench_copy_codes`, a
+  million rows of 10, 1 000 and 100 000 integers in turn and 1 000
+  strings, whose dictionaries pay (`codes_table`); and `narrow_half`,
+  the half of `bench_narrow`'s rows a filter keeps, which Tessera's
+  nodes run. A statement runs through a function, `bench_exec`, so that
+  a count of `pg_pmu`, which `EXPLAIN` gives a call of and no utility
+  statement, counts it whole: its planning, the reading of the rows, the
+  writing of the file and, for Parquet, its syncs. The files are written
+  in the data directory, each run over the last; `sizes.txt` holds their
   sizes and `plans.txt` the plans of the queries. One warm-up and five
   repetitions by default (`-v warmups=`, `REPETITIONS`), so that a run
-  of both modes stays within five minutes. A ratio below one is the
-  win. With `WRITER=duckdb`, pg_duckdb writes mode on's files instead,
-  one thread and no workers, so that its counts stand beside the
-  module's: the cluster is made and measured by a PostgreSQL that has
-  pg_duckdb installed (`PG_CONFIG`), with `EXTRA_PRELOAD=pg_duckdb` in
-  both steps, so that the server preloads it after Tessera's modules.
+  of both modes stays within five minutes. A ratio below one is the win.
+  With `WRITER=duckdb`, pg_duckdb writes mode on's files instead, one
+  thread and no workers, so that its counts stand beside the module's:
+  the cluster is made and measured by a PostgreSQL that has pg_duckdb
+  installed (`PG_CONFIG`), with `EXTRA_PRELOAD=pg_duckdb` in both steps,
+  so that the server preloads it after Tessera's modules.
 - **anyagg** (`anyagg.sql`): aggregates that `TessAgg` computes through
   the core's transition and final functions over the batches, or folds
   itself: without `GROUP BY`, `max` of text, `sum` and `avg` of int8,

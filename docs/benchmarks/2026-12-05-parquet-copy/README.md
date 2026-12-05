@@ -18,6 +18,11 @@ sizes of the files stand beside them.
   as the commit that holds this record leaves them, which the runs'
   `source.txt` shows as changed files beside that head. A merge by
   rebase gives the commits other ids.
+- **The recount** after the writer chose its dictionaries, by `cargo
+  ab`: the base the release build of `de15a006`, "parquet-copy 4.2",
+  the candidate that of `faf35bc4`, "parquet-copy 4.3: a dictionary
+  where the first rows repeat", with the family's case `codes` as the
+  commit that holds the recount leaves it, which both sides ran.
 - **PostgreSQL** 19rc2 at `e2b2267d`, the revision of CI, release,
   without LLVM, with pg_pmu at `ecf99a7`, built for this count in the
   worktree's `target/pg19`.
@@ -229,11 +234,118 @@ case that already takes half of CSV's cycles and 0.63 of pg_duckdb's:
 below the few per cent `docs/measuring.md` drops, so no entry of the
 roadmap.
 
+## After the dictionary's choice
+
+The count above made the writer choose a column's dictionary from its
+first 8,192 rows: a column whose values there are more than seven
+eighths distinct is written plainly. The family gained `codes_table`,
+`bench_copy_codes`: a million rows of 10, 1,000 and 100,000 integers in
+turn and 1,000 strings, whose dictionaries pay. `cargo ab measure
+--counters --cycles --rounds 2 --repetitions 11` ran the base and the
+candidate in turn, twice each, and `--counters --rounds 1` counted the
+instructions ([runs/ab-cycles-report.md](runs/ab-cycles-report.md),
+[runs/ab-instructions-report.md](runs/ab-instructions-report.md)).
+
+The threshold of the recount's plan: no case takes more cycles than at
+the base beyond the control's move, and the file of `codes` grows by no
+more than its column of 100,000 values written plain. Both hold. Every
+case of integers takes fewer cycles, and the URLs, whose column the
+writer now writes plainly from the start, a few per cent fewer.
+
+Cycles a row, the mean of the two runs' medians a side; "CSV" is mode
+off of the candidate's runs, pg_duckdb's from the count above and, for
+`codes`, from `pg-copy-Y3Xgxj`; lower is better:
+
+| case | base | candidate | CSV | pg_duckdb | to CSV | to pg_duckdb |
+|---|--:|--:|--:|--:|--:|--:|
+| `narrow_table` | 496 | 300 | 881 | 420 | 0.34 | 0.72 |
+| `narrow_query` | 492 | 303 | 880 | 420 | 0.34 | 0.72 |
+| `narrow_plain_table` | 489 | 290 | 877 | 412 | 0.33 | 0.70 |
+| `narrow_plain_query` | 481 | 301 | 890 | 415 | 0.34 | 0.73 |
+| `narrow_half` | 549 | 352 | 950 | 728 | 0.37 | 0.48 |
+| `wide_table` | 7 183 | 2 790 | 4 813 | 2 539 | 0.58 | 1.10 |
+| `wide_query` | 7 231 | 2 726 | 5 121 | 2 538 | 0.53 | 1.07 |
+| `mixed_table` | 743 | 564 | 751 | 844 | 0.75 | 0.67 |
+| `mixed_query` | 731 | 570 | 822 | 839 | 0.69 | 0.68 |
+| `urls_table` | 672 | 659 | 583 | 787 | **1.13** | 0.84 |
+| `urls_query` | 667 | 661 | 573 | 776 | **1.15** | 0.85 |
+| `urls_plain_table` | 287 | 277 | 584 | 444 | 0.47 | 0.62 |
+| `urls_plain_query` | 281 | 276 | 581 | 450 | 0.48 | 0.61 |
+| `codes_table` | 307 | 279 | 486 | 366 | 0.57 | 0.76 |
+
+Runs: base `pg-copy-CdWoOx` and `pg-copy-MWSQ22`, candidate
+`pg-copy-PaZTm6` and `pg-copy-XejqjJ`. Against the base, by the least
+count and by the median, `wide` takes 0.37 to 0.39 of its cycles,
+`narrow` 0.59 to 0.64, `mixed` 0.76 to 0.78, `codes` 0.91 to 0.93, the
+URLs 0.95 to 0.99; the control, CSV's `COPY` in mode off, moved by 0.80
+to 1.00, most on the URLs, as in the count above. Only the URLs with
+Snappy stay past the core's CSV, by the cost of compression, as above.
+
+Instructions, from `pg-copy-Zq1tyl` (base) and `pg-copy-lEedc2`
+(candidate), the control at 1.000 to 1.003: `wide` 0.42 of the base's,
+`narrow` 0.74 to 0.77, `mixed` 0.85, `codes` 0.93, the URLs with Snappy
+1.00 to 1.01. The URLs uncompressed run 3 per cent more, 7.5 M a
+statement, with 2 to 5 per cent fewer cycles. The profile below puts
+the count of distinct values, which sorts the first 8,192 URLs once a
+statement, at 0.7 per cent of the samples; it does not place the rest.
+The likely place, not checked, is the plain encoding of the first
+14,000 URLs, which the dictionary took before it fell back. Against
+the core's CSV the candidate runs 0.30 to 0.41 of its instructions in
+`narrow`, `wide` and `urls_plain`, 0.58 to 0.68 in `mixed`, `urls` and
+`codes`; against pg_duckdb's, 0.39 to 0.82.
+
+The sizes of the files in megabytes, each case's last file of the
+candidate; the base's from the count above:
+
+| case | base | candidate | pg_duckdb |
+|---|--:|--:|--:|
+| `narrow` | 73.1 | 64.1 | 64.0 |
+| `narrow_half` | 36.5 | 32.0 | 32.0 |
+| `wide` | 89.5 | 60.1 | 60.0 |
+| `mixed` | 14.0 | 12.0 | 12.1 |
+| `urls` | 9.2 | 9.1 | 9.1 |
+| `urls_plain` | 15.5 | 15.5 | 15.5 |
+| `codes` | 2.8 | 4.3 | 4.4 |
+
+The footer of `codes`, read by DuckDB's `parquet_metadata`, gives a
+dictionary to the columns of 10 and 1,000 integers and of 1,000
+strings, and none to the column of 100,000 integers in turn, whose
+first 8,192 rows are all distinct: 4.0 MB plain, where its dictionary
+took some 2.5. DuckDB writes it plainly too, as more than a fifth of a
+group of 122,880 rows is distinct there.
+
+The times were not taken again: the times above are the base's.
+
+**Where the time goes now.** The profiles of the candidate
+([profile-after-narrow.txt](profile-after-narrow.txt),
+[profile-after-wide.txt](profile-after-wide.txt),
+[profile-after-urls.txt](profile-after-urls.txt),
+[profile-after-urls-plain.txt](profile-after-urls-plain.txt),
+[profile-after-codes.txt](profile-after-codes.txt)) split their
+samples so, in
+per cent of each profile, a frame counted with all it calls:
+
+| case | scan | receiver | Arrow | encoding | I/O |
+|---|--:|--:|--:|--:|--:|
+| `narrow` | 25 | 17 | 15 | 36 | 6 |
+| `wide` | 35 | 13 | 14 | 30 | 6 |
+| `codes` | 21 | 14 | 13 | 44 | 2 |
+| `urls_plain` | 14 | 10 | 9 | 35 | 29 |
+| `urls` | 7 | 5 | 3 | 72 | 7 |
+
+"scan" is the Tessera scan and the executor under the receiver;
+"receiver" the module's copies of the rows into a portion; "Arrow"
+`datum-arrow`'s conversion of a portion into arrays; "encoding" the
+`parquet` crate's encoders, statistics and compression, Snappy 58 per
+cent of `urls`; "I/O" `write`, `fsync`, `rename` and the freeing of the
+file the rename replaces, which the loop that overwrites one file
+makes large in `urls_plain`. The rest, a few per cent, is the
+executor's own.
+
 ## What the profiles name
 
-- **A dictionary only where it pays**: the maintainer had it fixed in
-  the same change, the writer choosing a column's dictionary from its
-  first rows, and counted again.
+- **A dictionary only where it pays**: fixed in the same change, as
+  above.
 
 ## Files
 
@@ -244,4 +356,13 @@ roadmap.
 - [profile-wide.txt](profile-wide.txt),
   [profile-narrow.txt](profile-narrow.txt),
   [profile-urls-plain.txt](profile-urls-plain.txt): the functions on
-  top of the stacks.
+  top of the stacks at the count;
+  [profile-after-wide.txt](profile-after-wide.txt),
+  [profile-after-narrow.txt](profile-after-narrow.txt),
+  [profile-after-urls.txt](profile-after-urls.txt),
+  [profile-after-urls-plain.txt](profile-after-urls-plain.txt),
+  [profile-after-codes.txt](profile-after-codes.txt): the same after
+  the dictionary's choice.
+- [runs/ab-cycles-report.md](runs/ab-cycles-report.md),
+  [runs/ab-instructions-report.md](runs/ab-instructions-report.md):
+  the recount's reports of `cargo ab`.

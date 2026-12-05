@@ -1,0 +1,6 @@
+    test     | mode |  bytes   
+-------------+------+----------
+ codes_table | on   |  4382840
+ codes_table | off  | 20668900
+(2 rows)
+

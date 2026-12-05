@@ -1,0 +1,62 @@
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
+ Custom Scan (TessHeapScan) on public.bench_copy_urls (actual rows=200000.00 loops=1)
+   Output: u
+   Batch Size: 64
+   Batches: 5203
+   Pages: 2602
+   Deformed Datums: 200000
+   Restarted Datums: 0
+(7 rows)
+
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Custom Scan (TessHeapScan) on public.bench_mixed (actual rows=500000.00 loops=1)
+   Output: a, b, c, d, e, f
+   Batch Size: 64
+   Batches: 9091
+   Pages: 4546
+   Deformed Datums: 3000000
+   Restarted Datums: 0
+(7 rows)
+
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
+ Custom Scan (TessHeapScan) on public.bench_narrow (actual rows=2000000.00 loops=1)
+   Output: c1, c2, c3, c4, c5, c6, c7, c8
+   Batch Size: 64
+   Batches: 44117
+   Pages: 14706
+   Deformed Datums: 16000000
+   Restarted Datums: 0
+(7 rows)
+
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Custom Scan (TessFilter) on public.bench_narrow (actual rows=1000000.00 loops=1)
+   Output: c1, c2, c3, c4, c5, c6, c7, c8
+   Batch Filter: ((bench_narrow.c1 % 2) = 0)
+   Rows Removed by Batch Filter: 1000000
+   Input Batches: 44117
+   Input Rows: 2000000
+   Output Rows: 1000000
+   ->  Custom Scan (TessHeapScan) on public.bench_narrow (actual rows=2000000.00 loops=1)
+         Output: c1, c2, c3, c4, c5, c6, c7, c8
+         Batch Size: 64
+         Batches: 44117
+         Pages: 14706
+         Deformed Datums: 9000000
+         Restarted Datums: 0
+(14 rows)
+
+                                                                                                                                                 QUERY PLAN                                                                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessHeapScan) on public.bench_wide (actual rows=250000.00 loops=1)
+   Output: c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32, c33, c34, c35, c36, c37, c38, c39, c40, c41, c42, c43, c44, c45, c46, c47, c48, c49, c50, c51, c52, c53, c54, c55, c56, c57, c58, c59, c60
+   Batch Size: 64
+   Batches: 8334
+   Pages: 8334
+   Deformed Datums: 15000000
+   Restarted Datums: 0
+(7 rows)
+

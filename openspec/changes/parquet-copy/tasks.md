@@ -157,7 +157,7 @@ The words used below:
       seven eighths distinct; the test of the scenario; the roadmap's
       entry `parquet-copy-dictionary-choice` removed. Check: `make
       rust-check`, the suites, `.github/scripts/check-specs.sh`
-- [ ] 4.4 The recount: the family's case `codes`, `cargo ab` against
+- [x] 4.4 The recount: the family's case `codes`, `cargo ab` against
       the count's commit, cycles and instructions, the files' sizes,
       pg_duckdb's cycles of `codes`; the record of the count updated.
       Check: the counts

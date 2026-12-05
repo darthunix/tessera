@@ -14,7 +14,10 @@ with the plans of the cases the README cites, newest first:
   `COPY` to Parquet, cycles, instructions, times and sizes, with
   profiles of three cases; 0.49 to 0.97 of CSV's cycles but for the
   wide table, 1.40 to 1.50, and the URLs with Snappy, 1.15 to 1.18;
-  Apple M5 Pro, PostgreSQL 19rc2.
+  then recounted by `cargo ab` after the writer chose its dictionaries
+  from the first rows, with a fourteenth case: the wide table 0.37 to
+  0.39 of its cycles before, 0.53 to 0.58 of CSV's, every case at most
+  CSV's but the URLs with Snappy; Apple M5 Pro, PostgreSQL 19rc2.
 - [2026-12-05, the forms of `regexp_replace` with the flag `g`, a
   start and a count in batches,
   `regexp-replace-forms`](2026-12-05-regexp-replace-forms/README.md):

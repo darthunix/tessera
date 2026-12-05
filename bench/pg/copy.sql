@@ -77,6 +77,15 @@ FROM generate_series(1, 200000) AS g,
                            'mail', 'maps', 'music', 'games', 'sport', 'auto',
                            'travel', 'weather'] AS w) AS words;
 VACUUM (ANALYZE) bench_copy_urls;
+-- The family's table of codes, made once: a million rows whose columns
+-- repeat, 10, 1 000 and 100 000 integers in turn and 1 000 strings, so
+-- that the dictionaries that pay are seen kept. The column of 100 000
+-- values in turn repeats only past the first rows the writer takes.
+CREATE TABLE IF NOT EXISTS bench_copy_codes AS
+SELECT g % 10 AS c10, g % 1000 AS c1000, g % 100000 AS c100k,
+       'code-' || g % 1000 AS s1000
+FROM generate_series(1, 1000000) AS g;
+VACUUM (ANALYZE) bench_copy_codes;
 
 \ir reading.sql
 
@@ -179,6 +188,8 @@ SELECT pg_temp.measure_pair('urls_plain_table', 'bench_copy_urls',
     ', COMPRESSION uncompressed', :warmups, :repetitions);
 SELECT pg_temp.measure_pair('urls_plain_query', '(SELECT * FROM bench_copy_urls)',
     ', COMPRESSION uncompressed', :warmups, :repetitions);
+-- Columns that repeat, a million rows.
+SELECT pg_temp.measure_pair('codes_table', 'bench_copy_codes', '', :warmups, :repetitions);
 
 \copy timings TO 'timings.csv' CSV HEADER
 
