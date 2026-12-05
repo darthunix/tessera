@@ -60,7 +60,7 @@ END $$;
 -- with flags, and substring by a pattern run in batches, and a slice of
 -- regexp_match's array and a subscript of an array no batch function
 -- makes row by row; and regexp_replace with g and with six arguments,
--- and regexp_like with flags, in batches.
+-- regexp_like with flags and ~*, in batches.
 SELECT cov_where(c) AS level, c AS condition
 FROM unnest(ARRAY[
     $$i4 > 10$$, $$i4 BETWEEN 10 AND 20$$, $$i4 IN (1, 5, 9)$$, $$i4 NOT IN (1, 5, 9)$$,
@@ -78,6 +78,7 @@ FROM unnest(ARRAY[
     $$t = 'name 5'$$, $$t <> 'name 5'$$, $$t IN ('name 1', 'name 2')$$,
     $$t COLLATE "C" > 'name 5'$$, $$t LIKE 'name 1%'$$, $$t LIKE '%99'$$,
     $$t LIKE '%9%'$$, $$t NOT LIKE '%9%'$$, $$t ILIKE 'NAME 1%'$$, $$t ~ '^name 1'$$,
+    $$t ~* '^NAME 1'$$,
     $$length(t) > 8$$, $$substring(t FROM 1 FOR 4) = 'name'$$, $$starts_with(t, 'name 1')$$,
     $$substring(t FROM 'e ([0-9]+)') = '15'$$, $$(regexp_match(t, 'e ([0-9]+)'))[1] = '15'$$,
     $$(regexp_match(t, 'E ([0-9]+)', 'i'))[1] = '15'$$,

@@ -2251,9 +2251,10 @@ SELECT regexp_crate_rows() = :crate_before AS core_computed;
 -- past a string's matches, empty flags and g, which a count overrides;
 -- the flags gc and cg, and c with a start and a count, which keep case;
 -- and a start and a count, then flags, given by a parameter of a generic
--- plan, NULL among them. The flags x, gx and in, the flags i and gi,
--- whose case does not matter, the flags i and n given by a parameter
--- after g, and a flag, a start and a count of a column go to the core's
+-- plan, NULL among them; the flags i and gi, whose case does not matter,
+-- given by a parameter in an entry of their own, the case being in the
+-- key. The flags x, gx and in, the flag n given by a parameter after g
+-- and i, and a flag, a start and a count of a column go to the core's
 -- function: the crate's count of rows stays. The core's
 -- errors of a start of 0, a count of -1, the flag z and flags that begin
 -- with a digit, with their hint, over rows and over a table of no row,
@@ -2441,9 +2442,9 @@ SELECT types_forms_turns('types_rflags', ARRAY['''i''', '''gi''']);
  same
 (1 row)
 
-SELECT regexp_crate_rows() = :crate_before AS core_computed;
- core_computed 
----------------
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+ crate_computed 
+----------------
  t
 (1 row)
 
@@ -2461,12 +2462,6 @@ RESET plan_cache_mode;
 -- Flags the core's function computes, and arguments of a column, which
 -- leave the expression to the core.
 SELECT regexp_crate_rows() AS crate_before \gset
-SELECT types_same($$SELECT regexp_replace(u, '[A-Z]+', '<\&>', 'i'), regexp_replace(u, 'S[A-Z]+', '<\&>', 'gi'), count(*) FROM types_re GROUP BY 1, 2$$);
- types_same 
-------------
- same
-(1 row)
-
 SELECT types_same($$SELECT regexp_replace(u, '[a-z] + # letters', '<\&>', 'x'), regexp_replace(u, '[a-z] + # letters', '<\&>', 'gx'), regexp_replace(u, '^[A-Z]+$', '<\&>', 2, 0, 'in'), count(*) FROM types_re GROUP BY 1, 2, 3$$);
  types_same 
 ------------
@@ -2591,10 +2586,10 @@ DROP TABLE types_re_given;
 -- with the core's function of three arguments a row at a time: over the
 -- 3000 rows of URLs, multibyte UTF-8, NULL rows and empty strings. Then
 -- the core's errors of g of both and of z of regexp_match, over rows and
--- over a table of no row, Tessera on and off. The flags x, n and in, i
--- and ci, whose case does not matter, and flags of a column go to the
--- core's function: the crate's count of rows stays. Last, flags given by
--- a parameter of a generic plan, c, i and n in turns.
+-- over a table of no row, Tessera on and off. The flags x, n and in, and
+-- flags of a column go to the core's function: the crate's count of rows
+-- stays. Last, flags given by a parameter of a generic plan, c, i and n
+-- in turns.
 EXPLAIN (COSTS OFF) SELECT id FROM types_re_mixed WHERE regexp_like(u, '^HTTPS?://(WWW\.)?SITE2', 'c');
                                  QUERY PLAN                                 
 ----------------------------------------------------------------------------
@@ -2745,14 +2740,13 @@ RESET tessera.enable;
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT types_filters_same(ARRAY[
     $$regexp_like(u, 'site 1 [0-9] # a host', 'x')$$, $$regexp_like(u, '^no url', 'n')$$,
-    $$regexp_like(u, '^NO URL', 'in')$$, $$regexp_like(u, 'SITE1[0-9]', 'i')$$,
-    $$regexp_like(u, 'SITE1', 'ci')$$]);
+    $$regexp_like(u, '^NO URL', 'in')$$]);
  types_filters_same 
 --------------------
  same
 (1 row)
 
-SELECT types_same($$SELECT regexp_match(u, 'site ([0-9]+) # a host', 'x'), (regexp_match(u, '^no (url)', 'n'))[1], (regexp_match(u, 'SITE([0-9]+)', 'in'))[1], regexp_match(u, 'SITE([0-9]+)', 'i'), count(*) FROM types_re GROUP BY 1, 2, 3, 4$$);
+SELECT types_same($$SELECT regexp_match(u, 'site ([0-9]+) # a host', 'x'), (regexp_match(u, '^no (url)', 'n'))[1], (regexp_match(u, 'SITE([0-9]+)', 'in'))[1], count(*) FROM types_re GROUP BY 1, 2, 3$$);
  types_same 
 ------------
  same
@@ -2821,6 +2815,159 @@ DEALLOCATE types_rlike_off;
 DEALLOCATE types_rmatch_on;
 DEALLOCATE types_rmatch_off;
 RESET plan_cache_mode;
+-- spec: regexp-functions/Filters without regard to case
+-- spec: regexp-functions/Matches and replacements without regard to case
+-- spec: regexp-functions/Collations of libc and the default
+-- Matching without regard to case in batches over Datum values, Tessera
+-- on against off, over the 3000 rows with URLs in capitals, with an
+-- initial capital and as they are, whose rows of no URL hold instead
+-- words of é, É, ı, İ, ſ, the Kelvin sign, ǅ, σ, ς, Σ and of i, I, s, S
+-- and k, NULL rows, empty strings and the long compressed value. Each
+-- query is computed first over a table of two rows, so that the crate
+-- computes the rows under test, which a build with assertions compares
+-- with the core's function under the call's collation a row at a time.
+-- The filters ~*, !~* and regexp_like with i and ci, of patterns of
+-- letters of both cases and of those letters, of ranges, single members
+-- and bracket expressions with ^, and of a quantified group that
+-- captures, and ~* and !~* of a char(n) column, under "C", "POSIX",
+-- ucs_basic, pg_c_utf8 and "und-x-icu"; regexp_match and its subscript
+-- with i, and regexp_replace with i, gi, ig and ic and with a start, a
+-- count and i, of patterns of both cases and beyond ASCII with groups
+-- and references to them, under "C" and pg_c_utf8; and ~*, regexp_match
+-- and regexp_replace with i, of patterns of i, I, é and ǅ, under the
+-- database's default collation and the collations of libc for a
+-- language and Turkish, en_US.UTF-8 and tr_TR.UTF-8, or C.UTF-8 where the
+-- machine lacks one, as tessera-crosscheck makes its lc. The crate's
+-- count of rows grows over each query under "C" and pg_c_utf8, the same
+-- on every machine and release.
+CREATE TABLE types_re_cases AS
+SELECT id, u, left(u, 30)::char(30) AS c
+FROM (SELECT id, CASE WHEN id % 11 = 3
+                      THEN (ARRAY['é', 'É', 'ı', 'İ', 'ſ', 'K', 'ǅ', 'σ', 'ς', 'Σ', 'i', 'I', 's', 'S',
+                                  'k', 'ǆ', 'Ǆ'])[id % 17 + 1] || 'ite' || id % 37 || ' Word ' || id
+                      ELSE u END AS u
+      FROM types_re_mixed) AS q;
+CREATE TABLE types_re_cwarm AS
+SELECT 0 AS id, u, u::char(30) AS c FROM (VALUES ('https://www.warm.ru/x'), ('')) AS v(u);
+ANALYZE types_re_cases, types_re_cwarm;
+DO $$ BEGIN CREATE COLLATION types_lc (provider = libc, locale = 'en_US.UTF-8');
+EXCEPTION WHEN OTHERS THEN CREATE COLLATION types_lc (provider = libc, locale = 'C.UTF-8');
+END $$;
+DO $$ BEGIN CREATE COLLATION types_tr (provider = libc, locale = 'tr_TR.UTF-8');
+EXCEPTION WHEN OTHERS THEN CREATE COLLATION types_tr (provider = libc, locale = 'C.UTF-8');
+END $$;
+-- Each query, its collation put for %1$s, over the table of two rows,
+-- then over the rows under test with Tessera on and off: for each
+-- collation, the queries whose results differ, or same, and, where
+-- counted, the queries whose rows the crate did not compute.
+CREATE FUNCTION types_ci_same(collations text[], queries text[], counted bool) RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    coll text;
+    query text;
+    before int8;
+    differ text;
+    core text;
+BEGIN
+    FOREACH coll IN ARRAY collations LOOP
+        differ := '';
+        core := '';
+        FOREACH query IN ARRAY queries LOOP
+            query := format(query, coll);
+            EXECUTE replace(query, 'types_re_cases', 'types_re_cwarm');
+            before := regexp_crate_rows();
+            IF types_same(query) <> 'same' THEN
+                differ := differ || query || ' ';
+            END IF;
+            IF counted AND regexp_crate_rows() = before THEN
+                core := core || query || ' ';
+            END IF;
+        END LOOP;
+        RETURN NEXT coll || ': ' || CASE WHEN differ = '' THEN 'same' ELSE 'differ: ' || differ END ||
+            CASE WHEN NOT counted THEN '' WHEN core = '' THEN ', by the crate'
+                 ELSE ', not by the crate: ' || core END;
+    END LOOP;
+END $$;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re_cases WHERE u COLLATE "C" ~* '^HTTPS?://(WWW\.)?SITE1' AND c COLLATE "C" !~* '^NO' AND regexp_like(u COLLATE "C", 'SITE', 'i');
+                                                                          QUERY PLAN                                                                           
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessFilter) on types_re_cases
+   Batch Filter: (((u)::text ~* '^HTTPS?://(WWW\.)?SITE1'::text) AND ((c)::character(30) !~* '^NO'::text) AND regexp_like((u)::text, 'SITE'::text, 'i'::text))
+   ->  Custom Scan (TessHeapScan) on types_re_cases
+(3 rows)
+
+EXPLAIN (COSTS OFF) SELECT (regexp_match(u COLLATE "C", '^(HTTPS?)://', 'i'))[1] AS k, regexp_replace(u COLLATE "C", 'SITE', '#', 'gi') AS r, count(*) FROM types_re_cases GROUP BY 1, 2;
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Group Key: (regexp_match((u)::text, '^(HTTPS?)://'::text, 'i'::text))[1], regexp_replace((u)::text, 'SITE'::text, '#'::text, 'gi'::text)
+   ->  Custom Scan (TessHeapScan) on types_re_cases
+(3 rows)
+
+-- The filters, for each collation.
+CREATE FUNCTION types_ci_filters() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s ~* '^HTTPS?://(WWW\.)?SITE1'$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s !~* 'Site[0-9]+\.Ru/'$q$,
+    $q$SELECT id FROM types_re_cases WHERE regexp_like(u COLLATE %1$s, 'ПРИМЕР[0-9]\.РФ/|КЛЮЧ-[0-3]', 'i')$q$,
+    $q$SELECT id FROM types_re_cases WHERE regexp_like(u COLLATE %1$s, '/[A-F][0-9]', 'ci')$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s ~* '^[^A-Z]ITE[0-9]'$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s ~* '[ſé]ITE|[İ]'$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s ~* 'É|ı|K'$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s !~* 'ǅ|[ǅ]|Σ'$q$,
+    $q$SELECT id FROM types_re_cases WHERE regexp_like(u COLLATE %1$s, 'ς|ſ', 'i')$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s ~* '(WWW\.)+SITE([0-9])*\.'$q$,
+    $q$SELECT id FROM types_re_cases WHERE c COLLATE %1$s ~* 'SITE1[0-9]* *$'$q$,
+    $q$SELECT id FROM types_re_cases WHERE c COLLATE %1$s !~* '^HTTPS?://'$q$] $f$;
+SELECT types_ci_same(ARRAY['"C"', 'pg_c_utf8'], types_ci_filters(), true);
+         types_ci_same         
+-------------------------------
+ "C": same, by the crate
+ pg_c_utf8: same, by the crate
+(2 rows)
+
+SELECT types_ci_same(ARRAY['"POSIX"', 'ucs_basic', '"und-x-icu"'], types_ci_filters(), false);
+   types_ci_same   
+-------------------
+ "POSIX": same
+ ucs_basic: same
+ "und-x-icu": same
+(3 rows)
+
+SELECT types_ci_same(ARRAY['"C"', 'pg_c_utf8'], ARRAY[
+    $q$SELECT regexp_match(u COLLATE %1$s, '^(HTTPS?)://(?:WWW\.)?([A-Z]+)([0-9]+)', 'i') AS k, count(*), sum(id) FROM types_re_cases GROUP BY 1$q$,
+    $q$SELECT (regexp_match(u COLLATE %1$s, 'ПРИМЕР([0-9])\.РФ/([0-9]+)', 'i'))[2] AS k, count(*) FROM types_re_cases GROUP BY 1$q$,
+    $q$SELECT id, regexp_match(u COLLATE %1$s, '([ſéK])ITE([0-9]+)', 'i') FROM types_re_cases OFFSET 0$q$,
+    $q$SELECT id FROM types_re_cases WHERE (regexp_match(u COLLATE %1$s, '([ſé])ITE([0-9]+)', 'i'))[2] = '1'$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, 'SITE([0-9]+)', '<\1>', 'i') AS k, count(*) FROM types_re_cases GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '[A-Zé]+', '#', 'gi') AS k, count(*) FROM types_re_cases GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '([ſÉK])(ITE)', '\2\1', 'ig') AS k, count(*) FROM types_re_cases GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, 'SITE', '\&!', 'ic') AS k, count(*) FROM types_re_cases GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '([A-Z])([0-9])', '\2\1', 3, 2, 'i') AS k, count(*) FROM types_re_cases GROUP BY 1$q$], true);
+         types_ci_same         
+-------------------------------
+ "C": same, by the crate
+ pg_c_utf8: same, by the crate
+(2 rows)
+
+SELECT types_ci_same(ARRAY['"default"', 'types_lc', 'types_tr'], ARRAY[
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s ~* 'I'$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s ~* 'iTE|é'$q$,
+    $q$SELECT id FROM types_re_cases WHERE u COLLATE %1$s !~* 'ǅ'$q$,
+    $q$SELECT regexp_match(u COLLATE %1$s, '([iéǅ])TE([0-9]+)', 'i') AS k, count(*) FROM types_re_cases GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '[IÉǅ]', '_', 'gi') AS k, count(*) FROM types_re_cases GROUP BY 1$q$], false);
+  types_ci_same  
+-----------------
+ "default": same
+ types_lc: same
+ types_tr: same
+(3 rows)
+
+DROP FUNCTION types_ci_same(text[], text[], bool);
+DROP FUNCTION types_ci_filters();
+DROP COLLATION types_lc;
+DROP COLLATION types_tr;
+DROP TABLE types_re_cases, types_re_cwarm;
 -- spec: regexp-functions/The budget's values
 -- spec: regexp-functions/The same results at any budget
 -- The setting tessera.regexp_call_budget: its default, 1, and 0 refused

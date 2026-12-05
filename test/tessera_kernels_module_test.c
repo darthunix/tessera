@@ -7,7 +7,10 @@
 #include "catalog/namespace.h"
 #include "catalog/pg_collation_d.h"
 #include "catalog/pg_type_d.h"
+#include "common/int.h"
 #include "fmgr.h"
+#include "lib/qunique.h"
+#include "mb/pg_wchar.h"
 #include "nodes/value.h"
 #include "utils/array.h"
 #include "lib/stringinfo.h"
@@ -18,6 +21,7 @@
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/syscache.h"
 #include "varatt.h"
 
 #include "tessera/bridge.h"
@@ -42,6 +46,8 @@ PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_budget);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_forms);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_crate_rows);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_given_up);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_case);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_turkish);
 
 static const TessFunctionRegistryOps *
 registry(void)
@@ -1580,8 +1586,9 @@ tessera_test_kernels_module_regexp_filter(PG_FUNCTION_ARGS)
 	/*
 	 * regexp_like(text, text, text) over the entry of the pattern without
 	 * flags: with flags that keep case, the crate's rows in either form;
-	 * with i, of a pattern of capitals, the core's function of three
-	 * arguments at every row. A call of two or four arguments is refused.
+	 * with i, the case in the key, an entry of its own, whose first rows the
+	 * core's function of three arguments computes. A call of two or four
+	 * arguments is refused.
 	 */
 	{
 		const TessFunction *flagged = regexp_filter_function(F_REGEXP_LIKE_TEXT_TEXT_TEXT);
@@ -1591,8 +1598,9 @@ tessera_test_kernels_module_regexp_filter(PG_FUNCTION_ARGS)
 			if (regexp_flags_call(flagged, &c, true, taken[0], keep[k], NULL) != REGEXP_COMPUTED ||
 				regexp_flags_call(flagged, &c, false, taken[0], keep[k], NULL) != REGEXP_COMPUTED)
 				elog(ERROR, "regexp test: %s with \"%s\" left rows to the core", taken[0], keep[k]);
-		if (regexp_flags_call(flagged, &c, true, "^HTTPS?://(WWW\\.)?[A-Z]+", "i", NULL) != 0)
-			elog(ERROR, "regexp test: a filter whose case does not matter computed by the crate");
+		if (regexp_flags_call(flagged, &c, true, taken[0], "i", NULL) != 0)
+			elog(ERROR, "regexp test: %s with \"i\" computed by the entry with regard to case",
+				 taken[0]);
 		if (!regexp_refused(flagged, &c, 2) || !regexp_refused(flagged, &c, 4) ||
 			!regexp_refused(functions[4], &c, 3))
 			elog(ERROR, "regexp test: a filter of a count of arguments not its own taken");
@@ -1692,9 +1700,9 @@ tessera_test_kernels_module_regexp_match(PG_FUNCTION_ARGS)
 	/*
 	 * regexp_match(text, text, text) over the entry of the pattern without
 	 * flags: with flags that keep case, alone and with its subscript, four
-	 * arguments, the crate's rows in either form; with i, of a pattern of
-	 * capitals, the core's function of three arguments, its flags among
-	 * them, at every row, and no row of the crate. Then the counts of
+	 * arguments, the crate's rows in either form; with i, alone and with its
+	 * subscript, the case in the key, an entry of its own, whose first rows
+	 * the core's function of three arguments computes. Then the counts of
 	 * arguments each form refuses: two or five of the form with flags,
 	 * four without, a subscript of substring.
 	 */
@@ -1708,9 +1716,10 @@ tessera_test_kernels_module_regexp_match(PG_FUNCTION_ARGS)
 				regexp_flags_call(flagged, &c, true, taken[1], keep[k], &two) != REGEXP_COMPUTED ||
 				regexp_flags_call(flagged, &c, false, taken[1], keep[k], &two) != REGEXP_COMPUTED)
 				elog(ERROR, "regexp test: %s with \"%s\" left rows to the core", taken[1], keep[k]);
-		if (regexp_flags_call(flagged, &c, true, "^(HTTPS?)://(?:WWW\\.)?([A-Z]+)", "i", NULL) != 0 ||
-			regexp_flags_call(flagged, &c, false, "^(HTTPS?)://(?:WWW\\.)?([A-Z]+)", "ci", &two) != 0)
-			elog(ERROR, "regexp test: a match whose case does not matter computed by the crate");
+		if (regexp_flags_call(flagged, &c, true, taken[1], "i", NULL) != 0 ||
+			regexp_flags_call(flagged, &c, false, taken[1], "ci", &two) != 0)
+			elog(ERROR, "regexp test: %s with \"i\" computed by the entry with regard to case",
+				 taken[1]);
 		if (!regexp_refused(flagged, &c, 2) || !regexp_refused(flagged, &c, 5) ||
 			!regexp_refused(function, &c, 4) || !regexp_refused(substring, &c, 3))
 			elog(ERROR, "regexp test: a match of a count of arguments not its own taken");
@@ -2600,4 +2609,386 @@ tessera_test_kernels_module_regexp_given_up(PG_FUNCTION_ARGS)
 
 	regexp_counts(counts);
 	PG_RETURN_INT64(counts[REGEXP_GIVEN_UP]);
+}
+
+/*
+ * The table of cases kernels/regexp.c builds for a pattern under a
+ * collation (regex_cases), from the library of tessera_kernels, which gives
+ * it to this module alone: false where Tessera does not give the crate the
+ * collation's cases.
+ */
+static bool
+regexp_cases(Oid collation, const char *pattern, uint32 (**rows)[3], Size *nrows)
+{
+	static bool (*cases_of) (Oid, const char *, int, uint32 (**)[3], Size *) = NULL;
+
+	if (cases_of == NULL)
+		cases_of = (bool (*) (Oid, const char *, int, uint32 (**)[3], Size *))
+			load_external_function("$libdir/tessera_kernels", "tess_regexp_test_cases", true, NULL);
+	return cases_of(collation, pattern, strlen(pattern), rows, nrows);
+}
+
+/*
+ * The characters of the worlds of case of pg-regex's corpus, a, A, é, É, s,
+ * S, ſ, k, the Kelvin sign, ǅ, ǆ, Ǆ, σ, ς and Σ, and the four of i, i, I, ı
+ * and İ: twelve beyond ASCII.
+ */
+static const char regexp_case_world[] = "aA\xc3\xa9\xc3\x89sS\xc5\xbfk\xe2\x84\xaa"
+"\xc7\x85\xc7\x86\xc7\x84\xcf\x83\xcf\x82\xce\xa3iI\xc4\xb1\xc4\xb0";
+#define REGEXP_CASE_WORLD_BEYOND_ASCII 12
+
+static int
+regexp_wchar_cmp(const void *a, const void *b)
+{
+	return pg_cmp_u32(*(const pg_wchar *) a, *(const pg_wchar *) b);
+}
+
+/* A character as a text value. */
+static Datum
+regexp_char(pg_wchar c)
+{
+	unsigned char bytes[8];
+
+	unicode_to_utf8(c, bytes);
+	return PointerGetDatum(cstring_to_text_with_len((char *) bytes, pg_utf_mblen(bytes)));
+}
+
+/*
+ * The table of cases kernels/regexp.c builds under collation for the
+ * characters of the worlds of case, against the core's own folding: for
+ * each character c of the table but U+0000, which no text holds, the quoted
+ * probe regexp_like(d COLLATE collation, c, 'iq') matches a character d
+ * exactly where d is c's lower or upper case of the table, d among the
+ * characters of the world, the 127 of ASCII and the cases of the table.
+ * The table holds the world and the 128 of ASCII, ascending. Of a
+ * collation whose cases Tessera does not give the crate, on PostgreSQL 18
+ * under ICU, no table, and nothing to compare.
+ */
+static void
+regexp_case_table(Oid collation, const char *name, bool given)
+{
+	uint32		(*rows)[3];
+	Size		nrows;
+	pg_wchar   *candidates;
+	int			ncandidates = 0;
+	Datum		flags = CStringGetTextDatum("iq");
+	Size		world = 0;
+
+	if (regexp_cases(collation, regexp_case_world, &rows, &nrows) != given)
+		elog(ERROR, "regexp test: under %s the table of cases %s", name,
+			 given ? "is not built" : "is built");
+	if (!given)
+		return;
+	/* The table's characters and cases, ASCII among them, but U+0000, with no repeat. */
+	candidates = palloc(3 * nrows * sizeof(pg_wchar));
+	for (Size i = 0; i < nrows; i++)
+	{
+		if (i > 0 && rows[i][0] <= rows[i - 1][0])
+			elog(ERROR, "regexp test: under %s the table of cases does not ascend", name);
+		for (int k = 0; k < 3; k++)
+			if (rows[i][k] != 0)
+				candidates[ncandidates++] = rows[i][k];
+		world += rows[i][0] >= 128;
+	}
+	if (nrows < 128 || rows[127][0] != 127 || world != REGEXP_CASE_WORLD_BEYOND_ASCII)
+		elog(ERROR, "regexp test: under %s the table of cases has %zu rows", name, nrows);
+	qsort(candidates, ncandidates, sizeof(pg_wchar), regexp_wchar_cmp);
+	ncandidates = qunique(candidates, ncandidates, sizeof(pg_wchar), regexp_wchar_cmp);
+	for (Size i = 1; i < nrows; i++)
+	{
+		Datum		pattern = regexp_char(rows[i][0]);
+
+		for (int k = 0; k < ncandidates; k++)
+		{
+			pg_wchar	d = candidates[k];
+			bool		core = DatumGetBool(DirectFunctionCall3Coll(regexp_like, collation,
+																	regexp_char(d), pattern,
+																	flags));
+
+			if (core != (d == rows[i][1] || d == rows[i][2]))
+				elog(ERROR, "regexp test: under %s U+%04X of the table has the cases U+%04X and "
+					 "U+%04X, and the core %s U+%04X", name, rows[i][0], rows[i][1], rows[i][2],
+					 core ? "matches" : "does not match", d);
+		}
+	}
+	pfree(candidates);
+	pfree(rows);
+}
+
+/*
+ * A collation of the test by its name, InvalidOid where it is missing. In
+ * CI (GITHUB_ACTIONS), whose jobs make every locale of the test, a missing
+ * collation, or one whose locale is not locale where locale is given, fails
+ * the test rather than leave a branch of the mapping untested.
+ */
+static Oid
+regexp_case_collation(const char *name, const char *locale)
+{
+	Oid			oid = get_collation_oid(list_make1(makeString(pstrdup(name))), true);
+	bool		ci = getenv("GITHUB_ACTIONS") != NULL;
+
+	if (!OidIsValid(oid))
+	{
+		if (ci)
+			elog(ERROR, "regexp test: the collation %s is missing", name);
+		return oid;
+	}
+	if (locale != NULL && ci)
+	{
+		HeapTuple	tuple = SearchSysCache1(COLLOID, ObjectIdGetDatum(oid));
+		char	   *collate;
+
+		if (!HeapTupleIsValid(tuple))
+			elog(ERROR, "cache lookup failed for collation %u", oid);
+		collate = TextDatumGetCString(SysCacheGetAttrNotNull(COLLOID, tuple,
+															 Anum_pg_collation_collcollate));
+		ReleaseSysCache(tuple);
+		if (strcmp(collate, locale) != 0)
+			elog(ERROR, "regexp test: the collation %s is of %s, not %s", name, collate, locale);
+	}
+	return oid;
+}
+
+/*
+ * One call of a step without regard to case over the column of the test,
+ * as Datum values or, bytes, in the bytes form, under collation, its
+ * scalars after the column, nargs arguments in all, with the subscript n
+ * where subscript is given, against the call's core function at every
+ * row, under the same collation, with every argument but the subscript:
+ * the rows a filter keeps, and of a value the bytes of each row's text or
+ * array, or of its element n, as array_get_element takes it. The rows the
+ * crate computed, from the cache's counts.
+ */
+static int64
+regexp_case_call(const TessFunction *function, const RegexpColumn *c, bool bytes, Oid collation,
+				 const Datum *scalars, int nargs, const int *subscript)
+{
+	bool		filter = function->kind == TESS_FUNCTION_PREDICATE;
+	int			own = subscript != NULL ? nargs - 1 : nargs;
+	TessFunctionArg args[6];
+	const TessBytesColumn *bytes_args[6] = {&c->bytes};
+	Datum		values[REGEXP_ROWS];
+	uint64		selection[REGEXP_WORDS] = {0};
+	uint64		present[REGEXP_WORDS] = {0};
+	TessRowMask rows = {REGEXP_ROWS, selection};
+	TessRowMask non_nulls = {REGEXP_ROWS, present};
+	TessFunctionCall call = TESS_STRUCT_INITIALIZER(TessFunctionCall);
+	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+	FmgrInfo	core;
+
+	Assert(nargs <= lengthof(args));
+	for (int row = 0; row < REGEXP_ROWS; row++)
+		if (row % 7 != 3)
+			selection[row / 64] |= UINT64CONST(1) << (row % 64);
+	for (int arg = 0; arg < nargs; arg++)
+	{
+		args[arg] = (TessFunctionArg) TESS_STRUCT_INITIALIZER(TessFunctionArg);
+		args[arg].scalar = arg == own ? Int32GetDatum(*subscript) : scalars[arg];
+	}
+	args[0].column = bytes ? NULL : &c->column;
+	call.function = function;
+	call.nargs = nargs;
+	call.args = args;
+	call.inputcollid = collation;
+	call.rows = &rows;
+	call.values = filter ? NULL : values;
+	call.non_nulls = filter ? NULL : &non_nulls;
+	call.context = CurrentMemoryContext;
+	call.status = &status;
+	if (bytes)
+		call.bytes = bytes_args;
+	regexp_counts(before);
+	if (function->evaluate(&call) != TESS_OK)
+		elog(ERROR, "regexp test: function %u of %s failed: %s", function->funcid,
+			 TextDatumGetCString(scalars[1]), status.message);
+	regexp_counts(after);
+	fmgr_info(function->funcid, &core);
+	for (int row = 0; row < REGEXP_ROWS; row++)
+	{
+		bool		taken = row % 7 != 3 && !c->isnull[row];
+		bool		core_null = true;
+		Datum		result = (Datum) 0;
+		bool		set;
+		LOCAL_FCINFO(fcinfo, 6);
+
+		if (taken)
+		{
+			InitFunctionCallInfoData(*fcinfo, &core, own, collation, NULL, NULL);
+			fcinfo->args[0].value = c->values[row];
+			fcinfo->args[0].isnull = false;
+			for (int arg = 1; arg < own; arg++)
+			{
+				fcinfo->args[arg].value = scalars[arg];
+				fcinfo->args[arg].isnull = false;
+			}
+			result = FunctionCallInvoke(fcinfo);
+			core_null = fcinfo->isnull;
+		}
+		if (filter)
+		{
+			set = (selection[row / 64] >> (row % 64) & 1) != 0;
+			if (set != (!core_null && DatumGetBool(result)))
+				elog(ERROR, "regexp test: function %u of %s, row %d %s, against the core's function",
+					 function->funcid, TextDatumGetCString(scalars[1]), row, set ? "kept" : "left");
+			continue;
+		}
+		if (subscript != NULL && !core_null)
+		{
+			int			element = *subscript;
+
+			result = array_get_element(result, 1, &element, -1, -1, false, TYPALIGN_INT,
+									   &core_null);
+		}
+		set = (present[row / 64] >> (row % 64) & 1) != 0;
+		if (set == core_null ||
+			(set && (VARSIZE_ANY_EXHDR(DatumGetPointer(values[row])) !=
+					 VARSIZE_ANY_EXHDR(DatumGetPointer(result)) ||
+					 memcmp(VARDATA_ANY(DatumGetPointer(values[row])),
+							VARDATA_ANY(DatumGetPointer(result)),
+							VARSIZE_ANY_EXHDR(DatumGetPointer(result))) != 0)))
+			elog(ERROR, "regexp test: function %u of %s, row %d differs from the core's function",
+				 function->funcid, TextDatumGetCString(scalars[1]), row);
+	}
+	return after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS];
+}
+
+/*
+ * The scenario "The rows the crate computes under a collation" of
+ * regexp-functions, the case in the contract's rule "The crate computes a
+ * taken pattern", and the table of cases. Over the column of the test whose
+ * rows 8, 18, ... hold strings of both cases and the letters whose cases
+ * differ by collation, under "C", pg_c_utf8, "und-x-icu" and kernels_lc,
+ * the collation of libc for a language that the suite makes, and with the
+ * setting at 1: the step of each function without regard to case, ~* and
+ * !~* of text and of char(n), regexp_like and regexp_match with i, the
+ * latter's subscript, and regexp_replace with i and gi, with a pattern of
+ * ASCII alone and one with é and ſ, is called once over the Datum values,
+ * whose rows the core computes first, then in the bytes form and as Datum
+ * values, every row against the core's function under the collation: the
+ * crate computes every row of both patterns, but on PostgreSQL 18 under
+ * ICU, whose entries are left to the core. Then the table of cases under
+ * each of them and kernels_tr, a Turkish collation of libc the suite makes
+ * where the machine has it (regexp_case_table). A collation missing is left
+ * out, but in CI (regexp_case_collation).
+ */
+Datum
+tessera_test_kernels_module_regexp_case(PG_FUNCTION_ARGS)
+{
+	/* With é, É, ſ, ǅ, σ, ς, Σ, İ, ı and the Kelvin sign. */
+	static const char *const words[] = {"HTTPS://WWW.SITE7.RU/\xc3\x89", "\xc5\xbfite-\xc3\xa9" "2",
+		"Site-\xc3\x89\xc5\xbfS", "\xc7\x85 \xcf\x83\xcf\x82 \xce\xa3",
+	"\xc4\xb0\xc4\xb1 iI \xe2\x84\xaa"};
+	static const struct
+	{
+		const char *name;
+		const char *locale;
+		bool		icu;
+	}			collations[] = {
+		{"C", NULL, false},
+		{"pg_c_utf8", NULL, false},
+		{"und-x-icu", NULL, true},
+		{"kernels_lc", "en_US.UTF-8", false},
+	};
+	static const char *const patterns[][3] = {
+		/* A filter's and a match's pattern, and a replacement's with its replacement. */
+		{"^HTTPS?://(WWW\\.)?SITE[0-9]", "^(HTTPS?)://(?:WWW\\.)?([A-Z]+)", "(SITE)([0-9]+)"},
+		/* ſ[A-Z]+|É[0-9], ([ſé])([A-Z]*) and [ſé]. */
+		{"\xc5\xbf[A-Z]+|\xc3\x89[0-9]", "([\xc5\xbf\xc3\xa9])([A-Z]*)", "[\xc5\xbf\xc3\xa9]"},
+	};
+	static const Oid filters[] = {F_TEXTICREGEXEQ, F_TEXTICREGEXNE, F_BPCHARICREGEXEQ,
+	F_BPCHARICREGEXNE};
+	const TessFunction *like = regexp_filter_function(F_REGEXP_LIKE_TEXT_TEXT_TEXT);
+	const TessFunction *match = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT_TEXT);
+	const TessFunction *replace = registry()->find(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT);
+	Datum		i = CStringGetTextDatum("i");
+	int			two = 2;
+	RegexpColumn c;
+	Oid			turkish;
+
+	init_regexp_column(&c);
+	for (int row = 8, k = 0; row < REGEXP_ROWS; row += 10, k++)
+	{
+		text	   *value = cstring_to_text(words[k % lengthof(words)]);
+
+		c.values[row] = PointerGetDatum(value);
+		c.data[row] = VARDATA(value);
+		c.lengths[row] = VARSIZE(value) - VARHDRSZ;
+	}
+	for (int k = 0; k < lengthof(collations); k++)
+	{
+		Oid			collation = regexp_case_collation(collations[k].name, collations[k].locale);
+		bool		given = !(collations[k].icu && PG_VERSION_NUM < 190000);
+
+		if (!OidIsValid(collation))
+			continue;
+		for (int p = 0; p < lengthof(patterns); p++)
+		{
+			Datum		filter[3] = {0, CStringGetTextDatum(patterns[p][0]), i};
+			Datum		matched[3] = {0, CStringGetTextDatum(patterns[p][1]), i};
+			Datum		replaced[4] = {0, CStringGetTextDatum(patterns[p][2]),
+			CStringGetTextDatum("<\\&>"), CStringGetTextDatum(p == 0 ? "i" : "gi")};
+			int64		rows = 0;
+			int			calls = 0;
+
+			/* The core's first rows of each entry, then the crate's. */
+			regexp_case_call(like, &c, false, collation, filter, 3, NULL);
+			regexp_case_call(match, &c, false, collation, matched, 3, NULL);
+			regexp_case_call(replace, &c, false, collation, replaced, 4, NULL);
+			for (int bytes = 0; bytes < 2; bytes++)
+			{
+				for (int f = 0; f < lengthof(filters); f++)
+					rows += regexp_case_call(regexp_filter_function(filters[f]), &c, bytes,
+											 collation, filter, 2, NULL);
+				rows += regexp_case_call(like, &c, bytes, collation, filter, 3, NULL);
+				rows += regexp_case_call(match, &c, bytes, collation, matched, 3, NULL);
+				rows += regexp_case_call(match, &c, bytes, collation, matched, 4, &two);
+				rows += regexp_case_call(replace, &c, bytes, collation, replaced, 4, NULL);
+				calls += lengthof(filters) + 4;
+			}
+			if (rows != (given ? calls * REGEXP_COMPUTED : 0))
+				elog(ERROR, "regexp test: under %s, %s: %lld rows by the crate of %d calls",
+					 collations[k].name, patterns[p][0], (long long) rows, calls);
+		}
+		regexp_case_table(collation, collations[k].name, given);
+	}
+	turkish = regexp_case_collation("kernels_tr", "tr_TR.UTF-8");
+	if (OidIsValid(turkish))
+		regexp_case_table(turkish, "kernels_tr", true);
+	PG_RETURN_BOOL(true);
+}
+
+/*
+ * The scenario "A Turkish default and a Turkish collation", in a database
+ * whose locale is libc's tr_TR.UTF-8: the table of cases under its default
+ * collation and under kernels_tr, a Turkish collation of libc, against the
+ * core's folding (regexp_case_table). With glibc's data, i pairs with I
+ * under the default collation, which keeps the rules of C up to 127, and
+ * with İ under kernels_tr.
+ */
+Datum
+tessera_test_kernels_module_regexp_turkish(PG_FUNCTION_ARGS)
+{
+	Oid			turkish = regexp_case_collation("kernels_tr", "tr_TR.UTF-8");
+
+	regexp_case_table(DEFAULT_COLLATION_OID, "the default collation", true);
+	if (!OidIsValid(turkish))
+		elog(ERROR, "regexp test: no collation kernels_tr in the Turkish database");
+	regexp_case_table(turkish, "kernels_tr", true);
+#ifdef __GLIBC__
+	{
+		uint32		(*rows)[3];
+		Size		nrows;
+
+		regexp_cases(DEFAULT_COLLATION_OID, "i", &rows, &nrows);
+		if (rows['i'][2] != 'I')
+			elog(ERROR, "regexp test: i upper-cases to U+%04X under the Turkish default",
+				 rows['i'][2]);
+		regexp_cases(turkish, "i", &rows, &nrows);
+		if (rows['i'][2] != 0x130)
+			elog(ERROR, "regexp test: i upper-cases to U+%04X under kernels_tr", rows['i'][2]);
+	}
+#endif
+	PG_RETURN_BOOL(true);
 }
