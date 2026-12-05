@@ -46,7 +46,7 @@ top.
 
 ## 5. The stress runs
 
-- [ ] 5.1 The nightly runs of the suites under `work_mem` of 64 kB,
+- [x] 5.1 The nightly runs of the suites under `work_mem` of 64 kB,
       under `debug_parallel_query=regress`, and of a part of them under
       `debug_discard_caches=1`, judged by their reports. Check: each
       run locally, its time
