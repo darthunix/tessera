@@ -893,7 +893,33 @@ regexp-functions.
   shares; and, as a new item, the strings given up by the calls of the
   first match, as back references would give them up. A third departure
   over this boundary, or a name of a function of regular expressions in
-  the compiler, calls for the diagnosis again.
+  the compiler, calls for the diagnosis again. The change
+  `regexp-case-insensitive` widened the promise of the flag to five
+  arguments of a function's own, one fewer than the calls the compiler
+  takes, for `regexp_match(text, text, text)`, and its task of the forms
+  with flags made this entry's diagnosis first: the boundary has not
+  worn. The compiler reads no count of a flagged function's own
+  arguments: `call_of` adds the subscript after the call's arguments,
+  and `analyze_args` bounds the list by `MAX_ARGS`, six, the same for
+  every function, so a call of three arguments of its own and the
+  subscript needs no change of `runtime/expr.c`. Neither the compiler
+  nor any other file of the runtime names a function of regular
+  expressions; the step of a function tells the subscript by its count
+  of arguments, and the dependency still runs from the steps to
+  `tessera/function.h`. The change touched the comment of the flag in
+  `tessera/function.h`, a promise of the C API that the forecast's item
+  of a subscript names, and the steps, by its item of the flags. The
+  diagnosis found one fact no document named: the filter of the
+  compiler took a predicate of exactly two arguments, so
+  `regexp_like(text, text, text)` registered as a predicate stayed a
+  row at a time. As the maintainer chose on 2026-12-05, the same task
+  widened the filter in `runtime/expr.c` to a predicate of one value
+  and scalars after it, up to the six arguments of any call, its rules
+  for two arguments kept and no function of regular expressions named:
+  a departure from the change's design, which had said `runtime/expr.c`
+  does not change, but within the forecast's words, "the count of
+  arguments the compiler of expressions takes, for a function of more".
+  The way refused: `regexp_like` with flags left to the core.
 - **Depends on:** nothing.
 - **Capabilities:** regexp-functions
 - **Size:** small.

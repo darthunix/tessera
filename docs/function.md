@@ -153,32 +153,42 @@ of the pattern and the replacement they share with `regexp_replace(text,
 text, text)`, as the core compiles the pattern alike for them: the step
 reads the flags, the start and the count for each batch, and the crate
 replaces the match the count names, or every match for a count of 0 and
-for the flag `g` without a count, searched from the start; flags other
-than empty and `g`, such as `i`, a start below 1 and a count below 0
-leave every row to the call's core function, `textregexreplace` or
+for the flag `g` without a count, searched from the start; the step
+reads the letters `g`, `i` and `c` of the flags, any number of each in
+any order, the last of `i` and `c` deciding whether case matters, as the
+core reads them, and any other letter, such as `x`, flags whose case
+does not matter, a start below 1 and a count below 0 leave every row to
+the call's core function, `textregexreplace` or
 `textregexreplace_extended`, which raises its errors, and so does a
 string whose matches pass its own budget of work in the crate; and
 under the same flag, as predicates with a column and a pattern that is
 not a column, `textregexeq` and `textregexne` (`~` and `!~` of text, so
 `SIMILAR TO` and `NOT SIMILAR TO` too), `bpcharregexeq` and
-`bpcharregexne` (of a bpchar with its trailing spaces) and
-`regexp_like(text, text)`: the crate compiles the pattern as the core
+`bpcharregexne` (of a bpchar with its trailing spaces),
+`regexp_like(text, text)` and `regexp_like(text, text, text)`, whose
+flags are not a column either and are read as those of `regexp_replace`
+but `g`, which leaves the rows to the core's `regexp_like` and its
+error: the crate compiles the pattern as the core
 compiles a filter's, its groups read as groups that do not capture, so
 that `(www\.)?` is taken, once the call's own core function has computed
 the setting's rows of the pattern as a filter, counted apart from its
 rows of `regexp_replace`, and narrows the rows a word at a time;
-`regexp_match(text, text)` with a column and a pattern that is not a
-column, as a value of `text[]` under the same flag: the crate compiles
-the pattern with its groups once `regexp_match_no_flags` has computed
-the setting's rows of it as a match, counted apart from its other uses,
-and gives a word's bounds of the pieces, from which the step makes each
-matched row's array by `construct_md_array`, as the core makes it, and
-`NULL` for a row without a match; with `TESS_FUNCTION_SUBSCRIPT`, its
-subscript by a constant, `(regexp_match(s, p))[n]`, as a value of
-`text`, for which the step copies the text of piece `n` of each matched
-row once into the call's memory, with no array, and gives `NULL` without
-a match, for an `n` outside 1 to the pattern's pieces and where the
-group takes no part, the core's `regexp_match_no_flags` and the element
+`regexp_match(text, text)` and `regexp_match(text, text, text)` with a
+column, and a pattern and flags that are not columns, the flags read as
+those of `regexp_like`, as values of `text[]` under the same flag: the
+crate compiles the pattern with its groups once `regexp_match_no_flags`
+or `regexp_match` has computed the setting's rows of it as a match,
+counted apart from its other uses, and gives a word's bounds of the
+pieces, from which the step makes each matched row's array by
+`construct_md_array`, as the core makes it, and `NULL` for a row without
+a match; with `TESS_FUNCTION_SUBSCRIPT`, their subscript by a constant,
+`(regexp_match(s, p))[n]`, as a value of `text`, which the step tells by
+its count of arguments, one more than the function's own, and for which
+it copies the text of piece `n` of each matched row once into the call's
+memory, with no array, and gives `NULL` without a match, for an `n`
+outside 1 to the pattern's pieces and where the group takes no part, the
+core's `regexp_match_no_flags` or `regexp_match`, called without `n`,
+and the element
 `array_get_element` takes of its array computing the rows the crate does
 not; `substring(text, text)`, written
 `substring(s FROM p)`, with a column and a pattern that is not a
@@ -304,9 +314,10 @@ other types and from other extensions use the same structure.
   call's `bytes` set (see "Calling"). Without the flag, a function gets
   `Datum`s, whatever the batch offers.
 - **Subscript.** `TESS_FUNCTION_SUBSCRIPT` says a value whose result is
-  an array of one dimension, and that takes at most two arguments of its
-  own, also computes the subscript `(f(args))[n]`: called with `n` as
-  its last argument, after its own, a scalar of `int4`, it writes in its
+  an array of one dimension, and that takes at most five arguments of
+  its own, one fewer than the calls the expression compiler takes, also
+  computes the subscript `(f(args))[n]`: called with `n` as its last
+  argument, after its own, a scalar of `int4`, it writes in its
   `result_format` the element of the array's element type that the
   core's subscript gives, `NULL` outside the array's bounds. It tells
   the two forms by the call's `nargs`. The expression compiler gives it

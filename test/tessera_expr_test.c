@@ -147,6 +147,55 @@ text_length(void)
 								 COERCE_EXPLICIT_CALL);
 }
 
+/* A text constant under the default collation, or NULL. */
+static Node *
+text_const(const char *value)
+{
+	return (Node *) makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1,
+							  value == NULL ? (Datum) 0 : CStringGetTextDatum(value),
+							  value == NULL, false);
+}
+
+/*
+ * A predicate of more than two arguments: a call of the kernels'
+ * regexp_like(text, text, text) over args under the default collation.
+ */
+static Node *
+like_flags(List *args)
+{
+	return (Node *) makeFuncExpr(F_REGEXP_LIKE_TEXT_TEXT_TEXT, BOOLOID, args,
+								 InvalidOid, DEFAULT_COLLATION_OID,
+								 COERCE_EXPLICIT_CALL);
+}
+
+static TessStatusCode
+never_evaluated(TessFunctionCall *call)
+{
+	elog(ERROR, "Tessera test evaluated a predicate only planned");
+	return TESS_OK;
+}
+
+/*
+ * A predicate of three arguments of any shape, registered by the test
+ * alone for the time of its checks: has_table_privilege(name, text, text),
+ * which no module registers, as a call of any three values.
+ */
+static const TessFunction any_shape_three = {
+	TESS_ABI_INITIALIZER(TESS_FUNCTION_ABI_VERSION, TessFunction),
+	.funcid = F_HAS_TABLE_PRIVILEGE_NAME_TEXT_TEXT,
+	.kind = TESS_FUNCTION_PREDICATE,
+	.result_format = TESS_RESULT_DATUM,
+	.flags = TESS_FUNCTION_STRICT | TESS_FUNCTION_ANY_SHAPE,
+	.evaluate = never_evaluated,
+};
+
+static Node *
+any_shape_call(List *args)
+{
+	return (Node *) makeFuncExpr(F_HAS_TABLE_PRIVILEGE_NAME_TEXT_TEXT, BOOLOID, args,
+								 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+}
+
 /* CASE WHEN condition THEN result ... ELSE otherwise END, pairs in a list. */
 static Node *
 case_of(List *pairs, Node *otherwise, Oid type)
@@ -328,6 +377,33 @@ tessera_test_expr_supports(PG_FUNCTION_ARGS)
 	result &= check(25, tess_expr_supports_filter(op("=", a(), var(2, INT4OID)), 0));
 	result &= check(208, tess_expr_supports_filter(op(">", var(2, INT4OID), op("*", a(), int4(10))), 0));
 	result &= check(209, tess_expr_supports_filter(op(">", op("+", var(2, INT4OID), int4(1)), op("*", a(), int4(10))), 0));
+	/*
+	 * A predicate of three arguments, the column first and scalars after;
+	 * not a column after a scalar, a second column for a predicate of no
+	 * other shape, a column of another relation, or more arguments than a
+	 * call takes.
+	 */
+	result &= check(61, tess_expr_supports_filter(like_flags(list_make3(var(3, TEXTOID), text_const("^r1"), text_const("c"))), 0));
+	result &= check(62, !tess_expr_supports_filter(like_flags(list_make3(text_const("r1"), var(3, TEXTOID), text_const("c"))), 0));
+	result &= check(63, !tess_expr_supports_filter(like_flags(list_make3(var(3, TEXTOID), text_const("^r1"), var(3, TEXTOID))), 0));
+	result &= check(64, !tess_expr_supports_filter(like_flags(list_make3(var(3, TEXTOID), text_const("^r1"), text_const("c"))), 2));
+	{
+		List	   *seven = list_make3(var(3, TEXTOID), text_const("^r1"), text_const("c"));
+
+		for (int extra = 0; extra < 4; extra++)
+			seven = lappend(seven, text_const("c"));
+		result &= check(65, !tess_expr_supports_filter(like_flags(seven), 0));
+	}
+	/*
+	 * Of any shape too, a predicate of three arguments takes the column
+	 * first and scalars alone after it: no column after a scalar and no
+	 * second column, which only a predicate of two arguments may have.
+	 */
+	tess_runtime_api()->functions->add(&any_shape_three);
+	result &= check(66, tess_expr_supports_filter(any_shape_call(list_make3(var(3, TEXTOID), text_const("x"), text_const("y"))), 0));
+	result &= check(67, !tess_expr_supports_filter(any_shape_call(list_make3(text_const("x"), var(3, TEXTOID), text_const("y"))), 0));
+	result &= check(68, !tess_expr_supports_filter(any_shape_call(list_make3(var(3, TEXTOID), text_const("x"), var(3, TEXTOID))), 0));
+	tess_runtime_api()->functions->remove(&any_shape_three);
 	/* Conditions of several parts. */
 	result &= check(26, tess_expr_supports_filter((Node *) make_andclause(list_make2(op(">", a(), int4(5)), op("<", a(), int4(9)))), 0));
 	result &= check(44, tess_expr_supports_filter(or2(op(">", a(), int4(5)), not1(op("<", a(), var(2, INT4OID)))), 0));
@@ -724,6 +800,28 @@ tessera_test_expr_filters(PG_FUNCTION_ARGS)
 	result &= check(204, tess_row_mask_count(&batch->rows) == 7 &&
 		!tess_row_mask_contains(&batch->rows, 6) &&
 		tess_row_mask_contains(&batch->rows, 13));
+	/*
+	 * A predicate of three arguments, the column and two scalars: c is r1
+	 * and r10 to r19; alone, a NULL scalar, in an OR with a < 2, which
+	 * adds the row of r1 again, and under NOT.
+	 */
+	batch = filtered(like_flags(list_make3(var(3, TEXTOID), text_const("^r1"), text_const("c"))),
+					 econtext);
+	result &= check(237, tess_row_mask_count(&batch->rows) == 11 &&
+		tess_row_mask_contains(&batch->rows, 0) &&
+		tess_row_mask_contains(&batch->rows, 18) &&
+		!tess_row_mask_contains(&batch->rows, 1));
+	batch = filtered(like_flags(list_make3(var(3, TEXTOID), text_const("^r1"), text_const(NULL))),
+					 econtext);
+	result &= check(238, tess_row_mask_count(&batch->rows) == 0);
+	batch = filtered(or2(like_flags(list_make3(var(3, TEXTOID), text_const("^r2"), text_const(""))),
+						 op("<", a(), int4(2))), econtext);
+	result &= check(239, tess_row_mask_count(&batch->rows) == 12 &&
+		tess_row_mask_contains(&batch->rows, 0) &&
+		tess_row_mask_contains(&batch->rows, 19));
+	batch = filtered(not1(like_flags(list_make3(var(3, TEXTOID), text_const("^r1"), text_const("c")))),
+					 econtext);
+	result &= check(240, tess_row_mask_count(&batch->rows) == 59);
 	/* A NULL scalar clears the selection. */
 	batch = filtered(op(">", a(), null_int4()), econtext);
 	result &= check(205, tess_row_mask_count(&batch->rows) == 0);

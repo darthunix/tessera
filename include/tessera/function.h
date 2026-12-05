@@ -89,8 +89,9 @@ typedef enum TessResultFormat
 #define TESS_FUNCTION_BYTES 0x20
 /*
  * A VALUE whose result is an array of one dimension and that takes at most
- * two arguments of its own: it also computes the subscript (f(args))[n], a
- * call whose last argument, after its own, is n, a scalar of int4. It then
+ * five arguments of its own, one fewer than the calls the expression
+ * compiler takes: it also computes the subscript (f(args))[n], a call
+ * whose last argument, after its own, is n, a scalar of int4. It then
  * writes, in its result_format, the element of the array's element type
  * that the core's subscript gives, NULL outside the array's bounds. It
  * tells the two forms by the call's nargs. A consumer gives it so only a

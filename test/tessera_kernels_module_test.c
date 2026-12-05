@@ -1267,8 +1267,9 @@ regexp_function(void)
 
 /*
  * A match of kernels/regexp.c, by the OID of its function:
- * regexp_match(text, text), a value of text[] with the flag of a subscript,
- * or substring(text, text), a value of text.
+ * regexp_match(text, text) and regexp_match(text, text, text), values of
+ * text[] with the flag of a subscript, or substring(text, text), a value of
+ * text.
  */
 static const TessFunction *
 regexp_match_function(Oid funcid)
@@ -1279,7 +1280,7 @@ regexp_match_function(Oid funcid)
 		function->result_format != TESS_RESULT_DATUM ||
 		function->flags != (TESS_FUNCTION_STRICT | TESS_FUNCTION_DETERMINISTIC_COLLATION |
 							TESS_FUNCTION_BYTES |
-							(funcid == F_REGEXP_MATCH_TEXT_TEXT ? TESS_FUNCTION_SUBSCRIPT : 0)) ||
+							(funcid != F_SUBSTRING_TEXT_TEXT ? TESS_FUNCTION_SUBSCRIPT : 0)) ||
 		function->evaluate == NULL)
 		elog(ERROR, "regexp test: function %u is not registered as a value", funcid);
 	return function;
@@ -1297,6 +1298,147 @@ regexp_filter_function(Oid funcid)
 		function->evaluate == NULL)
 		elog(ERROR, "regexp test: function %u is not registered as a filter", funcid);
 	return function;
+}
+
+/*
+ * One call of the form with flags of regexp_like, a filter, or of
+ * regexp_match, with the subscript n where subscript is given, over the
+ * column as Datum values or, bytes, in the bytes form, against the core's
+ * function of three arguments, the flags among them, at every row: the
+ * rows a filter keeps, and the bytes of each row's array, or of its
+ * element n, as array_get_element takes it, of a match. The rows the
+ * crate computed, from the cache's counts.
+ */
+static int64
+regexp_flags_call(const TessFunction *function, const RegexpColumn *c, bool bytes,
+				  const char *pattern, const char *flags, const int *subscript)
+{
+	bool		filter = function->kind == TESS_FUNCTION_PREDICATE;
+	TessFunctionArg args[4];
+	const TessBytesColumn *bytes_args[4] = {&c->bytes, NULL, NULL, NULL};
+	Datum		values[REGEXP_ROWS];
+	uint64		selection[REGEXP_WORDS] = {0};
+	uint64		present[REGEXP_WORDS] = {0};
+	TessRowMask rows = {REGEXP_ROWS, selection};
+	TessRowMask non_nulls = {REGEXP_ROWS, present};
+	TessFunctionCall call = TESS_STRUCT_INITIALIZER(TessFunctionCall);
+	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
+	Datum		pattern_datum = CStringGetTextDatum(pattern);
+	Datum		flags_datum = CStringGetTextDatum(flags);
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+	FmgrInfo	core;
+
+	for (int row = 0; row < REGEXP_ROWS; row++)
+		if (row % 7 != 3)
+			selection[row / 64] |= UINT64CONST(1) << (row % 64);
+	for (int arg = 0; arg < lengthof(args); arg++)
+		args[arg] = (TessFunctionArg) TESS_STRUCT_INITIALIZER(TessFunctionArg);
+	args[0].column = bytes ? NULL : &c->column;
+	args[1].scalar = pattern_datum;
+	args[2].scalar = flags_datum;
+	if (subscript != NULL)
+		args[3].scalar = Int32GetDatum(*subscript);
+	call.function = function;
+	call.nargs = subscript != NULL ? 4 : 3;
+	call.args = args;
+	call.inputcollid = DEFAULT_COLLATION_OID;
+	call.rows = &rows;
+	call.values = filter ? NULL : values;
+	call.non_nulls = filter ? NULL : &non_nulls;
+	call.context = CurrentMemoryContext;
+	call.status = &status;
+	if (bytes)
+		call.bytes = bytes_args;
+	regexp_counts(before);
+	if (function->evaluate(&call) != TESS_OK)
+		elog(ERROR, "regexp test: %s with \"%s\" failed: %s", pattern, flags, status.message);
+	regexp_counts(after);
+	fmgr_info(function->funcid, &core);
+	for (int row = 0; row < REGEXP_ROWS; row++)
+	{
+		bool		taken = row % 7 != 3 && !c->isnull[row];
+		bool		core_null = true;
+		Datum		result = (Datum) 0;
+		bool		set;
+		LOCAL_FCINFO(fcinfo, 3);
+
+		if (taken)
+		{
+			InitFunctionCallInfoData(*fcinfo, &core, 3, DEFAULT_COLLATION_OID, NULL, NULL);
+			fcinfo->args[0].value = c->values[row];
+			fcinfo->args[0].isnull = false;
+			fcinfo->args[1].value = pattern_datum;
+			fcinfo->args[1].isnull = false;
+			fcinfo->args[2].value = flags_datum;
+			fcinfo->args[2].isnull = false;
+			result = FunctionCallInvoke(fcinfo);
+			core_null = fcinfo->isnull;
+		}
+		if (filter)
+		{
+			set = (selection[row / 64] >> (row % 64) & 1) != 0;
+			if (set != (!core_null && DatumGetBool(result)))
+				elog(ERROR, "regexp test: %s with \"%s\", row %d %s, against the core's function",
+					 pattern, flags, row, set ? "kept" : "left");
+			continue;
+		}
+		if (subscript != NULL && !core_null)
+		{
+			int			element = *subscript;
+
+			result = array_get_element(result, 1, &element, -1, -1, false, TYPALIGN_INT,
+									   &core_null);
+		}
+		set = (present[row / 64] >> (row % 64) & 1) != 0;
+		if (set == core_null ||
+			(set && (VARSIZE(DatumGetPointer(values[row])) != VARSIZE(DatumGetPointer(result)) ||
+					 memcmp(DatumGetPointer(values[row]), DatumGetPointer(result),
+							VARSIZE(DatumGetPointer(result))) != 0)))
+			elog(ERROR, "regexp test: %s with \"%s\", row %d: %s against the core's %s", pattern,
+				 flags, row,
+				 set ? OidOutputFunctionCall(subscript != NULL ? F_TEXTOUT : F_ARRAY_OUT,
+											 values[row]) : "NULL",
+				 core_null ? "NULL" : OidOutputFunctionCall(subscript != NULL ? F_TEXTOUT :
+															F_ARRAY_OUT, result));
+	}
+	return after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS];
+}
+
+/*
+ * Whether a call of function with nargs arguments, the column first and
+ * text scalars after it, fails as an invalid call before it reads them.
+ */
+static bool
+regexp_refused(const TessFunction *function, const RegexpColumn *c, int nargs)
+{
+	TessFunctionArg args[5];
+	Datum		values[REGEXP_ROWS];
+	uint64		selection[REGEXP_WORDS] = {0};
+	uint64		present[REGEXP_WORDS] = {0};
+	TessRowMask rows = {REGEXP_ROWS, selection};
+	TessRowMask non_nulls = {REGEXP_ROWS, present};
+	TessFunctionCall call = TESS_STRUCT_INITIALIZER(TessFunctionCall);
+	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
+
+	Assert(nargs <= lengthof(args));
+	selection[0] = 1;
+	for (int arg = 0; arg < nargs; arg++)
+	{
+		args[arg] = (TessFunctionArg) TESS_STRUCT_INITIALIZER(TessFunctionArg);
+		args[arg].scalar = CStringGetTextDatum("x");
+	}
+	args[0].column = &c->column;
+	call.function = function;
+	call.nargs = nargs;
+	call.args = args;
+	call.inputcollid = DEFAULT_COLLATION_OID;
+	call.rows = &rows;
+	call.values = values;
+	call.non_nulls = &non_nulls;
+	call.context = CurrentMemoryContext;
+	call.status = &status;
+	return function->evaluate(&call) != TESS_OK && status.code == TESS_ERROR_INVALID_ARGUMENT;
 }
 
 /*
@@ -1435,6 +1577,26 @@ tessera_test_kernels_module_regexp_filter(PG_FUNCTION_ARGS)
 			after[REGEXP_COMPILED] != before[REGEXP_COMPILED])
 			elog(ERROR, "regexp test: %s, a compiled filter left rows to the core", taken[i]);
 	}
+	/*
+	 * regexp_like(text, text, text) over the entry of the pattern without
+	 * flags: with flags that keep case, the crate's rows in either form;
+	 * with i, of a pattern of capitals, the core's function of three
+	 * arguments at every row. A call of two or four arguments is refused.
+	 */
+	{
+		const TessFunction *flagged = regexp_filter_function(F_REGEXP_LIKE_TEXT_TEXT_TEXT);
+		static const char *const keep[] = {"", "c", "ic", "cc"};
+
+		for (int k = 0; k < lengthof(keep); k++)
+			if (regexp_flags_call(flagged, &c, true, taken[0], keep[k], NULL) != REGEXP_COMPUTED ||
+				regexp_flags_call(flagged, &c, false, taken[0], keep[k], NULL) != REGEXP_COMPUTED)
+				elog(ERROR, "regexp test: %s with \"%s\" left rows to the core", taken[0], keep[k]);
+		if (regexp_flags_call(flagged, &c, true, "^HTTPS?://(WWW\\.)?[A-Z]+", "i", NULL) != 0)
+			elog(ERROR, "regexp test: a filter whose case does not matter computed by the crate");
+		if (!regexp_refused(flagged, &c, 2) || !regexp_refused(flagged, &c, 4) ||
+			!regexp_refused(functions[4], &c, 3))
+			elog(ERROR, "regexp test: a filter of a count of arguments not its own taken");
+	}
 	/* The use in the key: the filter's pattern, and no replacement, for regexp_replace. */
 	calls = regexp_until_compiled(regexp_function(), &c, taken[0], "", false);
 	if (calls != 3)
@@ -1526,6 +1688,32 @@ tessera_test_kernels_module_regexp_match(PG_FUNCTION_ARGS)
 			before[REGEXP_CRATE_ROWS] + (4 + 2 * lengthof(subscripts)) * REGEXP_COMPUTED ||
 			after[REGEXP_COMPILED] != before[REGEXP_COMPILED])
 			elog(ERROR, "regexp test: %s, a compiled match left rows to the core", taken[i]);
+	}
+	/*
+	 * regexp_match(text, text, text) over the entry of the pattern without
+	 * flags: with flags that keep case, alone and with its subscript, four
+	 * arguments, the crate's rows in either form; with i, of a pattern of
+	 * capitals, the core's function of three arguments, its flags among
+	 * them, at every row, and no row of the crate. Then the counts of
+	 * arguments each form refuses: two or five of the form with flags,
+	 * four without, a subscript of substring.
+	 */
+	{
+		const TessFunction *flagged = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT_TEXT);
+		static const char *const keep[] = {"", "c", "ic", "cc"};
+
+		for (int k = 0; k < lengthof(keep); k++)
+			if (regexp_flags_call(flagged, &c, true, taken[1], keep[k], NULL) != REGEXP_COMPUTED ||
+				regexp_flags_call(flagged, &c, false, taken[1], keep[k], NULL) != REGEXP_COMPUTED ||
+				regexp_flags_call(flagged, &c, true, taken[1], keep[k], &two) != REGEXP_COMPUTED ||
+				regexp_flags_call(flagged, &c, false, taken[1], keep[k], &two) != REGEXP_COMPUTED)
+				elog(ERROR, "regexp test: %s with \"%s\" left rows to the core", taken[1], keep[k]);
+		if (regexp_flags_call(flagged, &c, true, "^(HTTPS?)://(?:WWW\\.)?([A-Z]+)", "i", NULL) != 0 ||
+			regexp_flags_call(flagged, &c, false, "^(HTTPS?)://(?:WWW\\.)?([A-Z]+)", "ci", &two) != 0)
+			elog(ERROR, "regexp test: a match whose case does not matter computed by the crate");
+		if (!regexp_refused(flagged, &c, 2) || !regexp_refused(flagged, &c, 5) ||
+			!regexp_refused(function, &c, 4) || !regexp_refused(substring, &c, 3))
+			elog(ERROR, "regexp test: a match of a count of arguments not its own taken");
 	}
 	/* The subscript's first rows: the core's elements, then the crate's at the third call. */
 	regexp_counts(before);

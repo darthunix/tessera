@@ -46,7 +46,8 @@ extern TessExpr *tess_expr_compile_value(Node *node, PlanState *parent,
 
 /*
  * A filter is a value expression under a registered predicate with a
- * scalar or another value; it must satisfy tess_expr_supports_filter.
+ * scalar or another value, or, of a predicate of more arguments, with
+ * scalars after it; it must satisfy tess_expr_supports_filter.
  */
 extern TessExpr *tess_expr_compile_filter(Node *node, PlanState *parent,
 										  TessExprResolveVar resolve,

@@ -27,7 +27,10 @@ batches" states, with no replacement.
   holding URLs, multibyte UTF-8, `NULL` rows and empty strings, over
   several batches
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Flags that keep case`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Flags that keep
+  case`
 
 #### Scenario: The core's errors of flags
 - **WHEN** a query filters by `regexp_like` with the flag `g`, and
@@ -35,7 +38,9 @@ batches" states, with no replacement.
   rows and once over a table with no row
 - **THEN** each first raises the core's error and SQLSTATE, and each
   second raises none
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The core's errors of
+  flags`
 
 #### Scenario: Flags left to the core
 - **WHEN** queries compute `regexp_like` and `regexp_match` with the
@@ -43,7 +48,8 @@ batches" states, with no replacement.
   prepared query whose flags, given by a parameter of a generic plan,
   are `c` at one execution, `i` at the next and `n` at the third
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Flags left to the core`
 
 ### Requirement: Matching without regard to case
 `~*` and `!~*` of `text` and of `char(n)` whose pattern is not a
@@ -225,7 +231,9 @@ is `NULL`, and an assignment to an element.
 - **WHEN** the coverage suite lists the level of the condition
   `(regexp_match(t, p, 'i'))[1] = c`
 - **THEN** it is computed in batches
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/coverage.sql::-- spec: regexp-functions/A subscript of a
+  function of three arguments`
 
 #### Scenario: The step of a subscript
 - **WHEN** the kernels' test module calls `regexp_match`'s step with a

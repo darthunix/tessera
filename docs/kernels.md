@@ -559,8 +559,9 @@ a call's steps finishes every row.
 
 The batch functions of `regexp_replace(text, text, text)` and of its
 forms with flags, a start and a count, which share its use of a pattern,
-of `regexp_match(text, text)` and its subscript by a constant, of
-`substring(text, text)` and of the filters `~`, `!~` and `regexp_like`
+of `regexp_match` without flags and with them and their subscript by a
+constant, of `substring(text, text)` and of the filters `~`, `!~` and
+`regexp_like` without flags and with them
 (`kernels/regexp.c`, [function.md](function.md)) keep the compiled
 patterns for the process in a cache found by the call's collation, the
 use of the pattern, which says how the crate compiles it and which calls
@@ -575,10 +576,11 @@ entry's first rows in a process, so those of each use of a pattern,
 `tessera.regexp_compile_rows` of them (1024 by default, a setting of
 [nodes.md](nodes.md) the step reads by its name), are computed by the
 call's own core function, `textregexreplace_noopt`, `textregexreplace`,
-`textregexreplace_extended`, `regexp_match_no_flags`, of whose array a
-subscript takes its element by `array_get_element`, copying the element
-alone, `textregexsubstr`, `textregexeq`, `textregexne` or
-`regexp_like_no_flags`, a row at a time, which compiles the pattern and
+`textregexreplace_extended`, `regexp_match_no_flags` or `regexp_match`,
+of whose array a subscript takes its element by `array_get_element`,
+copying the element alone, `textregexsubstr`, `textregexeq`,
+`textregexne`, `regexp_like_no_flags` or `regexp_like`, a row at a time,
+which compiles the pattern and
 raises its errors; then the crate compiles it, and computes its rows a
 word at a time, in calls of the crate each within a budget of
 `tessera.regexp_call_budget` thousand steps (125 506 by default, a
@@ -616,9 +618,11 @@ pattern's pieces, and for `substring` that of its first piece, the group
 1 or the match of a pattern without groups, once into the call's
 context, with no array. The core's function computes every row of a call
 in a server not in UTF-8, of a call without a collation, of a pattern or
-a replacement past 4 000 bytes, of a pattern the crate refused, and of a
-form of `regexp_replace` whose flags are other than empty and `g`, whose
-start is below 1 or whose count is below 0; and a word with a string
+a replacement past 4 000 bytes, of a pattern the crate refused, of flags
+with a letter other than `g`, `i` and `c`, with `g` but of
+`regexp_replace`, or whose last of `i` and `c` is `i`, and of a form of
+`regexp_replace` whose start is below 1 or whose count is below 0; and a
+word with a string
 longer than 268 435 454 bytes, which the core refuses, or, of
 `regexp_replace`, the rows of a word from the call whose results bring
 the word's, summed over its calls, past 1 GB. A compressed or external

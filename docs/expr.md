@@ -180,7 +180,10 @@ either one scalar or another value over the batch, the operand: `a > 5`,
 `a + 1 > 5`, `7 < a`, `a > b`, `a > b * 20`, `a + 1 > b * 2`. An operand
 needs a predicate of any shape, as the built-in comparisons are; the
 operand is computed over the same selection and a NULL on either side
-clears the row. `tess_expr_supports_filter`
+clears the row. A predicate of more arguments, up to six as for any
+call, takes the value first and only scalars after it,
+`regexp_like(t, p, flags)`: no operand and no column after a scalar.
+`tess_expr_supports_filter`
 recognizes it at planning time; `tess_expr_compile_filter` compiles the
 value chain and the predicate; and per batch, after a bind,
 `tess_expr_apply_filter` narrows the batch's row mask in place to the
