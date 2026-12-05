@@ -3273,13 +3273,15 @@ review of 2026-11-01.
   build of CI; and, per release, a run of the suites and the random
   queries on a PostgreSQL configured with `--enable-coverage`, which
   lists each C function nothing reaches.
-- **Why:** ASan sees blocks of `malloc`, but a memory context keeps
-  freed chunks and reset blocks for reuse, so a read after `pfree` or
-  after a reset inside a context is invisible to it. Faults of this
-  class were found by wrong answers and crashes: an expanded value
-  written as a pointer into memory freed with its batch (a5f5ac6e), a
-  key kept on disk as its address (24222429). No job measures which
-  lines of C the tests reach.
+- **Why:** ASan does not track whether memory was written, and the
+  Rust kernels are not instrumented for it, so a read of bytes nothing
+  wrote and the kernels' reads of PostgreSQL's memory are invisible to
+  it. A read after `pfree` or after a reset inside a context, the class
+  of an expanded value written as a pointer into memory freed with its
+  batch (a5f5ac6e) and of a key kept on disk as its address (24222429),
+  which wrong answers and crashes found, ASan sees since CI's
+  PostgreSQL carries the patches of `.github/postgres-asan`. No job
+  measures which lines of C the tests reach.
 - **Known:** Valgrind is slow, so only the suites named.
 - **Depends on:** nothing.
 - **Capabilities:** ci

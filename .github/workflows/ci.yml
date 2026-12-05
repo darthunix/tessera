@@ -523,8 +523,11 @@ jobs:
   # AddressSanitizer and UndefinedBehaviorSanitizer (plan 9.7): reads and
   # writes past a buffer, use after free and undefined behaviour in C,
   # which the suites' results and the core's assertions see only by
-  # chance. The kernels library is not instrumented (Miri checks the Rust
-  # side); its allocations still get the interceptor's red zones.
+  # chance. PostgreSQL carries the patches of .github/postgres-asan, by
+  # which ASan sees each palloc'd chunk, not only the memory contexts'
+  # blocks (build-postgres.sh). The kernels library is not instrumented
+  # (Miri checks the Rust side); its allocations still get the
+  # interceptor's red zones.
   sanitizers:
     name: Sanitizers (ubuntu-24.04, ASan and UBSan)
     runs-on: ubuntu-24.04
@@ -557,7 +560,7 @@ jobs:
         id: postgres
         with:
           path: ~/postgres
-          key: postgres-asan-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh') }}
+          key: postgres-asan-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
       - name: Build PostgreSQL with the sanitizers
         if: steps.postgres.outputs.cache-hit != 'true'
         run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan

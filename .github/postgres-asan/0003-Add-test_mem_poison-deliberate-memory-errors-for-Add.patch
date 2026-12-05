@@ -1,0 +1,343 @@
+From 5f7ad76ad4fbd15caeb320bcfc536aed83e061b3 Mon Sep 17 00:00:00 2001
+Message-ID: <5f7ad76ad4fbd15caeb320bcfc536aed83e061b3.1796443206.git.darthunix@gmail.com>
+In-Reply-To: <cover.1796443206.git.darthunix@gmail.com>
+References: <cover.1796443206.git.darthunix@gmail.com>
+From: Denis Smirnov <darthunix@gmail.com>
+Date: Sat, 5 Dec 2026 11:00:01 +0700
+Subject: [PATCH 3/3] Add test_mem_poison, deliberate memory errors for
+ AddressSanitizer
+
+Each function of the module makes one memory error: a read past the end
+of a chunk, of a chunk after pfree(), a reset of its context or a
+repalloc() that moved it, past a chunk of palloc_aligned(), and of a
+buffer's page after the backend unpinned it.  check.sh builds the
+module against a server, calls each error in a session of its own on a
+temporary cluster, and checks that ASan reported it, so that a run
+under ASan can show first that the poisoning works at all.
+
+Reads of freed memory that was palloc'd again are reported only with
+ALLOCSET_MALLOC_EVERY_CHUNK; check.sh expects them to be reported
+exactly when the server gives each chunk its own block.
+
+The module is not part of check-world: every case crashes a backend.
+---
+ src/test/modules/test_mem_poison/Makefile     |  21 +++
+ src/test/modules/test_mem_poison/check.sh     |  83 ++++++++++
+ .../test_mem_poison/test_mem_poison--1.0.sql  |  19 +++
+ .../modules/test_mem_poison/test_mem_poison.c | 148 ++++++++++++++++++
+ .../test_mem_poison/test_mem_poison.control   |   4 +
+ 5 files changed, 275 insertions(+)
+ create mode 100644 src/test/modules/test_mem_poison/Makefile
+ create mode 100755 src/test/modules/test_mem_poison/check.sh
+ create mode 100644 src/test/modules/test_mem_poison/test_mem_poison--1.0.sql
+ create mode 100644 src/test/modules/test_mem_poison/test_mem_poison.c
+ create mode 100644 src/test/modules/test_mem_poison/test_mem_poison.control
+
+diff --git a/src/test/modules/test_mem_poison/Makefile b/src/test/modules/test_mem_poison/Makefile
+new file mode 100644
+index 00000000000..f5dd7a91344
+--- /dev/null
++++ b/src/test/modules/test_mem_poison/Makefile
+@@ -0,0 +1,21 @@
++# src/test/modules/test_mem_poison/Makefile
++
++MODULE_big = test_mem_poison
++OBJS = \
++	$(WIN32RES) \
++	test_mem_poison.o
++PGFILEDESC = "test_mem_poison - deliberate memory errors for AddressSanitizer"
++
++EXTENSION = test_mem_poison
++DATA = test_mem_poison--1.0.sql
++
++ifdef USE_PGXS
++PG_CONFIG = pg_config
++PGXS := $(shell $(PG_CONFIG) --pgxs)
++include $(PGXS)
++else
++subdir = src/test/modules/test_mem_poison
++top_builddir = ../../../..
++include $(top_builddir)/src/Makefile.global
++include $(top_srcdir)/contrib/contrib-global.mk
++endif
+diff --git a/src/test/modules/test_mem_poison/check.sh b/src/test/modules/test_mem_poison/check.sh
+new file mode 100755
+index 00000000000..c1a8a91b71f
+--- /dev/null
++++ b/src/test/modules/test_mem_poison/check.sh
+@@ -0,0 +1,83 @@
++#!/bin/sh
++# Check that a server built with AddressSanitizer reports the deliberate
++# memory errors of test_mem_poison.c: build and install the module against
++# the server of $PG_CONFIG (default: pg_config on PATH), call each error in a
++# session of its own on a temporary cluster, and read the server log.
++#
++# A server whose AllocSets give each chunk its own malloc() block (see
++# ALLOCSET_MALLOC_EVERY_CHUNK) must also report a read of freed memory that
++# was palloc'd again; one without must not, as ASan cannot see it there.
++set -eu
++PG_CONFIG=${PG_CONFIG:-pg_config}
++BINDIR=$("$PG_CONFIG" --bindir)
++HERE=$(cd "$(dirname "$0")" && pwd)
++WORK=$(mktemp -d)
++trap '"$BINDIR/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1; rm -rf "$WORK"' EXIT
++LOG=$WORK/server.log
++export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0:abort_on_error=1}
++
++# build in a copy, so that builds against different servers do not mix
++mkdir "$WORK/build"
++cp "$HERE"/Makefile "$HERE"/*.c "$HERE"/*.control "$HERE"/*.sql "$WORK/build"
++make -s -C "$WORK/build" USE_PGXS=1 PG_CONFIG="$PG_CONFIG" install
++"$BINDIR/initdb" -A trust -N -D "$WORK/data" >/dev/null
++"$BINDIR/pg_ctl" -D "$WORK/data" -l "$LOG" -w \
++	-o "-c listen_addresses= -k $WORK" start >/dev/null
++
++run() { "$BINDIR/psql" -X -q -At -h "$WORK" -d postgres -v ON_ERROR_STOP=1 -c "$1"; }
++run 'CREATE EXTENSION test_mem_poison' >/dev/null
++run 'CREATE TABLE t AS SELECT 1 AS a' >/dev/null
++mode=$(run 'SELECT test_mem_poison_mode()')
++echo "mode: $mode"
++case $mode in
++asan*) ;;
++*) echo "the module is not built with AddressSanitizer"; exit 1 ;;
++esac
++case $mode in
++*"malloc every chunk") reuse=report ;;
++*) reuse=none ;;
++esac
++
++# after a crash the server restarts and recovers
++wait_ready() {
++	i=0
++	until "$BINDIR/pg_isready" -q -h "$WORK"; do
++		i=$((i + 1))
++		[ $i -lt 600 ] || { echo "the server did not come back"; exit 1; }
++		sleep 0.1
++	done
++}
++
++failed=0
++# check <report|none> <call>
++check() {
++	before=$(grep -c 'ERROR: AddressSanitizer' "$LOG" || true)
++	if run "SELECT $2" >/dev/null 2>&1; then ran=ok; else ran=failed; fi
++	wait_ready
++	after=$(grep -c 'ERROR: AddressSanitizer' "$LOG" || true)
++	got=none
++	kind=
++	if [ "$after" -gt "$before" ]; then
++		got=report
++		kind=" ($(grep 'ERROR: AddressSanitizer' "$LOG" | tail -n 1 |
++			sed -e 's/.*AddressSanitizer: //' -e 's/ on address.*//'))"
++	fi
++	if [ "$got" = "$1" ] && { [ "$got" = report ] || [ "$ran" = ok ]; }; then
++		echo "ok    $2: $got$kind"
++	else
++		echo "FAIL  $2: expected $1, got $got$kind, the query $ran"
++		failed=1
++	fi
++}
++
++check report 'test_mem_poison_past_end(13)'
++check report 'test_mem_poison_past_end(16)'
++check report 'test_mem_poison_after_pfree(false)'
++check $reuse 'test_mem_poison_after_pfree(true)'
++check report 'test_mem_poison_after_reset(false)'
++check $reuse 'test_mem_poison_after_reset(true)'
++check report 'test_mem_poison_after_repalloc()'
++check report 'test_mem_poison_aligned_past_end()'
++check report "test_mem_poison_unpinned_page('t')"
++
++[ $failed = 0 ] || { grep -A3 'ERROR: AddressSanitizer' "$LOG" | head -60; exit 1; }
+diff --git a/src/test/modules/test_mem_poison/test_mem_poison--1.0.sql b/src/test/modules/test_mem_poison/test_mem_poison--1.0.sql
+new file mode 100644
+index 00000000000..ce3e419795c
+--- /dev/null
++++ b/src/test/modules/test_mem_poison/test_mem_poison--1.0.sql
+@@ -0,0 +1,19 @@
++/* src/test/modules/test_mem_poison/test_mem_poison--1.0.sql */
++
++-- complain if script is sourced in psql, rather than via CREATE EXTENSION
++\echo Use "CREATE EXTENSION test_mem_poison" to load this file. \quit
++
++CREATE FUNCTION test_mem_poison_mode() RETURNS text
++	AS 'MODULE_PATHNAME' LANGUAGE C STRICT;
++CREATE FUNCTION test_mem_poison_past_end(size int4) RETURNS int4
++	AS 'MODULE_PATHNAME' LANGUAGE C STRICT;
++CREATE FUNCTION test_mem_poison_after_pfree(reuse bool) RETURNS int4
++	AS 'MODULE_PATHNAME' LANGUAGE C STRICT;
++CREATE FUNCTION test_mem_poison_after_reset(reuse bool) RETURNS int4
++	AS 'MODULE_PATHNAME' LANGUAGE C STRICT;
++CREATE FUNCTION test_mem_poison_after_repalloc() RETURNS int4
++	AS 'MODULE_PATHNAME' LANGUAGE C STRICT;
++CREATE FUNCTION test_mem_poison_aligned_past_end() RETURNS int4
++	AS 'MODULE_PATHNAME' LANGUAGE C STRICT;
++CREATE FUNCTION test_mem_poison_unpinned_page(rel regclass) RETURNS int4
++	AS 'MODULE_PATHNAME' LANGUAGE C STRICT;
+diff --git a/src/test/modules/test_mem_poison/test_mem_poison.c b/src/test/modules/test_mem_poison/test_mem_poison.c
+new file mode 100644
+index 00000000000..4e309e38a3d
+--- /dev/null
++++ b/src/test/modules/test_mem_poison/test_mem_poison.c
+@@ -0,0 +1,148 @@
++/*--------------------------------------------------------------------------
++ *
++ * test_mem_poison.c
++ *		Deliberate memory errors, to check that a server built with
++ *		AddressSanitizer reports them.
++ *
++ * utils/memdebug.h maps the Valgrind client requests of the memory contexts
++ * and the buffer manager to ASan's poisoning.  Each function below makes one
++ * error that this should let ASan report, which aborts the backend.
++ * check.sh calls each in a session of its own and reads the server log.
++ * Never load this module into a server that matters.
++ *
++ * Every chunk comes from a context of its own, so that what lies next to it
++ * does not depend on what the backend allocated before.
++ *
++ * Copyright (c) 2026, PostgreSQL Global Development Group
++ *
++ * IDENTIFICATION
++ *		src/test/modules/test_mem_poison/test_mem_poison.c
++ *
++ * -------------------------------------------------------------------------
++ */
++#include "postgres.h"
++
++#include "access/relation.h"
++#include "fmgr.h"
++#include "storage/bufmgr.h"
++#include "utils/builtins.h"
++#include "utils/memutils.h"
++
++PG_MODULE_MAGIC;
++
++static MemoryContext
++new_context(void)
++{
++	return AllocSetContextCreate(CurrentMemoryContext, "test_mem_poison",
++								 ALLOCSET_DEFAULT_SIZES);
++}
++
++/* Read a byte in a way the compiler cannot drop. */
++static int32
++touch(const void *p)
++{
++	return *(const volatile char *) p;
++}
++
++/*
++ * "asan" or "none", as this module is built, and ", malloc every chunk" if
++ * the server gives each chunk of an AllocSet its own block: then even the
++ * first small chunk of a new context adds to its memory.
++ */
++PG_FUNCTION_INFO_V1(test_mem_poison_mode);
++Datum
++test_mem_poison_mode(PG_FUNCTION_ARGS)
++{
++#ifdef USE_ASAN
++	const char *tool = "asan";
++#else
++	const char *tool = "none";
++#endif
++	MemoryContext cxt = new_context();
++	Size		before = MemoryContextMemAllocated(cxt, false);
++	bool		every_chunk;
++
++	(void) MemoryContextAlloc(cxt, 8);
++	every_chunk = MemoryContextMemAllocated(cxt, false) > before;
++	MemoryContextDelete(cxt);
++
++	if (every_chunk)
++		tool = psprintf("%s, malloc every chunk", tool);
++	PG_RETURN_TEXT_P(cstring_to_text(tool));
++}
++
++/* Read the byte right past a chunk of the given size. */
++PG_FUNCTION_INFO_V1(test_mem_poison_past_end);
++Datum
++test_mem_poison_past_end(PG_FUNCTION_ARGS)
++{
++	int32		size = PG_GETARG_INT32(0);
++	char	   *p = MemoryContextAlloc(new_context(), size);
++
++	PG_RETURN_INT32(touch(p + size));
++}
++
++/* Read a pfree'd chunk; with reuse, after a chunk of its size is palloc'd. */
++PG_FUNCTION_INFO_V1(test_mem_poison_after_pfree);
++Datum
++test_mem_poison_after_pfree(PG_FUNCTION_ARGS)
++{
++	MemoryContext cxt = new_context();
++	char	   *p = MemoryContextAlloc(cxt, 64);
++
++	pfree(p);
++	if (PG_GETARG_BOOL(0))
++		(void) MemoryContextAlloc(cxt, 64);
++	PG_RETURN_INT32(touch(p));
++}
++
++/* Read a chunk of a reset context; with reuse, after a palloc there. */
++PG_FUNCTION_INFO_V1(test_mem_poison_after_reset);
++Datum
++test_mem_poison_after_reset(PG_FUNCTION_ARGS)
++{
++	MemoryContext cxt = new_context();
++	char	   *p = MemoryContextAlloc(cxt, 64);
++
++	MemoryContextReset(cxt);
++	if (PG_GETARG_BOOL(0))
++		(void) MemoryContextAlloc(cxt, 64);
++	PG_RETURN_INT32(touch(p));
++}
++
++/* Read the old place of a chunk that repalloc moved. */
++PG_FUNCTION_INFO_V1(test_mem_poison_after_repalloc);
++Datum
++test_mem_poison_after_repalloc(PG_FUNCTION_ARGS)
++{
++	char	   *p = MemoryContextAlloc(new_context(), 16);
++
++	(void) repalloc(p, 64 * 1024);
++	PG_RETURN_INT32(touch(p));
++}
++
++/* Read the byte right past a chunk of palloc_aligned(). */
++PG_FUNCTION_INFO_V1(test_mem_poison_aligned_past_end);
++Datum
++test_mem_poison_aligned_past_end(PG_FUNCTION_ARGS)
++{
++	char	   *p = MemoryContextAllocAligned(new_context(), 100, 64, 0);
++
++	PG_RETURN_INT32(touch(p + 100));
++}
++
++/* Read the first page of a relation after unpinning it. */
++PG_FUNCTION_INFO_V1(test_mem_poison_unpinned_page);
++Datum
++test_mem_poison_unpinned_page(PG_FUNCTION_ARGS)
++{
++	Relation	rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
++	Buffer		buf = ReadBuffer(rel, 0);
++	char	   *page = BufferGetPage(buf);
++	int32		result;
++
++	ReleaseBuffer(buf);
++	result = touch(page + BLCKSZ / 2);
++	relation_close(rel, AccessShareLock);
++	PG_RETURN_INT32(result);
++}
+diff --git a/src/test/modules/test_mem_poison/test_mem_poison.control b/src/test/modules/test_mem_poison/test_mem_poison.control
+new file mode 100644
+index 00000000000..9cb2b68d4ef
+--- /dev/null
++++ b/src/test/modules/test_mem_poison/test_mem_poison.control
+@@ -0,0 +1,4 @@
++comment = 'Deliberate memory errors for AddressSanitizer'
++default_version = '1.0'
++module_pathname = '$libdir/test_mem_poison'
++relocatable = true
+-- 
+2.54.0
+

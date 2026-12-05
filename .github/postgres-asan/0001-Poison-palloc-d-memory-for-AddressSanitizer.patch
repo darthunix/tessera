@@ -1,0 +1,332 @@
+From 669213f270d838071ca3120a8026d99b1c9a2c25 Mon Sep 17 00:00:00 2001
+Message-ID: <669213f270d838071ca3120a8026d99b1c9a2c25.1796443206.git.darthunix@gmail.com>
+In-Reply-To: <cover.1796443206.git.darthunix@gmail.com>
+References: <cover.1796443206.git.darthunix@gmail.com>
+From: Denis Smirnov <darthunix@gmail.com>
+Date: Sat, 5 Dec 2026 11:00:01 +0700
+Subject: [PATCH 1/3] Poison palloc'd memory for AddressSanitizer
+
+AddressSanitizer sees only the blocks that memory contexts get from
+malloc().  A palloc'd chunk lives inside such a block, so a read past its
+requested size, or of it after pfree() or a context reset, lands in
+addressable memory and goes unreported.
+
+The memory contexts already describe their chunks to Valgrind with the
+client requests of utils/memdebug.h.  When the server is built with
+-fsanitize=address, map those requests to ASan's poisoning: "no access"
+poisons, "defined" and "undefined" unpoison, as ASan does not track
+initialization, and so do VALGRIND_MEMPOOL_ALLOC and _CHANGE.  USE_ASAN
+is set from __SANITIZE_ADDRESS__, which GCC defines, or from
+__has_feature(address_sanitizer), the only one Apple clang 21 answers.
+MEMORY_CONTEXT_CHECKING is turned on as it is for Valgrind, so that
+chunks keep their requested size and the bytes past it stay poisoned.
+
+VALGRIND_MEMPOOL_FREE gives no size, so AllocSetFree(), GenerationFree()
+and SlabFree() now poison the freed chunk themselves, as wipe_mem()
+already did in --enable-cassert builds, and palloc_aligned() poisons the
+unaligned chunk before it unpoisons the aligned part.
+
+Code that pairs its annotations under #ifdef USE_VALGRIND now tests
+USE_MEMORY_ANNOTATIONS, defined for either tool: the completion of a
+read into a buffer this backend has not pinned, the I/O worker's reads,
+read_stream.c's per-buffer data, the realloc of a large AllocSet chunk,
+the emptying of Generation and Bump blocks, and libpq's OAuth request.
+Since the buffer manager poisons the page of a buffer when its last pin
+in the backend goes, a read of a page after ReleaseBuffer() is reported
+as well.  List operations move the cells on every change
+(DEBUG_LIST_MEMORY_USAGE), as under Valgrind.
+
+A freed chunk stays poisoned only until a palloc() of its size class or
+a reset of its context hands the memory out again.
+
+This follows Greg Stark's 2015 prototype on pgsql-hackers, with the
+poisoning on pfree() that Noah Misch pointed out was missing, and the
+places outside the memory contexts that Andres Freund's 2026 WIP patches
+annotate for ASan.
+---
+ src/backend/nodes/list.c                |  4 ++--
+ src/backend/storage/aio/method_worker.c |  2 +-
+ src/backend/storage/aio/read_stream.c   |  4 ++--
+ src/backend/storage/buffer/bufmgr.c     |  4 ++--
+ src/backend/utils/mmgr/aset.c           |  5 +++-
+ src/backend/utils/mmgr/bump.c           |  2 +-
+ src/backend/utils/mmgr/generation.c     |  5 +++-
+ src/backend/utils/mmgr/mcxt.c           |  4 +++-
+ src/backend/utils/mmgr/slab.c           |  2 ++
+ src/include/pg_config_manual.h          | 27 +++++++++++++++++++--
+ src/include/utils/memdebug.h            | 31 +++++++++++++++++++++++--
+ src/interfaces/libpq/fe-auth-oauth.c    |  2 +-
+ 12 files changed, 76 insertions(+), 16 deletions(-)
+
+diff --git a/src/backend/nodes/list.c b/src/backend/nodes/list.c
+index 51de24eb460..0b8402137e8 100644
+--- a/src/backend/nodes/list.c
++++ b/src/backend/nodes/list.c
+@@ -38,9 +38,9 @@
+  * broken code.  It's a bit expensive though, as there's many more palloc
+  * cycles and a lot more data-copying than in a default build.
+  *
+- * By default, we enable this when building for Valgrind.
++ * By default, we enable this when building for Valgrind or AddressSanitizer.
+  */
+-#ifdef USE_VALGRIND
++#ifdef USE_MEMORY_ANNOTATIONS
+ #define DEBUG_LIST_MEMORY_USAGE
+ #endif
+ 
+diff --git a/src/backend/storage/aio/method_worker.c b/src/backend/storage/aio/method_worker.c
+index cccefe90f48..63df0e02db2 100644
+--- a/src/backend/storage/aio/method_worker.c
++++ b/src/backend/storage/aio/method_worker.c
+@@ -922,7 +922,7 @@ IoWorkerMain(const void *startup_data, size_t startup_data_len)
+ 			 * that, explicitly allow access to the memory before reading data
+ 			 * into it.
+ 			 */
+-#ifdef USE_VALGRIND
++#ifdef USE_MEMORY_ANNOTATIONS
+ 			{
+ 				struct iovec *iov;
+ 				uint16		iov_length = pgaio_io_get_iovec_length(ioh, &iov);
+diff --git a/src/backend/storage/aio/read_stream.c b/src/backend/storage/aio/read_stream.c
+index f005a93aa5b..4be13ac0d50 100644
+--- a/src/backend/storage/aio/read_stream.c
++++ b/src/backend/storage/aio/read_stream.c
+@@ -1296,7 +1296,7 @@ read_stream_next_buffer(ReadStream *stream, void **per_buffer_data)
+ 		stream->buffers[stream->queue_size + oldest_buffer_index] =
+ 			InvalidBuffer;
+ 
+-#if defined(CLOBBER_FREED_MEMORY) || defined(USE_VALGRIND)
++#if defined(CLOBBER_FREED_MEMORY) || defined(USE_MEMORY_ANNOTATIONS)
+ 
+ 	/*
+ 	 * The caller will get access to the per-buffer data, until the next call.
+@@ -1316,7 +1316,7 @@ read_stream_next_buffer(ReadStream *stream, void **per_buffer_data)
+ #if defined(CLOBBER_FREED_MEMORY)
+ 		/* This also tells Valgrind the memory is "noaccess". */
+ 		wipe_mem(prev_per_buffer_data, stream->per_buffer_data_size);
+-#elif defined(USE_VALGRIND)
++#elif defined(USE_MEMORY_ANNOTATIONS)
+ 		/* Tell it ourselves. */
+ 		VALGRIND_MAKE_MEM_NOACCESS(prev_per_buffer_data,
+ 								   stream->per_buffer_data_size);
+diff --git a/src/backend/storage/buffer/bufmgr.c b/src/backend/storage/buffer/bufmgr.c
+index 4dbc25c6c50..d8f8100a8a7 100644
+--- a/src/backend/storage/buffer/bufmgr.c
++++ b/src/backend/storage/buffer/bufmgr.c
+@@ -8663,7 +8663,7 @@ buffer_readv_complete_one(PgAioTargetData *td, uint8 buf_off, Buffer buffer,
+ 		 * having been marked as inaccessible. The completion might also be
+ 		 * executed in a different process.
+ 		 */
+-#ifdef USE_VALGRIND
++#ifdef USE_MEMORY_ANNOTATIONS
+ 		if (!BufferIsPinned(buffer))
+ 			VALGRIND_MAKE_MEM_DEFINED(bufdata, BLCKSZ);
+ #endif
+@@ -8687,7 +8687,7 @@ buffer_readv_complete_one(PgAioTargetData *td, uint8 buf_off, Buffer buffer,
+ 			*ignored_checksum = true;
+ 
+ 		/* undo what we did above */
+-#ifdef USE_VALGRIND
++#ifdef USE_MEMORY_ANNOTATIONS
+ 		if (!BufferIsPinned(buffer))
+ 			VALGRIND_MAKE_MEM_NOACCESS(bufdata, BLCKSZ);
+ #endif
+diff --git a/src/backend/utils/mmgr/aset.c b/src/backend/utils/mmgr/aset.c
+index 48f446307cb..8c525426c2e 100644
+--- a/src/backend/utils/mmgr/aset.c
++++ b/src/backend/utils/mmgr/aset.c
+@@ -1230,6 +1230,9 @@ AllocSetFree(void *pointer)
+ 
+ #ifdef CLOBBER_FREED_MEMORY
+ 		wipe_mem(pointer, GetChunkSizeFromFreeListIdx(fidx));
++#else
++		/* wipe_mem() would have done this */
++		VALGRIND_MAKE_MEM_NOACCESS(pointer, GetChunkSizeFromFreeListIdx(fidx));
+ #endif
+ 		/* push this chunk onto the top of the free list */
+ 		VALGRIND_MAKE_MEM_DEFINED(link, sizeof(AllocFreeListLink));
+@@ -1370,7 +1373,7 @@ AllocSetRealloc(void *pointer, Size size, int flags)
+ 		 * Make sure not to mark too many bytes in case chunk->requested_size
+ 		 * < size < oldchksize.
+ 		 */
+-#ifdef USE_VALGRIND
++#ifdef USE_MEMORY_ANNOTATIONS
+ 		if (Min(size, oldchksize) > chunk->requested_size)
+ 			VALGRIND_MAKE_MEM_UNDEFINED((char *) pointer + chunk->requested_size,
+ 										Min(size, oldchksize) - chunk->requested_size);
+diff --git a/src/backend/utils/mmgr/bump.c b/src/backend/utils/mmgr/bump.c
+index 60d270fffdd..0293d92bae9 100644
+--- a/src/backend/utils/mmgr/bump.c
++++ b/src/backend/utils/mmgr/bump.c
+@@ -588,7 +588,7 @@ BumpBlockIsEmpty(BumpBlock *block)
+ static inline void
+ BumpBlockMarkEmpty(BumpBlock *block)
+ {
+-#if defined(USE_VALGRIND) || defined(CLOBBER_FREED_MEMORY)
++#if defined(USE_MEMORY_ANNOTATIONS) || defined(CLOBBER_FREED_MEMORY)
+ 	char	   *datastart = ((char *) block) + Bump_BLOCKHDRSZ;
+ #endif
+ 
+diff --git a/src/backend/utils/mmgr/generation.c b/src/backend/utils/mmgr/generation.c
+index 261caac3c3f..8d98beb4cf8 100644
+--- a/src/backend/utils/mmgr/generation.c
++++ b/src/backend/utils/mmgr/generation.c
+@@ -655,7 +655,7 @@ GenerationBlockInit(GenerationContext *context, GenerationBlock *block,
+ static inline void
+ GenerationBlockMarkEmpty(GenerationBlock *block)
+ {
+-#if defined(USE_VALGRIND) || defined(CLOBBER_FREED_MEMORY)
++#if defined(USE_MEMORY_ANNOTATIONS) || defined(CLOBBER_FREED_MEMORY)
+ 	char	   *datastart = ((char *) block) + Generation_BLOCKHDRSZ;
+ #endif
+ 
+@@ -776,6 +776,9 @@ GenerationFree(void *pointer)
+ 
+ #ifdef CLOBBER_FREED_MEMORY
+ 	wipe_mem(pointer, chunksize);
++#else
++	/* wipe_mem() would have done this */
++	VALGRIND_MAKE_MEM_NOACCESS(pointer, chunksize);
+ #endif
+ 
+ #ifdef MEMORY_CONTEXT_CHECKING
+diff --git a/src/backend/utils/mmgr/mcxt.c b/src/backend/utils/mmgr/mcxt.c
+index 917cc0ac771..156741c627a 100644
+--- a/src/backend/utils/mmgr/mcxt.c
++++ b/src/backend/utils/mmgr/mcxt.c
+@@ -1586,8 +1586,10 @@ MemoryContextAllocAligned(MemoryContext context,
+ 	 * After these calls, the aligned chunk will be marked UNDEFINED, and all
+ 	 * the rest of the unaligned chunk (the redirection chunk header, the
+ 	 * padding bytes before it, and any wasted trailing bytes) will be marked
+-	 * NOACCESS, which is what we want.
++	 * NOACCESS, which is what we want.  AddressSanitizer has no vchunks, so
++	 * mark the unaligned chunk NOACCESS ourselves first.
+ 	 */
++	VALGRIND_MAKE_MEM_NOACCESS(unaligned, alloc_size);
+ 	VALGRIND_MEMPOOL_FREE(context, unaligned);
+ 	VALGRIND_MEMPOOL_ALLOC(context, aligned, size);
+ 
+diff --git a/src/backend/utils/mmgr/slab.c b/src/backend/utils/mmgr/slab.c
+index 534a3bc0d6a..a8a6ddee926 100644
+--- a/src/backend/utils/mmgr/slab.c
++++ b/src/backend/utils/mmgr/slab.c
+@@ -777,6 +777,8 @@ SlabFree(void *pointer)
+ 	wipe_mem((char *) pointer + sizeof(MemoryChunk *),
+ 			 slab->chunkSize - sizeof(MemoryChunk *));
+ #endif
++	/* the readers of the free list make the pointer accessible first */
++	VALGRIND_MAKE_MEM_NOACCESS(pointer, slab->chunkSize);
+ 
+ 	curBlocklistIdx = SlabBlocklistIndex(slab, block->nfree - 1);
+ 	newBlocklistIdx = SlabBlocklistIndex(slab, block->nfree);
+diff --git a/src/include/pg_config_manual.h b/src/include/pg_config_manual.h
+index 521b49b8888..2dbbb474ba0 100644
+--- a/src/include/pg_config_manual.h
++++ b/src/include/pg_config_manual.h
+@@ -260,6 +260,29 @@
+  */
+ /* #define USE_VALGRIND */
+ 
++/*
++ * When the server is built with AddressSanitizer (-fsanitize=address), the
++ * Valgrind client requests above are mapped to ASan's poisoning of memory,
++ * see utils/memdebug.h.  ASan sees only the blocks that memory contexts get
++ * from malloc(); with the mapping it also sees each palloc'd chunk with its
++ * requested size, and pfree'd chunks until they are handed out again.  GCC
++ * defines __SANITIZE_ADDRESS__, Clang may only answer __has_feature.
++ * USE_MEMORY_ANNOTATIONS means that either tool is listening.
++ */
++#if !defined(USE_VALGRIND)
++#if defined(__SANITIZE_ADDRESS__)
++#define USE_ASAN
++#elif defined(__has_feature)
++#if __has_feature(address_sanitizer)
++#define USE_ASAN
++#endif
++#endif
++#endif
++
++#if defined(USE_VALGRIND) || defined(USE_ASAN)
++#define USE_MEMORY_ANNOTATIONS
++#endif
++
+ /*
+  * Define this to cause pfree()'d memory to be cleared immediately, to
+  * facilitate catching bugs that refer to already-freed values.
+@@ -272,9 +295,9 @@
+ /*
+  * Define this to check memory allocation errors (scribbling on more
+  * bytes than were allocated).  Right now, this gets defined
+- * automatically if --enable-cassert or USE_VALGRIND.
++ * automatically if --enable-cassert, USE_VALGRIND or USE_ASAN.
+  */
+-#if defined(USE_ASSERT_CHECKING) || defined(USE_VALGRIND)
++#if defined(USE_ASSERT_CHECKING) || defined(USE_MEMORY_ANNOTATIONS)
+ #define MEMORY_CONTEXT_CHECKING
+ #endif
+ 
+diff --git a/src/include/utils/memdebug.h b/src/include/utils/memdebug.h
+index ceb6864d435..de98f4c30bc 100644
+--- a/src/include/utils/memdebug.h
++++ b/src/include/utils/memdebug.h
+@@ -3,8 +3,9 @@
+  * memdebug.h
+  *	  Memory debugging support.
+  *
+- * Currently, this file either wraps <valgrind/memcheck.h> or substitutes
+- * empty definitions for Valgrind client request macros we use.
++ * Currently, this file either wraps <valgrind/memcheck.h>, maps the
++ * Valgrind client request macros we use to AddressSanitizer's poisoning, or
++ * substitutes empty definitions for them.
+  *
+  *
+  * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
+@@ -19,6 +20,32 @@
+ 
+ #ifdef USE_VALGRIND
+ #include <valgrind/memcheck.h>
++#elif defined(USE_ASAN)
++
++/*
++ * AddressSanitizer tracks only whether memory may be accessed, not whether it
++ * is initialized, so "defined" and "undefined" both unpoison.  Freeing a
++ * mempool chunk gives no size, so the allocators poison freed chunks
++ * themselves.  Poisoning works on 8-byte granules: a granule can be
++ * addressable up to some byte, which fits MAXALIGN'd chunks.
++ */
++#include <sanitizer/asan_interface.h>
++
++#define VALGRIND_CHECK_MEM_IS_DEFINED(addr, size)			do {} while (0)
++#define VALGRIND_CREATE_MEMPOOL(context, redzones, zeroed)	do {} while (0)
++#define VALGRIND_DESTROY_MEMPOOL(context)					do {} while (0)
++#define VALGRIND_MAKE_MEM_DEFINED(addr, size) \
++	ASAN_UNPOISON_MEMORY_REGION(addr, size)
++#define VALGRIND_MAKE_MEM_NOACCESS(addr, size) \
++	ASAN_POISON_MEMORY_REGION(addr, size)
++#define VALGRIND_MAKE_MEM_UNDEFINED(addr, size) \
++	ASAN_UNPOISON_MEMORY_REGION(addr, size)
++#define VALGRIND_MEMPOOL_ALLOC(context, addr, size) \
++	ASAN_UNPOISON_MEMORY_REGION(addr, size)
++#define VALGRIND_MEMPOOL_FREE(context, addr)				do {} while (0)
++#define VALGRIND_MEMPOOL_CHANGE(context, optr, nptr, size) \
++	ASAN_UNPOISON_MEMORY_REGION(nptr, size)
++#define VALGRIND_MEMPOOL_TRIM(context, addr, size)			do {} while (0)
+ #else
+ #define VALGRIND_CHECK_MEM_IS_DEFINED(addr, size)			do {} while (0)
+ #define VALGRIND_CREATE_MEMPOOL(context, redzones, zeroed)	do {} while (0)
+diff --git a/src/interfaces/libpq/fe-auth-oauth.c b/src/interfaces/libpq/fe-auth-oauth.c
+index 826f7461cb3..d407570b0d9 100644
+--- a/src/interfaces/libpq/fe-auth-oauth.c
++++ b/src/interfaces/libpq/fe-auth-oauth.c
+@@ -1466,7 +1466,7 @@ pqClearOAuthToken(PGconn *conn)
+ static void
+ poison_req_v2(PGoauthBearerRequestV2 *request, bool poison)
+ {
+-#ifdef USE_VALGRIND
++#ifdef USE_MEMORY_ANNOTATIONS
+ 	void	   *const base = (char *) request + sizeof(request->v1);
+ 	const size_t len = sizeof(*request) - sizeof(request->v1);
+ #endif
+-- 
+2.54.0
+
