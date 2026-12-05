@@ -312,7 +312,9 @@ SELECT parquet_test_holds() - :holds AS left_after_the_error;
 -- three, runs of a row or two, so b takes one in each of those groups;
 -- under k < 1000 and s <> 'x', b and t take one in each of the three
 -- groups, s not.
-\set pass :abs_builddir '/results/parquet_files/pass_readers.parquet'
+-- A name not begun by p: the suite parquet, run again, would take the
+-- file by its pattern p*.parquet in the same directory.
+\set pass :abs_builddir '/results/parquet_files/readers_pass.parquet'
 SELECT parquet_test_write(:'pass', json_build_object(
     'group_rows', 5000, 'page_rows', 300, 'dictionary', true,
     'compression', 'snappy', 'columns', json_build_array(
