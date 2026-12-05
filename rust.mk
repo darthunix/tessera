@@ -4,18 +4,35 @@
 # selects the debug or the release library, and both must pass the tests.
 CARGO ?= cargo
 RUST_PROFILE ?= release
-RUST_LIB = $(srcdir)/../target/$(RUST_PROFILE)/libtessera_capi.a
 ifeq ($(RUST_PROFILE),release)
 RUST_BUILD_FLAGS = --release
 endif
+# RUST_SANITIZER=address builds the libraries with ASan, for the jobs of
+# the sanitizers, by a nightly (RUSTUP_TOOLCHAIN); PostgreSQL's executable
+# gives them the runtime. The host's target is named, so that the build
+# scripts and the procedural macros, which rustc itself loads, are built
+# without it, and Cargo puts the libraries under the target's name.
+ifdef RUST_SANITIZER
+RUST_TARGET := $(shell rustc -vV | sed -n 's/^host: //p')
+RUST_BUILD_FLAGS += --target $(RUST_TARGET)
+export RUSTFLAGS += -Zsanitizer=$(RUST_SANITIZER)
+ifeq ($(PORTNAME),darwin)
+# Apple's runtime names its check of the version after Apple's clang.
+RUSTFLAGS += -Cllvm-args=-asan-guard-against-version-mismatch=0
+endif
+RUST_DIR = $(srcdir)/../target/$(RUST_TARGET)/$(RUST_PROFILE)
+else
+RUST_DIR = $(srcdir)/../target/$(RUST_PROFILE)
+endif
+RUST_LIB = $(RUST_DIR)/libtessera_capi.a
 
 $(RUST_LIB): FORCE
 	cd $(srcdir)/.. && $(CARGO) build -p tessera-capi --locked $(RUST_BUILD_FLAGS)
 
 # The reader of Parquet files, which the module tessera_parquet links, and
 # its writer of test files, which the suite's test module links.
-RUST_PARQUET_LIB = $(srcdir)/../target/$(RUST_PROFILE)/libtessera_parquet.a
-RUST_PARQUET_TESTING_LIB = $(srcdir)/../target/$(RUST_PROFILE)/libtessera_parquet_testing.a
+RUST_PARQUET_LIB = $(RUST_DIR)/libtessera_parquet.a
+RUST_PARQUET_TESTING_LIB = $(RUST_DIR)/libtessera_parquet_testing.a
 $(RUST_PARQUET_LIB): FORCE
 	cd $(srcdir)/.. && $(CARGO) build -p tessera-parquet --locked $(RUST_BUILD_FLAGS)
 $(RUST_PARQUET_TESTING_LIB): FORCE
