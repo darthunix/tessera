@@ -19,9 +19,11 @@ cargo run --release -p tessera-crosscheck -- stop
 The tool builds and installs the release build of Tessera into the
 PostgreSQL build of `PG_CONFIG`, as `cargo tpch` does (`--no-install` keeps
 what is installed), and runs its own cluster on port 5435 under
-`target/bench-runs/pgdata-crosscheck`: `UTF8`, with the C collation where
-a query names none. A cluster an older version made without `UTF8` fails
-the setup; remove its directory. The server must be built with ICU.
+`target/bench-runs/pgdata-crosscheck`: `UTF8`, made by `initdb
+--no-locale`, so that its default collation is `C`, the one a query
+gets where it names none, and not a collation of its own. A cluster an
+older version made without `UTF8` fails the setup; remove its directory.
+The server must be built with ICU.
 
 ## What it generates
 
@@ -42,11 +44,15 @@ about 1 KB among its edges.
 - **Strings.** Characters of two, three and four bytes in UTF-8, a
   combining accent, and pairs that `nd` takes as equal though their bytes
   differ: `é` and `É`, and `é` whole and as `e` with a combining accent.
-  The setup checks that it does.
-- **Collations.** The setup makes `lc`, of libc for a language
-  (`en_US.UTF-8`, or `C.UTF-8` where that is missing), and `nd`, ICU's
-  nondeterministic one that ignores case; `C` and the builtin
-  `pg_c_utf8` are there already.
+  The setup checks that it does. Words of both cases, and words of
+  each of the letters whose cases differ in Turkish, `i`, `ı`, `I` and
+  `İ`.
+- **Collations.** The setup makes `lc` and `tr`, of libc for a language
+  and for Turkish (`en_US.UTF-8` and `tr_TR.UTF-8`, or `C.UTF-8` where
+  one is missing; in CI, where `GITHUB_ACTIONS` is set, a missing locale
+  fails the setup instead), and `nd`, ICU's nondeterministic one that
+  ignores case; `C`, the builtin `pg_c_utf8` and ICU's root `und-x-icu`
+  are there already.
 
 A query is a typed tree, drawn by proptest:
 
@@ -66,32 +72,56 @@ A query is a typed tree, drawn by proptest:
   `pg-regex` compiles: they match the strings at the start, inside, at
   the end, empty (`x*`) or not at all, with one group or two, characters
   of two and three bytes, and anchors around a group and a tail, as
-  ClickBench's query 29 has; and `\d+`, which the crate refuses, so that
-  the core's function computes it. The replacements are plain text, a
-  group (`\1`), the match (`\&`), two groups, and a backslash. Its four
-  forms are drawn alike: of three arguments; with flags: empty or `g`,
-  which Tessera computes, or `gi`, which it leaves to the core's
-  function; with a start; and with a start and `N`, the match to
-  replace, with flags after them a time in three. The starts are 1, 2, 3
-  and 6, inside the strings or just past the short ones, and 2147483647,
-  past every string; `N` is 0, every match, or 1 to 3.
-- **Filters and matches.** `~`, `!~`, `regexp_like`, `SIMILAR TO` and
-  `NOT SIMILAR TO` are conditions, as often as LIKE. `regexp_match` is
-  an output now and then, and its subscript and `substring` are text
-  expressions, as often as `regexp_replace`; each of the three is also
-  drawn under `IS [NOT] NULL`. Their argument is under a deterministic
-  collation now and then: the core refuses the nondeterministic one. The
-  patterns of the filters and of the matches are those of
-  `regexp_replace` and four that the crate takes for a filter alone,
-  without their groups, as the core compiles a filter: quantified
-  groups, as `(caf)?é`, and `|` over a branch with a group; a match
-  leaves them to the core's function. The subscripts are 1 and 2, 0 and
-  -1, which are no element, and 3, past the pieces of every pattern.
-  `SIMILAR TO` and `substring(text, text, text)`, the function behind
-  `substring(s SIMILAR p ESCAPE e)`, take SIMILAR's patterns: without an
-  ESCAPE clause, which the crate takes but for `\d`, and in the form of
-  the standard, with `ESCAPE '#'` and the piece to return between `#"`,
-  which the crate leaves to the core.
+  ClickBench's query 29 has; in capitals, as `APPLE`, `CAFÉ` and
+  `[A-F]+`; of one letter whose cases differ by collation, `i`, `I`,
+  `ı`, `İ` and `ſ`, whose cases are `ſ` and `S` but not `s`; and
+  `\d+`, which the crate refuses, so that the core's function computes
+  it. The replacements are plain text, a group (`\1`), the match
+  (`\&`), two groups, and a backslash. Its four forms are drawn alike:
+  of three arguments; with flags; with a start; and with a start and
+  `N`, the match to replace, with flags after them a time in three. The
+  flags are empty, `g`, `i`, `gi`, `ig` and `c`, which Tessera computes,
+  the last of `i` and `c` deciding whether case matters, and `gx`, which
+  it leaves to the core's function, as it leaves every letter but `g`,
+  `i` and `c`. The starts are 1, 2, 3 and 6, inside the strings or just
+  past the short ones, and 2147483647, past every string; `N` is 0,
+  every match, or 1 to 3.
+- **Filters and matches.** `~`, `!~`, `~*`, `!~*`, `regexp_like`,
+  `SIMILAR TO` and `NOT SIMILAR TO` are conditions, as often as LIKE.
+  `regexp_match` is an output now and then, and its subscript and
+  `substring` are text expressions, as often as `regexp_replace`; each
+  of the three is also drawn under `IS [NOT] NULL`. `regexp_like` and
+  `regexp_match` take flags half the time: `i`, `c`, `ic` and `ci`,
+  which Tessera computes, the last of `i` and `c` deciding, and, a time
+  in nine, `g`, which the core refuses with an error that fails the
+  whole query in both modes. The patterns of the filters and of the
+  matches are those of `regexp_replace` and four that the crate takes
+  for a filter alone, without their groups, as the core compiles a
+  filter: quantified groups, as `(caf)?é`, and `|` over a branch with a
+  group; a match leaves them to the core's function. The subscripts are
+  1 and 2, 0 and -1, which are no element, and 3, past the pieces of
+  every pattern. `SIMILAR TO` and `substring(text, text, text)`, the
+  function behind `substring(s SIMILAR p ESCAPE e)`, take SIMILAR's
+  patterns: without an ESCAPE clause, which the crate takes but for
+  `\d`, and in the form of the standard, with `ESCAPE '#'` and the piece
+  to return between `#"`, which the crate leaves to the core.
+- **Collations of the regular expressions.** The argument of every
+  regular expression above, of `regexp_replace` too, is now and then
+  under a collation of a list of their own, whose cases differ: `C`, of
+  the cases of ASCII alone; `pg_c_utf8` and `und-x-icu`, of Unicode's
+  simple mappings; `lc`; and `tr`, which under glibc's Turkish locale,
+  as in CI, pairs `i` with `İ` and `ı` with `I`. macOS's `tr_TR.UTF-8`,
+  and `C.UTF-8` where the setup falls back to it, map ASCII as `C`, so
+  there `tr` shows no such difference. Where case does not matter,
+  Tessera follows the collation's cases, but on PostgreSQL 18 under
+  ICU, which it leaves to the core's function. The draws of LIKE, of the
+  comparisons and of the keys keep their own collations, the
+  nondeterministic `nd` among them, which the core refuses for a
+  regular expression. A result of a regular expression carries the
+  collation of its argument into what uses it, as PostgreSQL derives
+  it: `upper`, a grouping, an order, min and max or LIKE over
+  `regexp_replace(t COLLATE "tr", 'a', '#')` run under `tr`, and so
+  under `und-x-icu` too, which the tool keeps as more cover.
 - **FROM.** One to three tables, joined inner, left, right or full on
   integer or text keys, with an extra join condition at times.
 - **Conditions.** An expression, a semi or anti join (`[NOT] EXISTS`), or
@@ -221,9 +251,12 @@ own, and the file's first line says when it then agrees: a parallel plan
 can raise an error, or not, by which participant reaches a row first. Its
 seed goes into
 `seeds.txt`, whose seeds run first in every run, so that a fixed finding
-stays fixed. A seed draws the same queries only from the same generator, so
-a change to the generator rechecks those seeds by hand. The lasting record
-of a fixed finding is its shrunk query, added as a case to a suite.
+stays fixed. A seed draws the same queries only from the same generator:
+every new choice changes the random stream, as the calls without regard
+to case and their collations did, and a kept seed then draws other
+queries than those that found its finding. So a change to the generator
+rechecks those seeds by hand, and the lasting record of a fixed finding
+is its shrunk query, added as a case to a suite.
 
 ## What ran
 

@@ -731,9 +731,14 @@ by it are checked against the core's own compiling, row by row.
   `regexp_replace` with `i`, `gi`, `ig`, `c` and `gx`, under a list of
   collations of their own: `C`, `pg_c_utf8`, `lc`, ICU's `und-x-icu`,
   and `tr`, a Turkish collation of libc that its setup makes, as it
-  makes `lc`; with patterns in capitals and with the characters above.
-  The other draws, as LIKE, the comparisons and the keys, keep their
-  collations. The new choices change the random stream of the one tree
+  makes `lc`; with patterns in capitals and with the characters above,
+  the letters `i`, `I`, `ı` and `İ` among them, of which its table of
+  strings gains a word each, so that a pattern of one meets the others.
+  The direct draws of the others, as LIKE, the comparisons and the
+  keys, keep their collations; a result of a regular expression carries
+  the collation of its argument into what uses it, as `upper`, a
+  grouping, an order or LIKE over it, which the tool keeps as more
+  cover. The new choices change the random stream of the one tree
   of strategies, so a kept seed draws other queries after this task, as
   after any change of the generator. Its cluster is made with
   `--no-locale`, so its default collation is `C` and not a collation of
@@ -1204,7 +1209,7 @@ None open: the maintainer answered every question of the plan on
   `tools/tessera-crosscheck/src/schema.rs`,
   `tools/tessera-crosscheck/README.md`: the forms drawn, the flags of
   `regexp_replace` and their test, the collations of the forms, and the
-  Turkish collation of the setup.
+  Turkish collation and words of the setup.
 - `bench/pg/regexp.sql`, `bench/pg/README.md`: the family's cases, and
   the flags of `guard_flags_refused`.
 - `docs/kernels.md`, `docs/limitations.md`, `docs/parquet.md`: the forms

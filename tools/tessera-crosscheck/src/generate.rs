@@ -41,14 +41,26 @@ const DEPTH: u32 = 2;
 /// values differ in their bytes, and which of them stands is not defined.
 const COLLATIONS: [&str; 4] = ["C", "pg_c_utf8", "lc", "nd"];
 const DETERMINISTIC: [&str; 3] = ["C", "pg_c_utf8", "lc"];
+/// The collations the argument of a regular expression may be put under,
+/// whose cases differ: C's of ASCII alone, the builtin provider's and
+/// ICU's root's simple mappings of Unicode, and those of libc for a
+/// language and Turkish, which the setup makes, whose `i` and `I` are not
+/// each other's cases. Deterministic alone: the core refuses `nd`. A
+/// result of a regular expression carries its argument's collation into
+/// what uses it, as `upper` or an order: more cover, kept.
+const REGEXP_COLLATIONS: [&str; 5] = ["C", "pg_c_utf8", "lc", "und-x-icu", "tr"];
 
 /// The patterns of `regexp_replace`, of the forms the crate pg-regex
 /// compiles but `\d+`, which it refuses, so that the core's function
 /// computes it: over the drawn strings they match at the start, inside,
 /// at the end, empty and not at all, with groups, characters of two and
 /// three bytes, and anchors around a group and a tail, as ClickBench's
-/// query 29 has.
-const REGEXP_PATTERNS: [&str; 14] = [
+/// query 29 has; and patterns in capitals, as one of ASCII letters, and
+/// of one letter of the worlds of case, whose cases a call without regard
+/// to case takes from the collation: `i`, `I`, `ı` and `İ`, which Turkish
+/// pairs otherwise than other languages, and `ſ`, whose cases are `ſ` and
+/// `S` but not `s`.
+const REGEXP_PATTERNS: [&str; 22] = [
     "a",
     "x*",
     "qq",
@@ -63,13 +75,27 @@ const REGEXP_PATTERNS: [&str; 14] = [
     "^([^%_ ]+)[%_ ].*$",
     "^(?:a|A)?([^%]+)%.*$",
     r"\d+",
+    "APPLE",
+    "CAF\u{c9}",
+    "[A-F]+",
+    "i",
+    "I",
+    "\u{131}",
+    "\u{130}",
+    "\u{17f}",
 ];
 /// The replacements of `regexp_replace`: plain text, a group, the match,
 /// two groups, and a backslash.
 const REGEXP_REPLACEMENTS: [&str; 7] = ["", "#", "\u{df}", r"\1", r"\&", r"<\2\1>", r"\\"];
-/// The flags of `regexp_replace`: empty and `g`, which Tessera takes, and
-/// `gi`, which it leaves to the core's function.
-const REGEXP_FLAGS: [&str; 3] = ["", "g", "gi"];
+/// The flags of `regexp_replace`: empty, `g`, `i`, `gi`, `ig` and `c`, which
+/// Tessera takes, the last of `i` and `c` deciding whether case matters,
+/// and `gx`, which it leaves to the core's function, as it leaves every
+/// letter but `g`, `i` and `c`.
+const REGEXP_FLAGS: [&str; 7] = ["", "g", "i", "gi", "ig", "c", "gx"];
+/// The flags of `regexp_like` and `regexp_match` that Tessera takes: `i`,
+/// `c`, `ic` and `ci`, the last of `i` and `c` deciding. Their `g` it
+/// leaves to the core's function, which raises its error.
+const MATCH_FLAGS: [&str; 4] = ["i", "c", "ic", "ci"];
 /// The starts of `regexp_replace`, a character from 1: the first, inside
 /// the drawn strings or just past the short ones, and past every string.
 const REGEXP_STARTS: [i32; 5] = [1, 2, 3, 6, i32::MAX];
@@ -108,8 +134,8 @@ const SIMILAR_PATTERNS: [(&str, &str); 12] = [
 /// -1, which are no element, and 3, past the pieces of every pattern.
 const SUBSCRIPTS: [i32; 5] = [-1, 0, 1, 2, 3];
 
-/// A pattern of `~`, `!~`, `regexp_like` and `regexp_match`: one of
-/// `regexp_replace`'s or one a filter alone takes.
+/// A pattern of `~`, `!~`, `~*`, `!~*`, `regexp_like` and `regexp_match`:
+/// one of `regexp_replace`'s or one a filter alone takes.
 fn match_pattern() -> BoxedStrategy<Expr> {
     let patterns: Vec<&str> = REGEXP_PATTERNS
         .iter()
@@ -121,20 +147,36 @@ fn match_pattern() -> BoxedStrategy<Expr> {
         .boxed()
 }
 
+/// The flags of `regexp_like` or `regexp_match` half the time, as a last
+/// argument; none first, so that shrinking drops them. `g` a time in nine:
+/// its error fails the whole query in both modes.
+fn match_flags() -> impl Strategy<Value = Option<Expr>> {
+    proptest::option::of(
+        prop_oneof![8 => select(MATCH_FLAGS.to_vec()), 1 => Just("g")]
+            .prop_map(|flags| Expr::literal(quote(flags))),
+    )
+}
+
 /// `regexp_match` of a text expression, an array of text, its argument
-/// under a deterministic collation now and then.
+/// under a collation of the regular expressions now and then, with flags
+/// half the time.
 fn regexp_match(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
-    (collated(text, &DETERMINISTIC), match_pattern())
-        .prop_map(|(arg, pattern)| Expr::Call {
+    (
+        collated(text, &REGEXP_COLLATIONS),
+        match_pattern(),
+        match_flags(),
+    )
+        .prop_map(|(arg, pattern, flags)| Expr::Call {
             name: "regexp_match",
-            args: vec![arg, pattern],
+            args: [arg, pattern].into_iter().chain(flags).collect(),
         })
         .boxed()
 }
 
-/// `regexp_replace` of a text expression in one of its forms: of three
-/// arguments; with flags; with a start; with a start and `N`, and with
-/// flags after them a time in three.
+/// `regexp_replace` of a text expression, under a collation of the regular
+/// expressions now and then, in one of its forms: of three arguments; with
+/// flags; with a start; with a start and `N`, and with flags after them a
+/// time in three.
 fn regexp_replace(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
     let flags = || select(REGEXP_FLAGS.to_vec()).prop_map(|flags| Expr::literal(quote(flags)));
     let number = |numbers: &[i32]| {
@@ -152,7 +194,7 @@ fn regexp_replace(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
             .prop_map(|(start, count, flags)| [start, count].into_iter().chain(flags).collect()),
     ];
     (
-        text,
+        collated(text, &REGEXP_COLLATIONS),
         select(REGEXP_PATTERNS.to_vec()),
         select(REGEXP_REPLACEMENTS.to_vec()),
         rest,
@@ -182,14 +224,14 @@ fn regexp_piece(text: BoxedStrategy<Expr>) -> BoxedStrategy<Expr> {
             }
         });
     let posix =
-        (collated(text.clone(), &DETERMINISTIC), match_pattern()).prop_map(|(arg, pattern)| {
+        (collated(text.clone(), &REGEXP_COLLATIONS), match_pattern()).prop_map(|(arg, pattern)| {
             Expr::Call {
                 name: "substring",
                 args: vec![arg, pattern],
             }
         });
     let similar = (
-        collated(text, &DETERMINISTIC),
+        collated(text, &REGEXP_COLLATIONS),
         select(SIMILAR_PATTERNS.to_vec()),
     )
         .prop_map(|(arg, (pattern, escape))| Expr::Call {
@@ -668,18 +710,20 @@ fn predicates(
             negated,
         })
         .boxed();
-    // A filter by a regular expression, its argument under a deterministic
-    // collation now and then: the core refuses the nondeterministic one.
-    let text = || collated(below[&Ty::Text].clone(), &DETERMINISTIC);
+    // A filter by a regular expression, its argument under a collation of
+    // the regular expressions now and then: the core refuses the
+    // nondeterministic one. regexp_like with flags half the time.
+    let text = || collated(below[&Ty::Text].clone(), &REGEXP_COLLATIONS);
     let posix = (
-        select(vec!["~", "!~", "regexp_like"]),
+        select(vec!["~", "!~", "~*", "!~*", "regexp_like"]),
         text(),
         match_pattern(),
+        match_flags(),
     )
-        .prop_map(|(op, arg, pattern)| match op {
+        .prop_map(|(op, arg, pattern, flags)| match op {
             "regexp_like" => Expr::Call {
                 name: op,
-                args: vec![arg, pattern],
+                args: [arg, pattern].into_iter().chain(flags).collect(),
             },
             _ => Expr::Binary {
                 op,
@@ -1427,8 +1471,8 @@ mod tests {
     }
 
     /// `regexp_replace` is drawn in its forms of four, five and six
-    /// arguments, in outputs and in conditions: with empty flags, `g` and
-    /// `gi`; with a start past every string; with an `N` of 0 and above
+    /// arguments, in outputs and in conditions: with each of its flags;
+    /// with a start past every string; with an `N` of 0 and above
     /// it. A call over the bare column `u`, which reaches the batch step
     /// with the string of about 1 KB, is drawn in sessions at the budgets
     /// of a call 1 and 2; other sessions reset the budget to its default.
@@ -1485,11 +1529,8 @@ mod tests {
                 "{arguments} arguments"
             );
         }
-        for flags in ["''", "'g'", "'gi'"] {
-            assert!(
-                with(&all, &|a| a.len() == 4 && a[3] == literal(flags)),
-                "{flags}"
-            );
+        for flags in ["''", "'g'", "'i'", "'gi'", "'ig'", "'c'", "'gx'"].map(Expr::literal) {
+            assert!(with(&all, &|a| a.len() == 4 && a[3] == flags), "{flags:?}");
         }
         assert!(
             with(&all, &|a| a.len() >= 4 && a[3] == literal("2147483647")),
@@ -1551,6 +1592,180 @@ mod tests {
         ] {
             assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
         }
+    }
+
+    /// The calls of regular expressions whose case may not matter are
+    /// drawn: `~*` and `!~*`, `regexp_like` and `regexp_match` with each of
+    /// their flags, and `regexp_replace` with each of its own; each kind
+    /// without regard to case in outputs and in conditions, and with a
+    /// pattern in capitals and each letter of the worlds of case. The
+    /// argument of each family of regular expressions is drawn under each
+    /// of their five collations and under no other, while LIKE and the
+    /// comparisons keep their own, `nd` among them.
+    #[test]
+    fn calls_without_regard_to_case_are_drawn() {
+        /// A call of a regular expression: its family, the call as its
+        /// operator or as its name and its flags, quoted, its argument and
+        /// its pattern.
+        struct Form<'e> {
+            family: &'static str,
+            call: String,
+            arg: &'e Expr,
+            pattern: &'e Expr,
+        }
+        fn form(expr: &Expr) -> Option<Form<'_>> {
+            let (family, call, arg, pattern) = match expr {
+                Expr::Binary { op, left, right } if op.contains('~') => {
+                    ("~", op.to_string(), &**left, &**right)
+                }
+                Expr::Binary { op, left, right } if op.ends_with("SIMILAR TO") => {
+                    ("SIMILAR TO", op.to_string(), &**left, &**right)
+                }
+                Expr::Call {
+                    name: "substring",
+                    args,
+                } => ("substring", String::new(), &args[0], &args[1]),
+                Expr::Call { name, args } if name.starts_with("regexp_") => {
+                    let first_flags = if *name == "regexp_replace" { 3 } else { 2 };
+                    let flags = match args.last() {
+                        Some(Expr::Literal(flags))
+                            if args.len() > first_flags && flags.starts_with('\'') =>
+                        {
+                            flags.as_str()
+                        }
+                        _ => "",
+                    };
+                    (*name, format!("{name} {flags}"), &args[0], &args[1])
+                }
+                _ => return None,
+            };
+            Some(Form {
+                family,
+                call,
+                arg,
+                pattern,
+            })
+        }
+        /// Whether case does not matter: `~*` and `!~*`, or flags whose
+        /// last of `i` and `c` is `i`.
+        fn ignored(form: &Form) -> bool {
+            match form.family {
+                "~" => form.call.ends_with('*'),
+                "regexp_like" | "regexp_match" | "regexp_replace" => {
+                    form.call
+                        .chars()
+                        .rev()
+                        .find(|c| matches!(c, 'i' | 'c' | ' '))
+                        == Some('i')
+                }
+                _ => false,
+            }
+        }
+        fn walk<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
+            out.push(expr);
+            for child in expr.children() {
+                walk(child, out);
+            }
+        }
+        let mut runner = runner(19);
+        let queries: Vec<Query> = (0..2000)
+            .map(|_| query().new_tree(&mut runner).unwrap().current())
+            .collect();
+        let (mut outputs, mut conditions) = (Vec::new(), Vec::new());
+        for query in &queries {
+            for select in std::iter::once(&query.select).chain(query.set.iter().map(|(_, s)| s)) {
+                for item in &select.items {
+                    walk(item, &mut outputs);
+                }
+                if let Some(filter) = &select.filter {
+                    walk(filter, &mut conditions);
+                }
+            }
+        }
+        let (in_outputs, in_conditions): (Vec<Form>, Vec<Form>) = (
+            outputs.iter().filter_map(|e| form(e)).collect(),
+            conditions.iter().filter_map(|e| form(e)).collect(),
+        );
+        let all: Vec<&Form> = in_outputs.iter().chain(&in_conditions).collect();
+        let mut wanted = vec!["~*".to_string(), "!~*".to_string()];
+        for name in ["regexp_like", "regexp_match"] {
+            wanted.extend(
+                ["'i'", "'c'", "'ic'", "'ci'", "'g'"].map(|flags| format!("{name} {flags}")),
+            );
+        }
+        wanted.extend(
+            ["''", "'g'", "'i'", "'gi'", "'ig'", "'c'", "'gx'"]
+                .map(|flags| format!("regexp_replace {flags}")),
+        );
+        for call in &wanted {
+            assert!(all.iter().any(|form| &form.call == call), "{call}");
+        }
+        for family in ["~", "regexp_like", "regexp_match", "regexp_replace"] {
+            let drawn = |forms: &[Form]| forms.iter().any(|f| f.family == family && ignored(f));
+            assert!(
+                drawn(&in_outputs),
+                "{family} without regard to case in an output"
+            );
+            assert!(
+                drawn(&in_conditions),
+                "{family} without regard to case in a condition"
+            );
+        }
+        for pattern in [
+            "APPLE",
+            "CAF\u{c9}",
+            "i",
+            "I",
+            "\u{131}",
+            "\u{130}",
+            "\u{17f}",
+        ] {
+            let pattern = Expr::literal(quote(pattern));
+            assert!(
+                all.iter().any(|f| ignored(f) && *f.pattern == pattern),
+                "{pattern:?} without regard to case"
+            );
+        }
+        let collation = |arg: &Expr| match arg {
+            Expr::Collate { collation, .. } => Some(*collation),
+            _ => None,
+        };
+        let five = ["C", "pg_c_utf8", "lc", "und-x-icu", "tr"];
+        for family in [
+            "~",
+            "SIMILAR TO",
+            "regexp_like",
+            "regexp_match",
+            "regexp_replace",
+            "substring",
+        ] {
+            let drawn: Vec<&str> = all
+                .iter()
+                .filter(|f| f.family == family)
+                .filter_map(|f| collation(f.arg))
+                .collect();
+            for wanted in five {
+                assert!(drawn.contains(&wanted), "{family} under {wanted}");
+            }
+            assert!(
+                drawn.iter().all(|c| five.contains(c)),
+                "{family}: {drawn:?}"
+            );
+        }
+        let all: Vec<&Expr> = outputs.iter().chain(&conditions).copied().collect();
+        let others: Vec<&str> = all
+            .iter()
+            .filter_map(|e| match e {
+                Expr::Like { arg, .. } => collation(arg),
+                Expr::Binary { op, left, .. } if ["=", "<>", "<", "<=", ">", ">="].contains(op) => {
+                    collation(left)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(others.contains(&"nd"), "LIKE or a comparison under nd");
+        let theirs = ["C", "pg_c_utf8", "lc", "nd"];
+        assert!(others.iter().all(|c| theirs.contains(c)), "{others:?}");
     }
 
     #[test]

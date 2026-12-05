@@ -317,7 +317,7 @@
       `.github/scripts/check-specs.sh`; no mutants, as the diff holds no
       Rust: the check of builds with assertions and the kernels' module
       tests stand for them
-- [ ] 2.8 `tessera-crosscheck` draws `~*` and `!~*`, `regexp_like` and
+- [x] 2.8 `tessera-crosscheck` draws `~*` and `!~*`, `regexp_like` and
       `regexp_match` with the flags `i`, `c`, `ic`, `ci` and `g`, and
       `regexp_replace` with `i`, `gi`, `ig`, `c` and `gx`, in outputs
       and in conditions, with patterns in capitals and with the letters
