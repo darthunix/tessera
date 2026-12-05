@@ -11,7 +11,7 @@
       ICU left to the core. Check: `openspec validate
       regexp-case-insensitive --strict`;
       `.github/scripts/check-specs.sh`
-- [ ] 1.2 A pull request of its own, on a branch of its own, that
+- [x] 1.2 A pull request of its own, on a branch of its own, that
       changes nothing but contracts and designs: the words of the rule
       "PostgreSQL's answer or a refusal" of
       `openspec/specs/pg-regex/contract.md` changed, for a pattern
@@ -61,7 +61,7 @@
       TessFilter's filter, its plan a batch node's, as the count needs;
       the changed existing cases run once in both modes, their plans
       and results read; no count
-- [ ] 2.2 `pg-regex`, once the pull request of 1.2 is merged: first the
+- [x] 2.2 `pg-regex`, once the pull request of 1.2 is merged: first the
       diagnosis the roadmap's entry `pg-regex-boundary` asks of a fourth
       departure over its boundary, the caller's cases being an input the
       contract's forecast does not name: each new item, whether a caller

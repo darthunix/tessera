@@ -156,8 +156,8 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
-  a compiled pattern, a second way to compile and the budget of a call
-  crossed beside the forecast
+  a compiled pattern, a second way to compile, the budget of a call and
+  the cases a caller gives crossed beside the forecast
 - `regexp-functions-boundary`: the boundary between the batch functions
   of regular expressions and the compiler of expressions, which the
   subscript of `regexp_match`, calls of six arguments, the rows of the
@@ -736,10 +736,13 @@ forecast of its contract.
   `Replacement::memory_usage`), and its engine keeps what its building
   charged, for the cache of regexp-functions; it compiles a pattern a
   second way, without its groups (`Regex::new_without_groups`), for the
-  filters of regexp-functions; and each call over strings works within
-  a budget of steps, for the setting of regexp-functions that keeps a
-  cancel within seconds. Simplify it where it has, before the next
-  change of the batch functions adds to it.
+  filters of regexp-functions; each call over strings works within a
+  budget of steps, for the setting of regexp-functions that keeps a
+  cancel within seconds; and it compiles a pattern without regard to
+  case by the lower and upper case of characters its caller gives
+  (`Regex::with_options`, `Options`, `Cases`), for `~*` and the flag
+  `i` of regexp-functions under the call's collation. Simplify it where
+  it has, before the next change of the batch functions adds to it.
 - **Why:** The rules of contracts: a change that touches a part its
   forecast did not name opens an entry for simplifying that part,
   naming the boundary it crossed; a second departure over the same
@@ -818,6 +821,40 @@ forecast of its contract.
   call that answers only whether a string holds a match, which the
   forecast of other functions names in the search of the match, comes
   after it as the next change of the API that Tessera's needs bring.
+  A fourth departure came with the change `regexp-case-insensitive`: a
+  pattern compiled without regard to case by the lower and upper case
+  of characters its caller gives, `Cases`, rows of a character and its
+  two cases checked ascending when they are made; `Options`, which reads
+  a pattern with its groups or without them and with regard to case or
+  without it; and `Regex::with_options`. The parser folds the pattern by
+  the rows as PostgreSQL's `allcases` and `range` fold it by the
+  collation's mapping of one character. The forecast's item of flags
+  named the parser and the automata, not an input of a collation's
+  rules that a caller gives. Its task of the crate made the diagnosis
+  again first: the boundary has not worn. Each new item serves any
+  caller that wants PostgreSQL's answers for `~*` or the flag `i`, as a
+  database in Rust that keeps collations of its own: the crate links no
+  library of collations, so the cases of the call's collation can come
+  only from its caller. Their rules are PostgreSQL's: a row is the
+  mapping of one character, `tolower` and `toupper`, that the core's
+  compiler reads under `REG_ICASE`, and the two options are the
+  readings of the core's flags of compiling, `REG_NOSUB` and
+  `REG_ICASE`. None names a caller's use: no word of 64 rows, mask,
+  cache, use of a pattern, bound of the rows or shape of the C API; the
+  description of a collation of the entry points, its size and its most
+  rows, stays in `tessera-capi`, and the choice of the rows, the
+  pattern's characters and ASCII, in the kernels. The rows are a type,
+  not a function of the caller, so no code of the caller runs while
+  compiling, and are borrowed while compiling alone: a compiled pattern
+  keeps nothing of them. The forecast missed as its item of flags named
+  what a flag changes in the reading, not what the reading needs from
+  its caller; it now names the facts of a collation a caller gives, the
+  cases of characters and, for the classes, their characters, in the
+  parser and the public API, and the automata only where a flag changes
+  what a form matches. A fifth departure, or a function of a caller
+  called while compiling, a fact of a collation kept in a compiled
+  value, or a bound of a caller's in the crate's types, calls for the
+  diagnosis again.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
 - **Size:** small.
@@ -3731,21 +3768,6 @@ becomes an entry, joins one, or is dropped.
   planner code. An estimate that varies between runs; cause not found.
   Suggested: find what the estimate reads that can change between runs,
   as statistics an autovacuum may take, and pin it in the suite.
-- **The review of the rule of a taken pattern says no test sees the
-  words past one allocation** (`regexp-replace-forms`). The agent
-  review in the "Checked by" of the rule "The crate computes a taken
-  pattern" of `openspec/specs/regexp-functions/contract.md` asks to
-  report that the rows the whole-word fallbacks send keep no count, "so
-  no test sees them". The kernels' test of the budget,
-  `regexp_word_budget` in `test/tessera_kernels_module_test.c`, reaches
-  the rows past one allocation with a limit lowered for it, checking
-  every row against the core's function and the rows the crate
-  computed; and that fallback sends the rows from the call that brings
-  a word's results past the limit, not the whole word. Only the word
-  with a string longer than the core takes is seen by no test. The
-  design says so; the words of a rule's check change only in a pull
-  request of contracts and designs alone. Suggested: such a pull
-  request, which names the kernels' test there.
 - **A replacement that names no group compiled without its groups**
   (`regexp-replace-forms`). The core compiles the pattern of
   `regexp_replace` without its groups where the replacement names none,

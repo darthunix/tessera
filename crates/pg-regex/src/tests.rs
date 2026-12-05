@@ -1,8 +1,9 @@
 //! Unit tests of the parser and of PostgreSQL's tree.
 
-use crate::parse::{MAX_CHARS, Node, parse, parse_without_groups};
+use crate::parse::{MAX_CHARS, Node, parse, parse_with, parse_without_groups};
+use crate::properties::{ascii, rows, simple, turkish};
 use crate::tree::{Tree, tree};
-use crate::{Refusal, RefusalKind, Regex, Replacement};
+use crate::{Cases, Options, Refusal, RefusalKind, Regex, Replacement};
 
 fn refused(pattern: &str) -> Refusal {
     match Regex::new(pattern) {
@@ -570,11 +571,16 @@ fn brackets() {
     };
     assert_eq!(class("[]a]"), (vec![(']', ']'), ('a', 'a')], false));
     assert_eq!(class("[^]a]"), (vec![(']', ']'), ('a', 'a')], true));
-    assert_eq!(class("[a-]"), (vec![('a', 'a'), ('-', '-')], false));
     assert_eq!(class("[^-a]"), (vec![('-', '-'), ('a', 'a')], true));
-    assert_eq!(class("[--]"), (vec![('-', '-'), ('-', '-')], false));
-    assert_eq!(class("[a-z0-9]"), (vec![('a', 'z'), ('0', '9')], false));
     assert_eq!(class("[^^]"), (vec![('^', '^')], true));
+    // The members sorted, and those that overlap or touch joined.
+    assert_eq!(class("[a-]"), (vec![('-', '-'), ('a', 'a')], false));
+    assert_eq!(class("[--]"), (vec![('-', '-')], false));
+    assert_eq!(class("[a-z0-9]"), (vec![('0', '9'), ('a', 'z')], false));
+    assert_eq!(class("[ab]"), (vec![('a', 'b')], false));
+    assert_eq!(class("[ac]"), (vec![('a', 'a'), ('c', 'c')], false));
+    assert_eq!(class("[d-fa-ec]"), (vec![('a', 'f')], false));
+    assert_eq!(class("[a-ca-c]"), (vec![('a', 'c')], false));
 }
 
 #[test]
@@ -750,10 +756,356 @@ fn the_memory_of_a_parsed_pattern() {
     assert_eq!(memory("a(b)"), 2 * node + node);
     assert_eq!(memory("((a))"), 2 * node);
     assert_eq!(memory("[a-cx]"), 2 * size_of::<(char, char)>());
-    // Two branches, the boxes of the count and of the group, and a range
-    // of one for each member.
+    // Two branches, the boxes of the count and of the group, and one
+    // range of the members joined.
     assert_eq!(
         memory("(?:[ab]){2}|c"),
-        2 * node + 2 * node + 2 * size_of::<(char, char)>()
+        2 * node + 2 * node + size_of::<(char, char)>()
+    );
+}
+
+/// A mapping of case: a character's lower and upper case.
+type Mapping = fn(char) -> (char, char);
+
+/// `pattern` compiled without regard to case by `case`, with the rows of
+/// its characters and of ASCII, with its groups or without them.
+fn folded(pattern: &str, case: Mapping, without_groups: bool) -> Result<Regex, Refusal> {
+    let rows = rows(pattern, case);
+    let cases = Cases::new(&rows).expect("rows ascending");
+    let options = Options::new()
+        .without_groups(without_groups)
+        .case_insensitive(cases);
+    Regex::with_options(pattern, options)
+}
+
+/// The characters of `among` that `pattern`, compiled without regard to
+/// case by `case`, matches each alone, the same with its groups and
+/// without them.
+fn matching(pattern: &str, case: Mapping, among: &str) -> String {
+    let [with, without] = [false, true].map(|without_groups| {
+        let regex = folded(pattern, case, without_groups).expect("a pattern of the forms");
+        among
+            .chars()
+            .filter(|c| {
+                let mut scratch = [0; 1];
+                regex
+                    .find(c.to_string().as_bytes(), &mut scratch, &mut { u64::MAX })
+                    .expect("room enough")
+                    .matched()
+            })
+            .collect::<String>()
+    });
+    assert_eq!(with, without, "{pattern:?}");
+    with
+}
+
+/// Rows out of order, or a character twice, are refused; the order is
+/// of the characters alone, whatever their cases.
+#[test]
+fn cases_ascending() {
+    assert!(Cases::new(&[]).is_some());
+    assert!(Cases::new(&[('a', 'a', 'A')]).is_some());
+    assert!(Cases::new(&[('A', 'a', 'A'), ('a', 'a', 'A')]).is_some());
+    assert!(Cases::new(&[('a', 'z', 'Z'), ('b', 'a', 'A')]).is_some());
+    assert!(Cases::new(&[('a', 'a', 'A'), ('A', 'a', 'A')]).is_none());
+    assert!(Cases::new(&[('a', 'a', 'A'), ('a', 'a', 'A')]).is_none());
+    let late = [
+        ('A', 'a', 'A'),
+        ('a', 'a', 'A'),
+        ('b', 'b', 'B'),
+        ('a', 'a', 'A'),
+    ];
+    assert!(Cases::new(&late).is_none());
+    assert!(Cases::new(&late[..3]).is_some());
+}
+
+/// The parts a pattern read without regard to case is folded into, as
+/// PostgreSQL's `allcases` and `range` fold it.
+#[test]
+fn folded_nodes() {
+    let node = |pattern: &str| {
+        let rows = rows(pattern, ascii);
+        let options = Options::new().case_insensitive(Cases::new(&rows).expect("ascending"));
+        parse_with(pattern, options).expect("taken").node
+    };
+    let pair = |lower, upper| Node::Class {
+        ranges: vec![(lower, lower), (upper, upper)],
+        negated: false,
+    };
+    assert_eq!(node("a"), pair('a', 'A'));
+    assert_eq!(node("A"), pair('a', 'A'));
+    // A character that is both its cases stays plain, under `C` one past
+    // ASCII too, and so do the characters of escapes.
+    assert_eq!(node("1"), Node::Char('1'));
+    assert_eq!(node("é"), Node::Char('é'));
+    assert_eq!(
+        node(r"a\.\n"),
+        Node::Concat(vec![pair('a', 'A'), Node::Char('.'), Node::Char('\n')])
+    );
+    // A single member is its two cases, `^` kept for after; a range is
+    // itself and the two cases of each of its characters; the members
+    // sorted and joined, as with regard to case.
+    assert_eq!(
+        node("[^b]"),
+        Node::Class {
+            ranges: vec![('B', 'B'), ('b', 'b')],
+            negated: true,
+        }
+    );
+    assert_eq!(
+        node("[a-z]"),
+        Node::Class {
+            ranges: vec![('A', 'Z'), ('a', 'z')],
+            negated: false,
+        }
+    );
+    assert_eq!(
+        node("[a-c1]"),
+        Node::Class {
+            ranges: vec![('1', '1'), ('A', 'C'), ('a', 'c')],
+            negated: false,
+        }
+    );
+    // A character whose two cases are one other character stands for
+    // that one alone, plain.
+    let rows = [('x', 'y', 'y')];
+    let options = Options::new().case_insensitive(Cases::new(&rows).expect("ascending"));
+    assert_eq!(
+        parse_with("x", options).expect("taken").node,
+        Node::Char('y')
+    );
+    // The size of a folded character is one, as written.
+    assert_eq!(
+        node("[a-c]a{3}").size(),
+        parse("[a-c]a{3}").unwrap().node.size()
+    );
+}
+
+/// By the rules of `C`, an ASCII letter matches its two cases, any other
+/// character itself alone.
+#[test]
+fn folded_by_the_rules_of_c() {
+    assert_eq!(matching("a", ascii, "aAbB"), "aA");
+    assert_eq!(matching("B", ascii, "aAbB"), "bB");
+    assert_eq!(matching("é", ascii, "eEéÉ"), "é");
+    assert_eq!(matching("[^A]", ascii, "aAbB"), "bB");
+    assert_eq!(matching("[a-c]", ascii, "aAcCdD"), "aAcC");
+    assert_eq!(matching("[A-C]", ascii, "aAcCdD"), "aAcC");
+    assert_eq!(matching("[aB]", ascii, "aAbBcC"), "aAbB");
+    assert_eq!(matching(".", ascii, "aA"), "aA");
+    let google = folded("google", ascii, false).unwrap();
+    let mut scratch = [0; 1];
+    let found = google.find(b"Search GoOgLe", &mut scratch, &mut { u64::MAX });
+    assert_eq!(found.unwrap().get(0), Some(7..13));
+}
+
+/// By Unicode's simple mappings, as `pg_c_utf8` and ICU map case: a
+/// character matches its lower and upper case, and itself only where it
+/// is one of them.
+#[test]
+fn folded_by_unicode_simple_mappings() {
+    let kelvin = '\u{212a}';
+    assert_eq!(matching("é", simple, "eéÉ"), "éÉ");
+    assert_eq!(matching("k", simple, &format!("kK{kelvin}")), "kK");
+    assert_eq!(matching("K", simple, &format!("kK{kelvin}")), "kK");
+    assert_eq!(
+        matching(&kelvin.to_string(), simple, &format!("kK{kelvin}")),
+        format!("k{kelvin}")
+    );
+    assert_eq!(matching("s", simple, "sSſ"), "sS");
+    assert_eq!(matching("S", simple, "sSſ"), "sS");
+    assert_eq!(matching("ſ", simple, "sSſ"), "Sſ");
+    assert_eq!(matching("[ſ]", simple, "sSſ"), "Sſ");
+    assert_eq!(matching("σ", simple, "σςΣ"), "σΣ");
+    assert_eq!(matching("ς", simple, "σςΣ"), "ςΣ");
+    assert_eq!(matching("Σ", simple, "σςΣ"), "σΣ");
+    // A range keeps its characters and the cases of each: neither the
+    // Kelvin sign nor `ſ`, whose cases are in it.
+    assert_eq!(matching("[a-z]", simple, &format!("kKsS{kelvin}ſ")), "kKsS");
+}
+
+/// `ǅ`, a letter of title case, is neither its lower case `ǆ` nor its
+/// upper case `Ǆ`: written alone or as a single member it does not match
+/// itself, and with `^` it matches itself alone. A range of it is beyond
+/// the forms, refused both ways.
+#[test]
+fn folded_title_case() {
+    assert_eq!(matching("ǅ", simple, "ǅǆǄ"), "ǆǄ");
+    assert_eq!(matching("[ǅ]", simple, "ǅǆǄ"), "ǆǄ");
+    assert_eq!(matching("[^ǅ]", simple, "ǅǆǄ"), "ǅ");
+    assert_eq!(matching("ǆ", simple, "ǅǆǄ"), "ǆǄ");
+    let range = (RefusalKind::Form, 1, "a range the forms leave out");
+    assert_eq!(verdict(refused("[ǅ-ǅ]")), range);
+    for without_groups in [false, true] {
+        let refusal = folded("[ǅ-ǅ]", simple, without_groups).unwrap_err();
+        assert_eq!(verdict(refusal), range);
+    }
+}
+
+/// By a Turkish collation of libc the upper case of `i` is `İ` and the
+/// lower case of `I` is `ı`; by Unicode's simple mappings `I` is the upper
+/// case of `i` and of `ı`, and `i` the lower case of `I` and of `İ`.
+#[test]
+fn folded_by_a_turkish_i() {
+    let letters = "iIıİ";
+    assert_eq!(matching("i", turkish, letters), "iİ");
+    assert_eq!(matching("İ", turkish, letters), "iİ");
+    assert_eq!(matching("I", turkish, letters), "Iı");
+    assert_eq!(matching("ı", turkish, letters), "Iı");
+    assert_eq!(matching("[a-z]", turkish, letters), "iİ");
+    assert_eq!(matching("[A-Z]", turkish, letters), "Iı");
+    assert_eq!(matching("i", simple, letters), "iI");
+    assert_eq!(matching("I", simple, letters), "iI");
+    assert_eq!(matching("ı", simple, letters), "Iı");
+    assert_eq!(matching("İ", simple, letters), "iİ");
+}
+
+/// A character the rows lack refuses the pattern where it is read, or
+/// where the range that holds it begins, both ways; a reason met before
+/// it is given first.
+#[test]
+fn a_character_the_rows_lack() {
+    let lack = "a character whose cases the rows lack";
+    let ascii_rows: Vec<_> = ('\u{1}'..='\u{7f}')
+        .map(|c| {
+            let (lower, upper) = ascii(c);
+            (c, lower, upper)
+        })
+        .collect();
+    let without_q: Vec<_> = ascii_rows
+        .iter()
+        .copied()
+        .filter(|row| row.0 != 'q')
+        .collect();
+    let without_dot: Vec<_> = ascii_rows
+        .iter()
+        .copied()
+        .filter(|row| row.0 != '.')
+        .collect();
+    for without_groups in [false, true] {
+        let options = |rows| {
+            Options::new()
+                .without_groups(without_groups)
+                .case_insensitive(Cases::new(rows).expect("ascending"))
+        };
+        let refusal =
+            |pattern, rows| verdict(Regex::with_options(pattern, options(rows)).unwrap_err());
+        assert!(Regex::with_options("cafe", options(&ascii_rows)).is_ok());
+        assert_eq!(
+            refusal("caf[eé]", &ascii_rows),
+            (RefusalKind::Form, 5, lack)
+        );
+        assert_eq!(refusal("é", &ascii_rows), (RefusalKind::Form, 0, lack));
+        assert_eq!(
+            refusal("(?:a|é)", &ascii_rows),
+            (RefusalKind::Form, 5, lack)
+        );
+        assert_eq!(refusal("[^é]", &ascii_rows), (RefusalKind::Form, 2, lack));
+        assert_eq!(refusal("x[a-z]", &without_q), (RefusalKind::Form, 2, lack));
+        assert_eq!(
+            refusal("x[^0-9a-z]", &without_q),
+            (RefusalKind::Form, 6, lack)
+        );
+        assert_eq!(refusal(r"a\.", &without_dot), (RefusalKind::Form, 1, lack));
+        // `.` folds nothing.
+        assert!(Regex::with_options("a.", options(&without_dot)).is_ok());
+        assert_eq!(
+            refusal("a**é", &ascii_rows),
+            (RefusalKind::Form, 2, "a quantifier after a quantifier")
+        );
+        assert_eq!(refusal("é**", &ascii_rows), (RefusalKind::Form, 0, lack));
+    }
+}
+
+/// Without regard to case, by rows that hold every character of the
+/// pattern, the forms taken and refused are those with regard to case,
+/// refused at the same places for the same reasons, both ways.
+#[test]
+fn forms_without_regard_to_case() {
+    for case in [ascii as Mapping, simple, turkish] {
+        for pattern in FORMS {
+            let regex = folded(pattern, case, false);
+            assert_eq!(
+                regex.map(|regex| regex.groups()),
+                Regex::new(pattern).map(|regex| regex.groups())
+            );
+            assert_eq!(
+                folded(pattern, case, true).map(|regex| regex.groups()),
+                Ok(0)
+            );
+        }
+        for (pattern, place, reason) in refusals() {
+            let refusal = folded(pattern, case, false).unwrap_err();
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Form, place, reason),
+                "{pattern:?}"
+            );
+            if !FOR_GROUPS.contains(&reason) {
+                let refusal = folded(pattern, case, true).unwrap_err();
+                assert_eq!(
+                    verdict(refusal),
+                    (RefusalKind::Form, place, reason),
+                    "{pattern:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Without regard to case, the limits of characters, depth, groups and
+/// size are met as with regard to case, both ways; the memory of the
+/// automata differs, near its bound.
+#[test]
+fn limits_without_regard_to_case() {
+    let long = "a".repeat(MAX_CHARS);
+    let deep = |count| format!("{}a{}", "(?:".repeat(count), ")".repeat(count));
+    let nested = |count| format!("{}a{}", "(".repeat(count), ")".repeat(count));
+    let patterns = [
+        long.clone(),
+        format!("{long}a"),
+        "é".repeat(MAX_CHARS + 1),
+        format!("a**{long}"),
+        format!("[z-a{long}]"),
+        format!("{}(b){{1}}", "a".repeat(996)),
+        deep(16),
+        deep(17),
+        nested(16),
+        nested(17),
+        "(a)".repeat(32),
+        "(a)".repeat(33),
+        format!("{}(?:b|(c))", "(a)".repeat(32)),
+        "(?:a{100}){100}a".to_string(),
+        "(?:a{100}){100}|b".to_string(),
+        "(?:ab{100}){100}".to_string(),
+        r"(?:a{100}){100}\d".to_string(),
+        "(?:(?:a+){100}){51}".to_string(),
+        "(?:a{100}){100}".to_string(),
+        "(?:.{100}){100}$".to_string(),
+    ];
+    let outcome =
+        |regex: Result<Regex, Refusal>| regex.map(|regex| regex.groups()).map_err(verdict);
+    for pattern in &patterns {
+        for case in [ascii as Mapping, simple] {
+            assert_eq!(
+                outcome(folded(pattern, case, false)),
+                outcome(Regex::new(pattern)),
+                "{pattern:?}"
+            );
+            assert_eq!(
+                outcome(folded(pattern, case, true)),
+                outcome(Regex::new_without_groups(pattern)),
+                "{pattern:?}"
+            );
+        }
+    }
+    // Near the bound of memory: read without regard to case, `ς` stands
+    // for `ς` and `Σ`, and `σ` for `σ` and `Σ`, which the automata must
+    // tell apart, so the pattern is taken one way and refused the other.
+    let sigmas = "(?:ς|σ)*ς(?:ς|σ){14}";
+    assert!(Regex::new(sigmas).is_ok());
+    assert_eq!(
+        verdict(folded(sigmas, simple, false).unwrap_err()),
+        (RefusalKind::Limit, 0, PAST_MEMORY)
     );
 }

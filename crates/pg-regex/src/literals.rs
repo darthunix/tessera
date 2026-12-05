@@ -184,6 +184,29 @@ mod tests {
         assert!(held_search(&yandex, b"http").is_some());
     }
 
+    /// Read without regard to case, a word begins with the literals of
+    /// every case: 64 for `google`, within the bound and fast to search,
+    /// and a longer word's are cut shorter, inexact.
+    #[test]
+    fn the_literals_of_every_case() {
+        use crate::properties::{ascii, rows};
+        use crate::{Cases, Options};
+        let folded = |pattern: &str| {
+            let rows = rows(pattern, ascii);
+            let options = Options::new().case_insensitive(Cases::new(&rows).expect("ascending"));
+            hir(&crate::parse::parse_with(pattern, options)
+                .expect("taken")
+                .node)
+        };
+        let google = start_literals(&folded("google"));
+        assert_eq!(google.len(), Some(64));
+        assert!(google.is_exact());
+        assert!(starts(&folded("google")).is_some());
+        let longer = start_literals(&folded("googles"));
+        assert!(longer.len().is_some_and(|count| count <= 64));
+        assert!(!longer.is_exact());
+    }
+
     #[test]
     fn the_literals_a_match_begins_with() {
         let starts_of = |pattern: &str| starts(&hir(&parse(pattern).unwrap().node));

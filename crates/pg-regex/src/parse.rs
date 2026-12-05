@@ -4,6 +4,7 @@
 //! raises its own error. Reasons are met in reading order; the limit of
 //! size is checked once the whole pattern is read.
 
+use crate::Options;
 use crate::error::{Refusal, RefusalKind};
 
 /// The most characters a pattern may have.
@@ -116,7 +117,7 @@ struct Level {
     capture: bool,
 }
 
-struct Parser {
+struct Parser<'a> {
     /// The pattern's characters with the byte where each starts.
     chars: Vec<(usize, char)>,
     /// The bytes of the pattern.
@@ -133,6 +134,8 @@ struct Parser {
     /// Whether a `(` not followed by `?:` is a group that captures; else
     /// it is read as `(?:`.
     capturing: bool,
+    /// The cases a pattern read without regard to case is folded by.
+    cases: Option<crate::Cases<'a>>,
 }
 
 fn form(place: usize, reason: &'static str) -> Refusal {
@@ -145,17 +148,22 @@ fn limit(place: usize, reason: &'static str) -> Refusal {
 
 /// Parses `pattern`, or refuses it with the first reason met.
 pub(crate) fn parse(pattern: &str) -> Result<Parsed, Refusal> {
-    read(pattern, true)
+    parse_with(pattern, Options::new())
 }
 
 /// Parses `pattern` with every `(` read as `(?:`, as PostgreSQL compiles
 /// a pattern whose caller asks for no group, or refuses it with the first
 /// reason met.
 pub(crate) fn parse_without_groups(pattern: &str) -> Result<Parsed, Refusal> {
-    read(pattern, false)
+    parse_with(pattern, Options::new().without_groups(true))
 }
 
-fn read(pattern: &str, capturing: bool) -> Result<Parsed, Refusal> {
+/// Parses `pattern` read as `options` say: without its groups as
+/// [`parse_without_groups`] reads it, and without regard to case folded
+/// by the cases they give, as PostgreSQL's `allcases` and `range` fold a
+/// pattern compiled with `REG_ICASE`. Refuses it with the first reason
+/// met.
+pub(crate) fn parse_with(pattern: &str, options: Options<'_>) -> Result<Parsed, Refusal> {
     if pattern.is_empty() {
         return Err(form(0, "the empty pattern"));
     }
@@ -168,7 +176,8 @@ fn read(pattern: &str, capturing: bool) -> Result<Parsed, Refusal> {
         groups: 0,
         levels: vec![Level::default()],
         start: false,
-        capturing,
+        capturing: !options.without_groups,
+        cases: options.cases,
     };
     if parser.peek()? == Some('^') {
         parser.at += 1;
@@ -193,7 +202,7 @@ fn read(pattern: &str, capturing: bool) -> Result<Parsed, Refusal> {
     })
 }
 
-impl Parser {
+impl Parser<'_> {
     /// The byte where the next character starts, or the pattern's end.
     fn place(&self) -> usize {
         self.chars
@@ -408,24 +417,55 @@ impl Parser {
             return Err(form(place, "an empty branch"));
         };
         match c {
-            '\\' => self.escape(place),
+            '\\' => {
+                let c = self.escape(place)?;
+                self.plain(place, c)
+            }
             '.' => Ok(Node::Any),
             '[' => self.bracket(place),
             '(' => self.group(place),
             '^' | '$' => Err(form(place, "an anchor inside the pattern")),
             '*' | '+' | '?' | '{' => Err(form(place, "a quantifier with nothing before it")),
             ']' | '}' => Err(form(place, "a character the forms leave out")),
-            c => Ok(Node::Char(c)),
+            c => self.plain(place, c),
         }
     }
 
+    /// The lower and the upper case of `c`, met at `place`, by which a
+    /// pattern read without regard to case folds it; none with regard to
+    /// case, and a refusal where the cases lack `c`.
+    fn cases_of(&self, place: usize, c: char) -> Result<Option<(char, char)>, Refusal> {
+        self.cases
+            .map(|cases| {
+                cases
+                    .of(c)
+                    .ok_or_else(|| form(place, "a character whose cases the rows lack"))
+            })
+            .transpose()
+    }
+
+    /// A character that stands for itself, met at `place`; without regard
+    /// to case, as PostgreSQL's `allcases` folds it, the class of its lower
+    /// and its upper case, which leaves the character out where it is
+    /// neither, and the character alone where it is both.
+    fn plain(&self, place: usize, c: char) -> Result<Node, Refusal> {
+        Ok(match self.cases_of(place, c)? {
+            None => Node::Char(c),
+            Some((lower, upper)) if lower == upper => Node::Char(lower),
+            Some((lower, upper)) => Node::Class {
+                ranges: vec![(lower, lower), (upper, upper)],
+                negated: false,
+            },
+        })
+    }
+
     /// The character after a `\`.
-    fn escape(&mut self, place: usize) -> Result<Node, Refusal> {
+    fn escape(&mut self, place: usize) -> Result<char, Refusal> {
         match self.bump()? {
-            Some('n') => Ok(Node::Char('\n')),
-            Some('r') => Ok(Node::Char('\r')),
-            Some('t') => Ok(Node::Char('\t')),
-            Some(c) if c.is_ascii() && !c.is_ascii_alphanumeric() => Ok(Node::Char(c)),
+            Some('n') => Ok('\n'),
+            Some('r') => Ok('\r'),
+            Some('t') => Ok('\t'),
+            Some(c) if c.is_ascii() && !c.is_ascii_alphanumeric() => Ok(c),
             Some(_) => Err(form(place, "an escape the forms leave out")),
             None => Err(form(place, "a \\ at the end")),
         }
@@ -434,7 +474,11 @@ impl Parser {
     /// A bracket expression, after its `[`, read in one pass as
     /// PostgreSQL's lexer reads it: a `-` is a member when it is first,
     /// first after `^`, or before the closing `]`, and between two members
-    /// it makes a range.
+    /// it makes a range. Without regard to case, as PostgreSQL's
+    /// `brackpart` reads it, a single member is the lower and the upper
+    /// case of its character, as `allcases` folds it, and a range keeps
+    /// its characters and gains the cases of each, as `range` folds it;
+    /// `negated` complements the members so folded.
     fn bracket(&mut self, place: usize) -> Result<Node, Refusal> {
         let negated = self.peek()? == Some('^');
         if negated {
@@ -463,10 +507,28 @@ impl Parser {
                     return Err(form(at, "a range the forms leave out"));
                 }
                 ranges.push((lo, hi));
+                for c in lo..=hi {
+                    if let Some((lower, upper)) = self.cases_of(at, c)? {
+                        ranges.extend([(lower, lower), (upper, upper)]);
+                    }
+                }
             } else {
-                ranges.push((lo, lo));
+                match self.cases_of(at, lo)? {
+                    None => ranges.push((lo, lo)),
+                    Some((lower, upper)) => ranges.extend([(lower, lower), (upper, upper)]),
+                }
             }
         }
+        // Sorted, and those that overlap or touch joined, as the automata
+        // read them: a folded range repeats the cases inside it.
+        ranges.sort_unstable();
+        ranges.dedup_by(|next, last| {
+            let joined = u32::from(next.0) <= u32::from(last.1) + 1;
+            if joined {
+                last.1 = last.1.max(next.1);
+            }
+            joined
+        });
         ranges.shrink_to_fit();
         Ok(Node::Class { ranges, negated })
     }

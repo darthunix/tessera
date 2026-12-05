@@ -10,7 +10,7 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
 - **PostgreSQL's syntax.** The crate reads PostgreSQL's advanced regular
   expressions as `regexp_replace` without flags reads them: case
   matters, and a newline is an ordinary character, which `.` and
-  `[^...]` match.
+  `[^...]` match; or without regard to case, as with the flag `i`.
 - **Only what it can answer as PostgreSQL does.** It takes a set of
   forms of a pattern, listed at [`Regex::new`], and refuses every other
   pattern with a [`Refusal`], so that its caller can leave that pattern
@@ -28,6 +28,16 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   that does not capture. So a quantified group, as `(www\.)?`, which
   [`Regex::new`] refuses, is taken. Its answer is whether a string
   matches and the bounds of the match.
+- **Without regard to case.** [`Regex::with_options`] compiles a
+  pattern as PostgreSQL compiles it with the flag `i`, for `~*` and the
+  functions that take flags, with its groups or without them. PostgreSQL
+  folds the pattern, not the string: each character stands for its
+  lower and its upper case by the mapping of one character of the
+  call's collation, which differs between collations, as a Turkish one
+  makes `İ` the upper case of `i`. The crate links no library of
+  collations: its caller gives the lower and upper case of the
+  characters as [`Cases`], rows the crate reads while it compiles, and
+  a pattern with a character the rows lack is refused.
 - **PostgreSQL's replacement.** A [`Replacement`] writes, for a batch
   of strings and their matches, the strings `regexp_replace` returns,
   into one buffer of the caller whose length it gives first.
@@ -65,13 +75,15 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
 
 The answers are those of a PostgreSQL server whose encoding is UTF-8,
 under a deterministic collation, for strings a `text` of such a server
-can hold: valid UTF-8 without the character U+0000. PostgreSQL refuses
-regular expressions under a collation that is not deterministic, so a
-caller leaves those to it; the forms the crate takes do not depend on
-the collation.
+can hold: valid UTF-8 without the character U+0000; for a pattern
+compiled without regard to case, under a deterministic collation whose
+lower and upper case of the characters it folds are those its caller
+gave. PostgreSQL refuses regular expressions under a collation that is
+not deterministic, so a caller leaves those to it; the forms the crate
+takes do not depend on the collation.
 
 ```
-use pg_regex::{Regex, RefusalKind, Replacement};
+use pg_regex::{Cases, Options, Regex, RefusalKind, Replacement};
 
 // The domain of an address, as ClickBench's query 29 takes it.
 let domain = Regex::new(r"^https?://(?:www\.)?([^/]+)/.*$")?;
@@ -96,5 +108,17 @@ Replacement::new("#").replace_every(&digits, b"a1b22c333", 0, &mut scratch, &mut
     replaced.extend_from_slice(piece);
 })?;
 assert_eq!(replaced, b"a#b#c#");
+
+// Without regard to case, as `~*` reads it under the collation `C`,
+// whose cases are ASCII's: the rows of ASCII hold every character of
+// the pattern.
+let rows: Vec<_> = ('\0'..='\u{7f}')
+    .map(|c| (c, c.to_ascii_lowercase(), c.to_ascii_uppercase()))
+    .collect();
+let cases = Cases::new(&rows).ok_or("rows out of order")?;
+let options = Options::new().without_groups(true).case_insensitive(cases);
+let site = Regex::with_options(r"^HTTPS?://(WWW\.)?([^/]+)/", options)?;
+let found = site.find(b"http://Example.com/", &mut scratch, &mut budget)?;
+assert_eq!(found.get(0), Some(0..19));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

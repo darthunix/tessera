@@ -62,9 +62,17 @@ so that a fault of the tree or the division cannot hide in both.
 
 ## Forecast
 
-- **Flags such as `i` or `n`.** The parser and the automata it
-  builds; not the tree, the division, or the search from a place and
-  the replacement of every match, which `g` reads.
+- **Flags such as `i` or `n`, and the facts of a collation a caller
+  gives.** The parser, which reads the pattern by the flag and folds it
+  for `i` by the facts its caller gives; the automata it builds where a
+  flag changes what a form matches, as `n` changes `.`, `[^...]`, `^`
+  and `$`, not where the parser folds the pattern into forms they take;
+  and the public API, which carries the flag and the facts of the
+  call's collation, the lower and upper case of the characters a
+  pattern folds and, for the classes, the characters of each, borrowed
+  while compiling and kept in no compiled value; not the tree, the
+  division, or the search from a place and the replacement of every
+  match, which `g` reads.
 - **A bound of the work of a new kind of call, or of a string's.** The
   units of the budget of a call for each new walk or pass, checked
   before it or once where the budget covers the work, and a budget of a

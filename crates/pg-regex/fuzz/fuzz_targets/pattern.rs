@@ -1,9 +1,15 @@
 //! Any text as a pattern and a replacement, and any bytes as a batch of
-//! strings, the pattern compiled both ways: with its groups, and without
-//! them for a test of a match. The crate must not panic; a refusal's
+//! strings, the pattern compiled the four ways: with its groups, and
+//! without them for a test of a match, each with regard to case and
+//! without it, by the rows of `C` and by rows whose cases are drawn from
+//! the replacement's characters, for the pattern's characters and ASCII.
+//! Rows drawn from the replacement's characters, three a row, make
+//! `Cases` only where they ascend. The crate must not panic; a refusal's
 //! place lies within the pattern; a pattern taken with its groups is
 //! taken without them unless it passes a limit, and one refused without
-//! them for its form is refused with them; each answer of a batch is the
+//! them for its form is refused with them; read without regard to case,
+//! a pattern is taken and refused as with regard to case but for the
+//! bound of memory of its automata; each answer of a batch is the
 //! string's alone, its bounds within the string, between characters over
 //! UTF-8, and each group's within its match; the work of a call stays
 //! within the bound the crate promises; the replaced strings fill the
@@ -32,7 +38,7 @@ use pg_regex::count::{
     Count, bound, counted, every_bound, every_replacement_bound, replacement_bound,
 };
 use pg_regex::model::Model;
-use pg_regex::{CallError, Captures, RefusalKind, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Options, Refusal, RefusalKind, Regex, Replacement};
 
 /// The model is slow: it judges strings of up to this many characters,
 /// enough to reach past the first word of the scratch area.
@@ -67,6 +73,30 @@ fn pieces(answer: &Captures, groups: usize) -> Option<Vec<Option<(usize, usize)>
     })
 }
 
+/// The rows of the pattern's characters and of ASCII but U+0000,
+/// ascending, each with the cases `case` gives it by its place.
+fn rows(pattern: &str, case: impl Fn(usize, char) -> (char, char)) -> Vec<(char, char, char)> {
+    let mut chars: Vec<char> = pattern.chars().chain('\u{1}'..='\u{7f}').collect();
+    chars.sort_unstable();
+    chars.dedup();
+    chars
+        .into_iter()
+        .enumerate()
+        .map(|(place, c)| {
+            let (lower, upper) = case(place, c);
+            (c, lower, upper)
+        })
+        .collect()
+}
+
+/// Whether a refusal is for the bound of memory of the automata, the one
+/// limit a pattern read without regard to case may meet alone.
+fn past_memory(compiled: &Result<Regex, Refusal>) -> bool {
+    compiled.as_ref().is_err_and(|refusal| {
+        refusal.kind() == RefusalKind::Limit && refusal.reason().starts_with("automata")
+    })
+}
+
 fuzz_target!(|data: &[u8]| {
     let (pattern, rest) = take(data);
     let (replacement_bytes, mut rest) = take(rest);
@@ -78,43 +108,84 @@ fuzz_target!(|data: &[u8]| {
         haystacks.push(hay);
         rest = after;
     }
+    // Rows of the replacement's characters, three a row: cases only where
+    // they ascend strictly.
+    let drawn: Vec<char> = replacement.chars().collect();
+    let loose: Vec<_> = drawn
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&[c, lower, upper]| (c, lower, upper))
+        .collect();
+    let ascending = loose.windows(2).all(|pair| pair[0].0 < pair[1].0);
+    assert_eq!(Cases::new(&loose).is_some(), ascending, "{loose:?}");
+    let ascii = rows(&pattern, |_, c| {
+        (c.to_ascii_lowercase(), c.to_ascii_uppercase())
+    });
+    let other = rows(&pattern, |place, c| match drawn.len() {
+        0 => (c, c),
+        count => (drawn[2 * place % count], drawn[(2 * place + 1) % count]),
+    });
+    let mut readings = vec![Options::new()];
+    for rows in [&ascii, &other] {
+        let cases = Cases::new(rows).expect("rows ascending");
+        readings.push(Options::new().case_insensitive(cases));
+    }
     let with_groups = Regex::new(&pattern);
     let without_groups = Regex::new_without_groups(&pattern);
-    if let Err(refusal) = &with_groups {
-        assert!(refusal.place() <= pattern.len());
-    }
-    // Without its groups a pattern is refused for its form only where it
-    // is refused with them; past a limit, as of memory, it may be alone.
-    if let Err(refusal) = &without_groups {
-        assert!(refusal.place() <= pattern.len());
-        assert!(
-            refusal.kind() != RefusalKind::Form || with_groups.is_err(),
-            "{pattern:?}"
-        );
-    }
-    if let Ok(regex) = &with_groups {
-        let model = Model::new(&pattern).expect("the model takes what the crate takes");
-        check(
-            regex,
-            &model,
-            &pattern,
-            &replacement,
-            replacement_bytes,
-            &haystacks,
-        );
-    }
-    if let Ok(regex) = &without_groups {
-        assert_eq!(regex.groups(), 0);
-        let model =
-            Model::new_without_groups(&pattern).expect("the model takes what the crate takes");
-        check(
-            regex,
-            &model,
-            &pattern,
-            &replacement,
-            replacement_bytes,
-            &haystacks,
-        );
+    for options in readings {
+        let compiled = Regex::with_options(&pattern, options);
+        let tested = Regex::with_options(&pattern, options.without_groups(true));
+        // Read without regard to case by rows that hold each character, a
+        // pattern is taken and refused as with regard to case, but for the
+        // bound of memory of its automata.
+        for (folded, plain) in [(&compiled, &with_groups), (&tested, &without_groups)] {
+            if !past_memory(folded) && !past_memory(plain) {
+                assert_eq!(
+                    folded.as_ref().map(Regex::groups).err(),
+                    plain.as_ref().map(Regex::groups).err(),
+                    "{pattern:?}"
+                );
+            }
+        }
+        if let Err(refusal) = &compiled {
+            assert!(refusal.place() <= pattern.len());
+        }
+        // Without its groups a pattern is refused for its form only where
+        // it is refused with them; past a limit, as of memory, it may be
+        // alone.
+        if let Err(refusal) = &tested {
+            assert!(refusal.place() <= pattern.len());
+            assert!(
+                refusal.kind() != RefusalKind::Form || compiled.is_err(),
+                "{pattern:?}"
+            );
+        }
+        if let Ok(regex) = &compiled {
+            let model = Model::with_options(&pattern, options)
+                .expect("the model takes what the crate takes");
+            check(
+                regex,
+                &model,
+                &pattern,
+                &replacement,
+                replacement_bytes,
+                &haystacks,
+            );
+        }
+        if let Ok(regex) = &tested {
+            assert_eq!(regex.groups(), 0);
+            let model = Model::with_options(&pattern, options.without_groups(true))
+                .expect("the model takes what the crate takes");
+            check(
+                regex,
+                &model,
+                &pattern,
+                &replacement,
+                replacement_bytes,
+                &haystacks,
+            );
+        }
     }
 });
 
