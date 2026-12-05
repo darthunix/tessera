@@ -14,7 +14,10 @@
 # REPETITIONS, the runs of each case in each mode (the family's own, 31,
 # by default): a development A/B times the cases a change touches, fewer
 # times, to stay within minutes; and CORE_FORMAT, the format of the core's
-# COPY in the copy family's mode off, csv by default or binary.
+# COPY in the copy family's mode off, csv by default or binary; and
+# WRITER, the copy family's writer of Parquet in mode on, tessera by
+# default or duckdb. EXTRA_PRELOAD lists modules the server preloads after
+# Tessera's, such as pg_duckdb: setup and measure take the same list.
 # METRIC=instructions, or cycles, makes every command count instead of
 # time: a reading is then the instructions, or the cycles, pg_pmu counts
 # in a case's execution, the server preloads pg_pmu besides Tessera, and
@@ -40,7 +43,7 @@ export PGPORT=${PGPORT:-5433} PGHOST=/tmp PGDATABASE=postgres
 SERVER_OPTIONS="-p $PGPORT -k $PGHOST"
 # The modules the server preloads: postgresql.conf lists them, and a run
 # that counts lists them on the command line with pg_pmu.
-PRELOAD='tessera, tessera_nodes, tessera_kernels'
+PRELOAD="tessera, tessera_nodes, tessera_kernels${EXTRA_PRELOAD:+, $EXTRA_PRELOAD}"
 METRIC=${METRIC:-time}
 case $METRIC in
 time) ;;
@@ -143,6 +146,8 @@ measure)
         echo "cases ${CASES:-all}"
         echo "repetitions ${REPETITIONS:-default}"
         echo "core_format ${CORE_FORMAT:-default}"
+        echo "writer ${WRITER:-default}"
+        echo "preload $PRELOAD"
         echo "scale $("$BIN/psql" -X -tAc 'SELECT scale FROM bench_scale')"
         echo "shared_buffers $("$BIN/psql" -X -tAc 'SHOW shared_buffers')"
         echo "status:"; git -C "$ROOT" status --short --untracked-files=no
@@ -150,6 +155,9 @@ measure)
         $SHA256 "$LIB/tessera$DLSUFFIX" "$LIB/tessera_nodes$DLSUFFIX" \
             "$LIB/tessera_kernels$DLSUFFIX" "$LIB/tessera_parquet$DLSUFFIX" \
             "$LIB/libtessera_runtime.a" "$BIN/postgres"
+        for module in $(echo "${EXTRA_PRELOAD:-}" | tr ',' ' '); do
+            $SHA256 "$LIB/$module$DLSUFFIX"
+        done
     } > "$OUT/source.txt"
     { pmset -g batt 2>/dev/null | head -2; date; } > "$OUT/power.txt"
     # A query whose psql is gone, stopped by a deadline, ends within a
@@ -157,7 +165,7 @@ measure)
     (cd "$OUT" && PGOPTIONS="${PGOPTIONS:-} -c bench.cases=${CASES:-} -c bench.metric=$METRIC \
         -c client_connection_check_interval=1000" "$BIN/psql" -X \
         -v workers="$WORKERS" ${REPETITIONS:+-v repetitions="$REPETITIONS"} \
-        ${CORE_FORMAT:+-v core_format="$CORE_FORMAT"} \
+        ${CORE_FORMAT:+-v core_format="$CORE_FORMAT"} ${WRITER:+-v writer="$WRITER"} \
         -f "$HERE/$FAMILY.sql" > run.log 2>&1) || {
         # Such as a system that cannot count: pg_pmu's error and its hint.
         grep -E '(ERROR|DETAIL|HINT):' "$OUT/run.log" | head -5 >&2

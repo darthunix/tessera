@@ -1,0 +1,30 @@
+        test        | mode |   bytes   
+--------------------+------+-----------
+ mixed_query        | on   |  14009603
+ mixed_query        | off  |  21424282
+ mixed_table        | on   |  14009603
+ mixed_table        | off  |  21424282
+ narrow_half        | on   |  36548152
+ narrow_half        | off  |  59555680
+ narrow_plain_query | on   |  73087961
+ narrow_plain_query | off  | 119111336
+ narrow_plain_table | on   |  73087961
+ narrow_plain_table | off  | 119111336
+ narrow_query       | on   |  73095096
+ narrow_query       | off  | 119111336
+ narrow_table       | on   |  73095096
+ narrow_table       | off  | 119111336
+ urls_plain_query   | on   |  15496783
+ urls_plain_query   | off  |  14870412
+ urls_plain_table   | on   |  15496783
+ urls_plain_table   | off  |  14870412
+ urls_query         | on   |   9151943
+ urls_query         | off  |  14870412
+ urls_table         | on   |   9151943
+ urls_table         | off  |  14870412
+ wide_query         | on   |  89519453
+ wide_query         | off  |  98341524
+ wide_table         | on   |  89519453
+ wide_table         | off  |  98341524
+(26 rows)
+

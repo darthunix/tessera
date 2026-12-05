@@ -1,0 +1,29 @@
+COPY bench_wide TO a Parquet file at 6f36ea75, `sample` of its backend for 8 s, once
+a millisecond, the statement run 30 times in a DO block of one session,
+Tessera on, no workers, PostgreSQL 19rc2 release; the functions on top
+of the stacks, by samples (5972 in all), those of 5 or more.
+
+   1745  _RNvMNtNtCsc4M94bu6IWm_7parquet4util8internerINtB2_8InternerINtNtNtNtB6_9encodings8encoding12dict_encoder10KeyStorageNtNtB6_9data_type9Int32TypeEE6internB6_ (in tessera_parquet.dylib)
+   1517  _RINvMs6_NtCse7gDvsrU3FZ_9hashbrown3rawINtB6_8RawTableyE14reserve_rehashNCNvMNtNtCsc4M94bu6IWm_7parquet4util8internerINtB1c_8InternerINtNtNtNtB1g_9encodings8encoding12dict_encoder10KeyStorageNtNtB1g_9data_type9Int32TypeEE6interns_0EB1g_ (in tessera_parquet.dylib)
+    520  heap_scan_exec (in tessera_nodes.dylib)
+    368  _RNvMs0_NtNtNtCsc4M94bu6IWm_7parquet6column6writer7encoderINtB5_22ColumnValueEncoderImplNtNtBb_9data_type9Int32TypeE11write_sliceBb_ (in tessera_parquet.dylib)
+    307  _RNvMNtCslUGbNMoHpqg_11datum_arrow5writeNtB2_9WritePlan7convert (in tessera_parquet.dylib)
+    302  copy_receive (in tessera_parquet.dylib)
+    233  _RNvMNtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB2_10RleEncoder3put (in tessera_parquet.dylib)
+    215  heap_get_datum_column (in tessera_nodes.dylib)
+    180  _platform_memmove (in libsystem_platform.dylib)
+    154  write (in libsystem_kernel.dylib)
+    153  _RNvMNtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB2_10RleEncoder20flush_bit_packed_run (in tessera_parquet.dylib)
+     73  _RNvXNtNtCshxvaOLs88l5_5alloc3vec14spec_from_iterINtB4_3VeclEINtB2_12SpecFromIterlINtNtNtNtCs8Mbv00yxnRz_4core4iter8adapters3map3MapINtNtNtB1q_5slice4iter4IterjENCNvXs1_NtNtNtCsc4M94bu6IWm_7parquet6column6writer7encoderINtB2G_22ColumnValueEncoderImplNtNtB2M_9data_type9Int32TypeENtB2G_18ColumnValueEncoder12write_gather0EE9from_iterB2M_ (in tessera_parquet.dylib)
+     52  _RNvMs1_NtNtCsc4M94bu6IWm_7parquet6column6writerINtB5_19GenericColumnWriterINtNtB5_7encoder22ColumnValueEncoderImplNtNtB9_9data_type9Int32TypeEE20write_batch_internalB9_ (in tessera_parquet.dylib)
+     24  mach_absolute_time (in libsystem_kernel.dylib)
+     20  _RNvMNtNtNtCsc4M94bu6IWm_7parquet5arrow12arrow_writer6levelsNtB2_16LevelInfoBuilder5write (in tessera_parquet.dylib)
+     20  __rename (in libsystem_kernel.dylib)
+     18  _RNvXs1_NtNtNtCsc4M94bu6IWm_7parquet6column6writer7encoderINtB5_22ColumnValueEncoderImplNtNtBb_9data_type9Int32TypeENtB5_18ColumnValueEncoder15flush_data_pageBb_ (in tessera_parquet.dylib)
+     18  __bzero (in libsystem_platform.dylib)
+     14  _RNvMs_NtCsgZ9gphfnaV6_4snap8compressNtB4_7Encoder8compress (in tessera_parquet.dylib)
+     11  _platform_memset (in libsystem_platform.dylib)
+      9  heapgettup_pagemode (in postgres)
+      8  fsync (in libsystem_kernel.dylib)
+      6  standard_ExecutorRun (in postgres)
+      5  tess_batch_target_columns (in tessera_nodes.dylib)

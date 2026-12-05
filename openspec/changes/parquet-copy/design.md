@@ -537,7 +537,7 @@ to a file, and `pg_pmu` counts what runs inside the outer statement.
   function of its own, a statement a mode, since `measure_pair` of
   `exec.sql` runs one statement in both. `bench/pg/run.sh` records the
   module's library's digest with the others' and passes the family's
-  variable `core_format`.
+  variables `core_format` and `writer`.
 - **Modes.** Mode `on` copies to Parquet; mode `off` copies the same
   rows by the core's `COPY` in the CSV format, or in the binary format
   with `-v core_format=binary`. Unlike the other families' `measure`,
@@ -560,7 +560,12 @@ to a file, and `pg_pmu` counts what runs inside the outer statement.
   file, on its build of PostgreSQL 19, with its cycles beside
   Tessera's. Whether pg_duckdb takes a `COPY` inside `bench_exec` is
   checked first; if it does not, the comparison is timed instead and
-  says so.
+  says so. pg_duckdb's hook takes a `COPY` in the format `parquet`, so
+  the family's statements stay as they are: with `writer` set to
+  `duckdb` the family loads no module of its own, runs DuckDB in one
+  thread with no workers under its scan, and allows its execution
+  inside a function. `run.sh` preloads pg_duckdb after Tessera's
+  modules when `EXTRA_PRELOAD` names it.
 - **Threshold.** The core's CSV `COPY` of the same rows is the line: a
   case where the writer takes more cycles than it stops the close for
   a profile, and the outcome explains the case before the maintainer
@@ -600,10 +605,15 @@ as above.
   Arrow's buffer] → Counted with the URLs' case. The arena with its
   `rows + 1` offsets is already the layout of Arrow's strings, so a
   plan of `datum-arrow` that takes it whole could spare the last copy
-  and the slices; an entry of the roadmap if the count says so.
+  and the slices; an entry of the roadmap if the count says so. The
+  count: the copies into the arena and out of it take 8 per cent of
+  the samples of the uncompressed URLs, a case at half the cycles of
+  CSV's `COPY`; sparing one saves at most half of that, below the few
+  per cent that `docs/measuring.md` drops, so no entry.
 - [The check of UTF-8 costs cycles on every string] → Counted; the
   unchecked constructor stays refused for the reason above, whatever
-  the cost.
+  the cost. The count: 1.9 per cent of the samples of the uncompressed
+  URLs, and the search for a zero byte 3.4.
 - [Rules of the core copied into the hook drift from a later core] →
   Each rule's scenario compares the module with the core's own `COPY`,
   and CI runs the suite on PostgreSQL 18, 19 and master each night.

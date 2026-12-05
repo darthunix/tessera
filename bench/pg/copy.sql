@@ -7,7 +7,9 @@
 -- of a table's two cases tells the executor's cost from the writer's. A
 -- statement runs through bench_exec, so that a count of pg_pmu, which
 -- takes no utility statement under EXPLAIN, counts the call that runs it.
--- A ratio below one is the win.
+-- With -v writer=duckdb, pg_duckdb writes mode on's files instead, on a
+-- server that preloads it (run.sh's EXTRA_PRELOAD), so that its counts
+-- stand beside the module's. A ratio below one is the win.
 \set ON_ERROR_STOP on
 \if :{?repetitions}
 \else
@@ -21,21 +23,43 @@
 \else
 \set core_format csv
 \endif
+\if :{?writer}
+\else
+\set writer tessera
+\endif
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
 SET tessera.enable = on;
--- run.sh preloads the other modules; this one's hook takes the session's
--- COPY once it is loaded.
-LOAD 'tessera_parquet';
 SELECT set_config('bench.core_format', :'core_format', false);
+SELECT set_config('bench.writer', :'writer', false);
 DO $$
 BEGIN
     IF current_setting('bench.core_format') NOT IN ('csv', 'binary') THEN
         RAISE EXCEPTION 'core_format is csv or binary, not %',
             current_setting('bench.core_format');
     END IF;
+    IF current_setting('bench.writer') NOT IN ('tessera', 'duckdb') THEN
+        RAISE EXCEPTION 'writer is tessera or duckdb, not %',
+            current_setting('bench.writer');
+    END IF;
 END
 $$;
+SELECT :'writer' = 'duckdb' AS by_duckdb \gset
+\if :by_duckdb
+-- pg_duckdb's hook takes a COPY to a Parquet file. It runs serially, as
+-- the core does: one thread of DuckDB, set before its first query in the
+-- session, no workers under its scan of a table, and its execution
+-- inside bench_exec allowed.
+SET duckdb.threads = 1;
+SET duckdb.threads_for_postgres_scan = 1;
+SET duckdb.max_workers_per_postgres_scan = 0;
+SET duckdb.unsafe_allow_execution_inside_functions = on;
+CREATE EXTENSION IF NOT EXISTS pg_duckdb;
+\else
+-- run.sh preloads the other modules; this one's hook takes the session's
+-- COPY once it is loaded.
+LOAD 'tessera_parquet';
+\endif
 
 -- The family's own table of URLs, made once, as the regexp family's
 -- bench_regexp: 200 000 rows of a URL of 60 to 100 bytes, 73 on average.

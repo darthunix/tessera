@@ -142,7 +142,7 @@ The words used below:
       recording the module's library's digest and passing
       `core_format`. Check: one run of each mode with `-v
       repetitions=1` on a debug build ends without an error
-- [ ] 4.2 The counts: cycles and instructions against the core's CSV
+- [x] 4.2 The counts: cycles and instructions against the core's CSV
       and binary `COPY`, then the times and the files' sizes, and
       pg_duckdb's cycles beside, on PostgreSQL 19; the threshold of the
       measurement plan checked and every case past it explained; the

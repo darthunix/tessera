@@ -305,7 +305,11 @@ query down, and where it can, does it speed one up.
   sizes and `plans.txt` the plans of the queries. One warm-up and five
   repetitions by default (`-v warmups=`, `REPETITIONS`), so that a run
   of both modes stays within five minutes. A ratio below one is the
-  win.
+  win. With `WRITER=duckdb`, pg_duckdb writes mode on's files instead,
+  one thread and no workers, so that its counts stand beside the
+  module's: the cluster is made and measured by a PostgreSQL that has
+  pg_duckdb installed (`PG_CONFIG`), with `EXTRA_PRELOAD=pg_duckdb` in
+  both steps, so that the server preloads it after Tessera's modules.
 - **anyagg** (`anyagg.sql`): aggregates that `TessAgg` computes through
   the core's transition and final functions over the batches, or folds
   itself: without `GROUP BY`, `max` of text, `sum` and `avg` of int8,

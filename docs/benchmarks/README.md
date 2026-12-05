@@ -7,6 +7,14 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-05, `COPY ... TO` a Parquet file,
+  `parquet-copy`](2026-12-05-parquet-copy/README.md): the family
+  `copy`, thirteen cases of eight to 60 columns, to Parquet against the
+  core's CSV and binary `COPY` of the same rows and against pg_duckdb's
+  `COPY` to Parquet, cycles, instructions, times and sizes, with
+  profiles of three cases; 0.49 to 0.97 of CSV's cycles but for the
+  wide table, 1.40 to 1.50, and the URLs with Snappy, 1.15 to 1.18;
+  Apple M5 Pro, PostgreSQL 19rc2.
 - [2026-12-05, the forms of `regexp_replace` with the flag `g`, a
   start and a count in batches,
   `regexp-replace-forms`](2026-12-05-regexp-replace-forms/README.md):
