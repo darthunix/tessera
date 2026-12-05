@@ -677,11 +677,15 @@ back, remove the module from `shared_preload_libraries`.
 - `openspec/changes/bounded-rust-calls/specs/bounded-calls/spec.md`
   and its `design.md`: "read or written" in the bound of a unit of a
   Parquet file.
-- `test/sql/parquet_copy.sql`, `test/expected/parquet_copy.out` and
-  its file for PostgreSQL 18: the suite; `test/tessera_parquet_test.c`:
-  functions that make a `text` whose bytes are not UTF-8 or hold a zero
-  byte, that set and read a file's mode, and that make a symbolic link
-  and a named pipe.
+- `test/sql/parquet_copy.sql`, `test/expected/parquet_copy.out`: the
+  suite, one expected file for every core, where a statement that
+  differs between the cores prints whether it gave its core's value;
+  `test/tessera_parquet_test.c`: functions that make a `text` whose
+  bytes are not UTF-8 or hold a zero byte, that set and read a file's
+  mode, that make a fresh directory, a symbolic link and a named pipe,
+  and that describe a file's columns in their order with their
+  physical types and codecs, which
+  `crates/tessera-parquet-testing/src/lib.rs` reads from the footer.
 - `bench/pg/copy.sql`, `bench/pg/run.sh`, `bench/pg/README.md`: the
   family and the module's digest.
 - `docs/parquet.md`, `README.md`: COPY, the preload and the order of
@@ -691,8 +695,9 @@ back, remove the module from `shared_preload_libraries`.
 
 - `test/sql/parquet_copy.sql`: every scenario of the spec that SQL can
   reach, each file read back through the wrapper with Tessera off and
-  on, each rule of the core compared with the core's `COPY`; one file
-  of 2.1 million rows shared by the scenarios of groups.
+  on, each rule of the core compared with the core's `COPY`; one table
+  of 2.1 million rows shared by the scenarios of groups, copied whole
+  and by a query ordered by its key.
 - `crates/tessera-parquet/src/write/tests.rs`: the property test of
   the round trip, the marks of the footer, the groups by rows, by
   memory and past the last, the codecs and statistics, the refusals.

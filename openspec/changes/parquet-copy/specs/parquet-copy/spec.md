@@ -61,7 +61,9 @@ PL/pgSQL's `GET DIAGNOSTICS`.
   a foreign table of the wrapper over each file returns the rows of
   the table, and each file's mode, read by the suite's test module, is
   `0644`
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A table and a query to
+  a file`
 
 #### Scenario: Options and forms refused
 - **WHEN** a statement names `COMPRESSION zstd`, `COMPRESSION fast`,
@@ -123,7 +125,9 @@ such as `58P01`, `42501` or `53100`.
 - **THEN** each statement raises the same SQLSTATE in both formats,
   `42501`, `42602`, `42809`, `58P01` and `42501`, and the module writes
   no file
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Rights and paths
+  refused`
 
 #### Scenario: Targets that are not regular files
 - **WHEN** a table is copied to a path that is a symbolic link to a
@@ -138,7 +142,9 @@ such as `58P01`, `42501` or `53100`.
 - **WHEN** a role that is a member of `pg_write_server_files`, not a
   superuser, copies a table it may read to an absolute path
 - **THEN** the file is written and read back
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A member of
+  pg_write_server_files`
 
 #### Scenario: A file of another user in a sticky directory
 - **WHEN** a table is copied to a path that holds a file of another
@@ -186,7 +192,9 @@ apply to it.
 - **THEN** the wrapper over each file returns the rows, in any order,
   and the columns, in their order, that the same statement with
   `FORMAT csv` to `STDOUT` gives
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A table, its columns
+  and its children`
 
 #### Scenario: A partitioned table
 - **WHEN** a partitioned table of two partitions is copied, and one
@@ -195,7 +203,8 @@ apply to it.
 - **THEN** each raises the same SQLSTATE in both formats, or writes the
   same rows: on PostgreSQL 19 and later, the first the rows of both
   partitions and the second `42809`; on PostgreSQL 18, both `42809`
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A partitioned table`
 
 #### Scenario: Privileges and row security
 - **WHEN** a member of `pg_write_server_files` copies a table on which
@@ -205,7 +214,9 @@ apply to it.
 - **THEN** each statement gives what the same statement with `FORMAT
   csv` gives: the column, `42501`, and the rows the policy shows with
   the generated column
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Privileges and row
+  security`
 
 #### Scenario: Relations and queries refused
 - **WHEN** a view, a foreign table, a sequence and a materialized view
@@ -217,7 +228,9 @@ apply to it.
 - **THEN** each raises the same SQLSTATE in both formats: `42809`,
   `42809`, `42809`, `0A000`, `42809`, `42P10`, `0A000`, `0A000` and
   `0A000`
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Relations and queries
+  refused`
 
 ### Requirement: The columns and their types
 The file SHALL hold one column for each column of the rows, in their
@@ -253,13 +266,15 @@ any file is made, and its error SHALL name it.
   the same type, the domain's of its base type
 - **THEN** with Tessera off and on, the foreign table returns the
   table's rows
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Every type read back`
 
 #### Scenario: The marks of the file
 - **WHEN** the writer writes a column of each type of the list
 - **THEN** the file's footer gives each column the physical type and
   mark of the list, and marks it optional
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-parquet/src/write/tests.rs::the_footer_gives_each_column_its_type_and_mark`
 
 #### Scenario: Columns refused
 - **WHEN** a table with a `numeric`, a `uuid`, a `json`, an `integer[]`
@@ -268,7 +283,8 @@ any file is made, and its error SHALL name it.
   database of the encoding `LATIN1`
 - **THEN** each raises its SQLSTATE of the list above, naming the
   column where it has one, and no file is made
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Columns refused`
 
 ### Requirement: Values written
 Each value SHALL be written as its type's representation without a
@@ -294,7 +310,9 @@ file replaced as a whole" says.
   and a value of a megabyte is copied and read back by the wrapper
 - **THEN** every value read back equals the value written, the floating
   point ones bit for bit
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Values at the edges of
+  their types`
 
 #### Scenario: Values refused
 - **WHEN** a table whose last row holds `'infinity'::date` is copied,
@@ -304,7 +322,8 @@ file replaced as a whole" says.
   that holds a zero byte
 - **THEN** each raises its SQLSTATE of the list above, naming the
   column, and no file is left at the target
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Values refused`
 
 ### Requirement: The layout of the file written
 The file SHALL be a Parquet file of the format's version 1 pages, with
@@ -333,19 +352,23 @@ Arrow that the columns were written from, which other readers use.
 - **THEN** the wrapper's `EXPLAIN` over the first file shows three
   groups of rows, and the second file holds more than one group, each
   closed once the writer held about 64 MiB for it
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Groups of rows`;
+  `crates/tessera-parquet/src/write/tests.rs::groups_close_by_rows_and_by_memory`
 
 #### Scenario: The last group of a file
 - **WHEN** the writer, its groups made small for the test, is given
   rows for 32,769 groups
 - **THEN** it raises `54000` at the group past the last
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-parquet/src/write/tests.rs::the_group_past_the_last_a_file_holds_is_refused`
 
 #### Scenario: An empty table
 - **WHEN** an empty table is copied
 - **THEN** the statement reports `COPY 0`, and the wrapper over the
   file returns no row
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/An empty table`
 
 #### Scenario: Groups skipped by their statistics
 - **WHEN** a query of 2,100,000 rows ordered by a key is copied, and a
@@ -365,7 +388,8 @@ Arrow that the columns were written from, which other readers use.
   no least or greatest value, the chunk of `NaN` neither, the chunk of
   booleans no dictionary, the chunk of `bytea` its greatest value
   whole, the integers a column index and the `text` none
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-parquet/src/write/tests.rs::codecs_statistics_and_dictionaries`
 
 ### Requirement: The file replaced as a whole
 The module SHALL write the rows to a temporary file it creates new in
@@ -397,7 +421,8 @@ core's does.
   same path
 - **THEN** the wrapper over the path returns the second table's rows,
   the file's mode is `0600`, and the directory holds no temporary file
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A file replaced`
 
 #### Scenario: An error or a cancel leaves the target
 - **WHEN** a copy to a path that holds a file fails on a value after
@@ -418,9 +443,13 @@ core's does.
 - **THEN** the first copy puts the table's file at the target, the
   second raises `58P02`, and the files, the link and the link's file
   are left as they were
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A temporary name
+  taken`
 
 #### Scenario: A rolled back transaction
 - **WHEN** a transaction copies a table to a path and rolls back
 - **THEN** the file is at the path, with the table's rows
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A rolled back
+  transaction`

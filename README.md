@@ -180,10 +180,12 @@ make install       # make clean first when switching installations
 ```
 
 Preload the modules, bridge first, and restart the server (the
-[bridge guide](docs/bridge.md) shows `session_preload_libraries` instead):
+[bridge guide](docs/bridge.md) shows `session_preload_libraries` instead);
+`tessera_parquet` is there for `COPY ... TO ... (FORMAT parquet)`
+([docs/parquet.md](docs/parquet.md)):
 
 ```
-shared_preload_libraries = 'tessera, tessera_nodes, tessera_kernels'
+shared_preload_libraries = 'tessera, tessera_nodes, tessera_kernels, tessera_parquet'
 ```
 
 Then compare a plan with PostgreSQL's own:

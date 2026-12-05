@@ -112,12 +112,12 @@ The words used below:
       top and in an `EXCEPTION` block, a transaction rolled back, the
       `LATIN1` database; each file read back through the wrapper with
       Tessera off and on. Check: `make installcheck`
-- [ ] 3.3 The form of a table: its lock, the privileges of the columns
+- [x] 3.3 The form of a table: its lock, the privileges of the columns
       of `CopyGetAttnums`, the branch of row security and its query as
       the core builds it, the core's refusals of a kind of relation by
       its version, `ONLY` or the partitions; the scenarios on tables,
-      each compared with the core's `COPY` in the CSV format, with an
-      expected file of PostgreSQL 18 for the partitioned table;
+      each compared with the core's `COPY` in the CSV format, the
+      partitioned table by the value of each core in one expected file;
       `docs/parquet.md` (a section on `COPY`) and the preload line of
       `README.md`. Check: `make installcheck`; the three cores
 - [ ] 3.4 The cancel and the end of a backend: an injection point in

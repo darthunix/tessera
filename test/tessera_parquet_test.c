@@ -47,10 +47,13 @@ extern bool tess_parquet_test_rewrite(const char *path, size_t path_len, bool ol
 									  TessParquetTestStatus *status);
 extern bool tess_parquet_test_head_dictionaries(const char *path, size_t path_len,
 												TessParquetTestStatus *status);
+extern bool tess_parquet_test_schema(const char *path, size_t path_len, char *out,
+									 size_t out_size, TessParquetTestStatus *status);
 
 PG_FUNCTION_INFO_V1(tessera_parquet_test_write);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_rewrite);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_head_dictionaries);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_schema);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_remove);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_cut);
@@ -157,6 +160,20 @@ tessera_parquet_test_head_dictionaries(PG_FUNCTION_ARGS)
 
 	check(tess_parquet_test_head_dictionaries(path, strlen(path), &status), &status);
 	PG_RETURN_VOID();
+}
+
+/* parquet_test_schema(path text) returns text: the file's columns in
+ * their order, each's physical type and the codec of its first chunk. */
+Datum
+tessera_parquet_test_schema(PG_FUNCTION_ARGS)
+{
+	char	   *path = path_of(PG_GETARG_TEXT_PP(0));
+	char		described[8192];
+	TessParquetTestStatus status;
+
+	check(tess_parquet_test_schema(path, strlen(path), described, sizeof(described), &status),
+		  &status);
+	PG_RETURN_TEXT_P(cstring_to_text(described));
 }
 
 static void

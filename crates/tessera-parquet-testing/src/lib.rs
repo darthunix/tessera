@@ -445,6 +445,57 @@ pub unsafe extern "C" fn tess_parquet_test_head_dictionaries(
     }
 }
 
+/// Describes the columns of the file at `path`, in their order, as
+/// `name TYPE CODEC, ...`: each column's name, physical type and the codec
+/// of its chunk in the first group, `-` in a file of no group. The text and
+/// its terminator are written to `out`, which holds `out_size` bytes.
+///
+/// # Safety
+///
+/// `path` must point to `path_len` readable bytes and `out` to `out_size`
+/// writable bytes; `status` must be null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_parquet_test_schema(
+    path: *const c_char,
+    path_len: usize,
+    out: *mut c_char,
+    out_size: usize,
+    status: *mut Status,
+) -> bool {
+    // SAFETY: as the function's contract says.
+    unsafe {
+        guard(status, || {
+            let path = text(path, path_len)?;
+            let file = tessera_parquet::ParquetFile::open(Path::new(path))
+                .map_err(|e| e.message().to_string())?;
+            let metadata = file.metadata();
+            let descr = metadata.file_metadata().schema_descr();
+            let described: Vec<String> = (0..descr.num_columns())
+                .map(|i| {
+                    let codec = match metadata.num_row_groups() {
+                        0 => String::from("-"),
+                        _ => metadata.row_group(0).column(i).compression().to_string(),
+                    };
+                    format!(
+                        "{} {} {codec}",
+                        descr.column(i).name(),
+                        descr.column(i).physical_type()
+                    )
+                })
+                .collect();
+            let described = described.join(", ");
+            if out.is_null() || described.len() >= out_size {
+                return Err(String::from("a description longer than its buffer"));
+            }
+            // SAFETY: `out` holds `out_size` bytes, more than the text's.
+            let place = std::slice::from_raw_parts_mut(out.cast::<u8>(), out_size);
+            place[..described.len()].copy_from_slice(described.as_bytes());
+            place[described.len()] = 0;
+            Ok(())
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +516,51 @@ mod tests {
                 "no_group {no_group}"
             );
         }
+    }
+
+    #[test]
+    fn a_schema_described_in_its_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let describe = |name: &str, spec: &str, size: usize| {
+            let path = dir.path().join(name);
+            write_spec(&path, spec).unwrap();
+            let path = path.to_str().unwrap();
+            let mut out = vec![1 as c_char; size];
+            let mut status = Status {
+                message: [0; MESSAGE_SIZE],
+            };
+            // SAFETY: the path's bytes, a buffer of `size` bytes and a status.
+            let done = unsafe {
+                tess_parquet_test_schema(
+                    path.as_ptr().cast(),
+                    path.len(),
+                    out.as_mut_ptr(),
+                    size,
+                    &mut status,
+                )
+            };
+            // SAFETY: a call that succeeds ends its text in the buffer.
+            done.then(|| {
+                unsafe { std::ffi::CStr::from_ptr(out.as_ptr()) }
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            })
+        };
+        let two = r#"{"compression": "snappy", "columns": [
+            {"name": "b", "type": "bytes", "values": ["x"]},
+            {"name": "a", "type": "int32", "values": [1]}]}"#;
+        let described = "b BYTE_ARRAY SNAPPY, a INT32 SNAPPY";
+        assert_eq!(describe("two.parquet", two, 64).as_deref(), Some(described));
+        // The text and its terminator must fit.
+        assert_eq!(describe("two.parquet", two, described.len()), None);
+        assert!(describe("two.parquet", two, described.len() + 1).is_some());
+        let empty =
+            r#"{"no_group": true, "columns": [{"name": "a", "type": "int32", "values": []}]}"#;
+        assert_eq!(
+            describe("empty.parquet", empty, 64).as_deref(),
+            Some("a INT32 -")
+        );
     }
 
     #[test]

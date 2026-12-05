@@ -20,15 +20,22 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "access/sysattr.h"
+#include "access/table.h"
 #include "access/tupdesc.h"
+#include "access/xlog.h"
 #include "catalog/pg_authid.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_type.h"
+#include "commands/copy.h"
 #include "commands/defrem.h"
 #include "executor/executor.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
 #include "nodes/parsenodes.h"
 #include "parser/parse_node.h"
+#include "parser/parse_relation.h"
 #include "storage/fd.h"
 #include "tcop/tcopprot.h"
 #include "tcop/utility.h"
@@ -36,7 +43,9 @@
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/rel.h"
 #include "utils/resowner.h"
+#include "utils/rls.h"
 #include "utils/snapmgr.h"
 
 #include "tessera_parquet.h"
@@ -315,7 +324,8 @@ release_copy_file(Datum resource)
 /*
  * Raises the error of a call into the writer that failed: its message,
  * UTF-8, in the database's encoding, the column it names, with its type
- * where `desc` is given, and the row's place among the rows written.
+ * where `desc` is given and a hint to cast a type refused, and the row's
+ * place among the rows written.
  */
 static void
 raise_writer(const TessParquetStatus *status, int32 column, const char *const *names,
@@ -335,6 +345,8 @@ raise_writer(const TessParquetStatus *status, int32 column, const char *const *n
 			 attr != NULL ?
 			 errdetail("The column is of type %s.",
 					   format_type_with_typemod(attr->atttypid, attr->atttypmod)) : 0,
+			 attr != NULL && code == ERRCODE_FEATURE_NOT_SUPPORTED ?
+			 errhint("Copy a query that casts the column to a type a Parquet file holds.") : 0,
 			 status->row >= 0 ?
 			 errdetail("The value is in row %llu of the rows written.",
 					   (unsigned long long) (first_row + (uint64) status->row + 1)) : 0));
@@ -815,13 +827,177 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	return processed;
 }
 
+/*
+ * The kinds of relation BeginCopyTo refuses for a table read without row
+ * security, by the core's version: a partitioned table is copied with its
+ * partitions on PostgreSQL 19 and later, unless one is a foreign table,
+ * and refused on 18.
+ */
+static void
+refuse_relation(Relation rel)
+{
+	const char *name = RelationGetRelationName(rel);
+	char		relkind = rel->rd_rel->relkind;
+
+	if (relkind == RELKIND_VIEW)
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("cannot copy from view \"%s\"", name),
+				 errhint("Try the COPY (SELECT ...) TO variant.")));
+	if (relkind == RELKIND_MATVIEW && !RelationIsPopulated(rel))
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("cannot copy from unpopulated materialized view \"%s\"", name),
+				 errhint("Use the REFRESH MATERIALIZED VIEW command.")));
+	if (relkind == RELKIND_FOREIGN_TABLE)
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("cannot copy from foreign table \"%s\"", name),
+				 errhint("Try the COPY (SELECT ...) TO variant.")));
+	if (relkind == RELKIND_SEQUENCE)
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("cannot copy from sequence \"%s\"", name)));
+	if (relkind == RELKIND_PARTITIONED_TABLE)
+	{
+#if PG_VERSION_NUM >= 190000
+		foreach_oid(child, find_all_inheritors(RelationGetRelid(rel), AccessShareLock, NULL))
+		{
+			char		child_kind = get_rel_relkind(child);
+
+			if (child_kind == RELKIND_FOREIGN_TABLE)
+			{
+				char	   *child_name = get_rel_name(child);
+
+				ereport(ERROR,
+						(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+						 errmsg("cannot copy from foreign table \"%s\"", child_name),
+						 errdetail("Partition \"%s\" is a foreign table in partitioned table \"%s\".",
+								   child_name, name),
+						 errhint("Try the COPY (SELECT ...) TO variant.")));
+			}
+			if (RecoveryInProgress() &&
+				get_rel_persistence(child) == RELPERSISTENCE_UNLOGGED)
+			{
+				char	   *child_name = get_rel_name(child);
+
+				ereport(ERROR,
+						(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						 errmsg("cannot access temporary or unlogged relations during recovery"),
+						 errdetail("Partition \"%s\" is an unlogged table in partitioned table \"%s\".",
+								   child_name, name)));
+			}
+		}
+#else
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("cannot copy from partitioned table \"%s\"", name),
+				 errhint("Try the COPY (SELECT ...) TO variant.")));
+#endif
+	}
+	else if (relkind != RELKIND_RELATION && relkind != RELKIND_MATVIEW)
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("cannot copy from non-table relation \"%s\"", name)));
+	if (!RelationIsPermanent(rel) && RecoveryInProgress())
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("cannot access temporary or unlogged relations during recovery")));
+}
+
+/* A column of a target list, by its name. */
+static ResTarget *
+column_target(Node *field)
+{
+	ColumnRef  *ref = makeNode(ColumnRef);
+	ResTarget  *target = makeNode(ResTarget);
+
+	ref->fields = list_make1(field);
+	ref->location = -1;
+	target->val = (Node *) ref;
+	target->location = -1;
+	return target;
+}
+
+/*
+ * The query of a table, checked as DoCopy and BeginCopyTo check it: the
+ * table locked, the privileges of the columns CopyGetAttnums lists, row
+ * security, and without it the kinds of relation refused. Under row
+ * security the query is the one DoCopy builds, SELECT * or the list;
+ * without it, SELECT of the columns CopyGetAttnums gave. Both read the
+ * table qualified by its schema, ONLY but for a partitioned table on 19
+ * and later. The table stays locked; its OID goes to relid.
+ */
+static RawStmt *
+table_query(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt, Oid *relid)
+{
+	Relation	rel = table_openrv(stmt->relation, AccessShareLock);
+	TupleDesc	desc = RelationGetDescr(rel);
+	ParseNamespaceItem *nsitem;
+	RTEPermissionInfo *perminfo;
+	List	   *attnums;
+	List	   *targets = NIL;
+	SelectStmt *select = makeNode(SelectStmt);
+	RangeVar   *from;
+	RawStmt    *raw = makeNode(RawStmt);
+
+	*relid = RelationGetRelid(rel);
+	nsitem = addRangeTableEntryForRelation(pstate, rel, AccessShareLock, NULL, false, false);
+	perminfo = nsitem->p_perminfo;
+	perminfo->requiredPerms = ACL_SELECT;
+	attnums = CopyGetAttnums(desc, rel, stmt->attlist);
+	foreach_int(attnum, attnums)
+		perminfo->selectedCols = bms_add_member(perminfo->selectedCols,
+												attnum - FirstLowInvalidHeapAttributeNumber);
+	ExecCheckPermissions(pstate->p_rtable, list_make1(perminfo), true);
+
+	if (check_enable_rls(*relid, InvalidOid, false) == RLS_ENABLED)
+	{
+		if (stmt->attlist == NIL)
+		{
+			ResTarget  *star = column_target((Node *) makeNode(A_Star));
+
+			targets = list_make1(star);
+		}
+		else
+			foreach_node(String, name, stmt->attlist)
+				targets = lappend(targets, column_target((Node *) name));
+	}
+	else
+	{
+		refuse_relation(rel);
+		foreach_int(attnum, attnums)
+		{
+			char	   *name = NameStr(TupleDescAttr(desc, attnum - 1)->attname);
+
+			targets = lappend(targets, column_target((Node *) makeString(pstrdup(name))));
+		}
+	}
+
+	from = makeRangeVar(get_namespace_name(RelationGetNamespace(rel)),
+						pstrdup(RelationGetRelationName(rel)), -1);
+#if PG_VERSION_NUM >= 190000
+	from->inh = rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE;
+#else
+	from->inh = false;
+#endif
+	select->targetList = targets;
+	select->fromClause = list_make1(from);
+	raw->stmt = (Node *) select;
+	raw->stmt_location = pstmt->stmt_location;
+	raw->stmt_len = pstmt->stmt_len;
+	table_close(rel, NoLock);
+	return raw;
+}
+
 /* The statement, in the core's order of checks. */
 static void
 parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 			 QueryCompletion *qc)
 {
 	CopyOptions options;
-	RawStmt    *raw;
+	RawStmt    *raw = NULL;
+	Oid			relid = InvalidOid;
 	Query	   *query;
 	PlannedStmt *plan;
 	uint64		processed;
@@ -853,34 +1029,34 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 				 errhint("Anyone can COPY to stdout or from stdin. "
 						 "psql's \\copy command also works for anyone.")));
 
+	if (stmt->relation != NULL)
+		raw = table_query(pstate, stmt, pstmt, &relid);
+
 	options = parse_options(pstate, stmt->options);
 
-	if (stmt->relation != NULL)
+	if (raw == NULL)
 	{
-		bool		exists;
-		mode_t		mode;
-
-		if (!is_absolute_path(stmt->filename))
-			ereport(ERROR,
-					(errcode(ERRCODE_INVALID_NAME),
-					 errmsg("relative path not allowed for COPY to file")));
-		check_target(stmt->filename, &exists, &mode);
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("COPY of a table to a Parquet file is not written yet")));
+		/* The query, copied: its analysis changes it. */
+		raw = makeNode(RawStmt);
+		raw->stmt = copyObject(stmt->query);
+		raw->stmt_location = pstmt->stmt_location;
+		raw->stmt_len = pstmt->stmt_len;
 	}
-
-	/* The query, copied as the core copies it: its analysis changes it. */
-	raw = makeNode(RawStmt);
-	raw->stmt = copyObject(stmt->query);
-	raw->stmt_location = pstmt->stmt_location;
-	raw->stmt_len = pstmt->stmt_len;
 	query = analyze_query(pstate, raw);
 #if PG_VERSION_NUM >= 190000
 	plan = pg_plan_query(query, pstate->p_sourcetext, CURSOR_OPT_PARALLEL_OK, NULL, NULL);
 #else
 	plan = pg_plan_query(query, pstate->p_sourcetext, CURSOR_OPT_PARALLEL_OK, NULL);
 #endif
+
+	/*
+	 * The plan reads the table locked, as the core checks it of a table
+	 * under row security: the query names the table again, by its schema.
+	 */
+	if (OidIsValid(relid) && !list_member_oid(plan->relationOids, relid))
+		ereport(ERROR,
+				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+				 errmsg("relation referenced by COPY statement has changed")));
 	processed = run_into_file(plan, pstate->p_sourcetext, stmt->filename, &options);
 	if (qc != NULL)
 		SetQueryCompletion(qc, CMDTAG_COPY, processed);

@@ -1,7 +1,8 @@
 # Parquet files
 
 The extension `tessera_parquet` reads Parquet files where they lie, as
-foreign tables. A foreign table is a table whose rows a foreign data
+foreign tables, and writes them by `COPY` (see "Writing a file by
+COPY" below). A foreign table is a table whose rows a foreign data
 wrapper reads from elsewhere; any PostgreSQL client can query it. With
 Tessera's setting `tessera.enable` off, the wrapper returns rows, as
 any wrapper does. With it on, its batch source reads the table in
@@ -33,8 +34,9 @@ string.
 ## Installing
 
 `make && make install` builds and installs the module with Tessera's
-others; it needs no line in `shared_preload_libraries` of its own. In
-each database:
+others. To read files it needs no line in `shared_preload_libraries` of
+its own; to write them by `COPY` it does, as the
+[README](../README.md) lists it. In each database:
 
 ```sql
 CREATE EXTENSION tessera_parquet CASCADE;   -- needs the extension tessera
@@ -317,6 +319,61 @@ Custom Scan (TessParquetScan) on t_files (actual rows=21.00 loops=1)
 - `Row Groups Skipped`, with `ANALYZE`: the groups the footer ruled out.
 - `Values Decoded`, with `ANALYZE`: the PostgreSQL values made, of all
   the columns; a string given as its bytes is not counted.
+
+## Writing a file by COPY
+
+`COPY` writes the rows of a table or of a query into a Parquet file on
+the server:
+
+```sql
+COPY hits TO '/data/hits.parquet' (FORMAT parquet);
+COPY (SELECT counterid, url FROM hits WHERE counterid = 62)
+    TO '/data/hits_62.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+```
+
+The promises are the capability `parquet-copy`'s spec, with every rule
+and every error's SQLSTATE (`openspec/specs/parquet-copy/`). In short:
+
+- The core knows no format `parquet`: the module takes the statement
+  through PostgreSQL's hook of utility statements, so the backend must
+  have loaded it, by `shared_preload_libraries` as the README shows, by
+  `LOAD 'tessera_parquet'`, or by a first read of a foreign table.
+  Every other `COPY` goes on to the core as it came. A module that also
+  hooks utility statements, such as `pg_stat_statements` or `pgaudit`,
+  sees a `COPY` to Parquet only if it comes after `tessera_parquet` in
+  `shared_preload_libraries`.
+- The options are `FORMAT parquet` and `COMPRESSION`, `snappy`, the
+  default, or `uncompressed`: the codecs the wrapper reads back. `TO
+  STDOUT`, psql's `\copy`, `TO PROGRAM` and `COPY ... FROM` are
+  refused.
+- The rights are the core's: a superuser or a member of
+  `pg_write_server_files`, an absolute path, and the privileges and the
+  row security of the table, whose rows and columns are those the
+  core's `COPY` of it gives. The order of a table's rows is not kept;
+  a query's is.
+- The file replaces the target whole. The rows go to a temporary file
+  in the same directory, named `.<name>.tmp.<pid>.<n>`, which is
+  renamed over the target once it is complete and synced to disk; an
+  error or a cancel leaves the old file and no temporary one. So the
+  server must be able to create a file in that directory, and the
+  target must be nothing or a regular file: a directory, a symbolic
+  link, a pipe or a device at the path is refused. The new file keeps
+  the old one's permission bits, or gets `0644`, and belongs to the
+  server's user. It stays when the transaction rolls back, as the
+  core's does.
+- A column is written as the wrapper reads it back: `boolean`,
+  `smallint`, `integer`, `bigint`, `real`, `double precision`, `date`,
+  `timestamp`, `timestamptz`, `text`, `varchar` and `bytea`, and a
+  domain over one of them. Another type, such as `numeric` or `uuid`,
+  is refused before any row is read; a query casts it. `text` needs a
+  database of the encoding `UTF8`; a string that is not valid UTF-8 or
+  holds a zero byte, and an infinite date or time, are refused where
+  they come.
+- A group of rows holds up to 1,048,576 rows, fewer once the writer
+  holds about 64 MiB for it, and a file at most 32,768 groups. Each
+  chunk keeps its count of `NULL` values and its least and greatest
+  values, so the wrapper skips groups by them; columns of a fixed width
+  keep them for each page too.
 
 ## Limits
 
