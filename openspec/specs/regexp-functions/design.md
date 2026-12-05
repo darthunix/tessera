@@ -1418,8 +1418,31 @@ the calls the word took: the crate keeps the rows of the earlier calls,
 and the core's function computes those from the call that brings the
 word's results past the limit. So the rule's check names a review of
 the conditions in `kernels/regexp.c` that send a word, or its rows from
-a call on, to the core's function, and says that they are not counted
-as strings given up.
+a call on, to the core's function. It says that neither keeps a count,
+that no test reaches the rows sent for a string too long, and that the
+kernels' test reaches those sent for results past one allocation by the
+fall of the rows the crate computed.
+
+The review's words once said other than the code does. It was: the
+review read the conditions that send a whole word to the core's
+function, and asked to report that the rows of both fallbacks keep no
+count, so no test sees them. Neither keeps a count, but a test sees one
+of them. The fallback of results past one allocation sends a word's
+rows to the core's function from the call that brings its results past
+the limit on, the whole word when no earlier call made a result, and
+keeps the results already made. The kernels' test of the budget,
+`regexp_word_budget`, reaches it with the limit lowered by
+`tess_regexp_test_results_limit`, and sees it by the fall of the rows
+the crate computed, beside the results and the calls. Only the rows
+sent for a string too long are reached by no test. It is: the review
+reads the conditions that send a whole word or its rows from a call
+on, and asks to report that neither keeps a count, that no test
+reaches the rows sent for a string too long, and that the kernels' test
+reaches those sent for results past one allocation by the fall of the
+rows the crate computed. Why: a review must ask to report what its
+reader finds in the code and the tests; a review that asks for what is
+not so fails on a true reading, or hides the test that covers a
+fallback.
 
 It was: the crate computes every row of a taken pattern. The rule's
 words passed over the two whole-word fallbacks, which were in the code
