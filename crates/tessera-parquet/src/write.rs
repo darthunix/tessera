@@ -114,8 +114,8 @@ impl Default for Limits {
 }
 
 /// The writer of one file. The bytes each call gives are the file's next
-/// bytes; they stay valid until the next call. A call that fails leaves
-/// the writer good only to be dropped.
+/// bytes; they stay valid until the next call. A call that fails, or
+/// that a panic ends, leaves the writer good only to be dropped.
 pub struct Writer {
     plans: Vec<WritePlan>,
     schema: SchemaRef,
@@ -250,6 +250,11 @@ impl Writer {
         self.end(outcome)
     }
 
+    /// The columns of a portion.
+    pub fn columns(&self) -> usize {
+        self.plans.len()
+    }
+
     /// The groups of rows written so far.
     pub fn groups(&self) -> usize {
         self.writer.flushed_row_groups().len()
@@ -259,6 +264,9 @@ impl Writer {
         if self.failed || self.finished {
             return Err(broken("a writer that failed or finished"));
         }
+        // Failed until the call ends well: a panic that ends it leaves the
+        // writer so.
+        self.failed = true;
         if self.given {
             self.writer.inner_mut().clear();
             self.given = false;
@@ -276,13 +284,11 @@ impl Writer {
         });
         match outcome {
             Ok(()) => {
+                self.failed = false;
                 self.given = true;
                 Ok(self.writer.inner().as_slice())
             }
-            Err(error) => {
-                self.failed = true;
-                Err(error)
-            }
+            Err(error) => Err(error),
         }
     }
 

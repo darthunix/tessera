@@ -70,7 +70,7 @@ The words used below:
       booleans and of a `bytea` all `0xFF`, and a column index for
       integers but none for strings; an empty input; each refusal
       and each error. Check: `make rust-check`
-- [ ] 2.2 The writer's C entry points in `src/c.rs` and
+- [x] 2.2 The writer's C entry points in `src/c.rs` and
       `parquet/tessera_parquet_writer.h`, with the reader's statuses,
       the index of a failing column beside them, and caught panics;
       their lines in `.github/entry-points.txt`, `new` `constant`,

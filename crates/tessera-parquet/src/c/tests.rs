@@ -2291,3 +2291,375 @@ fn the_mask_of_nulls_kept_for_windows_of_other_sizes() {
         tess_parquet_file_free(file);
     }
 }
+
+fn fields_of(columns: &[(&str, u32)]) -> Vec<CField> {
+    columns
+        .iter()
+        .map(|(name, type_oid)| CField {
+            name: name.as_ptr().cast(),
+            name_len: name.len(),
+            type_oid: *type_oid,
+            typmod: -1,
+        })
+        .collect()
+}
+
+/// A writer of `fields`, or the SQLSTATE and the column of its failure.
+fn writer_of(fields: &[CField], compression: i32) -> Result<*mut WriterHandle, (String, i32)> {
+    let mut out = ptr::null_mut();
+    let mut column = 99;
+    let mut st = status();
+    let ok = unsafe {
+        tess_parquet_writer_new(
+            fields.as_ptr(),
+            fields.len(),
+            compression,
+            true,
+            &mut out,
+            &mut column,
+            &mut st,
+        )
+    };
+    if ok {
+        assert_eq!(column, 99, "a success writes no column");
+        Ok(out)
+    } else {
+        Err((text(&st.sqlstate), column))
+    }
+}
+
+fn words_column(values: &[u64], nulls: &[u64]) -> CPortionColumn {
+    CPortionColumn {
+        values: values.as_ptr(),
+        arena: ptr::null(),
+        arena_len: 0,
+        offsets: ptr::null(),
+        nulls: nulls.as_ptr(),
+    }
+}
+
+fn bytes_column(arena: &[u8], offsets: &[u32], nulls: &[u64]) -> CPortionColumn {
+    CPortionColumn {
+        values: ptr::null(),
+        arena: arena.as_ptr(),
+        arena_len: arena.len(),
+        offsets: offsets.as_ptr(),
+        nulls: nulls.as_ptr(),
+    }
+}
+
+/// Appends a portion; gives its bytes, or the SQLSTATE, the column and
+/// the row of its failure.
+fn append(
+    writer: *mut WriterHandle,
+    columns: &[CPortionColumn],
+    rows: usize,
+) -> Result<Vec<u8>, (String, i32, i64)> {
+    let (mut made, mut len) = (ptr::null(), 0usize);
+    let mut column = 99;
+    let mut st = status();
+    let ok = unsafe {
+        tess_parquet_writer_append(
+            writer,
+            columns.as_ptr(),
+            rows,
+            &mut made,
+            &mut len,
+            &mut column,
+            &mut st,
+        )
+    };
+    if ok {
+        Ok(unsafe { std::slice::from_raw_parts(made, len) }.to_vec())
+    } else {
+        Err((text(&st.sqlstate), column, st.row))
+    }
+}
+
+fn finish(writer: *mut WriterHandle) -> Result<Vec<u8>, String> {
+    let (mut made, mut len) = (ptr::null(), 0usize);
+    let mut st = status();
+    if unsafe { tess_parquet_writer_finish(writer, &mut made, &mut len, &mut st) } {
+        Ok(unsafe { std::slice::from_raw_parts(made, len) }.to_vec())
+    } else {
+        Err(text(&st.sqlstate))
+    }
+}
+
+#[test]
+fn a_file_written_through_the_c_entries_reads_back() {
+    let names = fields_of(&[("i", oid::INT8), ("t", oid::TEXT)]);
+    for compression in [COMPRESSION_SNAPPY, COMPRESSION_UNCOMPRESSED] {
+        let writer = writer_of(&names, compression).unwrap();
+        let mut file = Vec::new();
+        let first = [5u64, 0, (-6i64) as u64];
+        let arena = b"abcd";
+        let offsets = [0u32, 1, 1, 4];
+        let portion = [
+            words_column(&first, &[0b010]),
+            bytes_column(arena, &offsets, &[0b010]),
+        ];
+        file.extend(append(writer, &portion, 3).unwrap());
+        let second = [7u64, 8];
+        let portion = [
+            words_column(&second, &[0]),
+            bytes_column(b"xy", &[0, 1, 2], &[0]),
+        ];
+        file.extend(append(writer, &portion, 2).unwrap());
+        // A portion of no rows takes no arrays.
+        let none = [words_column(&[], &[]), bytes_column(&[], &[0], &[])];
+        assert_eq!(append(writer, &none, 0).unwrap(), Vec::<u8>::new());
+        file.extend(finish(writer).unwrap());
+        unsafe { tess_parquet_writer_free(writer) };
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.parquet");
+        std::fs::write(&path, &file).unwrap();
+        let handle = open(&path);
+        let mut identity = CIdentity::default();
+        let (mut groups, mut rows) = (0usize, 0u64);
+        let mut st = status();
+        assert!(unsafe {
+            tess_parquet_file_info(handle, &mut identity, &mut groups, &mut rows, &mut st)
+        });
+        assert_eq!((groups, rows), (1, 5));
+        let col = column(handle, "i", oid::INT8, -1).unwrap();
+        let r = reader(handle, col, 5);
+        assert_eq!(read(r, 5, &[0b11111]), 5);
+        let mut values = [0u64; 5];
+        let mut nulls = [0u64; 1];
+        assert!(unsafe {
+            tess_parquet_values(
+                r,
+                [0b11111u64].as_ptr(),
+                1,
+                values.as_mut_ptr(),
+                5,
+                nulls.as_mut_ptr(),
+                1,
+                &mut st,
+            )
+        });
+        assert_eq!(nulls[0], 0b00010);
+        assert_eq!(
+            [values[0], values[2], values[3], values[4]],
+            [5, (-6i64) as u64, 7, 8]
+        );
+        let strings = column(handle, "t", oid::TEXT, -1).unwrap();
+        unsafe {
+            tess_parquet_column_free(strings);
+            tess_parquet_reader_free(r);
+            tess_parquet_column_free(col);
+            tess_parquet_file_free(handle);
+        }
+    }
+}
+
+#[test]
+fn the_writer_s_statuses_through_the_c_entries() {
+    let ok = fields_of(&[("a", oid::INT4), ("d", oid::DATE)]);
+    assert_eq!(
+        writer_of(&[], COMPRESSION_SNAPPY).unwrap_err(),
+        ("0A000".into(), -1)
+    );
+    let twice = fields_of(&[("a", oid::INT4), ("a", oid::TEXT)]);
+    assert_eq!(
+        writer_of(&twice, COMPRESSION_SNAPPY).unwrap_err(),
+        ("42701".into(), 1)
+    );
+    let numeric = fields_of(&[("a", oid::INT4), ("n", 1700)]);
+    assert_eq!(
+        writer_of(&numeric, COMPRESSION_SNAPPY).unwrap_err(),
+        ("0A000".into(), 1)
+    );
+    let latin1 = [CField {
+        name: [0xe9u8].as_ptr().cast(),
+        name_len: 1,
+        type_oid: oid::INT4,
+        typmod: -1,
+    }];
+    assert_eq!(
+        writer_of(&latin1, COMPRESSION_SNAPPY).unwrap_err(),
+        ("XX000".into(), 0)
+    );
+    assert_eq!(writer_of(&ok, 7).unwrap_err(), ("XX000".into(), -1));
+    let mut st = status();
+    let mut out = ptr::null_mut();
+    assert!(!unsafe {
+        tess_parquet_writer_new(ptr::null(), 1, 0, true, &mut out, ptr::null_mut(), &mut st)
+    });
+    // More columns than a row has, refused before any is read.
+    assert!(!unsafe {
+        tess_parquet_writer_new(
+            ok.as_ptr(),
+            MAX_COLUMNS + 1,
+            0,
+            true,
+            &mut out,
+            ptr::null_mut(),
+            &mut st,
+        )
+    });
+    assert_eq!(text(&st.sqlstate), "XX000");
+    assert!(!unsafe {
+        tess_parquet_writer_new(
+            ok.as_ptr(),
+            2,
+            0,
+            true,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut st,
+        )
+    });
+    assert_eq!(text(&st.sqlstate), "XX000");
+    // Text on a server not in UTF-8.
+    let text_column = fields_of(&[("t", oid::TEXT)]);
+    let mut column = 99;
+    assert!(!unsafe {
+        tess_parquet_writer_new(
+            text_column.as_ptr(),
+            1,
+            0,
+            false,
+            &mut out,
+            &mut column,
+            &mut st,
+        )
+    });
+    assert_eq!((text(&st.sqlstate).as_str(), column), ("0A000", 0));
+
+    let ints = [1u64, 2];
+    let dates = [0u64, i32::MAX as u64];
+    let good = [words_column(&ints, &[0]), words_column(&[0, 1], &[0])];
+    let infinite = [words_column(&ints, &[0]), words_column(&dates, &[0])];
+    let writer = writer_of(&ok, COMPRESSION_SNAPPY).unwrap();
+    assert_eq!(
+        append(writer, &infinite, 2).unwrap_err(),
+        ("22008".into(), 1, 1)
+    );
+    // A writer that failed takes no more.
+    assert_eq!(
+        append(writer, &good, 2).unwrap_err(),
+        ("XX000".into(), -1, -1)
+    );
+    assert_eq!(finish(writer).unwrap_err(), "XX000");
+    unsafe { tess_parquet_writer_free(writer) };
+
+    let strings = fields_of(&[("a", oid::INT4), ("t", oid::VARCHAR)]);
+    let cases: [(&[u8], &[u32], &str, i32); 3] = [
+        (b"a\xc3(", &[0, 1, 3], "22021", 1),
+        (b"a\0", &[0, 1, 2], "22021", 1),
+        // Offsets past the arena.
+        (b"ab", &[0, 1, 3], "XX000", 1),
+    ];
+    for (arena, offsets, sqlstate, at) in cases {
+        let writer = writer_of(&strings, COMPRESSION_SNAPPY).unwrap();
+        let portion = [
+            words_column(&ints, &[0]),
+            bytes_column(arena, offsets, &[0]),
+        ];
+        let (got, column, _) = append(writer, &portion, 2).unwrap_err();
+        assert_eq!((got.as_str(), column), (sqlstate, at));
+        unsafe { tess_parquet_writer_free(writer) };
+    }
+
+    // A column whose mask is missing; null outputs; a null writer.
+    let writer = writer_of(&ok, COMPRESSION_SNAPPY).unwrap();
+    let no_mask = [
+        words_column(&ints, &[0]),
+        CPortionColumn {
+            nulls: ptr::null(),
+            ..words_column(&ints, &[0])
+        },
+    ];
+    assert_eq!(
+        append(writer, &no_mask, 2).unwrap_err(),
+        ("XX000".into(), 1, -1)
+    );
+    unsafe { tess_parquet_writer_free(writer) };
+    let writer = writer_of(&ok, COMPRESSION_SNAPPY).unwrap();
+    let mut len = 0usize;
+    assert!(!unsafe {
+        tess_parquet_writer_append(
+            writer,
+            good.as_ptr(),
+            2,
+            ptr::null_mut(),
+            &mut len,
+            ptr::null_mut(),
+            &mut st,
+        )
+    });
+    assert!(!unsafe { tess_parquet_writer_finish(writer, ptr::null_mut(), &mut len, &mut st) });
+    unsafe { tess_parquet_writer_free(writer) };
+    assert_eq!(
+        append(ptr::null_mut(), &good, 2).unwrap_err(),
+        ("XX000".into(), -1, -1)
+    );
+    assert_eq!(finish(ptr::null_mut()).unwrap_err(), "XX000");
+    unsafe { tess_parquet_writer_free(ptr::null_mut()) };
+}
+
+#[test]
+fn the_writer_s_outputs_the_caller_has_not_initialized() {
+    use std::mem::MaybeUninit;
+    let fields = fields_of(&[("a", oid::INT4)]);
+    let mut st = MaybeUninit::<Status>::uninit();
+    let mut out = MaybeUninit::<*mut WriterHandle>::uninit();
+    let mut column = MaybeUninit::<i32>::uninit();
+    assert!(unsafe {
+        tess_parquet_writer_new(
+            fields.as_ptr(),
+            1,
+            COMPRESSION_SNAPPY,
+            true,
+            out.as_mut_ptr(),
+            column.as_mut_ptr(),
+            st.as_mut_ptr(),
+        )
+    });
+    let writer = unsafe { out.assume_init() };
+    let mut made = MaybeUninit::<*const u8>::uninit();
+    let mut len = MaybeUninit::<usize>::uninit();
+    let portion = [words_column(&[1], &[0])];
+    assert!(unsafe {
+        tess_parquet_writer_append(
+            writer,
+            portion.as_ptr(),
+            1,
+            made.as_mut_ptr(),
+            len.as_mut_ptr(),
+            column.as_mut_ptr(),
+            st.as_mut_ptr(),
+        )
+    });
+    // The first call gives the file's magic.
+    let start = unsafe { std::slice::from_raw_parts(made.assume_init(), len.assume_init()) };
+    assert_eq!(start, b"PAR1");
+    assert!(unsafe {
+        tess_parquet_writer_finish(writer, made.as_mut_ptr(), len.as_mut_ptr(), st.as_mut_ptr())
+    });
+    let end = unsafe { std::slice::from_raw_parts(made.assume_init(), len.assume_init()) };
+    assert!(end.len() > 8 && end.ends_with(b"PAR1"));
+    // A failure fills a status and a column the caller left
+    // uninitialized.
+    let broken = [words_column(&[1], &[0b10])];
+    assert!(!unsafe {
+        tess_parquet_writer_append(
+            writer,
+            broken.as_ptr(),
+            1,
+            made.as_mut_ptr(),
+            len.as_mut_ptr(),
+            column.as_mut_ptr(),
+            st.as_mut_ptr(),
+        )
+    });
+    let st = unsafe { st.assume_init() };
+    assert_eq!(
+        (text(&st.sqlstate).as_str(), unsafe { column.assume_init() }),
+        ("XX000", -1)
+    );
+    unsafe { tess_parquet_writer_free(writer) };
+}

@@ -109,6 +109,10 @@ tess_parquet_text                        batch     A4
 tess_parquet_text_size                   batch     A2 A4
 tess_parquet_values                      batch     A2
 tess_parquet_window_test                 batch     A2 A4
+tess_parquet_writer_append               batch     A2 A4
+tess_parquet_writer_finish               accepted  A2
+tess_parquet_writer_free                 accepted  A2
+tess_parquet_writer_new                  constant
 tess_regex_compile                       constant  A4
 tess_regex_compile_filter                constant  A4
 tess_regex_free                          constant
