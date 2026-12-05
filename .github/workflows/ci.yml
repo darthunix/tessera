@@ -542,20 +542,26 @@ jobs:
         include:
           - flavour: asan
             runner: ubuntu-24.04
+            use_after_return: 0
             name: Sanitizers (ubuntu-24.04, ASan and UBSan)
           - flavour: asan-every-chunk
             runner: ubuntu-24.04
+            use_after_return: 1
             name: Sanitizers (ubuntu-24.04, ASan and UBSan, a block for each chunk)
           - flavour: asan
             runner: ubuntu-24.04-arm
+            use_after_return: 0
             name: Sanitizers (ubuntu-24.04-arm, ASan and UBSan)
     env:
       LANG: C.UTF-8
       # No leak reports: memory contexts free what malloc's view calls
-      # leaked. No use after return: it breaks the core's stack-depth
-      # check. No ODR violations: the runtime library is linked into the
-      # nodes module and the test modules alike.
-      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=0:detect_odr_violation=0:strict_string_checks=1
+      # leaked. Use after return only in the run judged by its reports:
+      # ASan's fake stack takes frames off the stack, and the suite expr
+      # compares the stack a level of an expression's evaluation takes
+      # with a level of its initialization. No ODR violations: the
+      # runtime library is linked into the nodes module and the test
+      # modules alike.
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=${{ matrix.use_after_return }}:detect_odr_violation=0:strict_string_checks=1
       UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       RUST_SANITIZER: address
