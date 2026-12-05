@@ -544,11 +544,13 @@ jobs:
             runner: ubuntu-24.04
             cc: gcc
             use_after_return: 0
+            coverage: true
             name: Sanitizers (ubuntu-24.04, ASan and UBSan)
           - flavour: asan-every-chunk
             runner: ubuntu-24.04
             cc: gcc
             use_after_return: 1
+            coverage: true
             name: Sanitizers (ubuntu-24.04, ASan and UBSan, a block for each chunk)
           # Clang: GCC on AArch64 compares two bytes of a catalog's
           # struct by one load of four, into the padding at its end that
@@ -559,6 +561,7 @@ jobs:
             runner: ubuntu-24.04-arm
             cc: clang-18
             use_after_return: 0
+            coverage: false
             name: Sanitizers (ubuntu-24.04-arm, clang, ASan and UBSan)
     env:
       LANG: C.UTF-8
@@ -573,6 +576,11 @@ jobs:
       UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       RUST_SANITIZER: address
+      # What the runs reach, C and Rust (coverage-report.sh); the run on
+      # AArch64, whose C is clang's, is not measured.
+      PG_CFLAGS: ${{ matrix.coverage && '--coverage' || '' }}
+      RUST_COVERAGE: ${{ matrix.coverage && '1' || '' }}
+      LLVM_PROFILE_FILE: ${{ github.workspace }}/coverage/profiles/%4m.profraw
     steps:
       - uses: actions/checkout@v4
       - name: Revision
@@ -588,6 +596,9 @@ jobs:
           if [ "${{ matrix.cc }}" = clang-18 ]; then
             sudo apt-get install -y -qq clang-18 libclang-rt-18-dev
           fi
+          if [ "${{ matrix.coverage }}" = true ]; then
+            sudo apt-get install -y -qq lcov
+          fi
       # The runners' kernels randomize mmap with more bits than ASan's
       # shadow layout takes; the default of older kernels fits it.
       - name: Address space for ASan
@@ -601,7 +612,7 @@ jobs:
         if: steps.postgres.outputs.cache-hit != 'true'
         run: CC=${{ matrix.cc }} .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" ${{ matrix.flavour }}
       - name: The pinned nightly
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools
       - uses: Swatinem/rust-cache@v2
       - name: Build and install Tessera
         run: |
@@ -630,6 +641,15 @@ jobs:
           grep -q -E '^# (All [0-9]+ tests passed|[0-9]+ of [0-9]+ tests failed)\.$' "$RUNNER_TEMP/suites.log"
           test -s test/log/postmaster.log
           ! grep -q -E 'AddressSanitizer|runtime error:|TRAP:|terminated by signal' test/log/postmaster.log
+      - name: Coverage
+        if: matrix.coverage
+        run: .github/scripts/coverage-report.sh coverage/${{ matrix.flavour }}
+      - name: The coverage of the run
+        if: matrix.coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.flavour }}
+          path: coverage/${{ matrix.flavour }}
       - name: The sanitizers' reports
         if: failure()
         run: |

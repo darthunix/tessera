@@ -20,6 +20,10 @@
 /test/installed/installed-work-parquet/
 regression.diffs
 regression.out
+# The coverage of the sanitizers' runs (.github/scripts/coverage-report.sh)
+*.gcda
+*.gcno
+/coverage/
 
 # What the Python of tools/binary-stack-usage leaves when it runs
 __pycache__/
