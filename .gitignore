@@ -14,6 +14,7 @@
 .deps/
 /test/log/
 /test/results/
+/test/greengage/results/
 /test/tmp_check*/
 /test/installed/installed-work/
 /test/installed/installed-work-source/
