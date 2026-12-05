@@ -5,13 +5,27 @@
 //! small worlds of patterns and strings and the list written by hand, and
 //! writes its answers into `crates/pg-regex/tests/corpus/`, which the
 //! crate's tests read with no server. Run it again when
-//! `.github/postgres.env` moves.
+//! `.github/postgres.env` moves. The worlds of case and the list without
+//! regard to case are asked with the flag `i` under the collations `C`,
+//! `pg_c_utf8` and `und-x-icu`, whose cases do not depend on the machine,
+//! and their files hold the cases the crate's tests give the crate,
+//! derived from the server by the quoted probe `regexp_like(d COLLATE x,
+//! c, 'iq')` among their characters and those of ASCII but U+0000; a
+//! character found with no case among them is given U+E000 of the
+//! Private Use Area twice, which no string holds.
 //!
 //! `cargo pg-regex-check compare` starts the same cluster and compares the
 //! crate with it, with no file, over patterns and strings drawn past the
 //! small worlds by a seed, each string searched for every match from a
-//! drawn start too, and over patterns at the crate's limits;
-//! `--icu-locale` asks in a database whose collation is that locale's.
+//! drawn start too, and over patterns at the crate's limits; half the
+//! patterns drawn, and the list written by hand without regard to case,
+//! are compiled without regard to case by the cases derived as the
+//! corpus derives them, among the characters compared. `--icu-locale`
+//! asks in a database whose collation is that locale's; `--libc-locale`
+//! asks under a collation of libc made for that locale, as `tr_TR.UTF-8`,
+//! whose data differ between machines, and skips the run where the
+//! machine lacks the locale, but fails where `GITHUB_ACTIONS` is set, so
+//! that CI always compares under it.
 //!
 //! `cargo pg-regex-check count <hits.parquet>` counts the cycles and
 //! instructions of the crate's calls over values of a column of a Parquet
@@ -103,6 +117,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use postgres::error::SqlState;
 use tessera_pgtool::{Cluster, ClusterSpec, Pg};
 
 #[derive(Parser)]
@@ -132,6 +147,10 @@ enum Command {
         /// whose collation is that locale's, not C.
         #[arg(long)]
         icu_locale: Option<String>,
+        /// A locale of libc: the answers are asked under a collation of
+        /// libc made for it, not C.
+        #[arg(long, conflicts_with = "icu_locale")]
+        libc_locale: Option<String>,
         #[command(flatten)]
         bounds: compare::Bounds,
     },
@@ -252,6 +271,32 @@ fn collated(cluster: &Cluster, locale: &str) -> Result<postgres::Client> {
     Ok(client)
 }
 
+/// The collation of libc that the comparison under `locale` asks under,
+/// made again in the tool's database; an error where the machine lacks
+/// the locale, as PostgreSQL loads a collation's locale when it makes it.
+fn libc_collation(
+    client: &mut postgres::Client,
+    locale: &str,
+) -> Result<&'static str, postgres::Error> {
+    const NAME: &str = "pg_regex_libc";
+    client.batch_execute(&format!(
+        "DROP COLLATION IF EXISTS {NAME}; CREATE COLLATION {NAME} (provider = libc, locale = '{}')",
+        locale.replace('\'', "''")
+    ))?;
+    Ok(NAME)
+}
+
+/// Whether `error` is PostgreSQL's for a locale of libc it cannot load:
+/// 22023 and "could not create locale", not the same code for a locale
+/// that does not fit the database's encoding, as `tr_TR.ISO8859-9`. The
+/// tool's cluster has no locale, so its messages are not translated.
+fn missing_locale(error: &postgres::Error) -> bool {
+    error.as_db_error().is_some_and(|error| {
+        *error.code() == SqlState::INVALID_PARAMETER_VALUE
+            && error.message().starts_with("could not create locale")
+    })
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Corpus { port, out } => {
@@ -261,13 +306,32 @@ fn main() -> Result<()> {
         Command::Compare {
             port,
             icu_locale,
+            libc_locale,
             bounds,
         } => with_cluster(port, |cluster| {
             let mut client = match &icu_locale {
                 None => cluster.connect()?,
                 Some(locale) => collated(cluster, locale)?,
             };
-            compare::run(&mut client, &bounds)
+            let Some(locale) = &libc_locale else {
+                // The cluster's own database has no locale: C.
+                let label = icu_locale
+                    .as_ref()
+                    .map_or("C".into(), |icu| format!("ICU {icu}"));
+                return compare::run(&mut client, &bounds, "default", &label);
+            };
+            match libc_collation(&mut client, locale) {
+                Ok(collation) => {
+                    compare::run(&mut client, &bounds, collation, &format!("libc {locale}"))
+                }
+                Err(error)
+                    if missing_locale(&error) && std::env::var_os("GITHUB_ACTIONS").is_none() =>
+                {
+                    println!("the locale {locale:?} of libc is missing, the run skipped: {error}");
+                    Ok(())
+                }
+                Err(error) => Err(error.into()),
+            }
         }),
         Command::Count {
             file,

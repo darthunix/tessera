@@ -9,17 +9,24 @@
 //! string up, the matches it gave before must be PostgreSQL's first
 //! ones, and the string is counted. A drawn pattern PostgreSQL finds too
 //! complex is counted and shown, as the crate does not follow that
-//! measure.
+//! measure. Half the patterns drawn, and the list written by hand without
+//! regard to case, are compiled without regard to case, with the cases
+//! of the characters compared derived from the server as the corpus
+//! derives them, and asked of it with the flag `i`; every pattern is
+//! compiled without its groups too, its match compared.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
-use pg_regex::{CallError, Captures, RefusalKind, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Options, RefusalKind, Regex, Replacement};
 use postgres::Client;
 use tessera_pgtool::run::splitmix;
 
-use crate::corpus::{Verdict, answers, every_answers, replaced_every, verdicts, verdicts_function};
+use crate::corpus::{
+    Asked, Verdict, answers, derived_cases, every_answers, replaced_every, verdicts,
+    verdicts_function,
+};
 use crate::forms::recognize;
 use crate::hand::{self, EVERY, REPLACEMENTS};
 
@@ -52,7 +59,8 @@ pub struct Bounds {
 
 /// The atoms of the patterns drawn: characters of one to four bytes, a
 /// `.`, escapes and bracket expressions; `a` and `b` twice, so that
-/// patterns match the strings drawn often.
+/// patterns match the strings drawn often; capitals, and letters whose
+/// cases differ by collation or leave the letter out.
 const ATOMS: &[&str] = &[
     "a",
     "a",
@@ -70,14 +78,26 @@ const ATOMS: &[&str] = &[
     "[a-c]",
     "[^/]",
     "[é€😀]",
+    "A",
+    "[A-C]",
+    "ſ",
+    "\u{212A}",
+    "ǅ",
+    "[ǅ]",
+    "σ",
+    "İ",
+    "ı",
 ];
 /// The quantifiers, none most often.
 const QUANTIFIERS: &[&str] = &[
     "", "", "", "", "?", "*", "+", "{0}", "{1}", "{2}", "{1,}", "{0,2}",
 ];
-/// The characters of the strings drawn: of one to four bytes, and a
-/// newline.
-const CHARACTERS: &[&str] = &["a", "a", "b", "b", "c", "é", "€", "😀", "/", ".", "\n"];
+/// The characters of the strings drawn: of one to four bytes, a newline,
+/// capitals, and the cases of the letters of [`ATOMS`].
+const CHARACTERS: &[&str] = &[
+    "a", "a", "b", "b", "c", "é", "€", "😀", "/", ".", "\n", "A", "B", "É", "s", "S", "ſ", "k",
+    "\u{212A}", "ǅ", "ǆ", "Ǆ", "σ", "ς", "Σ", "i", "I", "ı", "İ",
+];
 /// The differences shown, at most.
 const SHOWN: usize = 20;
 
@@ -213,6 +233,7 @@ fn at_the_limits() -> Vec<(String, Vec<String>)> {
 #[derive(Default)]
 struct Report {
     patterns: usize,
+    case_insensitive: usize,
     refused: usize,
     too_complex: Vec<String>,
     strings: usize,
@@ -277,33 +298,41 @@ fn agrees(expected: &str, found: &[String], given_up: bool) -> bool {
     }
 }
 
-/// For each string, the strings `regexp_replace` without flags returns
-/// for `pattern` and each replacement, in their order.
+/// For each string, the strings `regexp_replace` without flags, or with
+/// `i` as `asked` says, returns for `pattern` and each replacement, in
+/// their order.
 fn replaced_all(
     client: &mut Client,
     pattern: &str,
     strings: &[String],
+    asked: Asked,
 ) -> Result<Vec<Vec<String>>> {
-    let rows = client.query(
-        "SELECT ARRAY(SELECT regexp_replace(s, $1, r) FROM unnest($3::text[]) WITH ORDINALITY AS u(r, j) ORDER BY j) \
+    let query = format!(
+        "SELECT ARRAY(SELECT regexp_replace({}, $1, r, {}) FROM unnest($3::text[]) WITH ORDINALITY AS u(r, j) ORDER BY j) \
          FROM unnest($2::text[]) WITH ORDINALITY AS t(s, i) ORDER BY i",
-        &[&pattern, &strings, &REPLACEMENTS],
-    )?;
+        asked.collated("s"),
+        asked.flags()
+    );
+    let rows = client.query(&query, &[&pattern, &strings, &REPLACEMENTS])?;
     Ok(rows.iter().map(|row| row.get(0)).collect())
 }
 
 /// Compares the crate's answers and replaced strings for one pattern it
-/// takes with PostgreSQL's, and its every match of each string from a
-/// start drawn from 1 to two past its characters.
+/// takes, compiled as `options` say, with PostgreSQL's, asked as `asked`
+/// says, and its match without the groups; and its every match of each
+/// string from a start drawn from 1 to two past its characters.
+#[allow(clippy::too_many_arguments, reason = "the parts of one comparison")]
 fn compare_one(
     client: &mut Client,
     pattern: &str,
     regex: &Regex,
+    options: Options,
     strings: &[String],
     draw: &mut Draw,
     report: &mut Report,
+    asked: Asked,
 ) -> Result<()> {
-    let expected = answers(client, pattern, regex.groups(), strings)?;
+    let expected = answers(client, pattern, regex.groups(), strings, asked)?;
     let haystacks: Vec<&[u8]> = strings.iter().map(|string| string.as_bytes()).collect();
     let longest = strings.iter().map(String::len).max().unwrap_or(0);
     let mut scratch = vec![0; Regex::scratch_words(longest)];
@@ -315,11 +344,35 @@ fn compare_one(
         let found = written(found, regex.groups());
         if found != *expected {
             report.differences.push(format!(
-                "{pattern:?} on {string:?}: PostgreSQL {expected}, the crate {found}"
+                "{pattern:?} on {string:?}{}: PostgreSQL {expected}, the crate {found}",
+                case(asked)
             ));
         }
     }
-    let replaced = replaced_all(client, pattern, strings)?;
+    // Without its groups, the match alone; a refusal for a limit alone is
+    // the crate's to make, as the automata of the whole pattern may need
+    // more than its divided parts.
+    match Regex::with_options(pattern, options.without_groups(true)) {
+        Ok(test) => {
+            let mut matched = vec![Captures::default(); strings.len()];
+            test.find_batch(&haystacks, &mut scratch, &mut matched, &mut budget)?;
+            for ((string, expected), matched) in strings.iter().zip(&expected).zip(&matched) {
+                let expected = expected.split(';').next().unwrap_or_default();
+                let matched = written(matched, 0);
+                if matched != expected {
+                    report.differences.push(format!(
+                        "{pattern:?} on {string:?} without groups{}: PostgreSQL {expected}, the crate {matched}",
+                        case(asked)
+                    ));
+                }
+            }
+        }
+        Err(refusal) if refusal.kind() == RefusalKind::Limit => {}
+        Err(refusal) => {
+            bail!("the crate takes {pattern:?} with its groups and refuses it without: {refusal}")
+        }
+    }
+    let replaced = replaced_all(client, pattern, strings, asked)?;
     for (index, replacement) in REPLACEMENTS.iter().enumerate() {
         let replacing = Replacement::new(replacement);
         let (length, _) = replacing.length(&haystacks, &found, &mut budget)?;
@@ -338,7 +391,8 @@ fn compare_one(
             let ours = String::from_utf8_lossy(&buffer[start..end]);
             if ours != expected[index] {
                 report.differences.push(format!(
-                    "{pattern:?} on {string:?} by {replacement:?}: PostgreSQL {:?}, the crate {ours:?}",
+                    "{pattern:?} on {string:?} by {replacement:?}{}: PostgreSQL {:?}, the crate {ours:?}",
+                    case(asked),
                     expected[index]
                 ));
             }
@@ -352,9 +406,19 @@ fn compare_one(
             Ok((string.clone(), i32::try_from(start)?))
         })
         .collect::<Result<_>>()?;
-    compare_every(client, pattern, regex, &cases, report)?;
+    compare_every(client, pattern, regex, &cases, report, asked)?;
     report.strings += strings.len();
     Ok(())
+}
+
+/// How a difference names a pattern asked without regard to case; the
+/// run's line names the collation.
+fn case(asked: Asked) -> &'static str {
+    if asked.case_insensitive {
+        " with i"
+    } else {
+        ""
+    }
 }
 
 /// Compares the crate's every match of each of `cases`, a string and a
@@ -368,6 +432,7 @@ fn compare_every(
     regex: &Regex,
     cases: &[(String, i32)],
     report: &mut Report,
+    asked: Asked,
 ) -> Result<()> {
     let longest = cases
         .iter()
@@ -375,7 +440,7 @@ fn compare_every(
         .max()
         .unwrap_or(0);
     let mut scratch = vec![0; Regex::scratch_words(longest)];
-    let expected = every_answers(client, pattern, regex.groups(), cases)?;
+    let expected = every_answers(client, pattern, regex.groups(), cases, asked)?;
     for ((string, start), expected) in cases.iter().zip(&expected) {
         let from = usize::try_from(start - 1)?;
         let (found, given_up) = every_written(regex, string, from, &mut scratch)?;
@@ -383,14 +448,15 @@ fn compare_every(
         if !agrees(expected, &found, given_up) {
             let up = if given_up { ", then given up" } else { "" };
             report.differences.push(format!(
-                "{pattern:?} on {string:?} from {start}, every match: PostgreSQL {expected}, the crate {}{up}",
+                "{pattern:?} on {string:?} from {start}, every match{}: PostgreSQL {expected}, the crate {}{up}",
+                case(asked),
                 found.join(" ")
             ));
         }
     }
     for replacement in EVERY {
         let replacing = Replacement::new(replacement);
-        let expected = replaced_every(client, pattern, replacement, cases)?;
+        let expected = replaced_every(client, pattern, replacement, cases, asked)?;
         for ((string, start), expected) in cases.iter().zip(&expected) {
             let from = usize::try_from(start - 1)?;
             let mut ours = Vec::new();
@@ -413,7 +479,8 @@ fn compare_every(
             let ours = String::from_utf8_lossy(&ours);
             if ours != *expected {
                 report.differences.push(format!(
-                    "{pattern:?} on {string:?} from {start} by {replacement:?}, every match: PostgreSQL {expected:?}, the crate {ours:?}"
+                    "{pattern:?} on {string:?} from {start} by {replacement:?}, every match{}: PostgreSQL {expected:?}, the crate {ours:?}",
+                    case(asked)
                 ));
             }
         }
@@ -421,18 +488,27 @@ fn compare_every(
     Ok(())
 }
 
-/// Compares the crate with the server `client` is connected to, over the
-/// fixed patterns and those drawn within `bounds`, and fails on any
-/// difference.
-pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
-    verdicts_function(client)?;
+/// Compares the crate with the server `client` is connected to, its
+/// strings under `collation`, `default` the database's, which the run's
+/// line names by `label`, over the fixed patterns and those drawn within
+/// `bounds`, and fails on any difference.
+pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -> Result<()> {
+    verdicts_function(client, collation)?;
     // The fixed patterns, which the crate must take and PostgreSQL
-    // compile, then those drawn.
-    let mut cases = at_the_limits();
+    // compile, then those drawn, half of them without regard to case.
+    let mut cases: Vec<(String, Vec<String>, bool)> = at_the_limits()
+        .into_iter()
+        .map(|(pattern, strings)| (pattern, strings, false))
+        .collect();
     cases.extend(
         hand::taken()
             .into_iter()
-            .map(|(pattern, strings)| (pattern.to_string(), strings)),
+            .map(|(pattern, strings)| (pattern.to_string(), strings, false)),
+    );
+    cases.extend(
+        hand::case_insensitive()
+            .into_iter()
+            .map(|(pattern, strings)| (pattern.to_string(), strings, true)),
     );
     let fixed = cases.len();
     let mut draw = Draw(bounds.seed);
@@ -442,15 +518,39 @@ pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
         let strings = (0..bounds.strings)
             .map(|_| draw.string(bounds.length))
             .collect();
+        let insensitive = draw.below(2) == 0;
         if seen.insert(pattern.clone()) {
-            cases.push((pattern, strings));
+            cases.push((pattern, strings, insensitive));
         }
     }
+    // The cases of every character of the patterns and strings compared,
+    // and of ASCII, under the collation, as the corpus derives them.
+    let characters: BTreeSet<char> = cases
+        .iter()
+        .flat_map(|(pattern, strings, _)| {
+            pattern
+                .chars()
+                .chain(strings.iter().flat_map(|string| string.chars()))
+        })
+        .collect();
+    let rows = derived_cases(client, collation, &characters)?;
+    let Some(table) = Cases::new(&rows) else {
+        bail!("the cases derived under {collation} out of order");
+    };
 
     let mut report = Report::default();
     let mut taken = Vec::new();
-    for (index, (pattern, strings)) in cases.iter().enumerate() {
+    for (index, (pattern, strings, insensitive)) in cases.iter().enumerate() {
         let is_fixed = index < fixed;
+        let options = if *insensitive {
+            Options::new().case_insensitive(table)
+        } else {
+            Options::new()
+        };
+        let asked = Asked {
+            collation,
+            case_insensitive: *insensitive,
+        };
         // Every pattern is of the forms, by the tool's recognizer, written
         // apart from the crate's parser: the crate may refuse a drawn one
         // for a limit alone, and must count its groups as the recognizer
@@ -458,9 +558,9 @@ pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
         let Some(groups) = recognize(pattern) else {
             bail!("{pattern:?} is not of the forms: a fault of the draw");
         };
-        match Regex::new(pattern) {
+        match Regex::with_options(pattern, options) {
             Ok(regex) if regex.groups() == groups => {
-                taken.push((pattern.clone(), strings, regex, is_fixed));
+                taken.push((pattern.clone(), strings, regex, is_fixed, options, asked));
             }
             Ok(regex) => bail!(
                 "the crate counts {} groups in {pattern:?}, the forms {groups}",
@@ -473,12 +573,26 @@ pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
         }
     }
     let patterns: Vec<String> = taken.iter().map(|(pattern, ..)| pattern.clone()).collect();
-    for ((pattern, strings, regex, is_fixed), verdict) in
-        taken.iter().zip(verdicts(client, &patterns)?)
+    let flags: Vec<&str> = taken
+        .iter()
+        .map(|(.., asked)| if asked.case_insensitive { "i" } else { "" })
+        .collect();
+    for ((pattern, strings, regex, is_fixed, options, asked), verdict) in
+        taken.iter().zip(verdicts(client, &patterns, &flags)?)
     {
         match verdict {
             Verdict::Compiles => {
-                compare_one(client, pattern, regex, strings, &mut draw, &mut report)?;
+                compare_one(
+                    client,
+                    pattern,
+                    regex,
+                    *options,
+                    strings,
+                    &mut draw,
+                    &mut report,
+                    *asked,
+                )?;
+                report.case_insensitive += usize::from(asked.case_insensitive);
             }
             Verdict::TooComplex if *is_fixed => {
                 bail!("PostgreSQL finds {pattern:?}, a fixed pattern, too complex")
@@ -496,17 +610,22 @@ pub fn run(client: &mut Client, bounds: &Bounds) -> Result<()> {
             Ok(_) => bail!("the crate counts the groups of {pattern:?} apart from the forms"),
             Err(refusal) => bail!("the crate refuses {pattern:?}: {refusal}"),
         };
-        compare_every(client, pattern, &regex, &cases, &mut report)?;
+        let asked = Asked {
+            collation,
+            case_insensitive: false,
+        };
+        compare_every(client, pattern, &regex, &cases, &mut report, asked)?;
         report.strings += cases.len();
     }
 
     println!(
-        "seed {}: {} patterns, {} refused by the crate; {} taken, of which {} too complex for PostgreSQL; {} strings compared, {} searches of every match given up by the crate, {} differences",
+        "seed {} under {label}: {} patterns, {} refused by the crate; {} taken, of which {} too complex for PostgreSQL and {} compared without regard to case; {} strings compared, {} searches of every match given up by the crate, {} differences",
         bounds.seed,
         cases.len(),
         report.refused,
         report.patterns,
         report.too_complex.len(),
+        report.case_insensitive,
         report.strings,
         report.given_up,
         report.differences.len()

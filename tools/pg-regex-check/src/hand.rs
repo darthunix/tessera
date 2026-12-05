@@ -236,6 +236,73 @@ pub const REFUSED: &[&str] = &[
     "a{01}",
 ];
 
+/// The collations the worlds of case and the list without regard to case
+/// are asked under, whose cases do not depend on the machine: the rules
+/// of `C`, and Unicode's simple mappings by the builtin provider and by
+/// ICU's root.
+pub const COLLATIONS: [&str; 3] = ["C", "pg_c_utf8", "und-x-icu"];
+
+/// The letters each letter of the list without regard to case is matched
+/// against: those whose cases differ by collation or leave the letter out,
+/// and their cases.
+const LETTERS: &[&str] = &[
+    "a", "A", "k", "K", "\u{212A}", "s", "S", "ſ", "i", "I", "ı", "İ", "é", "É", "e", "ǅ", "ǆ",
+    "Ǆ", "σ", "ς", "Σ",
+];
+
+/// The patterns matched without regard to case under each of
+/// [`COLLATIONS`], each with its strings: Q29's pattern in capitals over
+/// addresses of both cases, `google` over words of mixed case, ranges and
+/// a bracket expression with `^` against both cases, single letters
+/// against [`LETTERS`], and a word whose literals of every case pass the
+/// crate's 64.
+pub fn case_insensitive() -> Vec<(&'static str, Vec<String>)> {
+    let mut list = vec![
+        (
+            r"^HTTPS?://(?:WWW\.)?([^/]+)/.*$",
+            strings(&[
+                "http://www.ex.com/a",
+                "HTTP://WWW.EX.COM/A",
+                "Https://Www.Ex.Com/",
+                "https://ex.com",
+                "FTP://X/",
+                "http://www.пример.рф/Путь",
+                "",
+            ]),
+        ),
+        (
+            "google",
+            strings(&[
+                "google", "Google", "GOOGLE", "gOoGlE", "googl", "xGoOgLex", "",
+            ]),
+        ),
+        ("[a-f]+", strings(&["abc", "ABC", "fF", "gG", "aG"])),
+        ("[A-F]+", strings(&["abc", "ABC", "fF", "gG", "aG"])),
+        ("[^a]", strings(&["a", "A", "b", "B", "aA"])),
+        (
+            "wikipedia",
+            strings(&[
+                "wikipedia",
+                "WikiPedia",
+                "WIKIPEDIA",
+                "xwIkIpEdIax",
+                "wikipedi",
+            ]),
+        ),
+    ];
+    for letter in [
+        "k", "\u{212A}", "s", "ſ", "i", "I", "ı", "İ", "é", "É", "ǅ", "[ǅ]", "σ", "ς", "Σ",
+    ] {
+        list.push((letter, strings(LETTERS)));
+    }
+    list
+}
+
+/// A pattern the crate refuses without regard to case, a written range
+/// beyond its ranges of ASCII, with its strings: PostgreSQL's answers are
+/// kept for the change that takes such ranges.
+pub const CASE_REFUSED: (&str, &[&str]) = ("[ǅ-ǅ]", &["ǅ", "ǆ", "Ǆ", "a"]);
+
 /// The replacements of the spec, each written to every string the world
 /// of replacements and the list give.
 pub const REPLACEMENTS: &[&str] = &[
@@ -318,5 +385,9 @@ mod tests {
             let is_tested = tested.iter().any(|(tested, _)| tested == pattern);
             assert_eq!(recognize_without_groups(pattern), is_tested, "{pattern:?}");
         }
+        for (pattern, _) in case_insensitive() {
+            assert!(recognize(pattern).is_some(), "{pattern:?}");
+        }
+        assert!(!recognize_without_groups(CASE_REFUSED.0));
     }
 }

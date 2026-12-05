@@ -20,7 +20,8 @@
 # revision postgres.env pins, so that a change of the core's interfaces
 # is seen before the pin moves. The crate pg-regex against that
 # night's master, over patterns drawn by the date past CI's bounds, and
-# in a database whose collation is not C. Each fuzz target for twenty
+# under collations that are not C: ICU's, and libc's for a language and
+# Turkish, whose cases of a letter differ. Each fuzz target for twenty
 # minutes, from the corpus of the nights before (fuzz.yml). A pull
 # request that changes this file runs it with 3000 queries and without
 # the fuzzing, which fuzz.yml's own pull requests run.
@@ -75,6 +76,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
+      # The locales of libc for a language and Turkish, which a runner of
+      # Ubuntu may lack, made before any cluster, so that its initdb
+      # imports them and the comparison of pg-regex asks under them.
+      - name: Locales of libc
+        run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
       # The pinned build is CI's own; a build of each night's master would
       # only push other caches out.
       - uses: actions/cache@v4
@@ -114,8 +120,11 @@ jobs:
           if-no-files-found: ignore
       # pg-regex against that night's master (tools/pg-regex-check): a
       # seed of Bangkok's date and bounds larger than CI's, then CI's
-      # bounds in a database whose collation is ICU's en-US, not C, where
-      # the answers must not change. It needs the core alone, so it runs
+      # bounds in a database whose collation is ICU's en-US, and under
+      # libc's collations of the step above, not C: the answers with
+      # regard to case must not change, and those without it follow each
+      # collation's cases. A missing locale fails the comparison here,
+      # where GITHUB_ACTIONS is set. It needs the core alone, so it runs
       # on the nights Tessera's build or suites fail against it too.
       - name: pg-regex against the core
         if: ${{ !cancelled() && matrix.postgres == 'latest' }}
@@ -125,6 +134,8 @@ jobs:
           cargo run --release --locked -p pg-regex-check -- compare --seed "$seed" \
             --patterns 10000 --strings 40 --length 24 --groups 5 --depth 4 --parts 4
           cargo run --release --locked -p pg-regex-check -- compare --seed "$seed" --icu-locale en-US
+          cargo run --release --locked -p pg-regex-check -- compare --seed "$seed" --libc-locale en_US.UTF-8
+          cargo run --release --locked -p pg-regex-check -- compare --seed "$seed" --libc-locale tr_TR.UTF-8
       - name: Differences and the server's log
         if: failure()
         run: |

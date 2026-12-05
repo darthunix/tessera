@@ -7,9 +7,9 @@
     reason = "a test reports a failure, a broken corpus among them, by panicking"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use pg_regex::{Captures, RefusalKind, Regex, Replacement};
+use pg_regex::{Captures, Cases, Options, RefusalKind, Regex, Replacement};
 
 #[path = "support/corpus.rs"]
 mod reader;
@@ -349,13 +349,140 @@ fn the_world_of_every_match() {
     assert_eq!(replaced, 4 * searched);
 }
 
+/// A row of the cases of a file of the corpus: a character, its lower and
+/// its upper case, written as code points in hex.
+fn case_row(fields: &[&str]) -> (char, char, char) {
+    let c = |field: &str| {
+        u32::from_str_radix(field, 16)
+            .ok()
+            .and_then(char::from_u32)
+            .unwrap_or_else(|| panic!("a bad character {field:?}"))
+    };
+    match fields {
+        [character, lower, upper] => (c(character), c(lower), c(upper)),
+        other => panic!("a bad row {other:?}"),
+    }
+}
+
+/// `pattern` compiled without regard to case by `cases`, with its groups
+/// and without them, both of which must take it.
+fn case_insensitive(pattern: &str, cases: Cases) -> (Regex, Regex) {
+    let with = Options::new().case_insensitive(cases);
+    let compile = |options| {
+        Regex::with_options(pattern, options)
+            .unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"))
+    };
+    let test = compile(with.without_groups(true));
+    assert_eq!(test.groups(), 0, "{pattern:?}");
+    (compile(with), test)
+}
+
+/// The crate without regard to case against PostgreSQL with the flag `i`
+/// over the worlds of case, under each collation by the cases derived from
+/// it: the match and the groups of each pattern compiled with its groups,
+/// the match of each compiled without them, and the strings with every
+/// match replaced by `[\&]`, both ways.
+#[test]
+fn the_worlds_of_case() {
+    for name in ["case-c.txt", "case-pg_c_utf8.txt", "case-und-x-icu.txt"] {
+        let lines = corpus(name);
+        let collation = lines[0].strip_prefix("collation\t").expect("a collation");
+        let texts: Vec<String> = lines[1]
+            .strip_prefix("strings\t")
+            .expect("strings")
+            .split('\t')
+            .map(unescape)
+            .collect();
+        assert_eq!(texts.len(), 52, "{name}");
+        let rows: Vec<(char, char, char)> = lines
+            .iter()
+            .filter_map(|line| line.strip_prefix("cases\t"))
+            .map(|row| case_row(&row.split('\t').collect::<Vec<_>>()))
+            .collect();
+        let cases = Cases::new(&rows).expect("rows ascending");
+        let (mut matched, mut replaced) = (0, 0);
+        for line in &lines[2..] {
+            let mut fields = line.split('\t');
+            let kind = fields.next().expect("a kind");
+            if kind == "cases" {
+                continue;
+            }
+            let pattern = unescape(fields.next().expect("a pattern"));
+            let (regex, test) = case_insensitive(&pattern, cases);
+            let fields: Vec<&str> = fields.collect();
+            assert_eq!(fields.len(), texts.len(), "{pattern:?} under {collation}");
+            for (text, expected) in texts.iter().zip(fields) {
+                let at = format!("{pattern:?} on {text:?} under {collation}");
+                match kind {
+                    "match" => {
+                        assert_eq!(found(&regex, text), expected, "{at}");
+                        assert_eq!(found(&test, text), the_match(expected), "{at}");
+                    }
+                    "replace" => {
+                        let expected = unescape(expected);
+                        assert_eq!(replaced_every(&regex, r"[\&]", text, 0), expected, "{at}");
+                        assert_eq!(replaced_every(&test, r"[\&]", text, 0), expected, "{at}");
+                    }
+                    other => panic!("a bad kind {other:?}"),
+                }
+            }
+            match kind {
+                "match" => matched += 1,
+                _ => replaced += 1,
+            }
+        }
+        assert_eq!((matched, replaced), (360, 360), "{name}");
+    }
+}
+
+/// A line of the list written by hand without regard to case: its kind,
+/// without `-i`, and its fields after it, the collation first, whose cases
+/// the rows of `cases` give.
+fn hand_case(kind: &str, fields: &[&str], cases: &HashMap<&str, Vec<(char, char, char)>>) {
+    let [collation, pattern, text, rest @ ..] = fields else {
+        panic!("a bad line {fields:?}");
+    };
+    let rows = Cases::new(&cases[collation]).expect("rows ascending");
+    let (pattern, text) = (unescape(pattern), unescape(text));
+    let at = format!("{pattern:?} on {text:?} under {collation}");
+    if kind == "refuse" {
+        // PostgreSQL's answer is kept for the change that takes the form.
+        assert_eq!(rest.len(), 1, "{at}");
+        let with = Options::new().case_insensitive(rows);
+        for options in [with, with.without_groups(true)] {
+            let refusal = Regex::with_options(&pattern, options).expect_err(&at);
+            assert_eq!(refusal.kind(), RefusalKind::Form, "{at}");
+        }
+        return;
+    }
+    let (regex, test) = case_insensitive(&pattern, rows);
+    match (kind, rest) {
+        ("match", [expected]) => {
+            assert_eq!(found(&regex, &text), *expected, "{at}");
+            assert_eq!(found(&test, &text), the_match(expected), "{at}");
+        }
+        ("replace", [replacement, expected]) => {
+            let (replacement, expected) = (unescape(replacement), unescape(expected));
+            assert_eq!(
+                replaced_every(&regex, &replacement, &text, 0),
+                expected,
+                "{at}"
+            );
+        }
+        other => panic!("a bad line {other:?}"),
+    }
+}
+
 /// The list written by hand: the patterns that must be refused are, the
 /// ones that must be taken are, with PostgreSQL's answers and replaced
 /// strings, and their matches without the groups too; the ones taken only
 /// for a test of a match are refused by `Regex::new` and taken that way,
 /// with PostgreSQL's matches, and every other refused pattern is refused
-/// that way too; and the ones searched for every match from a start give
-/// PostgreSQL's matches and strings with every match replaced.
+/// that way too; the ones searched for every match from a start give
+/// PostgreSQL's matches and strings with every match replaced; and,
+/// without regard to case under each collation by the cases derived from
+/// it, the ones taken give PostgreSQL's matches with the flag `i`, both
+/// ways, and strings with every match replaced, and the one refused is.
 #[test]
 fn the_list_written_by_hand() {
     let lines = corpus("hand.txt");
@@ -365,11 +492,27 @@ fn the_list_written_by_hand() {
         .map(|line| unescape(line.split('\t').next().expect("a pattern")))
         .collect();
     assert!(tests.len() >= 5, "{tests:?}");
+    let mut cases: HashMap<&str, Vec<(char, char, char)>> = HashMap::new();
+    for row in lines.iter().filter_map(|line| line.strip_prefix("cases\t")) {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let (collation, row) = fields.split_first().expect("a collation");
+        cases.entry(collation).or_default().push(case_row(row));
+    }
+    assert_eq!(cases.len(), 3, "{:?}", cases.keys());
     let mut limited = HashSet::new();
     let mut searched = 0;
+    let mut insensitive = HashMap::<&str, usize>::new();
     for line in &lines {
         let mut fields = line.split('\t');
         let kind = fields.next().expect("a kind");
+        if kind == "cases" {
+            continue;
+        }
+        if let Some(kind) = kind.strip_suffix("-i") {
+            hand_case(kind, &fields.collect::<Vec<_>>(), &cases);
+            *insensitive.entry(kind).or_default() += 1;
+            continue;
+        }
         let pattern = unescape(fields.next().expect("a pattern"));
         match kind {
             "refuse" => {
@@ -440,6 +583,9 @@ fn the_list_written_by_hand() {
         }
     }
     assert!(searched > 100, "{searched} searched for every match");
+    // The one refused against four strings under each collation.
+    assert_eq!(insensitive.get("refuse"), Some(&12), "{insensitive:?}");
+    assert!(insensitive.get("match") > Some(&500), "{insensitive:?}");
     // Only the two near the bound of memory with both anchors, where the
     // automaton of the whole pattern needs more than the divided parts.
     let expected: HashSet<String> = [r"^(.*)(x.{70})$", r"^x(.*)(y[a-z]{30})$"]

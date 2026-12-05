@@ -459,6 +459,36 @@ pub fn replacement_world() -> Vec<String> {
     patterns
 }
 
+/// The atoms of a world of case of one piece: letters whose cases differ
+/// by collation or leave the letter out, as the Kelvin sign, `ſ` and `ǅ`,
+/// a `.`, a range, a single member and a bracket expression with `^`.
+pub const CASE_ATOMS: &[&str] = &[
+    "a", "A", "é", "ſ", "\u{212A}", "ǅ", "σ", "ς", ".", "[a-c]", "[ǅ]", "[^A]",
+];
+/// The atoms of a world of case of two pieces.
+pub const CASE_PAIRS: &[&str] = &["a", "ſ", "ǅ"];
+
+/// The patterns of a world of case: each atom of [`CASE_ATOMS`] with `?`,
+/// `*` or none, inside a group that captures or not, 144; and two of
+/// [`CASE_PAIRS`], each with `*` or none, with a group that captures
+/// around one or none, 216; each with both anchors and without.
+pub fn case_world() -> Vec<String> {
+    let mut bodies = Vec::new();
+    for piece in pieces(CASE_ATOMS, &["", "?", "*"]) {
+        bodies.push(format!("({piece})"));
+        bodies.push(piece);
+    }
+    for sequence in sequences(&pieces(CASE_PAIRS, &["", "*"]), 2) {
+        for groups in [vec![], vec![(0, 0)], vec![(1, 1)]] {
+            bodies.push(render(&sequence, &groups, None));
+        }
+    }
+    bodies
+        .into_iter()
+        .flat_map(|body| [format!("^{body}$"), body])
+        .collect()
+}
+
 /// Every sequence of `count` pieces.
 fn sequences(pieces: &[String], count: usize) -> Vec<Vec<String>> {
     let mut sequences = vec![Vec::new()];
@@ -632,6 +662,20 @@ mod tests {
             assert!(seen.insert(pattern.clone()), "{pattern:?} twice");
         }
         for pattern in ["(a*)?", "^((a)b*)+$", "(?:(b)|a?)b*", "(a|(?:ab)*)+"] {
+            assert!(seen.contains(pattern), "{pattern:?}");
+        }
+    }
+
+    #[test]
+    fn the_world_of_case_is_of_the_forms_once() {
+        let world = case_world();
+        assert_eq!(world.len(), 144 + 216);
+        let seen: std::collections::HashSet<&str> = world.iter().map(String::as_str).collect();
+        assert_eq!(seen.len(), world.len());
+        for pattern in &world {
+            assert!(recognize(pattern).is_some(), "{pattern:?}");
+        }
+        for pattern in ["^([ǅ]*)$", "[^A]?", "\u{212A}", "^ſ*(ǅ)$", "(a*)ſ"] {
             assert!(seen.contains(pattern), "{pattern:?}");
         }
     }

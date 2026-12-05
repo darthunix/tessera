@@ -105,7 +105,7 @@
       CARGO_TARGET_DIR=target/count-allocations cargo test --locked -p
       pg-regex --test alloc`; `.github/scripts/check-specs.sh`; the
       mutants of the diff
-- [ ] 2.3 `pg-regex-check`: the worlds of case of the design under `C`,
+- [x] 2.3 `pg-regex-check`: the worlds of case of the design under `C`,
       `pg_c_utf8` and `und-x-icu`, a file each under a megabyte and a
       half, their atoms bounded to keep them so, of 144 patterns of one
       piece and 216 of two, over 52 strings, each with the cases the
