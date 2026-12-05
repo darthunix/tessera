@@ -542,16 +542,24 @@ jobs:
         include:
           - flavour: asan
             runner: ubuntu-24.04
+            cc: gcc
             use_after_return: 0
             name: Sanitizers (ubuntu-24.04, ASan and UBSan)
           - flavour: asan-every-chunk
             runner: ubuntu-24.04
+            cc: gcc
             use_after_return: 1
             name: Sanitizers (ubuntu-24.04, ASan and UBSan, a block for each chunk)
+          # Clang: GCC on AArch64 compares two bytes of a catalog's
+          # struct by one load of four, into the padding at its end that
+          # the catalog's tuple does not hold and the poisoning covers
+          # (IsBinaryCoercibleWithCast, in initdb). Clang widens no load
+          # under ASan.
           - flavour: asan
             runner: ubuntu-24.04-arm
+            cc: clang-18
             use_after_return: 0
-            name: Sanitizers (ubuntu-24.04-arm, ASan and UBSan)
+            name: Sanitizers (ubuntu-24.04-arm, clang, ASan and UBSan)
     env:
       LANG: C.UTF-8
       # No leak reports: memory contexts free what malloc's view calls
@@ -577,6 +585,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
+          if [ "${{ matrix.cc }}" = clang-18 ]; then
+            sudo apt-get install -y -qq clang-18 libclang-rt-18-dev
+          fi
       # The runners' kernels randomize mmap with more bits than ASan's
       # shadow layout takes; the default of older kernels fits it.
       - name: Address space for ASan
@@ -585,10 +596,10 @@ jobs:
         id: postgres
         with:
           path: ~/postgres
-          key: postgres-${{ matrix.flavour }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
+          key: postgres-${{ matrix.flavour }}-${{ matrix.cc }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
       - name: Build PostgreSQL with the sanitizers
         if: steps.postgres.outputs.cache-hit != 'true'
-        run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" ${{ matrix.flavour }}
+        run: CC=${{ matrix.cc }} .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" ${{ matrix.flavour }}
       - name: The pinned nightly
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@v2

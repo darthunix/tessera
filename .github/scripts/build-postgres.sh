@@ -15,10 +15,20 @@
 # end, of a pfree'd chunk, of a reset context or of an unpinned buffer's
 # page is reported; asan-every-chunk also gives each chunk of an
 # AllocSet a malloc() block of its own, so that ASan's quarantine
-# catches a read of freed memory that was palloc'd again. The patches are cut for POSTGRES_MASTER of postgres.env and
-# are refreshed with it when they stop applying. The patched build then
-# checks with deliberate errors that ASan reports them
-# (test_mem_poison/check.sh).
+# catches a read of freed memory that was palloc'd again. The patches
+# are cut for POSTGRES_MASTER of postgres.env and are refreshed with it
+# when they stop applying. The patched build then checks with deliberate
+# errors that ASan reports them (test_mem_poison/check.sh).
+#
+# The compiler is configure's, or CC. Under clang, UBSan leaves out the
+# check of a function's type at an indirect call, which GCC does not
+# have, so that both compilers check the same; and its check of a
+# multiplication of 128 bits calls compiler-rt's __muloti4, which libgcc
+# lacks, so the link takes compiler-rt's builtins, or configure finds no
+# 128-bit integer and the core's aggregates keep other states. The
+# builtins are hidden in the server, so the link of a shared library,
+# Tessera's modules too through PGXS, takes them as well (LDFLAGS_SL,
+# which comes after the objects).
 set -eu
 REVISION=$1
 PREFIX=$2
@@ -40,11 +50,23 @@ asan | asan-every-chunk)
 	if [ "$FLAVOUR" = asan-every-chunk ]; then
 		CPPFLAGS=-DALLOCSET_MALLOC_EVERY_CHUNK
 	fi
+	CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all"
+	LIBS=
+	case "${CC:-}" in
+	*clang*)
+		CFLAGS="$CFLAGS -fno-sanitize=function"
+		LIBS=$("$CC" -print-libgcc-file-name -rtlib=compiler-rt)
+		;;
+	esac
 	./configure -q --prefix="$PREFIX" --enable-cassert --enable-debug \
 		--enable-injection-points \
-		CPPFLAGS="$CPPFLAGS" \
-		CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all" \
-		LDFLAGS="-fsanitize=address,undefined"
+		CPPFLAGS="$CPPFLAGS" CFLAGS="$CFLAGS" \
+		LDFLAGS="-fsanitize=address,undefined" LIBS="$LIBS" LDFLAGS_SL="$LIBS"
+	# The suites' plans of aggregates assume one.
+	if ! grep -q '^#define PG_INT128_TYPE' src/include/pg_config.h; then
+		echo "configure found no 128-bit integer" >&2
+		exit 1
+	fi
 	;;
 *)
 	echo "unknown flavour $FLAVOUR" >&2
