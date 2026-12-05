@@ -636,6 +636,109 @@ PostgreSQL refuses regular expressions under a collation that is not
 deterministic, one that may call different strings equal
 (`regc_pg_locale.c`), and the caller leaves those to it.
 
+## A pattern without regard to case: the caller's cases
+
+PostgreSQL compiles a pattern **without regard to case** under the flag
+`i`, which `~*` and `!~*` and the flags of `regexp_replace`,
+`regexp_like` and `regexp_match` give. Its compiler folds the pattern,
+not the string (`regc_locale.c`), but for a back reference, which the
+core compares by the lower case of each character: the text its group
+matched with the text at its place (`casecmp`). The crate refuses back
+references, so it needs no case of a string's character; a reading of
+back references without regard to case would need those cases too. A
+plain character of the pattern, and a single member of a bracket
+expression, stands for its lower and its upper case (`allcases`). A
+range written with `-` stands for itself and the lower and upper case of
+each of its characters (`range`). Each case comes from the collation's
+mapping of one character, and the mapping differs from one collation to
+another:
+
+- a collation of the C character type, as `C`, maps the letters of
+  ASCII alone;
+- the builtin provider's `pg_c_utf8` and ICU give Unicode's simple
+  mappings, `é` with `É` and `ſ` with `S`;
+- libc gives its locale's, so a Turkish locale gives `İ` as the upper
+  case of `i`; the database's default collation of libc keeps the
+  rules of `C` for ASCII.
+
+So one pattern without regard to case has other answers under other
+collations. The pattern `i` matches `I` under `pg_c_utf8`, and `İ`, not
+`I`, under a Turkish collation of libc that is not the default. The
+mapping gives a lower and an upper case, not always the character
+itself: under `pg_c_utf8` the letter `ǅ` gives `ǆ` and `Ǆ`, so the
+pattern `ǅ` without regard to case does not match the string `ǅ`.
+
+It was: the crate compiled no pattern without regard to case. Its forms
+used no class that depends on the locale and no folding of case, so the
+collation changed no answer (see "Characters and bytes"). The contract's
+rule "PostgreSQL's answer or a refusal" promised PostgreSQL's answers
+under every deterministic collation, and a caller left every pattern
+without regard to case to PostgreSQL.
+
+It will be: the crate compiles a pattern without regard to case by the
+cases its caller gives: a row for each character the pattern folds, of
+the character, its lower case and its upper case. It folds the pattern
+by those rows as PostgreSQL folds it by its mapping, and it refuses a
+pattern with a character to fold that the rows lack, so that its caller
+leaves that pattern to PostgreSQL. For such a pattern the rule promises
+PostgreSQL's answers under a deterministic collation whose lower and
+upper case of each character the pattern folds are those the caller
+gives. For a pattern with regard to case its words are those of before.
+Until the crate compiles a pattern without regard to case, "Characters
+and bytes" describes the code.
+
+Why the words change: no one set of answers of a pattern without regard
+to case holds under every deterministic collation, as the pattern `i`
+shows, so the words of before cannot hold once the crate compiles such
+a pattern. And the crate cannot know a collation's mapping by itself.
+It depends on no code of PostgreSQL and on no library of collations, by
+the contract's rule "Free of Tessera and of PostgreSQL", and the mapping
+of a locale of libc is the system's. A caller inside a database can ask
+the mapping of its collation for the few characters a pattern folds. So
+the promise names the cases the caller gives: a caller that gives each
+pattern without regard to case its collation's cases gives PostgreSQL's
+answers everywhere, as it did before for the patterns with regard to
+case.
+
+What it costs: the answers of such a pattern are as right as the cases
+its caller gives. Wrong cases give wrong answers, and no check of the
+crate can see them, as the crate never sees the collation; so a caller
+checks the cases it builds against PostgreSQL under its collations. The
+crate's own tests check its answers under the collations whose cases
+they derive from PostgreSQL, not under every collation. And a caller
+builds rows for each pattern it compiles, two calls of its mapping for
+each character.
+
+What is kept: the rule's purpose, PostgreSQL's answer or a refusal, and
+its checks, which keep their items and gain the tests of the answers
+without regard to case when those tests come.
+
+Refused:
+
+- **No way to compile without regard to case.** The rule would keep
+  its words, but every pattern without regard to case would stay
+  PostgreSQL's, at PostgreSQL's price.
+- **The cases of the C character type alone**, which the crate could
+  hold itself. The promise would cover only the collations of the C
+  character type, which map ASCII and no other character, not
+  `pg_c_utf8`, ICU or libc for a language: short of every
+  deterministic collation.
+- **Patterns of ASCII alone under a collation that maps ASCII as `C`.**
+  `a` gives `a` and `A` under `pg_c_utf8` and ICU too, so these would
+  serve many collations. But not a pattern with a letter beyond ASCII,
+  as `é`, nor a collation that maps ASCII otherwise, as a Turkish one
+  maps `i`: short of every deterministic collation.
+- **Unicode's simple mappings of `regex-syntax`.** They are not the
+  mapping of a locale of libc, a Turkish one among them, nor that of the
+  C character type; and the crate builds `regex-syntax` without its
+  tables of Unicode.
+- **A function of the caller that maps a character, called while the
+  crate compiles.** The crate promises that no call panics, whatever
+  its input, and the caller's code could panic inside the crate's
+  compiling; a caller in C would run code that must not raise an error
+  across the frames of Rust. So the crate takes rows, checked in order
+  when they are made, and reads them only while it compiles.
+
 ## The replacement
 
 A replacement is parsed once, beside its pattern, into runs of
