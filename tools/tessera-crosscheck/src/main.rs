@@ -17,7 +17,7 @@ mod generate;
 mod oracle;
 mod schema;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -141,6 +141,9 @@ struct Counts {
     with_tessera: u32,
     over_twin: u32,
     kinds: BTreeMap<&'static str, u32>,
+    /// The nodes of Tessera that ran, and the ways they ran (oracle::ran),
+    /// each counted once a query.
+    ran: BTreeMap<String, u32>,
 }
 
 /// A finding: the seed, the shrunk query and what its modes did on a run
@@ -152,6 +155,9 @@ struct Finding {
     query: Query,
     verdict: Verdict,
     original: (Query, Verdict),
+    /// Whether it is a crash of the analysis of the query with Tessera on,
+    /// its third run (`Oracle::ran`), and so are its verdicts.
+    analyzed: bool,
 }
 
 impl Finding {
@@ -162,6 +168,8 @@ impl Finding {
         let class = self.original.1.class().unwrap_or("finding");
         let class = if self.original.1.twin {
             format!("{class} over the Parquet twin")
+        } else if self.analyzed {
+            format!("{class} in EXPLAIN ANALYZE")
         } else {
             class.to_string()
         };
@@ -201,6 +209,8 @@ fn run_seed(
     // A server that failed a query fails the run: the calls of shrinking
     // fail at once, so that none is counted or makes a finding.
     let broken: RefCell<Option<String>> = RefCell::new(None);
+    // A finding first met in the analysis, a crash, is shrunk there too.
+    let analyzing = Cell::new(false);
     let test = |query: Query| {
         if let Some(reason) = broken.borrow().as_ref() {
             return Err(TestCaseError::fail(reason.clone()));
@@ -214,7 +224,7 @@ fn run_seed(
             return Ok(());
         }
         let mut oracle = oracle.borrow_mut();
-        let verdict = match oracle.check(&query) {
+        let verdict = match check(&mut oracle, &query, shrinking.is_some() && analyzing.get()) {
             Ok(verdict) => verdict,
             // While shrinking, a query the server fails on stands for no
             // finding; the last check reports a server that stays down.
@@ -239,8 +249,27 @@ fn run_seed(
                     *original.borrow_mut() = Some((query, verdict));
                     return Err(TestCaseError::fail(describe));
                 }
-                if oracle.uses_tessera(&query).unwrap_or(false) {
-                    counts.with_tessera += 1;
+                let analyze = matches!(verdict.on, oracle::Outcome::Rows(_));
+                let ran = oracle.ran(&query, analyze).unwrap_or_default();
+                if let Some(lost) = ran.lost {
+                    // A crash in the analysis, the query's third run, is one
+                    // of its run with Tessera.
+                    let verdict = Verdict {
+                        on: lost,
+                        ..verdict
+                    };
+                    let describe =
+                        format!("in EXPLAIN ANALYZE with Tessera\n{}", verdict.describe());
+                    analyzing.set(true);
+                    *original.borrow_mut() = Some((query, verdict));
+                    return Err(TestCaseError::fail(describe));
+                }
+                counts.with_tessera += u32::from(ran.planned);
+                let mut nodes = ran.nodes;
+                nodes.sort();
+                nodes.dedup();
+                for node in nodes {
+                    *counts.ran.entry(node).or_default() += 1;
                 }
                 counts.over_twin += u32::from(oracle::reads_twinned(&query.sql()));
                 Ok(())
@@ -271,7 +300,8 @@ fn run_seed(
                     anyhow::bail!("{reason}");
                 };
                 number += 1;
-                let checked = oracle.borrow_mut().check(&query);
+                let analyzed = analyzing.replace(false);
+                let checked = check(&mut oracle.borrow_mut(), &query, analyzed);
                 // A server that stays down after a crash: the query first
                 // found is the finding.
                 let (query, verdict) = match &checked {
@@ -284,6 +314,7 @@ fn run_seed(
                     query,
                     verdict,
                     original,
+                    analyzed,
                 })?;
                 checked?;
             }
@@ -291,6 +322,23 @@ fn run_seed(
         }
     }
     Ok(counts.into_inner())
+}
+
+/// The verdict of `query`, and with `analyzed` a crash of its analysis with
+/// Tessera on (`Oracle::ran`) as one of its run with Tessera, so that a
+/// finding first met there shrinks and is checked there.
+fn check(oracle: &mut Oracle<'_>, query: &Query, analyzed: bool) -> Result<Verdict> {
+    let verdict = oracle.check(query)?;
+    if !analyzed || verdict.is_finding() {
+        return Ok(verdict);
+    }
+    Ok(match oracle.ran(query, true)?.lost {
+        Some(lost) => Verdict {
+            on: lost,
+            ..verdict
+        },
+        None => verdict,
+    })
 }
 
 /// Writes a finding as a file a suite case can be made of: the data's
@@ -332,8 +380,14 @@ fn write_finding(
          -- {verdict}\n\
          -- first found as:\n-- {original}\n-- {original_verdict}\n\n\
          {setup}\n{settings}\n\
-         {on}\n{sql};\nSET tessera.enable = off;\n{sql};\n{twin}",
+         {on}\n{analyze}{sql};\nSET tessera.enable = off;\n{sql};\n{twin}",
         on = oracle::ON,
+        // A crash of the analysis: the query with Tessera on is analyzed.
+        analyze = if finding.analyzed {
+            format!("{} ", oracle::ANALYZE)
+        } else {
+            String::new()
+        },
         number = finding.number,
         seed = finding.seed,
         rows = args.rows,
@@ -412,6 +466,12 @@ fn run(args: RunArgs) -> Result<u8> {
             counts.with_tessera,
             counts.over_twin,
         );
+        let nodes: Vec<String> = counts
+            .ran
+            .iter()
+            .map(|(node, count)| format!("{count} {node}"))
+            .collect();
+        println!("seed {seed} ran: {}", nodes.join(", "));
     }
     Ok(u8::from(findings > 0))
 }
@@ -491,6 +551,7 @@ mod tests {
             query: query.clone(),
             verdict: verdict("{a}", false),
             original: (query, verdict("{b}", true)),
+            analyzed: false,
         };
         let args = Cli::parse_from(["tessera-crosscheck"]).run;
         let out = dir.path().join("crosscheck");
@@ -508,6 +569,19 @@ mod tests {
             );
         }
         assert!(text.contains("over the Parquet twin"), "{text}");
+        assert!(!text.contains(oracle::ANALYZE), "{text}");
+        // A crash of the analysis keeps the analysis in its file.
+        let finding = Finding {
+            analyzed: true,
+            number: 3,
+            ..finding
+        };
+        let path = write_finding(&finding, &args, &sources, &out).unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        assert!(
+            text.contains(&format!("{} SELECT", oracle::ANALYZE)),
+            "{text}"
+        );
     }
 
     /// What run_seed counts on to go on after a finding: a run started

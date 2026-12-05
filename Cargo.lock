@@ -1570,6 +1570,7 @@ dependencies = [
  "parquet",
  "postgres",
  "proptest",
+ "serde_json",
  "tempfile",
  "tessera-parquet",
  "tessera-pgtool",

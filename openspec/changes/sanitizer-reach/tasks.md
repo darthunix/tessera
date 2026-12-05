@@ -64,7 +64,7 @@ top.
 
 ## 7. What the random queries ran
 
-- [ ] 7.1 The runner counts, from the plans, the nodes with their path,
+- [x] 7.1 The runner counts, from the plans, the nodes with their path,
       spills, workers and rescans, and prints them with each seed.
       Check: `cargo test --locked -p tessera-crosscheck`
 - [ ] 7.2 The list of combinations a night must reach, the failure of a
