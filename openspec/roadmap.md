@@ -3335,10 +3335,14 @@ came to see palloc's chunks.
 
 PostgreSQL on Linux AArch64 in CI. From the review of 2026-11-01.
 
-- **What:** The PostgreSQL jobs, the suites and the sanitizers, also on
-  Linux AArch64, beside Linux x86-64 and macOS arm64.
-- **Why:** In CI the NEON paths meet PostgreSQL only on macOS. The
-  mutants job runs on Linux Arm but loads no PostgreSQL.
+- **What:** The PostgreSQL jobs, the suites against PostgreSQL 18, 19
+  and master with the release and the debug kernels, also on Linux
+  AArch64, beside Linux x86-64 and macOS arm64.
+- **Why:** In CI the NEON paths meet PostgreSQL on Linux only in the
+  first run of the sanitizers, against the pinned master with the
+  release kernels; the other versions and the debug kernels meet them
+  only on macOS. The mutants job runs on Linux Arm but loads no
+  PostgreSQL.
 - **Known:** GitHub's `ubuntu-24.04-arm` runner, which the mutants job
   uses, serves.
 - **Depends on:** nothing.
