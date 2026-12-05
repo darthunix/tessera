@@ -1,0 +1,76 @@
+## 0. How the work goes
+
+Every task is one commit on the branch `sanitizer-reach`, but the
+opening of a pull request, which is a step of the work. A pull request
+closes each group below. Each commit passes
+`.github/scripts/check-specs.sh`; the check named in a task comes on
+top.
+
+## 1. The proposal
+
+- [x] 1.1 Write the proposal, the design and the tasks of this change,
+      with `skip_specs: true`; move the per-release coverage of
+      `unwritten-bytes-and-c-coverage` and the runner's record of
+      `crosscheck-draws` into it. Check: `openspec validate
+      sanitizer-reach --strict`; `.github/scripts/check-specs.sh`
+
+## 2. The measurement
+
+- [ ] 2.1 The pilot, on a branch never merged: the C of Tessera with
+      gcov and the Rust with `-Cinstrument-coverage`, both beside ASan,
+      in the flavour `asan`, on macOS (done locally, in the design) and
+      in the job on Linux; the suites run, the counts merged; a call
+      made only in a parallel worker shows in both reports. The design
+      takes the result, and the fallback if the Rust writes nothing.
+      Check: the reports of the pilot
+- [ ] 2.2 The job `sanitizers` measures each run and keeps the reports,
+      C and Rust, as artifacts; the nightly queries the same. Check: a
+      run of CI and its artifacts
+
+## 3. The sites
+
+- [ ] 3.1 `sanitizer-sites.sh` lists the sites of the design's kinds
+      with whether the reports reached them. Check: its test over a
+      tree with a site added and one removed
+- [ ] 3.2 `sanitizer-sites.txt` lists the unreached sites of today, each
+      with its reason, and the job fails on a site unreached and not
+      listed and on a listed site reached. Check: a run of CI
+
+## 4. The past faults
+
+- [ ] 4.1 The patches of a5f5ac6e, 24222429, 6abe638c and of a read past
+      a value in `datum_bytes`, each with its suite and its report, and
+      the nightly job that tries them. Check: each patch caught locally
+      by its suite, the suite clean without it
+
+## 5. The stress runs
+
+- [ ] 5.1 The nightly runs of the suites under `work_mem` of 64 kB,
+      under `debug_parallel_query=regress`, and of a part of them under
+      `debug_discard_caches=1`, judged by their reports. Check: each
+      run locally, its time
+
+## 6. Errors in the middle of a batch
+
+- [ ] 6.1 The injection point `tessera-batch` at each node's boundary of
+      a batch, and the test module that raises an error or an
+      interrupt at its Nth pass. Check: `make installcheck`
+- [ ] 6.2 The suite `batch_errors`, each of its queries with N from 1,
+      under both runs of the sanitizers; its expected output names each
+      node. Check: `make installcheck` under `asan` and
+      `asan-every-chunk`
+
+## 7. What the random queries ran
+
+- [ ] 7.1 The runner counts, from the plans, the nodes with their path,
+      spills, workers and rescans, and prints them with each seed.
+      Check: `cargo test --locked -p tessera-crosscheck`
+- [ ] 7.2 The list of combinations a night must reach, the failure of a
+      night that misses one, and the weights of the forms drawn least.
+      Check: a run of 3000 queries
+
+## 8. The close
+
+- [ ] 8.1 The roadmap's entries without what this change took; the
+      reach of each source in the design. Check:
+      `.github/scripts/check-specs.sh`
