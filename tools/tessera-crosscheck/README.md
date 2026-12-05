@@ -239,3 +239,11 @@ node of Tessera. The analysis runs the query a third time, so a run under a
 time limit draws fewer queries, and a crash in it is a finding, as one of
 the query's run with Tessera: it shrinks with the analysis, and its file
 analyzes the query with Tessera on.
+
+With `--reach` the run fails, exit 1, when its seeds together missed one of
+the list `REACH` in `src/main.rs`: the nodes and ways of running that 3000
+queries of one seed ran eight times or more, all but rescans, which they ran
+two to six times a node. The nightly run against the core passes it. The
+generator draws `work_mem` of 64 kB half the time and UNION three times as
+often as each other set operation, since under them alone the groupings and
+sorts spilled, and Tessera's Append ran, more than a few times in 3000.

@@ -7,7 +7,9 @@
 # and UndefinedBehaviorSanitizer, the master patched so that each chunk
 # of an AllocSet is a malloc() block of its own, which ASan quarantines
 # once freed (build-postgres.sh). A disagreement or a crash fails the
-# run, which goes on to its last query; the shrunk cases are the
+# run, which goes on to its last query, and so does, in the run over
+# the pinned master's build, a node of Tessera or a way of running it
+# that no query ran (--reach); the shrunk cases are the
 # artifact, and the date repeats them, and so is the coverage of the
 # code the queries reached (coverage-report.sh). The past faults of
 # memory made again on purpose, each of which its suite must report
@@ -100,7 +102,7 @@ jobs:
         # The Rust cache brings target/ back, with what a run left there.
         run: |
           rm -rf target/bench-runs
-          cargo run --release --locked -p tessera-crosscheck -- --seed "$(TZ=Asia/Bangkok date +%Y%m%d)" --queries "$QUERIES" --time-limit 1800 --no-install
+          cargo run --release --locked -p tessera-crosscheck -- --seed "$(TZ=Asia/Bangkok date +%Y%m%d)" --queries "$QUERIES" --time-limit 1800 --no-install --reach
       - name: The random queries' findings
         if: always() && matrix.postgres == 'pinned'
         uses: actions/upload-artifact@v4

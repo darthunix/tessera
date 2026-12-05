@@ -242,10 +242,25 @@ only whether its plan has a node of Tessera, from `EXPLAIN` without
 `ANALYZE`. The analysis runs the query once more, so a night under its
 time limit draws fewer queries, and a crash in it is a finding, as one
 of the query's run with Tessera, shrunk with the analysis. A list in the
-tool names the combinations a night must reach; a night that misses one
-fails, after its last query. The generator raises the weight of the
-forms that lead to the combinations drawn least, within the seed, so
-that a seed still gives the same queries on the same build.
+tool names the combinations a night must reach; with `--reach`, which
+the nightly run against the core passes, a night that misses one fails,
+after its last query.
+
+The list holds what 3000 queries of seed 20261205 ran eight times or
+more: every node the queries ran, each in workers where it ran there,
+and the grouping, the join and the sort spilled. A rescan is not in
+it: the queries rescanned the scans, the filters, the gather and the
+send two to six times each, the grouping, the join and the sort never;
+the suites keep rescans. The weights the generator draws by are fixed,
+not raised within a seed by what it drew so far, as the proposal had
+it: a fixed weight keeps a seed's queries a function of the seed alone,
+and two raised by the counts sufficed. `work_mem` of 64 kB is drawn half
+the time, not a third, and UNION three times as often as each other set
+operation, since it takes Tessera's Append most often: of 3000 queries,
+the grouping spilled in 35 against 17, the sort in 36 against 22, and
+Tessera's Append was in the plans of 24 against 9, and ran in 12 of
+them. Seeds 20261206 and 20261207 then reached the list too, the fewest
+a node packing in workers, 12 and 5 times, and Append, 6 and 13.
 
 ## Risks / Trade-offs
 
