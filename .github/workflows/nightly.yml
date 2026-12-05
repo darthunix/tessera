@@ -132,8 +132,9 @@ jobs:
     timeout-minutes: 120
     env:
       LANG: C.UTF-8
-      # As in CI's job of the sanitizers (ci.yml), where the reasons are.
-      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=0:detect_odr_violation=0:strict_string_checks=1
+      # As in CI's job of the sanitizers (ci.yml), where the reasons are;
+      # use after return reported, as in its run judged by its reports.
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=1:detect_odr_violation=0:strict_string_checks=1
       UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       RUST_SANITIZER: address
