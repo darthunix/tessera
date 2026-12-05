@@ -97,7 +97,7 @@ The words used below:
       statements left to the core. The order of the checks is not yet
       the core's: the table's lock and the plan come in 3.2 and 3.3,
       which put each check in its place. Check: `make installcheck`
-- [ ] 3.2 Its second half for a query: the core's checks of a query, the
+- [x] 3.2 Its second half for a query: the core's checks of a query, the
       plan and the executor with the receiver and its portions, the
       columns' types, the temporary file created new, its resource
       remembered after the writer, the resource owner enlarged before

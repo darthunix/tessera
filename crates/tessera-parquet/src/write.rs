@@ -175,15 +175,19 @@ impl Writer {
             .set_max_row_group_row_count(Some(limits.group_rows));
         for (index, field) in fields.iter().enumerate() {
             if !names.insert(field.name) {
-                return Err(Error::new(
-                    DUPLICATE_COLUMN,
-                    format!("column \"{}\" specified more than once", field.name),
-                )
-                .in_column(index));
+                return Err(
+                    Error::new(DUPLICATE_COLUMN, "specified more than once").in_column(index)
+                );
             }
             let plan = PgType::new(field.type_oid, field.typmod)
-                .and_then(|pg| WritePlan::new(pg, server_utf8))
-                .map_err(|e| Error::from(e).in_column(index))?;
+                .map_err(|e| match PgType::new(field.type_oid, -1) {
+                    // A type the conversions do not know at all, in the
+                    // writer's words; a modifier refused, in theirs.
+                    Err(_) => Error::new(e.sqlstate(), "a type a Parquet file cannot hold"),
+                    Ok(_) => Error::from(e),
+                })
+                .and_then(|pg| WritePlan::new(pg, server_utf8).map_err(Error::from))
+                .map_err(|e| e.in_column(index))?;
             let data_type = plan.data_type();
             // A greatest string the crate cannot cut it keeps whole: a
             // chunk keeps one at most, where pages would keep one each.

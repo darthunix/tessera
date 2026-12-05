@@ -65,6 +65,7 @@ PG_FUNCTION_INFO_V1(tessera_parquet_test_point);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_every_row);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace_in_worker);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_fresh_dir);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_raw_text);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_mode);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_set_mode);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_symlink);
@@ -275,6 +276,17 @@ tessera_parquet_test_remove(PG_FUNCTION_ARGS)
 	if (unlink(path) != 0)
 		file_error("remove", path);
 	PG_RETURN_VOID();
+}
+
+/*
+ * parquet_test_raw_text(bytes bytea) returns text: a text of the bytes as
+ * they are, unchecked against the database's encoding, so that a suite
+ * can make a text whose bytes are not UTF-8 or hold a zero byte.
+ */
+Datum
+tessera_parquet_test_raw_text(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_TEXT_P((text *) PG_GETARG_BYTEA_P_COPY(0));
 }
 
 /*

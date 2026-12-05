@@ -90,7 +90,9 @@ PL/pgSQL's `GET DIAGNOSTICS`.
   function is called twice in a session
 - **THEN** both calls write the file and return the query's count of
   rows
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/A statement run twice
+  from a function`
 
 ### Requirement: Who may write and where
 The module SHALL write a file only for a superuser or a member of the
@@ -350,7 +352,9 @@ Arrow that the columns were written from, which other readers use.
   query over the wrapper's table asks a range of the key inside the
   last group
 - **THEN** its `EXPLAIN (ANALYZE)` shows two groups of rows skipped
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Groups skipped by
+  their statistics`
 
 #### Scenario: Codecs and statistics
 - **WHEN** the writer writes a chunk with `COMPRESSION snappy` and with

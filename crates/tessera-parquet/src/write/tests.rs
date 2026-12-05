@@ -546,6 +546,9 @@ fn columns_refused_at_the_start() {
     assert_eq!((twice.sqlstate(), twice.column()), ("42701", Some(1)));
     let numeric = refused(&[field("a", oid::INT4), field("n", 1700)], true).unwrap();
     assert_eq!((numeric.sqlstate(), numeric.column()), ("0A000", Some(1)));
+    // A type unknown in the writer's words, a modifier refused in those of
+    // the conversions.
+    assert_eq!(numeric.message(), "a type a Parquet file cannot hold");
     let seconds = Field {
         name: "s",
         type_oid: oid::TIMESTAMP,
@@ -553,6 +556,11 @@ fn columns_refused_at_the_start() {
     };
     let coarse = refused(&[seconds], true).unwrap();
     assert_eq!((coarse.sqlstate(), coarse.column()), ("0A000", Some(0)));
+    assert!(
+        coarse.message().contains("type modifier"),
+        "{}",
+        coarse.message()
+    );
     let latin1 = refused(&[field("t", oid::TEXT)], false).unwrap();
     assert_eq!((latin1.sqlstate(), latin1.column()), ("0A000", Some(0)));
     assert!(Writer::new(&[field("b", oid::BYTEA)], Compression::Snappy, false).is_ok());
