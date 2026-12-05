@@ -42,7 +42,7 @@ The words used below:
       parquet-copy --strict`; `.github/scripts/check-specs.sh`
 - [x] 1.2 The maintainer approves the proposal; the design records the
       date. Check: the design's "Decisions of the maintainer" names it
-- [ ] 1.3 The forecast of `parquet-fdw`'s contract gains a writer
+- [x] 1.3 The forecast of `parquet-fdw`'s contract gains a writer
       beside the reader in the same module and crate, and the roadmap
       an entry for simplifying the module, naming the boundary the
       writer crosses: `_PG_init` and the crate's C entry points. The

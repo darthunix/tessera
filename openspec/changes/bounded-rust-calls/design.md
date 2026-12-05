@@ -222,8 +222,13 @@ whole as the code changes.
   the `parquet` crate's; the copy of one file's counts of rows of its
   row groups into a parallel scan's list and back (`parquet/scan.c`),
   a word a row group, far less than the parse of the footer that names
-  them. A row group can hold a hundred megabytes, so a
-  smaller unit is a change of its own, an entry of the roadmap.
+  them. A file written by `COPY`, whose writer is Tessera's
+  (`tess_parquet_writer_append`, `tess_parquet_writer_finish`,
+  `tess_parquet_writer_free`): the close of a row group, at most two in
+  one call, each of at most 1,048,576 rows or about 64 MiB of the
+  writer's memory, and the footer. A row group can hold a hundred
+  megabytes, so a smaller unit is a change of its own, an entry of the
+  roadmap.
 - **A3. One bucket's chain, for one row or one record.** A probe, a
   link, a find or insert, and the link of each record in P4 walk the
   chain of one bucket. At the index's load a chain holds less than one

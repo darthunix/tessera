@@ -123,6 +123,11 @@ by its count of files and owned by the module for the backend's life.
   the node's pass over the clauses and the scan's making of a reader for
   a selection; not the page reader, the making of values or the
   wrapper.
+- **A writer of Parquet files beside the reader.** Such as `COPY` to a
+  Parquet file: the module's `_PG_init`, which installs a hook, its
+  Makefile, and the crate's modules and C entry points of a writer
+  beside the reader's; not the reader, the windows, the clauses, the
+  node or the wrapper.
 - **The reader's work for a call of a window's values.** Such as the
   memory a call of the C entries reuses: those entries and the
   reader's handle; not the node, the windows' reading or the clauses.

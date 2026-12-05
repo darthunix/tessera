@@ -148,6 +148,9 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `parquet-reader-boundary`: the boundaries of the Parquet reader,
   which the bytes form and the views of strings crossed beside the
   forecast
+- `parquet-writer-boundary`: the boundary of the module
+  `tessera_parquet` and of its crate, which a writer of Parquet files
+  for `COPY` crossed beside the forecast
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
@@ -635,6 +638,31 @@ forecast of `parquet-fdw`'s contract.
   array reaches them. The forecast now names them.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw
+- **Size:** small.
+
+### parquet-writer-boundary
+
+The boundary of the module `tessera_parquet` and of its crate
+`tessera-parquet`. Opened by the change `parquet-copy`, whose writer of
+Parquet files crossed it beside the forecast of `parquet-fdw`'s
+contract.
+
+- **What:** Find whether the module and its crate still hold one part
+  or two: the module, a foreign data wrapper and its node, gains a hook
+  of the core's utility statements in `_PG_init` and the statement
+  `COPY ... TO ... (FORMAT parquet)`, and the crate, a reader, gains a
+  writer and its C entry points beside the reader's. Split them where
+  the writer and the reader share nothing but the crate's build, before
+  the next change of either adds to it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed.
+- **Known:** The forecast named readers alone; the writer shares with
+  the reader the crate's statuses, its catch of panics and the mapping
+  of `datum-arrow`, and with the wrapper the module's library and
+  preload. The forecast now names a writer beside the reader.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw, parquet-copy
 - **Size:** small.
 
 ### pg-regex-boundary

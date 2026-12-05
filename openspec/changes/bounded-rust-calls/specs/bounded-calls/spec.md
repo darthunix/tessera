@@ -43,9 +43,9 @@ The accepted bounds SHALL be only these:
 - zeroing or filling, in one go, memory a node allocated for a table:
   a new index, the words of a join's Bloom filter or of a shared one,
   the marks of a RIGHT or FULL join;
-- one unit of a Parquet file, which the file's writer sizes: its
-  footer and the mapping of its columns, one dictionary page, or the
-  selection and the pages of one row group;
+- one unit of a Parquet file read or written, which the file's writer
+  sizes: its footer and the mapping of its columns, one dictionary
+  page, or the selection, the pages or the writing of one row group;
 - the chain of one bucket of a hash table, for one row or one record;
 - one value of a row: a comparison or a LIKE over it, its length in
   characters, its substring, its left and right parts, its trimming,
