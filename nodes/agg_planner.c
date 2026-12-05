@@ -1902,34 +1902,32 @@ partial_upper_rel(PlannerInfo *root, UpperRelationKind kind, RelOptInfo *upper_r
  * the gather and empties its table early, TessGather over it, and above
  * that the node's grouping of the participants' groups, where the core
  * would merge them row by row; the final grouping has target, or the
- * partial one's without it, the clauses and the path flags given.
+ * partial one's without it, the clauses and the path flags given. NULL
+ * when the node cannot build it.
  */
-static void
-add_key_stack_path(PlannerInfo *root, RelOptInfo *partial_rel, RelOptInfo *output_rel,
-				   AggPath *partial, List *keys, PathTarget *target, List *clauses,
-				   int flags, double groups)
+static CustomPath *
+key_stack_path(PlannerInfo *root, RelOptInfo *partial_rel, RelOptInfo *output_rel,
+			   AggPath *partial, List *keys, PathTarget *target, List *clauses,
+			   int flags, double groups)
 {
 	List	   *tlist = add_to_flat_tlist(NIL, keys);
 	CustomPath *below;
-	CustomPath *path;
 	AggPath    *final;
 	Path	   *gather;
 
 	if (not_from_groups((Node *) partial->path.pathtarget->exprs, keys))
-		return;
+		return NULL;
 	below = make_agg_path(root, partial, tlist, list_length(keys), AGG_PATH_PARTIAL, NULL);
 	if (below == NULL || !below->path.parallel_safe || below->path.parallel_workers <= 0)
-		return;
+		return NULL;
 	below->path.parallel_aware = true;
 	gather = tess_gather_path(root, partial_rel, &below->path);
 	if (gather == NULL)
-		return;
+		return NULL;
 	final = create_agg_path(root, output_rel, gather,
 							target != NULL ? target : partial->path.pathtarget,
 							AGG_HASHED, AGGSPLIT_SIMPLE, clauses, NIL, NULL, groups);
-	path = make_agg_path(root, final, tlist, list_length(keys), flags, NULL);
-	if (path != NULL)
-		add_path(output_rel, &path->path);
+	return make_agg_path(root, final, tlist, list_length(keys), flags, NULL);
 }
 
 /* The stack over each of the core's partial hashed paths of partial_rel. */
@@ -1942,8 +1940,13 @@ create_key_stack_paths(PlannerInfo *root, RelOptInfo *partial_rel, RelOptInfo *o
 		return;
 	foreach_ptr(AggPath, agg, aggregate_templates(partial_rel->partial_pathlist,
 												  AGG_HASHED, split))
-		add_key_stack_path(root, partial_rel, output_rel, agg, keys, target, clauses,
-						   flags, groups);
+	{
+		CustomPath *path = key_stack_path(root, partial_rel, output_rel, agg, keys,
+										  target, clauses, flags, groups);
+
+		if (path != NULL)
+			add_path(output_rel, &path->path);
+	}
 }
 
 /*
@@ -2135,6 +2138,7 @@ create_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel,
 {
 	List	   *keys;
 	List	   *tlist;
+	List	   *paths = NIL;
 	double		groups = 0;
 
 	if (root->parse->hasDistinctOn || IS_DUMMY_REL(input_rel))
@@ -2143,7 +2147,7 @@ create_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel,
 	if (keys == NIL)
 		return;
 	tlist = add_to_flat_tlist(NIL, keys);
-	/* add_path changes the list: the candidates are taken first. */
+	/* add_path frees a core path the node's dominates: the node's are made first. */
 	foreach_ptr(AggPath, agg, aggregate_templates(output_rel->pathlist,
 												  AGG_HASHED, AGGSPLIT_SIMPLE))
 	{
@@ -2154,8 +2158,10 @@ create_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel,
 			continue;
 		path = make_agg_path(root, agg, tlist, list_length(keys), 0, NULL);
 		if (path != NULL)
-			add_path(output_rel, &path->path);
+			paths = lappend(paths, path);
 	}
+	foreach_ptr(CustomPath, path, paths)
+		add_path(output_rel, &path->path);
 	foreach_ptr(Path, path, output_rel->pathlist)
 		groups = Max(groups, path->rows);
 	create_key_stack_paths(root, partial_upper_rel(root, UPPERREL_PARTIAL_DISTINCT, output_rel),
@@ -2276,6 +2282,7 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 	SetOperationStmt *top;
 	List	   *keys;
 	List	   *tlist;
+	List	   *paths = NIL;
 	bool		stacked = false;
 
 	if (root->parse->setOperations == NULL || root->hasRecursion ||
@@ -2289,7 +2296,7 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		create_nonunion_paths(root, output_rel);
 		return;
 	}
-	/* add_path changes the list: the candidates are taken first. */
+	/* add_path frees a core path the node's dominates: the node's are made first. */
 	foreach_ptr(AggPath, agg, aggregate_templates(output_rel->pathlist,
 												  AGG_HASHED, AGGSPLIT_SIMPLE))
 	{
@@ -2336,8 +2343,10 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 													  Min(agg->path.rows,
 														  partial_append->rows));
 
-				add_key_stack_path(root, output_rel, output_rel, partial, keys, NULL,
-								   agg->groupClause, 0, agg->path.rows);
+				path = key_stack_path(root, output_rel, output_rel, partial, keys, NULL,
+									  agg->groupClause, 0, agg->path.rows);
+				if (path != NULL)
+					paths = lappend(paths, path);
 			}
 		}
 		if (branches != agg->subpath)
@@ -2345,8 +2354,10 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		tlist = add_to_flat_tlist(NIL, keys);
 		path = make_agg_path(root, agg, tlist, list_length(keys), 0, NULL);
 		if (path != NULL)
-			add_path(output_rel, &path->path);
+			paths = lappend(paths, path);
 	}
+	foreach_ptr(CustomPath, path, paths)
+		add_path(output_rel, &path->path);
 }
 
 /*
@@ -2473,6 +2484,7 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
 	List	   *keys = NIL;
 	List	   *tlist = NIL;
 	List	   *templates;
+	List	   *paths = NIL;
 	AggStrategy strategy = AGG_PLAIN;
 	double		groups = 0;
 	PairsEstimate spill;
@@ -2544,7 +2556,7 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
 			pairs = &spill;
 		}
 	}
-	/* add_path changes the list: the candidates are taken first. */
+	/* add_path frees a core path the node's dominates: the node's are made first. */
 	templates = aggregate_templates(output_rel->pathlist, strategy, AGGSPLIT_SIMPLE);
 	/*
 	 * The core's sorted grouping may have beaten its hashed one out of the
@@ -2561,8 +2573,10 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
 										 AGG_PATH_HAVING, pairs);
 
 		if (path != NULL)
-			add_path(output_rel, &path->path);
+			paths = lappend(paths, path);
 	}
+	foreach_ptr(CustomPath, path, paths)
+		add_path(output_rel, &path->path);
 	/*
 	 * The planner's estimate of the groups, for a Finalize HashAggregate:
 	 * the rows of the core's grouped paths, the relation's own being set
