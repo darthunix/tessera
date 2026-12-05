@@ -598,11 +598,13 @@ jobs:
       # A block for each chunk counts more memory against work_mem, so
       # the suites that show a spill or its size differ from their
       # expected output: here only a report, a failed assertion or a
-      # crash fails the run.
+      # crash fails the run, once the suites ran to their end, which
+      # pg_regress's last line says.
       - name: Regression suites, for the sanitizers' reports alone
         if: matrix.flavour == 'asan-every-chunk'
         run: |
-          make -k installcheck EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster" || true
+          make -C test installcheck EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster" 2>&1 | tee "$RUNNER_TEMP/suites.log" || true
+          grep -q -E '^# (All [0-9]+ tests passed|[0-9]+ of [0-9]+ tests failed)\.$' "$RUNNER_TEMP/suites.log"
           test -s test/log/postmaster.log
           ! grep -q -E 'AddressSanitizer|runtime error:|TRAP:|terminated by signal' test/log/postmaster.log
       - name: The sanitizers' reports
