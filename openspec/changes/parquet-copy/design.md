@@ -749,6 +749,9 @@ back, remove the module from `shared_preload_libraries`.
 - 2026-12-05: after the count, the dictionary that does not pay is
   fixed in this change; whether the writer can write in parallel is
   to be found.
+- 2026-12-05: the writer stays in one process in this change; a table
+  written by PostgreSQL's parallel workers goes to the roadmap, and
+  threads in the backend are not taken.
 
 ## Files
 

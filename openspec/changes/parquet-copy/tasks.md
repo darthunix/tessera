@@ -161,7 +161,7 @@ The words used below:
       the count's commit, cycles and instructions, the files' sizes,
       pg_duckdb's cycles of `codes`; the record of the count updated.
       Check: the counts
-- [ ] 4.5 Whether the writer can write in parallel: a profile of the
+- [x] 4.5 Whether the writer can write in parallel: a profile of the
       cases after 4.4, the ways weighed, threads of the writer and
       parallel workers, what each would take and gain, for the
       maintainer's decision. Check: the maintainer's decision

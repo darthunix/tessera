@@ -151,6 +151,8 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `parquet-writer-boundary`: the boundary of the module
   `tessera_parquet` and of its crate, which a writer of Parquet files
   for `COPY` crossed beside the forecast
+- `parquet-copy-parallel`: `COPY` of a table to a Parquet file by
+  PostgreSQL's parallel workers; the maintainer added it on 2026-12-05
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
@@ -664,6 +666,54 @@ contract.
 - **Depends on:** nothing.
 - **Capabilities:** parquet-fdw, parquet-copy
 - **Size:** small.
+
+### parquet-copy-parallel
+
+`COPY ... TO` a Parquet file written by PostgreSQL's parallel workers.
+Opened by the change `parquet-copy`, whose writer works in the backend
+alone; the maintainer chose PostgreSQL's model of processes over
+threads in the backend on 2026-12-05.
+
+- **What:** Split the table form of `COPY` to Parquet over parallel
+  workers, as the core builds a B-tree index in parallel. The hook
+  starts the workers in a parallel context; each worker scans its share
+  of the table's pages, gathers its rows into portions and encodes
+  groups of its own; the leader writes the groups into the one file as
+  they arrive and writes the footer that names them all. The query form
+  stays in the backend, as an `ORDER BY` sets the order of its rows.
+- **Why:** After the writer chose its dictionaries, the profiles of
+  `docs/benchmarks/2026-12-05-parquet-copy` put 44 to 57 per cent of a
+  table of integers in the conversion to Arrow and the encoders and 21
+  to 35 in the scan, all in one process; only the file's writes, 2 to 6
+  per cent, need one process. By those shares four workers would take
+  some three times less time on a large table: an estimate, not a
+  count. DuckDB writes a Parquet file by several threads, one group
+  each.
+- **Known:**
+  - Threads in the backend were weighed and left: Tessera starts no
+    thread in a backend, and threads need the signals blocked in them,
+    no call of PostgreSQL, a join at each error and cancel, a setting
+    of their count, and a count of cycles over all threads, where
+    `pg_pmu` on macOS counts the backend's thread alone. Their gain is
+    bounded by the leader's share, some two times on the integers, and
+    on a table of one column only the encoders can move, 1.3 times.
+  - Workers keep the module's rules: no file touched from Rust, the
+    memory a worker holds bounded by a group. The price is the parallel
+    context, the shared memory that carries encoded groups to the
+    leader, a scan of Tessera in a worker, a footer of groups encoded
+    elsewhere (the `parquet` crate's
+    `SerializedRowGroupWriter::append_column` takes a chunk encoded
+    elsewhere), and errors and cancels in workers.
+  - The spec of `parquet-copy` promises no order of a table's rows in
+    the file, so the groups may come in any order. A table smaller than
+    a group a worker gains less, in more and smaller groups.
+  - The core's parallel plan of a query already runs under the
+    receiver, which plans with `CURSOR_OPT_PARALLEL_OK`: it moves the
+    scan alone, and the rows come back through tuple queues; not
+    counted.
+- **Depends on:** nothing; it meets `parquet-writer-boundary`.
+- **Capabilities:** parquet-copy
+- **Size:** large: several pull requests.
 
 ### pg-regex-boundary
 

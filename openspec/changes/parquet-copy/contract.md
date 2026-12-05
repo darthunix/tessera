@@ -124,3 +124,8 @@ in a memory that only its footer makes grow.
   options and the writer's properties; not the receiver.
 - **`COPY ... FROM` a Parquet file.** The hook's choice of a statement
   and the reader's entry points; not the writer.
+- **A table written by parallel workers.** The hook, which starts the
+  workers and gives each a share of the table; a receiver in each
+  worker; the writer's entry points, which give a group's encoded
+  bytes and take groups encoded elsewhere into one file; not the rules
+  of the core or the reader.
