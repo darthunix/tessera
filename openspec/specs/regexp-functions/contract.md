@@ -50,13 +50,17 @@ The kinds the step leaves to the core's function:
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_budget()`;
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_forms()`;
   agent review — read every condition of `kernels/regexp.c` that sends
-  a whole word of a taken pattern to the core's function, also for a
-  value unpacked as a column of its one row, the comparison of builds
-  with assertions aside, and report each with the steps that hold it:
-  a string longer than the core takes, in the replacement, the match
-  and the filter, and results that pass one allocation, in the
-  replacement; report that the rows they send keep no count, so no
-  test sees them; a condition the rule does not name fails it
+  a whole word of a taken pattern, or its rows from a call on, to the
+  core's function, also for a value unpacked as a column of its one
+  row, the comparison of builds with assertions aside, and report each
+  with the steps that hold it: a string longer than the core takes, in
+  the replacement, the match and the filter, and results that pass one
+  allocation, in the replacement; report that neither keeps a count,
+  that no test reaches the rows sent for a string too long, and that
+  the kernels' test reaches the rows sent for results past one
+  allocation with a lowered limit, `regexp_word_budget` of
+  `tessera_test_kernels_module_regexp_budget()`, by the fall of the
+  rows the crate computed; a condition the rule does not name fails it
 
 ### The automata in one library
 Of the crates that Tessera's libraries are built from, only
