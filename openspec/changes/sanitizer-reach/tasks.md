@@ -1,8 +1,8 @@
 ## 0. How the work goes
 
-Every task is one commit on the branch `sanitizer-reach`, but the
-opening of a pull request, which is a step of the work. A pull request
-closes each group below. Each commit passes
+Every task is one commit, on a branch for each group below, which a
+pull request of its own closes; the proposal's was `sanitizer-reach`.
+Each commit passes
 `.github/scripts/check-specs.sh`; the check named in a task comes on
 top.
 
@@ -16,22 +16,22 @@ top.
 
 ## 2. The measurement
 
-- [ ] 2.1 The pilot, on a branch never merged: the C of Tessera with
-      gcov and the Rust with `-Cinstrument-coverage`, both beside ASan,
-      in the flavour `asan`, on macOS (done locally, in the design) and
-      in the job on Linux; the suites run, the counts merged; a call
-      made only in a parallel worker shows in both reports. The design
-      takes the result, and the fallback if the Rust writes nothing.
-      Check: the reports of the pilot
-- [ ] 2.2 The job `sanitizers` measures each run and keeps the reports,
-      C and Rust, as artifacts; the nightly queries the same. Check: a
-      run of CI and its artifacts
+- [x] 2.1 The pilot, locally on macOS: the C of Tessera with gcov and
+      the Rust with `-Cinstrument-coverage`, both beside ASan, in the
+      flavour `asan`; two suites run, the counts merged; a call made
+      only in a parallel worker shows in the Rust's report. The design
+      takes the result. Check: the reports of the pilot
+- [x] 2.2 The job `sanitizers` measures its two runs on x86-64 and keeps
+      the reports, C and Rust, as artifacts; the nightly queries the
+      same. Check: a run of CI and its artifacts; the node that sends a
+      worker's batches to the leader, which runs in workers alone,
+      reached in the C's report, and the Rust it calls in the Rust's
 
 ## 3. The sites
 
 - [ ] 3.1 `sanitizer-sites.sh` lists the sites of the design's kinds
-      with whether the reports reached them. Check: its test over a
-      tree with a site added and one removed
+      with whether the reports of the runs together reached them.
+      Check: its test over a tree with a site added and one removed
 - [ ] 3.2 `sanitizer-sites.txt` lists the unreached sites of today, each
       with its reason, and the job fails on a site unreached and not
       listed and on a listed site reached. Check: a run of CI

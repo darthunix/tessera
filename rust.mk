@@ -24,6 +24,24 @@ RUST_DIR = $(srcdir)/../target/$(RUST_TARGET)/$(RUST_PROFILE)
 else
 RUST_DIR = $(srcdir)/../target/$(RUST_PROFILE)
 endif
+# RUST_COVERAGE=1 measures the libraries' coverage, for the jobs of the
+# sanitizers (.github/scripts/coverage-report.sh). A static library of
+# Rust does not carry the profiler's runtime, so each module links the
+# toolchain's own, and asks for it by name, ahead of a runtime of another
+# LLVM, which would read these counts wrong; PGXS overrides LDFLAGS_SL.
+# On ELF a module's symbols join the global scope, where the runtime of
+# the first module loaded would write its counts in place of every
+# other's, so the runtime's stay inside each module.
+ifdef RUST_COVERAGE
+export RUSTFLAGS += -Cinstrument-coverage
+RUST_PROFILER := $(wildcard $(shell rustc --print target-libdir)/libprofiler_builtins-*.rlib)
+ifeq ($(PORTNAME),darwin)
+override LDFLAGS_SL += -Wl,-u,___llvm_profile_runtime $(RUST_PROFILER)
+else
+override LDFLAGS_SL += -Wl,-u,__llvm_profile_runtime \
+	-Wl,--exclude-libs,$(notdir $(RUST_PROFILER)) $(RUST_PROFILER)
+endif
+endif
 RUST_LIB = $(RUST_DIR)/libtessera_capi.a
 
 $(RUST_LIB): FORCE

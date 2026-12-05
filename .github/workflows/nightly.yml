@@ -138,6 +138,10 @@ jobs:
       UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       RUST_SANITIZER: address
+      # What the queries reach, as in CI's job of the sanitizers.
+      PG_CFLAGS: --coverage
+      RUST_COVERAGE: 1
+      LLVM_PROFILE_FILE: ${{ github.workspace }}/coverage/profiles/%4m.profraw
     steps:
       - uses: actions/checkout@v4
       - name: Revision
@@ -149,7 +153,7 @@ jobs:
       - name: Build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
+          sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config lcov
       - name: Address space for ASan
         run: sudo sysctl vm.mmap_rnd_bits=28
       - uses: actions/cache@v4
@@ -161,7 +165,7 @@ jobs:
         if: steps.postgres.outputs.cache-hit != 'true'
         run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan-every-chunk
       - name: The pinned nightly
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools
       - uses: Swatinem/rust-cache@v2
       - name: Build and install Tessera
         run: |
@@ -171,6 +175,16 @@ jobs:
         run: |
           rm -rf target/bench-runs
           cargo run --release --locked -p tessera-crosscheck -- --seed "$(TZ=Asia/Bangkok date +%Y%m%d)" --queries "$QUERIES" --time-limit 3600 --no-install
+      # The cluster stopped, so that its processes write their counts.
+      - name: Coverage
+        run: |
+          cargo run --release --locked -p tessera-crosscheck -- stop
+          .github/scripts/coverage-report.sh coverage/crosscheck
+      - name: The coverage of the queries
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-crosscheck
+          path: coverage/crosscheck
       # The first report and the crash it caused, before the noise of the
       # queries that ran into the recovery after it.
       - name: The sanitizers' reports

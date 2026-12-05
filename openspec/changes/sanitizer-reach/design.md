@@ -82,11 +82,21 @@ The local pilot of 2026-12-05, on macOS arm64 against the flavour
   60 files of gcov and the pool of Rust.
 
 On Linux the C is GCC's, whose gcov runtime is `libgcov` and shares no
-symbol with Rust's; the job's run is the pilot's last check (task 2.1).
-Should the two not work together in a module, the Rust is measured by a
-build of its own without ASan over the same suites in the same flavour:
-Rust's branches do not depend on ASan, and the build's memory
-accounting is PostgreSQL's, which the flavour sets.
+symbol with Rust's; the job's first run is the check of that (task
+2.2). Should the two not work together in a module, the Rust is
+measured by a build of its own without ASan over the same suites in the
+same flavour: Rust's branches do not depend on ASan, and the build's
+memory accounting is PostgreSQL's, which the flavour sets.
+
+The switches are PGXS's `PG_CFLAGS=--coverage` for the C and
+`RUST_COVERAGE=1` of `rust.mk` for the Rust, which links the runtime
+into each module; `.github/scripts/coverage-report.sh` writes a file of
+lcov for each, the lines and functions reached, and their HTML. The two
+runs on x86-64 and the nightly queries are measured; the run on
+AArch64 is not, since its C is clang's, whose gcov the report does not
+read, and what it adds, the kernels' NEON code, is no site of this
+change. The reports of the runs are joined by the list of sites (task
+3.1).
 
 ### A site is named by its function, not its line
 
@@ -178,7 +188,7 @@ gate; then the faults tried; then the runs that raise the reach.
 
 ## Files
 
-- `.github/scripts/build-postgres.sh`, `rust.mk`: the flags of coverage.
+- `rust.mk`: `RUST_COVERAGE`; `.github/scripts/coverage-report.sh`.
 - `.github/scripts/sanitizer-sites.sh`, `.github/sanitizer-sites.txt`
   (the unreached sites and their reasons).
 - `.github/sanitizer-faults/*.patch`.

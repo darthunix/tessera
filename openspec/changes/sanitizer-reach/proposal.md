@@ -29,8 +29,8 @@ tried, and raises it where it is low.
   `-Cinstrument-coverage` beside `-Zsanitizer=address`, or, if the two
   do not work together, by a build of its own over the same suites,
   since Rust's control flow does not depend on ASan. Each source, the
-  suites under each flavour and the nightly queries, gives a report,
-  and the union of them another; they are artifacts of the jobs.
+  suites under each flavour and the nightly queries, gives a report, an
+  artifact of its job; the list of sites joins them.
 - **The dangerous sites, listed and gated.** A script lists them from
   the code, as `check-entry-points.sh` lists the entry points: each
   entry point of the Rust libraries but those of the class `constant`;
@@ -90,7 +90,7 @@ of a crate changes. The change declares `skip_specs: true`.
 ## Impact
 
 - CI and the night: `.github/workflows/ci.yml` and `nightly.yml`,
-  `.github/scripts/build-postgres.sh` and `rust.mk` (the coverage), a
+  `rust.mk` and a script of the reports (the coverage), a
   new script and its two lists under `.github/`, the patches of the
   past faults under `.github/sanitizer-faults/`.
 - The nodes: an injection point at the boundary of a batch in each,
