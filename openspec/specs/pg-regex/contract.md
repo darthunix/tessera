@@ -59,16 +59,19 @@ so that a fault of the tree or the division cannot hide in both.
 
 ## Forecast
 
-- **Flags such as `i`, `g` or `n`.** The parser, the automata it
-  builds, and for `g` the call over a string; not the tree or the
-  division.
-- **A bound of the work of a call, or of a string's.** A budget of
-  steps that a call over strings lessens, checked before each unit of
-  its work, and a budget of a string's own, past which a call gives the
-  string up: the search of the match, the interfaces of the walks and
-  of the division but not the rules by which they match, the
-  replacement, and the errors of a call; not the parser, the building
-  of the automata or the tree.
+- **Flags such as `i` or `n`.** The parser and the automata it
+  builds; not the tree, the division, or the search from a place and
+  the replacement of every match, which `g` reads.
+- **A bound of the work of a new kind of call, or of a string's.** The
+  units of the budget of a call for each new walk or pass, checked
+  before it or once where the budget covers the work, and a budget of a
+  string's own where its work can grow faster than its bytes, past
+  which a call gives the string up, as a matcher of back references
+  would, and `find_batch` then says which strings it gave up: the
+  search of the match, the interfaces of the walks and of the division
+  but not the rules by which they match, the replacement, and the
+  errors of a call; not the parser, the building of the automata or the
+  tree.
 - **Quantifiers that prefer the shortest.** The tree's rule of mixed
   preferences, a division that gives the left part its shortest piece,
   the search of the match; not the automata or the replacement.
@@ -80,10 +83,11 @@ so that a fault of the tree or the division cannot hide in both.
   `regexp_substr` or `regexp_split_to_table`.** PostgreSQL compiles a
   pattern without its groups for each call that asks for none, as for
   `~` and `regexp_like`, and with them for the others; such a function
-  takes the pattern compiled the same way. Its new call, for the
-  matches after the first or for whether a match exists, touches the
-  search of the match; not the parser, the automata, the tree or the
-  division.
+  takes the pattern compiled the same way, and reads the matches after
+  the first by the search from a place that `regexp_replace` with `g`
+  reads. A new call, for whether a match exists, or for the matches of
+  a batch of strings at once, touches the search of the match; not the
+  parser, the automata, the tree or the division.
 - **What a pattern compiled without its groups takes.** The parser and
   its forms, the recognizer of the forms and the corpus of answers;
   not the automata, the tree or the division, as a pattern without

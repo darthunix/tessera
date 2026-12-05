@@ -1,0 +1,4 @@
+1 strings of 1000000 bytes, 1000000.0 on average, in batches of 64, every match from the character 1, no budget: the crate's steps
+"y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)x(?:x{60}z)?" by "\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1": sizing 382.998 steps a byte, 382998172.0 a string, 65015626 words; write 382.998 a byte, 382998172.0 a string, 65015626 words
+  in all 896027596 steps and words, 896.028 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 1 calls over 1 batches of 64, 1 at most a batch

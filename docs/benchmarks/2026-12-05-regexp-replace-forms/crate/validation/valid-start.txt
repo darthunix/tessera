@@ -1,0 +1,8 @@
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 9, a call's budget of 125506000 steps; the medians of 5 readings after one
+"[a-z]+" by "w":
+  sizing        42.85 cycles and 170.45 instructions a byte,  3143.0 cycles and 12503.2 instructions a string
+  write         42.61 cycles and 182.93 instructions a byte,  3125.7 cycles and 13418.5 instructions a string
+  the call      85.46 cycles and 353.39 instructions a byte,  6268.7 cycles and 25921.7 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.4 cycles and     6.2 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 85.28 (cores Some(17) to Some(15)), 85.71 (cores Some(15) to Some(17)), 85.70 (cores Some(17) to Some(17)), 85.41 (cores Some(17) to Some(14)), 85.46 (cores Some(14) to Some(15)); 0 blocks run again

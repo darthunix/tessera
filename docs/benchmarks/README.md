@@ -7,6 +7,17 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-05, the forms of `regexp_replace` with the flag `g`, a
+  start and a count in batches,
+  `regexp-replace-forms`](2026-12-05-regexp-replace-forms/README.md):
+  the family `regexp`'s cases of `g`, of a start and of `N`, its
+  guards, and its cases of `regexp_replace`, of the filters and of the
+  matches against their base, cycles and instructions, in a first count,
+  a recount after the old paths' costs were cut and a count of a start
+  after its first match was searched by a batch; and `pg-regex-check
+  count`, the calibration of the default of `tessera.regexp_call_budget`
+  and its validation over the worst cases and the family's strings;
+  Apple M5 Pro, PostgreSQL 19rc2.
 - [2026-12-03, ClickBench against pg_duckdb at equal
   memory](2026-12-03-clickbench-equal-memory/README.md): every query of
   ClickBench over `hits.parquet`, Tessera at `main` 38d89d42 against

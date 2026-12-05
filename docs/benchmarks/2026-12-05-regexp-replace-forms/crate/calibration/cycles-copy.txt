@@ -1,0 +1,3 @@
+a buffer of 1073741823 bytes, zeroed anew and copied into; the medians of 5 readings after one
+  zeroing      18342278 cycles and 67112863 instructions, 0.017 cycles a byte; 4.287 ms
+  copying      70994220 cycles and 201326940 instructions, 0.066 cycles a byte; 16.475 ms

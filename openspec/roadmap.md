@@ -89,7 +89,7 @@ with PostgreSQL's answers as a crate of its own, and placed
 `regexp-replace-batch`, Tessera's batch function on it, after it; the
 first was done as the capability pg-regex, and the second as the
 capability regexp-functions. On 2026-12-02 he placed
-`regexp-match-batch` (done), `regexp-replace-forms` and
+`regexp-match-batch` (done), `regexp-replace-forms` (done) and
 `regexp-case-insensitive` after `regexp-replace-batch`, in this order.
 The queue:
 
@@ -153,8 +153,8 @@ is wanted; several wait for a measured case. `greengage-port` and
   crossed beside the forecast
 - `regexp-functions-boundary`: the boundary between the batch functions
   of regular expressions and the compiler of expressions, which the
-  subscript of `regexp_match` and calls of six arguments crossed beside
-  the forecast
+  subscript of `regexp_match`, calls of six arguments, the rows of the
+  core and the setting of a call's budget crossed beside the forecast
 - `parquet-scan-readers`: the boundary between the Parquet node's pass
   over its clauses and the scan's making of readers, which the pass a
   column at a time crossed beside the forecast
@@ -296,37 +296,6 @@ faults, and S3R makes each race a case with a name.
 
 ## Entries
 
-### regexp-replace-forms
-
-The flag `g` and the forms with a start and a count of
-`regexp_replace`. It is the change `regexp-replace-forms`.
-
-- **What:** `regexp_replace(text, text, text, text)` with empty flags
-  or `g`, and the forms with a start and the number of the match to
-  replace, OIDs 6253, 6252 and 6251, the last with empty flags or `g`,
-  in batches on `pg-regex`, a search from a start in characters and
-  every match of a string; the compiler of expressions taking calls of
-  up to six arguments; a setting, `tessera.regexp_call_budget`, of the
-  work of every call of the crate over a word, with a check for
-  interrupts before each call, a word going on in new calls; the size
-  of `regexp_match`'s array checked before its pieces are copied, for
-  its subscript too. The change's design rules where it differs from
-  this entry.
-- **Why:** The maintainer placed it after `regexp-match-batch` on
-  2026-12-02, for everyday queries, and first of the eight entries of
-  regular expressions on 2026-12-03.
-- **Known:** The crate needs a search from a place inside a string
-  where `^` still marks the string's start, and the empty match's step
-  of one character. A string's matches are no longer one, so the length
-  and the writing of its result change. The start counts characters,
-  not bytes. The corpus needs the core's answers for these forms. Every
-  match of a string can take work that grows as the square of its
-  length, so the crate keeps budgets for each string and for each call,
-  past which a string goes to the core's function.
-- **Depends on:** nothing.
-- **Capabilities:** regexp-functions, pg-regex, string-bytes
-- **Size:** an OpenSpec change, with a measurement plan.
-
 ### regexp-case-insensitive
 
 The flag `i`, and `~*` and `!~*`, under the collations `C` and
@@ -340,8 +309,10 @@ The flag `i`, and `~*` and `!~*`, under the collations `C` and
 - **Known:** Under other collations the core pairs cases by the
   collation's rules of characters, as the Turkish `i` with `İ`, which
   the crate's forms do not follow.
-- **Depends on:** `regexp-replace-forms` for the flags of
-  `regexp_replace`.
+- **Depends on:** nothing. The step of the forms of `regexp_replace`
+  reads their flags for each batch and leaves `i` to the core's
+  function; `i` adds a use of the cache for the flags with which the
+  core then compiles the pattern.
 - **Capabilities:** regexp-functions, pg-regex
 - **Size:** an OpenSpec change.
 
@@ -361,8 +332,9 @@ The class escapes `\d`, `\s` and `\w`, and the named classes such as
   refuses: the core compiled every example of the eight, and the crate
   refused each, or took it for a filter alone, as
   `regexp-group-repetition` says. Here:
-  `regexp_replace(s, '\s+', ' ', 'g')`, which also needs the flag `g`
-  of `regexp-replace-forms`, and `substring(s FROM '\d+')`.
+  `regexp_replace(s, '\s+', ' ', 'g')`, whose flag `g` Tessera computes
+  in batches since `regexp-replace-forms`, and `substring(s FROM
+  '\d+')`.
 - **Known:** Where the collation's `LC_CTYPE` is `C` or `POSIX`, the
   core's classes hold ASCII characters alone (`regc_pg_locale.c`).
   Under any other collation, as `C.UTF-8` or `en_US.UTF-8`, they follow
@@ -424,7 +396,8 @@ The quantifiers that prefer the shortest: `*?`, `+?`, `??`, `{m}?`,
 - **Why:** Asked by the maintainer on 2026-12-03 with
   `regexp-class-escapes`: a quoted piece by `substring(s FROM
   '"(.*?)"')`, a tag removed by `regexp_replace(s, '<.+?>', '', 'g')`,
-  which also needs the flag `g` of `regexp-replace-forms`.
+  whose flag `g` Tessera computes in batches since
+  `regexp-replace-forms`.
 - **Known:** The core's rules of preference are not Perl's. A branch
   prefers the shortest match as a whole when the first of its
   quantified parts that has a preference prefers the shortest; `{m}`
@@ -478,8 +451,8 @@ Back references inside a pattern, as `(.)\1`.
   a run of one character, or `(['"])(.*?)\1`, a quoted piece.
 - **Why:** Asked by the maintainer on 2026-12-03 with
   `regexp-class-escapes`: a run of a character collapsed by
-  `regexp_replace(s, '(.)\1+', '\1', 'g')`, which also needs the flag
-  `g` of `regexp-replace-forms`.
+  `regexp_replace(s, '(.)\1+', '\1', 'g')`, whose flag `g` Tessera
+  computes in batches since `regexp-replace-forms`.
 - **Known:** In general, patterns with back references are not
   regular: no automaton with a fixed number of states remembers the
   text a group took. The core matches a back reference apart from its
@@ -492,10 +465,24 @@ Back references inside a pattern, as `(.)\1`.
   finds in linear work. The maintainer chose on 2026-12-03 the general
   form with a budget of work for each string: past the budget the
   crate gives the string up, the core's function computes it, and a
-  cancel can stop that, so a call of the crate keeps its bound. That
-  changes the crate's API: `find_batch` says which strings it gave up.
-  The contract's
-  forecast does not name them. The second example needs
+  cancel can stop that, so a call of the crate keeps its bound.
+  `regexp-replace-forms` made the giving up of a string first, for
+  every match: past a string's own budget of work the crate gives
+  `CallError::GaveUp` from `Matches::next_match` and
+  `Replacement::replace_every`; `tess_text_regexp_find_from` sets such
+  a row in its mask `given_up`, and the step of `kernels/regexp.c`
+  gives it to the core's function, a row at a time after a turn of the
+  loop "regexp core row", the word's other rows kept, and counts it.
+  Every call of the crate already works within the budget of a call,
+  `tessera.regexp_call_budget`, which a matcher of back references
+  charges as any unit. What is left: `find_batch`, and with it
+  `tess_text_regexp_find`, the filter and the match, give no string up
+  yet; back references bring that, a change of the crate's API in which
+  `find_batch` says which strings it gave up, and of those entry points,
+  which then set a mask of rows given up. The contract's forecast of
+  pg-regex names a budget of a string's own for such a matcher, and
+  that of regexp-functions the strings given up by the calls of the
+  first match. The second example needs
   `regexp-shortest-quantifiers`.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
@@ -534,9 +521,9 @@ expression, and characters written by their codes.
   escapes of a character by its code, as `\x41` and `\u00e9`.
 - **Why:** Asked by the maintainer on 2026-12-03 with
   `regexp-class-escapes`: the characters beyond ASCII removed by
-  `regexp_replace(s, '[^\x00-\x7F]', '', 'g')`, which also needs the
-  flag `g` of `regexp-replace-forms`, and a word of Cyrillic letters
-  found by `[а-яё]+`.
+  `regexp_replace(s, '[^\x00-\x7F]', '', 'g')`, whose flag `g`
+  Tessera computes in batches since `regexp-replace-forms`, and a word
+  of Cyrillic letters found by `[а-яё]+`.
 - **Known:** Without the flag `i`, a range holds every character whose
   code lies between its ends, under any collation (`range` in
   `regc_locale.c`), so ranges need no test of the collation. These
@@ -562,8 +549,18 @@ in batches.
   `regexp-class-escapes`, and every number of a string by
   `regexp_matches(s, '[0-9]+', 'g')`.
 - **Known:** Each reads the matches after the first, as the flag `g`
-  of `regexp-replace-forms` does, with its search from a place inside
-  a string and its step past an empty match. The core compiles the
+  does. `regexp-replace-forms` left the call of them in `pg-regex`:
+  `Regex::matches` and `Matches::next_match`, from a start counted in
+  characters, with the step past an empty match and the budgets of a
+  string, and `Regex::find_batch_from` for the first match of a batch
+  from a start; and in `tessera-capi` the `N`th match of each string of
+  a word, `tess_text_regexp_find_from`, its answers kept in the
+  compiled value's room. The crate's corpus holds PostgreSQL's matches
+  from every start, asked of `regexp_instr`. `regexp_instr` takes seven
+  arguments, and the compiler of expressions takes six (`MAX_ARGS` in
+  `runtime/expr.c`), as do the rows of the core of `kernels/regexp.c`
+  (`REGEXP_CORE_ARGS`): the change raises both, which the forecast of
+  regexp-functions names. The core compiles the
   pattern without its groups for `regexp_count`, for `regexp_instr`
   and `regexp_substr` without a subexpression, and for the two splits,
   as `Regex::new_without_groups` reads it. The contract's forecast of
@@ -574,7 +571,7 @@ in batches.
   ProjectSet makes above Tessera's nodes; no batch function of Tessera
   returns a set, so these two need a way of their own or stay with the
   core.
-- **Depends on:** `regexp-replace-forms`.
+- **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
 
@@ -696,13 +693,17 @@ forecast of its contract.
   `find_batch` answered and `Replacement::length` measured, `write`
   given the length found, and the walks and the division carrying the
   check; and, in its later tasks, the matches one after another, a
-  budget of a string's own with `CallError::GaveUp`, and the
-  replacement of every match. Its task of the crate made the diagnosis
-  again first: the boundary has not worn. No new item names a caller's
-  use: the budgets, the counts and their errors are the crate's own
-  bound of work, which any engine inside a database needs to stay
-  cancellable, as PostgreSQL's own engine checks for interrupts inside
-  a search (`miss` in `rege_dfa.c`, `cdissect` in `regexec.c`); the
+  budget of a string's own with `CallError::GaveUp`, the replacement of
+  every match, and `Regex::find_batch_from`, the search of `find_batch`
+  from the byte of a start for the first match of a batch, which the
+  family's count showed needed where a start of 9 went through the
+  search of every match at the core's cycles. Its task of the crate
+  made the diagnosis again first: the boundary has not worn. No new
+  item names a caller's use: the budgets, the counts and their errors
+  are the crate's own bound of work, which any engine inside a database
+  needs to stay cancellable, as PostgreSQL's own engine checks for
+  interrupts inside a search (`miss` in `rege_dfa.c`, `cdissect` in
+  `regexec.c`); the
   start counted in characters, the next place and `N` are PostgreSQL's
   rules. No call is shaped by the word of 64 rows: a count answered is
   a prefix of a slice of any length, and the matches take one string.
@@ -712,8 +713,18 @@ forecast of its contract.
   forecast missed as no item named a bound of a call's work, which the
   crate promised only in its tests; it now names a budget of a call and
   of a string in the search of the match, the interfaces of the walks
-  and of the division, the replacement and the errors of a call. A
-  fourth departure, or a budget given in a caller's units, a mask or a
+  and of the division, the replacement and the errors of a call. The
+  same change, by the maintainer's decision of 2026-12-04 that the
+  units of the budget may change while the crate is not published,
+  moved where the budget is checked, once where it covers the work of
+  the units, with no change of the public API or of the steps charged.
+  At the close the forecast's item of flags no longer names `g`, which
+  the search from a place serves; its item of a bound names the units
+  of a new kind of call and a string's own budget where its work grows
+  faster than its bytes, past which `find_batch` would give strings up,
+  as back references need; and its item of other functions reads the
+  matches after the first by the search from a place. A fourth
+  departure, or a budget given in a caller's units, a mask or a
   fixed batch in the crate, or a call into a caller's loop of
   interrupts, calls for the diagnosis again. `pg-regex-test-call`, a
   call that answers only whether a string holds a match, which the
@@ -773,18 +784,28 @@ regexp-functions.
   most two arguments of its own; the rule is now the description's
   promise alone, which `regexp_match` keeps and its step checks. As the
   maintainer chose on 2026-12-03, this entry records two more departures
-  of the change, in its later tasks: the rows of the core, whose call
-  frame takes six arguments and which compute the strings the crate
-  gives up, where the forecast said the flags do not touch them; and a
-  bound of a call's work by the setting `tessera.regexp_call_budget` in
-  `nodes/module.c`, with a turn of the step's loop of interrupts before
-  each call of the crate, which no item named. The forecast missed as
-  its item of the flags and the other functions took each new form for a
-  new step over the same call. It now names the count of arguments the
-  compiler takes for a function of more, such as `regexp_instr` of
-  seven, the rows of the core, and the bound of a call's work by a
-  setting. A third departure over this boundary, or a name of a function
-  of regular expressions in the compiler, calls for the diagnosis again.
+  of the change, which its later tasks made: the rows of the core, whose
+  call frame takes six arguments (`REGEXP_CORE_ARGS`) and which compute
+  the strings the crate gives up, past their own budget or as strings a
+  whole budget of a call does not finish alone, where the forecast said
+  the flags do not touch them; and a bound of a call's work by the
+  setting `tessera.regexp_call_budget` in `nodes/module.c`, which the
+  step finds once a backend by `find_option` of the core's
+  `utils/guc_tables.h` and reads once a call, with the turns of four
+  loops of interrupts in the step, before each call of the crate, each
+  row's result, each row of the core and each value unpacked, which no
+  item named. The forecast missed as its item of the flags and the
+  other functions took each new form for a new step over the same call.
+  It named, through the change, the count of arguments the compiler
+  takes for a function of more, such as `regexp_instr` of seven, the
+  rows of the core, and the bound of a call's work by a setting; at the
+  close it names, for the other functions, the steps that read the
+  flags as the forms of `regexp_replace` read them and each call within
+  the budget, not the setting or the turns, which every call now
+  shares; and, as a new item, the strings given up by the calls of the
+  first match, as back references would give them up. A third departure
+  over this boundary, or a name of a function of regular expressions in
+  the compiler, calls for the diagnosis again.
 - **Depends on:** nothing.
 - **Capabilities:** regexp-functions
 - **Size:** small.
@@ -831,8 +852,8 @@ A finding of the count of the change `regexp-match-batch`.
   snapshot of its API, and tests against its model and its corpus,
   whose world of tests already holds PostgreSQL's answers of a test.
   The contract's forecast of other functions names a call for whether a
-  match exists, in the search of the match; as the third change of the
-  API that Tessera's needs bring, it waits for the diagnosis of
+  match exists, in the search of the match; as the fourth change of
+  the API that Tessera's needs bring, it waits for the diagnosis of
   `pg-regex-boundary` again. `pg-regex-check count` already splits a
   count by the match, so the call's count needs only a mode of its own.
 - **Depends on:** nothing.
@@ -1566,7 +1587,14 @@ request 45, 2026-10-05.
   `pmset`) and choose the suffix of a module by platform. The counters,
   `tools/pmu`, count on Linux, but on x86-64 no machine with a PMU has
   checked them (`pmu-on-x86-linux`); huge pages are
-  `parallel-worker-page-faults`.
+  `parallel-worker-page-faults`. The default of
+  `tessera.regexp_call_budget`, 125 506 thousand steps, is half a second
+  of the M5 Pro over the most cycles a step of the crate `pg-regex`
+  counted there, the other half a margin for the target until it is
+  counted (the maintainer, 2026-12-03): `pg-regex-check count`, in
+  steps and in cycles, over the worst cases of
+  `docs/benchmarks/2026-12-05-regexp-replace-forms` on x86-64 checks
+  it.
 - **Depends on:** a Linux x86-64 machine; nothing in code.
 - **Capabilities:** ci, bench, tools, cost-model
 - **Size:** not estimated.
@@ -3483,6 +3511,103 @@ Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
 
+- **PostgreSQL 19rc2 from a tarball fails two suites**
+  (`regexp-replace-forms`). On the bench cluster's build of
+  PostgreSQL 19rc2 from a tarball, the suite `union_parallel` crashed in
+  `make_agg_path`, `join` differed in two counts, and `unary` failed
+  after that crash; a build of `main` failed the same way there, and
+  CI's `REL_19_STABLE` at its pinned revision is green. The crash is
+  likely the read of a freed path that the commit "nodes: make the
+  node's grouping paths before add_path frees the core's" fixed: a
+  build without assertions read the freed template unless a later
+  palloc had taken its memory. Suggested: run the suites again on that
+  build; if `join` still differs, find whether the tarball differs from
+  the pinned revision there, or the local build does.
+- **Every match costs some 270 cycles a match beyond its bytes**
+  (`regexp-replace-forms`). `pg-regex`'s search of every match, by
+  `Regex::matches` and `next_match`, sized and then written, costs over
+  the family `regexp`'s URLs some 44 cycles a byte a pass for
+  `[^a-z]+` (`regexp_g_path`), and some 67 over its short strings for
+  `[0-9]+`, against the 1 to 3 the design expected; the cases are still
+  about twice as fast as the core, at 0.48 and 0.54 of its cycles
+  (`docs/benchmarks/2026-12-05-regexp-replace-forms`). Suggested: a
+  profile of a search from a place over those strings, the setup of
+  each search, the division of each match and the check of the budget a
+  unit, before a way is chosen.
+- **A debug build overflows the stack compiling 32 groups `y?(y?)`**
+  (`regexp-replace-forms`). Compiled without optimizations, 32 groups
+  `y?(y?)` before an `x` nest the crate's compiling past the 2 MiB stack
+  of a test's thread, some 3 MiB; the test runs on a thread of 8 MiB,
+  and a release build is within it. Suggested: bound the depth of that
+  compiling by the stack it takes, or make it iterate, if a debug build
+  must compile every pattern the crate takes on 2 MiB.
+- **Miri over the text tests of `tessera-capi` takes some 345 s**
+  (`regexp-replace-forms`). `crates/tessera-capi/tests/text.rs` took
+  some 147 s under Miri before the find from a start and its write, and
+  some 345 s after. Suggested: fewer cases under `cfg(miri)` where the
+  native run already covers them, if CI's job of Miri grows too long.
+- **The old paths' instructions not explained**
+  (`regexp-replace-forms`). After the budget of a call, the paths that
+  were batch functions before it run more instructions a row than
+  before it: the filter of the host 36, three digits by `!~` 59, query
+  29's key 73, `[0-9]+` over the short strings 59, `regexp_match` with
+  two groups 124 and its piece 125. Most
+  is the steps charged string by string, the turn before each row's
+  result and the check of the stack's depth; some 9 to 21 a row are not
+  explained. The maintainer accepted the cycles on 2026-12-05.
+  Suggested: variants of the step and of the entry points, as the
+  diagnosis in the record split the rest, if a later change needs the
+  instructions.
+- **A held literal checked on up to 48 strings of a word from a start**
+  (`regexp-replace-forms`). From a start past 1, the find from a start
+  searches the first matches of a word in parts of 1, 1, 2, 4 and on
+  strings, each part a search of its own, so a pattern with a literal
+  every match holds checks it on up to 48 strings of a word before the
+  check is dropped, not 16. Not counted: the family has no such case.
+  Suggested: carry the drop of the check from one part to the next,
+  once a case shows the cost.
+- **The crate's first match of `[a-z]+` near the core's**
+  (`regexp-replace-forms`). The first match of `[a-z]+` over the family
+  `regexp`'s URLs takes the crate some 900 cycles a row against the
+  core's 1 200, counted on the bench cluster with the scan's own cycles
+  taken off, so `regexp_start` takes 0.854 of the base's cycles where
+  the other forms take 0.33 to 0.56. Suggested: a profile of that
+  search before any change.
+- **`index_join` failed once in CI on an estimate**
+  (`regexp-replace-forms`). In CI of pull request 217, the job
+  "PostgreSQL MASTER (ubuntu-24.04, debug kernels)", run 47480252872,
+  `index_join` failed once: the planner's "Lookup Estimate" of `EXPLAIN
+  (VERBOSE)` without `ANALYZE` gave `batches=12 keys=563` in place of
+  `batches=21 keys=1000` serially, and `batches=10` in place of 9 for
+  each participant. The rerun passed, and the change touched no node or
+  planner code. An estimate that varies between runs; cause not found.
+  Suggested: find what the estimate reads that can change between runs,
+  as statistics an autovacuum may take, and pin it in the suite.
+- **The review of the rule of a taken pattern says no test sees the
+  words past one allocation** (`regexp-replace-forms`). The agent
+  review in the "Checked by" of the rule "The crate computes a taken
+  pattern" of `openspec/specs/regexp-functions/contract.md` asks to
+  report that the rows the whole-word fallbacks send keep no count, "so
+  no test sees them". The kernels' test of the budget,
+  `regexp_word_budget` in `test/tessera_kernels_module_test.c`, reaches
+  the rows past one allocation with a limit lowered for it, checking
+  every row against the core's function and the rows the crate
+  computed; and that fallback sends the rows from the call that brings
+  a word's results past the limit, not the whole word. Only the word
+  with a string longer than the core takes is seen by no test. The
+  design says so; the words of a rule's check change only in a pull
+  request of contracts and designs alone. Suggested: such a pull
+  request, which names the kernels' test there.
+- **A replacement that names no group compiled without its groups**
+  (`regexp-replace-forms`). The core compiles the pattern of
+  `regexp_replace` without its groups where the replacement names none,
+  so it takes `(ab)+` in `regexp_replace(s, '(ab)+', '', 'g')`, which
+  `Regex::new` refuses and the core's function then computes. Taking
+  it changes the forms every `regexp_replace` takes, `g` or not, and
+  the cache's use of a replacement. The maintainer placed it here on
+  2026-12-03. Suggested: compile such a pattern with
+  `Regex::new_without_groups` for a replacement that names no group,
+  once a case shows it, with the corpus's answers of such replacements.
 - **The rows of the core through the step's own call frame, accepted**
   (`regexp-match-batch`). The rows the core's function computes inside
   a step of a regular expression go through a call frame of the step's

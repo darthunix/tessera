@@ -69,19 +69,24 @@ crates share do not take the crate's automata and their dependencies.
 ## Forecast
 
 - **The flags and the other functions of regular expressions**, such
-  as `g` and the forms with a start and a count of `regexp_replace`,
-  `i` with `~*` and `!~*`, or `regexp_count`: answers the crate does
-  not give yet, as every match of a string, its API and corpus; the
-  steps and the entry points; the cache's key, by a use of a pattern
-  for each set of flags with which the core compiles it; the count of
-  arguments the compiler of expressions, `runtime/expr.c`, takes, for
-  a function of more, such as `regexp_instr` of seven; the rows of the
-  core, whose call frame takes the most arguments of a call a step
-  computes, and which compute the strings the crate gives up; the
-  bound of a call's work by a setting: the setting in
-  `nodes/module.c`, which each step reads, and the turn of the step's
-  loop of interrupts before each call of the crate; not the bound of
-  the cache's memory.
+  as `i` with `~*` and `!~*`, the flags of `regexp_match` and
+  `regexp_like`, or `regexp_count`, `regexp_instr` and the splits:
+  answers the crate does not give yet, its API and corpus; the steps,
+  which read the flags as the forms of `regexp_replace` read them, and
+  the entry points, each call within the budget of a call; the cache's
+  key, by a use of a pattern for each set of flags with which the core
+  compiles it; the count of arguments the compiler of expressions,
+  `runtime/expr.c`, takes, for a function of more, such as
+  `regexp_instr` of seven; the rows of the core, whose call frame takes
+  the most arguments of a call a step computes; not the setting of a
+  call's budget, its reading or the turns of the step's loops, which
+  every new call shares, nor the bound of the cache's memory.
+- **Strings given up by the calls of the first match**, as the crate
+  would give up a string of back references past its own budget: the
+  entry points of the find, the filter and the match, with a mask of
+  the rows given up as the find from a start has, and the steps, which
+  give those rows to the rows of the core and count them; not the
+  cache, the compiler or the setting.
 - **A handle kept in a batch function's call**, in place of the lookup
   by the pattern's bytes: `tessera/function.h` and the expressions'
   steps, a change of the C API; the cache, which LIKE's searchers could

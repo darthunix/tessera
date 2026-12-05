@@ -1,0 +1,51 @@
+SET
+SET
+SET
+SELECT 1
+SELECT 1
+SELECT 1
+ANALYZE
+SET
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Subquery Scan on q  (cost=0.00..0.01 rows=1 width=4) (actual rows=1.00 loops=1)
+   ->  Result  (cost=0.00..0.01 rows=1 width=32) (actual rows=1.00 loops=1)
+ Planning PMU: instructions=7610536925 cycles=1459008540
+ Execution PMU: instructions=3236104350 cycles=735285121
+(4 rows)
+
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Seq Scan on rrf27_packed  (cost=0.00..1.01 rows=1 width=1) (actual rows=1.00 loops=1)
+ Planning PMU: instructions=234281 cycles=274835
+ Execution PMU: instructions=1559431325 cycles=407871724
+(3 rows)
+
+SET
+SET
+ cardinality 
+-------------
+          16
+(1 row)
+
+ cardinality 
+-------------
+          16
+(1 row)
+
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
+ Subquery Scan on q
+   Output: cardinality(q.m)
+   ->  Custom Scan (TessHeapScan) on public.rrf27_mid
+         Output: regexp_match(rrf27_mid.s, '^((((((((((((((((x*))))))))))))))))y?$'::text)
+(4 rows)
+
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
+ Subquery Scan on q  (cost=0.00..0.91 rows=1 width=4) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessHeapScan) on rrf27_mid  (cost=0.00..0.91 rows=1 width=32) (actual rows=1.00 loops=1)
+ Planning PMU: instructions=71262 cycles=63641
+ Execution PMU: instructions=3148259626 cycles=1359614313
+(4 rows)
+

@@ -1,0 +1,11 @@
+1 strings of 268435454 bytes, 268435454.0 on average, in batches of 64, no budget; the medians of 5 readings after one
+"[^y]+" by "":
+  match          4.67 cycles and  42.00 instructions a byte, 1254634667.0 cycles and 11274290058.0 instructions a string
+  replacement    0.00 cycles and   0.00 instructions a byte,  2418.0 cycles and   362.0 instructions a string
+  the call       4.67 cycles and  42.00 instructions a byte, 1254636734.0 cycles and 11274290420.0 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,   531.0 cycles and   398.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 1 calls over 1 batches of 64, 1 at most a batch
+  split by the match: 1 strings of 268435454 bytes match, 0 of 0 do not
+  matching       4.63 cycles and  42.00 instructions a byte, 1243687158.0 cycles and 11274289923.0 instructions a string
+  bound          4.63 cycles and  42.00 instructions a byte, 1243687158.0 cycles and 11274289923.0 instructions a string
+  the call's readings, cycles a byte: 4.74 (cores Some(16) to Some(14)), 4.68 (cores Some(14) to Some(16)), 4.67 (cores Some(16) to Some(17)), 4.62 (cores Some(17) to Some(15)), 4.60 (cores Some(15) to Some(15)); 0 blocks run again

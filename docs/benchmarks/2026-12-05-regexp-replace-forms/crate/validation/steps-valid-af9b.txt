@@ -1,0 +1,21 @@
+== x.txt '[0-9]+' --every
+  in all 16553354 steps and words, 6.897 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+== u.txt '[^a-z]+' --every
+  in all 87461292 steps and words, 5.962 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+== u.txt '/photo/' --every
+  in all 59636618 steps and words, 4.065 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+== u.txt '[a-z]+' --every --start 9
+  in all 86879170 steps and words, 5.922 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+== u.txt '[0-9]+' --every --start 1
+  in all 76715894 steps and words, 5.229 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+== u.txt '[0-9]+' 
+  in all 45055633 steps and words, 3.071 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+== x.txt '[0-9]+' 
+  in all 8468703 steps and words, 3.529 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch

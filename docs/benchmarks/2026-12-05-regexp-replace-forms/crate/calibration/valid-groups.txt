@@ -1,0 +1,8 @@
+1 strings of 1000000 bytes, 1000000.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps; the medians of 5 readings after one
+"y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)y?(y?)x" by "\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1\\1":
+  sizing       1642.87 cycles and 7658.35 instructions a byte, 1642870373.0 cycles and 7658350975.0 instructions a string
+  write          0.00 cycles and   0.00 instructions a byte,   295.0 cycles and   218.0 instructions a string
+  the call     1642.87 cycles and 7658.35 instructions a byte, 1642870668.0 cycles and 7658351193.0 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,   472.0 cycles and   398.0 instructions a string
+  given up 1 strings, 0 past their own budget and 1 past a call's; 1 calls over 1 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 1641.78 (cores Some(15) to Some(13)), 1642.87 (cores Some(13) to Some(17)), 1645.05 (cores Some(17) to Some(17)), 1672.47 (cores Some(17) to Some(12)), 1638.85 (cores Some(12) to Some(17)); 0 blocks run again
