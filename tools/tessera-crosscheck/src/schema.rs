@@ -10,10 +10,12 @@
 //! numerics of several scales, dates far from today, NaN and the
 //! infinities; strings of characters of two, three and four bytes in
 //! UTF-8, a combining accent, and pairs a collation that ignores case
-//! takes as equal, as `é` and `É`. The setup also makes the collations
-//! the queries name: `lc`, of libc for a language (`en_US.UTF-8`, or
-//! `C.UTF-8` where that is missing), and `nd`, ICU's nondeterministic
-//! one that ignores case, which needs a server built with ICU. The rows
+//! takes as equal, as `é` and `É`, and the letters whose cases differ in
+//! Turkish, `i`, `I`, `ı` and `İ`. The setup also makes the collations
+//! the queries name: `lc` and `tr`, of libc for a language and Turkish
+//! (`en_US.UTF-8` and `tr_TR.UTF-8`, or `C.UTF-8` where one is missing
+//! but in CI), and `nd`, ICU's nondeterministic one that ignores case,
+//! which needs a server built with ICU. The rows
 //! come from PostgreSQL's own `random()` after `setseed`, in one
 //! connection, so a seed gives the same data on the same build every
 //! time, and a finding's file can carry the SQL that makes it.
@@ -135,11 +137,13 @@ pub const TABLES: [Table; 4] = [FACT, DIM, TINY, WORDS];
 pub const WORDS_ROWS: u32 = 3000;
 
 /// A word of the table of strings: cases, accents whole and combining, a
-/// character of a script of three bytes, one of four, and LIKE's own
-/// characters.
+/// character of a script of three bytes, one of four, LIKE's own
+/// characters, and a word for each of the letters whose cases differ in
+/// Turkish, `i`, `ı`, `I` and `İ`.
 const WORD: &str = "(ARRAY['apple', 'Apple', 'APPLE', 'caf\u{e9}', 'CAF\u{c9}', 'cafe\u{301}', \
      'stra\u{df}e', 'STRASSE', 'na\u{ef}ve', '\u{65e5}\u{672c}', '\u{65e5}\u{672c}\u{8a9e}', \
-     '\u{1f600}', '\u{20ac}uro', 'zzz', 'a%b', '_'])[1 + floor(random() * 16)::int]";
+     '\u{1f600}', '\u{20ac}uro', 'zzz', 'a%b', '_', 'iki', '\u{131}l\u{131}k', 'IRMAK', \
+     '\u{130}ZM\u{130}R'])[1 + floor(random() * 20)::int]";
 
 /// A value of a column: NULL with `nulls`, an edge with `edges`, otherwise
 /// `common`; each expression calls `random()` afresh, left to right.
@@ -224,6 +228,22 @@ fn date() -> String {
     )
 }
 
+/// The SQL that creates the collation `name` of libc for `locale`: where
+/// the machine lacks the locale, of `C.UTF-8`, but in CI (`strict`), whose
+/// jobs make every locale the setup names, the setup fails instead, so that
+/// CI always tests the locale's own cases.
+fn libc_collation(name: &str, locale: &str, strict: bool) -> String {
+    let create = format!("CREATE COLLATION {name} (provider = libc, locale = '{locale}');");
+    if strict {
+        create
+    } else {
+        format!(
+            "DO $$ BEGIN {create} EXCEPTION WHEN OTHERS THEN \
+             CREATE COLLATION {name} (provider = libc, locale = 'C.UTF-8'); END $$;"
+        )
+    }
+}
+
 /// The SQL that drops and creates the tables with the data of `seed` and
 /// `rows` rows of `fact`, then analyzes them. One connection must run it
 /// in one piece: `setseed` holds for the session.
@@ -242,14 +262,11 @@ pub fn setup(seed: u64, rows: u32) -> String {
     let _ = writeln!(sql, "DROP TABLE IF EXISTS fact, dim, tiny, words;");
     let _ = writeln!(
         sql,
-        "DROP COLLATION IF EXISTS lc; DROP COLLATION IF EXISTS nd;"
+        "DROP COLLATION IF EXISTS lc; DROP COLLATION IF EXISTS tr; DROP COLLATION IF EXISTS nd;"
     );
-    let _ = writeln!(
-        sql,
-        "DO $$ BEGIN CREATE COLLATION lc (provider = libc, locale = 'en_US.UTF-8'); \
-         EXCEPTION WHEN OTHERS THEN CREATE COLLATION lc (provider = libc, locale = 'C.UTF-8'); \
-         END $$;"
-    );
+    let ci = std::env::var_os("GITHUB_ACTIONS").is_some();
+    let _ = writeln!(sql, "{}", libc_collation("lc", "en_US.UTF-8", ci));
+    let _ = writeln!(sql, "{}", libc_collation("tr", "tr_TR.UTF-8", ci));
     let _ = writeln!(
         sql,
         "CREATE COLLATION nd (provider = icu, locale = 'und-u-ks-level2', deterministic = false);"
@@ -351,5 +368,19 @@ mod tests {
             }
         }
         assert!(sql.contains("setseed(-0.999958)"));
+    }
+
+    /// A collation of libc falls back to `C.UTF-8` where its locale is
+    /// missing, but not in CI, where the setup fails instead.
+    #[test]
+    fn a_missing_locale_falls_back_but_in_ci() {
+        let create = "CREATE COLLATION tr (provider = libc, locale = 'tr_TR.UTF-8');";
+        let local = libc_collation("tr", "tr_TR.UTF-8", false);
+        assert!(
+            local.starts_with("DO $$ BEGIN ") && local.contains(create),
+            "{local}"
+        );
+        assert!(local.contains("locale = 'C.UTF-8'"), "{local}");
+        assert_eq!(libc_collation("tr", "tr_TR.UTF-8", true), create);
     }
 }
