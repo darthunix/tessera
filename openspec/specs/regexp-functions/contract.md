@@ -35,6 +35,11 @@ first, the crate computes its rows, but for the kinds named below, so
 that a fault cannot leave a taken pattern's rows to the core unseen.
 The kinds the step leaves to the core's function:
 
+- the patterns read without regard to case whose cases Tessera does
+  not give the crate: on PostgreSQL 18 under a collation of ICU, whose
+  mapping of one character it does not build there, and on every
+  release where the mapping gives a case that is not a character of
+  Unicode; every row of them;
 - the strings the crate gives up, past their own budget of work or as
   strings that a whole budget of a call, which the setting
   `tessera.regexp_call_budget` gives, does not finish alone;
@@ -54,11 +59,15 @@ The kinds the step leaves to the core's function:
   core's function, also for a value unpacked as a column of its one
   row, the comparison of builds with assertions aside, and report each
   with the steps that hold it: a string longer than the core takes, in
-  the replacement, the match and the filter, and results that pass one
-  allocation, in the replacement; report that neither keeps a count,
-  that no test reaches the rows sent for a string too long, and that
-  the kernels' test reaches the rows sent for results past one
-  allocation with a lowered limit, `regexp_word_budget` of
+  the replacement, the match and the filter; results that pass one
+  allocation, in the replacement; and the marks of an entry without
+  regard to case left to the core, for its collation's provider on
+  PostgreSQL 18 and for a case not of Unicode on every release, in the
+  filter, the match and the replacement; report that neither of the
+  first two keeps a count, that no test reaches the rows sent for a
+  string too long, and that the kernels' test reaches the rows sent for
+  results past one allocation with a lowered limit,
+  `regexp_word_budget` of
   `tessera_test_kernels_module_regexp_budget()`, by the fall of the
   rows the crate computed; a condition the rule does not name fails it
 

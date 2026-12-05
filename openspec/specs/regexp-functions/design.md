@@ -1391,11 +1391,16 @@ Refused:
 
 ## The rows the core computes for a taken pattern
 
-A pattern is **taken** when the crate has compiled it, after the
-core's function computed its first rows. The contract's rule "The
-crate computes a taken pattern" names each kind of row of a taken
-pattern that the core's function may still compute:
+A pattern is **taken** when the crate has compiled it, after the core's
+function computed its first rows, or, without regard to case, when the
+step does not give it to the crate for want of its cases, whatever its
+forms (see "The patterns whose cases Tessera does not give" below). The
+contract's rule "The crate computes a taken pattern" names each kind of
+row of a taken pattern that the core's function may still compute:
 
+- the patterns read without regard to case whose cases Tessera does not
+  give the crate, every row of them (see "The patterns whose cases
+  Tessera does not give" below);
 - the strings the crate gives up, past their own budget of work, or as
   strings that a whole budget of a call does not finish alone;
 - the words whose results pass one allocation: the rows of a word of
@@ -1487,6 +1492,97 @@ Refused:
   still break: the first match of a pattern of 32 groups over 256 MB
   takes some 50 s, past a cancel within seconds, so a budget of a call
   gives strings up anyway.
+
+### The patterns whose cases Tessera does not give
+
+PostgreSQL compiles a pattern **without regard to case** under the flag
+`i`, which `~*` and `!~*` and the flags of `regexp_replace`,
+`regexp_like` and `regexp_match` give. It folds the pattern by its
+collation's mapping of one character: each character the pattern folds
+stands for its lower and its upper case. Once `pg-regex` compiles such
+a pattern, it folds it so too, by rows of a character, its lower case
+and its upper case, that its caller gives, and gives PostgreSQL's
+answers under a collation whose cases are those rows (its contract's
+rule "PostgreSQL's answer or a refusal"). So the step that compiles an
+entry without regard to case builds those rows from the call's
+collation, for the pattern's characters and the 128 characters of
+ASCII, each with its cases by the core's mapping. Two marks of such an
+entry send every row of its pattern to the core's function, as the rows
+of a refused pattern go:
+
+- **PostgreSQL 18 under a collation of ICU.** PostgreSQL 19 and later
+  export the mapping of one character, `pg_towlower` and
+  `pg_towupper`, for every provider. PostgreSQL 18 keeps it static in
+  its engine of regular expressions (`regc_pg_locale.c`). The step
+  copies 18's few lines for the C character type, the builtin provider
+  and libc, over 18's exports and the fields of its `pg_locale_t`. The
+  mapping of ICU there is a call of ICU's library, which a module
+  reaches only by linking ICU, and string-bytes' contract forbids that
+  by its rule "No collation library of Tessera's own". So on 18 an
+  entry without regard to case under ICU is marked left to the core
+  when it is made.
+- **A case that is not a character of Unicode**, a surrogate or a value
+  past U+10FFFF, which a library of the system could give, though none
+  known does. On every release, the builder finds it when the entry
+  compiles and marks the entry left to the core, which answers by its
+  own sets; the crate never gets such a row.
+
+Such an entry counts as taken, whatever its forms, as the crate never
+reads them, so that the rule sees every row it sends to the core.
+
+It was: the crate compiled no pattern without regard to case. `~*` and
+`!~*` are not registered, and the step leaves every call of
+`regexp_replace` with flags other than empty and `g`, `i` among them,
+to the core's function before it looks up an entry (see "The core's
+function where the crate does not apply"). So no such pattern is taken,
+and the rule names no kind for it.
+
+It will be: once the step reads `i`, the crate computes every row of a
+pattern it takes without regard to case but the kinds the rule names,
+and the rule names one more, the patterns read without regard to case
+whose cases Tessera does not give the crate, every row of them. Its
+review reads the two marks in the filter, the match and the
+replacement; on PostgreSQL 19 and later the mark of a case not of
+Unicode alone is there. Until the step reads `i`, "The core's function
+where the crate does not apply" and "What we decided not to do"
+describe the code.
+
+Why the rule gains a kind: on 18 Tessera cannot give the crate the
+cases of a collation of ICU without breaking another contract's rule,
+and on any release it cannot give a case that is not a character, so
+the crate cannot compute those rows, and the words of before cannot
+hold for them.
+
+What it costs: on PostgreSQL 18 under ICU, every row of a pattern
+without regard to case is the core's, at the core's price, as before,
+with the step's small cost for each row it gives the core's function
+(see "The core's function where the crate does not apply"). A case not
+of Unicode is reached by no test, as no library known gives one, so the
+review alone holds its mark.
+
+What is kept: the rule's purpose. Every row the core computes for a
+pattern the crate takes is of a kind the rule names, and the marks are
+the entry's, made where the entry is made or compiled, so the review
+reads them in one place. The kind is counted: the kernels' test module
+is to read the rows the crate computed under each collation, by
+release, so a row that reaches the core in another way fails it. The
+rule's tests stay its checks, and that test joins them when it comes.
+
+Refused:
+
+- **No way of compiling without regard to case.** The rule would keep
+  its words, but every row of `~*`, `!~*` and the forms with `i` would
+  stay the core's, at the core's price.
+- **ICU linked into the kernels' module** on 18, to call its mapping:
+  against string-bytes' rule "No collation library of Tessera's own",
+  under which every comparison under a collation in a backend is made
+  by the one library the server loaded.
+- **No entry made for such a pattern**, its rows sent to the core's
+  function before the cache by the collation's provider. The rows of a
+  pattern the crate takes would reach the core with no entry to mark or
+  count them, out of the rule's sight, which is what the rule exists to
+  prevent; and a case not of Unicode is found only when the rows are
+  built, as the entry compiles.
 
 ## Where the code lives
 
