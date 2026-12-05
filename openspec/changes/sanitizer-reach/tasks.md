@@ -53,12 +53,13 @@ top.
 
 ## 6. Errors in the middle of a batch
 
-- [ ] 6.1 The injection point `tessera-batch` at each node's boundary of
-      a batch, and the test module that raises an error or an
-      interrupt at its Nth pass. Check: `make installcheck`
+- [x] 6.1 The injection point `tessera-batch` at the boundary of a
+      batch, in `tess_input_next`, `tess_output_publish` and the hash
+      join's rows, and the test module's callback that raises an error
+      at its Nth pass. Check: `make installcheck`
 - [ ] 6.2 The suite `batch_errors`, each of its queries with N from 1,
-      under both runs of the sanitizers; its expected output names each
-      node. Check: `make installcheck` under `asan` and
+      under both runs of the sanitizers; its expected output shows each
+      plan. Check: `make installcheck` under `asan` and
       `asan-every-chunk`
 
 ## 7. What the random queries ran

@@ -189,15 +189,31 @@ minutes, is left out.
 
 ### An injection point at the boundary of a batch
 
-Each node gets `INJECTION_POINT("tessera-batch", node)` where it returns
-a batch to its parent, so that its children hold their batches, the
-spill its files and Rust its tables when the point fires. The test
-module that arms it counts the passes and, at the Nth, raises an error
-or sets the interrupt the next `CHECK_FOR_INTERRUPTS` takes. A suite
-runs each of its queries in a loop of N from 1, each step in a
-subtransaction, until the query ends without the point firing; each
-step's error is the expected one, and the next query runs in the same
-session, so a resource left behind is found by the next.
+Every node with children takes its child's batches through
+`tess_input_next`, and every node hands its own out through
+`tess_output_publish`, so one injection point, `tessera-batch`, in
+both, stands at every boundary of every plan, from either side: in the
+pull, once the parent is done with the last batch and before the child
+gives the next; in the publish, once a node has made its next batch
+and before its parent, of Tessera or of the core, takes it. The second
+reaches a node's output after its input is done, as a sort's or a
+spilled grouping's, and the root's output to the core. The hash join
+serves its rows to a parent of the core without publishing them, so
+the point stands at each of those rounds too, which its spilled
+partitions and unmatched inner rows give after both children are done.
+The point's argument names the place, `pull`, `publish` or `rows`, and
+the suite tells at which places a query failed. The children
+hold their state, the spill its files and Rust its tables when it
+fires. The callback, in the test module of interrupts, counts the
+passes of its process, or of every process for a plan with workers,
+and raises an error at the Nth. The suite `batch_errors` runs each of
+its queries in a loop of N from 1, each step in a subtransaction, until
+the query ends with no pass left to fail, and gives the count of passes
+that failed and
+whether the run that ended gave the rows of a run with no error; the
+next query runs in the same session, so a resource left behind is
+found by the next. A cancel, which `interrupt_loops` already marks at
+the turns of loops through `tessera-loop`, is not repeated here.
 
 ### The runner counts what ran
 
@@ -231,7 +247,10 @@ gate; then the faults tried; then the runs that raise the reach.
   (the unreached sites and their reasons).
 - `.github/sanitizer-faults/*.patch`.
 - `.github/workflows/ci.yml`, `nightly.yml`.
-- `nodes/*.c` (the injection point), `test/tessera_batch_error_test.c`,
+- `runtime/input.c`, `runtime/output.c` and `nodes/hashjoin.c` (the
+  injection point),
+  `docs/runtime.md`,
+  `test/tessera_interrupt_test.c` (its callback),
   `test/sql/batch_errors.sql` and its expected output.
 - `tools/tessera-crosscheck/src`.
 

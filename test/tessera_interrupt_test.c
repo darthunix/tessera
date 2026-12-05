@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "fmgr.h"
+#include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "utils/builtins.h"
 #include "utils/injection_point.h"
@@ -20,6 +21,8 @@ PG_FUNCTION_INFO_V1(tessera_test_interrupt_turns);
 PG_FUNCTION_INFO_V1(tessera_test_interrupt_pieces);
 PG_FUNCTION_INFO_V1(tessera_test_interrupt_piece_calls);
 PG_FUNCTION_INFO_V1(tessera_test_interrupt_after_pieces);
+PG_FUNCTION_INFO_V1(tessera_test_batch_error);
+PG_FUNCTION_INFO_V1(tessera_test_batch_sides);
 
 /* The probe's call that asks to cancel, 0 for none, and its calls so far. */
 static int32 interrupt_at = 0;
@@ -231,4 +234,92 @@ Datum
 tessera_test_interrupt_after_pieces(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_INT32(after_pieces);
+}
+
+/*
+ * The pass of the injection point "tessera-batch", a pull, a publish or
+ * a join's round of rows, at which its callback raises an error, counted
+ * in backend pid or, for 0, in every process, each process its own
+ * passes.
+ */
+typedef struct BatchWatch
+{
+	int			pid;
+	int32		error_at;
+} BatchWatch;
+
+/* The passes of the point since the watch was set, in this process. */
+static int32 passes = 0;
+
+/*
+ * The sides of the point, its argument, at whose passes this process
+ * raised an error since tessera_test_batch_sides last told them.
+ */
+static const char *const batch_sides[] = {"pull", "publish", "rows"};
+static bool batch_failed[lengthof(batch_sides)];
+
+PGDLLEXPORT void tessera_test_batch_pass(const char *name, const void *private_data,
+										 void *arg);
+
+/* The callback of "tessera-batch": an error at the pass watched. */
+void
+tessera_test_batch_pass(const char *name, const void *private_data, void *arg)
+{
+	const BatchWatch *watch = private_data;
+
+	if (watch->pid != 0 && watch->pid != MyProcPid)
+		return;
+	if (++passes != watch->error_at)
+		return;
+	for (int side = 0; side < lengthof(batch_sides); side++)
+		if (arg != NULL && strcmp(arg, batch_sides[side]) == 0)
+			batch_failed[side] = true;
+	ereport(ERROR,
+			(errcode(ERRCODE_RAISE_EXCEPTION),
+			 errmsg("an error at pass %d of a boundary of a batch", passes)));
+}
+
+/*
+ * The sides of the point at whose passes this backend raised an error
+ * since the last call, in the order of batch_sides, joined by ", "; the
+ * next call starts afresh.
+ */
+Datum
+tessera_test_batch_sides(PG_FUNCTION_ARGS)
+{
+	StringInfoData sides;
+
+	initStringInfo(&sides);
+	for (int side = 0; side < lengthof(batch_sides); side++)
+	{
+		if (batch_failed[side])
+			appendStringInfo(&sides, "%s%s", sides.len > 0 ? ", " : "",
+							 batch_sides[side]);
+		batch_failed[side] = false;
+	}
+	PG_RETURN_TEXT_P(cstring_to_text(sides.data));
+}
+
+/*
+ * Raise an error at the pass error_at of "tessera-batch" from now on, in
+ * this backend or, with everywhere, in every process, counting the
+ * passes afresh; with error_at 0, no longer. The callback is loaded from
+ * module, this module's file without its suffix.
+ */
+Datum
+tessera_test_batch_error(PG_FUNCTION_ARGS)
+{
+	BatchWatch	watch = {
+		.pid = PG_GETARG_BOOL(2) ? 0 : MyProcPid,
+		.error_at = PG_GETARG_INT32(1),
+	};
+
+	InjectionPointDetach("tessera-batch");
+	passes = 0;
+	if (watch.error_at == 0)
+		PG_RETURN_VOID();
+	InjectionPointAttach("tessera-batch",
+						 module_from_pkglib(text_to_cstring(PG_GETARG_TEXT_PP(0))),
+						 "tessera_test_batch_pass", &watch, sizeof(watch));
+	PG_RETURN_VOID();
 }

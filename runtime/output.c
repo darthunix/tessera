@@ -2,6 +2,7 @@
 
 #include "executor/executor.h"
 #include "executor/instrument.h"
+#include "utils/injection_point.h"
 #include "utils/memutils.h"
 
 #include "tessera/runtime.h"
@@ -156,6 +157,14 @@ tess_output_publish(TessOutput *output, TessBatch *batch)
 	first = tess_row_mask_next(&batch->rows, -1);
 	if (first < 0)
 		elog(ERROR, "Tessera output cannot publish an empty selection");
+	/*
+	 * The boundary of a batch from the child's side: the next batch made,
+	 * the last one perhaps still held, for a parent of Tessera or of the
+	 * core. The point of the pull (tess_input_next), so that a test's
+	 * error comes in a node's output too, where its input is done, as a
+	 * sort's or a spilled grouping's, and below a parent of the core.
+	 */
+	INJECTION_POINT("tessera-batch", "publish");
 	recycle(output, true);
 	output->columns_ready = false;
 	output->ops->publish_batch(output->binding, batch);

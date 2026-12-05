@@ -58,11 +58,13 @@ tried, and raises it where it is low.
   `debug_discard_caches=1`, so that a pointer kept into a cache the
   core drops is read after it is freed.
 - **Errors in the middle of a batch.** An injection point at the
-  boundary of a batch in each node raises an error, or a cancel, at its
-  Nth pass. A suite of its own runs a set of the suites' queries with N
-  from 1 up to where the query ends, under the sanitizers, so that
-  every node's cleanup after an error runs while Rust's memory and
-  files are held.
+  boundary of a batch, in the runtime's pull of a child's batch and its
+  publish of a node's own, raises an error at its Nth pass. A
+  suite of its own runs queries over every kind of node, spilling and
+  in workers, with N from 1 up to where the query ends, under the
+  sanitizers, so that every node's cleanup after an error runs while
+  Rust's memory and files are held. A cancel at a loop's turn is the
+  suite `interrupt_loops`' already.
 - **The random queries count what ran.** The runner records, from
   `EXPLAIN ANALYZE`, each node with its path (native or Datum), its
   spills, its workers and its rescans; draws more of what a night drew
