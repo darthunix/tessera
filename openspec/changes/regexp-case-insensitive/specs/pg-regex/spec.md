@@ -31,7 +31,9 @@ with `i`.
 - **THEN** the match, the bounds of every group and the strings
   replaced are those PostgreSQL gives with the flag `i` under that
   collation, read from its corpus of answers
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_worlds_of_case`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Case written by hand, and past the corpus
 - **WHEN** a list written by hand is matched without regard to case
@@ -46,7 +48,12 @@ with `i`.
   ICU's and libc's collations for a language, a Turkish one among them
 - **THEN** the answers are PostgreSQL's under each collation, and
   `[ǅ-ǅ]` is refused
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`;
+  `.github/workflows/nightly.yml::--icu-locale en-US`;
+  `.github/workflows/nightly.yml::--libc-locale tr_TR.UTF-8`
 
 #### Scenario: Case as the model
 - **WHEN** patterns of the forms, drawn at random past the small world,

@@ -2,6 +2,7 @@
 //! every pattern and string of the small worlds and of the list written
 //! by hand, written into the files the crate's tests read.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -10,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use postgres::Client;
 
 use crate::forms::{
-    answers_world, recognize, recognize_without_groups, replacement_world, tests_world,
+    answers_world, case_world, recognize, recognize_without_groups, replacement_world, tests_world,
 };
 use crate::hand;
 
@@ -43,6 +44,17 @@ pub const EVERY_LENGTH: usize = 3;
 /// The starts every match of the world is replaced from, counted in
 /// characters from 1; it is searched from every start.
 const EVERY_STARTS: [i32; 2] = [1, 2];
+/// The strings of a world of case of one character.
+pub const CASE_LETTERS: &[&str] = &[
+    "a", "A", "é", "É", "s", "S", "ſ", "k", "\u{212A}", "ǅ", "ǆ", "Ǆ", "σ", "ς", "Σ",
+];
+/// The characters of its strings of two, every pair of them.
+pub const CASE_PAIRED: &[&str] = &["a", "A", "ſ", "S", "ǅ", "ǆ"];
+/// The case given to a character the probe finds no case of among the
+/// characters it asks about, in both places: a character of the Private
+/// Use Area that no string compared holds, so that the character's class
+/// matches none of them, as PostgreSQL's does not.
+pub const NO_CASE: char = '\u{E000}';
 
 /// How many patterns a query of verdicts takes.
 const CHUNK: usize = 20_000;
@@ -110,28 +122,68 @@ pub enum Verdict {
     TooComplex,
 }
 
+/// How PostgreSQL is asked about a pattern: under a collation of the
+/// strings, `default` the database's, and with the flag `i` beside those
+/// of the call or without it.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+    pub collation: &'a str,
+    pub case_insensitive: bool,
+}
+
+impl Asked<'_> {
+    /// With regard to case, under the database's collation.
+    pub const PLAIN: Asked<'static> = Asked {
+        collation: "default",
+        case_insensitive: false,
+    };
+
+    /// The SQL of `string` under the collation.
+    pub fn collated(&self, string: &str) -> String {
+        format!("{string} COLLATE {}", identifier(self.collation))
+    }
+
+    /// The literal of the flags beside those of the call: `i` without
+    /// regard to case, else none.
+    pub fn flags(&self) -> &'static str {
+        if self.case_insensitive {
+            "'i'::text"
+        } else {
+            "''::text"
+        }
+    }
+}
+
+/// `name` quoted as an identifier of SQL.
+fn identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
 /// Defines the session's function of verdicts: the empty string when the
-/// pattern compiles as `regexp_replace` without flags compiles it, else
-/// the error's text.
-pub fn verdicts_function(client: &mut Client) -> Result<()> {
-    client.batch_execute(
-        "CREATE FUNCTION pg_temp.verdict(p text) RETURNS text LANGUAGE plpgsql AS $$
+/// pattern compiles as `regexp_replace` compiles it with the given flags
+/// under `collation`, else the error's text.
+pub fn verdicts_function(client: &mut Client, collation: &str) -> Result<()> {
+    client.batch_execute(&format!(
+        "CREATE FUNCTION pg_temp.verdict(p text, f text) RETURNS text LANGUAGE plpgsql AS $$
          BEGIN
-             PERFORM regexp_replace('', p, '');
+             PERFORM regexp_replace('' COLLATE {}, p, '', f);
              RETURN '';
          EXCEPTION WHEN invalid_regular_expression THEN
              RETURN SQLERRM;
          END $$",
-    )?;
+        identifier(collation)
+    ))?;
     Ok(())
 }
 
-pub fn verdicts(client: &mut Client, patterns: &[String]) -> Result<Vec<Verdict>> {
+/// PostgreSQL's verdict on each of `patterns` compiled with the flags of
+/// the same place in `flags`.
+pub fn verdicts(client: &mut Client, patterns: &[String], flags: &[&str]) -> Result<Vec<Verdict>> {
     let mut all = Vec::with_capacity(patterns.len());
-    for chunk in patterns.chunks(CHUNK) {
+    for (chunk, flags) in patterns.chunks(CHUNK).zip(flags.chunks(CHUNK)) {
         let rows = client.query(
-            "SELECT pg_temp.verdict(p) FROM unnest($1::text[]) WITH ORDINALITY AS t(p, i) ORDER BY i",
-            &[&chunk],
+            "SELECT pg_temp.verdict(p, f) FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS t(p, f, i) ORDER BY i",
+            &[&chunk, &flags],
         )?;
         for (row, pattern) in rows.iter().zip(chunk) {
             let message: String = row.get(0);
@@ -158,18 +210,20 @@ fn byte(text: &str, index: usize) -> usize {
         .map_or(text.len(), |(at, _)| at)
 }
 
-/// The answers of `pattern` over `strings`: for each, `-` without a
-/// match, else the bounds in bytes of the match and of each group,
-/// `start,end` joined by `;`.
+/// The answers of `pattern` over `strings`, asked as `asked` says: for
+/// each, `-` without a match, else the bounds in bytes of the match and
+/// of each group, `start,end` joined by `;`.
 pub fn answers(
     client: &mut Client,
     pattern: &str,
     groups: usize,
     strings: &[String],
+    asked: Asked,
 ) -> Result<Vec<String>> {
+    let (s, flags) = (asked.collated("s"), asked.flags());
     let columns: Vec<String> = (0..=groups)
         .flat_map(|group| {
-            [0, 1].map(|end| format!("regexp_instr(s, $1, 1, 1, {end}, '', {group})"))
+            [0, 1].map(|end| format!("regexp_instr({s}, $1, 1, 1, {end}, {flags}, {group})"))
         })
         .collect();
     let query = format!(
@@ -214,25 +268,28 @@ fn written(pattern: &str, string: &str, places: &[i32]) -> Result<String> {
 }
 
 /// Every match of `pattern` in each of `cases`, a string and the start
-/// PostgreSQL counts in characters from 1: `-` without one, else each
-/// match as [`answers`] writes one, joined by spaces. The bounds of
-/// match `N` and of its groups are asked of `regexp_instr(s, p, start,
-/// N, ...)` for each `N` until it gives 0: up to one past the count
-/// `regexp_count` gives, which the loop of both finds.
+/// PostgreSQL counts in characters from 1, asked as `asked` says: `-`
+/// without one, else each match as [`answers`] writes one, joined by
+/// spaces. The bounds of match `N` and of its groups are asked of
+/// `regexp_instr(s, p, start, N, ...)` for each `N` until it gives 0: up
+/// to one past the count `regexp_count` gives, which the loop of both
+/// finds.
 pub fn every_answers(
     client: &mut Client,
     pattern: &str,
     groups: usize,
     cases: &[(String, i32)],
+    asked: Asked,
 ) -> Result<Vec<String>> {
+    let (s, flags) = (asked.collated("s"), asked.flags());
     let columns: Vec<String> = (0..=groups)
         .flat_map(|group| {
-            [0, 1].map(|end| format!("regexp_instr(s, $1, st, n, {end}, '', {group})"))
+            [0, 1].map(|end| format!("regexp_instr({s}, $1, st, n, {end}, {flags}, {group})"))
         })
         .collect();
     // The places of every `N` in one array, `N` after `N`.
     let query = format!(
-        "SELECT ARRAY(SELECT x FROM generate_series(1, regexp_count(s, $1, st) + 1) AS n, \
+        "SELECT ARRAY(SELECT x FROM generate_series(1, regexp_count({s}, $1, st, {flags}) + 1) AS n, \
          unnest(ARRAY[{}]) WITH ORDINALITY AS u(x, k) ORDER BY n, k) \
          FROM unnest($2::text[], $3::int[]) WITH ORDINALITY AS t(s, st, i) ORDER BY i",
         columns.join(", ")
@@ -281,22 +338,25 @@ fn replaced(
 }
 
 /// The strings `regexp_replace(s, pattern, replacement, start, 0)`
-/// returns for each of `cases`, a string and a start: every match from
-/// the character `start` on replaced.
+/// returns for each of `cases`, a string and a start, asked as `asked`
+/// says: every match from the character `start` on replaced.
 pub fn replaced_every(
     client: &mut Client,
     pattern: &str,
     replacement: &str,
     cases: &[(String, i32)],
+    asked: Asked,
 ) -> Result<Vec<String>> {
     let (strings, starts): (Vec<&str>, Vec<i32>) = cases
         .iter()
         .map(|(string, start)| (string.as_str(), *start))
         .unzip();
-    let rows = client.query(
-        "SELECT regexp_replace(s, $1, $3, st, 0) FROM unnest($2::text[], $4::int[]) WITH ORDINALITY AS t(s, st, i) ORDER BY i",
-        &[&pattern, &strings, &replacement, &starts],
-    )?;
+    let query = format!(
+        "SELECT regexp_replace({}, $1, $3, st, 0, {}) FROM unnest($2::text[], $4::int[]) WITH ORDINALITY AS t(s, st, i) ORDER BY i",
+        asked.collated("s"),
+        asked.flags()
+    );
+    let rows = client.query(&query, &[&pattern, &strings, &replacement, &starts])?;
     Ok(rows.iter().map(|row| row.get(0)).collect())
 }
 
@@ -325,7 +385,7 @@ fn world(tokens: &[&str], length: usize) -> Vec<String> {
 /// Writes the files of the corpus into `out`, all of them once every
 /// answer is in.
 pub fn write(client: &mut Client, out: &Path) -> Result<()> {
-    verdicts_function(client)?;
+    verdicts_function(client, Asked::PLAIN.collation)?;
     let files = [
         (
             "refusals-characters.txt",
@@ -340,6 +400,15 @@ pub fn write(client: &mut Client, out: &Path) -> Result<()> {
         ("replacements.txt", replacements_file(client)?),
         ("every-match.txt", every_file(client)?),
         ("hand.txt", hand_file(client)?),
+        ("case-c.txt", case_file(client, hand::COLLATIONS[0])?),
+        (
+            "case-pg_c_utf8.txt",
+            case_file(client, hand::COLLATIONS[1])?,
+        ),
+        (
+            "case-und-x-icu.txt",
+            case_file(client, hand::COLLATIONS[2])?,
+        ),
     ];
     fs::create_dir_all(out)?;
     for (name, text) in files {
@@ -357,7 +426,7 @@ pub fn write(client: &mut Client, out: &Path) -> Result<()> {
 /// caller that asks for none, so its verdict is one for both readings.
 fn refusals(client: &mut Client, tokens: &[&str], length: usize) -> Result<String> {
     let patterns = strings(tokens, length);
-    let verdicts = verdicts(client, &patterns)?;
+    let verdicts = verdicts(client, &patterns, &vec![""; patterns.len()])?;
     let mut letters = String::with_capacity(patterns.len());
     for (pattern, verdict) in patterns.iter().zip(&verdicts) {
         let taken = recognize(pattern).is_some();
@@ -433,7 +502,7 @@ fn matches_file(
             bail!("{pattern:?} of the world is not of its forms");
         };
         text.push_str(&escape(&pattern));
-        for answer in answers(client, &pattern, groups, &strings)? {
+        for answer in answers(client, &pattern, groups, &strings, Asked::PLAIN)? {
             text.push('\t');
             text.push_str(&answer);
         }
@@ -498,7 +567,7 @@ fn every_file(client: &mut Client) -> Result<String> {
         };
         text.push_str("match\t");
         text.push_str(&escape(&pattern));
-        for answer in every_answers(client, &pattern, groups, &cases)? {
+        for answer in every_answers(client, &pattern, groups, &cases, Asked::PLAIN)? {
             text.push('\t');
             text.push_str(&answer);
         }
@@ -515,7 +584,7 @@ fn every_file(client: &mut Client) -> Result<String> {
                     .iter()
                     .map(|string| (string.clone(), start))
                     .collect();
-                for string in replaced_every(client, &pattern, replacement, &from)? {
+                for string in replaced_every(client, &pattern, replacement, &from, Asked::PLAIN)? {
                     text.push('\t');
                     text.push_str(&escape(&string));
                 }
@@ -534,7 +603,16 @@ fn every_file(client: &mut Client) -> Result<String> {
 /// `tests.txt`; a line `every`, then a pattern, a string, a start and
 /// every match, as `every-match.txt` writes them; a line
 /// `replace-every`, then a pattern, a string, a start, a replacement and
-/// the string with every match from the start replaced.
+/// the string with every match from the start replaced. Then, under each
+/// collation of [`hand::COLLATIONS`], without regard to case: a line
+/// `cases` for each row of the cases derived among the characters of the
+/// list without regard to case and of ASCII, the collation and the row as
+/// [`case_rows`] writes it; a line `match-i`, then the collation, a
+/// pattern, a string and the answer with the flag `i`; a line
+/// `replace-i`, then the collation, a pattern, a string, a replacement
+/// and the string with every match replaced, as with the flags `gi`; and
+/// a line `refuse-i`, then the collation, the pattern the crate refuses,
+/// a string and PostgreSQL's answer, kept for the change that takes it.
 fn hand_file(client: &mut Client) -> Result<String> {
     let mut text = header("the list written by hand", &[]);
     for pattern in hand::REFUSED {
@@ -544,7 +622,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
         let Some(groups) = recognize(pattern) else {
             bail!("{pattern:?} of the list is not of the forms");
         };
-        let answers = answers(client, pattern, groups, &strings)?;
+        let answers = answers(client, pattern, groups, &strings, Asked::PLAIN)?;
         for (string, answer) in strings.iter().zip(&answers) {
             writeln!(
                 text,
@@ -571,7 +649,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
         if !recognize_without_groups(&pattern) {
             bail!("{pattern:?} of the list is not of the forms of a test");
         }
-        let answers = answers(client, &pattern, 0, &strings)?;
+        let answers = answers(client, &pattern, 0, &strings, Asked::PLAIN)?;
         for (string, answer) in strings.iter().zip(&answers) {
             writeln!(
                 text,
@@ -585,7 +663,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
         let Some(groups) = recognize(pattern) else {
             bail!("{pattern:?} of the list is not of the forms");
         };
-        let answers = every_answers(client, pattern, groups, &cases)?;
+        let answers = every_answers(client, pattern, groups, &cases, Asked::PLAIN)?;
         for ((string, start), answer) in cases.iter().zip(&answers) {
             writeln!(
                 text,
@@ -595,7 +673,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
             )?;
         }
         for replacement in hand::EVERY {
-            let replaced = replaced_every(client, pattern, replacement, &cases)?;
+            let replaced = replaced_every(client, pattern, replacement, &cases, Asked::PLAIN)?;
             for ((string, start), result) in cases.iter().zip(&replaced) {
                 writeln!(
                     text,
@@ -608,5 +686,236 @@ fn hand_file(client: &mut Client) -> Result<String> {
             }
         }
     }
+    let list = hand::case_insensitive();
+    let (refused, refused_strings) = hand::CASE_REFUSED;
+    let refused_strings: Vec<String> = refused_strings.iter().map(|&s| s.into()).collect();
+    let characters: BTreeSet<char> = list
+        .iter()
+        .flat_map(|(pattern, strings)| {
+            pattern
+                .chars()
+                .chain(strings.iter().flat_map(|s| s.chars()))
+        })
+        .chain(refused.chars())
+        .chain(refused_strings.iter().flat_map(|s| s.chars()))
+        .collect();
+    for collation in hand::COLLATIONS {
+        let rows = derived_cases(client, collation, &characters)?;
+        for row in case_rows(&rows) {
+            writeln!(text, "cases\t{collation}\t{row}")?;
+        }
+        let asked = Asked {
+            collation,
+            case_insensitive: true,
+        };
+        for (pattern, strings) in &list {
+            let Some(groups) = recognize(pattern) else {
+                bail!("{pattern:?} of the list is not of the forms");
+            };
+            let answers = answers(client, pattern, groups, strings, asked)?;
+            for (string, answer) in strings.iter().zip(&answers) {
+                writeln!(
+                    text,
+                    "match-i\t{collation}\t{}\t{}\t{answer}",
+                    escape(pattern),
+                    escape(string)
+                )?;
+            }
+            let from: Vec<(String, i32)> = strings.iter().map(|s| (s.clone(), 1)).collect();
+            for replacement in hand::EVERY {
+                let replaced = replaced_every(client, pattern, replacement, &from, asked)?;
+                for (string, result) in strings.iter().zip(&replaced) {
+                    writeln!(
+                        text,
+                        "replace-i\t{collation}\t{}\t{}\t{}\t{}",
+                        escape(pattern),
+                        escape(string),
+                        escape(replacement),
+                        escape(result)
+                    )?;
+                }
+            }
+        }
+        let answers = answers(client, refused, 0, &refused_strings, asked)?;
+        for (string, answer) in refused_strings.iter().zip(&answers) {
+            writeln!(
+                text,
+                "refuse-i\t{collation}\t{}\t{}\t{answer}",
+                escape(refused),
+                escape(string)
+            )?;
+        }
+    }
     Ok(text)
+}
+
+/// The cases of `characters` and of ASCII but U+0000 under `collation`,
+/// as PostgreSQL's compiler folds a pattern with the flag `i`, derived by
+/// the quoted probe: `regexp_like(d COLLATE x, c, 'iq')` asks whether the
+/// character `d` lies in the cases of the pattern of the one character
+/// `c`, read as a literal, for each pair of them. Rows of a character,
+/// its lower and its upper case, ascending, as `pg_regex::Cases` takes
+/// them, each made by [`case_row`] from the characters found.
+pub fn derived_cases(
+    client: &mut Client,
+    collation: &str,
+    characters: &BTreeSet<char>,
+) -> Result<Vec<(char, char, char)>> {
+    let asked: BTreeSet<char> = ('\u{1}'..='\u{7f}')
+        .chain(characters.iter().copied().filter(|&c| c != '\0'))
+        .collect();
+    if asked.contains(&NO_CASE) {
+        bail!("the character {NO_CASE:?} of no case is among those compared");
+    }
+    let texts: Vec<String> = asked.iter().map(char::to_string).collect();
+    let query = format!(
+        "SELECT c, array_agg(d) FILTER (WHERE regexp_like(d COLLATE {}, c, 'iq')) \
+         FROM unnest($1::text[]) AS a(c), unnest($1::text[]) AS b(d) GROUP BY c",
+        identifier(collation)
+    );
+    let mut rows = Vec::with_capacity(texts.len());
+    for row in client.query(&query, &[&texts])? {
+        let c: String = row.get(0);
+        let found: Option<Vec<String>> = row.get(1);
+        let found: Vec<char> = found
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|d| d.chars())
+            .collect();
+        let Some(c) = c.chars().next() else {
+            bail!("an empty character");
+        };
+        let Some(row) = case_row(c, found.clone()) else {
+            bail!("{c:?} under {collation}: more than two cases {found:?}");
+        };
+        rows.push(row);
+    }
+    rows.sort_unstable();
+    Ok(rows)
+}
+
+/// The row of `c` from the characters the probe found in its cases: two,
+/// the lower case the one that is lower case in Unicode, as the crate
+/// reads them as one set; one, that one twice; none, [`NO_CASE`] twice.
+/// None for more than two, which PostgreSQL's `allcases` never gives.
+fn case_row(c: char, mut found: Vec<char>) -> Option<(char, char, char)> {
+    found.sort_unstable_by_key(|&d| (!d.is_lowercase(), d));
+    match found[..] {
+        [] => Some((c, NO_CASE, NO_CASE)),
+        [one] => Some((c, one, one)),
+        [lower, upper] => Some((c, lower, upper)),
+        _ => None,
+    }
+}
+
+/// The rows of `rows` as the corpus writes them: the character, its lower
+/// and its upper case as code points in hex, joined by tabs, so that no
+/// character of control is written as it is.
+pub fn case_rows(rows: &[(char, char, char)]) -> Vec<String> {
+    rows.iter()
+        .map(|&(c, lower, upper)| {
+            format!(
+                "{:04X}\t{:04X}\t{:04X}",
+                u32::from(c),
+                u32::from(lower),
+                u32::from(upper)
+            )
+        })
+        .collect()
+}
+
+/// The strings of a world of case: the empty string, each of
+/// [`CASE_LETTERS`], and every pair of [`CASE_PAIRED`].
+pub fn case_strings() -> Vec<String> {
+    let mut all = vec![String::new()];
+    all.extend(CASE_LETTERS.iter().map(|&letter| letter.to_string()));
+    for first in CASE_PAIRED {
+        all.extend(CASE_PAIRED.iter().map(|second| format!("{first}{second}")));
+    }
+    all
+}
+
+/// A file of a world of case under `collation`: a line `collation`; a
+/// line `strings`, the strings of the world joined by tabs; a line
+/// `cases` for each row of the cases derived among the characters of the
+/// world and of ASCII, as [`case_rows`] writes it; then, for each pattern
+/// of the world, a line `match`, the pattern and the answer with the flag
+/// `i` on each string, and a line `replace`, the pattern and the string
+/// `regexp_replace` returns for each string with the flags `gi` and the
+/// replacement `[\&]`.
+fn case_file(client: &mut Client, collation: &str) -> Result<String> {
+    let strings = case_strings();
+    let patterns = case_world();
+    let characters: BTreeSet<char> = patterns
+        .iter()
+        .chain(&strings)
+        .flat_map(|text| text.chars())
+        .collect();
+    let rows = derived_cases(client, collation, &characters)?;
+    let mut text = header(
+        &format!("the world of case under the collation {collation}"),
+        &[
+            format!("collation\t{collation}"),
+            format!(
+                "strings\t{}",
+                strings
+                    .iter()
+                    .map(|s| escape(s))
+                    .collect::<Vec<_>>()
+                    .join("\t")
+            ),
+        ],
+    );
+    for row in case_rows(&rows) {
+        writeln!(text, "cases\t{row}")?;
+    }
+    let asked = Asked {
+        collation,
+        case_insensitive: true,
+    };
+    let from: Vec<(String, i32)> = strings.iter().map(|s| (s.clone(), 1)).collect();
+    for pattern in patterns {
+        let Some(groups) = recognize(&pattern) else {
+            bail!("{pattern:?} of the world is not of its forms");
+        };
+        text.push_str("match\t");
+        text.push_str(&escape(&pattern));
+        for answer in answers(client, &pattern, groups, &strings, asked)? {
+            text.push('\t');
+            text.push_str(&answer);
+        }
+        text.push_str("\nreplace\t");
+        text.push_str(&escape(&pattern));
+        for string in replaced_every(client, &pattern, r"[\&]", &from, asked)? {
+            text.push('\t');
+            text.push_str(&escape(&string));
+        }
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_from_the_cases_found() {
+        assert_eq!(case_row('a', vec!['A', 'a']), Some(('a', 'a', 'A')));
+        assert_eq!(case_row('ǅ', vec!['Ǆ', 'ǆ']), Some(('ǅ', 'ǆ', 'Ǆ')));
+        assert_eq!(case_row('.', vec!['.']), Some(('.', '.', '.')));
+        assert_eq!(case_row('ǅ', vec![]), Some(('ǅ', NO_CASE, NO_CASE)));
+        assert_eq!(case_row('a', vec!['a', 'A', 'b']), None);
+        assert_eq!(
+            case_rows(&[('\t', '\t', '\t'), ('ſ', 'ſ', 'S')]),
+            ["0009\t0009\t0009", "017F\t017F\t0053"]
+        );
+    }
+
+    #[test]
+    fn the_strings_of_a_world_of_case() {
+        let strings = case_strings();
+        assert_eq!(strings.len(), 52);
+        assert!(strings.iter().all(|s| !s.contains(NO_CASE)));
+    }
 }

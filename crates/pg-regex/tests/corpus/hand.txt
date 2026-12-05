@@ -4822,3 +4822,3603 @@ replace-every	([a-z]*)([0-9])	12	1	<\\1>	<><>
 replace-every	([a-z]*)([0-9])	12	2	<\\1>	1<>
 replace-every	([a-z]*)([0-9])	12	3	<\\1>	12
 replace-every	([a-z]*)([0-9])	12	4	<\\1>	12
+cases	C	0001	0001	0001
+cases	C	0002	0002	0002
+cases	C	0003	0003	0003
+cases	C	0004	0004	0004
+cases	C	0005	0005	0005
+cases	C	0006	0006	0006
+cases	C	0007	0007	0007
+cases	C	0008	0008	0008
+cases	C	0009	0009	0009
+cases	C	000A	000A	000A
+cases	C	000B	000B	000B
+cases	C	000C	000C	000C
+cases	C	000D	000D	000D
+cases	C	000E	000E	000E
+cases	C	000F	000F	000F
+cases	C	0010	0010	0010
+cases	C	0011	0011	0011
+cases	C	0012	0012	0012
+cases	C	0013	0013	0013
+cases	C	0014	0014	0014
+cases	C	0015	0015	0015
+cases	C	0016	0016	0016
+cases	C	0017	0017	0017
+cases	C	0018	0018	0018
+cases	C	0019	0019	0019
+cases	C	001A	001A	001A
+cases	C	001B	001B	001B
+cases	C	001C	001C	001C
+cases	C	001D	001D	001D
+cases	C	001E	001E	001E
+cases	C	001F	001F	001F
+cases	C	0020	0020	0020
+cases	C	0021	0021	0021
+cases	C	0022	0022	0022
+cases	C	0023	0023	0023
+cases	C	0024	0024	0024
+cases	C	0025	0025	0025
+cases	C	0026	0026	0026
+cases	C	0027	0027	0027
+cases	C	0028	0028	0028
+cases	C	0029	0029	0029
+cases	C	002A	002A	002A
+cases	C	002B	002B	002B
+cases	C	002C	002C	002C
+cases	C	002D	002D	002D
+cases	C	002E	002E	002E
+cases	C	002F	002F	002F
+cases	C	0030	0030	0030
+cases	C	0031	0031	0031
+cases	C	0032	0032	0032
+cases	C	0033	0033	0033
+cases	C	0034	0034	0034
+cases	C	0035	0035	0035
+cases	C	0036	0036	0036
+cases	C	0037	0037	0037
+cases	C	0038	0038	0038
+cases	C	0039	0039	0039
+cases	C	003A	003A	003A
+cases	C	003B	003B	003B
+cases	C	003C	003C	003C
+cases	C	003D	003D	003D
+cases	C	003E	003E	003E
+cases	C	003F	003F	003F
+cases	C	0040	0040	0040
+cases	C	0041	0061	0041
+cases	C	0042	0062	0042
+cases	C	0043	0063	0043
+cases	C	0044	0064	0044
+cases	C	0045	0065	0045
+cases	C	0046	0066	0046
+cases	C	0047	0067	0047
+cases	C	0048	0068	0048
+cases	C	0049	0069	0049
+cases	C	004A	006A	004A
+cases	C	004B	006B	004B
+cases	C	004C	006C	004C
+cases	C	004D	006D	004D
+cases	C	004E	006E	004E
+cases	C	004F	006F	004F
+cases	C	0050	0070	0050
+cases	C	0051	0071	0051
+cases	C	0052	0072	0052
+cases	C	0053	0073	0053
+cases	C	0054	0074	0054
+cases	C	0055	0075	0055
+cases	C	0056	0076	0056
+cases	C	0057	0077	0057
+cases	C	0058	0078	0058
+cases	C	0059	0079	0059
+cases	C	005A	007A	005A
+cases	C	005B	005B	005B
+cases	C	005C	005C	005C
+cases	C	005D	005D	005D
+cases	C	005E	005E	005E
+cases	C	005F	005F	005F
+cases	C	0060	0060	0060
+cases	C	0061	0061	0041
+cases	C	0062	0062	0042
+cases	C	0063	0063	0043
+cases	C	0064	0064	0044
+cases	C	0065	0065	0045
+cases	C	0066	0066	0046
+cases	C	0067	0067	0047
+cases	C	0068	0068	0048
+cases	C	0069	0069	0049
+cases	C	006A	006A	004A
+cases	C	006B	006B	004B
+cases	C	006C	006C	004C
+cases	C	006D	006D	004D
+cases	C	006E	006E	004E
+cases	C	006F	006F	004F
+cases	C	0070	0070	0050
+cases	C	0071	0071	0051
+cases	C	0072	0072	0052
+cases	C	0073	0073	0053
+cases	C	0074	0074	0054
+cases	C	0075	0075	0055
+cases	C	0076	0076	0056
+cases	C	0077	0077	0057
+cases	C	0078	0078	0058
+cases	C	0079	0079	0059
+cases	C	007A	007A	005A
+cases	C	007B	007B	007B
+cases	C	007C	007C	007C
+cases	C	007D	007D	007D
+cases	C	007E	007E	007E
+cases	C	007F	007F	007F
+cases	C	00C9	00C9	00C9
+cases	C	00E9	00E9	00E9
+cases	C	0130	0130	0130
+cases	C	0131	0131	0131
+cases	C	017F	017F	017F
+cases	C	01C4	01C4	01C4
+cases	C	01C5	01C5	01C5
+cases	C	01C6	01C6	01C6
+cases	C	03A3	03A3	03A3
+cases	C	03C2	03C2	03C2
+cases	C	03C3	03C3	03C3
+cases	C	041F	041F	041F
+cases	C	0435	0435	0435
+cases	C	0438	0438	0438
+cases	C	043C	043C	043C
+cases	C	043F	043F	043F
+cases	C	0440	0440	0440
+cases	C	0442	0442	0442
+cases	C	0443	0443	0443
+cases	C	0444	0444	0444
+cases	C	044C	044C	044C
+cases	C	212A	212A	212A
+match-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	0,19;11,17
+match-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	0,19;11,17
+match-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	0,19;12,18
+match-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	-
+match-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	-
+match-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	0,37;11,28
+match-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	-
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	[\\&]	[http://www.ex.com/a]
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	[\\&]	[HTTP://WWW.EX.COM/A]
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	[\\&]	[Https://Www.Ex.Com/]
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	[\\&]	https://ex.com
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	[\\&]	FTP://X/
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	[\\&]	[http://www.пример.рф/Путь]
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	[\\&]	\-
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	<\\1>	<ex.com>
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	<\\1>	<EX.COM>
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	<\\1>	<Ex.Com>
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	<\\1>	https://ex.com
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	<\\1>	FTP://X/
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	<\\1>	<пример.рф>
+replace-i	C	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	<\\1>	\-
+match-i	C	google	google	0,6
+match-i	C	google	Google	0,6
+match-i	C	google	GOOGLE	0,6
+match-i	C	google	gOoGlE	0,6
+match-i	C	google	googl	-
+match-i	C	google	xGoOgLex	1,7
+match-i	C	google	\-	-
+replace-i	C	google	google	[\\&]	[google]
+replace-i	C	google	Google	[\\&]	[Google]
+replace-i	C	google	GOOGLE	[\\&]	[GOOGLE]
+replace-i	C	google	gOoGlE	[\\&]	[gOoGlE]
+replace-i	C	google	googl	[\\&]	googl
+replace-i	C	google	xGoOgLex	[\\&]	x[GoOgLe]x
+replace-i	C	google	\-	[\\&]	\-
+replace-i	C	google	google	<\\1>	<>
+replace-i	C	google	Google	<\\1>	<>
+replace-i	C	google	GOOGLE	<\\1>	<>
+replace-i	C	google	gOoGlE	<\\1>	<>
+replace-i	C	google	googl	<\\1>	googl
+replace-i	C	google	xGoOgLex	<\\1>	x<>x
+replace-i	C	google	\-	<\\1>	\-
+match-i	C	[a-f]+	abc	0,3
+match-i	C	[a-f]+	ABC	0,3
+match-i	C	[a-f]+	fF	0,2
+match-i	C	[a-f]+	gG	-
+match-i	C	[a-f]+	aG	0,1
+replace-i	C	[a-f]+	abc	[\\&]	[abc]
+replace-i	C	[a-f]+	ABC	[\\&]	[ABC]
+replace-i	C	[a-f]+	fF	[\\&]	[fF]
+replace-i	C	[a-f]+	gG	[\\&]	gG
+replace-i	C	[a-f]+	aG	[\\&]	[a]G
+replace-i	C	[a-f]+	abc	<\\1>	<>
+replace-i	C	[a-f]+	ABC	<\\1>	<>
+replace-i	C	[a-f]+	fF	<\\1>	<>
+replace-i	C	[a-f]+	gG	<\\1>	gG
+replace-i	C	[a-f]+	aG	<\\1>	<>G
+match-i	C	[A-F]+	abc	0,3
+match-i	C	[A-F]+	ABC	0,3
+match-i	C	[A-F]+	fF	0,2
+match-i	C	[A-F]+	gG	-
+match-i	C	[A-F]+	aG	0,1
+replace-i	C	[A-F]+	abc	[\\&]	[abc]
+replace-i	C	[A-F]+	ABC	[\\&]	[ABC]
+replace-i	C	[A-F]+	fF	[\\&]	[fF]
+replace-i	C	[A-F]+	gG	[\\&]	gG
+replace-i	C	[A-F]+	aG	[\\&]	[a]G
+replace-i	C	[A-F]+	abc	<\\1>	<>
+replace-i	C	[A-F]+	ABC	<\\1>	<>
+replace-i	C	[A-F]+	fF	<\\1>	<>
+replace-i	C	[A-F]+	gG	<\\1>	gG
+replace-i	C	[A-F]+	aG	<\\1>	<>G
+match-i	C	[^a]	a	-
+match-i	C	[^a]	A	-
+match-i	C	[^a]	b	0,1
+match-i	C	[^a]	B	0,1
+match-i	C	[^a]	aA	-
+replace-i	C	[^a]	a	[\\&]	a
+replace-i	C	[^a]	A	[\\&]	A
+replace-i	C	[^a]	b	[\\&]	[b]
+replace-i	C	[^a]	B	[\\&]	[B]
+replace-i	C	[^a]	aA	[\\&]	aA
+replace-i	C	[^a]	a	<\\1>	a
+replace-i	C	[^a]	A	<\\1>	A
+replace-i	C	[^a]	b	<\\1>	<>
+replace-i	C	[^a]	B	<\\1>	<>
+replace-i	C	[^a]	aA	<\\1>	aA
+match-i	C	wikipedia	wikipedia	0,9
+match-i	C	wikipedia	WikiPedia	0,9
+match-i	C	wikipedia	WIKIPEDIA	0,9
+match-i	C	wikipedia	xwIkIpEdIax	1,10
+match-i	C	wikipedia	wikipedi	-
+replace-i	C	wikipedia	wikipedia	[\\&]	[wikipedia]
+replace-i	C	wikipedia	WikiPedia	[\\&]	[WikiPedia]
+replace-i	C	wikipedia	WIKIPEDIA	[\\&]	[WIKIPEDIA]
+replace-i	C	wikipedia	xwIkIpEdIax	[\\&]	x[wIkIpEdIa]x
+replace-i	C	wikipedia	wikipedi	[\\&]	wikipedi
+replace-i	C	wikipedia	wikipedia	<\\1>	<>
+replace-i	C	wikipedia	WikiPedia	<\\1>	<>
+replace-i	C	wikipedia	WIKIPEDIA	<\\1>	<>
+replace-i	C	wikipedia	xwIkIpEdIax	<\\1>	x<>x
+replace-i	C	wikipedia	wikipedi	<\\1>	wikipedi
+match-i	C	k	a	-
+match-i	C	k	A	-
+match-i	C	k	k	0,1
+match-i	C	k	K	0,1
+match-i	C	k	K	-
+match-i	C	k	s	-
+match-i	C	k	S	-
+match-i	C	k	ſ	-
+match-i	C	k	i	-
+match-i	C	k	I	-
+match-i	C	k	ı	-
+match-i	C	k	İ	-
+match-i	C	k	é	-
+match-i	C	k	É	-
+match-i	C	k	e	-
+match-i	C	k	ǅ	-
+match-i	C	k	ǆ	-
+match-i	C	k	Ǆ	-
+match-i	C	k	σ	-
+match-i	C	k	ς	-
+match-i	C	k	Σ	-
+replace-i	C	k	a	[\\&]	a
+replace-i	C	k	A	[\\&]	A
+replace-i	C	k	k	[\\&]	[k]
+replace-i	C	k	K	[\\&]	[K]
+replace-i	C	k	K	[\\&]	K
+replace-i	C	k	s	[\\&]	s
+replace-i	C	k	S	[\\&]	S
+replace-i	C	k	ſ	[\\&]	ſ
+replace-i	C	k	i	[\\&]	i
+replace-i	C	k	I	[\\&]	I
+replace-i	C	k	ı	[\\&]	ı
+replace-i	C	k	İ	[\\&]	İ
+replace-i	C	k	é	[\\&]	é
+replace-i	C	k	É	[\\&]	É
+replace-i	C	k	e	[\\&]	e
+replace-i	C	k	ǅ	[\\&]	ǅ
+replace-i	C	k	ǆ	[\\&]	ǆ
+replace-i	C	k	Ǆ	[\\&]	Ǆ
+replace-i	C	k	σ	[\\&]	σ
+replace-i	C	k	ς	[\\&]	ς
+replace-i	C	k	Σ	[\\&]	Σ
+replace-i	C	k	a	<\\1>	a
+replace-i	C	k	A	<\\1>	A
+replace-i	C	k	k	<\\1>	<>
+replace-i	C	k	K	<\\1>	<>
+replace-i	C	k	K	<\\1>	K
+replace-i	C	k	s	<\\1>	s
+replace-i	C	k	S	<\\1>	S
+replace-i	C	k	ſ	<\\1>	ſ
+replace-i	C	k	i	<\\1>	i
+replace-i	C	k	I	<\\1>	I
+replace-i	C	k	ı	<\\1>	ı
+replace-i	C	k	İ	<\\1>	İ
+replace-i	C	k	é	<\\1>	é
+replace-i	C	k	É	<\\1>	É
+replace-i	C	k	e	<\\1>	e
+replace-i	C	k	ǅ	<\\1>	ǅ
+replace-i	C	k	ǆ	<\\1>	ǆ
+replace-i	C	k	Ǆ	<\\1>	Ǆ
+replace-i	C	k	σ	<\\1>	σ
+replace-i	C	k	ς	<\\1>	ς
+replace-i	C	k	Σ	<\\1>	Σ
+match-i	C	K	a	-
+match-i	C	K	A	-
+match-i	C	K	k	-
+match-i	C	K	K	-
+match-i	C	K	K	0,3
+match-i	C	K	s	-
+match-i	C	K	S	-
+match-i	C	K	ſ	-
+match-i	C	K	i	-
+match-i	C	K	I	-
+match-i	C	K	ı	-
+match-i	C	K	İ	-
+match-i	C	K	é	-
+match-i	C	K	É	-
+match-i	C	K	e	-
+match-i	C	K	ǅ	-
+match-i	C	K	ǆ	-
+match-i	C	K	Ǆ	-
+match-i	C	K	σ	-
+match-i	C	K	ς	-
+match-i	C	K	Σ	-
+replace-i	C	K	a	[\\&]	a
+replace-i	C	K	A	[\\&]	A
+replace-i	C	K	k	[\\&]	k
+replace-i	C	K	K	[\\&]	K
+replace-i	C	K	K	[\\&]	[K]
+replace-i	C	K	s	[\\&]	s
+replace-i	C	K	S	[\\&]	S
+replace-i	C	K	ſ	[\\&]	ſ
+replace-i	C	K	i	[\\&]	i
+replace-i	C	K	I	[\\&]	I
+replace-i	C	K	ı	[\\&]	ı
+replace-i	C	K	İ	[\\&]	İ
+replace-i	C	K	é	[\\&]	é
+replace-i	C	K	É	[\\&]	É
+replace-i	C	K	e	[\\&]	e
+replace-i	C	K	ǅ	[\\&]	ǅ
+replace-i	C	K	ǆ	[\\&]	ǆ
+replace-i	C	K	Ǆ	[\\&]	Ǆ
+replace-i	C	K	σ	[\\&]	σ
+replace-i	C	K	ς	[\\&]	ς
+replace-i	C	K	Σ	[\\&]	Σ
+replace-i	C	K	a	<\\1>	a
+replace-i	C	K	A	<\\1>	A
+replace-i	C	K	k	<\\1>	k
+replace-i	C	K	K	<\\1>	K
+replace-i	C	K	K	<\\1>	<>
+replace-i	C	K	s	<\\1>	s
+replace-i	C	K	S	<\\1>	S
+replace-i	C	K	ſ	<\\1>	ſ
+replace-i	C	K	i	<\\1>	i
+replace-i	C	K	I	<\\1>	I
+replace-i	C	K	ı	<\\1>	ı
+replace-i	C	K	İ	<\\1>	İ
+replace-i	C	K	é	<\\1>	é
+replace-i	C	K	É	<\\1>	É
+replace-i	C	K	e	<\\1>	e
+replace-i	C	K	ǅ	<\\1>	ǅ
+replace-i	C	K	ǆ	<\\1>	ǆ
+replace-i	C	K	Ǆ	<\\1>	Ǆ
+replace-i	C	K	σ	<\\1>	σ
+replace-i	C	K	ς	<\\1>	ς
+replace-i	C	K	Σ	<\\1>	Σ
+match-i	C	s	a	-
+match-i	C	s	A	-
+match-i	C	s	k	-
+match-i	C	s	K	-
+match-i	C	s	K	-
+match-i	C	s	s	0,1
+match-i	C	s	S	0,1
+match-i	C	s	ſ	-
+match-i	C	s	i	-
+match-i	C	s	I	-
+match-i	C	s	ı	-
+match-i	C	s	İ	-
+match-i	C	s	é	-
+match-i	C	s	É	-
+match-i	C	s	e	-
+match-i	C	s	ǅ	-
+match-i	C	s	ǆ	-
+match-i	C	s	Ǆ	-
+match-i	C	s	σ	-
+match-i	C	s	ς	-
+match-i	C	s	Σ	-
+replace-i	C	s	a	[\\&]	a
+replace-i	C	s	A	[\\&]	A
+replace-i	C	s	k	[\\&]	k
+replace-i	C	s	K	[\\&]	K
+replace-i	C	s	K	[\\&]	K
+replace-i	C	s	s	[\\&]	[s]
+replace-i	C	s	S	[\\&]	[S]
+replace-i	C	s	ſ	[\\&]	ſ
+replace-i	C	s	i	[\\&]	i
+replace-i	C	s	I	[\\&]	I
+replace-i	C	s	ı	[\\&]	ı
+replace-i	C	s	İ	[\\&]	İ
+replace-i	C	s	é	[\\&]	é
+replace-i	C	s	É	[\\&]	É
+replace-i	C	s	e	[\\&]	e
+replace-i	C	s	ǅ	[\\&]	ǅ
+replace-i	C	s	ǆ	[\\&]	ǆ
+replace-i	C	s	Ǆ	[\\&]	Ǆ
+replace-i	C	s	σ	[\\&]	σ
+replace-i	C	s	ς	[\\&]	ς
+replace-i	C	s	Σ	[\\&]	Σ
+replace-i	C	s	a	<\\1>	a
+replace-i	C	s	A	<\\1>	A
+replace-i	C	s	k	<\\1>	k
+replace-i	C	s	K	<\\1>	K
+replace-i	C	s	K	<\\1>	K
+replace-i	C	s	s	<\\1>	<>
+replace-i	C	s	S	<\\1>	<>
+replace-i	C	s	ſ	<\\1>	ſ
+replace-i	C	s	i	<\\1>	i
+replace-i	C	s	I	<\\1>	I
+replace-i	C	s	ı	<\\1>	ı
+replace-i	C	s	İ	<\\1>	İ
+replace-i	C	s	é	<\\1>	é
+replace-i	C	s	É	<\\1>	É
+replace-i	C	s	e	<\\1>	e
+replace-i	C	s	ǅ	<\\1>	ǅ
+replace-i	C	s	ǆ	<\\1>	ǆ
+replace-i	C	s	Ǆ	<\\1>	Ǆ
+replace-i	C	s	σ	<\\1>	σ
+replace-i	C	s	ς	<\\1>	ς
+replace-i	C	s	Σ	<\\1>	Σ
+match-i	C	ſ	a	-
+match-i	C	ſ	A	-
+match-i	C	ſ	k	-
+match-i	C	ſ	K	-
+match-i	C	ſ	K	-
+match-i	C	ſ	s	-
+match-i	C	ſ	S	-
+match-i	C	ſ	ſ	0,2
+match-i	C	ſ	i	-
+match-i	C	ſ	I	-
+match-i	C	ſ	ı	-
+match-i	C	ſ	İ	-
+match-i	C	ſ	é	-
+match-i	C	ſ	É	-
+match-i	C	ſ	e	-
+match-i	C	ſ	ǅ	-
+match-i	C	ſ	ǆ	-
+match-i	C	ſ	Ǆ	-
+match-i	C	ſ	σ	-
+match-i	C	ſ	ς	-
+match-i	C	ſ	Σ	-
+replace-i	C	ſ	a	[\\&]	a
+replace-i	C	ſ	A	[\\&]	A
+replace-i	C	ſ	k	[\\&]	k
+replace-i	C	ſ	K	[\\&]	K
+replace-i	C	ſ	K	[\\&]	K
+replace-i	C	ſ	s	[\\&]	s
+replace-i	C	ſ	S	[\\&]	S
+replace-i	C	ſ	ſ	[\\&]	[ſ]
+replace-i	C	ſ	i	[\\&]	i
+replace-i	C	ſ	I	[\\&]	I
+replace-i	C	ſ	ı	[\\&]	ı
+replace-i	C	ſ	İ	[\\&]	İ
+replace-i	C	ſ	é	[\\&]	é
+replace-i	C	ſ	É	[\\&]	É
+replace-i	C	ſ	e	[\\&]	e
+replace-i	C	ſ	ǅ	[\\&]	ǅ
+replace-i	C	ſ	ǆ	[\\&]	ǆ
+replace-i	C	ſ	Ǆ	[\\&]	Ǆ
+replace-i	C	ſ	σ	[\\&]	σ
+replace-i	C	ſ	ς	[\\&]	ς
+replace-i	C	ſ	Σ	[\\&]	Σ
+replace-i	C	ſ	a	<\\1>	a
+replace-i	C	ſ	A	<\\1>	A
+replace-i	C	ſ	k	<\\1>	k
+replace-i	C	ſ	K	<\\1>	K
+replace-i	C	ſ	K	<\\1>	K
+replace-i	C	ſ	s	<\\1>	s
+replace-i	C	ſ	S	<\\1>	S
+replace-i	C	ſ	ſ	<\\1>	<>
+replace-i	C	ſ	i	<\\1>	i
+replace-i	C	ſ	I	<\\1>	I
+replace-i	C	ſ	ı	<\\1>	ı
+replace-i	C	ſ	İ	<\\1>	İ
+replace-i	C	ſ	é	<\\1>	é
+replace-i	C	ſ	É	<\\1>	É
+replace-i	C	ſ	e	<\\1>	e
+replace-i	C	ſ	ǅ	<\\1>	ǅ
+replace-i	C	ſ	ǆ	<\\1>	ǆ
+replace-i	C	ſ	Ǆ	<\\1>	Ǆ
+replace-i	C	ſ	σ	<\\1>	σ
+replace-i	C	ſ	ς	<\\1>	ς
+replace-i	C	ſ	Σ	<\\1>	Σ
+match-i	C	i	a	-
+match-i	C	i	A	-
+match-i	C	i	k	-
+match-i	C	i	K	-
+match-i	C	i	K	-
+match-i	C	i	s	-
+match-i	C	i	S	-
+match-i	C	i	ſ	-
+match-i	C	i	i	0,1
+match-i	C	i	I	0,1
+match-i	C	i	ı	-
+match-i	C	i	İ	-
+match-i	C	i	é	-
+match-i	C	i	É	-
+match-i	C	i	e	-
+match-i	C	i	ǅ	-
+match-i	C	i	ǆ	-
+match-i	C	i	Ǆ	-
+match-i	C	i	σ	-
+match-i	C	i	ς	-
+match-i	C	i	Σ	-
+replace-i	C	i	a	[\\&]	a
+replace-i	C	i	A	[\\&]	A
+replace-i	C	i	k	[\\&]	k
+replace-i	C	i	K	[\\&]	K
+replace-i	C	i	K	[\\&]	K
+replace-i	C	i	s	[\\&]	s
+replace-i	C	i	S	[\\&]	S
+replace-i	C	i	ſ	[\\&]	ſ
+replace-i	C	i	i	[\\&]	[i]
+replace-i	C	i	I	[\\&]	[I]
+replace-i	C	i	ı	[\\&]	ı
+replace-i	C	i	İ	[\\&]	İ
+replace-i	C	i	é	[\\&]	é
+replace-i	C	i	É	[\\&]	É
+replace-i	C	i	e	[\\&]	e
+replace-i	C	i	ǅ	[\\&]	ǅ
+replace-i	C	i	ǆ	[\\&]	ǆ
+replace-i	C	i	Ǆ	[\\&]	Ǆ
+replace-i	C	i	σ	[\\&]	σ
+replace-i	C	i	ς	[\\&]	ς
+replace-i	C	i	Σ	[\\&]	Σ
+replace-i	C	i	a	<\\1>	a
+replace-i	C	i	A	<\\1>	A
+replace-i	C	i	k	<\\1>	k
+replace-i	C	i	K	<\\1>	K
+replace-i	C	i	K	<\\1>	K
+replace-i	C	i	s	<\\1>	s
+replace-i	C	i	S	<\\1>	S
+replace-i	C	i	ſ	<\\1>	ſ
+replace-i	C	i	i	<\\1>	<>
+replace-i	C	i	I	<\\1>	<>
+replace-i	C	i	ı	<\\1>	ı
+replace-i	C	i	İ	<\\1>	İ
+replace-i	C	i	é	<\\1>	é
+replace-i	C	i	É	<\\1>	É
+replace-i	C	i	e	<\\1>	e
+replace-i	C	i	ǅ	<\\1>	ǅ
+replace-i	C	i	ǆ	<\\1>	ǆ
+replace-i	C	i	Ǆ	<\\1>	Ǆ
+replace-i	C	i	σ	<\\1>	σ
+replace-i	C	i	ς	<\\1>	ς
+replace-i	C	i	Σ	<\\1>	Σ
+match-i	C	I	a	-
+match-i	C	I	A	-
+match-i	C	I	k	-
+match-i	C	I	K	-
+match-i	C	I	K	-
+match-i	C	I	s	-
+match-i	C	I	S	-
+match-i	C	I	ſ	-
+match-i	C	I	i	0,1
+match-i	C	I	I	0,1
+match-i	C	I	ı	-
+match-i	C	I	İ	-
+match-i	C	I	é	-
+match-i	C	I	É	-
+match-i	C	I	e	-
+match-i	C	I	ǅ	-
+match-i	C	I	ǆ	-
+match-i	C	I	Ǆ	-
+match-i	C	I	σ	-
+match-i	C	I	ς	-
+match-i	C	I	Σ	-
+replace-i	C	I	a	[\\&]	a
+replace-i	C	I	A	[\\&]	A
+replace-i	C	I	k	[\\&]	k
+replace-i	C	I	K	[\\&]	K
+replace-i	C	I	K	[\\&]	K
+replace-i	C	I	s	[\\&]	s
+replace-i	C	I	S	[\\&]	S
+replace-i	C	I	ſ	[\\&]	ſ
+replace-i	C	I	i	[\\&]	[i]
+replace-i	C	I	I	[\\&]	[I]
+replace-i	C	I	ı	[\\&]	ı
+replace-i	C	I	İ	[\\&]	İ
+replace-i	C	I	é	[\\&]	é
+replace-i	C	I	É	[\\&]	É
+replace-i	C	I	e	[\\&]	e
+replace-i	C	I	ǅ	[\\&]	ǅ
+replace-i	C	I	ǆ	[\\&]	ǆ
+replace-i	C	I	Ǆ	[\\&]	Ǆ
+replace-i	C	I	σ	[\\&]	σ
+replace-i	C	I	ς	[\\&]	ς
+replace-i	C	I	Σ	[\\&]	Σ
+replace-i	C	I	a	<\\1>	a
+replace-i	C	I	A	<\\1>	A
+replace-i	C	I	k	<\\1>	k
+replace-i	C	I	K	<\\1>	K
+replace-i	C	I	K	<\\1>	K
+replace-i	C	I	s	<\\1>	s
+replace-i	C	I	S	<\\1>	S
+replace-i	C	I	ſ	<\\1>	ſ
+replace-i	C	I	i	<\\1>	<>
+replace-i	C	I	I	<\\1>	<>
+replace-i	C	I	ı	<\\1>	ı
+replace-i	C	I	İ	<\\1>	İ
+replace-i	C	I	é	<\\1>	é
+replace-i	C	I	É	<\\1>	É
+replace-i	C	I	e	<\\1>	e
+replace-i	C	I	ǅ	<\\1>	ǅ
+replace-i	C	I	ǆ	<\\1>	ǆ
+replace-i	C	I	Ǆ	<\\1>	Ǆ
+replace-i	C	I	σ	<\\1>	σ
+replace-i	C	I	ς	<\\1>	ς
+replace-i	C	I	Σ	<\\1>	Σ
+match-i	C	ı	a	-
+match-i	C	ı	A	-
+match-i	C	ı	k	-
+match-i	C	ı	K	-
+match-i	C	ı	K	-
+match-i	C	ı	s	-
+match-i	C	ı	S	-
+match-i	C	ı	ſ	-
+match-i	C	ı	i	-
+match-i	C	ı	I	-
+match-i	C	ı	ı	0,2
+match-i	C	ı	İ	-
+match-i	C	ı	é	-
+match-i	C	ı	É	-
+match-i	C	ı	e	-
+match-i	C	ı	ǅ	-
+match-i	C	ı	ǆ	-
+match-i	C	ı	Ǆ	-
+match-i	C	ı	σ	-
+match-i	C	ı	ς	-
+match-i	C	ı	Σ	-
+replace-i	C	ı	a	[\\&]	a
+replace-i	C	ı	A	[\\&]	A
+replace-i	C	ı	k	[\\&]	k
+replace-i	C	ı	K	[\\&]	K
+replace-i	C	ı	K	[\\&]	K
+replace-i	C	ı	s	[\\&]	s
+replace-i	C	ı	S	[\\&]	S
+replace-i	C	ı	ſ	[\\&]	ſ
+replace-i	C	ı	i	[\\&]	i
+replace-i	C	ı	I	[\\&]	I
+replace-i	C	ı	ı	[\\&]	[ı]
+replace-i	C	ı	İ	[\\&]	İ
+replace-i	C	ı	é	[\\&]	é
+replace-i	C	ı	É	[\\&]	É
+replace-i	C	ı	e	[\\&]	e
+replace-i	C	ı	ǅ	[\\&]	ǅ
+replace-i	C	ı	ǆ	[\\&]	ǆ
+replace-i	C	ı	Ǆ	[\\&]	Ǆ
+replace-i	C	ı	σ	[\\&]	σ
+replace-i	C	ı	ς	[\\&]	ς
+replace-i	C	ı	Σ	[\\&]	Σ
+replace-i	C	ı	a	<\\1>	a
+replace-i	C	ı	A	<\\1>	A
+replace-i	C	ı	k	<\\1>	k
+replace-i	C	ı	K	<\\1>	K
+replace-i	C	ı	K	<\\1>	K
+replace-i	C	ı	s	<\\1>	s
+replace-i	C	ı	S	<\\1>	S
+replace-i	C	ı	ſ	<\\1>	ſ
+replace-i	C	ı	i	<\\1>	i
+replace-i	C	ı	I	<\\1>	I
+replace-i	C	ı	ı	<\\1>	<>
+replace-i	C	ı	İ	<\\1>	İ
+replace-i	C	ı	é	<\\1>	é
+replace-i	C	ı	É	<\\1>	É
+replace-i	C	ı	e	<\\1>	e
+replace-i	C	ı	ǅ	<\\1>	ǅ
+replace-i	C	ı	ǆ	<\\1>	ǆ
+replace-i	C	ı	Ǆ	<\\1>	Ǆ
+replace-i	C	ı	σ	<\\1>	σ
+replace-i	C	ı	ς	<\\1>	ς
+replace-i	C	ı	Σ	<\\1>	Σ
+match-i	C	İ	a	-
+match-i	C	İ	A	-
+match-i	C	İ	k	-
+match-i	C	İ	K	-
+match-i	C	İ	K	-
+match-i	C	İ	s	-
+match-i	C	İ	S	-
+match-i	C	İ	ſ	-
+match-i	C	İ	i	-
+match-i	C	İ	I	-
+match-i	C	İ	ı	-
+match-i	C	İ	İ	0,2
+match-i	C	İ	é	-
+match-i	C	İ	É	-
+match-i	C	İ	e	-
+match-i	C	İ	ǅ	-
+match-i	C	İ	ǆ	-
+match-i	C	İ	Ǆ	-
+match-i	C	İ	σ	-
+match-i	C	İ	ς	-
+match-i	C	İ	Σ	-
+replace-i	C	İ	a	[\\&]	a
+replace-i	C	İ	A	[\\&]	A
+replace-i	C	İ	k	[\\&]	k
+replace-i	C	İ	K	[\\&]	K
+replace-i	C	İ	K	[\\&]	K
+replace-i	C	İ	s	[\\&]	s
+replace-i	C	İ	S	[\\&]	S
+replace-i	C	İ	ſ	[\\&]	ſ
+replace-i	C	İ	i	[\\&]	i
+replace-i	C	İ	I	[\\&]	I
+replace-i	C	İ	ı	[\\&]	ı
+replace-i	C	İ	İ	[\\&]	[İ]
+replace-i	C	İ	é	[\\&]	é
+replace-i	C	İ	É	[\\&]	É
+replace-i	C	İ	e	[\\&]	e
+replace-i	C	İ	ǅ	[\\&]	ǅ
+replace-i	C	İ	ǆ	[\\&]	ǆ
+replace-i	C	İ	Ǆ	[\\&]	Ǆ
+replace-i	C	İ	σ	[\\&]	σ
+replace-i	C	İ	ς	[\\&]	ς
+replace-i	C	İ	Σ	[\\&]	Σ
+replace-i	C	İ	a	<\\1>	a
+replace-i	C	İ	A	<\\1>	A
+replace-i	C	İ	k	<\\1>	k
+replace-i	C	İ	K	<\\1>	K
+replace-i	C	İ	K	<\\1>	K
+replace-i	C	İ	s	<\\1>	s
+replace-i	C	İ	S	<\\1>	S
+replace-i	C	İ	ſ	<\\1>	ſ
+replace-i	C	İ	i	<\\1>	i
+replace-i	C	İ	I	<\\1>	I
+replace-i	C	İ	ı	<\\1>	ı
+replace-i	C	İ	İ	<\\1>	<>
+replace-i	C	İ	é	<\\1>	é
+replace-i	C	İ	É	<\\1>	É
+replace-i	C	İ	e	<\\1>	e
+replace-i	C	İ	ǅ	<\\1>	ǅ
+replace-i	C	İ	ǆ	<\\1>	ǆ
+replace-i	C	İ	Ǆ	<\\1>	Ǆ
+replace-i	C	İ	σ	<\\1>	σ
+replace-i	C	İ	ς	<\\1>	ς
+replace-i	C	İ	Σ	<\\1>	Σ
+match-i	C	é	a	-
+match-i	C	é	A	-
+match-i	C	é	k	-
+match-i	C	é	K	-
+match-i	C	é	K	-
+match-i	C	é	s	-
+match-i	C	é	S	-
+match-i	C	é	ſ	-
+match-i	C	é	i	-
+match-i	C	é	I	-
+match-i	C	é	ı	-
+match-i	C	é	İ	-
+match-i	C	é	é	0,2
+match-i	C	é	É	-
+match-i	C	é	e	-
+match-i	C	é	ǅ	-
+match-i	C	é	ǆ	-
+match-i	C	é	Ǆ	-
+match-i	C	é	σ	-
+match-i	C	é	ς	-
+match-i	C	é	Σ	-
+replace-i	C	é	a	[\\&]	a
+replace-i	C	é	A	[\\&]	A
+replace-i	C	é	k	[\\&]	k
+replace-i	C	é	K	[\\&]	K
+replace-i	C	é	K	[\\&]	K
+replace-i	C	é	s	[\\&]	s
+replace-i	C	é	S	[\\&]	S
+replace-i	C	é	ſ	[\\&]	ſ
+replace-i	C	é	i	[\\&]	i
+replace-i	C	é	I	[\\&]	I
+replace-i	C	é	ı	[\\&]	ı
+replace-i	C	é	İ	[\\&]	İ
+replace-i	C	é	é	[\\&]	[é]
+replace-i	C	é	É	[\\&]	É
+replace-i	C	é	e	[\\&]	e
+replace-i	C	é	ǅ	[\\&]	ǅ
+replace-i	C	é	ǆ	[\\&]	ǆ
+replace-i	C	é	Ǆ	[\\&]	Ǆ
+replace-i	C	é	σ	[\\&]	σ
+replace-i	C	é	ς	[\\&]	ς
+replace-i	C	é	Σ	[\\&]	Σ
+replace-i	C	é	a	<\\1>	a
+replace-i	C	é	A	<\\1>	A
+replace-i	C	é	k	<\\1>	k
+replace-i	C	é	K	<\\1>	K
+replace-i	C	é	K	<\\1>	K
+replace-i	C	é	s	<\\1>	s
+replace-i	C	é	S	<\\1>	S
+replace-i	C	é	ſ	<\\1>	ſ
+replace-i	C	é	i	<\\1>	i
+replace-i	C	é	I	<\\1>	I
+replace-i	C	é	ı	<\\1>	ı
+replace-i	C	é	İ	<\\1>	İ
+replace-i	C	é	é	<\\1>	<>
+replace-i	C	é	É	<\\1>	É
+replace-i	C	é	e	<\\1>	e
+replace-i	C	é	ǅ	<\\1>	ǅ
+replace-i	C	é	ǆ	<\\1>	ǆ
+replace-i	C	é	Ǆ	<\\1>	Ǆ
+replace-i	C	é	σ	<\\1>	σ
+replace-i	C	é	ς	<\\1>	ς
+replace-i	C	é	Σ	<\\1>	Σ
+match-i	C	É	a	-
+match-i	C	É	A	-
+match-i	C	É	k	-
+match-i	C	É	K	-
+match-i	C	É	K	-
+match-i	C	É	s	-
+match-i	C	É	S	-
+match-i	C	É	ſ	-
+match-i	C	É	i	-
+match-i	C	É	I	-
+match-i	C	É	ı	-
+match-i	C	É	İ	-
+match-i	C	É	é	-
+match-i	C	É	É	0,2
+match-i	C	É	e	-
+match-i	C	É	ǅ	-
+match-i	C	É	ǆ	-
+match-i	C	É	Ǆ	-
+match-i	C	É	σ	-
+match-i	C	É	ς	-
+match-i	C	É	Σ	-
+replace-i	C	É	a	[\\&]	a
+replace-i	C	É	A	[\\&]	A
+replace-i	C	É	k	[\\&]	k
+replace-i	C	É	K	[\\&]	K
+replace-i	C	É	K	[\\&]	K
+replace-i	C	É	s	[\\&]	s
+replace-i	C	É	S	[\\&]	S
+replace-i	C	É	ſ	[\\&]	ſ
+replace-i	C	É	i	[\\&]	i
+replace-i	C	É	I	[\\&]	I
+replace-i	C	É	ı	[\\&]	ı
+replace-i	C	É	İ	[\\&]	İ
+replace-i	C	É	é	[\\&]	é
+replace-i	C	É	É	[\\&]	[É]
+replace-i	C	É	e	[\\&]	e
+replace-i	C	É	ǅ	[\\&]	ǅ
+replace-i	C	É	ǆ	[\\&]	ǆ
+replace-i	C	É	Ǆ	[\\&]	Ǆ
+replace-i	C	É	σ	[\\&]	σ
+replace-i	C	É	ς	[\\&]	ς
+replace-i	C	É	Σ	[\\&]	Σ
+replace-i	C	É	a	<\\1>	a
+replace-i	C	É	A	<\\1>	A
+replace-i	C	É	k	<\\1>	k
+replace-i	C	É	K	<\\1>	K
+replace-i	C	É	K	<\\1>	K
+replace-i	C	É	s	<\\1>	s
+replace-i	C	É	S	<\\1>	S
+replace-i	C	É	ſ	<\\1>	ſ
+replace-i	C	É	i	<\\1>	i
+replace-i	C	É	I	<\\1>	I
+replace-i	C	É	ı	<\\1>	ı
+replace-i	C	É	İ	<\\1>	İ
+replace-i	C	É	é	<\\1>	é
+replace-i	C	É	É	<\\1>	<>
+replace-i	C	É	e	<\\1>	e
+replace-i	C	É	ǅ	<\\1>	ǅ
+replace-i	C	É	ǆ	<\\1>	ǆ
+replace-i	C	É	Ǆ	<\\1>	Ǆ
+replace-i	C	É	σ	<\\1>	σ
+replace-i	C	É	ς	<\\1>	ς
+replace-i	C	É	Σ	<\\1>	Σ
+match-i	C	ǅ	a	-
+match-i	C	ǅ	A	-
+match-i	C	ǅ	k	-
+match-i	C	ǅ	K	-
+match-i	C	ǅ	K	-
+match-i	C	ǅ	s	-
+match-i	C	ǅ	S	-
+match-i	C	ǅ	ſ	-
+match-i	C	ǅ	i	-
+match-i	C	ǅ	I	-
+match-i	C	ǅ	ı	-
+match-i	C	ǅ	İ	-
+match-i	C	ǅ	é	-
+match-i	C	ǅ	É	-
+match-i	C	ǅ	e	-
+match-i	C	ǅ	ǅ	0,2
+match-i	C	ǅ	ǆ	-
+match-i	C	ǅ	Ǆ	-
+match-i	C	ǅ	σ	-
+match-i	C	ǅ	ς	-
+match-i	C	ǅ	Σ	-
+replace-i	C	ǅ	a	[\\&]	a
+replace-i	C	ǅ	A	[\\&]	A
+replace-i	C	ǅ	k	[\\&]	k
+replace-i	C	ǅ	K	[\\&]	K
+replace-i	C	ǅ	K	[\\&]	K
+replace-i	C	ǅ	s	[\\&]	s
+replace-i	C	ǅ	S	[\\&]	S
+replace-i	C	ǅ	ſ	[\\&]	ſ
+replace-i	C	ǅ	i	[\\&]	i
+replace-i	C	ǅ	I	[\\&]	I
+replace-i	C	ǅ	ı	[\\&]	ı
+replace-i	C	ǅ	İ	[\\&]	İ
+replace-i	C	ǅ	é	[\\&]	é
+replace-i	C	ǅ	É	[\\&]	É
+replace-i	C	ǅ	e	[\\&]	e
+replace-i	C	ǅ	ǅ	[\\&]	[ǅ]
+replace-i	C	ǅ	ǆ	[\\&]	ǆ
+replace-i	C	ǅ	Ǆ	[\\&]	Ǆ
+replace-i	C	ǅ	σ	[\\&]	σ
+replace-i	C	ǅ	ς	[\\&]	ς
+replace-i	C	ǅ	Σ	[\\&]	Σ
+replace-i	C	ǅ	a	<\\1>	a
+replace-i	C	ǅ	A	<\\1>	A
+replace-i	C	ǅ	k	<\\1>	k
+replace-i	C	ǅ	K	<\\1>	K
+replace-i	C	ǅ	K	<\\1>	K
+replace-i	C	ǅ	s	<\\1>	s
+replace-i	C	ǅ	S	<\\1>	S
+replace-i	C	ǅ	ſ	<\\1>	ſ
+replace-i	C	ǅ	i	<\\1>	i
+replace-i	C	ǅ	I	<\\1>	I
+replace-i	C	ǅ	ı	<\\1>	ı
+replace-i	C	ǅ	İ	<\\1>	İ
+replace-i	C	ǅ	é	<\\1>	é
+replace-i	C	ǅ	É	<\\1>	É
+replace-i	C	ǅ	e	<\\1>	e
+replace-i	C	ǅ	ǅ	<\\1>	<>
+replace-i	C	ǅ	ǆ	<\\1>	ǆ
+replace-i	C	ǅ	Ǆ	<\\1>	Ǆ
+replace-i	C	ǅ	σ	<\\1>	σ
+replace-i	C	ǅ	ς	<\\1>	ς
+replace-i	C	ǅ	Σ	<\\1>	Σ
+match-i	C	[ǅ]	a	-
+match-i	C	[ǅ]	A	-
+match-i	C	[ǅ]	k	-
+match-i	C	[ǅ]	K	-
+match-i	C	[ǅ]	K	-
+match-i	C	[ǅ]	s	-
+match-i	C	[ǅ]	S	-
+match-i	C	[ǅ]	ſ	-
+match-i	C	[ǅ]	i	-
+match-i	C	[ǅ]	I	-
+match-i	C	[ǅ]	ı	-
+match-i	C	[ǅ]	İ	-
+match-i	C	[ǅ]	é	-
+match-i	C	[ǅ]	É	-
+match-i	C	[ǅ]	e	-
+match-i	C	[ǅ]	ǅ	0,2
+match-i	C	[ǅ]	ǆ	-
+match-i	C	[ǅ]	Ǆ	-
+match-i	C	[ǅ]	σ	-
+match-i	C	[ǅ]	ς	-
+match-i	C	[ǅ]	Σ	-
+replace-i	C	[ǅ]	a	[\\&]	a
+replace-i	C	[ǅ]	A	[\\&]	A
+replace-i	C	[ǅ]	k	[\\&]	k
+replace-i	C	[ǅ]	K	[\\&]	K
+replace-i	C	[ǅ]	K	[\\&]	K
+replace-i	C	[ǅ]	s	[\\&]	s
+replace-i	C	[ǅ]	S	[\\&]	S
+replace-i	C	[ǅ]	ſ	[\\&]	ſ
+replace-i	C	[ǅ]	i	[\\&]	i
+replace-i	C	[ǅ]	I	[\\&]	I
+replace-i	C	[ǅ]	ı	[\\&]	ı
+replace-i	C	[ǅ]	İ	[\\&]	İ
+replace-i	C	[ǅ]	é	[\\&]	é
+replace-i	C	[ǅ]	É	[\\&]	É
+replace-i	C	[ǅ]	e	[\\&]	e
+replace-i	C	[ǅ]	ǅ	[\\&]	[ǅ]
+replace-i	C	[ǅ]	ǆ	[\\&]	ǆ
+replace-i	C	[ǅ]	Ǆ	[\\&]	Ǆ
+replace-i	C	[ǅ]	σ	[\\&]	σ
+replace-i	C	[ǅ]	ς	[\\&]	ς
+replace-i	C	[ǅ]	Σ	[\\&]	Σ
+replace-i	C	[ǅ]	a	<\\1>	a
+replace-i	C	[ǅ]	A	<\\1>	A
+replace-i	C	[ǅ]	k	<\\1>	k
+replace-i	C	[ǅ]	K	<\\1>	K
+replace-i	C	[ǅ]	K	<\\1>	K
+replace-i	C	[ǅ]	s	<\\1>	s
+replace-i	C	[ǅ]	S	<\\1>	S
+replace-i	C	[ǅ]	ſ	<\\1>	ſ
+replace-i	C	[ǅ]	i	<\\1>	i
+replace-i	C	[ǅ]	I	<\\1>	I
+replace-i	C	[ǅ]	ı	<\\1>	ı
+replace-i	C	[ǅ]	İ	<\\1>	İ
+replace-i	C	[ǅ]	é	<\\1>	é
+replace-i	C	[ǅ]	É	<\\1>	É
+replace-i	C	[ǅ]	e	<\\1>	e
+replace-i	C	[ǅ]	ǅ	<\\1>	<>
+replace-i	C	[ǅ]	ǆ	<\\1>	ǆ
+replace-i	C	[ǅ]	Ǆ	<\\1>	Ǆ
+replace-i	C	[ǅ]	σ	<\\1>	σ
+replace-i	C	[ǅ]	ς	<\\1>	ς
+replace-i	C	[ǅ]	Σ	<\\1>	Σ
+match-i	C	σ	a	-
+match-i	C	σ	A	-
+match-i	C	σ	k	-
+match-i	C	σ	K	-
+match-i	C	σ	K	-
+match-i	C	σ	s	-
+match-i	C	σ	S	-
+match-i	C	σ	ſ	-
+match-i	C	σ	i	-
+match-i	C	σ	I	-
+match-i	C	σ	ı	-
+match-i	C	σ	İ	-
+match-i	C	σ	é	-
+match-i	C	σ	É	-
+match-i	C	σ	e	-
+match-i	C	σ	ǅ	-
+match-i	C	σ	ǆ	-
+match-i	C	σ	Ǆ	-
+match-i	C	σ	σ	0,2
+match-i	C	σ	ς	-
+match-i	C	σ	Σ	-
+replace-i	C	σ	a	[\\&]	a
+replace-i	C	σ	A	[\\&]	A
+replace-i	C	σ	k	[\\&]	k
+replace-i	C	σ	K	[\\&]	K
+replace-i	C	σ	K	[\\&]	K
+replace-i	C	σ	s	[\\&]	s
+replace-i	C	σ	S	[\\&]	S
+replace-i	C	σ	ſ	[\\&]	ſ
+replace-i	C	σ	i	[\\&]	i
+replace-i	C	σ	I	[\\&]	I
+replace-i	C	σ	ı	[\\&]	ı
+replace-i	C	σ	İ	[\\&]	İ
+replace-i	C	σ	é	[\\&]	é
+replace-i	C	σ	É	[\\&]	É
+replace-i	C	σ	e	[\\&]	e
+replace-i	C	σ	ǅ	[\\&]	ǅ
+replace-i	C	σ	ǆ	[\\&]	ǆ
+replace-i	C	σ	Ǆ	[\\&]	Ǆ
+replace-i	C	σ	σ	[\\&]	[σ]
+replace-i	C	σ	ς	[\\&]	ς
+replace-i	C	σ	Σ	[\\&]	Σ
+replace-i	C	σ	a	<\\1>	a
+replace-i	C	σ	A	<\\1>	A
+replace-i	C	σ	k	<\\1>	k
+replace-i	C	σ	K	<\\1>	K
+replace-i	C	σ	K	<\\1>	K
+replace-i	C	σ	s	<\\1>	s
+replace-i	C	σ	S	<\\1>	S
+replace-i	C	σ	ſ	<\\1>	ſ
+replace-i	C	σ	i	<\\1>	i
+replace-i	C	σ	I	<\\1>	I
+replace-i	C	σ	ı	<\\1>	ı
+replace-i	C	σ	İ	<\\1>	İ
+replace-i	C	σ	é	<\\1>	é
+replace-i	C	σ	É	<\\1>	É
+replace-i	C	σ	e	<\\1>	e
+replace-i	C	σ	ǅ	<\\1>	ǅ
+replace-i	C	σ	ǆ	<\\1>	ǆ
+replace-i	C	σ	Ǆ	<\\1>	Ǆ
+replace-i	C	σ	σ	<\\1>	<>
+replace-i	C	σ	ς	<\\1>	ς
+replace-i	C	σ	Σ	<\\1>	Σ
+match-i	C	ς	a	-
+match-i	C	ς	A	-
+match-i	C	ς	k	-
+match-i	C	ς	K	-
+match-i	C	ς	K	-
+match-i	C	ς	s	-
+match-i	C	ς	S	-
+match-i	C	ς	ſ	-
+match-i	C	ς	i	-
+match-i	C	ς	I	-
+match-i	C	ς	ı	-
+match-i	C	ς	İ	-
+match-i	C	ς	é	-
+match-i	C	ς	É	-
+match-i	C	ς	e	-
+match-i	C	ς	ǅ	-
+match-i	C	ς	ǆ	-
+match-i	C	ς	Ǆ	-
+match-i	C	ς	σ	-
+match-i	C	ς	ς	0,2
+match-i	C	ς	Σ	-
+replace-i	C	ς	a	[\\&]	a
+replace-i	C	ς	A	[\\&]	A
+replace-i	C	ς	k	[\\&]	k
+replace-i	C	ς	K	[\\&]	K
+replace-i	C	ς	K	[\\&]	K
+replace-i	C	ς	s	[\\&]	s
+replace-i	C	ς	S	[\\&]	S
+replace-i	C	ς	ſ	[\\&]	ſ
+replace-i	C	ς	i	[\\&]	i
+replace-i	C	ς	I	[\\&]	I
+replace-i	C	ς	ı	[\\&]	ı
+replace-i	C	ς	İ	[\\&]	İ
+replace-i	C	ς	é	[\\&]	é
+replace-i	C	ς	É	[\\&]	É
+replace-i	C	ς	e	[\\&]	e
+replace-i	C	ς	ǅ	[\\&]	ǅ
+replace-i	C	ς	ǆ	[\\&]	ǆ
+replace-i	C	ς	Ǆ	[\\&]	Ǆ
+replace-i	C	ς	σ	[\\&]	σ
+replace-i	C	ς	ς	[\\&]	[ς]
+replace-i	C	ς	Σ	[\\&]	Σ
+replace-i	C	ς	a	<\\1>	a
+replace-i	C	ς	A	<\\1>	A
+replace-i	C	ς	k	<\\1>	k
+replace-i	C	ς	K	<\\1>	K
+replace-i	C	ς	K	<\\1>	K
+replace-i	C	ς	s	<\\1>	s
+replace-i	C	ς	S	<\\1>	S
+replace-i	C	ς	ſ	<\\1>	ſ
+replace-i	C	ς	i	<\\1>	i
+replace-i	C	ς	I	<\\1>	I
+replace-i	C	ς	ı	<\\1>	ı
+replace-i	C	ς	İ	<\\1>	İ
+replace-i	C	ς	é	<\\1>	é
+replace-i	C	ς	É	<\\1>	É
+replace-i	C	ς	e	<\\1>	e
+replace-i	C	ς	ǅ	<\\1>	ǅ
+replace-i	C	ς	ǆ	<\\1>	ǆ
+replace-i	C	ς	Ǆ	<\\1>	Ǆ
+replace-i	C	ς	σ	<\\1>	σ
+replace-i	C	ς	ς	<\\1>	<>
+replace-i	C	ς	Σ	<\\1>	Σ
+match-i	C	Σ	a	-
+match-i	C	Σ	A	-
+match-i	C	Σ	k	-
+match-i	C	Σ	K	-
+match-i	C	Σ	K	-
+match-i	C	Σ	s	-
+match-i	C	Σ	S	-
+match-i	C	Σ	ſ	-
+match-i	C	Σ	i	-
+match-i	C	Σ	I	-
+match-i	C	Σ	ı	-
+match-i	C	Σ	İ	-
+match-i	C	Σ	é	-
+match-i	C	Σ	É	-
+match-i	C	Σ	e	-
+match-i	C	Σ	ǅ	-
+match-i	C	Σ	ǆ	-
+match-i	C	Σ	Ǆ	-
+match-i	C	Σ	σ	-
+match-i	C	Σ	ς	-
+match-i	C	Σ	Σ	0,2
+replace-i	C	Σ	a	[\\&]	a
+replace-i	C	Σ	A	[\\&]	A
+replace-i	C	Σ	k	[\\&]	k
+replace-i	C	Σ	K	[\\&]	K
+replace-i	C	Σ	K	[\\&]	K
+replace-i	C	Σ	s	[\\&]	s
+replace-i	C	Σ	S	[\\&]	S
+replace-i	C	Σ	ſ	[\\&]	ſ
+replace-i	C	Σ	i	[\\&]	i
+replace-i	C	Σ	I	[\\&]	I
+replace-i	C	Σ	ı	[\\&]	ı
+replace-i	C	Σ	İ	[\\&]	İ
+replace-i	C	Σ	é	[\\&]	é
+replace-i	C	Σ	É	[\\&]	É
+replace-i	C	Σ	e	[\\&]	e
+replace-i	C	Σ	ǅ	[\\&]	ǅ
+replace-i	C	Σ	ǆ	[\\&]	ǆ
+replace-i	C	Σ	Ǆ	[\\&]	Ǆ
+replace-i	C	Σ	σ	[\\&]	σ
+replace-i	C	Σ	ς	[\\&]	ς
+replace-i	C	Σ	Σ	[\\&]	[Σ]
+replace-i	C	Σ	a	<\\1>	a
+replace-i	C	Σ	A	<\\1>	A
+replace-i	C	Σ	k	<\\1>	k
+replace-i	C	Σ	K	<\\1>	K
+replace-i	C	Σ	K	<\\1>	K
+replace-i	C	Σ	s	<\\1>	s
+replace-i	C	Σ	S	<\\1>	S
+replace-i	C	Σ	ſ	<\\1>	ſ
+replace-i	C	Σ	i	<\\1>	i
+replace-i	C	Σ	I	<\\1>	I
+replace-i	C	Σ	ı	<\\1>	ı
+replace-i	C	Σ	İ	<\\1>	İ
+replace-i	C	Σ	é	<\\1>	é
+replace-i	C	Σ	É	<\\1>	É
+replace-i	C	Σ	e	<\\1>	e
+replace-i	C	Σ	ǅ	<\\1>	ǅ
+replace-i	C	Σ	ǆ	<\\1>	ǆ
+replace-i	C	Σ	Ǆ	<\\1>	Ǆ
+replace-i	C	Σ	σ	<\\1>	σ
+replace-i	C	Σ	ς	<\\1>	ς
+replace-i	C	Σ	Σ	<\\1>	<>
+refuse-i	C	[ǅ-ǅ]	ǅ	0,2
+refuse-i	C	[ǅ-ǅ]	ǆ	-
+refuse-i	C	[ǅ-ǅ]	Ǆ	-
+refuse-i	C	[ǅ-ǅ]	a	-
+cases	pg_c_utf8	0001	0001	0001
+cases	pg_c_utf8	0002	0002	0002
+cases	pg_c_utf8	0003	0003	0003
+cases	pg_c_utf8	0004	0004	0004
+cases	pg_c_utf8	0005	0005	0005
+cases	pg_c_utf8	0006	0006	0006
+cases	pg_c_utf8	0007	0007	0007
+cases	pg_c_utf8	0008	0008	0008
+cases	pg_c_utf8	0009	0009	0009
+cases	pg_c_utf8	000A	000A	000A
+cases	pg_c_utf8	000B	000B	000B
+cases	pg_c_utf8	000C	000C	000C
+cases	pg_c_utf8	000D	000D	000D
+cases	pg_c_utf8	000E	000E	000E
+cases	pg_c_utf8	000F	000F	000F
+cases	pg_c_utf8	0010	0010	0010
+cases	pg_c_utf8	0011	0011	0011
+cases	pg_c_utf8	0012	0012	0012
+cases	pg_c_utf8	0013	0013	0013
+cases	pg_c_utf8	0014	0014	0014
+cases	pg_c_utf8	0015	0015	0015
+cases	pg_c_utf8	0016	0016	0016
+cases	pg_c_utf8	0017	0017	0017
+cases	pg_c_utf8	0018	0018	0018
+cases	pg_c_utf8	0019	0019	0019
+cases	pg_c_utf8	001A	001A	001A
+cases	pg_c_utf8	001B	001B	001B
+cases	pg_c_utf8	001C	001C	001C
+cases	pg_c_utf8	001D	001D	001D
+cases	pg_c_utf8	001E	001E	001E
+cases	pg_c_utf8	001F	001F	001F
+cases	pg_c_utf8	0020	0020	0020
+cases	pg_c_utf8	0021	0021	0021
+cases	pg_c_utf8	0022	0022	0022
+cases	pg_c_utf8	0023	0023	0023
+cases	pg_c_utf8	0024	0024	0024
+cases	pg_c_utf8	0025	0025	0025
+cases	pg_c_utf8	0026	0026	0026
+cases	pg_c_utf8	0027	0027	0027
+cases	pg_c_utf8	0028	0028	0028
+cases	pg_c_utf8	0029	0029	0029
+cases	pg_c_utf8	002A	002A	002A
+cases	pg_c_utf8	002B	002B	002B
+cases	pg_c_utf8	002C	002C	002C
+cases	pg_c_utf8	002D	002D	002D
+cases	pg_c_utf8	002E	002E	002E
+cases	pg_c_utf8	002F	002F	002F
+cases	pg_c_utf8	0030	0030	0030
+cases	pg_c_utf8	0031	0031	0031
+cases	pg_c_utf8	0032	0032	0032
+cases	pg_c_utf8	0033	0033	0033
+cases	pg_c_utf8	0034	0034	0034
+cases	pg_c_utf8	0035	0035	0035
+cases	pg_c_utf8	0036	0036	0036
+cases	pg_c_utf8	0037	0037	0037
+cases	pg_c_utf8	0038	0038	0038
+cases	pg_c_utf8	0039	0039	0039
+cases	pg_c_utf8	003A	003A	003A
+cases	pg_c_utf8	003B	003B	003B
+cases	pg_c_utf8	003C	003C	003C
+cases	pg_c_utf8	003D	003D	003D
+cases	pg_c_utf8	003E	003E	003E
+cases	pg_c_utf8	003F	003F	003F
+cases	pg_c_utf8	0040	0040	0040
+cases	pg_c_utf8	0041	0061	0041
+cases	pg_c_utf8	0042	0062	0042
+cases	pg_c_utf8	0043	0063	0043
+cases	pg_c_utf8	0044	0064	0044
+cases	pg_c_utf8	0045	0065	0045
+cases	pg_c_utf8	0046	0066	0046
+cases	pg_c_utf8	0047	0067	0047
+cases	pg_c_utf8	0048	0068	0048
+cases	pg_c_utf8	0049	0069	0049
+cases	pg_c_utf8	004A	006A	004A
+cases	pg_c_utf8	004B	006B	004B
+cases	pg_c_utf8	004C	006C	004C
+cases	pg_c_utf8	004D	006D	004D
+cases	pg_c_utf8	004E	006E	004E
+cases	pg_c_utf8	004F	006F	004F
+cases	pg_c_utf8	0050	0070	0050
+cases	pg_c_utf8	0051	0071	0051
+cases	pg_c_utf8	0052	0072	0052
+cases	pg_c_utf8	0053	0073	0053
+cases	pg_c_utf8	0054	0074	0054
+cases	pg_c_utf8	0055	0075	0055
+cases	pg_c_utf8	0056	0076	0056
+cases	pg_c_utf8	0057	0077	0057
+cases	pg_c_utf8	0058	0078	0058
+cases	pg_c_utf8	0059	0079	0059
+cases	pg_c_utf8	005A	007A	005A
+cases	pg_c_utf8	005B	005B	005B
+cases	pg_c_utf8	005C	005C	005C
+cases	pg_c_utf8	005D	005D	005D
+cases	pg_c_utf8	005E	005E	005E
+cases	pg_c_utf8	005F	005F	005F
+cases	pg_c_utf8	0060	0060	0060
+cases	pg_c_utf8	0061	0061	0041
+cases	pg_c_utf8	0062	0062	0042
+cases	pg_c_utf8	0063	0063	0043
+cases	pg_c_utf8	0064	0064	0044
+cases	pg_c_utf8	0065	0065	0045
+cases	pg_c_utf8	0066	0066	0046
+cases	pg_c_utf8	0067	0067	0047
+cases	pg_c_utf8	0068	0068	0048
+cases	pg_c_utf8	0069	0069	0049
+cases	pg_c_utf8	006A	006A	004A
+cases	pg_c_utf8	006B	006B	004B
+cases	pg_c_utf8	006C	006C	004C
+cases	pg_c_utf8	006D	006D	004D
+cases	pg_c_utf8	006E	006E	004E
+cases	pg_c_utf8	006F	006F	004F
+cases	pg_c_utf8	0070	0070	0050
+cases	pg_c_utf8	0071	0071	0051
+cases	pg_c_utf8	0072	0072	0052
+cases	pg_c_utf8	0073	0073	0053
+cases	pg_c_utf8	0074	0074	0054
+cases	pg_c_utf8	0075	0075	0055
+cases	pg_c_utf8	0076	0076	0056
+cases	pg_c_utf8	0077	0077	0057
+cases	pg_c_utf8	0078	0078	0058
+cases	pg_c_utf8	0079	0079	0059
+cases	pg_c_utf8	007A	007A	005A
+cases	pg_c_utf8	007B	007B	007B
+cases	pg_c_utf8	007C	007C	007C
+cases	pg_c_utf8	007D	007D	007D
+cases	pg_c_utf8	007E	007E	007E
+cases	pg_c_utf8	007F	007F	007F
+cases	pg_c_utf8	00C9	00E9	00C9
+cases	pg_c_utf8	00E9	00E9	00C9
+cases	pg_c_utf8	0130	0069	0130
+cases	pg_c_utf8	0131	0131	0049
+cases	pg_c_utf8	017F	017F	0053
+cases	pg_c_utf8	01C4	01C6	01C4
+cases	pg_c_utf8	01C5	01C6	01C4
+cases	pg_c_utf8	01C6	01C6	01C4
+cases	pg_c_utf8	03A3	03C3	03A3
+cases	pg_c_utf8	03C2	03C2	03A3
+cases	pg_c_utf8	03C3	03C3	03A3
+cases	pg_c_utf8	041F	043F	041F
+cases	pg_c_utf8	0435	0435	0435
+cases	pg_c_utf8	0438	0438	0438
+cases	pg_c_utf8	043C	043C	043C
+cases	pg_c_utf8	043F	043F	041F
+cases	pg_c_utf8	0440	0440	0440
+cases	pg_c_utf8	0442	0442	0442
+cases	pg_c_utf8	0443	0443	0443
+cases	pg_c_utf8	0444	0444	0444
+cases	pg_c_utf8	044C	044C	044C
+cases	pg_c_utf8	212A	006B	212A
+match-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	0,19;11,17
+match-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	0,19;11,17
+match-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	0,19;12,18
+match-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	-
+match-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	-
+match-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	0,37;11,28
+match-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	-
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	[\\&]	[http://www.ex.com/a]
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	[\\&]	[HTTP://WWW.EX.COM/A]
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	[\\&]	[Https://Www.Ex.Com/]
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	[\\&]	https://ex.com
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	[\\&]	FTP://X/
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	[\\&]	[http://www.пример.рф/Путь]
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	[\\&]	\-
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	<\\1>	<ex.com>
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	<\\1>	<EX.COM>
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	<\\1>	<Ex.Com>
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	<\\1>	https://ex.com
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	<\\1>	FTP://X/
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	<\\1>	<пример.рф>
+replace-i	pg_c_utf8	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	<\\1>	\-
+match-i	pg_c_utf8	google	google	0,6
+match-i	pg_c_utf8	google	Google	0,6
+match-i	pg_c_utf8	google	GOOGLE	0,6
+match-i	pg_c_utf8	google	gOoGlE	0,6
+match-i	pg_c_utf8	google	googl	-
+match-i	pg_c_utf8	google	xGoOgLex	1,7
+match-i	pg_c_utf8	google	\-	-
+replace-i	pg_c_utf8	google	google	[\\&]	[google]
+replace-i	pg_c_utf8	google	Google	[\\&]	[Google]
+replace-i	pg_c_utf8	google	GOOGLE	[\\&]	[GOOGLE]
+replace-i	pg_c_utf8	google	gOoGlE	[\\&]	[gOoGlE]
+replace-i	pg_c_utf8	google	googl	[\\&]	googl
+replace-i	pg_c_utf8	google	xGoOgLex	[\\&]	x[GoOgLe]x
+replace-i	pg_c_utf8	google	\-	[\\&]	\-
+replace-i	pg_c_utf8	google	google	<\\1>	<>
+replace-i	pg_c_utf8	google	Google	<\\1>	<>
+replace-i	pg_c_utf8	google	GOOGLE	<\\1>	<>
+replace-i	pg_c_utf8	google	gOoGlE	<\\1>	<>
+replace-i	pg_c_utf8	google	googl	<\\1>	googl
+replace-i	pg_c_utf8	google	xGoOgLex	<\\1>	x<>x
+replace-i	pg_c_utf8	google	\-	<\\1>	\-
+match-i	pg_c_utf8	[a-f]+	abc	0,3
+match-i	pg_c_utf8	[a-f]+	ABC	0,3
+match-i	pg_c_utf8	[a-f]+	fF	0,2
+match-i	pg_c_utf8	[a-f]+	gG	-
+match-i	pg_c_utf8	[a-f]+	aG	0,1
+replace-i	pg_c_utf8	[a-f]+	abc	[\\&]	[abc]
+replace-i	pg_c_utf8	[a-f]+	ABC	[\\&]	[ABC]
+replace-i	pg_c_utf8	[a-f]+	fF	[\\&]	[fF]
+replace-i	pg_c_utf8	[a-f]+	gG	[\\&]	gG
+replace-i	pg_c_utf8	[a-f]+	aG	[\\&]	[a]G
+replace-i	pg_c_utf8	[a-f]+	abc	<\\1>	<>
+replace-i	pg_c_utf8	[a-f]+	ABC	<\\1>	<>
+replace-i	pg_c_utf8	[a-f]+	fF	<\\1>	<>
+replace-i	pg_c_utf8	[a-f]+	gG	<\\1>	gG
+replace-i	pg_c_utf8	[a-f]+	aG	<\\1>	<>G
+match-i	pg_c_utf8	[A-F]+	abc	0,3
+match-i	pg_c_utf8	[A-F]+	ABC	0,3
+match-i	pg_c_utf8	[A-F]+	fF	0,2
+match-i	pg_c_utf8	[A-F]+	gG	-
+match-i	pg_c_utf8	[A-F]+	aG	0,1
+replace-i	pg_c_utf8	[A-F]+	abc	[\\&]	[abc]
+replace-i	pg_c_utf8	[A-F]+	ABC	[\\&]	[ABC]
+replace-i	pg_c_utf8	[A-F]+	fF	[\\&]	[fF]
+replace-i	pg_c_utf8	[A-F]+	gG	[\\&]	gG
+replace-i	pg_c_utf8	[A-F]+	aG	[\\&]	[a]G
+replace-i	pg_c_utf8	[A-F]+	abc	<\\1>	<>
+replace-i	pg_c_utf8	[A-F]+	ABC	<\\1>	<>
+replace-i	pg_c_utf8	[A-F]+	fF	<\\1>	<>
+replace-i	pg_c_utf8	[A-F]+	gG	<\\1>	gG
+replace-i	pg_c_utf8	[A-F]+	aG	<\\1>	<>G
+match-i	pg_c_utf8	[^a]	a	-
+match-i	pg_c_utf8	[^a]	A	-
+match-i	pg_c_utf8	[^a]	b	0,1
+match-i	pg_c_utf8	[^a]	B	0,1
+match-i	pg_c_utf8	[^a]	aA	-
+replace-i	pg_c_utf8	[^a]	a	[\\&]	a
+replace-i	pg_c_utf8	[^a]	A	[\\&]	A
+replace-i	pg_c_utf8	[^a]	b	[\\&]	[b]
+replace-i	pg_c_utf8	[^a]	B	[\\&]	[B]
+replace-i	pg_c_utf8	[^a]	aA	[\\&]	aA
+replace-i	pg_c_utf8	[^a]	a	<\\1>	a
+replace-i	pg_c_utf8	[^a]	A	<\\1>	A
+replace-i	pg_c_utf8	[^a]	b	<\\1>	<>
+replace-i	pg_c_utf8	[^a]	B	<\\1>	<>
+replace-i	pg_c_utf8	[^a]	aA	<\\1>	aA
+match-i	pg_c_utf8	wikipedia	wikipedia	0,9
+match-i	pg_c_utf8	wikipedia	WikiPedia	0,9
+match-i	pg_c_utf8	wikipedia	WIKIPEDIA	0,9
+match-i	pg_c_utf8	wikipedia	xwIkIpEdIax	1,10
+match-i	pg_c_utf8	wikipedia	wikipedi	-
+replace-i	pg_c_utf8	wikipedia	wikipedia	[\\&]	[wikipedia]
+replace-i	pg_c_utf8	wikipedia	WikiPedia	[\\&]	[WikiPedia]
+replace-i	pg_c_utf8	wikipedia	WIKIPEDIA	[\\&]	[WIKIPEDIA]
+replace-i	pg_c_utf8	wikipedia	xwIkIpEdIax	[\\&]	x[wIkIpEdIa]x
+replace-i	pg_c_utf8	wikipedia	wikipedi	[\\&]	wikipedi
+replace-i	pg_c_utf8	wikipedia	wikipedia	<\\1>	<>
+replace-i	pg_c_utf8	wikipedia	WikiPedia	<\\1>	<>
+replace-i	pg_c_utf8	wikipedia	WIKIPEDIA	<\\1>	<>
+replace-i	pg_c_utf8	wikipedia	xwIkIpEdIax	<\\1>	x<>x
+replace-i	pg_c_utf8	wikipedia	wikipedi	<\\1>	wikipedi
+match-i	pg_c_utf8	k	a	-
+match-i	pg_c_utf8	k	A	-
+match-i	pg_c_utf8	k	k	0,1
+match-i	pg_c_utf8	k	K	0,1
+match-i	pg_c_utf8	k	K	-
+match-i	pg_c_utf8	k	s	-
+match-i	pg_c_utf8	k	S	-
+match-i	pg_c_utf8	k	ſ	-
+match-i	pg_c_utf8	k	i	-
+match-i	pg_c_utf8	k	I	-
+match-i	pg_c_utf8	k	ı	-
+match-i	pg_c_utf8	k	İ	-
+match-i	pg_c_utf8	k	é	-
+match-i	pg_c_utf8	k	É	-
+match-i	pg_c_utf8	k	e	-
+match-i	pg_c_utf8	k	ǅ	-
+match-i	pg_c_utf8	k	ǆ	-
+match-i	pg_c_utf8	k	Ǆ	-
+match-i	pg_c_utf8	k	σ	-
+match-i	pg_c_utf8	k	ς	-
+match-i	pg_c_utf8	k	Σ	-
+replace-i	pg_c_utf8	k	a	[\\&]	a
+replace-i	pg_c_utf8	k	A	[\\&]	A
+replace-i	pg_c_utf8	k	k	[\\&]	[k]
+replace-i	pg_c_utf8	k	K	[\\&]	[K]
+replace-i	pg_c_utf8	k	K	[\\&]	K
+replace-i	pg_c_utf8	k	s	[\\&]	s
+replace-i	pg_c_utf8	k	S	[\\&]	S
+replace-i	pg_c_utf8	k	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	k	i	[\\&]	i
+replace-i	pg_c_utf8	k	I	[\\&]	I
+replace-i	pg_c_utf8	k	ı	[\\&]	ı
+replace-i	pg_c_utf8	k	İ	[\\&]	İ
+replace-i	pg_c_utf8	k	é	[\\&]	é
+replace-i	pg_c_utf8	k	É	[\\&]	É
+replace-i	pg_c_utf8	k	e	[\\&]	e
+replace-i	pg_c_utf8	k	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	k	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	k	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	k	σ	[\\&]	σ
+replace-i	pg_c_utf8	k	ς	[\\&]	ς
+replace-i	pg_c_utf8	k	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	k	a	<\\1>	a
+replace-i	pg_c_utf8	k	A	<\\1>	A
+replace-i	pg_c_utf8	k	k	<\\1>	<>
+replace-i	pg_c_utf8	k	K	<\\1>	<>
+replace-i	pg_c_utf8	k	K	<\\1>	K
+replace-i	pg_c_utf8	k	s	<\\1>	s
+replace-i	pg_c_utf8	k	S	<\\1>	S
+replace-i	pg_c_utf8	k	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	k	i	<\\1>	i
+replace-i	pg_c_utf8	k	I	<\\1>	I
+replace-i	pg_c_utf8	k	ı	<\\1>	ı
+replace-i	pg_c_utf8	k	İ	<\\1>	İ
+replace-i	pg_c_utf8	k	é	<\\1>	é
+replace-i	pg_c_utf8	k	É	<\\1>	É
+replace-i	pg_c_utf8	k	e	<\\1>	e
+replace-i	pg_c_utf8	k	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	k	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	k	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	k	σ	<\\1>	σ
+replace-i	pg_c_utf8	k	ς	<\\1>	ς
+replace-i	pg_c_utf8	k	Σ	<\\1>	Σ
+match-i	pg_c_utf8	K	a	-
+match-i	pg_c_utf8	K	A	-
+match-i	pg_c_utf8	K	k	0,1
+match-i	pg_c_utf8	K	K	-
+match-i	pg_c_utf8	K	K	0,3
+match-i	pg_c_utf8	K	s	-
+match-i	pg_c_utf8	K	S	-
+match-i	pg_c_utf8	K	ſ	-
+match-i	pg_c_utf8	K	i	-
+match-i	pg_c_utf8	K	I	-
+match-i	pg_c_utf8	K	ı	-
+match-i	pg_c_utf8	K	İ	-
+match-i	pg_c_utf8	K	é	-
+match-i	pg_c_utf8	K	É	-
+match-i	pg_c_utf8	K	e	-
+match-i	pg_c_utf8	K	ǅ	-
+match-i	pg_c_utf8	K	ǆ	-
+match-i	pg_c_utf8	K	Ǆ	-
+match-i	pg_c_utf8	K	σ	-
+match-i	pg_c_utf8	K	ς	-
+match-i	pg_c_utf8	K	Σ	-
+replace-i	pg_c_utf8	K	a	[\\&]	a
+replace-i	pg_c_utf8	K	A	[\\&]	A
+replace-i	pg_c_utf8	K	k	[\\&]	[k]
+replace-i	pg_c_utf8	K	K	[\\&]	K
+replace-i	pg_c_utf8	K	K	[\\&]	[K]
+replace-i	pg_c_utf8	K	s	[\\&]	s
+replace-i	pg_c_utf8	K	S	[\\&]	S
+replace-i	pg_c_utf8	K	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	K	i	[\\&]	i
+replace-i	pg_c_utf8	K	I	[\\&]	I
+replace-i	pg_c_utf8	K	ı	[\\&]	ı
+replace-i	pg_c_utf8	K	İ	[\\&]	İ
+replace-i	pg_c_utf8	K	é	[\\&]	é
+replace-i	pg_c_utf8	K	É	[\\&]	É
+replace-i	pg_c_utf8	K	e	[\\&]	e
+replace-i	pg_c_utf8	K	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	K	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	K	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	K	σ	[\\&]	σ
+replace-i	pg_c_utf8	K	ς	[\\&]	ς
+replace-i	pg_c_utf8	K	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	K	a	<\\1>	a
+replace-i	pg_c_utf8	K	A	<\\1>	A
+replace-i	pg_c_utf8	K	k	<\\1>	<>
+replace-i	pg_c_utf8	K	K	<\\1>	K
+replace-i	pg_c_utf8	K	K	<\\1>	<>
+replace-i	pg_c_utf8	K	s	<\\1>	s
+replace-i	pg_c_utf8	K	S	<\\1>	S
+replace-i	pg_c_utf8	K	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	K	i	<\\1>	i
+replace-i	pg_c_utf8	K	I	<\\1>	I
+replace-i	pg_c_utf8	K	ı	<\\1>	ı
+replace-i	pg_c_utf8	K	İ	<\\1>	İ
+replace-i	pg_c_utf8	K	é	<\\1>	é
+replace-i	pg_c_utf8	K	É	<\\1>	É
+replace-i	pg_c_utf8	K	e	<\\1>	e
+replace-i	pg_c_utf8	K	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	K	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	K	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	K	σ	<\\1>	σ
+replace-i	pg_c_utf8	K	ς	<\\1>	ς
+replace-i	pg_c_utf8	K	Σ	<\\1>	Σ
+match-i	pg_c_utf8	s	a	-
+match-i	pg_c_utf8	s	A	-
+match-i	pg_c_utf8	s	k	-
+match-i	pg_c_utf8	s	K	-
+match-i	pg_c_utf8	s	K	-
+match-i	pg_c_utf8	s	s	0,1
+match-i	pg_c_utf8	s	S	0,1
+match-i	pg_c_utf8	s	ſ	-
+match-i	pg_c_utf8	s	i	-
+match-i	pg_c_utf8	s	I	-
+match-i	pg_c_utf8	s	ı	-
+match-i	pg_c_utf8	s	İ	-
+match-i	pg_c_utf8	s	é	-
+match-i	pg_c_utf8	s	É	-
+match-i	pg_c_utf8	s	e	-
+match-i	pg_c_utf8	s	ǅ	-
+match-i	pg_c_utf8	s	ǆ	-
+match-i	pg_c_utf8	s	Ǆ	-
+match-i	pg_c_utf8	s	σ	-
+match-i	pg_c_utf8	s	ς	-
+match-i	pg_c_utf8	s	Σ	-
+replace-i	pg_c_utf8	s	a	[\\&]	a
+replace-i	pg_c_utf8	s	A	[\\&]	A
+replace-i	pg_c_utf8	s	k	[\\&]	k
+replace-i	pg_c_utf8	s	K	[\\&]	K
+replace-i	pg_c_utf8	s	K	[\\&]	K
+replace-i	pg_c_utf8	s	s	[\\&]	[s]
+replace-i	pg_c_utf8	s	S	[\\&]	[S]
+replace-i	pg_c_utf8	s	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	s	i	[\\&]	i
+replace-i	pg_c_utf8	s	I	[\\&]	I
+replace-i	pg_c_utf8	s	ı	[\\&]	ı
+replace-i	pg_c_utf8	s	İ	[\\&]	İ
+replace-i	pg_c_utf8	s	é	[\\&]	é
+replace-i	pg_c_utf8	s	É	[\\&]	É
+replace-i	pg_c_utf8	s	e	[\\&]	e
+replace-i	pg_c_utf8	s	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	s	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	s	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	s	σ	[\\&]	σ
+replace-i	pg_c_utf8	s	ς	[\\&]	ς
+replace-i	pg_c_utf8	s	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	s	a	<\\1>	a
+replace-i	pg_c_utf8	s	A	<\\1>	A
+replace-i	pg_c_utf8	s	k	<\\1>	k
+replace-i	pg_c_utf8	s	K	<\\1>	K
+replace-i	pg_c_utf8	s	K	<\\1>	K
+replace-i	pg_c_utf8	s	s	<\\1>	<>
+replace-i	pg_c_utf8	s	S	<\\1>	<>
+replace-i	pg_c_utf8	s	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	s	i	<\\1>	i
+replace-i	pg_c_utf8	s	I	<\\1>	I
+replace-i	pg_c_utf8	s	ı	<\\1>	ı
+replace-i	pg_c_utf8	s	İ	<\\1>	İ
+replace-i	pg_c_utf8	s	é	<\\1>	é
+replace-i	pg_c_utf8	s	É	<\\1>	É
+replace-i	pg_c_utf8	s	e	<\\1>	e
+replace-i	pg_c_utf8	s	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	s	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	s	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	s	σ	<\\1>	σ
+replace-i	pg_c_utf8	s	ς	<\\1>	ς
+replace-i	pg_c_utf8	s	Σ	<\\1>	Σ
+match-i	pg_c_utf8	ſ	a	-
+match-i	pg_c_utf8	ſ	A	-
+match-i	pg_c_utf8	ſ	k	-
+match-i	pg_c_utf8	ſ	K	-
+match-i	pg_c_utf8	ſ	K	-
+match-i	pg_c_utf8	ſ	s	-
+match-i	pg_c_utf8	ſ	S	0,1
+match-i	pg_c_utf8	ſ	ſ	0,2
+match-i	pg_c_utf8	ſ	i	-
+match-i	pg_c_utf8	ſ	I	-
+match-i	pg_c_utf8	ſ	ı	-
+match-i	pg_c_utf8	ſ	İ	-
+match-i	pg_c_utf8	ſ	é	-
+match-i	pg_c_utf8	ſ	É	-
+match-i	pg_c_utf8	ſ	e	-
+match-i	pg_c_utf8	ſ	ǅ	-
+match-i	pg_c_utf8	ſ	ǆ	-
+match-i	pg_c_utf8	ſ	Ǆ	-
+match-i	pg_c_utf8	ſ	σ	-
+match-i	pg_c_utf8	ſ	ς	-
+match-i	pg_c_utf8	ſ	Σ	-
+replace-i	pg_c_utf8	ſ	a	[\\&]	a
+replace-i	pg_c_utf8	ſ	A	[\\&]	A
+replace-i	pg_c_utf8	ſ	k	[\\&]	k
+replace-i	pg_c_utf8	ſ	K	[\\&]	K
+replace-i	pg_c_utf8	ſ	K	[\\&]	K
+replace-i	pg_c_utf8	ſ	s	[\\&]	s
+replace-i	pg_c_utf8	ſ	S	[\\&]	[S]
+replace-i	pg_c_utf8	ſ	ſ	[\\&]	[ſ]
+replace-i	pg_c_utf8	ſ	i	[\\&]	i
+replace-i	pg_c_utf8	ſ	I	[\\&]	I
+replace-i	pg_c_utf8	ſ	ı	[\\&]	ı
+replace-i	pg_c_utf8	ſ	İ	[\\&]	İ
+replace-i	pg_c_utf8	ſ	é	[\\&]	é
+replace-i	pg_c_utf8	ſ	É	[\\&]	É
+replace-i	pg_c_utf8	ſ	e	[\\&]	e
+replace-i	pg_c_utf8	ſ	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	ſ	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	ſ	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	ſ	σ	[\\&]	σ
+replace-i	pg_c_utf8	ſ	ς	[\\&]	ς
+replace-i	pg_c_utf8	ſ	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	ſ	a	<\\1>	a
+replace-i	pg_c_utf8	ſ	A	<\\1>	A
+replace-i	pg_c_utf8	ſ	k	<\\1>	k
+replace-i	pg_c_utf8	ſ	K	<\\1>	K
+replace-i	pg_c_utf8	ſ	K	<\\1>	K
+replace-i	pg_c_utf8	ſ	s	<\\1>	s
+replace-i	pg_c_utf8	ſ	S	<\\1>	<>
+replace-i	pg_c_utf8	ſ	ſ	<\\1>	<>
+replace-i	pg_c_utf8	ſ	i	<\\1>	i
+replace-i	pg_c_utf8	ſ	I	<\\1>	I
+replace-i	pg_c_utf8	ſ	ı	<\\1>	ı
+replace-i	pg_c_utf8	ſ	İ	<\\1>	İ
+replace-i	pg_c_utf8	ſ	é	<\\1>	é
+replace-i	pg_c_utf8	ſ	É	<\\1>	É
+replace-i	pg_c_utf8	ſ	e	<\\1>	e
+replace-i	pg_c_utf8	ſ	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	ſ	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	ſ	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	ſ	σ	<\\1>	σ
+replace-i	pg_c_utf8	ſ	ς	<\\1>	ς
+replace-i	pg_c_utf8	ſ	Σ	<\\1>	Σ
+match-i	pg_c_utf8	i	a	-
+match-i	pg_c_utf8	i	A	-
+match-i	pg_c_utf8	i	k	-
+match-i	pg_c_utf8	i	K	-
+match-i	pg_c_utf8	i	K	-
+match-i	pg_c_utf8	i	s	-
+match-i	pg_c_utf8	i	S	-
+match-i	pg_c_utf8	i	ſ	-
+match-i	pg_c_utf8	i	i	0,1
+match-i	pg_c_utf8	i	I	0,1
+match-i	pg_c_utf8	i	ı	-
+match-i	pg_c_utf8	i	İ	-
+match-i	pg_c_utf8	i	é	-
+match-i	pg_c_utf8	i	É	-
+match-i	pg_c_utf8	i	e	-
+match-i	pg_c_utf8	i	ǅ	-
+match-i	pg_c_utf8	i	ǆ	-
+match-i	pg_c_utf8	i	Ǆ	-
+match-i	pg_c_utf8	i	σ	-
+match-i	pg_c_utf8	i	ς	-
+match-i	pg_c_utf8	i	Σ	-
+replace-i	pg_c_utf8	i	a	[\\&]	a
+replace-i	pg_c_utf8	i	A	[\\&]	A
+replace-i	pg_c_utf8	i	k	[\\&]	k
+replace-i	pg_c_utf8	i	K	[\\&]	K
+replace-i	pg_c_utf8	i	K	[\\&]	K
+replace-i	pg_c_utf8	i	s	[\\&]	s
+replace-i	pg_c_utf8	i	S	[\\&]	S
+replace-i	pg_c_utf8	i	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	i	i	[\\&]	[i]
+replace-i	pg_c_utf8	i	I	[\\&]	[I]
+replace-i	pg_c_utf8	i	ı	[\\&]	ı
+replace-i	pg_c_utf8	i	İ	[\\&]	İ
+replace-i	pg_c_utf8	i	é	[\\&]	é
+replace-i	pg_c_utf8	i	É	[\\&]	É
+replace-i	pg_c_utf8	i	e	[\\&]	e
+replace-i	pg_c_utf8	i	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	i	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	i	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	i	σ	[\\&]	σ
+replace-i	pg_c_utf8	i	ς	[\\&]	ς
+replace-i	pg_c_utf8	i	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	i	a	<\\1>	a
+replace-i	pg_c_utf8	i	A	<\\1>	A
+replace-i	pg_c_utf8	i	k	<\\1>	k
+replace-i	pg_c_utf8	i	K	<\\1>	K
+replace-i	pg_c_utf8	i	K	<\\1>	K
+replace-i	pg_c_utf8	i	s	<\\1>	s
+replace-i	pg_c_utf8	i	S	<\\1>	S
+replace-i	pg_c_utf8	i	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	i	i	<\\1>	<>
+replace-i	pg_c_utf8	i	I	<\\1>	<>
+replace-i	pg_c_utf8	i	ı	<\\1>	ı
+replace-i	pg_c_utf8	i	İ	<\\1>	İ
+replace-i	pg_c_utf8	i	é	<\\1>	é
+replace-i	pg_c_utf8	i	É	<\\1>	É
+replace-i	pg_c_utf8	i	e	<\\1>	e
+replace-i	pg_c_utf8	i	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	i	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	i	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	i	σ	<\\1>	σ
+replace-i	pg_c_utf8	i	ς	<\\1>	ς
+replace-i	pg_c_utf8	i	Σ	<\\1>	Σ
+match-i	pg_c_utf8	I	a	-
+match-i	pg_c_utf8	I	A	-
+match-i	pg_c_utf8	I	k	-
+match-i	pg_c_utf8	I	K	-
+match-i	pg_c_utf8	I	K	-
+match-i	pg_c_utf8	I	s	-
+match-i	pg_c_utf8	I	S	-
+match-i	pg_c_utf8	I	ſ	-
+match-i	pg_c_utf8	I	i	0,1
+match-i	pg_c_utf8	I	I	0,1
+match-i	pg_c_utf8	I	ı	-
+match-i	pg_c_utf8	I	İ	-
+match-i	pg_c_utf8	I	é	-
+match-i	pg_c_utf8	I	É	-
+match-i	pg_c_utf8	I	e	-
+match-i	pg_c_utf8	I	ǅ	-
+match-i	pg_c_utf8	I	ǆ	-
+match-i	pg_c_utf8	I	Ǆ	-
+match-i	pg_c_utf8	I	σ	-
+match-i	pg_c_utf8	I	ς	-
+match-i	pg_c_utf8	I	Σ	-
+replace-i	pg_c_utf8	I	a	[\\&]	a
+replace-i	pg_c_utf8	I	A	[\\&]	A
+replace-i	pg_c_utf8	I	k	[\\&]	k
+replace-i	pg_c_utf8	I	K	[\\&]	K
+replace-i	pg_c_utf8	I	K	[\\&]	K
+replace-i	pg_c_utf8	I	s	[\\&]	s
+replace-i	pg_c_utf8	I	S	[\\&]	S
+replace-i	pg_c_utf8	I	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	I	i	[\\&]	[i]
+replace-i	pg_c_utf8	I	I	[\\&]	[I]
+replace-i	pg_c_utf8	I	ı	[\\&]	ı
+replace-i	pg_c_utf8	I	İ	[\\&]	İ
+replace-i	pg_c_utf8	I	é	[\\&]	é
+replace-i	pg_c_utf8	I	É	[\\&]	É
+replace-i	pg_c_utf8	I	e	[\\&]	e
+replace-i	pg_c_utf8	I	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	I	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	I	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	I	σ	[\\&]	σ
+replace-i	pg_c_utf8	I	ς	[\\&]	ς
+replace-i	pg_c_utf8	I	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	I	a	<\\1>	a
+replace-i	pg_c_utf8	I	A	<\\1>	A
+replace-i	pg_c_utf8	I	k	<\\1>	k
+replace-i	pg_c_utf8	I	K	<\\1>	K
+replace-i	pg_c_utf8	I	K	<\\1>	K
+replace-i	pg_c_utf8	I	s	<\\1>	s
+replace-i	pg_c_utf8	I	S	<\\1>	S
+replace-i	pg_c_utf8	I	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	I	i	<\\1>	<>
+replace-i	pg_c_utf8	I	I	<\\1>	<>
+replace-i	pg_c_utf8	I	ı	<\\1>	ı
+replace-i	pg_c_utf8	I	İ	<\\1>	İ
+replace-i	pg_c_utf8	I	é	<\\1>	é
+replace-i	pg_c_utf8	I	É	<\\1>	É
+replace-i	pg_c_utf8	I	e	<\\1>	e
+replace-i	pg_c_utf8	I	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	I	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	I	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	I	σ	<\\1>	σ
+replace-i	pg_c_utf8	I	ς	<\\1>	ς
+replace-i	pg_c_utf8	I	Σ	<\\1>	Σ
+match-i	pg_c_utf8	ı	a	-
+match-i	pg_c_utf8	ı	A	-
+match-i	pg_c_utf8	ı	k	-
+match-i	pg_c_utf8	ı	K	-
+match-i	pg_c_utf8	ı	K	-
+match-i	pg_c_utf8	ı	s	-
+match-i	pg_c_utf8	ı	S	-
+match-i	pg_c_utf8	ı	ſ	-
+match-i	pg_c_utf8	ı	i	-
+match-i	pg_c_utf8	ı	I	0,1
+match-i	pg_c_utf8	ı	ı	0,2
+match-i	pg_c_utf8	ı	İ	-
+match-i	pg_c_utf8	ı	é	-
+match-i	pg_c_utf8	ı	É	-
+match-i	pg_c_utf8	ı	e	-
+match-i	pg_c_utf8	ı	ǅ	-
+match-i	pg_c_utf8	ı	ǆ	-
+match-i	pg_c_utf8	ı	Ǆ	-
+match-i	pg_c_utf8	ı	σ	-
+match-i	pg_c_utf8	ı	ς	-
+match-i	pg_c_utf8	ı	Σ	-
+replace-i	pg_c_utf8	ı	a	[\\&]	a
+replace-i	pg_c_utf8	ı	A	[\\&]	A
+replace-i	pg_c_utf8	ı	k	[\\&]	k
+replace-i	pg_c_utf8	ı	K	[\\&]	K
+replace-i	pg_c_utf8	ı	K	[\\&]	K
+replace-i	pg_c_utf8	ı	s	[\\&]	s
+replace-i	pg_c_utf8	ı	S	[\\&]	S
+replace-i	pg_c_utf8	ı	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	ı	i	[\\&]	i
+replace-i	pg_c_utf8	ı	I	[\\&]	[I]
+replace-i	pg_c_utf8	ı	ı	[\\&]	[ı]
+replace-i	pg_c_utf8	ı	İ	[\\&]	İ
+replace-i	pg_c_utf8	ı	é	[\\&]	é
+replace-i	pg_c_utf8	ı	É	[\\&]	É
+replace-i	pg_c_utf8	ı	e	[\\&]	e
+replace-i	pg_c_utf8	ı	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	ı	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	ı	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	ı	σ	[\\&]	σ
+replace-i	pg_c_utf8	ı	ς	[\\&]	ς
+replace-i	pg_c_utf8	ı	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	ı	a	<\\1>	a
+replace-i	pg_c_utf8	ı	A	<\\1>	A
+replace-i	pg_c_utf8	ı	k	<\\1>	k
+replace-i	pg_c_utf8	ı	K	<\\1>	K
+replace-i	pg_c_utf8	ı	K	<\\1>	K
+replace-i	pg_c_utf8	ı	s	<\\1>	s
+replace-i	pg_c_utf8	ı	S	<\\1>	S
+replace-i	pg_c_utf8	ı	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	ı	i	<\\1>	i
+replace-i	pg_c_utf8	ı	I	<\\1>	<>
+replace-i	pg_c_utf8	ı	ı	<\\1>	<>
+replace-i	pg_c_utf8	ı	İ	<\\1>	İ
+replace-i	pg_c_utf8	ı	é	<\\1>	é
+replace-i	pg_c_utf8	ı	É	<\\1>	É
+replace-i	pg_c_utf8	ı	e	<\\1>	e
+replace-i	pg_c_utf8	ı	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	ı	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	ı	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	ı	σ	<\\1>	σ
+replace-i	pg_c_utf8	ı	ς	<\\1>	ς
+replace-i	pg_c_utf8	ı	Σ	<\\1>	Σ
+match-i	pg_c_utf8	İ	a	-
+match-i	pg_c_utf8	İ	A	-
+match-i	pg_c_utf8	İ	k	-
+match-i	pg_c_utf8	İ	K	-
+match-i	pg_c_utf8	İ	K	-
+match-i	pg_c_utf8	İ	s	-
+match-i	pg_c_utf8	İ	S	-
+match-i	pg_c_utf8	İ	ſ	-
+match-i	pg_c_utf8	İ	i	0,1
+match-i	pg_c_utf8	İ	I	-
+match-i	pg_c_utf8	İ	ı	-
+match-i	pg_c_utf8	İ	İ	0,2
+match-i	pg_c_utf8	İ	é	-
+match-i	pg_c_utf8	İ	É	-
+match-i	pg_c_utf8	İ	e	-
+match-i	pg_c_utf8	İ	ǅ	-
+match-i	pg_c_utf8	İ	ǆ	-
+match-i	pg_c_utf8	İ	Ǆ	-
+match-i	pg_c_utf8	İ	σ	-
+match-i	pg_c_utf8	İ	ς	-
+match-i	pg_c_utf8	İ	Σ	-
+replace-i	pg_c_utf8	İ	a	[\\&]	a
+replace-i	pg_c_utf8	İ	A	[\\&]	A
+replace-i	pg_c_utf8	İ	k	[\\&]	k
+replace-i	pg_c_utf8	İ	K	[\\&]	K
+replace-i	pg_c_utf8	İ	K	[\\&]	K
+replace-i	pg_c_utf8	İ	s	[\\&]	s
+replace-i	pg_c_utf8	İ	S	[\\&]	S
+replace-i	pg_c_utf8	İ	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	İ	i	[\\&]	[i]
+replace-i	pg_c_utf8	İ	I	[\\&]	I
+replace-i	pg_c_utf8	İ	ı	[\\&]	ı
+replace-i	pg_c_utf8	İ	İ	[\\&]	[İ]
+replace-i	pg_c_utf8	İ	é	[\\&]	é
+replace-i	pg_c_utf8	İ	É	[\\&]	É
+replace-i	pg_c_utf8	İ	e	[\\&]	e
+replace-i	pg_c_utf8	İ	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	İ	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	İ	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	İ	σ	[\\&]	σ
+replace-i	pg_c_utf8	İ	ς	[\\&]	ς
+replace-i	pg_c_utf8	İ	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	İ	a	<\\1>	a
+replace-i	pg_c_utf8	İ	A	<\\1>	A
+replace-i	pg_c_utf8	İ	k	<\\1>	k
+replace-i	pg_c_utf8	İ	K	<\\1>	K
+replace-i	pg_c_utf8	İ	K	<\\1>	K
+replace-i	pg_c_utf8	İ	s	<\\1>	s
+replace-i	pg_c_utf8	İ	S	<\\1>	S
+replace-i	pg_c_utf8	İ	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	İ	i	<\\1>	<>
+replace-i	pg_c_utf8	İ	I	<\\1>	I
+replace-i	pg_c_utf8	İ	ı	<\\1>	ı
+replace-i	pg_c_utf8	İ	İ	<\\1>	<>
+replace-i	pg_c_utf8	İ	é	<\\1>	é
+replace-i	pg_c_utf8	İ	É	<\\1>	É
+replace-i	pg_c_utf8	İ	e	<\\1>	e
+replace-i	pg_c_utf8	İ	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	İ	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	İ	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	İ	σ	<\\1>	σ
+replace-i	pg_c_utf8	İ	ς	<\\1>	ς
+replace-i	pg_c_utf8	İ	Σ	<\\1>	Σ
+match-i	pg_c_utf8	é	a	-
+match-i	pg_c_utf8	é	A	-
+match-i	pg_c_utf8	é	k	-
+match-i	pg_c_utf8	é	K	-
+match-i	pg_c_utf8	é	K	-
+match-i	pg_c_utf8	é	s	-
+match-i	pg_c_utf8	é	S	-
+match-i	pg_c_utf8	é	ſ	-
+match-i	pg_c_utf8	é	i	-
+match-i	pg_c_utf8	é	I	-
+match-i	pg_c_utf8	é	ı	-
+match-i	pg_c_utf8	é	İ	-
+match-i	pg_c_utf8	é	é	0,2
+match-i	pg_c_utf8	é	É	0,2
+match-i	pg_c_utf8	é	e	-
+match-i	pg_c_utf8	é	ǅ	-
+match-i	pg_c_utf8	é	ǆ	-
+match-i	pg_c_utf8	é	Ǆ	-
+match-i	pg_c_utf8	é	σ	-
+match-i	pg_c_utf8	é	ς	-
+match-i	pg_c_utf8	é	Σ	-
+replace-i	pg_c_utf8	é	a	[\\&]	a
+replace-i	pg_c_utf8	é	A	[\\&]	A
+replace-i	pg_c_utf8	é	k	[\\&]	k
+replace-i	pg_c_utf8	é	K	[\\&]	K
+replace-i	pg_c_utf8	é	K	[\\&]	K
+replace-i	pg_c_utf8	é	s	[\\&]	s
+replace-i	pg_c_utf8	é	S	[\\&]	S
+replace-i	pg_c_utf8	é	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	é	i	[\\&]	i
+replace-i	pg_c_utf8	é	I	[\\&]	I
+replace-i	pg_c_utf8	é	ı	[\\&]	ı
+replace-i	pg_c_utf8	é	İ	[\\&]	İ
+replace-i	pg_c_utf8	é	é	[\\&]	[é]
+replace-i	pg_c_utf8	é	É	[\\&]	[É]
+replace-i	pg_c_utf8	é	e	[\\&]	e
+replace-i	pg_c_utf8	é	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	é	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	é	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	é	σ	[\\&]	σ
+replace-i	pg_c_utf8	é	ς	[\\&]	ς
+replace-i	pg_c_utf8	é	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	é	a	<\\1>	a
+replace-i	pg_c_utf8	é	A	<\\1>	A
+replace-i	pg_c_utf8	é	k	<\\1>	k
+replace-i	pg_c_utf8	é	K	<\\1>	K
+replace-i	pg_c_utf8	é	K	<\\1>	K
+replace-i	pg_c_utf8	é	s	<\\1>	s
+replace-i	pg_c_utf8	é	S	<\\1>	S
+replace-i	pg_c_utf8	é	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	é	i	<\\1>	i
+replace-i	pg_c_utf8	é	I	<\\1>	I
+replace-i	pg_c_utf8	é	ı	<\\1>	ı
+replace-i	pg_c_utf8	é	İ	<\\1>	İ
+replace-i	pg_c_utf8	é	é	<\\1>	<>
+replace-i	pg_c_utf8	é	É	<\\1>	<>
+replace-i	pg_c_utf8	é	e	<\\1>	e
+replace-i	pg_c_utf8	é	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	é	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	é	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	é	σ	<\\1>	σ
+replace-i	pg_c_utf8	é	ς	<\\1>	ς
+replace-i	pg_c_utf8	é	Σ	<\\1>	Σ
+match-i	pg_c_utf8	É	a	-
+match-i	pg_c_utf8	É	A	-
+match-i	pg_c_utf8	É	k	-
+match-i	pg_c_utf8	É	K	-
+match-i	pg_c_utf8	É	K	-
+match-i	pg_c_utf8	É	s	-
+match-i	pg_c_utf8	É	S	-
+match-i	pg_c_utf8	É	ſ	-
+match-i	pg_c_utf8	É	i	-
+match-i	pg_c_utf8	É	I	-
+match-i	pg_c_utf8	É	ı	-
+match-i	pg_c_utf8	É	İ	-
+match-i	pg_c_utf8	É	é	0,2
+match-i	pg_c_utf8	É	É	0,2
+match-i	pg_c_utf8	É	e	-
+match-i	pg_c_utf8	É	ǅ	-
+match-i	pg_c_utf8	É	ǆ	-
+match-i	pg_c_utf8	É	Ǆ	-
+match-i	pg_c_utf8	É	σ	-
+match-i	pg_c_utf8	É	ς	-
+match-i	pg_c_utf8	É	Σ	-
+replace-i	pg_c_utf8	É	a	[\\&]	a
+replace-i	pg_c_utf8	É	A	[\\&]	A
+replace-i	pg_c_utf8	É	k	[\\&]	k
+replace-i	pg_c_utf8	É	K	[\\&]	K
+replace-i	pg_c_utf8	É	K	[\\&]	K
+replace-i	pg_c_utf8	É	s	[\\&]	s
+replace-i	pg_c_utf8	É	S	[\\&]	S
+replace-i	pg_c_utf8	É	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	É	i	[\\&]	i
+replace-i	pg_c_utf8	É	I	[\\&]	I
+replace-i	pg_c_utf8	É	ı	[\\&]	ı
+replace-i	pg_c_utf8	É	İ	[\\&]	İ
+replace-i	pg_c_utf8	É	é	[\\&]	[é]
+replace-i	pg_c_utf8	É	É	[\\&]	[É]
+replace-i	pg_c_utf8	É	e	[\\&]	e
+replace-i	pg_c_utf8	É	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	É	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	É	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	É	σ	[\\&]	σ
+replace-i	pg_c_utf8	É	ς	[\\&]	ς
+replace-i	pg_c_utf8	É	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	É	a	<\\1>	a
+replace-i	pg_c_utf8	É	A	<\\1>	A
+replace-i	pg_c_utf8	É	k	<\\1>	k
+replace-i	pg_c_utf8	É	K	<\\1>	K
+replace-i	pg_c_utf8	É	K	<\\1>	K
+replace-i	pg_c_utf8	É	s	<\\1>	s
+replace-i	pg_c_utf8	É	S	<\\1>	S
+replace-i	pg_c_utf8	É	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	É	i	<\\1>	i
+replace-i	pg_c_utf8	É	I	<\\1>	I
+replace-i	pg_c_utf8	É	ı	<\\1>	ı
+replace-i	pg_c_utf8	É	İ	<\\1>	İ
+replace-i	pg_c_utf8	É	é	<\\1>	<>
+replace-i	pg_c_utf8	É	É	<\\1>	<>
+replace-i	pg_c_utf8	É	e	<\\1>	e
+replace-i	pg_c_utf8	É	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	É	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	É	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	É	σ	<\\1>	σ
+replace-i	pg_c_utf8	É	ς	<\\1>	ς
+replace-i	pg_c_utf8	É	Σ	<\\1>	Σ
+match-i	pg_c_utf8	ǅ	a	-
+match-i	pg_c_utf8	ǅ	A	-
+match-i	pg_c_utf8	ǅ	k	-
+match-i	pg_c_utf8	ǅ	K	-
+match-i	pg_c_utf8	ǅ	K	-
+match-i	pg_c_utf8	ǅ	s	-
+match-i	pg_c_utf8	ǅ	S	-
+match-i	pg_c_utf8	ǅ	ſ	-
+match-i	pg_c_utf8	ǅ	i	-
+match-i	pg_c_utf8	ǅ	I	-
+match-i	pg_c_utf8	ǅ	ı	-
+match-i	pg_c_utf8	ǅ	İ	-
+match-i	pg_c_utf8	ǅ	é	-
+match-i	pg_c_utf8	ǅ	É	-
+match-i	pg_c_utf8	ǅ	e	-
+match-i	pg_c_utf8	ǅ	ǅ	-
+match-i	pg_c_utf8	ǅ	ǆ	0,2
+match-i	pg_c_utf8	ǅ	Ǆ	0,2
+match-i	pg_c_utf8	ǅ	σ	-
+match-i	pg_c_utf8	ǅ	ς	-
+match-i	pg_c_utf8	ǅ	Σ	-
+replace-i	pg_c_utf8	ǅ	a	[\\&]	a
+replace-i	pg_c_utf8	ǅ	A	[\\&]	A
+replace-i	pg_c_utf8	ǅ	k	[\\&]	k
+replace-i	pg_c_utf8	ǅ	K	[\\&]	K
+replace-i	pg_c_utf8	ǅ	K	[\\&]	K
+replace-i	pg_c_utf8	ǅ	s	[\\&]	s
+replace-i	pg_c_utf8	ǅ	S	[\\&]	S
+replace-i	pg_c_utf8	ǅ	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	ǅ	i	[\\&]	i
+replace-i	pg_c_utf8	ǅ	I	[\\&]	I
+replace-i	pg_c_utf8	ǅ	ı	[\\&]	ı
+replace-i	pg_c_utf8	ǅ	İ	[\\&]	İ
+replace-i	pg_c_utf8	ǅ	é	[\\&]	é
+replace-i	pg_c_utf8	ǅ	É	[\\&]	É
+replace-i	pg_c_utf8	ǅ	e	[\\&]	e
+replace-i	pg_c_utf8	ǅ	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	ǅ	ǆ	[\\&]	[ǆ]
+replace-i	pg_c_utf8	ǅ	Ǆ	[\\&]	[Ǆ]
+replace-i	pg_c_utf8	ǅ	σ	[\\&]	σ
+replace-i	pg_c_utf8	ǅ	ς	[\\&]	ς
+replace-i	pg_c_utf8	ǅ	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	ǅ	a	<\\1>	a
+replace-i	pg_c_utf8	ǅ	A	<\\1>	A
+replace-i	pg_c_utf8	ǅ	k	<\\1>	k
+replace-i	pg_c_utf8	ǅ	K	<\\1>	K
+replace-i	pg_c_utf8	ǅ	K	<\\1>	K
+replace-i	pg_c_utf8	ǅ	s	<\\1>	s
+replace-i	pg_c_utf8	ǅ	S	<\\1>	S
+replace-i	pg_c_utf8	ǅ	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	ǅ	i	<\\1>	i
+replace-i	pg_c_utf8	ǅ	I	<\\1>	I
+replace-i	pg_c_utf8	ǅ	ı	<\\1>	ı
+replace-i	pg_c_utf8	ǅ	İ	<\\1>	İ
+replace-i	pg_c_utf8	ǅ	é	<\\1>	é
+replace-i	pg_c_utf8	ǅ	É	<\\1>	É
+replace-i	pg_c_utf8	ǅ	e	<\\1>	e
+replace-i	pg_c_utf8	ǅ	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	ǅ	ǆ	<\\1>	<>
+replace-i	pg_c_utf8	ǅ	Ǆ	<\\1>	<>
+replace-i	pg_c_utf8	ǅ	σ	<\\1>	σ
+replace-i	pg_c_utf8	ǅ	ς	<\\1>	ς
+replace-i	pg_c_utf8	ǅ	Σ	<\\1>	Σ
+match-i	pg_c_utf8	[ǅ]	a	-
+match-i	pg_c_utf8	[ǅ]	A	-
+match-i	pg_c_utf8	[ǅ]	k	-
+match-i	pg_c_utf8	[ǅ]	K	-
+match-i	pg_c_utf8	[ǅ]	K	-
+match-i	pg_c_utf8	[ǅ]	s	-
+match-i	pg_c_utf8	[ǅ]	S	-
+match-i	pg_c_utf8	[ǅ]	ſ	-
+match-i	pg_c_utf8	[ǅ]	i	-
+match-i	pg_c_utf8	[ǅ]	I	-
+match-i	pg_c_utf8	[ǅ]	ı	-
+match-i	pg_c_utf8	[ǅ]	İ	-
+match-i	pg_c_utf8	[ǅ]	é	-
+match-i	pg_c_utf8	[ǅ]	É	-
+match-i	pg_c_utf8	[ǅ]	e	-
+match-i	pg_c_utf8	[ǅ]	ǅ	-
+match-i	pg_c_utf8	[ǅ]	ǆ	0,2
+match-i	pg_c_utf8	[ǅ]	Ǆ	0,2
+match-i	pg_c_utf8	[ǅ]	σ	-
+match-i	pg_c_utf8	[ǅ]	ς	-
+match-i	pg_c_utf8	[ǅ]	Σ	-
+replace-i	pg_c_utf8	[ǅ]	a	[\\&]	a
+replace-i	pg_c_utf8	[ǅ]	A	[\\&]	A
+replace-i	pg_c_utf8	[ǅ]	k	[\\&]	k
+replace-i	pg_c_utf8	[ǅ]	K	[\\&]	K
+replace-i	pg_c_utf8	[ǅ]	K	[\\&]	K
+replace-i	pg_c_utf8	[ǅ]	s	[\\&]	s
+replace-i	pg_c_utf8	[ǅ]	S	[\\&]	S
+replace-i	pg_c_utf8	[ǅ]	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	[ǅ]	i	[\\&]	i
+replace-i	pg_c_utf8	[ǅ]	I	[\\&]	I
+replace-i	pg_c_utf8	[ǅ]	ı	[\\&]	ı
+replace-i	pg_c_utf8	[ǅ]	İ	[\\&]	İ
+replace-i	pg_c_utf8	[ǅ]	é	[\\&]	é
+replace-i	pg_c_utf8	[ǅ]	É	[\\&]	É
+replace-i	pg_c_utf8	[ǅ]	e	[\\&]	e
+replace-i	pg_c_utf8	[ǅ]	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	[ǅ]	ǆ	[\\&]	[ǆ]
+replace-i	pg_c_utf8	[ǅ]	Ǆ	[\\&]	[Ǆ]
+replace-i	pg_c_utf8	[ǅ]	σ	[\\&]	σ
+replace-i	pg_c_utf8	[ǅ]	ς	[\\&]	ς
+replace-i	pg_c_utf8	[ǅ]	Σ	[\\&]	Σ
+replace-i	pg_c_utf8	[ǅ]	a	<\\1>	a
+replace-i	pg_c_utf8	[ǅ]	A	<\\1>	A
+replace-i	pg_c_utf8	[ǅ]	k	<\\1>	k
+replace-i	pg_c_utf8	[ǅ]	K	<\\1>	K
+replace-i	pg_c_utf8	[ǅ]	K	<\\1>	K
+replace-i	pg_c_utf8	[ǅ]	s	<\\1>	s
+replace-i	pg_c_utf8	[ǅ]	S	<\\1>	S
+replace-i	pg_c_utf8	[ǅ]	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	[ǅ]	i	<\\1>	i
+replace-i	pg_c_utf8	[ǅ]	I	<\\1>	I
+replace-i	pg_c_utf8	[ǅ]	ı	<\\1>	ı
+replace-i	pg_c_utf8	[ǅ]	İ	<\\1>	İ
+replace-i	pg_c_utf8	[ǅ]	é	<\\1>	é
+replace-i	pg_c_utf8	[ǅ]	É	<\\1>	É
+replace-i	pg_c_utf8	[ǅ]	e	<\\1>	e
+replace-i	pg_c_utf8	[ǅ]	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	[ǅ]	ǆ	<\\1>	<>
+replace-i	pg_c_utf8	[ǅ]	Ǆ	<\\1>	<>
+replace-i	pg_c_utf8	[ǅ]	σ	<\\1>	σ
+replace-i	pg_c_utf8	[ǅ]	ς	<\\1>	ς
+replace-i	pg_c_utf8	[ǅ]	Σ	<\\1>	Σ
+match-i	pg_c_utf8	σ	a	-
+match-i	pg_c_utf8	σ	A	-
+match-i	pg_c_utf8	σ	k	-
+match-i	pg_c_utf8	σ	K	-
+match-i	pg_c_utf8	σ	K	-
+match-i	pg_c_utf8	σ	s	-
+match-i	pg_c_utf8	σ	S	-
+match-i	pg_c_utf8	σ	ſ	-
+match-i	pg_c_utf8	σ	i	-
+match-i	pg_c_utf8	σ	I	-
+match-i	pg_c_utf8	σ	ı	-
+match-i	pg_c_utf8	σ	İ	-
+match-i	pg_c_utf8	σ	é	-
+match-i	pg_c_utf8	σ	É	-
+match-i	pg_c_utf8	σ	e	-
+match-i	pg_c_utf8	σ	ǅ	-
+match-i	pg_c_utf8	σ	ǆ	-
+match-i	pg_c_utf8	σ	Ǆ	-
+match-i	pg_c_utf8	σ	σ	0,2
+match-i	pg_c_utf8	σ	ς	-
+match-i	pg_c_utf8	σ	Σ	0,2
+replace-i	pg_c_utf8	σ	a	[\\&]	a
+replace-i	pg_c_utf8	σ	A	[\\&]	A
+replace-i	pg_c_utf8	σ	k	[\\&]	k
+replace-i	pg_c_utf8	σ	K	[\\&]	K
+replace-i	pg_c_utf8	σ	K	[\\&]	K
+replace-i	pg_c_utf8	σ	s	[\\&]	s
+replace-i	pg_c_utf8	σ	S	[\\&]	S
+replace-i	pg_c_utf8	σ	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	σ	i	[\\&]	i
+replace-i	pg_c_utf8	σ	I	[\\&]	I
+replace-i	pg_c_utf8	σ	ı	[\\&]	ı
+replace-i	pg_c_utf8	σ	İ	[\\&]	İ
+replace-i	pg_c_utf8	σ	é	[\\&]	é
+replace-i	pg_c_utf8	σ	É	[\\&]	É
+replace-i	pg_c_utf8	σ	e	[\\&]	e
+replace-i	pg_c_utf8	σ	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	σ	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	σ	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	σ	σ	[\\&]	[σ]
+replace-i	pg_c_utf8	σ	ς	[\\&]	ς
+replace-i	pg_c_utf8	σ	Σ	[\\&]	[Σ]
+replace-i	pg_c_utf8	σ	a	<\\1>	a
+replace-i	pg_c_utf8	σ	A	<\\1>	A
+replace-i	pg_c_utf8	σ	k	<\\1>	k
+replace-i	pg_c_utf8	σ	K	<\\1>	K
+replace-i	pg_c_utf8	σ	K	<\\1>	K
+replace-i	pg_c_utf8	σ	s	<\\1>	s
+replace-i	pg_c_utf8	σ	S	<\\1>	S
+replace-i	pg_c_utf8	σ	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	σ	i	<\\1>	i
+replace-i	pg_c_utf8	σ	I	<\\1>	I
+replace-i	pg_c_utf8	σ	ı	<\\1>	ı
+replace-i	pg_c_utf8	σ	İ	<\\1>	İ
+replace-i	pg_c_utf8	σ	é	<\\1>	é
+replace-i	pg_c_utf8	σ	É	<\\1>	É
+replace-i	pg_c_utf8	σ	e	<\\1>	e
+replace-i	pg_c_utf8	σ	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	σ	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	σ	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	σ	σ	<\\1>	<>
+replace-i	pg_c_utf8	σ	ς	<\\1>	ς
+replace-i	pg_c_utf8	σ	Σ	<\\1>	<>
+match-i	pg_c_utf8	ς	a	-
+match-i	pg_c_utf8	ς	A	-
+match-i	pg_c_utf8	ς	k	-
+match-i	pg_c_utf8	ς	K	-
+match-i	pg_c_utf8	ς	K	-
+match-i	pg_c_utf8	ς	s	-
+match-i	pg_c_utf8	ς	S	-
+match-i	pg_c_utf8	ς	ſ	-
+match-i	pg_c_utf8	ς	i	-
+match-i	pg_c_utf8	ς	I	-
+match-i	pg_c_utf8	ς	ı	-
+match-i	pg_c_utf8	ς	İ	-
+match-i	pg_c_utf8	ς	é	-
+match-i	pg_c_utf8	ς	É	-
+match-i	pg_c_utf8	ς	e	-
+match-i	pg_c_utf8	ς	ǅ	-
+match-i	pg_c_utf8	ς	ǆ	-
+match-i	pg_c_utf8	ς	Ǆ	-
+match-i	pg_c_utf8	ς	σ	-
+match-i	pg_c_utf8	ς	ς	0,2
+match-i	pg_c_utf8	ς	Σ	0,2
+replace-i	pg_c_utf8	ς	a	[\\&]	a
+replace-i	pg_c_utf8	ς	A	[\\&]	A
+replace-i	pg_c_utf8	ς	k	[\\&]	k
+replace-i	pg_c_utf8	ς	K	[\\&]	K
+replace-i	pg_c_utf8	ς	K	[\\&]	K
+replace-i	pg_c_utf8	ς	s	[\\&]	s
+replace-i	pg_c_utf8	ς	S	[\\&]	S
+replace-i	pg_c_utf8	ς	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	ς	i	[\\&]	i
+replace-i	pg_c_utf8	ς	I	[\\&]	I
+replace-i	pg_c_utf8	ς	ı	[\\&]	ı
+replace-i	pg_c_utf8	ς	İ	[\\&]	İ
+replace-i	pg_c_utf8	ς	é	[\\&]	é
+replace-i	pg_c_utf8	ς	É	[\\&]	É
+replace-i	pg_c_utf8	ς	e	[\\&]	e
+replace-i	pg_c_utf8	ς	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	ς	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	ς	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	ς	σ	[\\&]	σ
+replace-i	pg_c_utf8	ς	ς	[\\&]	[ς]
+replace-i	pg_c_utf8	ς	Σ	[\\&]	[Σ]
+replace-i	pg_c_utf8	ς	a	<\\1>	a
+replace-i	pg_c_utf8	ς	A	<\\1>	A
+replace-i	pg_c_utf8	ς	k	<\\1>	k
+replace-i	pg_c_utf8	ς	K	<\\1>	K
+replace-i	pg_c_utf8	ς	K	<\\1>	K
+replace-i	pg_c_utf8	ς	s	<\\1>	s
+replace-i	pg_c_utf8	ς	S	<\\1>	S
+replace-i	pg_c_utf8	ς	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	ς	i	<\\1>	i
+replace-i	pg_c_utf8	ς	I	<\\1>	I
+replace-i	pg_c_utf8	ς	ı	<\\1>	ı
+replace-i	pg_c_utf8	ς	İ	<\\1>	İ
+replace-i	pg_c_utf8	ς	é	<\\1>	é
+replace-i	pg_c_utf8	ς	É	<\\1>	É
+replace-i	pg_c_utf8	ς	e	<\\1>	e
+replace-i	pg_c_utf8	ς	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	ς	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	ς	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	ς	σ	<\\1>	σ
+replace-i	pg_c_utf8	ς	ς	<\\1>	<>
+replace-i	pg_c_utf8	ς	Σ	<\\1>	<>
+match-i	pg_c_utf8	Σ	a	-
+match-i	pg_c_utf8	Σ	A	-
+match-i	pg_c_utf8	Σ	k	-
+match-i	pg_c_utf8	Σ	K	-
+match-i	pg_c_utf8	Σ	K	-
+match-i	pg_c_utf8	Σ	s	-
+match-i	pg_c_utf8	Σ	S	-
+match-i	pg_c_utf8	Σ	ſ	-
+match-i	pg_c_utf8	Σ	i	-
+match-i	pg_c_utf8	Σ	I	-
+match-i	pg_c_utf8	Σ	ı	-
+match-i	pg_c_utf8	Σ	İ	-
+match-i	pg_c_utf8	Σ	é	-
+match-i	pg_c_utf8	Σ	É	-
+match-i	pg_c_utf8	Σ	e	-
+match-i	pg_c_utf8	Σ	ǅ	-
+match-i	pg_c_utf8	Σ	ǆ	-
+match-i	pg_c_utf8	Σ	Ǆ	-
+match-i	pg_c_utf8	Σ	σ	0,2
+match-i	pg_c_utf8	Σ	ς	-
+match-i	pg_c_utf8	Σ	Σ	0,2
+replace-i	pg_c_utf8	Σ	a	[\\&]	a
+replace-i	pg_c_utf8	Σ	A	[\\&]	A
+replace-i	pg_c_utf8	Σ	k	[\\&]	k
+replace-i	pg_c_utf8	Σ	K	[\\&]	K
+replace-i	pg_c_utf8	Σ	K	[\\&]	K
+replace-i	pg_c_utf8	Σ	s	[\\&]	s
+replace-i	pg_c_utf8	Σ	S	[\\&]	S
+replace-i	pg_c_utf8	Σ	ſ	[\\&]	ſ
+replace-i	pg_c_utf8	Σ	i	[\\&]	i
+replace-i	pg_c_utf8	Σ	I	[\\&]	I
+replace-i	pg_c_utf8	Σ	ı	[\\&]	ı
+replace-i	pg_c_utf8	Σ	İ	[\\&]	İ
+replace-i	pg_c_utf8	Σ	é	[\\&]	é
+replace-i	pg_c_utf8	Σ	É	[\\&]	É
+replace-i	pg_c_utf8	Σ	e	[\\&]	e
+replace-i	pg_c_utf8	Σ	ǅ	[\\&]	ǅ
+replace-i	pg_c_utf8	Σ	ǆ	[\\&]	ǆ
+replace-i	pg_c_utf8	Σ	Ǆ	[\\&]	Ǆ
+replace-i	pg_c_utf8	Σ	σ	[\\&]	[σ]
+replace-i	pg_c_utf8	Σ	ς	[\\&]	ς
+replace-i	pg_c_utf8	Σ	Σ	[\\&]	[Σ]
+replace-i	pg_c_utf8	Σ	a	<\\1>	a
+replace-i	pg_c_utf8	Σ	A	<\\1>	A
+replace-i	pg_c_utf8	Σ	k	<\\1>	k
+replace-i	pg_c_utf8	Σ	K	<\\1>	K
+replace-i	pg_c_utf8	Σ	K	<\\1>	K
+replace-i	pg_c_utf8	Σ	s	<\\1>	s
+replace-i	pg_c_utf8	Σ	S	<\\1>	S
+replace-i	pg_c_utf8	Σ	ſ	<\\1>	ſ
+replace-i	pg_c_utf8	Σ	i	<\\1>	i
+replace-i	pg_c_utf8	Σ	I	<\\1>	I
+replace-i	pg_c_utf8	Σ	ı	<\\1>	ı
+replace-i	pg_c_utf8	Σ	İ	<\\1>	İ
+replace-i	pg_c_utf8	Σ	é	<\\1>	é
+replace-i	pg_c_utf8	Σ	É	<\\1>	É
+replace-i	pg_c_utf8	Σ	e	<\\1>	e
+replace-i	pg_c_utf8	Σ	ǅ	<\\1>	ǅ
+replace-i	pg_c_utf8	Σ	ǆ	<\\1>	ǆ
+replace-i	pg_c_utf8	Σ	Ǆ	<\\1>	Ǆ
+replace-i	pg_c_utf8	Σ	σ	<\\1>	<>
+replace-i	pg_c_utf8	Σ	ς	<\\1>	ς
+replace-i	pg_c_utf8	Σ	Σ	<\\1>	<>
+refuse-i	pg_c_utf8	[ǅ-ǅ]	ǅ	0,2
+refuse-i	pg_c_utf8	[ǅ-ǅ]	ǆ	0,2
+refuse-i	pg_c_utf8	[ǅ-ǅ]	Ǆ	0,2
+refuse-i	pg_c_utf8	[ǅ-ǅ]	a	-
+cases	und-x-icu	0001	0001	0001
+cases	und-x-icu	0002	0002	0002
+cases	und-x-icu	0003	0003	0003
+cases	und-x-icu	0004	0004	0004
+cases	und-x-icu	0005	0005	0005
+cases	und-x-icu	0006	0006	0006
+cases	und-x-icu	0007	0007	0007
+cases	und-x-icu	0008	0008	0008
+cases	und-x-icu	0009	0009	0009
+cases	und-x-icu	000A	000A	000A
+cases	und-x-icu	000B	000B	000B
+cases	und-x-icu	000C	000C	000C
+cases	und-x-icu	000D	000D	000D
+cases	und-x-icu	000E	000E	000E
+cases	und-x-icu	000F	000F	000F
+cases	und-x-icu	0010	0010	0010
+cases	und-x-icu	0011	0011	0011
+cases	und-x-icu	0012	0012	0012
+cases	und-x-icu	0013	0013	0013
+cases	und-x-icu	0014	0014	0014
+cases	und-x-icu	0015	0015	0015
+cases	und-x-icu	0016	0016	0016
+cases	und-x-icu	0017	0017	0017
+cases	und-x-icu	0018	0018	0018
+cases	und-x-icu	0019	0019	0019
+cases	und-x-icu	001A	001A	001A
+cases	und-x-icu	001B	001B	001B
+cases	und-x-icu	001C	001C	001C
+cases	und-x-icu	001D	001D	001D
+cases	und-x-icu	001E	001E	001E
+cases	und-x-icu	001F	001F	001F
+cases	und-x-icu	0020	0020	0020
+cases	und-x-icu	0021	0021	0021
+cases	und-x-icu	0022	0022	0022
+cases	und-x-icu	0023	0023	0023
+cases	und-x-icu	0024	0024	0024
+cases	und-x-icu	0025	0025	0025
+cases	und-x-icu	0026	0026	0026
+cases	und-x-icu	0027	0027	0027
+cases	und-x-icu	0028	0028	0028
+cases	und-x-icu	0029	0029	0029
+cases	und-x-icu	002A	002A	002A
+cases	und-x-icu	002B	002B	002B
+cases	und-x-icu	002C	002C	002C
+cases	und-x-icu	002D	002D	002D
+cases	und-x-icu	002E	002E	002E
+cases	und-x-icu	002F	002F	002F
+cases	und-x-icu	0030	0030	0030
+cases	und-x-icu	0031	0031	0031
+cases	und-x-icu	0032	0032	0032
+cases	und-x-icu	0033	0033	0033
+cases	und-x-icu	0034	0034	0034
+cases	und-x-icu	0035	0035	0035
+cases	und-x-icu	0036	0036	0036
+cases	und-x-icu	0037	0037	0037
+cases	und-x-icu	0038	0038	0038
+cases	und-x-icu	0039	0039	0039
+cases	und-x-icu	003A	003A	003A
+cases	und-x-icu	003B	003B	003B
+cases	und-x-icu	003C	003C	003C
+cases	und-x-icu	003D	003D	003D
+cases	und-x-icu	003E	003E	003E
+cases	und-x-icu	003F	003F	003F
+cases	und-x-icu	0040	0040	0040
+cases	und-x-icu	0041	0061	0041
+cases	und-x-icu	0042	0062	0042
+cases	und-x-icu	0043	0063	0043
+cases	und-x-icu	0044	0064	0044
+cases	und-x-icu	0045	0065	0045
+cases	und-x-icu	0046	0066	0046
+cases	und-x-icu	0047	0067	0047
+cases	und-x-icu	0048	0068	0048
+cases	und-x-icu	0049	0069	0049
+cases	und-x-icu	004A	006A	004A
+cases	und-x-icu	004B	006B	004B
+cases	und-x-icu	004C	006C	004C
+cases	und-x-icu	004D	006D	004D
+cases	und-x-icu	004E	006E	004E
+cases	und-x-icu	004F	006F	004F
+cases	und-x-icu	0050	0070	0050
+cases	und-x-icu	0051	0071	0051
+cases	und-x-icu	0052	0072	0052
+cases	und-x-icu	0053	0073	0053
+cases	und-x-icu	0054	0074	0054
+cases	und-x-icu	0055	0075	0055
+cases	und-x-icu	0056	0076	0056
+cases	und-x-icu	0057	0077	0057
+cases	und-x-icu	0058	0078	0058
+cases	und-x-icu	0059	0079	0059
+cases	und-x-icu	005A	007A	005A
+cases	und-x-icu	005B	005B	005B
+cases	und-x-icu	005C	005C	005C
+cases	und-x-icu	005D	005D	005D
+cases	und-x-icu	005E	005E	005E
+cases	und-x-icu	005F	005F	005F
+cases	und-x-icu	0060	0060	0060
+cases	und-x-icu	0061	0061	0041
+cases	und-x-icu	0062	0062	0042
+cases	und-x-icu	0063	0063	0043
+cases	und-x-icu	0064	0064	0044
+cases	und-x-icu	0065	0065	0045
+cases	und-x-icu	0066	0066	0046
+cases	und-x-icu	0067	0067	0047
+cases	und-x-icu	0068	0068	0048
+cases	und-x-icu	0069	0069	0049
+cases	und-x-icu	006A	006A	004A
+cases	und-x-icu	006B	006B	004B
+cases	und-x-icu	006C	006C	004C
+cases	und-x-icu	006D	006D	004D
+cases	und-x-icu	006E	006E	004E
+cases	und-x-icu	006F	006F	004F
+cases	und-x-icu	0070	0070	0050
+cases	und-x-icu	0071	0071	0051
+cases	und-x-icu	0072	0072	0052
+cases	und-x-icu	0073	0073	0053
+cases	und-x-icu	0074	0074	0054
+cases	und-x-icu	0075	0075	0055
+cases	und-x-icu	0076	0076	0056
+cases	und-x-icu	0077	0077	0057
+cases	und-x-icu	0078	0078	0058
+cases	und-x-icu	0079	0079	0059
+cases	und-x-icu	007A	007A	005A
+cases	und-x-icu	007B	007B	007B
+cases	und-x-icu	007C	007C	007C
+cases	und-x-icu	007D	007D	007D
+cases	und-x-icu	007E	007E	007E
+cases	und-x-icu	007F	007F	007F
+cases	und-x-icu	00C9	00E9	00C9
+cases	und-x-icu	00E9	00E9	00C9
+cases	und-x-icu	0130	0069	0130
+cases	und-x-icu	0131	0131	0049
+cases	und-x-icu	017F	017F	0053
+cases	und-x-icu	01C4	01C6	01C4
+cases	und-x-icu	01C5	01C6	01C4
+cases	und-x-icu	01C6	01C6	01C4
+cases	und-x-icu	03A3	03C3	03A3
+cases	und-x-icu	03C2	03C2	03A3
+cases	und-x-icu	03C3	03C3	03A3
+cases	und-x-icu	041F	043F	041F
+cases	und-x-icu	0435	0435	0435
+cases	und-x-icu	0438	0438	0438
+cases	und-x-icu	043C	043C	043C
+cases	und-x-icu	043F	043F	041F
+cases	und-x-icu	0440	0440	0440
+cases	und-x-icu	0442	0442	0442
+cases	und-x-icu	0443	0443	0443
+cases	und-x-icu	0444	0444	0444
+cases	und-x-icu	044C	044C	044C
+cases	und-x-icu	212A	006B	212A
+match-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	0,19;11,17
+match-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	0,19;11,17
+match-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	0,19;12,18
+match-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	-
+match-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	-
+match-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	0,37;11,28
+match-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	-
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	[\\&]	[http://www.ex.com/a]
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	[\\&]	[HTTP://WWW.EX.COM/A]
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	[\\&]	[Https://Www.Ex.Com/]
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	[\\&]	https://ex.com
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	[\\&]	FTP://X/
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	[\\&]	[http://www.пример.рф/Путь]
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	[\\&]	\-
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.ex.com/a	<\\1>	<ex.com>
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	HTTP://WWW.EX.COM/A	<\\1>	<EX.COM>
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	Https://Www.Ex.Com/	<\\1>	<Ex.Com>
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	https://ex.com	<\\1>	https://ex.com
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	FTP://X/	<\\1>	FTP://X/
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	http://www.пример.рф/Путь	<\\1>	<пример.рф>
+replace-i	und-x-icu	^HTTPS?://(?:WWW\\.)?([^/]+)/.*$	\-	<\\1>	\-
+match-i	und-x-icu	google	google	0,6
+match-i	und-x-icu	google	Google	0,6
+match-i	und-x-icu	google	GOOGLE	0,6
+match-i	und-x-icu	google	gOoGlE	0,6
+match-i	und-x-icu	google	googl	-
+match-i	und-x-icu	google	xGoOgLex	1,7
+match-i	und-x-icu	google	\-	-
+replace-i	und-x-icu	google	google	[\\&]	[google]
+replace-i	und-x-icu	google	Google	[\\&]	[Google]
+replace-i	und-x-icu	google	GOOGLE	[\\&]	[GOOGLE]
+replace-i	und-x-icu	google	gOoGlE	[\\&]	[gOoGlE]
+replace-i	und-x-icu	google	googl	[\\&]	googl
+replace-i	und-x-icu	google	xGoOgLex	[\\&]	x[GoOgLe]x
+replace-i	und-x-icu	google	\-	[\\&]	\-
+replace-i	und-x-icu	google	google	<\\1>	<>
+replace-i	und-x-icu	google	Google	<\\1>	<>
+replace-i	und-x-icu	google	GOOGLE	<\\1>	<>
+replace-i	und-x-icu	google	gOoGlE	<\\1>	<>
+replace-i	und-x-icu	google	googl	<\\1>	googl
+replace-i	und-x-icu	google	xGoOgLex	<\\1>	x<>x
+replace-i	und-x-icu	google	\-	<\\1>	\-
+match-i	und-x-icu	[a-f]+	abc	0,3
+match-i	und-x-icu	[a-f]+	ABC	0,3
+match-i	und-x-icu	[a-f]+	fF	0,2
+match-i	und-x-icu	[a-f]+	gG	-
+match-i	und-x-icu	[a-f]+	aG	0,1
+replace-i	und-x-icu	[a-f]+	abc	[\\&]	[abc]
+replace-i	und-x-icu	[a-f]+	ABC	[\\&]	[ABC]
+replace-i	und-x-icu	[a-f]+	fF	[\\&]	[fF]
+replace-i	und-x-icu	[a-f]+	gG	[\\&]	gG
+replace-i	und-x-icu	[a-f]+	aG	[\\&]	[a]G
+replace-i	und-x-icu	[a-f]+	abc	<\\1>	<>
+replace-i	und-x-icu	[a-f]+	ABC	<\\1>	<>
+replace-i	und-x-icu	[a-f]+	fF	<\\1>	<>
+replace-i	und-x-icu	[a-f]+	gG	<\\1>	gG
+replace-i	und-x-icu	[a-f]+	aG	<\\1>	<>G
+match-i	und-x-icu	[A-F]+	abc	0,3
+match-i	und-x-icu	[A-F]+	ABC	0,3
+match-i	und-x-icu	[A-F]+	fF	0,2
+match-i	und-x-icu	[A-F]+	gG	-
+match-i	und-x-icu	[A-F]+	aG	0,1
+replace-i	und-x-icu	[A-F]+	abc	[\\&]	[abc]
+replace-i	und-x-icu	[A-F]+	ABC	[\\&]	[ABC]
+replace-i	und-x-icu	[A-F]+	fF	[\\&]	[fF]
+replace-i	und-x-icu	[A-F]+	gG	[\\&]	gG
+replace-i	und-x-icu	[A-F]+	aG	[\\&]	[a]G
+replace-i	und-x-icu	[A-F]+	abc	<\\1>	<>
+replace-i	und-x-icu	[A-F]+	ABC	<\\1>	<>
+replace-i	und-x-icu	[A-F]+	fF	<\\1>	<>
+replace-i	und-x-icu	[A-F]+	gG	<\\1>	gG
+replace-i	und-x-icu	[A-F]+	aG	<\\1>	<>G
+match-i	und-x-icu	[^a]	a	-
+match-i	und-x-icu	[^a]	A	-
+match-i	und-x-icu	[^a]	b	0,1
+match-i	und-x-icu	[^a]	B	0,1
+match-i	und-x-icu	[^a]	aA	-
+replace-i	und-x-icu	[^a]	a	[\\&]	a
+replace-i	und-x-icu	[^a]	A	[\\&]	A
+replace-i	und-x-icu	[^a]	b	[\\&]	[b]
+replace-i	und-x-icu	[^a]	B	[\\&]	[B]
+replace-i	und-x-icu	[^a]	aA	[\\&]	aA
+replace-i	und-x-icu	[^a]	a	<\\1>	a
+replace-i	und-x-icu	[^a]	A	<\\1>	A
+replace-i	und-x-icu	[^a]	b	<\\1>	<>
+replace-i	und-x-icu	[^a]	B	<\\1>	<>
+replace-i	und-x-icu	[^a]	aA	<\\1>	aA
+match-i	und-x-icu	wikipedia	wikipedia	0,9
+match-i	und-x-icu	wikipedia	WikiPedia	0,9
+match-i	und-x-icu	wikipedia	WIKIPEDIA	0,9
+match-i	und-x-icu	wikipedia	xwIkIpEdIax	1,10
+match-i	und-x-icu	wikipedia	wikipedi	-
+replace-i	und-x-icu	wikipedia	wikipedia	[\\&]	[wikipedia]
+replace-i	und-x-icu	wikipedia	WikiPedia	[\\&]	[WikiPedia]
+replace-i	und-x-icu	wikipedia	WIKIPEDIA	[\\&]	[WIKIPEDIA]
+replace-i	und-x-icu	wikipedia	xwIkIpEdIax	[\\&]	x[wIkIpEdIa]x
+replace-i	und-x-icu	wikipedia	wikipedi	[\\&]	wikipedi
+replace-i	und-x-icu	wikipedia	wikipedia	<\\1>	<>
+replace-i	und-x-icu	wikipedia	WikiPedia	<\\1>	<>
+replace-i	und-x-icu	wikipedia	WIKIPEDIA	<\\1>	<>
+replace-i	und-x-icu	wikipedia	xwIkIpEdIax	<\\1>	x<>x
+replace-i	und-x-icu	wikipedia	wikipedi	<\\1>	wikipedi
+match-i	und-x-icu	k	a	-
+match-i	und-x-icu	k	A	-
+match-i	und-x-icu	k	k	0,1
+match-i	und-x-icu	k	K	0,1
+match-i	und-x-icu	k	K	-
+match-i	und-x-icu	k	s	-
+match-i	und-x-icu	k	S	-
+match-i	und-x-icu	k	ſ	-
+match-i	und-x-icu	k	i	-
+match-i	und-x-icu	k	I	-
+match-i	und-x-icu	k	ı	-
+match-i	und-x-icu	k	İ	-
+match-i	und-x-icu	k	é	-
+match-i	und-x-icu	k	É	-
+match-i	und-x-icu	k	e	-
+match-i	und-x-icu	k	ǅ	-
+match-i	und-x-icu	k	ǆ	-
+match-i	und-x-icu	k	Ǆ	-
+match-i	und-x-icu	k	σ	-
+match-i	und-x-icu	k	ς	-
+match-i	und-x-icu	k	Σ	-
+replace-i	und-x-icu	k	a	[\\&]	a
+replace-i	und-x-icu	k	A	[\\&]	A
+replace-i	und-x-icu	k	k	[\\&]	[k]
+replace-i	und-x-icu	k	K	[\\&]	[K]
+replace-i	und-x-icu	k	K	[\\&]	K
+replace-i	und-x-icu	k	s	[\\&]	s
+replace-i	und-x-icu	k	S	[\\&]	S
+replace-i	und-x-icu	k	ſ	[\\&]	ſ
+replace-i	und-x-icu	k	i	[\\&]	i
+replace-i	und-x-icu	k	I	[\\&]	I
+replace-i	und-x-icu	k	ı	[\\&]	ı
+replace-i	und-x-icu	k	İ	[\\&]	İ
+replace-i	und-x-icu	k	é	[\\&]	é
+replace-i	und-x-icu	k	É	[\\&]	É
+replace-i	und-x-icu	k	e	[\\&]	e
+replace-i	und-x-icu	k	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	k	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	k	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	k	σ	[\\&]	σ
+replace-i	und-x-icu	k	ς	[\\&]	ς
+replace-i	und-x-icu	k	Σ	[\\&]	Σ
+replace-i	und-x-icu	k	a	<\\1>	a
+replace-i	und-x-icu	k	A	<\\1>	A
+replace-i	und-x-icu	k	k	<\\1>	<>
+replace-i	und-x-icu	k	K	<\\1>	<>
+replace-i	und-x-icu	k	K	<\\1>	K
+replace-i	und-x-icu	k	s	<\\1>	s
+replace-i	und-x-icu	k	S	<\\1>	S
+replace-i	und-x-icu	k	ſ	<\\1>	ſ
+replace-i	und-x-icu	k	i	<\\1>	i
+replace-i	und-x-icu	k	I	<\\1>	I
+replace-i	und-x-icu	k	ı	<\\1>	ı
+replace-i	und-x-icu	k	İ	<\\1>	İ
+replace-i	und-x-icu	k	é	<\\1>	é
+replace-i	und-x-icu	k	É	<\\1>	É
+replace-i	und-x-icu	k	e	<\\1>	e
+replace-i	und-x-icu	k	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	k	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	k	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	k	σ	<\\1>	σ
+replace-i	und-x-icu	k	ς	<\\1>	ς
+replace-i	und-x-icu	k	Σ	<\\1>	Σ
+match-i	und-x-icu	K	a	-
+match-i	und-x-icu	K	A	-
+match-i	und-x-icu	K	k	0,1
+match-i	und-x-icu	K	K	-
+match-i	und-x-icu	K	K	0,3
+match-i	und-x-icu	K	s	-
+match-i	und-x-icu	K	S	-
+match-i	und-x-icu	K	ſ	-
+match-i	und-x-icu	K	i	-
+match-i	und-x-icu	K	I	-
+match-i	und-x-icu	K	ı	-
+match-i	und-x-icu	K	İ	-
+match-i	und-x-icu	K	é	-
+match-i	und-x-icu	K	É	-
+match-i	und-x-icu	K	e	-
+match-i	und-x-icu	K	ǅ	-
+match-i	und-x-icu	K	ǆ	-
+match-i	und-x-icu	K	Ǆ	-
+match-i	und-x-icu	K	σ	-
+match-i	und-x-icu	K	ς	-
+match-i	und-x-icu	K	Σ	-
+replace-i	und-x-icu	K	a	[\\&]	a
+replace-i	und-x-icu	K	A	[\\&]	A
+replace-i	und-x-icu	K	k	[\\&]	[k]
+replace-i	und-x-icu	K	K	[\\&]	K
+replace-i	und-x-icu	K	K	[\\&]	[K]
+replace-i	und-x-icu	K	s	[\\&]	s
+replace-i	und-x-icu	K	S	[\\&]	S
+replace-i	und-x-icu	K	ſ	[\\&]	ſ
+replace-i	und-x-icu	K	i	[\\&]	i
+replace-i	und-x-icu	K	I	[\\&]	I
+replace-i	und-x-icu	K	ı	[\\&]	ı
+replace-i	und-x-icu	K	İ	[\\&]	İ
+replace-i	und-x-icu	K	é	[\\&]	é
+replace-i	und-x-icu	K	É	[\\&]	É
+replace-i	und-x-icu	K	e	[\\&]	e
+replace-i	und-x-icu	K	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	K	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	K	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	K	σ	[\\&]	σ
+replace-i	und-x-icu	K	ς	[\\&]	ς
+replace-i	und-x-icu	K	Σ	[\\&]	Σ
+replace-i	und-x-icu	K	a	<\\1>	a
+replace-i	und-x-icu	K	A	<\\1>	A
+replace-i	und-x-icu	K	k	<\\1>	<>
+replace-i	und-x-icu	K	K	<\\1>	K
+replace-i	und-x-icu	K	K	<\\1>	<>
+replace-i	und-x-icu	K	s	<\\1>	s
+replace-i	und-x-icu	K	S	<\\1>	S
+replace-i	und-x-icu	K	ſ	<\\1>	ſ
+replace-i	und-x-icu	K	i	<\\1>	i
+replace-i	und-x-icu	K	I	<\\1>	I
+replace-i	und-x-icu	K	ı	<\\1>	ı
+replace-i	und-x-icu	K	İ	<\\1>	İ
+replace-i	und-x-icu	K	é	<\\1>	é
+replace-i	und-x-icu	K	É	<\\1>	É
+replace-i	und-x-icu	K	e	<\\1>	e
+replace-i	und-x-icu	K	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	K	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	K	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	K	σ	<\\1>	σ
+replace-i	und-x-icu	K	ς	<\\1>	ς
+replace-i	und-x-icu	K	Σ	<\\1>	Σ
+match-i	und-x-icu	s	a	-
+match-i	und-x-icu	s	A	-
+match-i	und-x-icu	s	k	-
+match-i	und-x-icu	s	K	-
+match-i	und-x-icu	s	K	-
+match-i	und-x-icu	s	s	0,1
+match-i	und-x-icu	s	S	0,1
+match-i	und-x-icu	s	ſ	-
+match-i	und-x-icu	s	i	-
+match-i	und-x-icu	s	I	-
+match-i	und-x-icu	s	ı	-
+match-i	und-x-icu	s	İ	-
+match-i	und-x-icu	s	é	-
+match-i	und-x-icu	s	É	-
+match-i	und-x-icu	s	e	-
+match-i	und-x-icu	s	ǅ	-
+match-i	und-x-icu	s	ǆ	-
+match-i	und-x-icu	s	Ǆ	-
+match-i	und-x-icu	s	σ	-
+match-i	und-x-icu	s	ς	-
+match-i	und-x-icu	s	Σ	-
+replace-i	und-x-icu	s	a	[\\&]	a
+replace-i	und-x-icu	s	A	[\\&]	A
+replace-i	und-x-icu	s	k	[\\&]	k
+replace-i	und-x-icu	s	K	[\\&]	K
+replace-i	und-x-icu	s	K	[\\&]	K
+replace-i	und-x-icu	s	s	[\\&]	[s]
+replace-i	und-x-icu	s	S	[\\&]	[S]
+replace-i	und-x-icu	s	ſ	[\\&]	ſ
+replace-i	und-x-icu	s	i	[\\&]	i
+replace-i	und-x-icu	s	I	[\\&]	I
+replace-i	und-x-icu	s	ı	[\\&]	ı
+replace-i	und-x-icu	s	İ	[\\&]	İ
+replace-i	und-x-icu	s	é	[\\&]	é
+replace-i	und-x-icu	s	É	[\\&]	É
+replace-i	und-x-icu	s	e	[\\&]	e
+replace-i	und-x-icu	s	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	s	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	s	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	s	σ	[\\&]	σ
+replace-i	und-x-icu	s	ς	[\\&]	ς
+replace-i	und-x-icu	s	Σ	[\\&]	Σ
+replace-i	und-x-icu	s	a	<\\1>	a
+replace-i	und-x-icu	s	A	<\\1>	A
+replace-i	und-x-icu	s	k	<\\1>	k
+replace-i	und-x-icu	s	K	<\\1>	K
+replace-i	und-x-icu	s	K	<\\1>	K
+replace-i	und-x-icu	s	s	<\\1>	<>
+replace-i	und-x-icu	s	S	<\\1>	<>
+replace-i	und-x-icu	s	ſ	<\\1>	ſ
+replace-i	und-x-icu	s	i	<\\1>	i
+replace-i	und-x-icu	s	I	<\\1>	I
+replace-i	und-x-icu	s	ı	<\\1>	ı
+replace-i	und-x-icu	s	İ	<\\1>	İ
+replace-i	und-x-icu	s	é	<\\1>	é
+replace-i	und-x-icu	s	É	<\\1>	É
+replace-i	und-x-icu	s	e	<\\1>	e
+replace-i	und-x-icu	s	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	s	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	s	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	s	σ	<\\1>	σ
+replace-i	und-x-icu	s	ς	<\\1>	ς
+replace-i	und-x-icu	s	Σ	<\\1>	Σ
+match-i	und-x-icu	ſ	a	-
+match-i	und-x-icu	ſ	A	-
+match-i	und-x-icu	ſ	k	-
+match-i	und-x-icu	ſ	K	-
+match-i	und-x-icu	ſ	K	-
+match-i	und-x-icu	ſ	s	-
+match-i	und-x-icu	ſ	S	0,1
+match-i	und-x-icu	ſ	ſ	0,2
+match-i	und-x-icu	ſ	i	-
+match-i	und-x-icu	ſ	I	-
+match-i	und-x-icu	ſ	ı	-
+match-i	und-x-icu	ſ	İ	-
+match-i	und-x-icu	ſ	é	-
+match-i	und-x-icu	ſ	É	-
+match-i	und-x-icu	ſ	e	-
+match-i	und-x-icu	ſ	ǅ	-
+match-i	und-x-icu	ſ	ǆ	-
+match-i	und-x-icu	ſ	Ǆ	-
+match-i	und-x-icu	ſ	σ	-
+match-i	und-x-icu	ſ	ς	-
+match-i	und-x-icu	ſ	Σ	-
+replace-i	und-x-icu	ſ	a	[\\&]	a
+replace-i	und-x-icu	ſ	A	[\\&]	A
+replace-i	und-x-icu	ſ	k	[\\&]	k
+replace-i	und-x-icu	ſ	K	[\\&]	K
+replace-i	und-x-icu	ſ	K	[\\&]	K
+replace-i	und-x-icu	ſ	s	[\\&]	s
+replace-i	und-x-icu	ſ	S	[\\&]	[S]
+replace-i	und-x-icu	ſ	ſ	[\\&]	[ſ]
+replace-i	und-x-icu	ſ	i	[\\&]	i
+replace-i	und-x-icu	ſ	I	[\\&]	I
+replace-i	und-x-icu	ſ	ı	[\\&]	ı
+replace-i	und-x-icu	ſ	İ	[\\&]	İ
+replace-i	und-x-icu	ſ	é	[\\&]	é
+replace-i	und-x-icu	ſ	É	[\\&]	É
+replace-i	und-x-icu	ſ	e	[\\&]	e
+replace-i	und-x-icu	ſ	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	ſ	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	ſ	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	ſ	σ	[\\&]	σ
+replace-i	und-x-icu	ſ	ς	[\\&]	ς
+replace-i	und-x-icu	ſ	Σ	[\\&]	Σ
+replace-i	und-x-icu	ſ	a	<\\1>	a
+replace-i	und-x-icu	ſ	A	<\\1>	A
+replace-i	und-x-icu	ſ	k	<\\1>	k
+replace-i	und-x-icu	ſ	K	<\\1>	K
+replace-i	und-x-icu	ſ	K	<\\1>	K
+replace-i	und-x-icu	ſ	s	<\\1>	s
+replace-i	und-x-icu	ſ	S	<\\1>	<>
+replace-i	und-x-icu	ſ	ſ	<\\1>	<>
+replace-i	und-x-icu	ſ	i	<\\1>	i
+replace-i	und-x-icu	ſ	I	<\\1>	I
+replace-i	und-x-icu	ſ	ı	<\\1>	ı
+replace-i	und-x-icu	ſ	İ	<\\1>	İ
+replace-i	und-x-icu	ſ	é	<\\1>	é
+replace-i	und-x-icu	ſ	É	<\\1>	É
+replace-i	und-x-icu	ſ	e	<\\1>	e
+replace-i	und-x-icu	ſ	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	ſ	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	ſ	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	ſ	σ	<\\1>	σ
+replace-i	und-x-icu	ſ	ς	<\\1>	ς
+replace-i	und-x-icu	ſ	Σ	<\\1>	Σ
+match-i	und-x-icu	i	a	-
+match-i	und-x-icu	i	A	-
+match-i	und-x-icu	i	k	-
+match-i	und-x-icu	i	K	-
+match-i	und-x-icu	i	K	-
+match-i	und-x-icu	i	s	-
+match-i	und-x-icu	i	S	-
+match-i	und-x-icu	i	ſ	-
+match-i	und-x-icu	i	i	0,1
+match-i	und-x-icu	i	I	0,1
+match-i	und-x-icu	i	ı	-
+match-i	und-x-icu	i	İ	-
+match-i	und-x-icu	i	é	-
+match-i	und-x-icu	i	É	-
+match-i	und-x-icu	i	e	-
+match-i	und-x-icu	i	ǅ	-
+match-i	und-x-icu	i	ǆ	-
+match-i	und-x-icu	i	Ǆ	-
+match-i	und-x-icu	i	σ	-
+match-i	und-x-icu	i	ς	-
+match-i	und-x-icu	i	Σ	-
+replace-i	und-x-icu	i	a	[\\&]	a
+replace-i	und-x-icu	i	A	[\\&]	A
+replace-i	und-x-icu	i	k	[\\&]	k
+replace-i	und-x-icu	i	K	[\\&]	K
+replace-i	und-x-icu	i	K	[\\&]	K
+replace-i	und-x-icu	i	s	[\\&]	s
+replace-i	und-x-icu	i	S	[\\&]	S
+replace-i	und-x-icu	i	ſ	[\\&]	ſ
+replace-i	und-x-icu	i	i	[\\&]	[i]
+replace-i	und-x-icu	i	I	[\\&]	[I]
+replace-i	und-x-icu	i	ı	[\\&]	ı
+replace-i	und-x-icu	i	İ	[\\&]	İ
+replace-i	und-x-icu	i	é	[\\&]	é
+replace-i	und-x-icu	i	É	[\\&]	É
+replace-i	und-x-icu	i	e	[\\&]	e
+replace-i	und-x-icu	i	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	i	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	i	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	i	σ	[\\&]	σ
+replace-i	und-x-icu	i	ς	[\\&]	ς
+replace-i	und-x-icu	i	Σ	[\\&]	Σ
+replace-i	und-x-icu	i	a	<\\1>	a
+replace-i	und-x-icu	i	A	<\\1>	A
+replace-i	und-x-icu	i	k	<\\1>	k
+replace-i	und-x-icu	i	K	<\\1>	K
+replace-i	und-x-icu	i	K	<\\1>	K
+replace-i	und-x-icu	i	s	<\\1>	s
+replace-i	und-x-icu	i	S	<\\1>	S
+replace-i	und-x-icu	i	ſ	<\\1>	ſ
+replace-i	und-x-icu	i	i	<\\1>	<>
+replace-i	und-x-icu	i	I	<\\1>	<>
+replace-i	und-x-icu	i	ı	<\\1>	ı
+replace-i	und-x-icu	i	İ	<\\1>	İ
+replace-i	und-x-icu	i	é	<\\1>	é
+replace-i	und-x-icu	i	É	<\\1>	É
+replace-i	und-x-icu	i	e	<\\1>	e
+replace-i	und-x-icu	i	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	i	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	i	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	i	σ	<\\1>	σ
+replace-i	und-x-icu	i	ς	<\\1>	ς
+replace-i	und-x-icu	i	Σ	<\\1>	Σ
+match-i	und-x-icu	I	a	-
+match-i	und-x-icu	I	A	-
+match-i	und-x-icu	I	k	-
+match-i	und-x-icu	I	K	-
+match-i	und-x-icu	I	K	-
+match-i	und-x-icu	I	s	-
+match-i	und-x-icu	I	S	-
+match-i	und-x-icu	I	ſ	-
+match-i	und-x-icu	I	i	0,1
+match-i	und-x-icu	I	I	0,1
+match-i	und-x-icu	I	ı	-
+match-i	und-x-icu	I	İ	-
+match-i	und-x-icu	I	é	-
+match-i	und-x-icu	I	É	-
+match-i	und-x-icu	I	e	-
+match-i	und-x-icu	I	ǅ	-
+match-i	und-x-icu	I	ǆ	-
+match-i	und-x-icu	I	Ǆ	-
+match-i	und-x-icu	I	σ	-
+match-i	und-x-icu	I	ς	-
+match-i	und-x-icu	I	Σ	-
+replace-i	und-x-icu	I	a	[\\&]	a
+replace-i	und-x-icu	I	A	[\\&]	A
+replace-i	und-x-icu	I	k	[\\&]	k
+replace-i	und-x-icu	I	K	[\\&]	K
+replace-i	und-x-icu	I	K	[\\&]	K
+replace-i	und-x-icu	I	s	[\\&]	s
+replace-i	und-x-icu	I	S	[\\&]	S
+replace-i	und-x-icu	I	ſ	[\\&]	ſ
+replace-i	und-x-icu	I	i	[\\&]	[i]
+replace-i	und-x-icu	I	I	[\\&]	[I]
+replace-i	und-x-icu	I	ı	[\\&]	ı
+replace-i	und-x-icu	I	İ	[\\&]	İ
+replace-i	und-x-icu	I	é	[\\&]	é
+replace-i	und-x-icu	I	É	[\\&]	É
+replace-i	und-x-icu	I	e	[\\&]	e
+replace-i	und-x-icu	I	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	I	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	I	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	I	σ	[\\&]	σ
+replace-i	und-x-icu	I	ς	[\\&]	ς
+replace-i	und-x-icu	I	Σ	[\\&]	Σ
+replace-i	und-x-icu	I	a	<\\1>	a
+replace-i	und-x-icu	I	A	<\\1>	A
+replace-i	und-x-icu	I	k	<\\1>	k
+replace-i	und-x-icu	I	K	<\\1>	K
+replace-i	und-x-icu	I	K	<\\1>	K
+replace-i	und-x-icu	I	s	<\\1>	s
+replace-i	und-x-icu	I	S	<\\1>	S
+replace-i	und-x-icu	I	ſ	<\\1>	ſ
+replace-i	und-x-icu	I	i	<\\1>	<>
+replace-i	und-x-icu	I	I	<\\1>	<>
+replace-i	und-x-icu	I	ı	<\\1>	ı
+replace-i	und-x-icu	I	İ	<\\1>	İ
+replace-i	und-x-icu	I	é	<\\1>	é
+replace-i	und-x-icu	I	É	<\\1>	É
+replace-i	und-x-icu	I	e	<\\1>	e
+replace-i	und-x-icu	I	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	I	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	I	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	I	σ	<\\1>	σ
+replace-i	und-x-icu	I	ς	<\\1>	ς
+replace-i	und-x-icu	I	Σ	<\\1>	Σ
+match-i	und-x-icu	ı	a	-
+match-i	und-x-icu	ı	A	-
+match-i	und-x-icu	ı	k	-
+match-i	und-x-icu	ı	K	-
+match-i	und-x-icu	ı	K	-
+match-i	und-x-icu	ı	s	-
+match-i	und-x-icu	ı	S	-
+match-i	und-x-icu	ı	ſ	-
+match-i	und-x-icu	ı	i	-
+match-i	und-x-icu	ı	I	0,1
+match-i	und-x-icu	ı	ı	0,2
+match-i	und-x-icu	ı	İ	-
+match-i	und-x-icu	ı	é	-
+match-i	und-x-icu	ı	É	-
+match-i	und-x-icu	ı	e	-
+match-i	und-x-icu	ı	ǅ	-
+match-i	und-x-icu	ı	ǆ	-
+match-i	und-x-icu	ı	Ǆ	-
+match-i	und-x-icu	ı	σ	-
+match-i	und-x-icu	ı	ς	-
+match-i	und-x-icu	ı	Σ	-
+replace-i	und-x-icu	ı	a	[\\&]	a
+replace-i	und-x-icu	ı	A	[\\&]	A
+replace-i	und-x-icu	ı	k	[\\&]	k
+replace-i	und-x-icu	ı	K	[\\&]	K
+replace-i	und-x-icu	ı	K	[\\&]	K
+replace-i	und-x-icu	ı	s	[\\&]	s
+replace-i	und-x-icu	ı	S	[\\&]	S
+replace-i	und-x-icu	ı	ſ	[\\&]	ſ
+replace-i	und-x-icu	ı	i	[\\&]	i
+replace-i	und-x-icu	ı	I	[\\&]	[I]
+replace-i	und-x-icu	ı	ı	[\\&]	[ı]
+replace-i	und-x-icu	ı	İ	[\\&]	İ
+replace-i	und-x-icu	ı	é	[\\&]	é
+replace-i	und-x-icu	ı	É	[\\&]	É
+replace-i	und-x-icu	ı	e	[\\&]	e
+replace-i	und-x-icu	ı	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	ı	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	ı	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	ı	σ	[\\&]	σ
+replace-i	und-x-icu	ı	ς	[\\&]	ς
+replace-i	und-x-icu	ı	Σ	[\\&]	Σ
+replace-i	und-x-icu	ı	a	<\\1>	a
+replace-i	und-x-icu	ı	A	<\\1>	A
+replace-i	und-x-icu	ı	k	<\\1>	k
+replace-i	und-x-icu	ı	K	<\\1>	K
+replace-i	und-x-icu	ı	K	<\\1>	K
+replace-i	und-x-icu	ı	s	<\\1>	s
+replace-i	und-x-icu	ı	S	<\\1>	S
+replace-i	und-x-icu	ı	ſ	<\\1>	ſ
+replace-i	und-x-icu	ı	i	<\\1>	i
+replace-i	und-x-icu	ı	I	<\\1>	<>
+replace-i	und-x-icu	ı	ı	<\\1>	<>
+replace-i	und-x-icu	ı	İ	<\\1>	İ
+replace-i	und-x-icu	ı	é	<\\1>	é
+replace-i	und-x-icu	ı	É	<\\1>	É
+replace-i	und-x-icu	ı	e	<\\1>	e
+replace-i	und-x-icu	ı	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	ı	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	ı	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	ı	σ	<\\1>	σ
+replace-i	und-x-icu	ı	ς	<\\1>	ς
+replace-i	und-x-icu	ı	Σ	<\\1>	Σ
+match-i	und-x-icu	İ	a	-
+match-i	und-x-icu	İ	A	-
+match-i	und-x-icu	İ	k	-
+match-i	und-x-icu	İ	K	-
+match-i	und-x-icu	İ	K	-
+match-i	und-x-icu	İ	s	-
+match-i	und-x-icu	İ	S	-
+match-i	und-x-icu	İ	ſ	-
+match-i	und-x-icu	İ	i	0,1
+match-i	und-x-icu	İ	I	-
+match-i	und-x-icu	İ	ı	-
+match-i	und-x-icu	İ	İ	0,2
+match-i	und-x-icu	İ	é	-
+match-i	und-x-icu	İ	É	-
+match-i	und-x-icu	İ	e	-
+match-i	und-x-icu	İ	ǅ	-
+match-i	und-x-icu	İ	ǆ	-
+match-i	und-x-icu	İ	Ǆ	-
+match-i	und-x-icu	İ	σ	-
+match-i	und-x-icu	İ	ς	-
+match-i	und-x-icu	İ	Σ	-
+replace-i	und-x-icu	İ	a	[\\&]	a
+replace-i	und-x-icu	İ	A	[\\&]	A
+replace-i	und-x-icu	İ	k	[\\&]	k
+replace-i	und-x-icu	İ	K	[\\&]	K
+replace-i	und-x-icu	İ	K	[\\&]	K
+replace-i	und-x-icu	İ	s	[\\&]	s
+replace-i	und-x-icu	İ	S	[\\&]	S
+replace-i	und-x-icu	İ	ſ	[\\&]	ſ
+replace-i	und-x-icu	İ	i	[\\&]	[i]
+replace-i	und-x-icu	İ	I	[\\&]	I
+replace-i	und-x-icu	İ	ı	[\\&]	ı
+replace-i	und-x-icu	İ	İ	[\\&]	[İ]
+replace-i	und-x-icu	İ	é	[\\&]	é
+replace-i	und-x-icu	İ	É	[\\&]	É
+replace-i	und-x-icu	İ	e	[\\&]	e
+replace-i	und-x-icu	İ	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	İ	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	İ	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	İ	σ	[\\&]	σ
+replace-i	und-x-icu	İ	ς	[\\&]	ς
+replace-i	und-x-icu	İ	Σ	[\\&]	Σ
+replace-i	und-x-icu	İ	a	<\\1>	a
+replace-i	und-x-icu	İ	A	<\\1>	A
+replace-i	und-x-icu	İ	k	<\\1>	k
+replace-i	und-x-icu	İ	K	<\\1>	K
+replace-i	und-x-icu	İ	K	<\\1>	K
+replace-i	und-x-icu	İ	s	<\\1>	s
+replace-i	und-x-icu	İ	S	<\\1>	S
+replace-i	und-x-icu	İ	ſ	<\\1>	ſ
+replace-i	und-x-icu	İ	i	<\\1>	<>
+replace-i	und-x-icu	İ	I	<\\1>	I
+replace-i	und-x-icu	İ	ı	<\\1>	ı
+replace-i	und-x-icu	İ	İ	<\\1>	<>
+replace-i	und-x-icu	İ	é	<\\1>	é
+replace-i	und-x-icu	İ	É	<\\1>	É
+replace-i	und-x-icu	İ	e	<\\1>	e
+replace-i	und-x-icu	İ	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	İ	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	İ	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	İ	σ	<\\1>	σ
+replace-i	und-x-icu	İ	ς	<\\1>	ς
+replace-i	und-x-icu	İ	Σ	<\\1>	Σ
+match-i	und-x-icu	é	a	-
+match-i	und-x-icu	é	A	-
+match-i	und-x-icu	é	k	-
+match-i	und-x-icu	é	K	-
+match-i	und-x-icu	é	K	-
+match-i	und-x-icu	é	s	-
+match-i	und-x-icu	é	S	-
+match-i	und-x-icu	é	ſ	-
+match-i	und-x-icu	é	i	-
+match-i	und-x-icu	é	I	-
+match-i	und-x-icu	é	ı	-
+match-i	und-x-icu	é	İ	-
+match-i	und-x-icu	é	é	0,2
+match-i	und-x-icu	é	É	0,2
+match-i	und-x-icu	é	e	-
+match-i	und-x-icu	é	ǅ	-
+match-i	und-x-icu	é	ǆ	-
+match-i	und-x-icu	é	Ǆ	-
+match-i	und-x-icu	é	σ	-
+match-i	und-x-icu	é	ς	-
+match-i	und-x-icu	é	Σ	-
+replace-i	und-x-icu	é	a	[\\&]	a
+replace-i	und-x-icu	é	A	[\\&]	A
+replace-i	und-x-icu	é	k	[\\&]	k
+replace-i	und-x-icu	é	K	[\\&]	K
+replace-i	und-x-icu	é	K	[\\&]	K
+replace-i	und-x-icu	é	s	[\\&]	s
+replace-i	und-x-icu	é	S	[\\&]	S
+replace-i	und-x-icu	é	ſ	[\\&]	ſ
+replace-i	und-x-icu	é	i	[\\&]	i
+replace-i	und-x-icu	é	I	[\\&]	I
+replace-i	und-x-icu	é	ı	[\\&]	ı
+replace-i	und-x-icu	é	İ	[\\&]	İ
+replace-i	und-x-icu	é	é	[\\&]	[é]
+replace-i	und-x-icu	é	É	[\\&]	[É]
+replace-i	und-x-icu	é	e	[\\&]	e
+replace-i	und-x-icu	é	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	é	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	é	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	é	σ	[\\&]	σ
+replace-i	und-x-icu	é	ς	[\\&]	ς
+replace-i	und-x-icu	é	Σ	[\\&]	Σ
+replace-i	und-x-icu	é	a	<\\1>	a
+replace-i	und-x-icu	é	A	<\\1>	A
+replace-i	und-x-icu	é	k	<\\1>	k
+replace-i	und-x-icu	é	K	<\\1>	K
+replace-i	und-x-icu	é	K	<\\1>	K
+replace-i	und-x-icu	é	s	<\\1>	s
+replace-i	und-x-icu	é	S	<\\1>	S
+replace-i	und-x-icu	é	ſ	<\\1>	ſ
+replace-i	und-x-icu	é	i	<\\1>	i
+replace-i	und-x-icu	é	I	<\\1>	I
+replace-i	und-x-icu	é	ı	<\\1>	ı
+replace-i	und-x-icu	é	İ	<\\1>	İ
+replace-i	und-x-icu	é	é	<\\1>	<>
+replace-i	und-x-icu	é	É	<\\1>	<>
+replace-i	und-x-icu	é	e	<\\1>	e
+replace-i	und-x-icu	é	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	é	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	é	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	é	σ	<\\1>	σ
+replace-i	und-x-icu	é	ς	<\\1>	ς
+replace-i	und-x-icu	é	Σ	<\\1>	Σ
+match-i	und-x-icu	É	a	-
+match-i	und-x-icu	É	A	-
+match-i	und-x-icu	É	k	-
+match-i	und-x-icu	É	K	-
+match-i	und-x-icu	É	K	-
+match-i	und-x-icu	É	s	-
+match-i	und-x-icu	É	S	-
+match-i	und-x-icu	É	ſ	-
+match-i	und-x-icu	É	i	-
+match-i	und-x-icu	É	I	-
+match-i	und-x-icu	É	ı	-
+match-i	und-x-icu	É	İ	-
+match-i	und-x-icu	É	é	0,2
+match-i	und-x-icu	É	É	0,2
+match-i	und-x-icu	É	e	-
+match-i	und-x-icu	É	ǅ	-
+match-i	und-x-icu	É	ǆ	-
+match-i	und-x-icu	É	Ǆ	-
+match-i	und-x-icu	É	σ	-
+match-i	und-x-icu	É	ς	-
+match-i	und-x-icu	É	Σ	-
+replace-i	und-x-icu	É	a	[\\&]	a
+replace-i	und-x-icu	É	A	[\\&]	A
+replace-i	und-x-icu	É	k	[\\&]	k
+replace-i	und-x-icu	É	K	[\\&]	K
+replace-i	und-x-icu	É	K	[\\&]	K
+replace-i	und-x-icu	É	s	[\\&]	s
+replace-i	und-x-icu	É	S	[\\&]	S
+replace-i	und-x-icu	É	ſ	[\\&]	ſ
+replace-i	und-x-icu	É	i	[\\&]	i
+replace-i	und-x-icu	É	I	[\\&]	I
+replace-i	und-x-icu	É	ı	[\\&]	ı
+replace-i	und-x-icu	É	İ	[\\&]	İ
+replace-i	und-x-icu	É	é	[\\&]	[é]
+replace-i	und-x-icu	É	É	[\\&]	[É]
+replace-i	und-x-icu	É	e	[\\&]	e
+replace-i	und-x-icu	É	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	É	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	É	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	É	σ	[\\&]	σ
+replace-i	und-x-icu	É	ς	[\\&]	ς
+replace-i	und-x-icu	É	Σ	[\\&]	Σ
+replace-i	und-x-icu	É	a	<\\1>	a
+replace-i	und-x-icu	É	A	<\\1>	A
+replace-i	und-x-icu	É	k	<\\1>	k
+replace-i	und-x-icu	É	K	<\\1>	K
+replace-i	und-x-icu	É	K	<\\1>	K
+replace-i	und-x-icu	É	s	<\\1>	s
+replace-i	und-x-icu	É	S	<\\1>	S
+replace-i	und-x-icu	É	ſ	<\\1>	ſ
+replace-i	und-x-icu	É	i	<\\1>	i
+replace-i	und-x-icu	É	I	<\\1>	I
+replace-i	und-x-icu	É	ı	<\\1>	ı
+replace-i	und-x-icu	É	İ	<\\1>	İ
+replace-i	und-x-icu	É	é	<\\1>	<>
+replace-i	und-x-icu	É	É	<\\1>	<>
+replace-i	und-x-icu	É	e	<\\1>	e
+replace-i	und-x-icu	É	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	É	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	É	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	É	σ	<\\1>	σ
+replace-i	und-x-icu	É	ς	<\\1>	ς
+replace-i	und-x-icu	É	Σ	<\\1>	Σ
+match-i	und-x-icu	ǅ	a	-
+match-i	und-x-icu	ǅ	A	-
+match-i	und-x-icu	ǅ	k	-
+match-i	und-x-icu	ǅ	K	-
+match-i	und-x-icu	ǅ	K	-
+match-i	und-x-icu	ǅ	s	-
+match-i	und-x-icu	ǅ	S	-
+match-i	und-x-icu	ǅ	ſ	-
+match-i	und-x-icu	ǅ	i	-
+match-i	und-x-icu	ǅ	I	-
+match-i	und-x-icu	ǅ	ı	-
+match-i	und-x-icu	ǅ	İ	-
+match-i	und-x-icu	ǅ	é	-
+match-i	und-x-icu	ǅ	É	-
+match-i	und-x-icu	ǅ	e	-
+match-i	und-x-icu	ǅ	ǅ	-
+match-i	und-x-icu	ǅ	ǆ	0,2
+match-i	und-x-icu	ǅ	Ǆ	0,2
+match-i	und-x-icu	ǅ	σ	-
+match-i	und-x-icu	ǅ	ς	-
+match-i	und-x-icu	ǅ	Σ	-
+replace-i	und-x-icu	ǅ	a	[\\&]	a
+replace-i	und-x-icu	ǅ	A	[\\&]	A
+replace-i	und-x-icu	ǅ	k	[\\&]	k
+replace-i	und-x-icu	ǅ	K	[\\&]	K
+replace-i	und-x-icu	ǅ	K	[\\&]	K
+replace-i	und-x-icu	ǅ	s	[\\&]	s
+replace-i	und-x-icu	ǅ	S	[\\&]	S
+replace-i	und-x-icu	ǅ	ſ	[\\&]	ſ
+replace-i	und-x-icu	ǅ	i	[\\&]	i
+replace-i	und-x-icu	ǅ	I	[\\&]	I
+replace-i	und-x-icu	ǅ	ı	[\\&]	ı
+replace-i	und-x-icu	ǅ	İ	[\\&]	İ
+replace-i	und-x-icu	ǅ	é	[\\&]	é
+replace-i	und-x-icu	ǅ	É	[\\&]	É
+replace-i	und-x-icu	ǅ	e	[\\&]	e
+replace-i	und-x-icu	ǅ	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	ǅ	ǆ	[\\&]	[ǆ]
+replace-i	und-x-icu	ǅ	Ǆ	[\\&]	[Ǆ]
+replace-i	und-x-icu	ǅ	σ	[\\&]	σ
+replace-i	und-x-icu	ǅ	ς	[\\&]	ς
+replace-i	und-x-icu	ǅ	Σ	[\\&]	Σ
+replace-i	und-x-icu	ǅ	a	<\\1>	a
+replace-i	und-x-icu	ǅ	A	<\\1>	A
+replace-i	und-x-icu	ǅ	k	<\\1>	k
+replace-i	und-x-icu	ǅ	K	<\\1>	K
+replace-i	und-x-icu	ǅ	K	<\\1>	K
+replace-i	und-x-icu	ǅ	s	<\\1>	s
+replace-i	und-x-icu	ǅ	S	<\\1>	S
+replace-i	und-x-icu	ǅ	ſ	<\\1>	ſ
+replace-i	und-x-icu	ǅ	i	<\\1>	i
+replace-i	und-x-icu	ǅ	I	<\\1>	I
+replace-i	und-x-icu	ǅ	ı	<\\1>	ı
+replace-i	und-x-icu	ǅ	İ	<\\1>	İ
+replace-i	und-x-icu	ǅ	é	<\\1>	é
+replace-i	und-x-icu	ǅ	É	<\\1>	É
+replace-i	und-x-icu	ǅ	e	<\\1>	e
+replace-i	und-x-icu	ǅ	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	ǅ	ǆ	<\\1>	<>
+replace-i	und-x-icu	ǅ	Ǆ	<\\1>	<>
+replace-i	und-x-icu	ǅ	σ	<\\1>	σ
+replace-i	und-x-icu	ǅ	ς	<\\1>	ς
+replace-i	und-x-icu	ǅ	Σ	<\\1>	Σ
+match-i	und-x-icu	[ǅ]	a	-
+match-i	und-x-icu	[ǅ]	A	-
+match-i	und-x-icu	[ǅ]	k	-
+match-i	und-x-icu	[ǅ]	K	-
+match-i	und-x-icu	[ǅ]	K	-
+match-i	und-x-icu	[ǅ]	s	-
+match-i	und-x-icu	[ǅ]	S	-
+match-i	und-x-icu	[ǅ]	ſ	-
+match-i	und-x-icu	[ǅ]	i	-
+match-i	und-x-icu	[ǅ]	I	-
+match-i	und-x-icu	[ǅ]	ı	-
+match-i	und-x-icu	[ǅ]	İ	-
+match-i	und-x-icu	[ǅ]	é	-
+match-i	und-x-icu	[ǅ]	É	-
+match-i	und-x-icu	[ǅ]	e	-
+match-i	und-x-icu	[ǅ]	ǅ	-
+match-i	und-x-icu	[ǅ]	ǆ	0,2
+match-i	und-x-icu	[ǅ]	Ǆ	0,2
+match-i	und-x-icu	[ǅ]	σ	-
+match-i	und-x-icu	[ǅ]	ς	-
+match-i	und-x-icu	[ǅ]	Σ	-
+replace-i	und-x-icu	[ǅ]	a	[\\&]	a
+replace-i	und-x-icu	[ǅ]	A	[\\&]	A
+replace-i	und-x-icu	[ǅ]	k	[\\&]	k
+replace-i	und-x-icu	[ǅ]	K	[\\&]	K
+replace-i	und-x-icu	[ǅ]	K	[\\&]	K
+replace-i	und-x-icu	[ǅ]	s	[\\&]	s
+replace-i	und-x-icu	[ǅ]	S	[\\&]	S
+replace-i	und-x-icu	[ǅ]	ſ	[\\&]	ſ
+replace-i	und-x-icu	[ǅ]	i	[\\&]	i
+replace-i	und-x-icu	[ǅ]	I	[\\&]	I
+replace-i	und-x-icu	[ǅ]	ı	[\\&]	ı
+replace-i	und-x-icu	[ǅ]	İ	[\\&]	İ
+replace-i	und-x-icu	[ǅ]	é	[\\&]	é
+replace-i	und-x-icu	[ǅ]	É	[\\&]	É
+replace-i	und-x-icu	[ǅ]	e	[\\&]	e
+replace-i	und-x-icu	[ǅ]	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	[ǅ]	ǆ	[\\&]	[ǆ]
+replace-i	und-x-icu	[ǅ]	Ǆ	[\\&]	[Ǆ]
+replace-i	und-x-icu	[ǅ]	σ	[\\&]	σ
+replace-i	und-x-icu	[ǅ]	ς	[\\&]	ς
+replace-i	und-x-icu	[ǅ]	Σ	[\\&]	Σ
+replace-i	und-x-icu	[ǅ]	a	<\\1>	a
+replace-i	und-x-icu	[ǅ]	A	<\\1>	A
+replace-i	und-x-icu	[ǅ]	k	<\\1>	k
+replace-i	und-x-icu	[ǅ]	K	<\\1>	K
+replace-i	und-x-icu	[ǅ]	K	<\\1>	K
+replace-i	und-x-icu	[ǅ]	s	<\\1>	s
+replace-i	und-x-icu	[ǅ]	S	<\\1>	S
+replace-i	und-x-icu	[ǅ]	ſ	<\\1>	ſ
+replace-i	und-x-icu	[ǅ]	i	<\\1>	i
+replace-i	und-x-icu	[ǅ]	I	<\\1>	I
+replace-i	und-x-icu	[ǅ]	ı	<\\1>	ı
+replace-i	und-x-icu	[ǅ]	İ	<\\1>	İ
+replace-i	und-x-icu	[ǅ]	é	<\\1>	é
+replace-i	und-x-icu	[ǅ]	É	<\\1>	É
+replace-i	und-x-icu	[ǅ]	e	<\\1>	e
+replace-i	und-x-icu	[ǅ]	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	[ǅ]	ǆ	<\\1>	<>
+replace-i	und-x-icu	[ǅ]	Ǆ	<\\1>	<>
+replace-i	und-x-icu	[ǅ]	σ	<\\1>	σ
+replace-i	und-x-icu	[ǅ]	ς	<\\1>	ς
+replace-i	und-x-icu	[ǅ]	Σ	<\\1>	Σ
+match-i	und-x-icu	σ	a	-
+match-i	und-x-icu	σ	A	-
+match-i	und-x-icu	σ	k	-
+match-i	und-x-icu	σ	K	-
+match-i	und-x-icu	σ	K	-
+match-i	und-x-icu	σ	s	-
+match-i	und-x-icu	σ	S	-
+match-i	und-x-icu	σ	ſ	-
+match-i	und-x-icu	σ	i	-
+match-i	und-x-icu	σ	I	-
+match-i	und-x-icu	σ	ı	-
+match-i	und-x-icu	σ	İ	-
+match-i	und-x-icu	σ	é	-
+match-i	und-x-icu	σ	É	-
+match-i	und-x-icu	σ	e	-
+match-i	und-x-icu	σ	ǅ	-
+match-i	und-x-icu	σ	ǆ	-
+match-i	und-x-icu	σ	Ǆ	-
+match-i	und-x-icu	σ	σ	0,2
+match-i	und-x-icu	σ	ς	-
+match-i	und-x-icu	σ	Σ	0,2
+replace-i	und-x-icu	σ	a	[\\&]	a
+replace-i	und-x-icu	σ	A	[\\&]	A
+replace-i	und-x-icu	σ	k	[\\&]	k
+replace-i	und-x-icu	σ	K	[\\&]	K
+replace-i	und-x-icu	σ	K	[\\&]	K
+replace-i	und-x-icu	σ	s	[\\&]	s
+replace-i	und-x-icu	σ	S	[\\&]	S
+replace-i	und-x-icu	σ	ſ	[\\&]	ſ
+replace-i	und-x-icu	σ	i	[\\&]	i
+replace-i	und-x-icu	σ	I	[\\&]	I
+replace-i	und-x-icu	σ	ı	[\\&]	ı
+replace-i	und-x-icu	σ	İ	[\\&]	İ
+replace-i	und-x-icu	σ	é	[\\&]	é
+replace-i	und-x-icu	σ	É	[\\&]	É
+replace-i	und-x-icu	σ	e	[\\&]	e
+replace-i	und-x-icu	σ	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	σ	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	σ	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	σ	σ	[\\&]	[σ]
+replace-i	und-x-icu	σ	ς	[\\&]	ς
+replace-i	und-x-icu	σ	Σ	[\\&]	[Σ]
+replace-i	und-x-icu	σ	a	<\\1>	a
+replace-i	und-x-icu	σ	A	<\\1>	A
+replace-i	und-x-icu	σ	k	<\\1>	k
+replace-i	und-x-icu	σ	K	<\\1>	K
+replace-i	und-x-icu	σ	K	<\\1>	K
+replace-i	und-x-icu	σ	s	<\\1>	s
+replace-i	und-x-icu	σ	S	<\\1>	S
+replace-i	und-x-icu	σ	ſ	<\\1>	ſ
+replace-i	und-x-icu	σ	i	<\\1>	i
+replace-i	und-x-icu	σ	I	<\\1>	I
+replace-i	und-x-icu	σ	ı	<\\1>	ı
+replace-i	und-x-icu	σ	İ	<\\1>	İ
+replace-i	und-x-icu	σ	é	<\\1>	é
+replace-i	und-x-icu	σ	É	<\\1>	É
+replace-i	und-x-icu	σ	e	<\\1>	e
+replace-i	und-x-icu	σ	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	σ	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	σ	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	σ	σ	<\\1>	<>
+replace-i	und-x-icu	σ	ς	<\\1>	ς
+replace-i	und-x-icu	σ	Σ	<\\1>	<>
+match-i	und-x-icu	ς	a	-
+match-i	und-x-icu	ς	A	-
+match-i	und-x-icu	ς	k	-
+match-i	und-x-icu	ς	K	-
+match-i	und-x-icu	ς	K	-
+match-i	und-x-icu	ς	s	-
+match-i	und-x-icu	ς	S	-
+match-i	und-x-icu	ς	ſ	-
+match-i	und-x-icu	ς	i	-
+match-i	und-x-icu	ς	I	-
+match-i	und-x-icu	ς	ı	-
+match-i	und-x-icu	ς	İ	-
+match-i	und-x-icu	ς	é	-
+match-i	und-x-icu	ς	É	-
+match-i	und-x-icu	ς	e	-
+match-i	und-x-icu	ς	ǅ	-
+match-i	und-x-icu	ς	ǆ	-
+match-i	und-x-icu	ς	Ǆ	-
+match-i	und-x-icu	ς	σ	-
+match-i	und-x-icu	ς	ς	0,2
+match-i	und-x-icu	ς	Σ	0,2
+replace-i	und-x-icu	ς	a	[\\&]	a
+replace-i	und-x-icu	ς	A	[\\&]	A
+replace-i	und-x-icu	ς	k	[\\&]	k
+replace-i	und-x-icu	ς	K	[\\&]	K
+replace-i	und-x-icu	ς	K	[\\&]	K
+replace-i	und-x-icu	ς	s	[\\&]	s
+replace-i	und-x-icu	ς	S	[\\&]	S
+replace-i	und-x-icu	ς	ſ	[\\&]	ſ
+replace-i	und-x-icu	ς	i	[\\&]	i
+replace-i	und-x-icu	ς	I	[\\&]	I
+replace-i	und-x-icu	ς	ı	[\\&]	ı
+replace-i	und-x-icu	ς	İ	[\\&]	İ
+replace-i	und-x-icu	ς	é	[\\&]	é
+replace-i	und-x-icu	ς	É	[\\&]	É
+replace-i	und-x-icu	ς	e	[\\&]	e
+replace-i	und-x-icu	ς	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	ς	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	ς	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	ς	σ	[\\&]	σ
+replace-i	und-x-icu	ς	ς	[\\&]	[ς]
+replace-i	und-x-icu	ς	Σ	[\\&]	[Σ]
+replace-i	und-x-icu	ς	a	<\\1>	a
+replace-i	und-x-icu	ς	A	<\\1>	A
+replace-i	und-x-icu	ς	k	<\\1>	k
+replace-i	und-x-icu	ς	K	<\\1>	K
+replace-i	und-x-icu	ς	K	<\\1>	K
+replace-i	und-x-icu	ς	s	<\\1>	s
+replace-i	und-x-icu	ς	S	<\\1>	S
+replace-i	und-x-icu	ς	ſ	<\\1>	ſ
+replace-i	und-x-icu	ς	i	<\\1>	i
+replace-i	und-x-icu	ς	I	<\\1>	I
+replace-i	und-x-icu	ς	ı	<\\1>	ı
+replace-i	und-x-icu	ς	İ	<\\1>	İ
+replace-i	und-x-icu	ς	é	<\\1>	é
+replace-i	und-x-icu	ς	É	<\\1>	É
+replace-i	und-x-icu	ς	e	<\\1>	e
+replace-i	und-x-icu	ς	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	ς	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	ς	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	ς	σ	<\\1>	σ
+replace-i	und-x-icu	ς	ς	<\\1>	<>
+replace-i	und-x-icu	ς	Σ	<\\1>	<>
+match-i	und-x-icu	Σ	a	-
+match-i	und-x-icu	Σ	A	-
+match-i	und-x-icu	Σ	k	-
+match-i	und-x-icu	Σ	K	-
+match-i	und-x-icu	Σ	K	-
+match-i	und-x-icu	Σ	s	-
+match-i	und-x-icu	Σ	S	-
+match-i	und-x-icu	Σ	ſ	-
+match-i	und-x-icu	Σ	i	-
+match-i	und-x-icu	Σ	I	-
+match-i	und-x-icu	Σ	ı	-
+match-i	und-x-icu	Σ	İ	-
+match-i	und-x-icu	Σ	é	-
+match-i	und-x-icu	Σ	É	-
+match-i	und-x-icu	Σ	e	-
+match-i	und-x-icu	Σ	ǅ	-
+match-i	und-x-icu	Σ	ǆ	-
+match-i	und-x-icu	Σ	Ǆ	-
+match-i	und-x-icu	Σ	σ	0,2
+match-i	und-x-icu	Σ	ς	-
+match-i	und-x-icu	Σ	Σ	0,2
+replace-i	und-x-icu	Σ	a	[\\&]	a
+replace-i	und-x-icu	Σ	A	[\\&]	A
+replace-i	und-x-icu	Σ	k	[\\&]	k
+replace-i	und-x-icu	Σ	K	[\\&]	K
+replace-i	und-x-icu	Σ	K	[\\&]	K
+replace-i	und-x-icu	Σ	s	[\\&]	s
+replace-i	und-x-icu	Σ	S	[\\&]	S
+replace-i	und-x-icu	Σ	ſ	[\\&]	ſ
+replace-i	und-x-icu	Σ	i	[\\&]	i
+replace-i	und-x-icu	Σ	I	[\\&]	I
+replace-i	und-x-icu	Σ	ı	[\\&]	ı
+replace-i	und-x-icu	Σ	İ	[\\&]	İ
+replace-i	und-x-icu	Σ	é	[\\&]	é
+replace-i	und-x-icu	Σ	É	[\\&]	É
+replace-i	und-x-icu	Σ	e	[\\&]	e
+replace-i	und-x-icu	Σ	ǅ	[\\&]	ǅ
+replace-i	und-x-icu	Σ	ǆ	[\\&]	ǆ
+replace-i	und-x-icu	Σ	Ǆ	[\\&]	Ǆ
+replace-i	und-x-icu	Σ	σ	[\\&]	[σ]
+replace-i	und-x-icu	Σ	ς	[\\&]	ς
+replace-i	und-x-icu	Σ	Σ	[\\&]	[Σ]
+replace-i	und-x-icu	Σ	a	<\\1>	a
+replace-i	und-x-icu	Σ	A	<\\1>	A
+replace-i	und-x-icu	Σ	k	<\\1>	k
+replace-i	und-x-icu	Σ	K	<\\1>	K
+replace-i	und-x-icu	Σ	K	<\\1>	K
+replace-i	und-x-icu	Σ	s	<\\1>	s
+replace-i	und-x-icu	Σ	S	<\\1>	S
+replace-i	und-x-icu	Σ	ſ	<\\1>	ſ
+replace-i	und-x-icu	Σ	i	<\\1>	i
+replace-i	und-x-icu	Σ	I	<\\1>	I
+replace-i	und-x-icu	Σ	ı	<\\1>	ı
+replace-i	und-x-icu	Σ	İ	<\\1>	İ
+replace-i	und-x-icu	Σ	é	<\\1>	é
+replace-i	und-x-icu	Σ	É	<\\1>	É
+replace-i	und-x-icu	Σ	e	<\\1>	e
+replace-i	und-x-icu	Σ	ǅ	<\\1>	ǅ
+replace-i	und-x-icu	Σ	ǆ	<\\1>	ǆ
+replace-i	und-x-icu	Σ	Ǆ	<\\1>	Ǆ
+replace-i	und-x-icu	Σ	σ	<\\1>	<>
+replace-i	und-x-icu	Σ	ς	<\\1>	ς
+replace-i	und-x-icu	Σ	Σ	<\\1>	<>
+refuse-i	und-x-icu	[ǅ-ǅ]	ǅ	0,2
+refuse-i	und-x-icu	[ǅ-ǅ]	ǆ	0,2
+refuse-i	und-x-icu	[ǅ-ǅ]	Ǆ	0,2
+refuse-i	und-x-icu	[ǅ-ǅ]	a	-

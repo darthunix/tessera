@@ -643,7 +643,9 @@ by it are checked against the core's own compiling, row by row.
   its groups, asked of `regexp_instr(s COLLATE x, p, 1, 1, end, 'i',
   group)`, the match alone with the group 0, which the core compiles
   without its groups, and the string `regexp_replace` returns with `gi`
-  and `[\&]`: some 56 000 lines, about 0.7 MB a collation and some 2 MB
+  and `[\&]`: some 56 000 answers and as many strings for the three,
+  after the rows of the cases a line of answers and a line of strings
+  for each pattern, 861 lines and about 170 KB a file, half a megabyte
   for the three. The task checks the files' sizes and the package's by
   `cargo publish --dry-run`, and narrows the pairs where a file passes a
   megabyte. CI makes them again on each supported release and compares,
