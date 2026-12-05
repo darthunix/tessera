@@ -132,6 +132,19 @@ loss; the list does not.
   errors raised an error there; the suite's expected output names
   them, so this kind needs no coverage.
 
+The two measured runs of CI reached together, on 2026-12-05, 140 of
+the 144 entry points, the 69 resets and 57 of the 70 slices. The 17
+left are listed with their reasons, in three families: the four entry
+points that pack and unpack a spill's chunks, which the spill set does
+inside relspill, so that no C calls them, and their eight slices; the
+records of `tess_table_spill_evict`, which only a test calls, and with
+none, as the nodes evict through `tess_table_spill_evictions`; and four
+slices of relhash's owned table and of the table's methods `mark` and
+`scan_unmarked`, which serve the crate's tests, as Tessera calls the
+free functions over its own chunks. A job of CI after the two runs
+takes their reports and runs the check; the nightly queries reach
+fewer: 120 entry points, 63 resets and 53 slices.
+
 ### The past faults as patches
 
 Each fault is a patch under `.github/sanitizer-faults/`, with the
@@ -174,9 +187,6 @@ gives the same queries on the same build.
 
 ## Risks / Trade-offs
 
-- The coverage of the instrumented Rust has worked inside a module
-  loaded by PostgreSQL on macOS only so far; on Linux the fallback
-  measures a build without ASan.
 - The patches of past faults rot with the code they break; each refresh
   is work that falls on the change that broke it.
 - A run with `debug_discard_caches=1` is slow; only a part of the suites

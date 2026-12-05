@@ -32,7 +32,7 @@ top.
 - [x] 3.1 `sanitizer-sites.sh` lists the sites of the design's kinds
       with whether the reports of the runs together reached them.
       Check: its test over a tree with a site added and one removed
-- [ ] 3.2 `sanitizer-sites.txt` lists the unreached sites of today, each
+- [x] 3.2 `sanitizer-sites.txt` lists the unreached sites of today, each
       with its reason, and the job fails on a site unreached and not
       listed and on a listed site reached. Check: a run of CI
 

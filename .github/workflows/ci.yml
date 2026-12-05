@@ -669,6 +669,23 @@ jobs:
             test/regression.diffs
           if-no-files-found: ignore
 
+  # The dangerous sites (sanitizer-sites.sh) that the two measured runs
+  # of the sanitizers reached together: each one reached, or listed in
+  # .github/sanitizer-sites.txt with the reason none reaches it.
+  sanitizer-sites:
+    name: The sanitizers' reach of the dangerous sites
+    needs: sanitizers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: coverage
+      - name: Each site reached, or listed with its reason
+        run: .github/scripts/sanitizer-sites.sh coverage/*/c.lcov coverage/*/rust.lcov
+
   # The Rust tests of the workspace under ASan, on both architectures,
   # so that the kernels' vector code of each, AVX2's and NEON's, runs
   # under it. Miri checks the unsafe code more closely, but cuts the
