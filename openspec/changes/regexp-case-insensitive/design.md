@@ -910,17 +910,15 @@ module links a library of collations.
       '^HTTPS?://(?:WWW\.)?([^/]+)/.*$', 'i')`, its twin
       `regexp_like_q29`;
     - `regexp_ci_g_path`: `max(regexp_replace(u COLLATE "C", '[^A-Z]+',
-      ' ', 'gi'))`, its twin `regexp_g_path`, whose column the same
-      commit reads under `COLLATE "C"` too, so that both take `max` of
-      `text` by the same comparison, a change of an existing case's SQL
-      that the record names;
+      ' ', 'gi'))`, its twin `regexp_g_path`;
     - `regexp_ci_match_piece`: the group 2 of `regexp_match(u COLLATE
       "C", '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)', 'i')` as a grouping's
       key, its twin `regexp_match_piece`;
     - `regexp_ci_word`: `count(*) WHERE u COLLATE "C" ~* 'PHOTO'`, a
       literal of five letters, 32 literals to search, its twin
       `regexp_word`;
-    - `regexp_word`: `count(*) WHERE u ~ 'photo'`, one literal;
+    - `regexp_word`: `count(*) WHERE u COLLATE "C" ~ 'photo'`, one
+      literal, under the collation of its twin;
     - `regexp_ci_c_utf8`: `count(*) WHERE u COLLATE "pg_c_utf8" ~*
       '/(?:PHOTO|VIDEO)/'`, the same pattern under the builtin
       provider's `C.UTF-8`, its twin `regexp_ci_filter_path`;
@@ -939,6 +937,13 @@ module links a library of collations.
       '/(?:photo|video)/', 'ix')`, flags with `x`, which the step leaves
       to the core's function in both, the pattern holding no space so
       that `x` changes nothing of it.
+
+    The same commit reads the column of the four twins
+    `regexp_filter_path`, `regexp_like_q29`, `regexp_g_path` and
+    `regexp_match_piece` under `COLLATE "C"`, as their cases do, so that
+    each pair differs by case alone and the two of `regexp_g_path` take
+    `max` of `text` by the same comparison: changes of existing cases'
+    SQL that the record names.
 
     The same commit changes the flags of `guard_flags_refused` from `gi`
     to `gx`, with its comment in `bench/pg/regexp.sql` and in

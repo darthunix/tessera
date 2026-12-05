@@ -4,9 +4,14 @@
 -- the outer side of a nested loop; regexp_replace with the flag g, a
 -- start and N; filters by ~, !~ and regexp_like;
 -- regexp_match, a piece of it and substring by a pattern as a grouping's
--- key; and guards whose pattern the crate pg-regex refuses, or whose
--- flags Tessera leaves to the core, which the core's function computes
--- in every mode. A ratio below one is the win.
+-- key; matching without regard to case by ~* and the flag i, each case
+-- beside a twin: read with case, or under another collation or pattern;
+-- and guards whose pattern the crate pg-regex refuses, or whose flags
+-- Tessera leaves to the core, which the core's function computes in
+-- every mode. A ratio below one is the win. A whole run at the default
+-- repetitions passes five minutes: a count runs the family by groups of
+-- cases (CASES of run.sh), each within five minutes, and a whole run
+-- needs fewer repetitions.
 \set ON_ERROR_STOP on
 \if :{?repetitions}
 \else
@@ -21,10 +26,11 @@ SET jit = off;
 SET max_parallel_workers_per_gather = :workers;
 
 -- The family's own table, made once: 200 000 rows, few enough that a
--- run where the core's function computes every row fits in five
--- minutes, of a URL u of 60 to 100 bytes, 73 on average, http or https,
--- with www. or without, a host of 5 003, a path of three words and a
--- hash; and a string x of 8 to 16 characters, digits among letters.
+-- run of a group of cases where the core's function computes every row
+-- fits in five minutes, of a URL u of 60 to 100 bytes, 73 on average,
+-- http or https, with www. or without, a host of 5 003, a path of three
+-- words and a hash; and a string x of 8 to 16 characters, digits among
+-- letters.
 CREATE TABLE IF NOT EXISTS bench_regexp AS
 SELECT left(CASE WHEN g % 3 = 0 THEN 'http://' ELSE 'https://' END ||
             CASE WHEN g % 4 = 0 THEN '' ELSE 'www.' END ||
@@ -50,6 +56,16 @@ SELECT turn * 40 + n AS place,
        '^https?://(?:www\.)?site' || n || '([0-9]*)\.ru/' AS pattern
 FROM generate_series(0, 19) AS turn, generate_series(1, 40) AS n;
 VACUUM (ANALYZE) bench_regexp_turn_rows, bench_regexp_turns;
+
+-- The table of the cases beyond ASCII, made once: bench_regexp's URLs
+-- with the host's site written in turn as ſite, Site, SITE and site, so
+-- that letters whose cases differ in length in UTF-8 occur and match. No
+-- word of the paths and no hash holds site, so the host alone changes.
+CREATE TABLE IF NOT EXISTS bench_regexp_cases AS
+SELECT replace(u, 'site', (ARRAY['ſite', 'Site', 'SITE', 'site'])[1 + (n - 1) % 4]) AS v
+FROM (SELECT u, row_number() OVER (ORDER BY u COLLATE "C", x COLLATE "C") AS n
+      FROM bench_regexp) AS r;
+VACUUM (ANALYZE) bench_regexp_cases;
 
 \ir reading.sql
 
@@ -119,9 +135,10 @@ SELECT pg_temp.measure_pair('guard_refused',
 SELECT pg_temp.measure_pair('regexp_g_digits',
     $q$SELECT max(regexp_replace(x, '[0-9]+', '#', 'g')) FROM bench_regexp$q$, :repetitions);
 -- g over the URLs: each run of what is not a small letter, a dozen
--- matches and more a string.
+-- matches and more a string; under "C", as its twin regexp_ci_g_path,
+-- so that both take max by the same comparison.
 SELECT pg_temp.measure_pair('regexp_g_path',
-    $q$SELECT max(regexp_replace(u, '[^a-z]+', ' ', 'g')) FROM bench_regexp$q$, :repetitions);
+    $q$SELECT max(regexp_replace(u COLLATE "C", '[^a-z]+', ' ', 'g')) FROM bench_regexp$q$, :repetitions);
 -- g by a literal that one URL in twenty holds, so that most strings are
 -- searched for nothing.
 SELECT pg_temp.measure_pair('regexp_g_word',
@@ -133,10 +150,11 @@ SELECT pg_temp.measure_pair('regexp_start',
 -- N: the second run of digits.
 SELECT pg_temp.measure_pair('regexp_nth',
     $q$SELECT max(regexp_replace(u, '[0-9]+', '#', 1, 2)) FROM bench_regexp$q$, :repetitions);
--- A guard of flags: g with i, which Tessera leaves to the core, so the
--- core's function computes it in every mode.
+-- A guard of flags: g with x, the expanded syntax, a letter Tessera
+-- leaves to the core under every collation, so the core's function
+-- computes it in every mode. x reads [0-9]+ alike: it holds no space.
 SELECT pg_temp.measure_pair('guard_flags_refused',
-    $q$SELECT max(regexp_replace(x, '[0-9]+', '#', 'gi')) FROM bench_regexp$q$, :repetitions);
+    $q$SELECT max(regexp_replace(x, '[0-9]+', '#', 'gx')) FROM bench_regexp$q$, :repetitions);
 -- Filters, each counting the rows it keeps. The host by ^ and a literal
 -- start, some 2 per cent of the rows kept.
 SELECT pg_temp.measure_pair('regexp_filter_host',
@@ -146,17 +164,20 @@ SELECT pg_temp.measure_pair('regexp_filter_host',
 SELECT pg_temp.measure_pair('regexp_filter_capture',
     $q$SELECT count(*) FROM bench_regexp
        WHERE u ~ '^https?://(www\.)?site1[0-9]{2}\.ru/'$q$, :repetitions);
--- A word of the path, without an anchor, some 10 per cent kept.
+-- A word of the path, without an anchor, some 10 per cent kept; under
+-- "C", as its twin regexp_ci_filter_path, so that the two differ by case
+-- alone, as regexp_like_q29, regexp_g_path and regexp_match_piece do.
 SELECT pg_temp.measure_pair('regexp_filter_path',
-    $q$SELECT count(*) FROM bench_regexp WHERE u ~ '/(?:photo|video)/'$q$, :repetitions);
+    $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "C" ~ '/(?:photo|video)/'$q$, :repetitions);
 -- Three digits running, without a literal, negated, over the short
 -- strings.
 SELECT pg_temp.measure_pair('regexp_filter_not_digits',
     $q$SELECT count(*) FROM bench_regexp WHERE x !~ '[0-9]{3}'$q$, :repetitions);
--- regexp_like by query 29's pattern, which keeps every row.
+-- regexp_like by query 29's pattern, which keeps every row; under "C",
+-- as its twin regexp_ci_like_q29.
 SELECT pg_temp.measure_pair('regexp_like_q29',
     $q$SELECT count(*) FROM bench_regexp
-       WHERE regexp_like(u, '^https?://(?:www\.)?([^/]+)/.*$')$q$, :repetitions);
+       WHERE regexp_like(u COLLATE "C", '^https?://(?:www\.)?([^/]+)/.*$')$q$, :repetitions);
 -- Matches as a grouping's key, as query 29's key is grouped: the array
 -- of the scheme and the first word of the path, a walk over the host
 -- between them, 40 groups, so that neither side spills.
@@ -164,9 +185,10 @@ SELECT pg_temp.measure_pair('regexp_match_host',
     $q$SELECT count(*) FROM (SELECT regexp_match(u, '^(https?)://(?:www\.)?[^/]+/([a-z]+)') AS k,
                                     count(*)
                              FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
--- Piece 2 of the same, the first word of the path.
+-- Piece 2 of the same, the first word of the path; under "C", as its
+-- twin regexp_ci_match_piece.
 SELECT pg_temp.measure_pair('regexp_match_piece',
-    $q$SELECT count(*) FROM (SELECT (regexp_match(u, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'))[2] AS k,
+    $q$SELECT count(*) FROM (SELECT (regexp_match(u COLLATE "C", '^(https?)://(?:www\.)?[^/]+/([a-z]+)'))[2] AS k,
                                     count(*)
                              FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
 -- The host by substring.
@@ -178,6 +200,49 @@ SELECT pg_temp.measure_pair('regexp_substring_host',
 -- core's function computes it in every mode.
 SELECT pg_temp.measure_pair('guard_filter_refused',
     $q$SELECT count(*) FROM bench_regexp WHERE x ~ '\d{3}'$q$, :repetitions);
+-- Without regard to case, each case naming its collation, as the cases
+-- of a letter follow it, beside a twin: read with case, or under another
+-- collation or pattern. A word of the path by ~* under "C", the twin
+-- regexp_filter_path.
+SELECT pg_temp.measure_pair('regexp_ci_filter_path',
+    $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "C" ~* '/(?:PHOTO|VIDEO)/'$q$, :repetitions);
+-- regexp_like with i by query 29's pattern, the twin regexp_like_q29.
+SELECT pg_temp.measure_pair('regexp_ci_like_q29',
+    $q$SELECT count(*) FROM bench_regexp
+       WHERE regexp_like(u COLLATE "C", '^HTTPS?://(?:WWW\.)?([^/]+)/.*$', 'i')$q$, :repetitions);
+-- gi: each run of what is not a letter, the twin regexp_g_path.
+SELECT pg_temp.measure_pair('regexp_ci_g_path',
+    $q$SELECT max(regexp_replace(u COLLATE "C", '[^A-Z]+', ' ', 'gi')) FROM bench_regexp$q$, :repetitions);
+-- Piece 2 of regexp_match with i, the twin regexp_match_piece.
+SELECT pg_temp.measure_pair('regexp_ci_match_piece',
+    $q$SELECT count(*) FROM (SELECT (regexp_match(u COLLATE "C", '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)', 'i'))[2] AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
+-- A literal of five letters, 32 literals to search once folded; and its
+-- twin regexp_word, one literal.
+SELECT pg_temp.measure_pair('regexp_ci_word',
+    $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "C" ~* 'PHOTO'$q$, :repetitions);
+SELECT pg_temp.measure_pair('regexp_word',
+    $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "C" ~ 'photo'$q$, :repetitions);
+-- The pattern of regexp_ci_filter_path under the builtin provider's
+-- C.UTF-8, its twin.
+SELECT pg_temp.measure_pair('regexp_ci_c_utf8',
+    $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "pg_c_utf8" ~* '/(?:PHOTO|VIDEO)/'$q$, :repetitions);
+-- Beyond ASCII: ſ folds to ſ and S, of two bytes and one, so ſite1
+-- keeps the hosts ſite1, Site1 and SITE1, three of the four spellings of
+-- the hosts that begin so; its twin regexp_ci_cases_ascii.
+SELECT pg_temp.measure_pair('regexp_ci_beyond_ascii',
+    $q$SELECT count(*) FROM bench_regexp_cases WHERE v COLLATE "pg_c_utf8" ~* 'ſite1'$q$, :repetitions);
+-- The same with Site1, S folding to s and S, literals of one length,
+-- which keeps site1, Site1 and SITE1, as many rows.
+SELECT pg_temp.measure_pair('regexp_ci_cases_ascii',
+    $q$SELECT count(*) FROM bench_regexp_cases WHERE v COLLATE "pg_c_utf8" ~* 'Site1'$q$, :repetitions);
+-- A guard of flags: regexp_like with i and x, which Tessera leaves to the
+-- core, so the core's function computes it in every mode; the pattern
+-- holds no space, so x changes nothing of it.
+SELECT pg_temp.measure_pair('guard_ci_flags',
+    $q$SELECT count(*) FROM bench_regexp
+       WHERE regexp_like(u COLLATE "C", '/(?:photo|video)/', 'ix')$q$, :repetitions);
 
 \copy timings TO 'timings.csv' CSV HEADER
 
@@ -201,7 +266,10 @@ FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 
                   'regexp_nth', 'guard_flags_refused',
                   'regexp_filter_host', 'regexp_filter_capture', 'regexp_filter_path',
                   'regexp_filter_not_digits', 'regexp_like_q29', 'regexp_match_host',
-                  'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused']) AS name
+                  'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused',
+                  'regexp_ci_filter_path', 'regexp_ci_like_q29', 'regexp_ci_g_path',
+                  'regexp_ci_match_piece', 'regexp_ci_word', 'regexp_word', 'regexp_ci_c_utf8',
+                  'regexp_ci_beyond_ascii', 'regexp_ci_cases_ascii', 'guard_ci_flags']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 SET tessera.enable = off;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE off_%s', name)
@@ -210,7 +278,10 @@ FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 
                   'regexp_nth', 'guard_flags_refused',
                   'regexp_filter_host', 'regexp_filter_capture', 'regexp_filter_path',
                   'regexp_filter_not_digits', 'regexp_like_q29', 'regexp_match_host',
-                  'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused']) AS name
+                  'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused',
+                  'regexp_ci_filter_path', 'regexp_ci_like_q29', 'regexp_ci_g_path',
+                  'regexp_ci_match_piece', 'regexp_ci_word', 'regexp_word', 'regexp_ci_c_utf8',
+                  'regexp_ci_beyond_ascii', 'regexp_ci_cases_ascii', 'guard_ci_flags']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 \o
 DEALLOCATE ALL;
