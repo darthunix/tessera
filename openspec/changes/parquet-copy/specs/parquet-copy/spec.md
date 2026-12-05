@@ -27,12 +27,14 @@ explains the whole and the reasons.
 
 ### Requirement: COPY to a Parquet file
 In a backend that has loaded the module, however it was loaded, the
-module SHALL take every `COPY` statement whose options name the format
-`parquet`, as the core compares a format's name, and SHALL hand every
-other statement, other `COPY` statements included, to the previous hook
-or to the core as it came. A backend that has not loaded it SHALL
-answer as the core does, `22023`, the format not recognized. The module
-SHALL take two forms, each to a file on the server:
+module SHALL take every `COPY` statement whose first option of the
+format names `parquet`, as the core compares a format's name, and SHALL
+hand every other statement, other `COPY` statements included, to the
+previous hook or to the core as it came: a statement that names another
+format first is refused by the core, at that format or at the second, as
+the core refuses a format given twice. A backend that has not loaded it
+SHALL answer as the core does, `22023`, the format not recognized. The
+module SHALL take two forms, each to a file on the server:
 
 ```
 COPY table_name [ ( column_name [, ...] ) ] TO 'path' WITH ( option [, ...] )
@@ -68,11 +70,13 @@ PL/pgSQL's `GET DIAGNOSTICS`.
 #### Scenario: Options and forms refused
 - **WHEN** a statement names `COMPRESSION zstd`, `COMPRESSION fast`,
   `HEADER`, an option `fill`, `COMPRESSION` twice, `COPY ... FROM` a
-  file, `TO STDOUT` and `TO PROGRAM`, each with `FORMAT parquet`, and
-  a role without the right to write files names `fill`
-- **THEN** each raises its SQLSTATE of the list above, the last
-  `42501` as the core's `COPY` with `FORMAT csv` does, and none writes
-  a file
+  file, `TO STDOUT` and `TO PROGRAM`, each with `FORMAT parquet`;
+  `FORMAT csv` and then `FORMAT parquet`, and an unknown format and
+  then `FORMAT parquet`; and a role without the right to write files
+  names `fill`
+- **THEN** each raises its SQLSTATE of the list above, the two of a
+  format given twice the core's, `42601` and `22023`, the last `42501`
+  as the core's `COPY` with `FORMAT csv` does, and none writes a file
 - **Verified by:**
   `test/sql/parquet_copy.sql::-- spec: parquet-copy/Options and forms refused`
 
@@ -208,12 +212,14 @@ apply to it.
 
 #### Scenario: Privileges and row security
 - **WHEN** a member of `pg_write_server_files` copies a table on which
-  it may read one column, once that column and once all columns, and a
+  it may read one column, once that column and once all columns, a
   table with a generated column whose row security policy shows it half
-  of the rows, without a list of columns
+  of the rows, without a list of columns, and a partitioned table of
+  two partitions whose policy shows it half of the rows
 - **THEN** each statement gives what the same statement with `FORMAT
-  csv` gives: the column, `42501`, and the rows the policy shows with
-  the generated column
+  csv` gives: the column, `42501`, the rows the policy shows with the
+  generated column, and of the partitioned table the rows the policy
+  shows on PostgreSQL 19 and later and none on 18
 - **Verified by:**
   `test/sql/parquet_copy.sql::-- spec: parquet-copy/Privileges and row
   security`
@@ -221,16 +227,27 @@ apply to it.
 #### Scenario: Relations and queries refused
 - **WHEN** a view, a foreign table, a sequence and a materialized view
   not populated are copied, a view with an option `fill`, a table with
-  its generated column in the list, and the queries `SELECT ... INTO`,
+  its generated column in the list, the queries `SELECT ... INTO`,
   `INSERT` without `RETURNING` and `INSERT ... RETURNING` into a table
-  whose rule turns an `INSERT` into nothing (`DO INSTEAD NOTHING`),
+  whose rule turns an `INSERT` into nothing (`DO INSTEAD NOTHING`), and
+  a table with a column twice in its list and with a column it lacks,
   each once with `FORMAT parquet` and once with `FORMAT csv`
 - **THEN** each raises the same SQLSTATE in both formats: `42809`,
-  `42809`, `42809`, `0A000`, `42809`, `42P10`, `0A000`, `0A000` and
-  `0A000`
+  `42809`, `42809`, `0A000`, `42809`, `42P10`, `0A000`, `0A000`,
+  `0A000`, `42701` and `42703`
 - **Verified by:**
   `test/sql/parquet_copy.sql::-- spec: parquet-copy/Relations and queries
   refused`
+
+#### Scenario: Changes with RETURNING and a materialized view
+- **WHEN** a populated materialized view is copied, and `UPDATE`,
+  `DELETE` and `MERGE` with `RETURNING`, each in a transaction rolled
+  back after it
+- **THEN** the wrapper over each file returns the view's rows and the
+  rows each change returned
+- **Verified by:**
+  `test/sql/parquet_copy.sql::-- spec: parquet-copy/Changes with
+  RETURNING and a materialized view`
 
 ### Requirement: The columns and their types
 The file SHALL hold one column for each column of the rows, in their
@@ -272,7 +289,8 @@ any file is made, and its error SHALL name it.
 #### Scenario: The marks of the file
 - **WHEN** the writer writes a column of each type of the list
 - **THEN** the file's footer gives each column the physical type and
-  mark of the list, and marks it optional
+  mark of the list, and marks it optional, and keeps the schema of
+  Arrow; each column's pages are of the format's version 1
 - **Verified by:**
   `crates/tessera-parquet/src/write/tests.rs::the_footer_gives_each_column_its_type_and_mark`
 
@@ -331,30 +349,32 @@ its footer at its end; rows without a row, such as an empty table, SHALL
 make a file of the columns and no group of rows. A group of rows SHALL
 hold at most 1,048,576 rows, and SHALL be closed earlier, once the
 writer holds about 64 MiB for it. A file SHALL hold at most 32,768
-groups of rows; rows that would need more SHALL raise `54000`. Every
-column chunk SHALL be compressed by the codec of the option
-`COMPRESSION`, and its footer SHALL give the chunk's count of `NULL`
-values and, where the chunk holds values that order, its least and
-greatest, `NaN` left out. A column of a type of fixed width SHALL also
-have them for each of its pages, in the column index of the format; a
-column of strings or of `bytea` SHALL have them for its chunks only. The
-bounds of a string or a `bytea` may be cut to their first 64 bytes, as
-bounds that still hold, but a greatest value whose first 64 bytes cannot
-be raised to a greater bound of that length, such as bytes that are all
-`0xFF`, is kept whole. A column SHALL be encoded through a dictionary,
-while the dictionary stays small, and plainly after, unless its values
-in the first rows the writer takes, at most 8,192 rows, are more than
-seven eighths distinct, `NULL`s left out: such a column, and a column
-of `boolean`, SHALL be encoded plainly. The footer SHALL keep the
-schema of Apache Arrow that the columns were written from, which other
-readers use.
+groups of rows; rows that would need more SHALL raise `54000`. Its
+footer SHALL hold at most 4 GiB, the most the format's length of 32 bits
+says; a footer that would be longer SHALL raise `54000` when the
+statement ends. Every column chunk SHALL be compressed by the codec of
+the option `COMPRESSION`, and its footer SHALL give the chunk's count of
+`NULL` values and, where the chunk holds values that order, its least
+and greatest, `NaN` left out. A column of a type of fixed width SHALL
+also have them for each of its pages, in the column index of the format;
+a column of strings or of `bytea` SHALL have them for its chunks only.
+The bounds of a string or a `bytea` may be cut to their first 64 bytes,
+as bounds that still hold, but a greatest value whose first 64 bytes
+cannot be raised to a greater bound of that length, such as bytes that
+are all `0xFF`, is kept whole. A column SHALL be encoded through a
+dictionary, while the dictionary stays small, and plainly after, unless
+its values in the first rows the writer takes, at most 8,192 rows and
+fewer where they pass 16 MiB together, are more than seven eighths
+distinct, `NULL`s left out: such a column, and a column of `boolean`,
+SHALL be encoded plainly. The footer SHALL keep the schema of Apache
+Arrow that the columns were written from, which other readers use.
 
 #### Scenario: Groups of rows
 - **WHEN** a table of 2,100,000 rows of integers is copied, and the
-  writer writes rows of strings of a megabyte
+  writer writes 100 rows of strings of a megabyte, ten a portion
 - **THEN** the wrapper's `EXPLAIN` over the first file shows three
-  groups of rows, and the second file holds more than one group, each
-  closed once the writer held about 64 MiB for it
+  groups of rows, and the second file two, the first of 70 rows,
+  closed by the portion that took the writer past 64 MiB
 - **Verified by:**
   `test/sql/parquet_copy.sql::-- spec: parquet-copy/Groups of rows`;
   `crates/tessera-parquet/src/write/tests.rs::groups_close_by_rows_and_by_memory`
@@ -382,15 +402,25 @@ readers use.
   `test/sql/parquet_copy.sql::-- spec: parquet-copy/Groups skipped by
   their statistics`
 
+#### Scenario: A footer past its bound
+- **WHEN** the writer, its bound of the footer made small for the test,
+  writes three groups of one row, each keeping its greatest value of
+  600 bytes all `0xFF` whole
+- **THEN** it raises `54000` at the end, and under the default bound
+  it writes the file, its footer longer than 1,800 bytes
+- **Verified by:**
+  `crates/tessera-parquet/src/write/tests.rs::a_footer_past_its_bound_is_refused`
+
 #### Scenario: Codecs and statistics
 - **WHEN** the writer writes a chunk with `COMPRESSION snappy` and with
   `COMPRESSION uncompressed`, a chunk of only `NULL` values, of only
-  `NaN`, of booleans, of a `bytea` of 100 bytes all `0xFF`, and a
-  column of integers beside a column of `text`
+  `NaN`, of booleans, of a `bytea` of 100 bytes all `0xFF`, of `text`
+  of 100 bytes, and a column of integers beside a column of `text`
 - **THEN** the footer gives each chunk its codec, the chunk of `NULL`s
   no least or greatest value, the chunk of `NaN` neither, the chunk of
   booleans no dictionary, the chunk of `bytea` its greatest value
-  whole, the integers a column index and the `text` none
+  whole, the long `text` its bounds cut to 64 bytes, the greatest one
+  raised, the integers a column index and the `text` none
 - **Verified by:**
   `crates/tessera-parquet/src/write/tests.rs::codecs_statistics_and_dictionaries`
 
@@ -420,18 +450,21 @@ PL/pgSQL, and when the backend is ended. An error after the rename, such
 as a failure to make the directory durable, SHALL leave the new file
 whole at the target. After a crash of the server a temporary file may be
 left; the target is the old file or the new one, whole. A file that
-replaces a file SHALL have that file's permission bits, as the core
-keeps them by writing over it; a file at a path where none was SHALL be
+replaces a file SHALL have that file's permission bits of its owner, its
+group and others, as the core keeps them by writing over it, and not its
+setuid, setgid or sticky bits, which the core's write clears or which a
+file of data does not use; a file at a path where none was SHALL be
 readable by others, as the core's `COPY TO` makes a new file; the
 temporary file SHALL have these bits before any byte is written. The new
-file belongs to the server's user. A statement that ends without an
-error SHALL leave its file when its transaction rolls back, as the
-core's does.
+file belongs to the server's user, and to the group a new file of the
+server gets in that directory. A statement that ends without an error
+SHALL leave its file when its transaction rolls back, as the core's
+does.
 
 #### Scenario: A file replaced
 - **WHEN** a table is copied to a path, the file's mode is set to
-  `0600` by the suite's test module, and another table is copied to the
-  same path
+  `04600` by the suite's test module, and another table is copied to
+  the same path
 - **THEN** the wrapper over the path returns the second table's rows,
   the file's mode is `0600`, and the directory holds no temporary file
 - **Verified by:**

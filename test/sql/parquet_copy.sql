@@ -100,16 +100,28 @@ GRANT SELECT ON t TO parquet_copy_reader;
 
 -- spec: parquet-copy/Options and forms refused
 -- The options are checked after the rights and before the path, so a
--- relative path shows their messages.
+-- relative path shows their messages; each refusal is followed by its
+-- SQLSTATE.
 COPY t TO 'x.parquet' (FORMAT parquet, COMPRESSION zstd);
+\echo :SQLSTATE
 COPY t TO 'x.parquet' (FORMAT parquet, COMPRESSION fast);
+\echo :SQLSTATE
 COPY t TO 'x.parquet' (FORMAT parquet, HEADER);
+\echo :SQLSTATE
 COPY t TO 'x.parquet' (FORMAT parquet, fill 1);
+\echo :SQLSTATE
 COPY t TO 'x.parquet' (FORMAT parquet, COMPRESSION snappy, COMPRESSION snappy);
+\echo :SQLSTATE
 COPY t TO 'x.parquet' (FORMAT csv, FORMAT parquet);
+\echo :SQLSTATE
+COPY t TO 'x.parquet' (FORMAT bogus, FORMAT parquet);
+\echo :SQLSTATE
 COPY t FROM 'x.parquet' (FORMAT parquet);
+\echo :SQLSTATE
 COPY t TO STDOUT (FORMAT parquet);
+\echo :SQLSTATE
 COPY t TO PROGRAM 'cat' (FORMAT parquet);
+\echo :SQLSTATE
 -- A role without the right to write files is refused before its
 -- options, as the core refuses it.
 SET ROLE parquet_copy_reader;
@@ -222,11 +234,20 @@ INSERT INTO policed (a) SELECT generate_series(1, 4);
 ALTER TABLE policed ENABLE ROW LEVEL SECURITY;
 CREATE POLICY policed_even ON policed FOR SELECT USING (a % 2 = 0);
 GRANT SELECT ON policed TO parquet_copy_writer;
+CREATE TABLE policed_parts (a int) PARTITION BY RANGE (a);
+CREATE TABLE policed_parts_1 PARTITION OF policed_parts FOR VALUES FROM (0) TO (10);
+CREATE TABLE policed_parts_2 PARTITION OF policed_parts FOR VALUES FROM (10) TO (20);
+INSERT INTO policed_parts SELECT generate_series(1, 18);
+ALTER TABLE policed_parts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY policed_parts_even ON policed_parts FOR SELECT USING (a % 2 = 0);
+GRANT SELECT ON policed_parts TO parquet_copy_writer;
 \set member :dir '/member.parquet'
 \set secret_a :dir '/secret_a.parquet'
 \set secret_a_csv :dir '/secret_a.csv'
 \set policed :dir '/policed.parquet'
 \set policed_csv :dir '/policed.csv'
+\set parts :dir '/policed_parts.parquet'
+\set parts_csv :dir '/policed_parts.csv'
 SET ROLE parquet_copy_writer;
 COPY t TO :'member' (FORMAT parquet);
 COPY secret (a) TO :'secret_a' (FORMAT parquet);
@@ -235,6 +256,8 @@ SELECT copy_state('secret', :'dir' || '/secret.parquet', 'FORMAT parquet') AS pa
        copy_state('secret', :'dir' || '/secret.csv', 'FORMAT csv') AS csv;
 COPY policed TO :'policed' (FORMAT parquet);
 COPY policed TO :'policed_csv' (FORMAT csv);
+COPY policed_parts TO :'parts' (FORMAT parquet);
+COPY policed_parts TO :'parts_csv' (FORMAT csv);
 RESET ROLE;
 CREATE FOREIGN TABLE member (a int, b text) SERVER pq OPTIONS (files :'member');
 CREATE FOREIGN TABLE secret_a (a int) SERVER pq OPTIONS (files :'secret_a');
@@ -247,6 +270,13 @@ SELECT differ_off_on('TABLE member', 'TABLE t') AS member,
        differ_off_on('TABLE secret_a', 'TABLE secret_a_csv') AS secret_a,
        differ_off_on('TABLE policed_back', 'TABLE policed_csv') AS policed;
 SELECT parquet_test_schema(:'policed') AS policed, (SELECT count(*) FROM policed_csv) AS shown;
+-- A partitioned table under a policy: the rows of its partitions the
+-- policy shows on PostgreSQL 19 and later, none on 18, as the core's.
+CREATE FOREIGN TABLE parts_back (a int) SERVER pq OPTIONS (files :'parts');
+CREATE TABLE parts_csv (a int);
+COPY parts_csv FROM :'parts_csv' (FORMAT csv);
+SELECT differ_off_on('TABLE parts_back', 'TABLE parts_csv') AS parts,
+       (SELECT count(*) FROM parts_csv) = by_version('9', '0')::bigint AS shown_by_version;
 
 -- spec: parquet-copy/A table, its columns and its children
 -- A table with a generated column, a dropped column and a child, copied
@@ -384,10 +414,15 @@ CREATE TABLE r_ts AS SELECT '294247-01-10 04:00:54.775808'::timestamp AS ts;
 CREATE TABLE r_bytes AS SELECT parquet_test_raw_text('\x61ff'::bytea) AS s;
 CREATE TABLE r_zero AS SELECT parquet_test_raw_text('\x610062'::bytea) AS s;
 COPY r_date TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY r_tz TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY r_ts TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY r_bytes TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY r_zero TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 SELECT files(:'dir' || '/refused') AS no_file;
 
 -- spec: parquet-copy/Columns refused
@@ -395,12 +430,19 @@ SELECT files(:'dir' || '/refused') AS no_file;
 -- encoding LATIN1 comes below, in a database of its own.
 CREATE TABLE refused_types (n numeric, u uuid, j json, a int[], t0 timestamp(0));
 COPY refused_types (n) TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY refused_types (u) TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY refused_types (j) TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY refused_types (a) TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY refused_types (t0) TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY (SELECT 1 AS a, 2 AS a) TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 COPY (SELECT) TO :'refused' (FORMAT parquet);
+\echo :SQLSTATE
 SELECT files(:'dir' || '/refused') AS no_file;
 
 -- spec: parquet-copy/Relations and queries refused
@@ -417,13 +459,44 @@ SELECT source || options AS statement,
 FROM (VALUES ('t_view', ''), ('q_default', ''), ('t_seq', ''), ('t_mat', ''),
              ('t_view', ', fill 1'), ('t_gen (a, g)', ''),
              ('(SELECT a INTO t_into FROM t)', ''), ('(INSERT INTO t_changed VALUES (9))', ''),
-             ('(INSERT INTO t_nothing VALUES (1) RETURNING a)', '')) v(source, options);
+             ('(INSERT INTO t_nothing VALUES (1) RETURNING a)', ''), ('t (a, a)', ''),
+             ('t (zz)', '')) v(source, options);
 SELECT files(:'dir' || '/refused') AS no_file;
 -- A relative path, checked after the query is planned, as the core does.
 SELECT copy_state('(SELECT a INTO t_into FROM t)', 'r.parquet', 'FORMAT parquet') AS parquet,
        copy_state('(SELECT a INTO t_into FROM t)', 'r.csv', 'FORMAT csv') AS csv;
 SELECT copy_state('(TABLE t)', 'r.parquet', 'FORMAT parquet') AS parquet,
        copy_state('(TABLE t)', 'r.csv', 'FORMAT csv') AS csv;
+
+-- spec: parquet-copy/Changes with RETURNING and a materialized view
+-- A populated materialized view, and UPDATE, DELETE and MERGE with
+-- RETURNING, each rolled back: each file the rows its statement gives.
+REFRESH MATERIALIZED VIEW t_mat;
+\set mat :dir '/mat.parquet'
+\set upd :dir '/upd.parquet'
+\set del :dir '/del.parquet'
+\set mrg :dir '/mrg.parquet'
+COPY t_mat TO :'mat' (FORMAT parquet);
+BEGIN;
+COPY (UPDATE t SET a = a + 100 RETURNING a, b) TO :'upd' (FORMAT parquet);
+ROLLBACK;
+BEGIN;
+COPY (DELETE FROM t WHERE a > 1 RETURNING a, b) TO :'del' (FORMAT parquet);
+ROLLBACK;
+BEGIN;
+COPY (MERGE INTO t USING (VALUES (1), (4)) v(k) ON t.a = v.k
+      WHEN MATCHED THEN UPDATE SET b = 'merged'
+      WHEN NOT MATCHED THEN INSERT VALUES (v.k, 'new')
+      RETURNING t.a, t.b) TO :'mrg' (FORMAT parquet);
+ROLLBACK;
+CREATE FOREIGN TABLE mat_back (a int, b text) SERVER pq OPTIONS (files :'mat');
+CREATE FOREIGN TABLE upd_back (a int, b text) SERVER pq OPTIONS (files :'upd');
+CREATE FOREIGN TABLE del_back (a int, b text) SERVER pq OPTIONS (files :'del');
+CREATE FOREIGN TABLE mrg_back (a int, b text) SERVER pq OPTIONS (files :'mrg');
+SELECT differ_off_on('TABLE mat_back', 'TABLE t') AS mat,
+       differ_off_on('TABLE upd_back', 'SELECT a + 100, b FROM t') AS upd,
+       differ_off_on('TABLE del_back', 'SELECT a, b FROM t WHERE a > 1') AS del,
+       differ_off_on('TABLE mrg_back', $$VALUES (1, 'merged'), (4, 'new')$$) AS mrg;
 
 -- spec: parquet-copy/Groups of rows
 -- A table of 2,100,000 rows: three groups of rows, the rows read back
@@ -461,12 +534,12 @@ SELECT count(*) FROM empty_back;
 SELECT parquet_test_schema(:'empty') AS empty;
 
 -- spec: parquet-copy/A file replaced
--- A file replaced: the new rows, the old file's permission bits, and no
--- temporary file left.
+-- A file replaced: the new rows, the old file's permission bits but its
+-- setuid bit, 04600, and no temporary file left.
 \set replaced :dir '/replaced.parquet'
 CREATE TABLE t_ten AS SELECT a * 10 AS a, b FROM t;
 COPY t TO :'replaced' (FORMAT parquet);
-SELECT parquet_test_set_mode(:'replaced', 384);
+SELECT parquet_test_set_mode(:'replaced', 2432);
 COPY t_ten TO :'replaced' (FORMAT parquet);
 CREATE FOREIGN TABLE replaced (a int, b text) SERVER pq OPTIONS (files :'replaced');
 SELECT differ_off_on('TABLE replaced', 'TABLE t_ten') AS rows_differ,
@@ -605,6 +678,7 @@ TABLE t_in;
 COPY t TO STDOUT (FORMAT binary) \g :core
 SELECT pg_read_binary_file(:'loaded') = pg_read_binary_file(:'core') AS same_binary;
 COPY t TO 'x.parquet' (FORMAT parquet);
+\echo :SQLSTATE
 
 SET client_min_messages = warning;
 DROP SERVER pq CASCADE;
@@ -614,7 +688,8 @@ DROP MATERIALIZED VIEW t_mat;
 DROP SEQUENCE t_seq;
 DROP TABLE t, t_in, t_changed, t_nothing, types, edges, secret, policed, secret_a_csv,
     policed_csv, family, family_child, parted, parted_far, parted_csv, r_date, r_tz, r_ts,
-    r_bytes, r_zero, refused_types, t_gen, big_rows, t_empty, t_ten;
+    r_bytes, r_zero, refused_types, t_gen, big_rows, t_empty, t_ten, policed_parts,
+    parts_csv;
 DROP DOMAIN small_int, short_text;
 DROP ROLE parquet_copy_reader, parquet_copy_writer;
 DROP FUNCTION copy_state(text, text, text), sqlstate_of(text), files(text),

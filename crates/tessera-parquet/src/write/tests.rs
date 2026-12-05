@@ -385,6 +385,30 @@ fn the_footer_gives_each_column_its_type_and_mark() {
             "{name}"
         );
     }
+    // The schema of Arrow the columns were written from, which other
+    // readers use, and pages of the format's version 1.
+    let keys = file
+        .metadata()
+        .file_metadata()
+        .key_value_metadata()
+        .unwrap();
+    assert!(keys.iter().any(|kv| kv.key == "ARROW:schema"));
+    use parquet::basic::PageType;
+    use parquet::file::reader::{FileReader, SerializedFileReader};
+    let reader = SerializedFileReader::new(bytes::Bytes::from(bytes.clone())).unwrap();
+    let group = reader.get_row_group(0).unwrap();
+    for leaf in 0..schema.num_columns() {
+        let types: Vec<PageType> = group
+            .get_column_page_reader(leaf)
+            .unwrap()
+            .map(|page| page.unwrap().page_type())
+            .collect();
+        assert!(types.contains(&PageType::DATA_PAGE), "{leaf}: {types:?}");
+        assert!(
+            !types.contains(&PageType::DATA_PAGE_V2),
+            "{leaf}: {types:?}"
+        );
+    }
 }
 
 fn ints(values: impl IntoIterator<Item = i64>) -> Kept {
@@ -398,6 +422,7 @@ fn groups_close_by_rows_and_by_memory() {
     let small = Limits {
         group_rows: 10,
         group_memory: GROUP_MEMORY,
+        ..Limits::default()
     };
     let fields = [field("i", oid::INT4)];
     let mut writer = Writer::with_limits(&fields, Compression::Snappy, true, small).unwrap();
@@ -416,6 +441,7 @@ fn groups_close_by_rows_and_by_memory() {
     let by_memory = Limits {
         group_rows: GROUP_ROWS,
         group_memory: 16 << 10,
+        ..Limits::default()
     };
     let fields = [field("t", oid::TEXT)];
     let mut writer =
@@ -433,6 +459,33 @@ fn groups_close_by_rows_and_by_memory() {
     assert!(file.metadata().num_row_groups() > 1);
     let expected: Vec<Option<Vec<u8>>> = (0..6).flat_map(|p| rows_of(p * 10)).collect();
     assert_eq!(read_bytes(&file, "t", oid::TEXT, -1), expected);
+
+    // The default bound: 100 strings of a megabyte, ten a portion, close
+    // the first group at the portion that takes the writer past 64 MiB.
+    let mut writer = Writer::new(&fields, Compression::Uncompressed, true).unwrap();
+    let mega = |row: usize| vec![b'a' + (row % 26) as u8; 1 << 20];
+    let mut bytes = Vec::new();
+    for p in 0..10 {
+        let rows: Vec<Option<Vec<u8>>> = (p * 10..(p + 1) * 10).map(|r| Some(mega(r))).collect();
+        let kept = Kept::bytes(&rows);
+        bytes.extend_from_slice(writer.append(&[kept.column()], 10).unwrap());
+    }
+    bytes.extend_from_slice(writer.finish().unwrap());
+    let file = ParquetFile::open(&save(dir.path(), &bytes)).unwrap();
+    let rows: Vec<i64> = (0..file.metadata().num_row_groups())
+        .map(|g| file.metadata().row_group(g).num_rows())
+        .collect();
+    assert_eq!(
+        rows,
+        vec![(GROUP_MEMORY >> 20).div_ceil(10) as i64 * 10, 30]
+    );
+    let back = read_bytes(&file, "t", oid::TEXT, -1);
+    assert_eq!(back.len(), 100);
+    assert!(
+        back.iter()
+            .enumerate()
+            .all(|(r, v)| v.as_deref() == Some(&mega(r)[..]))
+    );
 }
 
 #[test]
@@ -441,6 +494,7 @@ fn groups_close_by_the_pages_a_dictionary_keeps() {
     let limits = Limits {
         group_rows: GROUP_ROWS,
         group_memory: 512 << 10,
+        ..Limits::default()
     };
     let fields = [field("i", oid::INT4)];
     let mut writer = Writer::with_limits(&fields, Compression::Uncompressed, true, limits).unwrap();
@@ -466,6 +520,7 @@ fn a_portion_across_the_rows_of_a_group_closes_two_groups() {
     let limits = Limits {
         group_rows: 4,
         group_memory: 4 << 10,
+        ..Limits::default()
     };
     let fields = [field("t", oid::TEXT)];
     let mut writer = Writer::with_limits(&fields, Compression::Snappy, true, limits).unwrap();
@@ -487,6 +542,7 @@ fn the_group_past_the_last_a_file_holds_is_refused() {
     let one_row = Limits {
         group_rows: 1,
         group_memory: GROUP_MEMORY,
+        ..Limits::default()
     };
     let fields = [field("i", oid::INT4)];
     let mut writer =
@@ -499,6 +555,51 @@ fn the_group_past_the_last_a_file_holds_is_refused() {
 }
 
 #[test]
+fn a_footer_past_its_bound_is_refused() {
+    // Three groups of one row, each keeping its greatest value whole: 600
+    // bytes all 0xFF, which no bound of 64 bytes can raise.
+    let greatest = vec![0xffu8; 600];
+    let fields = [field("by", oid::BYTEA)];
+    let write = |footer: usize| {
+        let limits = Limits {
+            group_rows: 1,
+            footer,
+            ..Limits::default()
+        };
+        let mut writer =
+            Writer::with_limits(&fields, Compression::Uncompressed, true, limits).unwrap();
+        let kept = Kept::bytes(&[Some(&greatest), Some(&greatest), Some(&greatest)]);
+        let mut file = writer.append(&[kept.column()], 3).unwrap().to_vec();
+        writer.finish().map(|end| {
+            file.extend_from_slice(end);
+            file
+        })
+    };
+    let error = write(1500).unwrap_err();
+    assert_eq!(error.sqlstate(), "54000");
+    // The same rows under the default bound: a file whose footer keeps
+    // the three values whole.
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = write(MAX_FOOTER).unwrap();
+    let file = ParquetFile::open(&save(dir.path(), &bytes)).unwrap();
+    assert_eq!(file.metadata().num_row_groups(), 3);
+    let footer = u32::from_le_bytes(bytes[bytes.len() - 8..bytes.len() - 4].try_into().unwrap());
+    assert!(footer > 1800, "{footer}");
+    // The bound counts the bytes past the groups' data but the last 8,
+    // the indexes of the pages with the footer: a bound of exactly those
+    // bytes passes, one byte less is refused.
+    let groups = file.metadata().row_groups().iter();
+    let data_end = groups
+        .flat_map(|group| group.columns().iter().map(|c| c.byte_range()))
+        .map(|(start, len)| start + len)
+        .max()
+        .unwrap();
+    let past = bytes.len() - 8 - usize::try_from(data_end).unwrap();
+    assert_eq!(write(past).unwrap(), bytes);
+    assert_eq!(write(past - 1).unwrap_err().sqlstate(), "54000");
+}
+
+#[test]
 fn codecs_statistics_and_dictionaries() {
     let floats = |v: f64| Some(v.to_bits());
     let fields = [
@@ -508,8 +609,10 @@ fn codecs_statistics_and_dictionaries() {
         field("by", oid::BYTEA),
         field("i", oid::INT4),
         field("t", oid::TEXT),
+        field("cut", oid::TEXT),
     ];
     let greatest = vec![0xffu8; 100];
+    let (least_long, greatest_long) = (vec![b'a'; 100], vec![b'b'; 100]);
     let kept = vec![
         Kept::words(&[None, None, None]),
         Kept::words(&[floats(f64::NAN), floats(f64::NAN), floats(f64::NAN)]),
@@ -517,6 +620,7 @@ fn codecs_statistics_and_dictionaries() {
         Kept::bytes(&[Some(vec![1u8]), Some(greatest.clone()), None]),
         ints([3, 1, 2]),
         Kept::bytes(&[Some(b"x"), Some(b"y"), Some(b"z")]),
+        Kept::bytes(&[Some(greatest_long.clone()), Some(least_long), None]),
     ];
     for (compression, codec) in [
         (Compression::Snappy, Codec::SNAPPY),
@@ -543,6 +647,12 @@ fn codecs_statistics_and_dictionaries() {
         assert!(group.column(5).column_index_offset().is_none());
         assert!(group.column(3).column_index_offset().is_none());
         assert_eq!(stats(5).min_bytes_opt(), Some(b"x".as_slice()));
+        // Bounds of 100 bytes cut to 64 that still hold: the least its
+        // first 64 bytes, the greatest its first 64 with the last raised.
+        let mut raised = greatest_long[..64].to_vec();
+        raised[63] += 1;
+        assert_eq!(stats(6).min_bytes_opt(), Some(&[b'a'; 64][..]));
+        assert_eq!(stats(6).max_bytes_opt(), Some(raised.as_slice()));
     }
 }
 
@@ -619,7 +729,8 @@ fn a_dictionary_where_the_first_rows_repeat() {
 #[test]
 fn repeats_counts_the_distinct_values_of_every_type() {
     use arrow_array::types::{
-        Date32Type, Float64Type, Int16Type, Int32Type, Int64Type, TimestampMicrosecondType,
+        Date32Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type,
+        TimestampMicrosecondType,
     };
     use arrow_array::{BinaryArray, BooleanArray, PrimitiveArray, StringArray};
     // `a` and `b` hold 7 distinct values of 8, `c` 8 of 8; the slices
@@ -657,6 +768,7 @@ fn repeats_counts_the_distinct_values_of_every_type() {
     primitive!(Date32Type, |&v| (v as i32) << 24);
     primitive!(Int64Type, |&v| v << 56);
     primitive!(TimestampMicrosecondType, |&v| v << 56);
+    primitive!(Float32Type, |&v| f32::from_bits((v as u32) << 24));
     primitive!(Float64Type, |&v| f64::from_bits((v as u64) << 56));
     let text = |values: &[i64]| -> ArrayRef {
         Arc::new(StringArray::from_iter_values(
@@ -687,6 +799,16 @@ fn repeats_counts_the_distinct_values_of_every_type() {
     assert!(repeats(nulls.as_ref()));
     let booleans: ArrayRef = Arc::new(BooleanArray::from(vec![true, false]));
     assert!(repeats(booleans.as_ref()));
+    // A type wider than a word, which the writer never makes, keeps the
+    // crate's dictionary uncounted.
+    let wide: ArrayRef = Arc::new(arrow_array::Decimal128Array::from(vec![1i128, 2, 3]));
+    assert!(repeats(wide.as_ref()));
+}
+
+#[test]
+fn a_column_of_no_null_has_no_bitmap() {
+    assert!(nulls_of(vec![0xff], 8).is_none());
+    assert_eq!(nulls_of(vec![0x7f], 8).map(|n| n.null_count()), Some(1));
 }
 
 #[test]
@@ -880,7 +1002,7 @@ proptest! {
             field("ts", oid::TIMESTAMP),
             field("t", oid::TEXT),
         ];
-        let limits = Limits { group_rows, group_memory: GROUP_MEMORY };
+        let limits = Limits { group_rows, group_memory: GROUP_MEMORY, ..Limits::default() };
         let mut writer =
             Writer::with_limits(&fields, Compression::Snappy, true, limits).unwrap();
         let mut portions = Vec::new();

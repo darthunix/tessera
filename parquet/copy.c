@@ -68,13 +68,15 @@ static uint32 temp_counter = 0;
 /*
  * The writer of a statement and its temporary file, in TopMemoryContext,
  * owned by a resource of the statement's resource owner. Its release, at
- * an abort or at the backend's exit, frees the writer and removes the
- * file, which `temp` names once the module has created it.
+ * an abort or at the backend's exit, frees the writer and the name
+ * `temp` holds, and removes the file once `created` says the module made
+ * it.
  */
 typedef struct CopyFile
 {
 	TessParquetWriter *writer;
 	char	   *temp;
+	bool		created;
 	ResourceOwner owner;
 } CopyFile;
 
@@ -142,9 +144,11 @@ typedef struct CopyOptions
 } CopyOptions;
 
 /*
- * Whether a statement's options name the format parquet, as the core
- * compares a format's name: the option's value, as written, against the
- * format's name in lower case.
+ * Whether a statement's first option of the format names parquet, as the
+ * core compares a format's name: the option's value, as written, against
+ * the format's name in lower case. The core checks the options in their
+ * order, so a statement whose first format is another one is the core's,
+ * which refuses that format or the second one as the core does.
  */
 static bool
 names_parquet(const CopyStmt *stmt)
@@ -155,9 +159,9 @@ names_parquet(const CopyStmt *stmt)
 	{
 		DefElem    *def = lfirst_node(DefElem, lc);
 
-		if (strcmp(def->defname, "format") == 0 && def->arg != NULL &&
-			IsA(def->arg, String) && strcmp(strVal(def->arg), "parquet") == 0)
-			return true;
+		if (strcmp(def->defname, "format") == 0)
+			return def->arg != NULL && IsA(def->arg, String) &&
+				strcmp(strVal(def->arg), "parquet") == 0;
 	}
 	return false;
 }
@@ -297,7 +301,11 @@ check_target(const char *path, bool *exists, mode_t *mode)
 						path),
 				 errdetail("Its directory has the sticky bit.")));
 	*exists = true;
-	*mode = st.st_mode & 07777;
+	/*
+	 * The bits of the owner, the group and others: the core writes over
+	 * the file, and a write clears its setuid and setgid bits.
+	 */
+	*mode = st.st_mode & 0777;
 }
 
 /* Frees the writer and removes the temporary file, if made. */
@@ -308,7 +316,7 @@ drop_copy_file(CopyFile *file)
 		tess_parquet_writer_free(file->writer);
 	if (file->temp != NULL)
 	{
-		if (unlink(file->temp) != 0 && errno != ENOENT)
+		if (file->created && unlink(file->temp) != 0 && errno != ENOENT)
 			ereport(WARNING,
 					(errcode_for_file_access(),
 					 errmsg("could not remove file \"%s\": %m", file->temp)));
@@ -501,9 +509,13 @@ copy_receive(TupleTableSlot *slot, DestReceiver *self)
 			{
 				size_t		len = VARSIZE_ANY_EXHDR(r->detoasted[c]);
 
-				arena_reserve(r, col, len);
-				memcpy(col->arena + col->arena_len, VARDATA_ANY(r->detoasted[c]), len);
-				col->arena_len += len;
+				/* An empty value copies nothing: the arena may not exist yet. */
+				if (len > 0)
+				{
+					arena_reserve(r, col, len);
+					memcpy(col->arena + col->arena_len, VARDATA_ANY(r->detoasted[c]), len);
+					col->arena_len += len;
+				}
 			}
 			col->offsets[row + 1] = (uint32) col->arena_len;
 		}
@@ -637,24 +649,28 @@ make_temp(CopyFile *file, const char *target, bool exists, mode_t mode)
 	char	   *dir = pstrdup(target);
 	const char *base = last_dir_separator(target);
 	int			fd = -1;
+	int			save_errno;
 
 	get_parent_directory(dir);
 	base = base != NULL ? base + 1 : target;
 	for (int i = 0; i < TEMP_TRIES; i++)
 	{
-		char	   *name = MemoryContextStrdup(TopMemoryContext,
-											   psprintf("%s/.%s.tmp.%d.%u",
-														strcmp(dir, "/") == 0 ? "" : dir,
-														base, MyProcPid, temp_counter++));
-
-		fd = OpenTransientFilePerm(name, O_WRONLY | O_CREAT | O_EXCL | PG_BINARY,
+		/* Owned by the file before the open, which may raise an ERROR. */
+		file->temp = MemoryContextStrdup(TopMemoryContext,
+										 psprintf("%s/.%s.tmp.%d.%u",
+												  strcmp(dir, "/") == 0 ? "" : dir,
+												  base, MyProcPid, temp_counter++));
+		fd = OpenTransientFilePerm(file->temp, O_WRONLY | O_CREAT | O_EXCL | PG_BINARY,
 								   S_IRUSR | S_IWUSR);
 		if (fd >= 0)
 		{
-			file->temp = name;
+			file->created = true;
 			break;
 		}
-		pfree(name);
+		save_errno = errno;
+		pfree(file->temp);
+		file->temp = NULL;
+		errno = save_errno;
 		if (errno != EEXIST || i == TEMP_TRIES - 1)
 			ereport(ERROR,
 					(errcode_for_file_access(),
@@ -696,6 +712,7 @@ publish(CopyFile *file, int fd, const char *target)
 						file->temp, target)));
 	pfree(file->temp);
 	file->temp = NULL;
+	file->created = false;
 
 	/*
 	 * The directory, as fsync_fname syncs one, but with an ERROR of its

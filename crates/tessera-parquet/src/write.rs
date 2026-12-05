@@ -52,6 +52,12 @@ pub const GROUP_MEMORY: usize = 64 << 20;
 /// bits.
 pub const MAX_GROUPS: usize = 32_768;
 
+/// The most bytes of a footer, the indexes of its pages counted with it:
+/// the format gives the footer's length in 32 bits, and the `parquet`
+/// crate would wrap a longer one. Greatest values of strings that cannot
+/// be cut, one a group and a column, are what could pass it.
+pub const MAX_FOOTER: usize = u32::MAX as usize;
+
 /// The codec of a file's pages: the two the wrapper reads back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Compression {
@@ -109,6 +115,8 @@ pub struct Limits {
     pub group_rows: usize,
     /// The bytes held for a group past which a portion closes it.
     pub group_memory: usize,
+    /// The most bytes of the footer.
+    pub footer: usize,
 }
 
 impl Default for Limits {
@@ -116,6 +124,7 @@ impl Default for Limits {
         Limits {
             group_rows: GROUP_ROWS,
             group_memory: GROUP_MEMORY,
+            footer: MAX_FOOTER,
         }
     }
 }
@@ -133,6 +142,7 @@ pub struct Writer {
     writer: Option<ArrowWriter<Vec<u8>>>,
     group_rows: usize,
     group_memory: usize,
+    footer: usize,
     /// Whether the bytes in the writer's buffer were given by a call, so
     /// that the next call clears them first.
     given: bool,
@@ -218,6 +228,7 @@ impl Writer {
             writer: None,
             group_rows: limits.group_rows.max(1),
             group_memory: limits.group_memory,
+            footer: limits.footer,
             given: false,
             finished: false,
             failed: false,
@@ -248,15 +259,27 @@ impl Writer {
     ///
     /// # Errors
     ///
-    /// `54000` for a group past [`MAX_GROUPS`]; `XX000` for a writer that
-    /// failed or finished, or a failure of the `parquet` crate.
+    /// `54000` for a group past [`MAX_GROUPS`] or a footer past
+    /// [`MAX_FOOTER`] bytes; `XX000` for a writer that failed or finished,
+    /// or a failure of the `parquet` crate.
     pub fn finish(&mut self) -> Result<&[u8]> {
         self.start()?;
-        let outcome = self
-            .made(&[])
-            .and_then(|writer| writer.finish().map(|_| ()));
+        let outcome = self.made(&[]).and_then(|writer| {
+            writer.flush()?;
+            let before = writer.bytes_written();
+            writer.finish()?;
+            // The footer, with the indexes of pages before it and its
+            // length and magic after it.
+            Ok(writer.bytes_written() - before)
+        });
         let outcome = match outcome {
-            Ok(()) => {
+            Ok(footer) if footer.saturating_sub(8) > self.footer => Err(Error::new(
+                PROGRAM_LIMIT_EXCEEDED,
+                "a Parquet file's footer holds at most 4 GiB: the greatest values of \
+                 its strings or bytea that cannot be cut take more"
+                    .to_string(),
+            )),
+            Ok(_) => {
                 self.finished = true;
                 Ok(())
             }
@@ -564,10 +587,11 @@ pub(crate) fn repeats(array: &dyn Array) -> bool {
         data_type => match data_type.primitive_width() {
             Some(width) if width <= 8 => {
                 let data = array.to_data();
-                let words = &data.buffers()[0].as_slice()[data.offset() * width..];
-                distinct((0..array.len()).filter(present).map(|row| {
+                let words = data.buffers()[0].as_slice().chunks_exact(width);
+                let words = words.skip(data.offset()).take(array.len()).enumerate();
+                distinct(words.filter(|(row, _)| present(row)).map(|(_, bytes)| {
                     let mut word = [0u8; 8];
-                    word[..width].copy_from_slice(&words[row * width..(row + 1) * width]);
+                    word[..width].copy_from_slice(bytes);
                     u64::from_le_bytes(word)
                 }))
             }

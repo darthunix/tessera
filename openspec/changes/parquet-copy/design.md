@@ -105,11 +105,14 @@ a function such as `tessera_parquet_write(query, path)` would take its
 query as a string. `COPY` is the statement users already know for this.
 
 The module installs `ProcessUtility_hook` in `_PG_init` and keeps the
-previous hook. The hook looks only at a `CopyStmt` whose options name
-the format `parquet`; it hands everything else on unchanged, so that a
-loaded module changes no other statement. It does not look for a file
-name ending in `.parquet`, as some extensions do: a name is not a
-format, and the core writes such a file as text today.
+previous hook. The hook looks only at a `CopyStmt` whose first option of
+the format names `parquet`; it hands everything else on unchanged, so
+that a loaded module changes no other statement. A statement that names
+another format first is the core's even when `parquet` comes second: the
+core checks the options in their order and refuses the first format if
+unknown, or else the second as a format given twice. It does not look
+for a file name ending in `.parquet`, as some extensions do: a name is
+not a format, and the core writes such a file as text today.
 
 When the core passes the statement read only (`readOnlyTree`), as it
 does for a statement of a cached plan, the hook works on a copy, as
@@ -332,21 +335,24 @@ per cent of its time in those hash tables and took 1.4 to 1.5 times
 the cycles of the core's CSV `COPY`; eight such columns of 2 million
 rows, which fall back after 262,144 values a group, 31 per cent.
 
-So the writer chooses a column's dictionary once, from the first
-portion it takes, at most 8,192 rows. It counts the distinct values the
-column's array holds there, `NULL`s left out, and turns the dictionary
-off for the file where they are more than seven eighths of the values;
-a column of no value there keeps it. The writer makes the crate's
-writer at that first portion, with the column's choice in its
-properties, rather than when the statement starts; an empty statement
-makes it at the end. DuckDB keeps a dictionary where a group's
-distinct values are at most a fifth of its rows, 122,880 rows by
+So the writer chooses a column's dictionary once, from the first portion
+it takes, at most 8,192 rows, and fewer where the rows are long: a
+portion ends at 16 MiB, so rows of 1 MiB give 16, and a row longer than
+16 MiB is a portion alone. One value is distinct, so such a column loses
+its dictionary, a price for values that long, which seldom repeat. It
+counts the distinct values the column's array holds there, `NULL`s left
+out, and turns the dictionary off for the file where they are more than
+seven eighths of the values; a column of no value there keeps it. The
+writer makes the crate's writer at that first portion, with the column's
+choice in its properties, rather than when the statement starts; an
+empty statement makes it at the end. DuckDB keeps a dictionary where a
+group's distinct values are at most a fifth of its rows, 122,880 rows by
 default, that is up to 24,576 values; values drawn evenly from some
-30,000 make seven eighths of 8,192 rows distinct, so the two rules
-part about there. The cost: a column whose values repeat only past its
-first rows, such as one of 100,000 values in turn, loses a dictionary
-that would pay, and its file grows, as DuckDB's does. A column chosen
-to keep its dictionary falls back as before.
+30,000 make seven eighths of 8,192 rows distinct, so the two rules part
+about there. The cost: a column whose values repeat only past its first
+rows, such as one of 100,000 values in turn, loses a dictionary that
+would pay, and its file grows, as DuckDB's does. A column chosen to keep
+its dictionary falls back as before.
 
 Refused: a choice for each group, from its first portion. The crate's
 writer fixes its properties for the file; writers of columns with
@@ -422,12 +428,13 @@ link already at that name is never opened or followed: on `EEXIST` the
 next number is tried, ten names in all, then the `EEXIST` is raised,
 `58P02`. A new target's file gets the bits the core's umask gives a new
 file, `0644`, so that others may read it; a file that replaces another
-takes the other's permission bits, so that a private file stays private,
-as the core keeps them by writing over it. The file is created with the
-mode `0600` and given its bits, the old file's or the `0644` of the
-core's umask, right after it is created, before any byte is written, so
-that rows of a private file are never readable by others in the
-meantime.
+takes the other's permission bits of its owner, its group and others, so
+that a private file stays private, as the core keeps them by writing
+over it; its setuid and setgid bits, which the core's write clears, are
+not taken. The file is created with the mode `0600` and given its bits,
+the old file's or the `0644` of the core's umask, right after it is
+created, before any byte is written, so that rows of a private file are
+never readable by others in the meantime.
 
 The Rust writer and the file are owned by a resource of the current
 resource owner, a kind of the module's own (`ResourceOwnerDesc`,
@@ -519,19 +526,28 @@ What the writer holds at most, for a table of any size:
   a hundred bytes a page a column: a file of 100 million rows of 20
   columns, at 20,000 rows a page, holds about 10 MB. A column whose
   greatest values cannot be cut grows it by their size, at most one
-  value a group.
+  value a group. Past 4 GiB the format cannot give the footer's length,
+  in 32 bits, and the `parquet` crate would write it wrapped; the
+  writer measures the footer it wrote and refuses the file, `54000`,
+  so that the target stays as it was.
 
 The memory is Rust's own, outside PostgreSQL's contexts, but owned by
-the statement's resource. Refused: the statistics of pages for strings
-and `bytea`, the crate's default, which could keep a whole value for
-every page. The wrapper reads of a string's bounds only its emptiness,
-which a chunk's give, and Tessera reads no column index yet. Refused
-too: no statistics for strings and `bytea`, which would bound the
-footer whatever the values, but the crate drops a chunk's count of
-`NULL`s with its bounds, and the wrapper reads the counts. DuckDB drops
-the bounds of a chunk whose greatest value cannot be cut and keeps its
-count of `NULL`s, so it never keeps a whole value; the crate has no
-such option, and adding one to it is an entry of the roadmap.
+the statement's resource. When Rust's allocator fails, the backend
+aborts, by Rust's rule for its collections, as the wrapper's reader
+does, and PostgreSQL restarts every backend of the cluster, where its
+own allocator would raise an error. The bounds above keep what one
+statement asks for near 200 MiB; a quota of Rust's memory that a part
+checks before the work that allocates is an entry of the roadmap.
+Refused: the statistics of pages for strings and `bytea`, the crate's
+default, which could keep a whole value for every page. The wrapper
+reads of a string's bounds only its emptiness, which a chunk's give, and
+Tessera reads no column index yet. Refused too: no statistics for
+strings and `bytea`, which would bound the footer whatever the values,
+but the crate drops a chunk's count of `NULL`s with its bounds, and the
+wrapper reads the counts. DuckDB drops the bounds of a chunk whose
+greatest value cannot be cut and keeps its count of `NULL`s, so it never
+keeps a whole value; the crate has no such option, and adding one to it
+is an entry of the roadmap.
 
 ### What Kani proves, and what it does not
 
@@ -680,14 +696,18 @@ as above.
   and CI runs the suite on PostgreSQL 18, 19 and master each night.
 - [Two hundred MiB or so at the peak, outside `work_mem`, and the
   footer's metadata growing with the file] → Bounded, written above; a
-  `COPY` is rare and one a backend. Greatest values kept whole grow
-  the footer by their size, one a group at most; see "Memory".
+  `COPY` is rare and one a backend. Where the system refuses that
+  memory, the backend aborts and the cluster restarts its backends, as
+  with the wrapper's reader. Greatest values kept whole grow the footer
+  by their size, one a group at most; see "Memory".
 - [A crash leaves a temporary file] → Its name says what it is, and
   its dot hides it from the wrapper's patterns; the target is never
   half written.
-- [A file replaced by rename loses the old file's owner] → It keeps
-  the old file's permission bits; the owner becomes the server's user,
-  written in the spec.
+- [A file replaced by rename loses the old file's owner and group] →
+  It keeps the old file's permission bits of its owner, its group and
+  others; the owner becomes the server's user and the group that of a
+  new file of the server, so bits that gave the old group access give
+  it to that group, written in the spec.
 - [The directory must be writable, where the core needs only the file
   writable] → Written in the spec; the price of a whole file.
 - [A target's name within about 20 bytes of the system's longest name

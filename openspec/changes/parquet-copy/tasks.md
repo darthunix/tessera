@@ -59,8 +59,9 @@ The words used below:
       equal names and none, with `datum-arrow`'s write plans, the
       checked `Utf8` arrays and the refusal of a zero byte,
       `ArrowWriter` into a buffer of its own, the flush at 64 MiB of
-      `memory_size`, the codecs `snappy` and `uncompressed`, and the
-      group past the 32,768th as `54000`. Its tests: a property test of
+      the larger of `memory_size` and `in_progress_size`, the codecs
+      `snappy` and `uncompressed`, and the group past the 32,768th as
+      `54000`. Its tests: a property test of
       the round trip of every type of the spec, `NULL`s and edges, the
       last time a file holds and the one after, through the crate's own
       reader; the marks of the footer; groups by rows, by memory and

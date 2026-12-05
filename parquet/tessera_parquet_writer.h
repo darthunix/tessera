@@ -81,7 +81,8 @@ extern bool tess_parquet_writer_append(TessParquetWriter *writer,
 
 /*
  * Closes the last group of rows and writes the footer, and gives the
- * file's last bytes, valid until the writer is freed.
+ * file's last bytes, valid until the writer is freed. 54000 for a group
+ * past the 32,768th or a footer past 4 GiB.
  */
 extern bool tess_parquet_writer_finish(TessParquetWriter *writer,
 									   const uint8_t **bytes, size_t *len,

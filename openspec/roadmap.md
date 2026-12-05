@@ -3254,7 +3254,9 @@ patterns in Rust's memory.
 - **Why:** Rust's memory is outside PostgreSQL's memory contexts:
   `pg_backend_memory_contexts` does not show it, and no setting bounds
   it. The cache of regexp-functions holds up to 64 MiB a process, the
-  footers' cache up to 1 000 files.
+  footers' cache up to 1 000 files, and the writer of `COPY` to
+  Parquet about 200 MiB a statement, where a failed allocation aborts
+  the backend and restarts the cluster's backends.
 - **Known:** The allocator only counts: a null from it aborts the
   process, by Rust's rule for its collections, so the quota is checked
   by the parts before the work that allocates. The count is atomic, as
@@ -3264,7 +3266,7 @@ patterns in Rust's memory.
   its own.
 - **Depends on:** nothing; it bounds the cache of regexp-functions,
   and meets `contracts-of-the-c-path`.
-- **Capabilities:** parquet-fdw, regexp-functions
+- **Capabilities:** parquet-fdw, parquet-copy, regexp-functions
 - **Size:** one pull request.
 
 ### bounded-rust-calls

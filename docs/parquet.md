@@ -351,16 +351,17 @@ and every error's SQLSTATE (`openspec/specs/parquet-copy/`). In short:
   row security of the table, whose rows and columns are those the
   core's `COPY` of it gives. The order of a table's rows is not kept;
   a query's is.
-- The file replaces the target whole. The rows go to a temporary file
-  in the same directory, named `.<name>.tmp.<pid>.<n>`, which is
-  renamed over the target once it is complete and synced to disk; an
-  error or a cancel leaves the old file and no temporary one. So the
-  server must be able to create a file in that directory, and the
-  target must be nothing or a regular file: a directory, a symbolic
-  link, a pipe or a device at the path is refused. The new file keeps
-  the old one's permission bits, or gets `0644`, and belongs to the
-  server's user. It stays when the transaction rolls back, as the
-  core's does.
+- The file replaces the target whole. The rows go to a temporary file in
+  the same directory, named `.<name>.tmp.<pid>.<n>`, which is renamed
+  over the target once it is complete and synced to disk; an error or a
+  cancel before the rename leaves the old file and no temporary one, and
+  an error of the sync of the directory after it leaves the new file,
+  whole. So the server must be able to create a file in that directory,
+  and the target must be nothing or a regular file: a directory, a
+  symbolic link, a pipe or a device at the path is refused. The new file
+  keeps the old one's permission bits, or gets `0644`, and belongs to
+  the server's user and to the group a new file of the server gets. It
+  stays when the transaction rolls back, as the core's does.
 - A column is written as the wrapper reads it back: `boolean`,
   `smallint`, `integer`, `bigint`, `real`, `double precision`, `date`,
   `timestamp`, `timestamptz`, `text`, `varchar` and `bytea`, and a
@@ -373,7 +374,9 @@ and every error's SQLSTATE (`openspec/specs/parquet-copy/`). In short:
   holds about 64 MiB for it, and a file at most 32,768 groups. Each
   chunk keeps its count of `NULL` values and its least and greatest
   values, so the wrapper skips groups by them; columns of a fixed width
-  keep them for each page too.
+  keep them for each page too. A greatest string or `bytea` whose first
+  64 bytes cannot be raised, such as bytes all `0xFF`, is kept whole,
+  and a footer past 4 GiB, which the format cannot hold, is refused.
 
 ## Limits
 
