@@ -21,7 +21,12 @@ PARQUET_WORK = installed-work-parquet
 # The reader of Parquet files, a static library of the workspace, and what
 # it needs of the system, as rust.mk names them.
 RUST_PROFILE ?= release
-PARQUET_READER = $(abspath $(srcdir)/../../target/$(RUST_PROFILE)/libtessera_parquet.a)
+ifdef RUST_SANITIZER
+RUST_DIR = target/$(shell rustc -vV | sed -n 's/^host: //p')/$(RUST_PROFILE)
+else
+RUST_DIR = target/$(RUST_PROFILE)
+endif
+PARQUET_READER = $(abspath $(srcdir)/../../$(RUST_DIR)/libtessera_parquet.a)
 ifeq ($(PORTNAME),darwin)
 PARQUET_SYSTEM_LIBS = -framework CoreFoundation
 endif

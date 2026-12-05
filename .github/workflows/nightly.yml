@@ -135,6 +135,8 @@ jobs:
       # As in CI's job of the sanitizers (ci.yml), where the reasons are.
       ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=0:detect_odr_violation=0:strict_string_checks=1
       UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
+      RUSTUP_TOOLCHAIN: nightly-2026-09-11
+      RUST_SANITIZER: address
     steps:
       - uses: actions/checkout@v4
       - name: Revision
@@ -157,8 +159,8 @@ jobs:
       - name: Build PostgreSQL with the sanitizers
         if: steps.postgres.outputs.cache-hit != 'true'
         run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan-every-chunk
-      - name: Toolchain of rust-toolchain.toml
-        run: rustup toolchain install
+      - name: The pinned nightly
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@v2
       - name: Build and install Tessera
         run: |

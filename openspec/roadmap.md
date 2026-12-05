@@ -271,8 +271,6 @@ model test or a proof reaches it; most C calls PostgreSQL and stays.
 - `crosscheck-draws`: What the random queries never draw
 - `condition-logic-test`: A random test of the logic of conditions
 - `join-output-machine`: The join's rounds and tails as a Rust machine
-- `rust-under-asan`: The Rust libraries built with ASan, in the
-  sanitizers' runs
 - `unwritten-bytes-and-c-coverage`: Reads of bytes nothing wrote, by
   Valgrind or MSan, and the coverage of the C
 - `linux-arm64-ci`: PostgreSQL on Linux AArch64 in CI
@@ -3292,29 +3290,6 @@ The join's rounds and tails as a Rust machine. From the review of
 - **Size:** medium: three pull requests, the model, the machine and the
   node.
 
-### rust-under-asan
-
-The Rust libraries built with ASan, in the sanitizers' runs. From the
-work on palloc's chunks under ASan, 2026-12-05.
-
-- **What:** The static libraries `tessera-capi` and `tessera-parquet`,
-  which the modules link, built with `-Zsanitizer=address` by a pinned
-  nightly for the job of the sanitizers, in both its runs, and for the
-  nightly random queries.
-- **Why:** ASan checks only the reads and writes of the code built with
-  it. A kernel that reads past the end of PostgreSQL's buffer, or a
-  value of a chunk freed under it, is seen by neither run of the
-  sanitizers; Miri runs the Rust code on its tests alone, without
-  PostgreSQL's memory, and cuts out the vector code.
-- **Known:** The runtime of ASan is the one PostgreSQL's executable
-  carries, GCC's on Linux, and code instrumented by rustc's LLVM must
-  fit it, or PostgreSQL is built with clang; `-Zbuild-std` instruments
-  the standard library too; the instrumented build has a target
-  directory of its own, which `rust.mk`'s paths follow.
-- **Depends on:** nothing.
-- **Capabilities:** ci
-- **Size:** one pull request.
-
 ### unwritten-bytes-and-c-coverage
 
 Reads of bytes nothing wrote, by Valgrind or MSan, and the coverage of
@@ -3342,8 +3317,9 @@ came to see palloc's chunks.
   expanded value written as a pointer into memory freed with its batch
   (a5f5ac6e) and of a key kept on disk as its address (24222429), ASan
   sees since CI's PostgreSQL carries the patches of
-  `.github/postgres-asan`; the Rust code's reads are
-  `rust-under-asan`. No job measures which lines of C the tests reach.
+  `.github/postgres-asan`, and the Rust code's reads since its
+  libraries are built with ASan in those jobs. No job measures which
+  lines of C the tests reach.
 - **Known:** Memcheck runs 20 to 30 times slower, only on Linux, and
   reports a byte nothing wrote only where it decides a branch or leaves
   by a system call; it does not see a chunk palloc'd again, which the

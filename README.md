@@ -84,8 +84,9 @@ first.
   NEON, against PostgreSQL built with assertions. The suites also run
   with the debug build of the Rust kernels, under AddressSanitizer and
   UndefinedBehaviorSanitizer, PostgreSQL patched so that ASan sees each
-  palloc'd chunk and not only the memory contexts' blocks, and
-  Tessera's C builds with warnings as errors.
+  palloc'd chunk and not only the memory contexts' blocks, and the
+  Rust libraries built with ASan too; Tessera's C builds with warnings
+  as errors.
 - **Rust kernels** carry property tests, a loom model of the shared hash
   table's concurrent protocol, and Miri over the tests of their unsafe
   code, all in CI. Outside tests, clippy refuses `unwrap`, `expect` and

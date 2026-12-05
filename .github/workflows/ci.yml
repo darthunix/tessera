@@ -528,8 +528,9 @@ jobs:
   # blocks (build-postgres.sh); the second run gives each chunk of an
   # AllocSet a malloc() block of its own, which ASan quarantines once
   # freed, so that a read of a chunk palloc'd again is reported too. The
-  # kernels library is not instrumented (Miri checks the Rust side); its
-  # allocations still get the interceptor's red zones.
+  # Rust libraries are built with ASan as well, by the nightly of Miri
+  # (rust.mk's RUST_SANITIZER), so that their reads of PostgreSQL's
+  # memory and of their own are checked too.
   sanitizers:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
@@ -550,6 +551,8 @@ jobs:
       # nodes module and the test modules alike.
       ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_stack_use_after_return=0:detect_odr_violation=0:strict_string_checks=1
       UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
+      RUSTUP_TOOLCHAIN: nightly-2026-09-11
+      RUST_SANITIZER: address
     steps:
       - uses: actions/checkout@v4
       - name: Revision
@@ -574,13 +577,21 @@ jobs:
       - name: Build PostgreSQL with the sanitizers
         if: steps.postgres.outputs.cache-hit != 'true'
         run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" ${{ matrix.flavour }}
-      - name: Toolchain of rust-toolchain.toml
-        run: rustup toolchain install
+      - name: The pinned nightly
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@v2
       - name: Build and install Tessera
         run: |
           make
           make install
+      # A library built without ASan would pass the suites unchecked.
+      - name: The Rust libraries carry ASan's checks
+        run: |
+          for lib in libtessera_capi.a libtessera_parquet.a; do
+            n=$(nm -u target/*/release/$lib 2>/dev/null | grep -c __asan_report_load || true)
+            echo "$lib: $n calls of ASan's report of a load"
+            [ "$n" -gt 0 ]
+          done
       - name: Regression suites and the installed set
         if: matrix.flavour == 'asan'
         run: make installcheck EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster"
