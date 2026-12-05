@@ -525,13 +525,23 @@ jobs:
   # which the suites' results and the core's assertions see only by
   # chance. PostgreSQL carries the patches of .github/postgres-asan, by
   # which ASan sees each palloc'd chunk, not only the memory contexts'
-  # blocks (build-postgres.sh). The kernels library is not instrumented
-  # (Miri checks the Rust side); its allocations still get the
-  # interceptor's red zones.
+  # blocks (build-postgres.sh); the second run gives each chunk of an
+  # AllocSet a malloc() block of its own, which ASan quarantines once
+  # freed, so that a read of a chunk palloc'd again is reported too. The
+  # kernels library is not instrumented (Miri checks the Rust side); its
+  # allocations still get the interceptor's red zones.
   sanitizers:
-    name: Sanitizers (ubuntu-24.04, ASan and UBSan)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavour: asan
+            name: Sanitizers (ubuntu-24.04, ASan and UBSan)
+          - flavour: asan-every-chunk
+            name: Sanitizers (ubuntu-24.04, ASan and UBSan, a block for each chunk)
     env:
       LANG: C.UTF-8
       # No leak reports: memory contexts free what malloc's view calls
@@ -560,10 +570,10 @@ jobs:
         id: postgres
         with:
           path: ~/postgres
-          key: postgres-asan-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
+          key: postgres-${{ matrix.flavour }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh', '.github/postgres-asan/*.patch') }}
       - name: Build PostgreSQL with the sanitizers
         if: steps.postgres.outputs.cache-hit != 'true'
-        run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" asan
+        run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" ${{ matrix.flavour }}
       - name: Toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -572,7 +582,18 @@ jobs:
           make
           make install
       - name: Regression suites and the installed set
+        if: matrix.flavour == 'asan'
         run: make installcheck EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster"
+      # A block for each chunk counts more memory against work_mem, so
+      # the suites that show a spill or its size differ from their
+      # expected output: here only a report, a failed assertion or a
+      # crash fails the run.
+      - name: Regression suites, for the sanitizers' reports alone
+        if: matrix.flavour == 'asan-every-chunk'
+        run: |
+          make -k installcheck EXTRA_REGRESS_OPTS="--temp-instance=$RUNNER_TEMP/cluster" || true
+          test -s test/log/postmaster.log
+          ! grep -q -E 'AddressSanitizer|runtime error:|TRAP:|terminated by signal' test/log/postmaster.log
       - name: The sanitizers' reports
         if: failure()
         run: |
@@ -584,7 +605,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: sanitizers-logs
+          name: sanitizers-logs-${{ matrix.flavour }}
           path: |
             test/log
             test/regression.diffs
