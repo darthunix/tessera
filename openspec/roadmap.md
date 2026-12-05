@@ -271,8 +271,10 @@ model test or a proof reaches it; most C calls PostgreSQL and stays.
 - `crosscheck-draws`: What the random queries never draw
 - `condition-logic-test`: A random test of the logic of conditions
 - `join-output-machine`: The join's rounds and tails as a Rust machine
-- `valgrind-and-c-coverage`: Valgrind over PostgreSQL's memory, and the
-  coverage of the C
+- `rust-under-asan`: The Rust libraries built with ASan, in the
+  sanitizers' runs
+- `unwritten-bytes-and-c-coverage`: Reads of bytes nothing wrote, by
+  Valgrind or MSan, and the coverage of the C
 - `linux-arm64-ci`: PostgreSQL on Linux AArch64 in CI
 - `grouping-phases-machine`: The grouping's phases as a Rust machine
 - `float-aggregate-transitions`: The float transitions of the generic
@@ -3290,30 +3292,68 @@ The join's rounds and tails as a Rust machine. From the review of
 - **Size:** medium: three pull requests, the model, the machine and the
   node.
 
-### valgrind-and-c-coverage
+### rust-under-asan
 
-Valgrind over PostgreSQL's memory, and the coverage of the C. From the
-review of 2026-11-01.
+The Rust libraries built with ASan, in the sanitizers' runs. From the
+work on palloc's chunks under ASan, 2026-12-05.
 
-- **What:** A nightly job under Valgrind, PostgreSQL built with
-  `USE_VALGRIND`, over the suites of the spill, joins, aggregation,
-  sorts and parallel plans; `RANDOMIZE_ALLOCATED_MEMORY` in the assert
-  build of CI; and, per release, a run of the suites and the random
-  queries on a PostgreSQL configured with `--enable-coverage`, which
-  lists each C function nothing reaches.
-- **Why:** ASan does not track whether memory was written, and the
-  Rust kernels are not instrumented for it, so a read of bytes nothing
-  wrote and the kernels' reads of PostgreSQL's memory are invisible to
-  it. A read after `pfree` or after a reset inside a context, the class
-  of an expanded value written as a pointer into memory freed with its
-  batch (a5f5ac6e) and of a key kept on disk as its address (24222429),
-  which wrong answers and crashes found, ASan sees since CI's
-  PostgreSQL carries the patches of `.github/postgres-asan`. No job
-  measures which lines of C the tests reach.
-- **Known:** Valgrind is slow, so only the suites named.
+- **What:** The static libraries `tessera-capi` and `tessera-parquet`,
+  which the modules link, built with `-Zsanitizer=address` by a pinned
+  nightly for the job of the sanitizers, in both its runs, and for the
+  nightly random queries.
+- **Why:** ASan checks only the reads and writes of the code built with
+  it. A kernel that reads past the end of PostgreSQL's buffer, or a
+  value of a chunk freed under it, is seen by neither run of the
+  sanitizers; Miri runs the Rust code on its tests alone, without
+  PostgreSQL's memory, and cuts out the vector code.
+- **Known:** The runtime of ASan is the one PostgreSQL's executable
+  carries, GCC's on Linux, and code instrumented by rustc's LLVM must
+  fit it, or PostgreSQL is built with clang; `-Zbuild-std` instruments
+  the standard library too; the instrumented build has a target
+  directory of its own, which `rust.mk`'s paths follow.
 - **Depends on:** nothing.
 - **Capabilities:** ci
-- **Size:** one pull request each.
+- **Size:** one pull request.
+
+### unwritten-bytes-and-c-coverage
+
+Reads of bytes nothing wrote, by Valgrind or MSan, and the coverage of
+the C. From the review of 2026-11-01; narrowed on 2026-12-05, when ASan
+came to see palloc's chunks.
+
+- **What:** First a comparison of the two tools that see a read of
+  bytes nothing wrote, over the suites of the spill, joins,
+  aggregation, sorts and parallel plans: Valgrind's Memcheck over
+  PostgreSQL built with `USE_VALGRIND`, and MemorySanitizer over
+  PostgreSQL, Tessera's C and Rust built with it. What each finds, at
+  what cost in time and in work on the build; then a job of the one
+  chosen. `RANDOMIZE_ALLOCATED_MEMORY` in the assert build of CI. Per
+  release, a run of the suites and the random queries on a PostgreSQL
+  configured with `--enable-coverage`, which lists each C function
+  nothing reaches.
+- **Why:** ASan does not track whether memory was written, so a read of
+  bytes nothing wrote is invisible to both runs of the sanitizers: a
+  key hashed by its bytes, words compared, a spill file written with
+  them. The class is Tessera's: the words relspill shares with C ended
+  in 4 bytes of padding that Rust never writes and C copied and
+  compared, which a review found (a7b2ff9a). The rest of what the
+  entry first asked of Valgrind is done otherwise: a read after
+  `pfree`, after a reset or of a chunk palloc'd again, the class of an
+  expanded value written as a pointer into memory freed with its batch
+  (a5f5ac6e) and of a key kept on disk as its address (24222429), ASan
+  sees since CI's PostgreSQL carries the patches of
+  `.github/postgres-asan`; the Rust code's reads are
+  `rust-under-asan`. No job measures which lines of C the tests reach.
+- **Known:** Memcheck runs 20 to 30 times slower, only on Linux, and
+  reports a byte nothing wrote only where it decides a branch or leaves
+  by a system call; it does not see a chunk palloc'd again, which the
+  run with a block for each chunk does. MSan reports the same faster,
+  but every library the process runs must be built with it, ICU and
+  Rust's standard library among them, or it takes the bytes they
+  wrote for unwritten.
+- **Depends on:** nothing.
+- **Capabilities:** ci
+- **Size:** the comparison, then one pull request each.
 
 ### linux-arm64-ci
 
