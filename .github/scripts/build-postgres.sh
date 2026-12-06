@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build PostgreSQL at a revision and install it into a prefix, for CI:
-#   build-postgres.sh <revision> <prefix> [asan|asan-every-chunk]
+#   build-postgres.sh <revision> <prefix> [asan|asan-every-chunk|valgrind]
 # With assertions, as in development, with ICU, which the default
 # configuration takes, and with injection points, by which the suite
 # spill_damage damages what a node reads back. With asan, also with
@@ -19,6 +19,12 @@
 # are cut for POSTGRES_MASTER of postgres.env and are refreshed with it
 # when they stop applying. The patched build then checks with deliberate
 # errors that ASan reports them (test_mem_poison/check.sh).
+#
+# The valgrind flavour keeps the memory contexts' Valgrind annotations
+# for Memcheck (USE_VALGRIND): a chunk is unwritten when palloc hands it
+# out and inaccessible once freed. It installs PostgreSQL's own
+# suppressions beside the build, as valgrind.supp in the prefix, which
+# suites-under-valgrind.sh reads.
 #
 # The compiler is configure's, or CC. Under clang, UBSan leaves out the
 # check of a function's type at an indirect call, which GCC does not
@@ -68,6 +74,10 @@ asan | asan-every-chunk)
 		exit 1
 	fi
 	;;
+valgrind)
+	./configure -q --prefix="$PREFIX" --enable-cassert --enable-debug \
+		--enable-injection-points CPPFLAGS=-DUSE_VALGRIND
+	;;
 *)
 	echo "unknown flavour $FLAVOUR" >&2
 	exit 1
@@ -78,5 +88,8 @@ make -s install
 case "$FLAVOUR" in
 asan*)
 	PG_CONFIG="$PREFIX/bin/pg_config" src/test/modules/test_mem_poison/check.sh
+	;;
+valgrind)
+	cp src/tools/valgrind.supp "$PREFIX/valgrind.supp"
 	;;
 esac

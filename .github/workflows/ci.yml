@@ -685,6 +685,58 @@ jobs:
       - name: Each site reached, or listed with its reason
         run: .github/scripts/sanitizer-sites.sh coverage/*/c.lcov coverage/*/rust.lcov
 
+  # The suites under Valgrind's Memcheck, which sees a byte nothing
+  # wrote, where ASan does not track writes: a spill file written with
+  # bytes of padding, a branch on a field never set. PostgreSQL keeps its
+  # memory contexts' annotations for Memcheck, and the script runs the
+  # suites but ASan's suites of errors and the longest ones, with where
+  # each unwritten byte was allocated.
+  valgrind:
+    name: Valgrind (ubuntu-24.04, Memcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revision
+        id: revision
+        run: |
+          . .github/postgres.env
+          echo "revision=$POSTGRES_MASTER" >> "$GITHUB_OUTPUT"
+          echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config valgrind
+      # As in the job postgres: the locales of libc the suites ask under.
+      - name: Locales of libc
+        run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
+      - uses: actions/cache@v4
+        id: postgres
+        with:
+          path: ~/postgres
+          key: postgres-valgrind-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.revision }}-${{ hashFiles('.github/scripts/build-postgres.sh') }}
+      - name: Build PostgreSQL for Memcheck
+        if: steps.postgres.outputs.cache-hit != 'true'
+        run: .github/scripts/build-postgres.sh ${{ steps.revision.outputs.revision }} "$HOME/postgres" valgrind
+      - name: Toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and install Tessera
+        run: |
+          make
+          make install
+      - name: Regression suites under Memcheck
+        run: .github/scripts/suites-under-valgrind.sh "$RUNNER_TEMP/valgrind"
+      - name: The suites' logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: valgrind-logs
+          path: ${{ runner.temp }}/valgrind
+          if-no-files-found: ignore
+
   # The Rust tests of the workspace under ASan, on both architectures,
   # so that the kernels' vector code of each, AVX2's and NEON's, runs
   # under it. Miri checks the unsafe code more closely, but cuts the

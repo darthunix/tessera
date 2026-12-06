@@ -94,7 +94,10 @@ capability regexp-functions. On 2026-12-02 he placed
 order.
 On 2026-12-05 he took `sanitizer-reach` out of turn, first, after ASan
 came to see palloc's chunks; it was done in CI's and the nightly runs of
-the sanitizers and of the random queries. The queue:
+the sanitizers and of the random queries. On 2026-12-06 he took
+`unwritten-bytes` after it, once its comparison chose Valgrind's
+Memcheck; it was done as CI's job of Memcheck over the suites but the
+longest, and left `randomized-allocations`. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -285,7 +288,8 @@ model test or a proof reaches it; most C calls PostgreSQL and stays.
 - `crosscheck-draws`: What the random queries never draw
 - `condition-logic-test`: A random test of the logic of conditions
 - `join-output-machine`: The join's rounds and tails as a Rust machine
-- `unwritten-bytes`: Reads of bytes nothing wrote, by Valgrind or MSan
+- `randomized-allocations`: palloc's chunks filled with changing bytes
+  in CI's assert build
 - `linux-arm64-ci`: PostgreSQL on Linux AArch64 in CI
 - `grouping-phases-machine`: The grouping's phases as a Rust machine
 - `float-aggregate-transitions`: The float transitions of the generic
@@ -3619,42 +3623,23 @@ The join's rounds and tails as a Rust machine. From the review of
 - **Size:** medium: three pull requests, the model, the machine and the
   node.
 
-### unwritten-bytes
+### randomized-allocations
 
-Reads of bytes nothing wrote, by Valgrind or MSan. From the review of
-2026-11-01; narrowed on 2026-12-05, when ASan came to see palloc's
-chunks, and its coverage of the C was done by `sanitizer-reach`.
+palloc's chunks filled with changing bytes in CI's assert build. What
+`unwritten-bytes` left undone, from the review of 2026-11-01.
 
-- **What:** First a comparison of the two tools that see a read of
-  bytes nothing wrote, over the suites of the spill, joins,
-  aggregation, sorts and parallel plans: Valgrind's Memcheck over
-  PostgreSQL built with `USE_VALGRIND`, and MemorySanitizer over
-  PostgreSQL, Tessera's C and Rust built with it. What each finds, at
-  what cost in time and in work on the build; then a job of the one
-  chosen. `RANDOMIZE_ALLOCATED_MEMORY` in the assert build of CI.
-- **Why:** ASan does not track whether memory was written, so a read of
-  bytes nothing wrote is invisible to both runs of the sanitizers: a
-  key hashed by its bytes, words compared, a spill file written with
-  them. The class is Tessera's: the words relspill shares with C ended
-  in 4 bytes of padding that Rust never writes and C copied and
-  compared, which a review found (a7b2ff9a). The rest of what the
-  entry first asked of Valgrind is done otherwise: a read after
-  `pfree`, after a reset or of a chunk palloc'd again, the class of an
-  expanded value written as a pointer into memory freed with its batch
-  (a5f5ac6e) and of a key kept on disk as its address (24222429), ASan
-  sees since CI's PostgreSQL carries the patches of
-  `.github/postgres-asan`, and the Rust code's reads since its
-  libraries are built with ASan in those jobs.
-- **Known:** Memcheck runs 20 to 30 times slower, only on Linux, and
-  reports a byte nothing wrote only where it decides a branch or leaves
-  by a system call; it does not see a chunk palloc'd again, which the
-  run with a block for each chunk does. MSan reports the same faster,
-  but every library the process runs must be built with it, ICU and
-  Rust's standard library among them, or it takes the bytes they
-  wrote for unwritten.
+- **What:** PostgreSQL built with `RANDOMIZE_ALLOCATED_MEMORY` in the
+  jobs that run the suites with assertions: palloc fills each chunk it
+  hands out with bytes that change from one chunk to the next.
+- **Why:** Memcheck reports a byte nothing wrote only in the suites its
+  job runs, and only where a branch or a system call takes it. A result
+  made of such a byte, a key hashed or words compared, then differs
+  from run to run, in every suite and on every core.
+- **Known:** the fill writes every chunk palloc hands out, as the
+  assert build already writes every chunk it frees.
 - **Depends on:** nothing.
 - **Capabilities:** ci
-- **Size:** the comparison, then one pull request.
+- **Size:** one pull request.
 
 ### linux-arm64-ci
 
@@ -4725,6 +4710,17 @@ fact. An idea that was measured and closed is in
   2392 rows, 6 M actual, then a nested loop of 6 M index probes). The
   estimate is the core's, and with workers the core alone takes the
   same plan: left to the core's planner (the maintainer, 2026-11-02).
+- MemorySanitizer for the reads of bytes nothing wrote: it needs every
+  library a backend runs built with it, ICU and Rust's standard library
+  among them, a nightly Rust, and a patch of PostgreSQL's memory
+  contexts of its own, while Memcheck needs only PostgreSQL's own
+  annotations and runs the suites but the longest in CI in under half
+  an hour (the maintainer, 2026-12-06).
+- A patch of PostgreSQL for the 6 bytes of padding of a row's header,
+  which a tuplestore leaves unwritten when it reads the row back from
+  its file and a hash join or a hash aggregate then writes to its own:
+  nothing reads them back, and the job of Memcheck suppresses its
+  report (the maintainer, 2026-12-06).
 - Batches longer than 64 rows; parallel RIGHT and FULL joins without the
   shared table (4.27, line 2127).
 - An own radix sort; an external crate only when clearly better and

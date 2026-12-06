@@ -91,11 +91,14 @@ first.
   of Tessera's C and Rust, and fail on a dangerous site that neither
   reaches unless a list gives the reason: an entry point of the Rust
   libraries, a slice made from a pointer, a reset of a memory context.
-  A suite raises an error at each boundary of a batch of a plan in
-  turn. Every night the past faults of memory come back as patches the
-  sanitizers must report, and the suites run again under them with a
-  `work_mem` of 64 kB, a gather above every plan, and the catalog's
-  caches dropped. Tessera's C builds with warnings as errors.
+  Valgrind's Memcheck runs the suites too, all but the longest, and
+  fails where a branch or a spill file takes a byte that nothing
+  wrote, which ASan does not see. A suite raises an error at each
+  boundary of a batch of a plan in turn. Every night the past faults
+  of memory come back as patches the sanitizers must report, and the
+  suites run again under them with a `work_mem` of 64 kB, a gather
+  above every plan, and the catalog's caches dropped. Tessera's C
+  builds with warnings as errors.
 - **Rust kernels** carry property tests, a loom model of the shared hash
   table's concurrent protocol, and Miri over the tests of their unsafe
   code, all in CI. Outside tests, clippy refuses `unwrap`, `expect` and

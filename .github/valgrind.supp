@@ -1,0 +1,65 @@
+# The reports of Valgrind's Memcheck that suites-under-valgrind.sh
+# leaves out, beside PostgreSQL's own src/tools/valgrind.supp: each
+# one checked to be no read of a byte nothing wrote, or one that
+# does no harm. Valgrind's format: a name, the kind, then the frames
+# from the innermost, "..." for any number of frames.
+
+# The Parquet writer turns the distinct count of a column's
+# statistics into an i64 with a select of its machine code that reads
+# the payload of an Option that is None, whatever the select keeps:
+# zero either way. Memcheck takes the result for unwritten and
+# reports the branch on it.
+{
+   parquet_page_statistics_select
+   Memcheck:Cond
+   fun:*PageStatistics*write_thrift_field*
+}
+
+# PostgreSQL reads a row back from a tuplestore's file without the 6
+# bytes of padding of its header, and a hash join or a hash aggregate
+# that spills it then writes the whole row to its own file. Nothing
+# reads those bytes back.
+{
+   core_minimal_tuple_header_hash_join_batch
+   Memcheck:Param
+   pwrite64(buf)
+   ...
+   fun:BufFileDumpBuffer
+   fun:BufFileWrite
+   fun:ExecHashJoinSaveTuple
+}
+{
+   core_minimal_tuple_header_hash_join_batch_flush
+   Memcheck:Param
+   pwrite64(buf)
+   ...
+   fun:BufFileDumpBuffer
+   fun:BufFileFlush
+   fun:BufFileSeek
+   fun:ExecHashJoinNewBatch
+}
+{
+   core_minimal_tuple_header_hash_aggregate_spill
+   Memcheck:Param
+   pwrite64(buf)
+   ...
+   fun:BufFileDumpBuffer
+   ...
+   fun:LogicalTapeWrite
+   fun:hashagg_spill_tuple*
+}
+
+# Memcheck on AArch64 passes the signal number to a handler as
+# unwritten; PostgreSQL's handler indexes its table with it.
+{
+   valgrind_arm64_signal_number
+   Memcheck:Value8
+   fun:wrapper_handler
+   obj:*/memcheck-arm64-linux
+}
+{
+   valgrind_arm64_signal_number_branch
+   Memcheck:Cond
+   fun:wrapper_handler
+   obj:*/memcheck-arm64-linux
+}
