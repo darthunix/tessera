@@ -21,10 +21,12 @@
 # left, right or a trim those bytes are of a variant not built,
 # unwritten. The branch only picks the end a substring would take,
 # which no other piece reads. On AArch64 a select takes its place.
+# Memcheck matches a Rust function by its mangled name, the crate's
+# hash in it: tessera_kernels::text::pieces.
 {
    text_pieces_substring_end
    Memcheck:Cond
-   fun:tessera_kernels::text::pieces::*
+   fun:*15tessera_kernels4text6pieces*
 }
 
 # PostgreSQL reads a row back from a tuplestore's file without the 6
