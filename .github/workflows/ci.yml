@@ -459,8 +459,9 @@ jobs:
 
   # The loom model of the hash table's concurrent protocol (plan 9.5): the
   # bucket heads, the shared Bloom filter, the build phases and the shared
-  # spill under every interleaving within the bounds the tests set. The
-  # model is scalar code, so one platform is enough.
+  # spill, and the ranges of a Parquet file written in parallel, under
+  # every interleaving within the bounds the tests set. The model is
+  # scalar code, so one platform is enough.
   loom:
     name: Loom model (ubuntu-24.04)
     runs-on: ubuntu-24.04

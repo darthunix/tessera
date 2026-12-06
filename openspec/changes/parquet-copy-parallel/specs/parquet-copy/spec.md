@@ -130,14 +130,17 @@ is the end of the last range given.
 - **THEN** no two ranges given overlap, a refused reservation stores
   nothing in `next`, and the ranges given cover `[4, end)` without a
   gap
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-parquet/src/write/shared/loom.rs::ranges_reserved_by_several_processes`
 
 #### Scenario: A range at the edge of the format
 - **WHEN** a range is asked whose end is the format's largest offset,
   and one whose end is one past it
 - **THEN** the first is given and the second raises `54000`, `next`
   left as it was
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-parquet/src/write/shared/tests.rs::a_range_at_the_edge_of_the_format`;
+  `crates/tessera-parquet/src/write/shared/proofs.rs::a_reservation_never_wraps_or_passes_the_limit`
 
 ### Requirement: Statistics, codecs and dictionaries
 Every column chunk SHALL be compressed by the codec of the option

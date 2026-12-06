@@ -1599,6 +1599,7 @@ dependencies = [
  "arrow-select",
  "bytes",
  "datum-arrow",
+ "loom",
  "parquet",
  "proptest",
  "snap",

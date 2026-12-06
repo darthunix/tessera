@@ -22,7 +22,7 @@
   tests of a fragment read back as a file of one group, of a portion
   across the count of rows, and of the scenario "One choice of
   dictionaries for a process's groups". Check: `make rust-check`.
-- [ ] 2.2 The counter of ranges over shared memory: its `#[repr(C)]`
+- [x] 2.2 The counter of ranges over shared memory: its `#[repr(C)]`
   layout with constant assertions, the reservation by compare-and-swap
   with checked arithmetic, its tests; the loom model, with
   `tessera-parquet` in `make rust-loom` and in CI's loom job; Kani's
