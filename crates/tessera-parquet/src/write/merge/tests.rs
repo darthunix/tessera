@@ -4,6 +4,7 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::Int32Type;
 use datum_arrow::{mask_words, oid};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use parquet::file::metadata::ColumnChunkMetaDataBuilder;
 
 use super::*;
 use crate::file::ParquetFile;
@@ -73,7 +74,11 @@ fn fragments(rows: std::ops::Range<i32>, wide: usize) -> Vec<Fragment> {
 /// The pieces of a fragment's tail sent from `participant`, its body at
 /// `base`, claiming a body of `body_len` bytes.
 fn pieces(participant: i32, fragment: &Fragment, base: u64, body_len: u64) -> Vec<Vec<u8>> {
-    let tail = fragment.tail();
+    pieces_of(participant, fragment.tail(), base, body_len)
+}
+
+/// The pieces of the bytes `tail`, as [`pieces`] sends a fragment's.
+fn pieces_of(participant: i32, tail: &[u8], base: u64, body_len: u64) -> Vec<Vec<u8>> {
     Piece::of_tail(participant, base, body_len, tail.len() as u64)
         .into_iter()
         .map(|piece| {
@@ -313,6 +318,45 @@ fn a_fragment_of_other_columns_is_refused() {
 }
 
 #[test]
+fn a_chunk_the_writer_does_not_make_is_refused() {
+    let fragment = fragments(0..10, 8).remove(0);
+    let body_len = fragment.body().len() as u64;
+    let mut file = b"PAR1".to_vec();
+    file.extend_from_slice(fragment.body());
+    file.extend_from_slice(fragment.tail());
+    let metadata = metadata_of(&file);
+    // The tail written again as it is, then with a chunk in another file,
+    // with a Bloom filter, with an index page: each mark alone.
+    let marks: [fn(ColumnChunkMetaDataBuilder) -> ColumnChunkMetaDataBuilder; 4] = [
+        |chunk| chunk,
+        |chunk| chunk.set_file_path("other.parquet".to_owned()),
+        |chunk| chunk.set_bloom_filter_offset(Some(START as i64)),
+        |chunk| chunk.set_index_page_offset(Some(START as i64)),
+    ];
+    for (n, mark) in marks.into_iter().enumerate() {
+        let mut builder = metadata.clone().into_builder();
+        for group in builder.take_row_groups() {
+            let mut columns = group.columns().to_vec();
+            columns[1] = mark(columns[1].clone().into_builder()).build().unwrap();
+            let group = group.into_builder().set_column_metadata(columns);
+            builder = builder.add_row_group(group.build().unwrap());
+        }
+        let tail = footer_at(&builder.build(), START + body_len).unwrap();
+        let mut merger = Merger::new(&fields(), true).unwrap();
+        let outcome = pieces_of(0, &tail, START, body_len)
+            .iter()
+            .try_for_each(|piece| merger.take(piece));
+        if n == 0 {
+            outcome.unwrap();
+            assert_eq!(merger.finish().unwrap().groups, 1);
+        } else {
+            let error = outcome.unwrap_err();
+            assert_eq!(error.message(), "a chunk the writer does not make");
+        }
+    }
+}
+
+#[test]
 fn offsets_outside_the_body_are_refused() {
     let fragment = fragments(0..10, 8).remove(0);
     let body_len = fragment.body().len() as u64;
@@ -338,11 +382,11 @@ fn pieces_that_do_not_join_are_refused() {
         let outcome = outcome.and_then(|()| merger.finish().map(drop));
         assert_eq!(outcome.unwrap_err().sqlstate(), "XX000");
     };
-    // The second piece alone, the first twice, the last missing, a piece
-    // of another place, one short, one long, and bytes shorter than a
-    // head.
+    // The second piece alone, the first twice, refused before a last
+    // piece could end the second, the last missing, a piece of another
+    // place, one short, one long, and bytes shorter than a head.
     refused(&good[1..]);
-    refused(&[good[0].clone(), good[0].clone()]);
+    refused(&[good[0].clone(), good[0].clone(), good[1].clone()]);
     refused(&good[..1]);
     let mut moved = good[1].clone();
     moved[8..16].copy_from_slice(&(START + 1).to_ne_bytes());
@@ -405,11 +449,13 @@ fn the_limits_of_the_whole_file() {
     let mut merger = Merger::with_limits(&fields(), true, MAX_GROUPS, past).unwrap();
     assert_eq!(merged(&mut merger, &writers).unwrap().1.bytes, footer.bytes);
     // A tail whose own footer passes the bound: refused at its first
-    // piece.
-    let mut merger = Merger::with_limits(&fields(), true, MAX_GROUPS, own - 1).unwrap();
+    // piece; one at the bound is taken.
     let fragment = &writers[0].1[0];
     let first = &pieces(0, fragment, START, fragment.body().len() as u64)[0];
+    let mut merger = Merger::with_limits(&fields(), true, MAX_GROUPS, own - 1).unwrap();
     assert_eq!(merger.take(first).unwrap_err().sqlstate(), "54000");
+    let mut merger = Merger::with_limits(&fields(), true, MAX_GROUPS, own).unwrap();
+    merger.take(first).unwrap();
 }
 
 #[test]
@@ -442,8 +488,10 @@ fn the_pieces_of_a_tail() {
     assert_eq!(Piece::at(0, 0, 0, step + 2, 1).map(|p| p.flags), Some(0));
     assert!(Piece::of_tail(0, 0, 0, 0)[0].is_empty());
     assert!(!Piece::of_tail(0, 0, 0, 1)[0].is_empty());
+    // Each byte of the participant differs, so that a byte read from
+    // another place shows.
     let piece = Piece {
-        participant: -1,
+        participant: 0x0102_0304,
         flags: FIRST,
         base: 1 << 40,
         body_len: 7,
