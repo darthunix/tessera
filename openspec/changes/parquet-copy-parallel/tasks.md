@@ -69,7 +69,7 @@
   qualified; the scenario "Plans written by the backend alone". Rows
   still written by the backend alone. Check: `make installcheck` on
   master, `.github/scripts/check-specs.sh`.
-- [ ] 3.4 The write node and the plan's rewrite: the node's id, its
+- [x] 3.4 The write node and the plan's rewrite: the node's id, its
   shared piece, the participants' fragments and bodies, a worker's open
   of the file (no link followed, no pipe waited on, the device and inode
   checked through the descriptor, `55000`), the tails in pieces and the

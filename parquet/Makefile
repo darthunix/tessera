@@ -1,5 +1,5 @@
 MODULE_big = tessera_parquet
-OBJS = analyze.o copy.o fdw.o files.o node.o options.o portion.o scan.o
+OBJS = analyze.o copy.o fdw.o files.o node.o options.o portion.o scan.o write_node.o
 PG_CPPFLAGS = -I$(srcdir)/../include
 
 EXTENSION = tessera_parquet

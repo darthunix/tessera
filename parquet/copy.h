@@ -10,6 +10,8 @@
 
 #include "access/tupdesc.h"
 #include "executor/tuptable.h"
+#include "nodes/execnodes.h"
+#include "nodes/plannodes.h"
 
 #include "tessera_parquet_writer.h"
 
@@ -54,5 +56,16 @@ extern const TessParquetPortionColumn *copy_portion_columns(CopyPortion *portion
 extern void copy_portion_reset(CopyPortion *portion);
 extern TessParquetField *copy_fields(TupleDesc desc);
 extern void copy_check_columns(TupleDesc desc, const TessParquetField *fields);
+
+/* copy.c */
+pg_noreturn extern void copy_raise_writer(const TessParquetStatus *status, int32 column,
+										 const char *const *names, TupleDesc desc,
+										 bool name_row, uint64 first_row);
+
+/* write_node.c */
+extern void parquet_write_rewrite(Gather *gather, int32 compression);
+extern void parquet_write_attach(PlanState *planstate, int fd, const char *path,
+								 uint64 device, uint64 inode);
+extern uint64 parquet_write_groups(PlanState *planstate);
 
 #endif							/* TESSERA_PARQUET_COPY_H */
