@@ -9,7 +9,7 @@
   `crates/tessera-parquet/src/c.rs` into `src/c/write.rs`, a move
   alone. Check: `make rust-check`, `make`,
   `.github/scripts/check-entry-points.sh`.
-- [ ] 1.3 The forecasts: `parquet-copy`'s forecast of parallel workers
+- [x] 1.3 The forecasts: `parquet-copy`'s forecast of parallel workers
   names the plan's rewrite and Tessera's setting; `parquet-fdw`'s says
   that the reader and the writer share the crate and the module, each
   in modules of its own. Check: `.github/scripts/check-specs.sh`.
