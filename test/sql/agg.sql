@@ -1715,18 +1715,28 @@ SET plan_cache_mode = force_generic_plan;
 PREPARE agg_top_n(int) AS
     SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY count(*) DESC, k LIMIT $1;
 SELECT agg_floor('EXECUTE agg_top_n(10)');
-SET tessera.enable = on;
 EXECUTE agg_top_n(10);
 EXECUTE agg_top_n(20);
+-- The core's rows: a statement of its own, planned with Tessera off, as
+-- a cached plan keeps the nodes it was planned with.
 SET tessera.enable = off;
-EXECUTE agg_top_n(20);
+PREPARE agg_top_n_core(int) AS
+    SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY count(*) DESC, k LIMIT $1;
+EXECUTE agg_top_n_core(20);
 RESET tessera.enable;
 DEALLOCATE agg_top_n;
+DEALLOCATE agg_top_n_core;
 RESET plan_cache_mode;
 SELECT format('%s', $$SELECT o.r, x.k, x.c FROM (VALUES (0, 3), (1, 8)) AS o (r, n),
     LATERAL (SELECT k, count(*) AS c FROM agg_top WHERE k % 2 = o.r GROUP BY k
              ORDER BY count(*) DESC, k LIMIT o.n) AS x$$) AS lateral_top \gset
 SELECT agg_floor(:'lateral_top'), agg_same(:'lateral_top');
+-- A bound that grows from one outer row to the next over the same rows:
+-- the sort reads its child again, and the node takes the new bound.
+SELECT format('%s', $$SELECT o.n, x.k, x.c FROM (VALUES (3), (12)) AS o (n),
+    LATERAL (SELECT k, count(*) AS c FROM agg_top GROUP BY k
+             ORDER BY count(*) DESC, k LIMIT o.n) AS x$$) AS growing_top \gset
+SELECT agg_floor(:'growing_top'), agg_same(:'growing_top');
 -- spec: aggregate/Groupings that read their input once
 -- Keys a word does not hold, HAVING, a volatile function, an aggregate
 -- that can fail, an output of a group, a count with FILTER, another
