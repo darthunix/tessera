@@ -132,7 +132,9 @@ exclude_globs = [
 #   a call (copy_words, zero_words); the shape of the loop of a record's
 #   tail words (Layout::tail_words), which the generic one writes alike;
 #   a bpchar scalar prepared once or read row by row (the scalar source's
-#   Strings::constant).
+#   Strings::constant); the units of a filter of keys met twice equal to
+#   the most the limit takes, a power of two, kept or taken as the power
+#   of two below the most (twice_within).
 # - An append whose chunk is full goes on over words with no room left
 #   (append_rows, append_column_rows); a link finds no record of its keys
 #   in a chain with no rest (link_counting): the loop ends later, the
@@ -251,6 +253,7 @@ exclude_re = [
     "replace (prefetch|<impl Region for RawRegion>::prefetch(_record)?|Access<'r, R>::prefetch_(bucket|record)) with \\(\\)$",
     "replace ask_word with \\(\\)$",
     "counts\\.rs:[0-9]+:[0-9]+: replace .* in ask_word$",
+    "counts\\.rs:[0-9]+:[0-9]+: replace > with >= in twice_within$",
     "table/batch\\.rs:1104:[0-9]+: replace .* in gather$",
     "table/batch\\.rs:11(59|60|71|73):[0-9]+: replace .* in gather_words$",
     "table/batch\\.rs:1088:8: delete ! in gather$",

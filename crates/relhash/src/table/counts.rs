@@ -315,9 +315,10 @@ pub fn add_counters(counters: &mut [u8], hashes: &[u64], rows: &RowMaskView<'_>)
     check_rows(rows.nrows(), &[hashes.len()])?;
     for index in 0..rows.nrows().div_ceil(64) {
         let selected = rows.word(index);
-        ask_word(counters, hashes, index * 64, selected, shift, BLOCK_BYTES);
+        let first = index * 64;
+        ask_word(counters, hashes, first, selected, shift, BLOCK_BYTES);
         for bit in ones(selected) {
-            counter_add(counters, shift, mix(hashes[index * 64 + bit]));
+            counter_add(counters, shift, mix(hashes[first + bit]));
         }
     }
     Ok(())
@@ -351,9 +352,10 @@ pub fn add_twice(words: &mut [u64], hashes: &[u64], rows: &RowMaskView<'_>) -> R
     check_rows(rows.nrows(), &[hashes.len()])?;
     for index in 0..rows.nrows().div_ceil(64) {
         let selected = rows.word(index);
-        ask_word(words, hashes, index * 64, selected, shift, UNIT_WORDS);
+        let first = index * 64;
+        ask_word(words, hashes, first, selected, shift, UNIT_WORDS);
         for bit in ones(selected) {
-            twice_add(words, shift, mix(hashes[index * 64 + bit]));
+            twice_add(words, shift, mix(hashes[first + bit]));
         }
     }
     Ok(())
@@ -437,10 +439,11 @@ fn probe(
     check_rows(rows.as_view().nrows(), &[hashes.len()])?;
     let mut left = 0;
     for (index, selected) in rows.words_mut().iter_mut().enumerate() {
-        ask(index * 64, *selected);
+        let first = index * 64;
+        ask(first, *selected);
         let mut kept = 0;
         for bit in ones(*selected) {
-            kept |= u64::from(keeps(hashes[index * 64 + bit])) << bit;
+            kept |= u64::from(keeps(hashes[first + bit])) << bit;
         }
         *selected = kept;
         left += kept.count_ones() as usize;
