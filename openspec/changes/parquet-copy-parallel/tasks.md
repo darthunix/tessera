@@ -43,7 +43,7 @@
   by the loom model, both proofs and the merger's test of the ranges.
   Check: `make rust-check`, `cargo kani -p tessera-parquet`,
   `.github/scripts/check-specs.sh`.
-- [ ] 2.4 The C entry points of the writer of fragments, the merger and
+- [x] 2.4 The C entry points of the writer of fragments, the merger and
   the counter, in `src/c/write.rs` and
   `parquet/tessera_parquet_writer.h`, with their classes in
   `.github/entry-points.txt`, and their tests under Miri, the counter's

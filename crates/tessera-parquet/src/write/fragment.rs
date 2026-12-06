@@ -154,6 +154,11 @@ impl FragmentWriter {
         self.columns.plans.len()
     }
 
+    /// The fragments the last call closed, as it gave them.
+    pub fn closed(&self) -> &[Fragment] {
+        &self.closed
+    }
+
     fn start(&mut self) -> Result<()> {
         if self.failed || self.finished {
             return Err(broken("a writer that failed or finished"));
