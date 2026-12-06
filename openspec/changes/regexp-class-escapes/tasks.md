@@ -75,7 +75,7 @@
       are recorded, as the base task 2.4 compares with, not a stop. A
       time past the tenth is no stop here: the runs found the crate of
       today past it 13 times; task 2.4 holds that stop
-- [ ] 2.2 `bench/pg/regexp.sql` gains the design's twelve cases, each
+- [x] 2.2 `bench/pg/regexp.sql` gains the design's twelve cases, each
       naming its collation, and makes once the tables
       `bench_regexp_spaces`, `bench_regexp`'s `u` with each `/` written
       as two spaces and each `-` as three, with no tab, so that `\copy`

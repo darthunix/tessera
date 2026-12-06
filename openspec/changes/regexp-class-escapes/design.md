@@ -1430,7 +1430,10 @@ stage of decision 2; the case another way would change is named.
   the base, beyond the control's move; each case under `C` at most 1.1
   times its twin's cycles a row, and under `pg_c_utf8` or `"und-x-icu"`
   at most 1.5 times the case under `C`, `regexp_class_word_scripts` at
-  most twice its twin; the guards within 5 per cent of the base's
+  most twice its twin, a loose bound, as the twin's `\w` of ASCII walks
+  past the words of other scripts to the first letter of ASCII, some
+  three times as far, so that the cycles a step below hold the walk of
+  Unicode's classes; the guards within 5 per cent of the base's
   cycles; the controls within
   their readings' spread and the control's move; no loop of the
   disassembly longer without a reason; no string given up and no second

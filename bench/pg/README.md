@@ -295,14 +295,46 @@ query down, and where it can, does it speed one up.
   as `ſite`, `Site`, `SITE` and `site`, under `pg_c_utf8`: a pattern
   beyond ASCII, `ſite1`, whose `ſ` folds to `ſ` and `S`, of two bytes
   and one, beside `Site1`, each keeping three spellings of four of the
-  hosts that begin so. Guards of a pattern the crate `pg-regex`
-  refuses, a class escape, which the core's function computes in every
-  mode: in `regexp_replace` (`guard_refused`) and in a filter by `~`
-  (`guard_filter_refused`); and guards of flags Tessera leaves to the
-  core's function: `gx` in `regexp_replace` (`guard_flags_refused`)
-  and `ix` in `regexp_like` (`guard_ci_flags`), `x`, the expanded
-  syntax, changing nothing of patterns without a space. A ratio below
-  one is the win.
+  hosts that begin so. Classes of characters (`regexp_class_*`), each
+  case naming its collation, as the characters of a class follow it,
+  beside a twin: the same characters written out, or the same case
+  under `C`. Under `COLLATE "C"`: `\d+` by `regexp_replace` over the
+  short strings, beside `regexp_digits`, `[0-9]+`; `[[:digit:]]{3}`
+  negated by `!~`, beside `regexp_filter_not_digits`, `[0-9]{3}`, the
+  two twins reading their column under `COLLATE "C"` too; piece 2 of
+  `regexp_match` by `^(\w+)://(?:www\.)?[^/]+/(\w+)`, beside
+  `regexp_match_piece`, whose pieces are the same over the family's
+  URLs; and each run of what is not a letter by `[^[:alpha:]]+` with
+  `g`, beside `regexp_g_path`, `[^a-z]+`, the same over URLs without
+  capitals. Over the family's table `bench_regexp_spaces`, the URLs
+  with each `/` written as two spaces and each `-` as three, some five
+  runs of white space a string and no tab, so that `\copy` writes the
+  strings with no escape: each run of white space by `\s+` with `g`,
+  beside `regexp_space_g`, the six characters of `\s` under `C` written
+  out in a bracket expression. Under the builtin provider's
+  `pg_c_utf8`, whose classes hold Unicode's characters, the run of white
+  space, the word of the path and the run of what is not a letter, and
+  the word of the path under ICU's root `und-x-icu` too, each beside the
+  same case under `C`. And over the family's table
+  `bench_regexp_scripts`, strings of five to eight words of Latin with
+  accents, Greek, Cyrillic, Arabic, Devanagari and Han, and numbers in
+  the digits of five scripts, between spaces and signs: the groups by
+  the first word, `substring(s FROM '^\W*(\w+)')`, under `pg_c_utf8`,
+  whose walks cross Unicode's letters, beside the same under `C`, whose
+  `\w` is of ASCII and whose walk runs further, to the first letter of
+  ASCII. The family needs a PostgreSQL built with ICU: each case's
+  statements are prepared before the choice of cases, so a run of any
+  group reads `und-x-icu`. Guards of a pattern the crate `pg-regex` refuses,
+  which the core's function computes in every mode: the director `***:`,
+  which says the rest is an advanced expression, as it is by default,
+  before `[0-9]+` in `regexp_replace` (`guard_refused`) and before
+  `[0-9]{3}` in a filter by `~` (`guard_filter_refused`), so that the
+  core does the work of the same pattern; no entry of the roadmap takes
+  a director. They held `\d+` and `\d{3}` before the crate took
+  classes. And guards of flags Tessera leaves to the core's function:
+  `gx` in `regexp_replace` (`guard_flags_refused`) and `ix` in
+  `regexp_like` (`guard_ci_flags`), `x`, the expanded syntax, changing
+  nothing of patterns without a space. A ratio below one is the win.
 - **copy** (`copy.sql`): `COPY ... TO` a file, in mode on to a Parquet
   file by `tessera_parquet`, which the family loads by `LOAD`, and in
   mode off by the core's `COPY` of the same rows in the CSV format, or
