@@ -491,6 +491,13 @@ typedef struct TessAggState
 
 /* Raise the error a kernel or table call stored, if it failed. */
 #define check(state, code) tess_status_check((code), &(state)->status)
+
+/* The bytes of a top-N by count's filters (agg-count-floor), 0 without. */
+static inline Size
+agg_floor_bytes(const TessAggState *state)
+{
+	return state->floor_counter_bytes + state->floor_twice_words * sizeof(uint64);
+}
 /* The same for a call of the table, damaged data over chunks read back. */
 #define check_table(state, read_back, code) \
 	((read_back) ? tess_spill_table_check : tess_status_check) ((code), &(state)->status)

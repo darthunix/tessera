@@ -8,7 +8,8 @@ can not rule out of the n largest groups. It MAY do so only where it
 groups with `GROUP BY` and no grouping sets, has no `HAVING`, is no
 stage of a parallel plan, reads a `TessHeapScan` or a
 `TessParquetScan`, has no volatile function in its keys or its input,
-groups by keys of integers, dates, times or booleans alone, gives as
+groups by keys of integers, dates, times, timestamps, booleans or money
+alone, gives as
 outputs only its keys, its aggregates and constants, sorts by
 a `count(*)` without `FILTER`, and computes only `count`, `min` and
 `max` of integers, dates, times and timestamps, and `sum` and `avg` of
@@ -30,8 +31,8 @@ Groups`, the groups of its sample. A node that read its input once
 SHALL show neither.
 
 #### Scenario: A top-N by count past a floor
-- **WHEN** 2 M rows of 400 000 integer keys, ten of them of thousands
-  of rows, are grouped by their key and ordered by `count(*)`
+- **WHEN** 200 000 rows, ten keys of a thousand rows and the others
+  mostly of one, are grouped by their key and ordered by `count(*)`
   descending under `LIMIT 10`, with a `sum` of a `smallint`, an `avg`
   of a `bigint` and a `min` of a `date`
 - **THEN** `EXPLAIN (ANALYZE)` shows a `Count Floor` above 1 and rows

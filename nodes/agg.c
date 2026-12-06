@@ -1793,7 +1793,7 @@ agg_counters(TessAggState *state, uint64 *values)
 	values[AGG_FLOOR] = state->floor_shown;
 	values[AGG_FLOOR_DROPPED] = state->floor_dropped;
 	values[AGG_FLOOR_SAMPLED] = state->floor_sampled;
-	values[AGG_FLOOR_BYTES] = state->floor_counter_bytes + state->floor_twice_words * sizeof(uint64);
+	values[AGG_FLOOR_BYTES] = agg_floor_bytes(state);
 }
 
 /* The totals of every participant in a parallel plan, else the node's own. */

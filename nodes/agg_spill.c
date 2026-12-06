@@ -539,7 +539,8 @@ agg_spill_check(TessAggState *state, bool force)
 	start = group_step(state, NULL, (TessGroupEvent) {
 		.kind = TESS_GROUP_INNER,
 		.flag = force,
-		.bytes = state->table_bytes,
+		/* A top-N by count's filters take their share of hash_mem. */
+		.bytes = state->table_bytes + agg_floor_bytes(state),
 		.records = stats.records,
 		.estimate = (double) state->groups_estimate,
 	});
@@ -584,7 +585,7 @@ agg_evict(TessAggState *state, Size extra)
 	AggSpill   *spill = state->spill;
 	TessGroupEvent event = {
 		.kind = TESS_GROUP_GROWN,
-		.memory = agg_spill_memory(state) + extra,
+		.memory = agg_spill_memory(state) + agg_floor_bytes(state) + extra,
 	};
 	bool		evicted = false;
 
@@ -606,7 +607,7 @@ agg_evict(TessAggState *state, Size extra)
 		evicted = true;
 		event = (TessGroupEvent) {
 			.kind = TESS_GROUP_SENT,
-			.memory = agg_spill_memory(state) + extra,
+			.memory = agg_spill_memory(state) + agg_floor_bytes(state) + extra,
 		};
 	}
 	return evicted;

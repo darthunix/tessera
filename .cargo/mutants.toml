@@ -122,7 +122,8 @@ exclude_globs = [
 # The rest are relhash's, judged by its own tests:
 # - A prefetch hint reads nothing and never faults: a hint gone, or one at
 #   another address (the payload word of gather, the lines of
-#   gather_words), changes no answer.
+#   gather_words, the blocks a filter of counts asks for in ask_word),
+#   changes no answer.
 # - A choice between two ways that give one answer: gather with or without
 #   its prefetch pass; a word of rows probed or resolved whole or row by
 #   row (probe_rows, resolve_rows); a row the whole word did not find,
@@ -248,6 +249,8 @@ exclude_re = [
     "replace OwnedTable::chunk_is_empty -> Result<bool> with Ok\\(false\\)$",
     "replace Access<'r, R>::room -> Result<\\(usize, usize\\)> with ",
     "replace (prefetch|<impl Region for RawRegion>::prefetch(_record)?|Access<'r, R>::prefetch_(bucket|record)) with \\(\\)$",
+    "replace ask_word with \\(\\)$",
+    "counts\\.rs:[0-9]+:[0-9]+: replace .* in ask_word$",
     "table/batch\\.rs:1104:[0-9]+: replace .* in gather$",
     "table/batch\\.rs:11(59|60|71|73):[0-9]+: replace .* in gather_words$",
     "table/batch\\.rs:1088:8: delete ! in gather$",

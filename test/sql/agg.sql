@@ -1633,14 +1633,18 @@ DECLARE
     floor bigint;
     dropped bigint;
     gather boolean := false;
+    loops int := 1;
 BEGIN
     PERFORM set_config('tessera.enable', 'on', true);
     FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || query LOOP
         floor := coalesce(substring(line FROM 'Count Floor: (\d+)')::bigint, floor);
         dropped := coalesce(substring(line FROM 'Rows Below Floor: (\d+)')::bigint, dropped);
         gather := gather OR line ~ 'TessGather';
+        -- The scan read again: the passes began, and were given up.
+        loops := greatest(loops, substring(line FROM 'Tess(?:HeapScan|ParquetScan).*loops=(\d+)')::int);
     END LOOP;
     RETURN CASE WHEN floor IS NULL AND gather THEN 'one pass, over a gather'
+                WHEN floor IS NULL AND loops > 1 THEN 'one pass, after a first given up'
                 WHEN floor IS NULL THEN 'one pass'
                 ELSE format('floor %s, rows dropped %s',
                             CASE WHEN floor > 255 THEN 'past 255' WHEN floor > 1 THEN 'above 1'
@@ -1719,7 +1723,7 @@ EXECUTE agg_top_n(20);
 RESET tessera.enable;
 DEALLOCATE agg_top_n;
 RESET plan_cache_mode;
-SELECT format('%s', $$SELECT o.r, x.k, x.c FROM (VALUES (0, 3), (1, 5)) AS o (r, n),
+SELECT format('%s', $$SELECT o.r, x.k, x.c FROM (VALUES (0, 3), (1, 8)) AS o (r, n),
     LATERAL (SELECT k, count(*) AS c FROM agg_top WHERE k % 2 = o.r GROUP BY k
              ORDER BY count(*) DESC, k LIMIT o.n) AS x$$) AS lateral_top \gset
 SELECT agg_floor(:'lateral_top'), agg_same(:'lateral_top');
@@ -1748,7 +1752,8 @@ SELECT agg_error($$SELECT k, count(*), sum(1000000 / (k - 777777)) FROM agg_top
                    GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
 SELECT agg_error($$SELECT k, count(*), 1 / (k - 777777) FROM agg_top
                    GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
--- A sample past hash_mem: one pass from the first row again.
+-- A sample past hash_mem: the passes given up, one pass from the first
+-- row again.
 SET work_mem = '64kB';
 CREATE TABLE agg_many_keys WITH (autovacuum_enabled = off) AS
 SELECT CASE WHEN g % 20 = 0 THEN (g / 20) % 10 ELSE g END AS k
