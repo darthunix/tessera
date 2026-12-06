@@ -311,6 +311,10 @@ filter. A node that did not switch shows neither.
 - **A sample too small.** With fewer than n groups sampled the floor is
   1. Where the groups are many, as the bar requires, 1 in 128 of them
   is many more than n for any usual n.
+- **The hash mixed twice a row.** Each add and probe mixes a row's hash
+  once to ask memory for its block and again to use it; reusing the
+  first would save some instructions a row, which the filters' count
+  of step 1 holds. Left for the count of step 2.
 - **A sample that would spill.** It holds a 128th of the groups. If it
   would pass `hash_mem` the node gives up the floor and groups as
   today from a rescan.

@@ -589,8 +589,10 @@ group_batch(TessAggState *state, TessBatch *batch)
 			else if (column < state->nkeys)
 				state->computed_columns[column] = state->key_columns[column];
 			else
-				computed_column(state, batch, column, TESS_COLUMN_FOR_PROJECTION, false,
-								&state->computed_columns[column]);
+				/* A top-N by count's second pass: the rows it keeps alone. */
+				computed_column_of(state, batch, column, TESS_COLUMN_FOR_PROJECTION, false,
+								   state->floor_phase == AGG_FLOOR_SECOND ? &valid :
+								   &batch->rows, &state->computed_columns[column]);
 		}
 		/* The extremes of the rows taken aside, which are not taken again when read back. */
 		for (int index = 0; !state->replaying && index < state->nvalues; index++)

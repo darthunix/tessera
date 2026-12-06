@@ -4659,7 +4659,6 @@ SELECT agg_floor('EXECUTE agg_top_n(10)');
  floor above 1, rows dropped t
 (1 row)
 
-SET tessera.enable = on;
 EXECUTE agg_top_n(10);
  k | count 
 ---+-------
@@ -4700,8 +4699,12 @@ EXECUTE agg_top_n(20);
  19 |     1
 (20 rows)
 
+-- The core's rows: a statement of its own, planned with Tessera off, as
+-- a cached plan keeps the nodes it was planned with.
 SET tessera.enable = off;
-EXECUTE agg_top_n(20);
+PREPARE agg_top_n_core(int) AS
+    SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY count(*) DESC, k LIMIT $1;
+EXECUTE agg_top_n_core(20);
  k  | count 
 ----+-------
   1 |  1001
@@ -4728,6 +4731,7 @@ EXECUTE agg_top_n(20);
 
 RESET tessera.enable;
 DEALLOCATE agg_top_n;
+DEALLOCATE agg_top_n_core;
 RESET plan_cache_mode;
 SELECT format('%s', $$SELECT o.r, x.k, x.c FROM (VALUES (0, 3), (1, 8)) AS o (r, n),
     LATERAL (SELECT k, count(*) AS c FROM agg_top WHERE k % 2 = o.r GROUP BY k
@@ -4736,6 +4740,17 @@ SELECT agg_floor(:'lateral_top'), agg_same(:'lateral_top');
            agg_floor           |                                                                  agg_same                                                                  
 -------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------
  floor above 1, rows dropped t | {"(0,2,1001)","(0,4,1001)","(0,6,1001)","(1,1,1001)","(1,11,1)","(1,13,1)","(1,15,1)","(1,3,1001)","(1,5,1001)","(1,7,1001)","(1,9,1001)"}
+(1 row)
+
+-- A bound that grows from one outer row to the next over the same rows:
+-- the sort reads its child again, and the node takes the new bound.
+SELECT format('%s', $$SELECT o.n, x.k, x.c FROM (VALUES (3), (12)) AS o (n),
+    LATERAL (SELECT k, count(*) AS c FROM agg_top GROUP BY k
+             ORDER BY count(*) DESC, k LIMIT o.n) AS x$$) AS growing_top \gset
+SELECT agg_floor(:'growing_top'), agg_same(:'growing_top');
+           agg_floor           |                                                                                                   agg_same                                                                                                   
+-------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ floor above 1, rows dropped t | {"(12,0,1000)","(12,1,1001)","(12,10,1)","(12,11,1)","(12,2,1001)","(12,3,1001)","(12,4,1001)","(12,5,1001)","(12,6,1001)","(12,7,1001)","(12,8,1001)","(12,9,1001)","(3,1,1001)","(3,2,1001)","(3,3,1001)"}
 (1 row)
 
 -- spec: aggregate/Groupings that read their input once
