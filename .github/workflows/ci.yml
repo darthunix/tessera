@@ -18,6 +18,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether a push or a pull request changes anything but documents
+  # (code-changed.sh). The runs of the sanitizers and of Memcheck, the
+  # longest jobs, skip a change of documents alone; the rest run.
+  changes:
+    name: Changes beyond documents
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: echo "code=$(.github/scripts/code-changed.sh "$BASE" "$HEAD")" | tee -a "$GITHUB_OUTPUT"
+
   rust:
     name: Rust (${{ matrix.os }})
     strategy:
@@ -536,6 +555,8 @@ jobs:
   # Linux AArch64, where the kernels' vector code is NEON's.
   sanitizers:
     name: ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -693,6 +714,8 @@ jobs:
   # each unwritten byte was allocated.
   valgrind:
     name: Valgrind (ubuntu-24.04, Memcheck)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -746,6 +769,8 @@ jobs:
   # without ASan; rustdoc takes the flag of its own.
   rust-asan:
     name: Rust under ASan (${{ matrix.runner }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
