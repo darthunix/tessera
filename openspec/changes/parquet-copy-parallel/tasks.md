@@ -16,7 +16,7 @@
 
 ## 2. The writer in Rust
 
-- [ ] 2.1 The writer of fragments: each group closed as a fragment of
+- [x] 2.1 The writer of fragments: each group closed as a fragment of
   exactly one group, a portion split where it would pass the count of
   rows, the dictionary chosen once for all of a writer's fragments;
   tests of a fragment read back as a file of one group, of a portion

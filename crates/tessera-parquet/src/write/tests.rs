@@ -1029,3 +1029,180 @@ proptest! {
         prop_assert_eq!(read_bytes(&file, "t", oid::TEXT, -1), t);
     }
 }
+
+/// Appends the portions to a writer of fragments, then finishes, and
+/// gives the fragments each call closed.
+fn fragments_of(
+    writer: &mut FragmentWriter,
+    portions: &[(Vec<Kept>, usize)],
+) -> Result<Vec<Vec<Fragment>>> {
+    let mut calls = Vec::new();
+    for (kept, rows) in portions {
+        let columns: Vec<PortionColumn<'_>> = kept.iter().map(Kept::column).collect();
+        calls.push(writer.append(&columns, *rows)?.to_vec());
+    }
+    calls.push(writer.finish()?.to_vec());
+    Ok(calls)
+}
+
+#[test]
+fn a_fragment_is_a_file_of_one_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        group_rows: 10,
+        group_memory: GROUP_MEMORY,
+        ..Limits::default()
+    };
+    let fields = [field("i", oid::INT4), field("t", oid::TEXT)];
+    let mut writer =
+        FragmentWriter::with_limits(&fields, Compression::Snappy, true, limits).unwrap();
+    assert_eq!(writer.columns(), 2);
+    let strings = |range: std::ops::Range<i64>| {
+        Kept::bytes(&range.map(|v| Some(format!("s{v}"))).collect::<Vec<_>>())
+    };
+    // A portion of 7, one of 10 across the count of rows, one of 13 that
+    // reaches it twice, and an empty one.
+    let portions = vec![
+        (vec![ints(0..7), strings(0..7)], 7),
+        (vec![ints(7..17), strings(7..17)], 10),
+        (vec![ints(17..30), strings(17..30)], 13),
+        (vec![ints(0..0), strings(0..0)], 0),
+    ];
+    let calls = fragments_of(&mut writer, &portions).unwrap();
+    let rows: Vec<Vec<usize>> = calls
+        .iter()
+        .map(|call| call.iter().map(Fragment::rows).collect())
+        .collect();
+    assert_eq!(rows, [vec![], vec![10], vec![10, 10], vec![], vec![]]);
+    let fragments: Vec<Fragment> = calls.into_iter().flatten().collect();
+    let mut words = Vec::new();
+    let mut texts = Vec::new();
+    for fragment in &fragments {
+        let bytes = fragment.bytes();
+        assert_eq!(&bytes[..4], b"PAR1");
+        assert_eq!(&bytes[bytes.len() - 4..], b"PAR1");
+        assert_eq!(fragment.body(), &bytes[4..4 + fragment.body().len()]);
+        assert_eq!(fragment.tail(), &bytes[4 + fragment.body().len()..]);
+        let file = ParquetFile::open(&save(dir.path(), bytes)).unwrap();
+        assert_eq!(file.metadata().num_row_groups(), 1);
+        let group = file.metadata().row_group(0);
+        assert_eq!(group.num_rows(), 10);
+        // The body is the group's chunks, from byte 4 to its end.
+        let ranges: Vec<(u64, u64)> = group.columns().iter().map(|c| c.byte_range()).collect();
+        assert_eq!(ranges[0].0, 4);
+        let end = ranges.iter().map(|(start, len)| start + len).max().unwrap();
+        assert_eq!(end as usize, 4 + fragment.body().len());
+        words.extend(read_words(&file, "i", oid::INT4));
+        texts.extend(read_bytes(&file, "t", oid::TEXT, -1));
+    }
+    assert_eq!(fragments.len(), 3);
+    let expected: Vec<Option<u64>> = (0..30).map(|v| Some(v as u64)).collect();
+    assert_eq!(words, expected);
+    let expected: Vec<Option<Vec<u8>>> = (0..30)
+        .map(|v| Some(format!("s{v}").into_bytes()))
+        .collect();
+    assert_eq!(texts, expected);
+    // A finished writer takes no more.
+    assert_eq!(writer.finish().unwrap_err().sqlstate(), "XX000");
+    let kept = ints(0..1);
+    assert_eq!(
+        writer
+            .append(&[kept.column(), strings(0..1).column()], 1)
+            .unwrap_err()
+            .sqlstate(),
+        "XX000"
+    );
+}
+
+#[test]
+fn a_fragment_closes_by_memory_and_the_last_with_the_rows_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        group_rows: GROUP_ROWS,
+        group_memory: 16 << 10,
+        ..Limits::default()
+    };
+    let fields = [field("t", oid::TEXT)];
+    let mut writer =
+        FragmentWriter::with_limits(&fields, Compression::Uncompressed, true, limits).unwrap();
+    let rows_of = |seed: u8| -> Vec<Option<Vec<u8>>> {
+        (0..10u8)
+            .map(|r| Some(vec![b'a' + (seed + r) % 26; 1000]))
+            .collect()
+    };
+    let portions: Vec<(Vec<Kept>, usize)> = (0..6)
+        .map(|p| (vec![Kept::bytes(&rows_of(p * 10))], 10))
+        .collect();
+    let calls = fragments_of(&mut writer, &portions).unwrap();
+    // Each portion of 10,000 bytes is short of the bound, two pass it.
+    let counts: Vec<usize> = calls.iter().map(Vec::len).collect();
+    assert_eq!(counts, [0, 1, 0, 1, 0, 1, 0]);
+    let mut back = Vec::new();
+    for fragment in calls.iter().flatten() {
+        assert_eq!(fragment.rows(), 20);
+        let file = ParquetFile::open(&save(dir.path(), fragment.bytes())).unwrap();
+        back.extend(read_bytes(&file, "t", oid::TEXT, -1));
+    }
+    let expected: Vec<Option<Vec<u8>>> = (0..6).flat_map(|p| rows_of(p * 10)).collect();
+    assert_eq!(back, expected);
+
+    // No row: no fragment.
+    let mut writer = FragmentWriter::new(&fields, Compression::Snappy, true).unwrap();
+    assert!(writer.finish().unwrap().is_empty());
+}
+
+#[test]
+fn one_choice_of_dictionaries_for_a_writers_groups() {
+    let dir = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        group_rows: 1000,
+        group_memory: GROUP_MEMORY,
+        ..Limits::default()
+    };
+    let fields = [field("i", oid::INT4)];
+    // First rows that repeat, then rows all distinct over three groups;
+    // and the other way round.
+    let repeating = (vec![ints([1, 2, 3, 4, 1, 2, 3, 4])], 8);
+    let distinct = |p: i64| (vec![ints(p * 1000..(p + 1) * 1000)], 1000);
+    let dictionaries = |portions: &[(Vec<Kept>, usize)]| -> Vec<bool> {
+        let mut writer =
+            FragmentWriter::with_limits(&fields, Compression::Snappy, true, limits).unwrap();
+        let calls = fragments_of(&mut writer, portions).unwrap();
+        calls
+            .iter()
+            .flatten()
+            .map(|fragment| {
+                let file = ParquetFile::open(&save(dir.path(), fragment.bytes())).unwrap();
+                let chunk = file.metadata().row_group(0).column(0);
+                chunk.dictionary_page_offset().is_some()
+            })
+            .collect()
+    };
+    let first = [repeating.clone(), distinct(1), distinct(2), distinct(3)];
+    assert_eq!(dictionaries(&first), [true; 4]);
+    let first = [distinct(1), repeating, distinct(2), distinct(3)];
+    assert_eq!(dictionaries(&first), [false; 4]);
+}
+
+#[test]
+fn a_fragment_past_its_footer_bound_is_refused() {
+    // One row keeping its greatest value whole: 600 bytes all 0xFF.
+    let greatest = vec![0xffu8; 600];
+    let fields = [field("by", oid::BYTEA)];
+    let write = |footer: usize| {
+        let limits = Limits {
+            footer,
+            ..Limits::default()
+        };
+        let mut writer =
+            FragmentWriter::with_limits(&fields, Compression::Uncompressed, true, limits).unwrap();
+        let kept = Kept::bytes(&[Some(&greatest)]);
+        assert!(writer.append(&[kept.column()], 1).unwrap().is_empty());
+        writer.finish().map(<[Fragment]>::to_vec)
+    };
+    let fragment = write(MAX_FOOTER).unwrap().remove(0);
+    let past = fragment.tail().len() - 8;
+    assert!(past > 600, "{past}");
+    assert_eq!(write(past).unwrap(), [fragment]);
+    assert_eq!(write(past - 1).unwrap_err().sqlstate(), "54000");
+}

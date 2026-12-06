@@ -195,7 +195,8 @@ the columns were written from, which other readers use.
   and, after them, rows all distinct over three groups
 - **THEN** each group it writes encodes the column through a
   dictionary, chosen from the first rows only
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-parquet/src/write/tests.rs::one_choice_of_dictionaries_for_a_writers_groups`
 
 ### Requirement: The groups of rows and the limits of a file
 The file SHALL be a Parquet file of the format's version 1 pages, with

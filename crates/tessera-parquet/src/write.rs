@@ -9,7 +9,9 @@
 //! at [`GROUP_ROWS`] rows or once the writer holds [`GROUP_MEMORY`] bytes
 //! for it, and a file holds at most [`MAX_GROUPS`] groups. A column is
 //! encoded through a dictionary unless its values in the first portion
-//! are more than seven eighths distinct.
+//! are more than seven eighths distinct. A [`FragmentWriter`] writes each
+//! group as a Parquet file of its own, for a copy written by several
+//! processes.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -129,15 +131,124 @@ impl Default for Limits {
     }
 }
 
+/// What a writer of a file and a writer of fragments share: the plans
+/// of the columns, their Arrow schema, and the crate's properties of the
+/// file until the first portion chooses the columns' dictionaries.
+struct Columns {
+    plans: Vec<WritePlan>,
+    schema: SchemaRef,
+    properties: Option<WriterPropertiesBuilder>,
+}
+
+impl Columns {
+    /// The columns of `fields`, as [`Writer::new`] says, their groups
+    /// closed by the crate at `group_rows` rows.
+    fn new(
+        fields: &[Field<'_>],
+        compression: Compression,
+        server_utf8: bool,
+        group_rows: usize,
+    ) -> Result<Self> {
+        if fields.is_empty() {
+            return Err(Error::new(
+                FEATURE_NOT_SUPPORTED,
+                "a Parquet file needs at least one column",
+            ));
+        }
+        if fields.len() > MAX_COLUMNS {
+            return Err(broken("more columns than a row has"));
+        }
+        let mut names = HashSet::with_capacity(fields.len());
+        let mut plans = Vec::with_capacity(fields.len());
+        let mut arrow_fields = Vec::with_capacity(fields.len());
+        let codec = match compression {
+            Compression::Snappy => Codec::SNAPPY,
+            Compression::Uncompressed => Codec::UNCOMPRESSED,
+        };
+        let mut properties = WriterProperties::builder()
+            .set_compression(codec)
+            .set_max_row_group_row_count(Some(group_rows));
+        for (index, field) in fields.iter().enumerate() {
+            if !names.insert(field.name) {
+                return Err(
+                    Error::new(DUPLICATE_COLUMN, "specified more than once").in_column(index)
+                );
+            }
+            let plan = PgType::new(field.type_oid, field.typmod)
+                .map_err(|e| match PgType::new(field.type_oid, -1) {
+                    // A type the conversions do not know at all, in the
+                    // writer's words; a modifier refused, in theirs.
+                    Err(_) => Error::new(e.sqlstate(), "a type a Parquet file cannot hold"),
+                    Ok(_) => Error::from(e),
+                })
+                .and_then(|pg| WritePlan::new(pg, server_utf8).map_err(Error::from))
+                .map_err(|e| e.in_column(index))?;
+            let data_type = plan.data_type();
+            // A greatest string the crate cannot cut it keeps whole: a
+            // chunk keeps one at most, where pages would keep one each.
+            if matches!(data_type, DataType::Utf8 | DataType::Binary) {
+                properties = properties.set_column_statistics_enabled(
+                    ColumnPath::new(vec![field.name.to_owned()]),
+                    EnabledStatistics::Chunk,
+                );
+            }
+            arrow_fields.push(ArrowField::new(field.name, data_type, true));
+            plans.push(plan);
+        }
+        Ok(Columns {
+            plans,
+            schema: Arc::new(Schema::new(arrow_fields)),
+            properties: Some(properties),
+        })
+    }
+
+    /// The batch of a portion of `rows` rows, none for no row.
+    fn batch(&self, columns: &[PortionColumn<'_>], rows: usize) -> Result<Option<RecordBatch>> {
+        if columns.len() != self.plans.len() {
+            return Err(broken("a portion of another count of columns"));
+        }
+        if rows == 0 {
+            return Ok(None);
+        }
+        let asked = every(rows);
+        let mut arrays = Vec::with_capacity(columns.len());
+        for (index, (column, plan)) in columns.iter().zip(&self.plans).enumerate() {
+            arrays.push(array_of(plan, column, rows, &asked).map_err(|e| e.in_column(index))?);
+        }
+        RecordBatch::try_new(Arc::clone(&self.schema), arrays)
+            .map(Some)
+            .map_err(|e| broken_by("a portion of a broken shape", &e))
+    }
+
+    /// The properties of the file, taken once, with a dictionary for each
+    /// column whose array of `first`, the first portion's arrays, repeats
+    /// its values: none, at the end of an empty statement, keeps every
+    /// dictionary.
+    fn chosen(
+        &mut self,
+        first: &[ArrayRef],
+    ) -> std::result::Result<WriterProperties, ParquetError> {
+        let mut properties = self
+            .properties
+            .take()
+            .ok_or_else(|| ParquetError::General("a writer made twice".into()))?;
+        for (field, array) in self.schema.fields().iter().zip(first) {
+            if !repeats(array.as_ref()) {
+                properties = properties.set_column_dictionary_enabled(
+                    ColumnPath::new(vec![field.name().clone()]),
+                    false,
+                );
+            }
+        }
+        Ok(properties.build())
+    }
+}
+
 /// The writer of one file. The bytes each call gives are the file's next
 /// bytes; they stay valid until the next call. A call that fails, or
 /// that a panic ends, leaves the writer good only to be dropped.
 pub struct Writer {
-    plans: Vec<WritePlan>,
-    schema: SchemaRef,
-    /// The crate's properties of the file, until the first portion
-    /// chooses the columns' dictionaries and makes the writer.
-    properties: Option<WriterPropertiesBuilder>,
+    columns: Columns,
     /// The crate's writer, made at the first portion, or at the end.
     writer: Option<ArrowWriter<Vec<u8>>>,
     group_rows: usize,
@@ -175,56 +286,9 @@ impl Writer {
         server_utf8: bool,
         limits: Limits,
     ) -> Result<Self> {
-        if fields.is_empty() {
-            return Err(Error::new(
-                FEATURE_NOT_SUPPORTED,
-                "a Parquet file needs at least one column",
-            ));
-        }
-        if fields.len() > MAX_COLUMNS {
-            return Err(broken("more columns than a row has"));
-        }
-        let mut names = HashSet::with_capacity(fields.len());
-        let mut plans = Vec::with_capacity(fields.len());
-        let mut arrow_fields = Vec::with_capacity(fields.len());
-        let codec = match compression {
-            Compression::Snappy => Codec::SNAPPY,
-            Compression::Uncompressed => Codec::UNCOMPRESSED,
-        };
-        let mut properties = WriterProperties::builder()
-            .set_compression(codec)
-            .set_max_row_group_row_count(Some(limits.group_rows));
-        for (index, field) in fields.iter().enumerate() {
-            if !names.insert(field.name) {
-                return Err(
-                    Error::new(DUPLICATE_COLUMN, "specified more than once").in_column(index)
-                );
-            }
-            let plan = PgType::new(field.type_oid, field.typmod)
-                .map_err(|e| match PgType::new(field.type_oid, -1) {
-                    // A type the conversions do not know at all, in the
-                    // writer's words; a modifier refused, in theirs.
-                    Err(_) => Error::new(e.sqlstate(), "a type a Parquet file cannot hold"),
-                    Ok(_) => Error::from(e),
-                })
-                .and_then(|pg| WritePlan::new(pg, server_utf8).map_err(Error::from))
-                .map_err(|e| e.in_column(index))?;
-            let data_type = plan.data_type();
-            // A greatest string the crate cannot cut it keeps whole: a
-            // chunk keeps one at most, where pages would keep one each.
-            if matches!(data_type, DataType::Utf8 | DataType::Binary) {
-                properties = properties.set_column_statistics_enabled(
-                    ColumnPath::new(vec![field.name.to_owned()]),
-                    EnabledStatistics::Chunk,
-                );
-            }
-            arrow_fields.push(ArrowField::new(field.name, data_type, true));
-            plans.push(plan);
-        }
+        let columns = Columns::new(fields, compression, server_utf8, limits.group_rows)?;
         Ok(Writer {
-            plans,
-            schema: Arc::new(Schema::new(arrow_fields)),
-            properties: Some(properties),
+            columns,
             writer: None,
             group_rows: limits.group_rows.max(1),
             group_memory: limits.group_memory,
@@ -273,12 +337,7 @@ impl Writer {
             Ok(writer.bytes_written() - before)
         });
         let outcome = match outcome {
-            Ok(footer) if footer.saturating_sub(8) > self.footer => Err(Error::new(
-                PROGRAM_LIMIT_EXCEEDED,
-                "a Parquet file's footer holds at most 4 GiB: the greatest values of \
-                 its strings or bytea that cannot be cut take more"
-                    .to_string(),
-            )),
+            Ok(footer) if footer.saturating_sub(8) > self.footer => Err(footer_too_long()),
             Ok(_) => {
                 self.finished = true;
                 Ok(())
@@ -290,7 +349,7 @@ impl Writer {
 
     /// The columns of a portion.
     pub fn columns(&self) -> usize {
-        self.plans.len()
+        self.columns.plans.len()
     }
 
     /// The groups of rows written so far.
@@ -311,22 +370,11 @@ impl Writer {
         let writer = match self.writer.take() {
             Some(writer) => writer,
             None => {
-                let mut properties = self
-                    .properties
-                    .take()
-                    .ok_or_else(|| ParquetError::General("a writer made twice".into()))?;
-                for (field, array) in self.schema.fields().iter().zip(first) {
-                    if !repeats(array.as_ref()) {
-                        properties = properties.set_column_dictionary_enabled(
-                            ColumnPath::new(vec![field.name().clone()]),
-                            false,
-                        );
-                    }
-                }
+                let properties = self.columns.chosen(first)?;
                 ArrowWriter::try_new(
                     Vec::new(),
-                    Arc::clone(&self.schema),
-                    Some(properties.build()),
+                    Arc::clone(&self.columns.schema),
+                    Some(properties),
                 )?
             }
         };
@@ -369,19 +417,9 @@ impl Writer {
     }
 
     fn write_portion(&mut self, columns: &[PortionColumn<'_>], rows: usize) -> Result<()> {
-        if columns.len() != self.plans.len() {
-            return Err(broken("a portion of another count of columns"));
-        }
-        if rows == 0 {
+        let Some(batch) = self.columns.batch(columns, rows)? else {
             return Ok(());
-        }
-        let asked = every(rows);
-        let mut arrays = Vec::with_capacity(columns.len());
-        for (index, (column, plan)) in columns.iter().zip(&self.plans).enumerate() {
-            arrays.push(array_of(plan, column, rows, &asked).map_err(|e| e.in_column(index))?);
-        }
-        let batch = RecordBatch::try_new(Arc::clone(&self.schema), arrays)
-            .map_err(|e| broken_by("a portion of a broken shape", &e))?;
+        };
         let (group_rows, group_memory) = (self.group_rows, self.group_memory);
         let outcome = self.made(batch.columns()).and_then(|writer| {
             // `ArrowWriter::write` splits a batch at each group it crosses
@@ -660,6 +698,16 @@ pub(crate) fn span(offsets: &[u32], rows: usize) -> usize {
     (offsets[rows] - offsets[0]) as usize
 }
 
+/// The error of a footer past its bound.
+fn footer_too_long() -> Error {
+    Error::new(
+        PROGRAM_LIMIT_EXCEEDED,
+        "a Parquet file's footer holds at most 4 GiB: the greatest values of \
+         its strings or bytea that cannot be cut take more"
+            .to_string(),
+    )
+}
+
 fn broken(message: &str) -> Error {
     Error::new(INTERNAL_ERROR, message)
 }
@@ -667,6 +715,10 @@ fn broken(message: &str) -> Error {
 fn broken_by(what: &str, error: &dyn std::fmt::Display) -> Error {
     Error::new(INTERNAL_ERROR, format!("{what}: {error}"))
 }
+
+mod fragment;
+
+pub use fragment::{Fragment, FragmentWriter};
 
 #[cfg(test)]
 mod tests;
