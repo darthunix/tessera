@@ -8,7 +8,8 @@ can not rule out of the n largest groups. It MAY do so only where it
 groups with `GROUP BY` and no grouping sets, has no `HAVING`, is no
 stage of a parallel plan, reads a `TessHeapScan` or a
 `TessParquetScan`, has no volatile function in its keys or its input,
-gives as outputs only its keys, its aggregates and constants, sorts by
+groups by keys of integers, dates, times or booleans alone, gives as
+outputs only its keys, its aggregates and constants, sorts by
 a `count(*)` without `FILTER`, and computes only `count`, `min`,
 `max`, and `sum` and `avg` of `smallint`, `integer`, `bigint` or
 `numeric` of a declared precision, of columns and constants, with any
@@ -37,13 +38,13 @@ SHALL show neither.
   below it, and the rows are the core's
 - **Verified by:** pending
 
-#### Scenario: Keys of strings, of several columns and NULL
-- **WHEN** such groupings are keyed by `text`, by `text` under a
-  case-insensitive collation, by `numeric` of several scales, by
-  `float8` with -0 and 0, by two columns, and by keys `NULL` in some
+#### Scenario: Keys of several kinds, columns and NULL
+- **WHEN** such groupings are keyed by `smallint`, `bigint`, `date`,
+  `timestamp` and `boolean`, by two columns, and by keys `NULL` in some
   rows, over a heap table and over a Parquet table
-- **THEN** the rows are the core's, the group of `NULL` keys among
-  them where it is among the largest
+- **THEN** `EXPLAIN (ANALYZE)` shows a `Count Floor`, and the rows are
+  the core's, the group of `NULL` keys among them where it is among
+  the largest
 - **Verified by:** pending
 
 #### Scenario: Ties at the bound and floors past a counter
@@ -72,7 +73,8 @@ SHALL show neither.
 - **Verified by:** pending
 
 #### Scenario: Groupings that read their input once
-- **WHEN** a grouping has `HAVING`, a volatile function, a `sum` of
+- **WHEN** a grouping has a key of `text`, of `numeric` or of
+  `float8`, `HAVING`, a volatile function, a `sum` of
   `float8` two of whose rows in a small group pass its range, an
   argument that can fail, an output `1 / k` of a key 0 in a small
   group, a sort by `count(*) FILTER (...)`, an ascending sort, a sort

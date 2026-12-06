@@ -36,7 +36,8 @@ maintainer took the roadmap's entry `agg-count-floor` out of turn on
 - The node takes the two passes only where they keep the core's
   answer: `GROUP BY` without grouping sets, no `HAVING`, a serial
   plan, an input of `TessHeapScan` or `TessParquetScan`, no volatile
-  function, outputs that are its keys, aggregates and constants, a
+  function, keys of integers, dates, times or booleans alone, outputs
+  that are its keys, aggregates and constants, a
   sort's `count(*)` without `FILTER`, and aggregates whose arguments,
   `FILTER` and transitions cannot fail: `count`, `min` and `max`,
   `sum` and `avg` of integers and of `numeric` of a declared
@@ -46,8 +47,9 @@ maintainer took the roadmap's entry `agg-count-floor` out of turn on
   read. It then drops its table
   and reads its input twice:
   - **The first pass** computes the keys alone. Each row's hash of its
-    keys' values goes to two filters: one of counters of a byte, and
-    one that marks the keys met twice. The rows of a sample, one key
+    keys' values goes to a filter of counters of a byte, and, where
+    the groups so far foretell a floor of 1 or 2, to one that marks
+    the keys met twice. The rows of a sample, one key
     in 128 by that hash, are grouped in the node's table, counting
     their rows. The n-th greatest count of the sample is the floor.
     Where it is 1 and the count is the sort's only key, the floor is
