@@ -15,6 +15,18 @@
    fun:*PageStatistics*write_thrift_field*
 }
 
+# The kernel of a string's piece computes a substring's end, its
+# start plus its length, before it looks at which piece it was given,
+# and its machine code for x86_64 branches on the sum's overflow: for
+# left, right or a trim those bytes are of a variant not built,
+# unwritten. The branch only picks the end a substring would take,
+# which no other piece reads. On AArch64 a select takes its place.
+{
+   text_pieces_substring_end
+   Memcheck:Cond
+   fun:tessera_kernels::text::pieces::*
+}
+
 # PostgreSQL reads a row back from a tuplestore's file without the 6
 # bytes of padding of its header, and a hash join or a hash aggregate
 # that spills it then writes the whole row to its own file. Nothing
