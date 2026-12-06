@@ -29,7 +29,7 @@
 
 ## 2. The forms
 
-- [ ] 2.1 The gate, before any other code, in two parts. First,
+- [x] 2.1 The gate, before any other code, in two parts. First,
       `pg-regex-check classes <file> --collation <name>`, which writes
       the nine classes of a collation, each the core's whole class by
       one query: the characters `regexp_replace` with `g` keeps of a
@@ -61,13 +61,14 @@
       measure, the size in ranges of the design, and the time of
       compiling or refusing it, the median of nine. No code of the crate
       changes. Check: `cargo test --locked -p pg-regex-check`; `make
-      rust-check`; `cargo test --release --locked -p pg-regex
-      the_classes_of_unicode -- --nocapture --test-threads=1` on a quiet
-      machine, after the maintainer's word, its times written into the
-      pull request as the record of the crate of today. A pattern taken
-      or refused otherwise than the design's runs found it under (a), in
-      the mode they built it, is a stop for the maintainer before task
-      2.2: the thirty with their groups and as a filter, the
+      rust-check`; `PG_REGEX_GATE_TIMES=1 cargo test --release --locked
+      -p pg-regex the_classes_of_unicode -- --nocapture
+      --test-threads=1`, the variable asking the median of nine, on a
+      quiet machine, after the maintainer's word, its times written into
+      the pull request as the record of the crate of today. A pattern
+      taken or refused otherwise than the design's runs found it under
+      (a), in the mode they built it, is a stop for the maintainer before
+      task 2.2: the thirty with their groups and as a filter, the
       repetitions of the second run as filters. The other cases, the
       repetitions with their groups and the third run's patterns, which
       ran by (b4) alone, have no reference under (a): their outcomes
@@ -196,12 +197,13 @@
       Unicode's, of the measure on the shapes, the class cut in seven
       under `{1,8}$` among them, and of a pattern that names no class of
       a size of 10 000, taken. Check: `make rust-check`; the gate's test
-      in a release build on a quiet machine, every compiling and
-      refusal within 90 ms; `pg-regex-check count --compile` over the
-      family's patterns and the corpus's of today, run by the
-      maintainer, their cycles of compiling beside those of the commit
-      of 2.2; the crate's tests of its limits, whose patterns at a bound
-      may move, each move read and written down;
+      in a release build on a quiet machine with `PG_REGEX_GATE_TIMES=1`,
+      the median of nine, every compiling and refusal within 90 ms;
+      `pg-regex-check count --compile` over the family's patterns and
+      the corpus's of today, run by the maintainer, their cycles of
+      compiling beside those of the commit of 2.2; the crate's tests of
+      its limits, whose patterns at a bound may move, each move read and
+      written down;
       `.github/scripts/check-specs.sh`; the mutants of the diff. No
       setting that holds 90 ms without needless refusals: a stop, and
       the maintainer chooses (n2), (n3) or another way, as decision 1
@@ -249,9 +251,12 @@
       `pg_c_utf8` and `pg_unicode_fast`, of `und-x-icu` where the server
       has ICU, and of the libc collation it is given, compiles the
       gate's patterns by them both ways, and fails where one is taken or
-      refused otherwise than the gate's test pins for the collation, and
-      reports, without failing, where a libc collation's outcome differs
-      from the builtin provider's. The guide in its `main.rs` says so.
+      refused otherwise than the gate's test pins for the collation
+      while the server's classes of it are those of 2.1's file, and
+      reports, without failing, where they differ, as under another
+      version of Unicode (the maintainer's decision at the stop of 2.1),
+      and where a libc collation's outcome differs from the builtin
+      provider's. The guide in its `main.rs` says so.
       Tests of the tool: each new combination parsed, a file of classes
       read and refused out of order, the classes `classes` writes for
       the characters of the worlds of classes equal to the corpus's

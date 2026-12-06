@@ -520,9 +520,10 @@ for a large class of Unicode read backward: (b1) on every backward
 automaton, (b2) on the automaton that finds the leftmost start alone,
 (b3) as a second try of a backward automaton the share of building
 refused. A second test built bounded repetitions of large classes,
-`{1,n}` and `{n}` for n from 2 to 20, by (a) and (b1). Built or
-refused, by which bound, and the memory kept, depend on no load of the
-machine, and were read with the machine loaded, at a load of 99 to 175.
+`{1,n}` and `{n}` for n of 2 to 6, 8, 10, 12, 16 and 20, by (a) and
+(b1). Built or refused, by which bound, and the memory kept, depend on
+no load of the machine, and were read with the machine loaded, at a
+load of 99 to 175.
 The times were read once more on a quiet machine, the medians of nine,
 the worst of the three readings of Unicode.
 
@@ -603,8 +604,9 @@ Built unshrunk, a backward automaton's nondeterministic automaton is
 small for one class of letters, 32 to 111 KiB, and large for a bounded
 repetition, 134 to 738 KiB. A second quiet run timed (b4) over the
 thirty patterns, and (a), (b1) and (b4) over the bounded repetitions of
-a second test, `{1,n}`, `{n}` and `{1,n}$` for n from 2 to 20 of `\w`,
-`[[:alpha:]]`, `[^[:alnum:]]`, `\d` and `\D`, and `\w{2,}`:
+a second test, `{1,n}`, `{n}` and `{1,n}$` for n of 2 to 6, 8, 10, 12,
+16 and 20, of `\w`, `[[:alpha:]]`, `[^[:alnum:]]`, `\d` and `\D`, and
+`\w{2,}`:
 
 - Over the thirty patterns (b4) takes what (b1) takes, builds each
   within 64 ms, the three groups, and refuses each within 48 ms,
@@ -1518,6 +1520,18 @@ capability's design.
      whose patterns the core computes. Refused: the C character type
      alone on 18; ICU linked, which the rule "No collation library of
      Tessera's own" forbids.
+- 2026-12-06, at the stop of the gate of task 2.1:
+  `^\s*(\d+)\s+(\w+)` with its groups under `pg_unicode_fast`, built
+  in the design's runs by the stand-in classes, is refused by the
+  crate of today with PostgreSQL's own. The backward automaton of
+  `(\w+)` needs 85.0 KiB to be built against a share of 83.6 KiB, where
+  the stand-ins needed 83.2: PostgreSQL master's classes are of
+  Unicode 17, the stand-ins of 16, and `\w` holds 808 ranges against
+  803. Pinned as the outcome of the crate of today; (b4) builds it, its
+  backward automata needing 25 to 29 KiB, and task 2.4 moves the pin.
+  The gate's pins hold for the classes they were set with: a server of
+  another version of Unicode may move a pattern near a bound, which
+  task 2.6's `compare` reports without failing.
 
 ## Files
 

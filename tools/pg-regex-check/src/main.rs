@@ -43,6 +43,25 @@
 //! such, whose tailored full mappings may leave the simple one out. `cargo pg-regex-check cases c.txt --collation C
 //! --pattern '/(?:PHOTO|VIDEO)/'`.
 //!
+//! `cargo pg-regex-check classes <file> --collation <name>` starts the
+//! same cluster and writes to the file the nine classes whose characters
+//! PostgreSQL takes from the collation, `alnum`, `alpha`, `digit`,
+//! `graph`, `lower`, `print`, `punct`, `space` and `upper`, each the
+//! core's whole class by one query: the characters `regexp_replace` with
+//! `g` keeps of a string of every scalar value but U+0000, by
+//! `[^[:name:]]+` replaced by nothing, as ranges, ascending and apart. The
+//! file opens with lines of comments, each after `#`, the last naming the
+//! server's version and its versions of Unicode, which the classes
+//! follow; then a line `collation` and the collation's name; then a line
+//! for each range, a class's name and the first and the last character
+//! of the range, as code points in hex. A class with no character is
+//! refused, as the file would not tell it from a missing one. The crate's
+//! test `the_classes_of_unicode` reads the files of `pg_c_utf8`,
+//! `pg_unicode_fast` and `und-x-icu` in `crates/pg-regex/tests/data/`,
+//! written on PostgreSQL master: `cargo pg-regex-check classes
+//! crates/pg-regex/tests/data/classes-pg_c_utf8.txt --collation
+//! pg_c_utf8`.
+//!
 //! `cargo pg-regex-check count <hits.parquet>` counts the cycles and
 //! instructions of the crate's calls over values of a column of a Parquet
 //! file, by the processor's counters, with no server, as
@@ -132,6 +151,7 @@
 //! -n target/release/pg-regex-check count --copy 1073741823`.
 
 mod cases;
+mod classes;
 mod compare;
 mod corpus;
 mod count;
@@ -192,6 +212,17 @@ enum Command {
         /// A pattern whose characters the table holds, beside ASCII.
         #[arg(long = "pattern")]
         patterns: Vec<String>,
+        /// The port of the tool's own server.
+        #[arg(long, default_value_t = 5473)]
+        port: u16,
+    },
+    /// Write the nine classes of a collation, each the core's whole class.
+    Classes {
+        /// The file the classes go to.
+        file: PathBuf,
+        /// The collation, by its name.
+        #[arg(long)]
+        collation: String,
         /// The port of the tool's own server.
         #[arg(long, default_value_t = 5473)]
         port: u16,
@@ -393,6 +424,13 @@ fn main() -> Result<()> {
         } => with_cluster(port, |cluster| {
             cases::write(&mut cluster.connect()?, &collation, &patterns, &file)
         }),
+        Command::Classes {
+            file,
+            collation,
+            port,
+        } => with_cluster(port, |cluster| {
+            classes::write(&mut cluster.connect()?, &collation, &file)
+        }),
         Command::Count {
             file,
             column,
@@ -546,6 +584,40 @@ mod tests {
             &["count", "--filter", "--every", "u.txt"],
             &["count", "--filter", "--replacement", "x", "u.txt"],
             &["count", "--compile", "--steps"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    /// `classes` takes its file, its collation and a port; it takes no
+    /// pattern, and neither a file nor a collation is optional.
+    #[test]
+    fn the_arguments_of_classes() {
+        let Command::Classes {
+            file,
+            collation,
+            port,
+        } = parse(&[
+            "classes",
+            "classes-und-x-icu.txt",
+            "--collation",
+            "und-x-icu",
+            "--port",
+            "5480",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("not classes");
+        };
+        assert_eq!(
+            (file, collation.as_str(), port),
+            (PathBuf::from("classes-und-x-icu.txt"), "und-x-icu", 5480)
+        );
+        for args in [
+            &["classes", "c.txt"][..],
+            &["classes", "--collation", "C"],
+            &["classes", "c.txt", "--collation", "C", "--pattern", "a"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }
