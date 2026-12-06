@@ -2782,10 +2782,10 @@ floor_safe_aggregate(const Aggref *agg)
 }
 
 /*
- * Whether every column clauses read has a fixed length: a pass of a top-N
- * by count reads the columns of the clauses for every row, and one of
- * variable length, as a string, costs each pass more than the groups it
- * drops save.
+ * Whether every column expressions read has a fixed length: a pass of a
+ * top-N by count computes its keys and the clauses below it for every
+ * row, and a column of variable length, as a string, costs each pass
+ * more than the groups it drops save.
  */
 static bool
 floor_fixed_columns(Node *clauses)
@@ -2818,16 +2818,20 @@ floor_rereadable(Plan *plan)
 		contain_volatile_functions((Node *) plan->targetlist) ||
 		contain_volatile_functions((Node *) plan->qual) ||
 		contain_volatile_functions((Node *) scan->custom_exprs) ||
-		contain_volatile_functions((Node *) scan->custom_scan_tlist) ||
-		!floor_fixed_columns((Node *) plan->qual) ||
+		contain_volatile_functions((Node *) scan->custom_scan_tlist))
+		return false;
+	/* The kind first: the clauses of another node may hold aggregates. */
+	if (strcmp(info.node->name, TESS_FILTER_NODE_NAME) != 0 &&
+		strcmp(info.node->name, TESS_HEAP_SCAN_NODE_NAME) != 0 &&
+		strcmp(info.node->name, "tessera_parquet.scan") != 0)
+		return false;
+	if (!floor_fixed_columns((Node *) plan->qual) ||
 		!floor_fixed_columns((Node *) scan->custom_exprs))
 		return false;
 	if (strcmp(info.node->name, TESS_FILTER_NODE_NAME) == 0)
 		return list_length(scan->custom_plans) == 1 &&
 			floor_rereadable(linitial(scan->custom_plans));
-	return scan->custom_plans == NIL &&
-		(strcmp(info.node->name, TESS_HEAP_SCAN_NODE_NAME) == 0 ||
-		 strcmp(info.node->name, "tessera_parquet.scan") == 0);
+	return scan->custom_plans == NIL;
 }
 
 /*
@@ -2857,7 +2861,8 @@ floor_counts(PlannerInfo *root, List *tlist, List *scan_tlist, int nkeys, int se
 		if (foreach_current_index(entry) >= nkeys)
 			break;
 		if (!tess_word_key_kind(exprType((Node *) entry->expr), &kind) ||
-			contain_volatile_functions((Node *) entry->expr))
+			contain_volatile_functions((Node *) entry->expr) ||
+			!floor_fixed_columns((Node *) entry->expr))
 			return NIL;
 	}
 	foreach_node(Aggref, agg, fold->states)

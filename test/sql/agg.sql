@@ -1625,7 +1625,8 @@ SELECT agg_same(format('SELECT md5(string_agg(q::text, %L ORDER BY q::text)) FRO
 -- A top-N by count past a floor (agg-count-floor): under a sort that
 -- keeps the largest groups by count(*), the node reads its input twice
 -- and makes groups only for the keys that can reach a floor. What
--- EXPLAIN shows of it, a floor or one pass, and the core's rows.
+-- EXPLAIN shows of it, a floor and the one filter kept, or one pass,
+-- and the core's rows.
 CREATE FUNCTION agg_floor(query text) RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -1634,10 +1635,13 @@ DECLARE
     dropped bigint;
     gather boolean := false;
     loops int := 1;
+    filters text[] := '{}';
 BEGIN
     PERFORM set_config('tessera.enable', 'on', true);
-    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || query LOOP
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || query LOOP
         floor := coalesce(substring(line FROM 'Count Floor: (\d+)')::bigint, floor);
+        IF line ~ 'Floor Counters:' THEN filters := filters || 'counters'::text; END IF;
+        IF line ~ 'Floor Keys Met Twice:' THEN filters := filters || 'keys met twice'::text; END IF;
         dropped := coalesce(substring(line FROM 'Rows Below Floor: (\d+)')::bigint, dropped);
         gather := gather OR line ~ 'TessGather';
         -- The scan read again: the passes began, and were given up.
@@ -1646,9 +1650,10 @@ BEGIN
     RETURN CASE WHEN floor IS NULL AND gather THEN 'one pass, over a gather'
                 WHEN floor IS NULL AND loops > 1 THEN 'one pass, after a first given up'
                 WHEN floor IS NULL THEN 'one pass'
-                ELSE format('floor %s, rows dropped %s',
+                ELSE format('floor %s, rows dropped %s, %s',
                             CASE WHEN floor > 255 THEN 'past 255' WHEN floor > 1 THEN 'above 1'
-                                 ELSE floor::text END, dropped > 0) END;
+                                 ELSE floor::text END, dropped > 0,
+                            array_to_string(filters, ' and ')) END;
 END $$;
 -- 200 000 rows: ten keys of a thousand rows, the others mostly of one.
 CREATE TABLE agg_top WITH (autovacuum_enabled = off) AS
@@ -1753,14 +1758,18 @@ SELECT q, agg_floor(q), agg_same(q) FROM (VALUES
     ($$SELECT k, sum(s), count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 3 DESC, 1 LIMIT 5$$),
     ($$SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 OFFSET 189990$$),
     ($$SELECT k % 100, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$)) AS cases (q);
--- A clause over a column of variable length, read again in each pass:
--- one pass; the same grouping under a clause over its key: a floor.
+-- A column of variable length, read again in each pass, in a clause
+-- run in batches, in one run by rows, or in a key that is a word: one
+-- pass; the same grouping under a clause over its key: a floor.
 CREATE TABLE agg_top_text WITH (autovacuum_enabled = off) AS
 SELECT k, k::text AS t FROM agg_top;
 ANALYZE agg_top_text;
 SELECT q, agg_floor(q), agg_same(q) FROM (VALUES
     ($$SELECT k, count(*) FROM agg_top_text WHERE t <> '' GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*) FROM agg_top_text WHERE md5(t) <> '' GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT ('0' || t)::int, count(*) FROM agg_top_text GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
     ($$SELECT k, count(*) FROM agg_top_text WHERE k <> -1 GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$)) AS cases (q);
+EXPLAIN (COSTS OFF) SELECT k, count(*) FROM agg_top_text WHERE md5(t) <> '' GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5;
 -- The errors of a small group a floor would drop: a sum of float8 past
 -- its range, an argument and an output that divide by zero.
 INSERT INTO agg_top VALUES (777777, 1, 1, '2020-01-01', true, 1e308),

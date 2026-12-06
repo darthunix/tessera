@@ -78,12 +78,14 @@ enum
 	AGG_GATHERED,
 	/*
 	 * A top-N by count: the floor last used, the rows its second pass
-	 * dropped, the groups of its sample, the bytes of its filters.
+	 * dropped, the groups of its sample, the most bytes its filter of
+	 * counters and its filter of keys met twice took in a second pass.
 	 */
 	AGG_FLOOR,
 	AGG_FLOOR_DROPPED,
 	AGG_FLOOR_SAMPLED,
-	AGG_FLOOR_BYTES,
+	AGG_FLOOR_COUNTERS,
+	AGG_FLOOR_TWICE,
 	AGG_NCOUNTERS
 };
 
@@ -1793,7 +1795,8 @@ agg_counters(TessAggState *state, uint64 *values)
 	values[AGG_FLOOR] = state->floor_shown;
 	values[AGG_FLOOR_DROPPED] = state->floor_dropped;
 	values[AGG_FLOOR_SAMPLED] = state->floor_sampled;
-	values[AGG_FLOOR_BYTES] = agg_floor_bytes(state);
+	values[AGG_FLOOR_COUNTERS] = state->floor_counters_shown;
+	values[AGG_FLOOR_TWICE] = state->floor_twice_shown;
 }
 
 /* The totals of every participant in a parallel plan, else the node's own. */
@@ -1846,7 +1849,10 @@ agg_explain(CustomScanState *css, List *ancestors, ExplainState *es)
 			if (es->verbose)
 			{
 				ExplainPropertyInteger("Sampled Groups", NULL, totals[AGG_FLOOR_SAMPLED], es);
-				tess_explain_kb("Floor Filters", totals[AGG_FLOOR_BYTES], es);
+				if (totals[AGG_FLOOR_COUNTERS] > 0)
+					tess_explain_kb("Floor Counters", totals[AGG_FLOOR_COUNTERS], es);
+				if (totals[AGG_FLOOR_TWICE] > 0)
+					tess_explain_kb("Floor Keys Met Twice", totals[AGG_FLOOR_TWICE], es);
 			}
 		}
 		tess_explain_kb("Memory Usage", totals[AGG_MEMORY], es);

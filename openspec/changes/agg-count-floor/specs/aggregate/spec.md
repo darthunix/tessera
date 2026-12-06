@@ -27,8 +27,9 @@ error of a changed file at the next pass, as a rescan does.
 `EXPLAIN (ANALYZE)` of a node that read its input twice SHALL show
 `Count Floor`, the count below which its second pass dropped rows, and
 `Rows Below Floor`, the rows it dropped; with `VERBOSE`, `Sampled
-Groups`, the groups of its sample. A node that read its input once
-SHALL show neither.
+Groups`, the groups of its sample, and the memory of the one filter
+its passes kept: `Floor Counters` or `Floor Keys Met Twice`. A node
+that read its input once SHALL show none of them.
 
 #### Scenario: A top-N by count past a floor
 - **WHEN** 200 000 rows, ten keys of a thousand rows and the others
@@ -36,7 +37,8 @@ SHALL show neither.
   descending under `LIMIT 10`, with a `sum` of a `smallint`, an `avg`
   of a `bigint` and a `min` of a `date`
 - **THEN** `EXPLAIN (ANALYZE)` shows a `Count Floor` above 1 and rows
-  below it, and the rows are the core's
+  below it, with `VERBOSE` `Floor Counters` alone, and the rows are
+  the core's
 - **Verified by:**
   `test/sql/agg.sql::spec: aggregate/A top-N by count past a floor`
 
@@ -63,9 +65,11 @@ SHALL show neither.
 #### Scenario: Groups of one row
 - **WHEN** almost every key has one row, four have two, and the sort
   orders by the count alone, and then by the count and the key
-- **THEN** with the count alone the result holds the four groups of
-  two rows, the core's, and six groups of one row, each a key of the
-  input; with the key, the core's rows in the core's order
+- **THEN** with the count alone `EXPLAIN (ANALYZE, VERBOSE)` shows a
+  `Count Floor` of 2 and `Floor Keys Met Twice` alone, and the result
+  holds the four groups of two rows, the core's, and six groups of one
+  row, each a key of the input; with the key, the core's rows in the
+  core's order
 - **Verified by:**
   `test/sql/agg.sql::spec: aggregate/Groups of one row`
 
