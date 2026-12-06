@@ -130,7 +130,9 @@ A query is a typed tree, drawn by proptest:
   count, sum, avg, min, max, bool_and and bool_or, DISTINCT inside some of
   them, and a HAVING on a count.
 - **Ordering and limits.** ORDER BY every output column, with a LIMIT
-  or without one.
+  or without one; a grouping under a LIMIT, half the time, by a count
+  first and descending, then the other outputs, as a top-N by count
+  sorts the largest groups first.
 - **Partitions.** A SELECT without a grouping, DISTINCT or a LIMIT gets
   one more condition, an expression or now and then a semi or anti join,
   by which its rows split (below).
@@ -288,8 +290,9 @@ is its shrunk query, added as a case to a suite.
 Each seed's line counts its queries by how their modes ended, those over
 the Parquet twin and those split by a condition, and a second line counts what ran of their plans with Tessera on, read from `EXPLAIN
 (ANALYZE, FORMAT JSON)` after the query: each node of Tessera by its name,
-and again as `spilled` where it shows a Disk Usage, `in workers` below a
-Gather that launched any, and `rescanned` where it ran more loops than the
+and again as `spilled` where it shows a Disk Usage, `past a floor` where
+it shows a Count Floor, `in workers` below a Gather that launched any, and
+`rescanned` where it ran more loops than the
 processes that ran it, each counted once a query. A node of no loop never
 ran and counts for nothing, though the nodes below it may have; a query
 whose Tessera mode did not give rows counts only whether its plan has a

@@ -622,6 +622,7 @@ mod tests {
                 grouping: None,
                 limit: None,
                 ordered: false,
+                first_desc: None,
             },
             set: None,
             settings: Settings {

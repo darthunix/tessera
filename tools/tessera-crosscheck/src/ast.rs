@@ -462,6 +462,10 @@ pub struct Select {
     /// `ORDER BY` every output column without a limit: the rows come in
     /// one order in both modes, compared in it, as under a limit.
     pub ordered: bool,
+    /// The output the order takes first and descending, the others after
+    /// it in their order, as a count of a grouping under a limit sorts the
+    /// largest groups first; `None` for every output in its order.
+    pub first_desc: Option<usize>,
 }
 
 impl Select {
@@ -520,8 +524,12 @@ impl Select {
         }
         if self.ordered || self.limit.is_some() {
             out.push_str(" ORDER BY ");
-            for index in 0..self.items.len() {
-                if index > 0 {
+            let first = self.first_desc.filter(|&first| first < self.items.len());
+            if let Some(first) = first {
+                let _ = write!(out, "{} DESC", first + 1);
+            }
+            for index in (0..self.items.len()).filter(|&index| Some(index) != first) {
+                if index > 0 || first.is_some() {
                     out.push_str(", ");
                 }
                 let _ = write!(out, "{}", index + 1);
@@ -679,6 +687,7 @@ impl Query {
                 distinct: false,
                 limit: None,
                 ordered: false,
+                first_desc: None,
                 ..select.clone()
             };
             select.items.iter_mut().for_each(Expr::filter_aggregates);
@@ -1013,6 +1022,7 @@ mod tests {
                 grouping: None,
                 limit: Some(3),
                 ordered: false,
+                first_desc: None,
             },
             set: None,
             settings: Settings {
@@ -1047,6 +1057,7 @@ mod tests {
                 grouping: None,
                 limit: None,
                 ordered: true,
+                first_desc: None,
             },
             set: None,
             settings: Settings {
@@ -1126,6 +1137,47 @@ mod tests {
     }
 
     #[test]
+    fn a_count_first_and_descending_under_a_limit() {
+        let query = Query {
+            partition: None,
+            select: Select {
+                distinct: false,
+                items: vec![
+                    column(0, "a"),
+                    Expr::Aggregate {
+                        name: "count",
+                        arg: None,
+                        distinct: false,
+                        filtered: false,
+                    },
+                    column(0, "b"),
+                ],
+                from: TINY,
+                joins: Vec::new(),
+                filter: None,
+                grouping: Some(Grouping {
+                    keys: vec![column(0, "a"), column(0, "b")],
+                    having: None,
+                }),
+                limit: Some(5),
+                ordered: false,
+                first_desc: Some(1),
+            },
+            set: None,
+            settings: Settings {
+                workers: 0,
+                work_mem: "64kB",
+                regexp_call_budget: None,
+            },
+        };
+        assert_eq!(
+            query.sql(),
+            "SELECT t0.a AS c0, count(*) AS c1, t0.b AS c2 FROM tiny AS t0 \
+             GROUP BY t0.a, t0.b ORDER BY 2 DESC, 1, 3 LIMIT 5"
+        );
+    }
+
+    #[test]
     fn a_collation_and_an_order_without_a_limit() {
         let query = Query {
             partition: None,
@@ -1141,6 +1193,7 @@ mod tests {
                 grouping: None,
                 limit: None,
                 ordered: true,
+                first_desc: None,
             },
             set: None,
             settings: Settings {
@@ -1168,6 +1221,7 @@ mod tests {
             grouping: None,
             limit: Some(3),
             ordered: false,
+            first_desc: None,
         };
         let query = Query {
             partition: None,
@@ -1268,6 +1322,7 @@ mod tests {
                 }),
                 limit: None,
                 ordered: false,
+                first_desc: None,
             },
             set: None,
             settings: Settings {
@@ -1341,6 +1396,7 @@ mod tests {
                 grouping: None,
                 limit: None,
                 ordered: false,
+                first_desc: None,
             },
             set: None,
             settings: Settings {
@@ -1402,6 +1458,7 @@ mod tests {
                 grouping: None,
                 limit: None,
                 ordered: false,
+                first_desc: None,
             },
             set: None,
             settings: Settings {
