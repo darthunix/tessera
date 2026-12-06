@@ -12,6 +12,7 @@
 #include "tessera/node.h"
 #include "tessera/planner.h"
 #include "tessera/runtime_loop.h"
+#include "tessera/runtime_rows.h"
 #include "tessera/sort.h"
 
 #include "abbrev.h"
@@ -33,6 +34,19 @@ tess_word_key_order(Oid type, Oid opfamily)
 
 	return tess_word_key_kind(type, &kind) &&
 		opfamily == lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+}
+
+/*
+ * tess_value_copy for a writer of a spill file, which lays its values
+ * MAXALIGN apart and writes them whole: the bytes from the value's end to
+ * the next boundary are zeroed, so that no byte of the file is one that
+ * nothing wrote. to has room for MAXALIGN(size) bytes.
+ */
+static inline void
+tess_value_copy_padded(Datum value, ExpandedObjectHeader *expanded, char *to, Size size)
+{
+	tess_value_copy(value, expanded, to, size);
+	memset(to + size, 0, MAXALIGN(size) - size);
 }
 
 /* Clauses (RestrictInfos) in the order the planner evaluates a plan's quals. */

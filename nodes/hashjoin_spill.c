@@ -758,7 +758,7 @@ side_store(SpillSide *side, int partition, Datum value, int16 typlen)
 		part->value_used += aligned;
 		side->value_lens[number] = part->value_used;
 	}
-	tess_value_copy(value, expanded, side->value_bases[number] + byte, size);
+	tess_value_copy_padded(value, expanded, side->value_bases[number] + byte, size);
 	if (!part->resident && part->value_bytes > side->chunk_len)
 		side_queue(side, partition);
 	return JOIN_VALUE_REF(number, byte);
@@ -796,7 +796,7 @@ side_store_pair(SpillSide *side, int partition, Datum value, int16 typlen)
 		part->bytes += len - part->value_len;
 		part->value_len = len;
 	}
-	tess_value_copy(value, expanded, part->pair_values + byte, size);
+	tess_value_copy_padded(value, expanded, part->pair_values + byte, size);
 	part->value_used = byte + MAXALIGN(size);
 	if (part->value_used > side->chunk_len)
 		side_queue(side, partition);

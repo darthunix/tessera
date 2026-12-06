@@ -366,8 +366,10 @@ A value by reference, such as a long text, lies in a chunk of values
 written just before the chunk of columns that refers to it, the two a
 pair of blocks; a row's word for it is a reference, the number of the
 chunk of values and the byte of the value in it, drawn in
-`columns::value_ref`. Where a value ends is the rule of its type, which
-only the host knows: the check of a chunk read back asks the host
+`columns::value_ref`. Each value starts at a byte aligned to 8, and
+zeros fill the bytes from its end to the next, so that a file holds no
+byte that nothing wrote. Where a value ends is the rule of its type,
+which only the host knows: the check of a chunk read back asks the host
 (`spill_columns::ValueEnds`) whether each value ends inside its chunk.
 
 Each unpacking checks the whole body before it writes a byte of its

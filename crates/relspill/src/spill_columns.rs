@@ -379,8 +379,12 @@ pub fn append(
                     Value::Word(word) => word,
                     Value::Bytes(value) => {
                         let at = *used;
+                        let end = at + value.len().next_multiple_of(8);
                         values[at..at + value.len()].copy_from_slice(value);
-                        *used = at + value.len().next_multiple_of(8);
+                        // The values go to a file whole: no byte of them
+                        // is one that nothing wrote.
+                        values[at + value.len()..end].fill(0);
+                        *used = end;
                         columns::value_ref(0, at)
                     }
                 };
@@ -1091,14 +1095,15 @@ pub(crate) mod tests {
     }
 
     /// The batch appended whole to a chunk of a word past its columns, as
-    /// a sort's key, and the values it used.
+    /// a sort's key, and the values it used, into a buffer of values
+    /// whose bytes were not zero.
     pub(crate) fn written(batch: &Batch, nrows: usize) -> Result<(Vec<u8>, Vec<u8>, usize)> {
         let words = batch.columns.len() + 1;
         let mut chunk = vec![0_u8; columns::size(nrows, words)];
         columns::init(&mut chunk, words)?;
         let mut mask = mask_words(&vec![true; nrows]);
         let mut rows = RowMask::try_new(nrows, &mut mask)?;
-        let mut values = vec![0_u8; 16 * nrows];
+        let mut values = vec![0xa5_u8; 16 * nrows];
         let mut used = 0;
         let got = quiet(|| append(&mut chunk, batch, &mut rows, &mut values, &mut used))?;
         ensure!(got.rows == nrows, "{got:?}");
@@ -1140,6 +1145,31 @@ pub(crate) mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// The bytes from each value's end to the next byte aligned to 8 are
+    /// zero, whatever the buffer held: the values go to a file whole.
+    #[test]
+    fn the_bytes_between_values_are_zero() -> Result<()> {
+        let nrows = 30;
+        let (batch, _) = read_batch(nrows, 3);
+        let (_, values, _) = written(&batch, nrows)?;
+        let mut at = 0;
+        for row in 0..nrows {
+            for cells in &batch.columns {
+                if let Cell::Bytes(value) = &cells[row] {
+                    let end = at + value.len().next_multiple_of(8);
+                    ensure!(
+                        values[at + value.len()..end].iter().all(|&byte| byte == 0),
+                        "row {row}: {:?}",
+                        &values[at..end]
+                    );
+                    at = end;
+                }
+            }
+        }
+        ensure!(at == values.len() && at > 0, "{at} of {}", values.len());
         Ok(())
     }
 
