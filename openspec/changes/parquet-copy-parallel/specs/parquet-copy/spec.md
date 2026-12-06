@@ -96,12 +96,12 @@ name is no longer that one.
 #### Scenario: An error or a cancel in a worker
 - **WHEN** a table holding `'infinity'::date` is copied in parallel
   with `parallel_leader_participation` off, a copy is cancelled from an
-  injection point of a worker's write, and the temporary
-  file is replaced by a rename while a worker waits at an injection
-  point before it opens the file
+  injection point of a worker's write, and the temporary file is
+  replaced by a rename at an injection point before a worker opens it
 - **THEN** the first raises `22008` naming the column and no row, the
-  third `55000`, and after each the target is as it was, no temporary
-  file is left and no writer is alive in the backend
+  second `57014`, the third `55000`, and after each the target is as
+  it was, no temporary file is left and no writer is alive in the
+  backend
 - **Verified by:** `test/sql/parquet_copy.sql::-- spec:
   parquet-copy/An error or a cancel in a worker`;
   `test/sql/parquet_cancel.sql::-- spec:

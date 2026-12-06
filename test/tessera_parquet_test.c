@@ -1107,8 +1107,9 @@ tessera_parquet_test_cancel_leader(const char *name, const void *private_data, v
  * parquet_test_copy_write(module text, action text, out text): from now
  * on, at each write of a worker of a copy in parallel, its temporary
  * file's mode written into the file out ('mode'), or a cancel sent to
- * this backend ('cancel'); NULL for neither. The callback is loaded from
- * `module`, this module's file without its suffix.
+ * this backend ('cancel'); or, before a worker opens the temporary file,
+ * the file replaced by a rename ('replace'); NULL for none. The callback
+ * is loaded from `module`, this module's file without its suffix.
  */
 Datum
 tessera_parquet_test_copy_write(PG_FUNCTION_ARGS)
@@ -1119,9 +1120,13 @@ tessera_parquet_test_copy_write(PG_FUNCTION_ARGS)
 	int			pid = MyProcPid;
 
 	InjectionPointDetach(point);
+	InjectionPointDetach("tessera-parquet-copy-open");
 	if (action == NULL)
 		PG_RETURN_VOID();
-	if (strcmp(action, "mode") == 0)
+	if (strcmp(action, "replace") == 0)
+		InjectionPointAttach("tessera-parquet-copy-open", library,
+							 "tessera_parquet_test_replace_open", NULL, 0);
+	else if (strcmp(action, "mode") == 0)
 	{
 		char	   *out = text_to_cstring(PG_GETARG_TEXT_PP(2));
 

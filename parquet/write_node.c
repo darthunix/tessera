@@ -267,6 +267,7 @@ write_initialize_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 		copy_raise_writer(&status, -1, NULL, NULL, false, 0);
 	state->shared = coordinate;
 	state->path = pstrdup(path);
+	INJECTION_POINT("tessera-parquet-copy-open", (void *) state->path);
 	state->fd = OpenTransientFile(state->path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | PG_BINARY);
 	if (state->fd < 0)
 		ereport(ERROR,
