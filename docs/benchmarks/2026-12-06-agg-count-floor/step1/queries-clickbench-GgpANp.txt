@@ -1,0 +1,14 @@
+GgpANp on w0 (1 file), counts
+query   cycles G instructions G   spread   workers
+Q10       22.090         82.460    1.3 %         -
+Q13       15.200         47.573    0.3 %         -
+Q15       17.153         57.746    0.9 %         -
+Q16       11.303         35.240    0.2 %         -
+Q17       24.298         91.113    0.8 %         -
+Q19       56.426        253.438    0.6 %         -
+Q31       14.164         70.830    0.2 %         -
+Q32       16.642         89.582    0.5 %         -
+Q33            -              -        -         -
+Q34            -              -        -         -
+Q36            -              -        -         -
+sum      177.277        727.982   over 8 of 11 queries; medians of 5 readings a query, each after one that warms up

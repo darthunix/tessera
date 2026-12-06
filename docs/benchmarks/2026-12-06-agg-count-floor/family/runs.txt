@@ -1,0 +1,28 @@
+Sun Dec  6 17:14:38 +07 2026
+Now drawing from 'AC Power'
+17:15:56 wordkey -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-1v1VXz rc=0
+17:18:31 anyagg -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-WG6TSF rc=1
+17:19:47 anykey -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-jdm9kN rc=1
+17:25:08 aggfold -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-s8Xc2B rc=2
+Sun Dec  6 17:25:08 +07 2026
+done
+
+Sun Dec  6 17:26:22 +07 2026
+Now drawing from 'AC Power'
+17:27:42 anyagg instructions -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-N1Se8G rc=0
+17:28:50 anyagg cycles -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-LXA9mG rc=1
+17:34:11 aggfold cycles -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-j3FSzh rc=2
+17:34:59 anykey cycles -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-yVJkLC rc=1
+Sun Dec  6 17:34:59 +07 2026
+done
+
+Sun Dec  6 17:35:19 +07 2026
+Now drawing from 'AC Power'
+17:36:05 anykey instructions -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-KGle4H rc=0
+17:41:26 aggfold cycles -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/ab-Oi1X1G rc=2
+Sun Dec  6 17:41:26 +07 2026
+done
+17:43:56 aggfold cycles ^(fold_|guard_) -> ab-ivyNhU rc=1
+17:48:15 aggfold cycles ^(twin_|many_) -> ab-eVZ1oZ rc=1
+17:50:29 aggfold instructions ^(fold_|guard_) -> ab-eeV44f rc=0
+17:54:49 aggfold instructions ^(twin_|many_) -> ab-FkuozG rc=0

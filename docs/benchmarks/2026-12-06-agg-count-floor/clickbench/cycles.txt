@@ -1,0 +1,40 @@
+# The first count: billions of cycles and instructions, medians of five
+# readings a run (one for Q34 and Q35), base 41a14d39 against the
+# branch 34229cca, Tessera on, and pg_duckdb in one thread; branch/base
+# and branch/pg_duckdb by cycles, lower is better; then the runs' ids
+# under target/bench-runs of the base's worktree and the branch's.
+
+query     base   branch   duckdb br/base br/duck  ins.base    ins.br  runs: base, branch, duckdb
+Q9      14.096   14.078    8.260   0.999   1.704    49.539    49.609  clickbench-iX2AzS clickbench-vzEvB6 clickbench-YzpkhP
+Q10     21.363   21.538   11.108   1.008   1.939    82.557    82.614  clickbench-quT8H7 clickbench-faQubM clickbench-6qFmyG
+Q11      3.166    3.146    1.703   0.994   1.847    14.983    14.998  clickbench-gSXf5G clickbench-f2xuQr clickbench-vS1xd9
+Q12      3.702    3.729    2.075   1.007   1.797    17.814    17.848  clickbench-VbgKvL clickbench-4WNvB2 clickbench-Xo7t8X
+Q13     15.380   15.231    8.316   0.990   1.832    47.580    47.598  clickbench-yF1nFg clickbench-LCkunM clickbench-W8zpXK
+Q14     19.885   19.843   11.784   0.998   1.684    60.337    60.340  clickbench-4VmhIL clickbench-UNm7km clickbench-S1zMUA
+Q15     17.245   17.163    8.821   0.995   1.946    57.774    57.847  clickbench-sqHTej clickbench-dAY3T7 clickbench-iJbDwE
+Q16     11.263   10.910    6.833   0.969   1.597    35.242    47.641  clickbench-9Ppo9x clickbench-rCvKWA clickbench-9byOYW
+Q17     24.479   24.421   20.823   0.998   1.173    91.104    91.184  clickbench-EgZbuU clickbench-yDbtge clickbench-PKyNcV
+Q19     56.747   56.558   38.350   0.997   1.475   253.637   253.711  clickbench-l0bK14 clickbench-UlWWTC clickbench-uz2mbw
+Q31     14.108   18.673    9.532   1.324   1.959    70.833    89.993  clickbench-BJt4bX clickbench-29uPUx clickbench-xRyQ4G
+Q32     16.531   19.466   10.612   1.178   1.834    89.610    87.541  clickbench-nw1WXQ clickbench-p8yqQn clickbench-8AhRJu
+Q33     67.342   27.954   32.616   0.415   0.857   372.689    91.808  clickbench-lz6ORJ clickbench-vc8aZQ clickbench-T8nSte
+Q34     56.953   56.308   36.310   0.989   1.551   155.632   155.748  clickbench-ubGwAI clickbench-yMJR8A clickbench-nXnjVG
+Q35     58.031   58.051   38.204   1.000   1.520   163.764   163.983  clickbench-TQi71Z clickbench-Khjao8 clickbench-93Ns98
+Q36     13.154   13.204    5.726   1.004   2.306    54.521    54.640  clickbench-wJIsxx clickbench-2bhfrp clickbench-DSDWct
+Q37      0.453    0.460    0.445   1.015   1.034     1.494     1.499  clickbench-F3Kx4E clickbench-qsLyT0 clickbench-nZmbw2
+Q38      0.350    0.351    0.386   1.003   0.909     1.456     1.461  clickbench-q3ZKhD clickbench-iKlMn7 clickbench-uEHhab
+Q39      0.144    0.146    0.311   1.014   0.469     0.564     0.572  clickbench-N4gOp4 clickbench-GpJ7CH clickbench-cQKLOl
+Q40      0.880    0.875    0.692   0.994   1.264     3.023     3.024  clickbench-yW5AwT clickbench-2o3nPB clickbench-gllXEH
+Q41      0.105    0.105    0.248   1.000   0.423     0.570     0.573  clickbench-GgUCnI clickbench-0uDdle clickbench-o3D6Zp
+
+# The build kept, base and branch again in one session (runs-final.txt);
+# Q36 twice more in turns.
+
+query     base   branch br/base  ins.base    ins.br  runs: base, branch
+Q16     11.317    8.389   0.741    35.239    42.401  clickbench-aR47AM clickbench-lVbNcF
+Q31     14.089   14.126   1.003    70.844    70.855  clickbench-uz7G7Z clickbench-tED6D3
+Q32     16.566   16.559   1.000    89.647    89.668  clickbench-Xb5wII clickbench-GfHY2y
+Q33     61.253   23.862   0.390   372.591    80.405  clickbench-dJECFc clickbench-67H6X0
+Q36     13.160   13.636   1.036    54.520    54.640  clickbench-pCnSRF clickbench-o0Qw6i
+Q36     13.176   13.195   1.001    54.526    54.644  clickbench-zkYsJ1 clickbench-ZNpMO1
+Q36     13.148   13.289   1.011    54.511    54.646  clickbench-vI4PD0 clickbench-GY78C6

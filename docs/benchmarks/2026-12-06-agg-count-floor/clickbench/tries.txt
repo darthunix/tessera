@@ -1,0 +1,35 @@
+# The tries after the first count, each a hypothesis written before it
+# ran, on the branch's worktree; billions of cycles, medians of five
+# readings, the base's from cycles.txt. Each try kept the ones before it
+# that were kept.
+
+A  The node's own walks of the selected rows, row by row, to widen the
+   hashes and to choose the sample, are a fifth of Q16's samples and 7
+   per cent of Q33's; plain loops over every row, and one filter where
+   the table foretells a floor of 1 (the counters' adds served no probe
+   under Q33's floor of 2), take Q16 down by 15 to 20 per cent and Q33
+   by 5 to 8.
+   Q16 10.910 -> 8.386  clickbench-t2yCdA
+   Q33 27.954 -> 23.785 clickbench-q3yPBm
+   Kept.
+
+B  Counters of 8 MB in place of 32 stay within the caches and cost less
+   a row; Q16, floor 255, load 25, still above four times it: down 10
+   to 15 per cent.
+   Q16 8.386 -> 8.117   clickbench-CgRN0B
+   3 per cent; refused: at 8 MB the counters answer a floor of 255 over
+   250 M rows at most, at 32 MB over a thousand million.
+
+C  The passes take Q31 and Q32 past one pass by reading SearchPhrase in
+   each; refused where a clause reads a column of variable length, they
+   read once: instructions equal to the base's, cycles within noise.
+   Q31 18.673 -> 14.241 clickbench-k2O4LV  (base 14.108)
+   Q32 19.466 -> 16.895 clickbench-CyTS3X  (base 16.531)
+   Kept; recounted in the final session at 1.003 and 1.000.
+
+D  A bar of a group in 16 rows in place of 8 takes in Q36, whose groups
+   are 0.10 to 0.15 of the rows where it switches; its floor drops most
+   rows: Q36 down to some 8.
+   Q36 13.204 -> 14.781 clickbench-8ABA1s  (base 13.154)
+   Count Floor 2250, which the counters take as 255; 72.7 M of 100 M
+   rows dropped, 27.3 M kept in 45 704 groups. Refused.

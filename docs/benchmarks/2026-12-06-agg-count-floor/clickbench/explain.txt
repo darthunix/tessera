@@ -1,0 +1,215 @@
+-- EXPLAIN (ANALYZE, VERBOSE, TIMING off) of Q16, Q31, Q32, Q33 and Q36 on
+-- the branch of the first count, before the tries, work_mem 2GB, no
+-- workers; Floor Filters is the sum the node showed then.
+SET
+SET
+SET
+Q16
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=513354.01..513354.04 rows=10 width=16) (actual rows=10.00 loops=1)
+   Output: userid, (count(*))
+   Input Batches: 1
+   Input Rows: 10
+   Output Rows: 10
+   ->  Custom Scan (TessSort)  (cost=513354.01..516746.25 rows=1356895 width=16) (actual rows=10.00 loops=1)
+         Output: userid, (count(*))
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 69 kB
+         Input Batches: 237
+         Input Rows: 15147
+         ->  Custom Scan (TessAgg)  (cost=470463.05..484032.00 rows=1356895 width=16) (actual rows=15147.00 loops=1)
+               Output: userid, (count(*))
+               Group Key: hits.userid
+               Count Floor: 1635
+               Rows Below Floor: 93675928
+               Sampled Groups: 138006
+               Floor Filters: 32768 kB
+               Memory Usage: 81985 kB
+               Input Batches: 3301309
+               Input Rows: 211281309
+               Kernel Calls: 1904771
+               Computed Datums: 211281309
+               Groups: 15147
+               Table Grows: 1
+               ->  Custom Scan (TessParquetScan) on fdw.hits  (cost=0.00..345466.18 rows=99997497 width=8) (actual rows=70427103.00 loops=3)
+                     Output: userid
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Parquet File Paths: /Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet
+                     Row Groups Read: 474
+                     Row Groups Skipped: 0
+                     Values Decoded: 211281309
+ Planning:
+   Buffers: shared hit=30 read=11
+ Planning Time: 494.321 ms
+ Execution Time: 2412.663 ms
+(38 rows)
+
+Q31
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=576761.58..576761.61 rows=10 width=54) (actual rows=10.00 loops=1)
+   Output: searchengineid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+   Input Batches: 1
+   Input Rows: 10
+   Output Rows: 10
+   ->  Custom Scan (TessSort)  (cost=576761.58..595754.46 rows=7597152 width=54) (actual rows=10.00 loops=1)
+         Output: searchengineid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         Input Batches: 19
+         Input Rows: 1183
+         ->  Custom Scan (TessAgg)  (cost=317625.46..412589.86 rows=7597152 width=54) (actual rows=1183.00 loops=1)
+               Output: searchengineid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+               Group Key: hits.searchengineid, hits.clientip
+               Count Floor: 192
+               Rows Below Floor: 12794263
+               Sampled Groups: 44915
+               Floor Filters: 32768 kB
+               Memory Usage: 131137 kB
+               Input Batches: 535492
+               Input Rows: 27240271
+               Kernel Calls: 338554
+               Computed Datums: 82616300
+               Groups: 1183
+               Table Grows: 0
+               ->  Custom Scan (TessParquetScan) on fdw.hits  (cost=0.00..276095.25 rows=13289667 width=10) (actual rows=9080090.33 loops=3)
+                     Output: searchengineid, clientip, isrefresh, resolutionwidth
+                     Source Exact: (hits.searchphrase <> ''::text)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Parquet File Paths: /Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet
+                     Row Groups Read: 463
+                     Row Groups Skipped: 0
+                     Values Decoded: 82616300
+ Planning:
+   Buffers: shared hit=88 read=6
+ Planning Time: 0.573 ms
+ Execution Time: 4147.434 ms
+(39 rows)
+
+Q32
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=874006.22..874006.25 rows=10 width=60) (actual rows=10.00 loops=1)
+   Output: watchid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+   Input Batches: 1
+   Input Rows: 10
+   Output Rows: 10
+   ->  Custom Scan (TessSort)  (cost=874006.22..907230.39 rows=13289667 width=60) (actual rows=10.00 loops=1)
+         Output: watchid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         Input Batches: 1281
+         Input Rows: 81984
+         ->  Custom Scan (TessAgg)  (cost=420700.46..586821.30 rows=13289667 width=60) (actual rows=81984.00 loops=1)
+               Output: watchid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+               Group Key: hits.watchid, hits.clientip
+               Count Floor: 2
+               Rows Below Floor: 13090408
+               Sampled Groups: 102646
+               Floor Filters: 98304 kB
+               Memory Usage: 196673 kB
+               Input Batches: 528940
+               Input Rows: 26869078
+               Kernel Calls: 352268
+               Computed Datums: 81131528
+               Groups: 81984
+               Table Grows: 0
+               ->  Custom Scan (TessParquetScan) on fdw.hits  (cost=0.00..379170.25 rows=13289667 width=16) (actual rows=8956359.33 loops=3)
+                     Output: watchid, clientip, isrefresh, resolutionwidth
+                     Source Exact: (hits.searchphrase <> ''::text)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Parquet File Paths: /Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet
+                     Row Groups Read: 459
+                     Row Groups Skipped: 0
+                     Values Decoded: 81131528
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.404 ms
+ Execution Time: 4316.785 ms
+(39 rows)
+
+Q33
+                                                                  QUERY PLAN                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=6321838.16..6321838.18 rows=10 width=60) (actual rows=10.00 loops=1)
+   Output: watchid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+   Input Batches: 1
+   Input Rows: 10
+   Output Rows: 10
+   ->  Custom Scan (TessSort)  (cost=6321838.16..6571831.90 rows=99997497 width=60) (actual rows=10.00 loops=1)
+         Output: watchid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         Input Batches: 40293
+         Input Rows: 2578706
+         ->  Custom Scan (TessAgg)  (cost=1928658.58..4160928.20 rows=99997497 width=60) (actual rows=2578706.00 loops=1)
+               Output: watchid, clientip, (count(*)), (sum(isrefresh)), (avg(resolutionwidth))
+               Group Key: hits.watchid, hits.clientip
+               Count Floor: 2
+               Rows Below Floor: 97418787
+               Sampled Groups: 780298
+               Floor Filters: 557056 kB
+               Memory Usage: 1114177 kB
+               Input Batches: 3133150
+               Input Rows: 200519282
+               Kernel Calls: 2187049
+               Computed Datums: 602082134
+               Groups: 2578706
+               Table Grows: 1
+               ->  Custom Scan (TessParquetScan) on fdw.hits  (cost=0.00..633865.48 rows=99997497 width=16) (actual rows=66839760.67 loops=3)
+                     Output: watchid, clientip, isrefresh, resolutionwidth
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Parquet File Paths: /Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet
+                     Row Groups Read: 454
+                     Row Groups Skipped: 0
+                     Values Decoded: 602082134
+ Planning Time: 0.315 ms
+ Execution Time: 6295.464 ms
+(36 rows)
+
+Q36
+                                                                  QUERY PLAN                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=659033.58..659033.61 rows=10 width=24) (actual rows=10.00 loops=1)
+   Output: clientip, ((clientip - 1)), ((clientip - 2)), ((clientip - 3)), (count(*))
+   Input Batches: 1
+   Input Rows: 10
+   Output Rows: 10
+   ->  Custom Scan (TessSort)  (cost=659033.58..659916.24 rows=353064 width=24) (actual rows=10.00 loops=1)
+         Output: clientip, ((clientip - 1)), ((clientip - 2)), ((clientip - 3)), (count(*))
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 69 kB
+         Input Batches: 152532
+         Input Rows: 9762046
+         ->  Custom Scan (TessAgg)  (cost=647873.36..651404.00 rows=353064 width=24) (actual rows=9762046.00 loops=1)
+               Output: clientip, ((clientip - 1)), ((clientip - 2)), ((clientip - 3)), (count(*))
+               Group Key: hits.clientip, (hits.clientip - 1), (hits.clientip - 2), (hits.clientip - 3)
+               Memory Usage: 741441 kB
+               Input Batches: 1562479
+               Input Rows: 99997497
+               Kernel Calls: 1562479
+               Computed Datums: 399989988
+               Groups: 9762046
+               Table Grows: 5
+               ->  Custom Scan (TessParquetScan) on fdw.hits  (cost=0.00..335381.18 rows=99997497 width=16) (actual rows=99997497.00 loops=1)
+                     Output: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Parquet File Paths: /Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 99997497
+ Planning Time: 0.157 ms
+ Execution Time: 2981.909 ms
+(32 rows)
+

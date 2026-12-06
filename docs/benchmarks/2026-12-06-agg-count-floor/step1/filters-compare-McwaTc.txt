@@ -1,0 +1,32 @@
+FULL RUN; baseline=WORKTREE@7bdb2b2104ec0520e12fb76867b47fd896bb15cd, candidate=WORKTREE@7bdb2b2104ec0520e12fb76867b47fd896bb15cd
+
+count_filters
+Per call over 10 blocks per process. FAIL: instructions +1%, or minimum cycles +10% on operations of at least 500 cycles. WARNING: minimum cycles +3% (or +4 cycles below 200). Cycle verdicts need the median to grow past the warning threshold too. MODES: process medians or blocks differ by more than 1.10x and 10 cycles. UNSTABLE: zero readings or instructions disagreeing beyond 0.1%.
+PASS count_filters/counters/33554432/add: instructions before=61720.0 after=61720.0 change=+0.00%; cycles min before=11937.7 after=12021.2 change=+0.70% (median 12137.3/12282.4, modes 1.14/1.21, 3 processes); branch misses before=1.007 after=1.007 of 7279.0 branches; cores 12,13,14,15,16,17
+  REFERENCE instructions before=34859.0 after=34859.0; library/reference=1.771x, cycles 0.711x (informational)
+  PER ROW (33554432 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=5.17 after=5.13
+  MODES before=1.14x after=1.21x: processes or blocks run in different modes; the minimum above is the best mode seen
+PASS count_filters/counters/33554432/probe: instructions before=60835.0 after=60835.0 change=+0.00%; cycles min before=12243.0 after=12219.4 change=-0.19% (median 12537.6/12610.6, modes 1.12/1.15, 3 processes); branch misses before=1.017 after=1.013 of 7263.0 branches; cores 12,13,14,15,16,17
+  REFERENCE instructions before=34859.0 after=34859.0; library/reference=1.745x, cycles 0.722x (informational)
+  PER ROW (33554432 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=4.97 after=4.98
+  MODES before=1.12x after=1.15x: processes or blocks run in different modes; the minimum above is the best mode seen
+PASS count_filters/twice/q19/268435456/add: instructions before=66828.0 after=66828.0 change=-0.00%; cycles min before=31169.6 after=31363.7 change=+0.62% (median 31788.0/31544.7, modes 1.03/1.03, 3 processes); branch misses before=3.002 after=5.550 of 9311.0 branches; cores 12,13,14,15,16,17
+  REFERENCE instructions before=46121.1 after=46121.0; library/reference=1.449x, cycles 0.741x (informational)
+  PER ROW (268435456 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=2.14 after=2.13
+PASS count_filters/twice/q19/268435456/probe: instructions before=62885.0 after=62885.0 change=+0.00%; cycles min before=29437.5 after=29295.3 change=-0.48% (median 29732.2/29620.6, modes 1.02/1.03, 3 processes); branch misses before=32.163 after=32.074 of 8287.0 branches; cores 12,13,14,15,16,17
+  REFERENCE instructions before=46121.1 after=46121.0; library/reference=1.363x, cycles 0.692x (informational)
+  PER ROW (268435456 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=2.14 after=2.15
+PASS count_filters/twice/q33/536870912/add: instructions before=66828.0 after=66828.0 change=+0.00%; cycles min before=31904.5 after=31708.5 change=-0.61% (median 32927.7/33071.9, modes 1.05/1.05, 3 processes); branch misses before=1.018 after=2.612 of 9311.0 branches; cores 12,13,14,15,16,17
+  REFERENCE instructions before=46121.0 after=46121.1; library/reference=1.449x, cycles 0.726x (informational)
+  PER ROW (536870912 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=2.09 after=2.11
+PASS count_filters/twice/q33/536870912/probe: instructions before=62885.0 after=62885.0 change=+0.00%; cycles min before=30236.5 after=30220.5 change=-0.05% (median 31190.2/30739.2, modes 1.03/1.03, 3 processes); branch misses before=32.023 after=32.038 of 8287.0 branches; cores 12,13,14,15,16,17
+  REFERENCE instructions before=46121.0 after=46121.1; library/reference=1.363x, cycles 0.692x (informational)
+  PER ROW (536870912 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=2.08 after=2.08
+PASS count_filters/twice/q34/134217728/add: instructions before=66828.1 after=66828.0 change=-0.00%; cycles min before=28136.9 after=28118.2 change=-0.07% (median 28940.2/29075.8, modes 1.11/1.05, 3 processes); branch misses before=1.055 after=1.045 of 9311.0 branches; cores 7,13,14,15,16,17
+  REFERENCE instructions before=46121.1 after=46121.1; library/reference=1.449x, cycles 0.690x (informational)
+  PER ROW (134217728 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=2.38 after=2.38
+  MODES before=1.11x after=1.05x: processes or blocks run in different modes; the minimum above is the best mode seen
+PASS count_filters/twice/q34/134217728/probe: instructions before=62885.0 after=62885.0 change=-0.00%; cycles min before=26693.1 after=26750.8 change=+0.22% (median 27543.2/27436.3, modes 1.09/1.05, 3 processes); branch misses before=32.022 after=32.034 of 8287.0 branches; cores 12,13,14,15,16,17
+  REFERENCE instructions before=46121.1 after=46121.1; library/reference=1.363x, cycles 0.657x (informational)
+  PER ROW (134217728 rows): instructions before=0.00 after=0.00; cycles min before=0.00 after=0.00; IPC before=2.36 after=2.35
+PASS: 8 PASS, 0 FAIL (0 instructions, 0 cycles), 0 UNSTABLE library paths; 0 cycle warnings; 3 bistable

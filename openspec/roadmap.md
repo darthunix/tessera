@@ -99,8 +99,8 @@ the sanitizers and of the random queries. On 2026-12-06 he took
 Memcheck; it was done as CI's job of Memcheck over the suites but the
 longest, and left `randomized-allocations`. On 2026-12-06, after a
 reading of deltax, an extension of PostgreSQL for time series that
-keeps old partitions by columns, he took `agg-count-floor` out of turn,
-first, and placed after it, in this order, `agg-derived-keys`,
+keeps old partitions by columns, he took `agg-count-floor` (done) out
+of turn, first, and placed after it, in this order, `agg-derived-keys`,
 `parquet-min-max-statistics`, `agg-limit-groups` and
 `crosscheck-limit-ties`. The queue:
 
@@ -290,6 +290,12 @@ model test or a proof reaches it; most C calls PostgreSQL and stays.
 - `contracts-of-the-c-path`: Contracts of `tessera-capi` and
   `tessera-kernels`, with no memory taken
 - `bounded-rust-calls`: Rust calls bounded in time
+- `agg-count-floor-wide-counters`, `agg-count-floor-string-keys`,
+  `agg-count-floor-clauses-once`, `agg-count-floor-distinct`,
+  `agg-count-floor-parallel`: what the change `agg-count-floor` left
+  undone
+- `relhash-counts-boundary`: the boundary of `relhash` past its
+  tables, which the filters of counts crossed beside the forecast
 - `crosscheck-draws`: What the random queries never draw
 - `condition-logic-test`: A random test of the logic of conditions
 - `join-output-machine`: The join's rounds and tails as a Rust machine
@@ -1346,55 +1352,132 @@ a value of the dictionary.
 - **Capabilities:** parquet-fdw
 - **Size:** an OpenSpec change, with a measurement plan.
 
-### agg-count-floor
+### agg-count-floor-wide-counters
 
-The groups of a top-N by count kept past a floor that a first pass
-proves. From a reading of deltax on 2026-12-06.
+A floor of a top-N by count past 255.
 
-- **What:** Under a sort by `count(*)` descending with a bound, as in
-  `GROUP BY k ORDER BY count(*) DESC LIMIT n`, TessAgg reads its input
-  twice. The first pass computes the keys alone. It adds each key's
-  hash to a filter of small counters, which can only overstate a key's
-  rows, and to a filter that marks the keys met twice, and counts
-  exactly the keys of a sample chosen by their hash, one in 128. The
-  n-th greatest count of the sample is a floor: n groups reach it, so
-  every group the sort can return reaches it too. The second pass is
-  today's grouping, except that a row the filters put below the floor
-  makes no group and enters no dictionary. `EXPLAIN (ANALYZE)` shows
-  the floor and the rows dropped.
-- **Why:** 20 of ClickBench's 43 queries sort groups by `count(*)`
-  under `LIMIT`, 15 of them over TessAgg, and in the slowest of them
-  the table of groups is the cost. Q33, grouped by `WatchID` and
-  `ClientIP`, takes 1.86 times pg_duckdb's cycles and holds 3.50 GB of
-  groups, 12.92 GB without a spill; Q34 and Q35, by `URL`, write 2.12
-  GB each and take 1.55 and 1.52; Q19 writes 1.20 GB and takes 1.48.
-  Most of their groups have a few rows, far below the tenth group's
-  count. deltax does this, and reports its Q32 (our Q33) at 4.63 s
-  before and 2.73 s after, its Q18 (our Q19) at 2.72 and 1.90, and its
-  Q16 (our Q17) at 1.33 and 0.98, on 16 threads.
-- **Known:** The answer stays the core's. A group dropped has fewer
-  rows than the floor, so fewer than the n-th group; a group at the
-  floor is kept, so ties at the bound stay. The filters and the sample
-  hash the keys' values, not a dictionary's numbers, which the first
-  pass does not make. The sample counts by the keys themselves: two
-  keys merged by their hash would raise the floor past a group of the
-  answer. Counters shared by many keys help only where the floor is
-  well above their load, so a floor of 2, as Q33's, needs the filter of
-  keys met twice. The Parquet source decodes a column only when a
-  consumer asks for it, so the first pass reads the keys alone; a key
-  of `URL` is still decoded twice, which may eat the gain, and the
-  count decides. The second pass computes neither an argument nor a
-  transition of a dropped row, so an aggregate that can fail there,
-  as a `sum` of `float8`, keeps today's single pass, as do `HAVING`, a
-  volatile function and a parallel plan. The bound and the sort's
-  first key must reach TessAgg from the TessSort above it.
-  `COUNT(DISTINCT)` under the same sort, as in Q9, Q11 and Q14, could
-  take its floor from the distinct counts of the sample, since a
-  group's rows bound its distinct values from above.
+- **What:** The filter of counters of `relhash::counts` counts in
+  bytes and takes a floor past 255 as 255. Counters of 16 bits, or a
+  byte that counts by steps past a bound, would answer floors of
+  thousands, and the second pass would drop the rows of the keys
+  between 255 and the floor.
+- **Why:** Q16's floor is 1635 and Q36's would be 2250: under 255, 6.3
+  M of Q16's 100 M rows still go to the table, and 27.3 M of Q36's, so
+  that Q36 loses in two passes and takes one. Q16 takes 0.74 of one
+  pass's cycles, 1.23 of pg_duckdb's.
+- **Known:** A counter of 16 bits doubles the bytes a row's block
+  holds or halves the counters a block; the counters' add and probe
+  are three tenths of Q16's time already, waiting on memory. The load of
+  a counter must stay below a quarter of the floor. The filter of keys
+  met twice is not touched.
 - **Depends on:** nothing.
-- **Capabilities:** aggregate, sort, relhash
-- **Size:** an OpenSpec change of the planner, two nodes and
-  `relhash`, with a measurement plan.
+- **Capabilities:** relhash, aggregate
+- **Size:** a change of the module of the filters and the node.
+
+### agg-count-floor-string-keys
+
+The two passes of a top-N by count over keys of strings.
+
+- **What:** The passes take keys of words alone. A key of a string
+  would need a hash of its bytes the first pass can make without the
+  dictionary, the same as the second pass's, and a read of the string
+  that costs less than its group.
+- **Why:** Q19, grouped by `UserID`, a minute and `SearchPhrase`, would
+  gain some 35 per cent by a count of its keys' reads; Q34 and Q35, by
+  `URL`, Q13, Q15 and Q17 less or nothing, as two reads of their
+  strings cost 0.85 to 1.34 of the query in one pass.
+- **Known:** The hash of a dictionary's value is the dictionary's own;
+  the filters take any 64-bit hash, so the passes may hash the bytes
+  their own way if both passes agree. The source's bytes form reads a
+  string without making a value.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate
+- **Size:** an OpenSpec change with a measurement plan.
+
+### agg-count-floor-clauses-once
+
+The clauses below a top-N by count read once for both passes.
+
+- **What:** The passes take no clause that reads a column of variable
+  length, as each pass would read it again. The first pass could keep
+  which rows passed the clauses, a bit a row of the input, and the
+  second read only the keys of those rows.
+- **Why:** Q31 and Q32 group by integers under `SearchPhrase <> ''`;
+  the floor left 2.9 and 0.6 per cent of their 13.2 M filtered rows,
+  but the two passes took 1.32 and 1.18 of one, the reads of
+  `SearchPhrase` first. They take 1.48 and 1.56 of pg_duckdb's cycles.
+- **Known:** A bit a row of 100 M rows is 12.5 MB. The heap source and
+  the Parquet source give rows in the same order on a rescan, which the
+  passes already need; a source would have to take a mask of rows to
+  skip, as the Parquet reader's selection does.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate, source-scan
+- **Size:** an OpenSpec change with a measurement plan.
+
+### agg-count-floor-distinct
+
+A floor for a top-N by a distinct count.
+
+- **What:** Under `ORDER BY count(DISTINCT x) DESC LIMIT n` a group's
+  rows bound its distinct values from above, so a group whose rows are
+  below the n-th distinct count of the sample cannot be returned. The
+  sample counts the distinct values of its groups exactly; the filters
+  count rows as for `count(*)`.
+- **Why:** Q9, Q11 and Q14 sort by a distinct count and take 1.68 to
+  1.85 of pg_duckdb's cycles; their pairs of group and value are what
+  spills.
+- **Known:** The floor is weaker than for `count(*)`: a key of many
+  rows and few values passes it. The sample must count distinct pairs
+  exactly, which the node's sets of `DISTINCT` do.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate
+- **Size:** an OpenSpec change with a measurement plan.
+
+### agg-count-floor-parallel
+
+The two passes of a top-N by count in a parallel plan.
+
+- **What:** A partial `TessAgg` under a `Gather` reads its rows in
+  another order each time, and the passes take none. Workers that add
+  to one shared filter in the first pass, by atomic adds, and a floor
+  from a sample they count together, would let each worker's second
+  pass drop rows below it.
+- **Why:** ClickBench runs its queries with workers; the count of the
+  passes was serial.
+- **Known:** The rows of one key may go to several workers. A worker's
+  own sample still gives a floor, a weaker one, as the table before the
+  switch does: its groups have at least their counts in all. But a
+  worker's own filter counts only its rows of a key, fewer than the
+  key's, so the filter the second pass asks must be shared. The shared
+  table already builds a shared Bloom filter by atomic ORs.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate, relhash, hash-table
+- **Size:** an OpenSpec change with a measurement plan.
+
+### relhash-counts-boundary
+
+The boundary of `relhash` past its tables. Opened by the change
+`agg-count-floor`, whose filters of counts crossed it beside the
+forecast of `relhash`'s contract.
+
+- **What:** Find whether the crate still holds one part: its tables,
+  their Bloom filter and marks are keyed by the records of a table;
+  the filters of counts take any caller's hashes and no table. Split
+  them where they share nothing but the crate's masks of rows, its
+  errors and its prefetch, before the next change of either adds to
+  it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed.
+- **Known:** The forecast named a hint, keys of more kinds and the
+  removal of records; the filters of counts are a module of their own,
+  `table::counts`, whose public API grew by six calls, three constants
+  and a rule of its errors. They share with the table the masks of
+  rows, the asks of memory and the crate's errors, and with the Bloom
+  filter the idea and the proofs. The forecast now names wider counters.
+- **Depends on:** nothing.
+- **Capabilities:** relhash
+- **Size:** small.
 
 ### agg-derived-keys
 
@@ -4051,6 +4134,16 @@ top-N's bound. From the comparison with pg_vexec on 2026-12-06.
 Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
+
+- **The filter of keys met twice asks memory for one line of its two**
+  (`agg-count-floor`). A unit is two blocks of 64 bytes; the asks of a
+  batch fetch the line of the first block. An add of a hash already
+  met reads the first and writes the second, and a probe reads the
+  second first, which was not asked for, on a machine whose lines are
+  64 bytes. On the M5 Pro, whose lines are 128 bytes, the two blocks of
+  a unit share a line where the filter is aligned to 128. The probe is
+  a fifth of Q33's time. Suggested: count the probe with both lines
+  asked, or the filter aligned to 128, on the Intel Mac and the M5 Pro.
 
 - **Matching without regard to case under ICU on PostgreSQL 18 left to
   the core** (`regexp-case-insensitive`). PostgreSQL 18 keeps its

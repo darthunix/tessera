@@ -1,0 +1,23 @@
+MACHINE CODE; baseline=41a14d3983e9c2954fa89b40bc59d595067e6c7a, candidate=WORKTREE@b5d4af4e2d06cf52d1fac82f8d23b20948903e85, target=this machine
+kernels: 4505 same, 2 changed (0 in immediates only, 0 in registers only), 0 only before, 12 only after
+  changed: <relhash::error::Error as core::fmt::Debug>::fmt
+  changed: <relhash::error::Error as core::fmt::Display>::fmt
+  only after: _tess_counts_add_counters
+  only after: _tess_counts_add_twice
+  only after: _tess_counts_counters_bytes
+  only after: _tess_counts_probe_counters
+  only after: _tess_counts_probe_twice
+  only after: _tess_counts_twice_words
+  only after: relhash::table::counts::add_counters
+  only after: relhash::table::counts::add_twice
+  only after: relhash::table::counts::counters_within
+  only after: relhash::table::counts::probe_counters
+  only after: relhash::table::counts::probe_twice
+  only after: relhash::table::counts::twice_within
+  place in a 64-byte line: the entry's offset, then each loop as the head's offset:instructions, innermost first
+  <relhash::error::Error as core::fmt::Debug>::fmt
+    before entry 8; loops 
+    after  entry 16; loops 
+  <relhash::error::Error as core::fmt::Display>::fmt
+    before entry 44; loops 16:10
+    after  entry 20; loops 24:10

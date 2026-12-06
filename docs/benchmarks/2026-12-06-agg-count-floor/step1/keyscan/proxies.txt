@@ -1,0 +1,11 @@
+Q10|SELECT count(*) FROM hits WHERE RegionID <> -1
+Q13|SELECT count(*) FROM hits WHERE SearchPhrase <> '' AND length(SearchPhrase) >= 0
+Q15|SELECT count(*) FROM hits WHERE SearchPhrase <> '' AND length(SearchPhrase) >= 0 AND SearchEngineID <> -1
+Q16|SELECT count(*) FROM hits WHERE UserID <> -1
+Q17|SELECT count(*) FROM hits WHERE UserID <> -1 AND length(SearchPhrase) >= 0
+Q19|SELECT count(*) FROM hits WHERE UserID <> -1 AND extract(minute FROM EventTime) >= 0 AND length(SearchPhrase) >= 0
+Q31|SELECT count(*) FROM hits WHERE SearchPhrase <> '' AND SearchEngineID <> -1 AND ClientIP <> -1
+Q32|SELECT count(*) FROM hits WHERE SearchPhrase <> '' AND WatchID <> -1 AND ClientIP <> -1
+Q33|SELECT count(*) FROM hits WHERE WatchID <> -1 AND ClientIP <> -1
+Q34|SELECT count(*) FROM hits WHERE length(URL) >= 0
+Q36|SELECT count(*) FROM hits WHERE ClientIP <> -1

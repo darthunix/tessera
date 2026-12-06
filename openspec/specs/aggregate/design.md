@@ -2,9 +2,11 @@
 
 `TessAgg` is Tessera's node of a plain aggregation, without `GROUP
 BY`, and of a grouping: it reads batches from its child and folds them
-into a state for each aggregate of each group. This page covers two of
-its parts: how it folds aggregates of one expression into states they
-share, and how many aggregates one node takes. Its other parts, the
+into a state for each aggregate of each group. This page covers three
+of its parts: how it folds aggregates of one expression into states
+they share, how many aggregates one node takes, and how a grouping
+under a top-N by count keeps only the groups that can reach it. Its
+other parts, the
 table of groups, the generic aggregates, the dictionaries of keys, the
 `DISTINCT` sets and the spill, are described in
 [docs/nodes.md](../../../docs/nodes.md).
@@ -364,6 +366,326 @@ Past either bound the grouping is the core's.
 - **Refused: nodes of 64 aggregates each over one input,** which would
   read the input twice or copy it to each.
 
+## A top-N by count past a floor
+
+### The problem
+
+Under `ORDER BY count(*) DESC LIMIT n` a `TessSort` above the node keeps
+the n largest groups in a heap, but the node makes every group of its
+input first. ClickBench's Q33 groups 100 M rows by `WatchID` and
+`ClientIP` into 99,997,493 groups, four of two rows and the rest of
+one, and returns 10 of them; its table takes 12.92 GB without a spill.
+A group with fewer rows than the n-th largest can never be returned,
+and where the n-th largest has one row, as in Q33, any n groups of one
+row will do. Most groups of such a query need never be made.
+
+A **counting Bloom filter** keeps small counters in place of bits: an
+add raises the counters a hash picks, and the estimate of a hash is the
+least of its counters. Other hashes can share a counter and raise it,
+never lower it, so an estimate can overstate a key's rows but never
+understate them.
+
+### The whole in one picture
+
+```
+ TessLimit  ── bound n ──▶  TessSort  (first key: count(*) DESC)
+                               │ each time it reads its child: the
+                               │ bound, and whether the count is its
+                               │ only key
+                               ▼
+                            TessAgg   (its conditions met)
+  ─────────────────────────────────────────────────────────────────
+  1. as always     group the rows; when the groups pass a share of
+                   the rows read, drop the table and rescan the input
+  2. first pass    keys only:
+                     each row's hash of its keys' values
+                       ──▶ one filter: add (twice where the table
+                           foretells a floor of 1, counters else)
+                     rows whose hash is sampled, 1 in 128
+                       ──▶ the node's table, counting rows
+                   floor = the n-th greatest count of the sample
+                   (1 and the count the only key: 2, with n fillers)
+                   drop the sample, rescan the input
+  3. second pass   each row's hash ──▶ the filter, if the floor needs it
+                   below the floor: the row is dropped
+                   the rest: the grouping as always
+```
+
+The conditions, what `EXPLAIN` shows and the answer the node keeps are
+the spec's requirements "The groups of a top-N by count" and "The
+groupings a top-N by count may read twice". The filters are the module
+`counts` of `relhash`: its documentation holds their layout and rules,
+and the design of `relhash` how they are built. Under `VERBOSE` the
+node names the filter it kept, `Floor Counters` or `Floor Keys Met
+Twice`, with the most bytes it took, so that a test sees which it was.
+The filter is in the node's memory, counted in `Memory Usage` and in
+the memory its spill weighs, so that the groups and the filter stay
+within `hash_mem` together.
+
+### The floor is exact
+
+The sample's counts are exact: its rows go through the node's own
+table, which compares keys, not hashes. Let F be the n-th greatest
+count of the sample. Then n groups have at least F rows, so the n-th
+greatest count of all groups is at least F, and every group the sort
+can return, the ties at the bound among them, has at least F rows. A
+row that the filter puts below F belongs to a group of fewer than F
+rows, since a filter never understates. So no group the answer may
+hold is dropped, and a group kept has every row of its own, since the
+filter answers the same for all rows of one key.
+
+The table the node built before it switched holds exact counts of the
+rows read so far, never more than a group's rows in all, so its n-th
+greatest count is a floor too, by the same argument; the node takes
+the greater of the two. It is the higher where the sample, a 128th of
+the keys, holds none of the few largest groups. With fewer than n
+groups in the sample and in the table, the floor is 1, which drops
+nothing; where the groups are many, as the switch requires, a 128th of
+them is far more than n.
+
+- **Refused: a sample keyed by hashes alone.** It would merge two keys
+  that share a hash, count them as one, and could raise F past a group
+  of the answer. Collisions in the filters only keep a row that could
+  have been dropped, never the reverse.
+
+### One filter of two, by the floor foretold
+
+The filter of counters answers a floor well above the rows other keys
+put on its counters, and stops at 255; the filter of keys met twice
+answers whether a key has more than one row, the floor of 2, where the
+counters of a large input are too crowded to tell. With N rows and C
+counters, two counters a row, a counter holds 2N/C rows of other keys
+on average: over Q33's 100 M rows, 32 MB of counters hold six, and a
+key of one row reads below a floor of 2 only where one of its counters
+has no other key, one row in 200. The design of `relhash` shows both
+filters on an example.
+
+The second pass consults the filter only where it can drop rows: the
+filter of keys met twice for a floor of 2 or more, the counters where
+the floor is at least four times their load. Below four times the
+load, a counter holds too many rows of other keys to drop many. The
+four was kept as chosen: no floor counted lay between one and four
+times the load. Where the filter cannot drop rows, the node gives the
+floor up and groups in one pass from a rescan, its input read a third
+time.
+
+The node sizes the counters at 32 MB or an eighth of `hash_mem`,
+whichever is less, and the filter of keys met twice for the keys the
+switch predicts, from the share of groups to rows it saw and the rows
+of the input, within a quarter of `hash_mem`; past that it takes the
+quarter and marks more keys of one row.
+
+The filter of keys met twice costs more, as it is larger: on one core
+of an M5 Pro an add takes 31 cycles a row and a probe 30 at the 512 MB
+of Q33's 100 M keys, 28 and 26 at 128 MB, against 12 for either on
+32 MB of counters, with the blocks of a batch asked of memory first.
+So the first pass keeps one filter, chosen by the table at the switch:
+the filter of keys met twice where the n-th greatest count among its
+groups is 1 or less, which foretells a low floor, as does a table of
+fewer than n groups, and the counters otherwise. The table's counts are
+exact counts of a part of the input, so a count of 2 or more there is
+a floor of 2 or more for the whole, and most often far more, which the
+counters answer. Where the guess is wrong, the filter kept drops fewer
+rows: the counters none under a floor of 2, the filter of keys met
+twice only the keys of one row under a higher floor; and the answer is
+the same.
+
+- **Refused: both filters where the floor is foretold low.** The
+  counters' adds then serve no probe: Q33's floor of 2 is below four
+  times their load, so its second pass never reads them, and their
+  adds took 6 per cent of its time.
+- **Refused: 8 MB of counters.** Q16 took 3 per cent fewer cycles, but
+  the counters answer a floor of 255, at four times their load, over
+  250 M rows at 8 MB and over a thousand million at 32 MB.
+
+### Fillers where the floor is 1
+
+When fewer than n groups of the sample have more than one row, the
+floor is 1 and drops nothing. Q33 is such a case. Where the count is
+the sort's only key, the node takes 2 as the floor and keeps, beside
+the rows the filter of keys met twice marks, the first n rows it does
+not. A key not marked has one row, so each such row is a group of its
+own, and all of them tie at 1. Every group of more rows is kept, and
+the n fillers make up the rest of the answer, which may be any groups
+of one row. With a further key of the sort, ties at 1 are ordered by
+it, so no filler can be chosen: the floor stays 1, and the node groups
+in one pass from a rescan, having paid the first pass for nothing.
+The share of groups to rows that the switch asks makes this rare.
+
+### Keys of words, clauses of a fixed length
+
+A pass reads every key of every row, and a key of a string costs far
+more to read than to group. A count read each query's keys alone, as a
+pass would, and compared two such reads with the query in one pass, in
+cycles: Q33, keyed by `WatchID` and `ClientIP`, 0.07; Q36, by
+`ClientIP`, 0.20; Q16, by `UserID`, 0.24; but Q19, with `SearchPhrase`
+among its keys, 0.53, Q34 by `URL` 0.85, Q17 0.88, Q15 1.27 and Q13
+1.34. Two reads of a string key leave little or nothing for the
+filters, and the share of groups to rows does not tell those queries
+apart: Q34 and Q16 have some 18 groups in 100 rows each. So the node
+takes the passes only where every key is a word, of the kinds the
+spec lists.
+
+A pass also reads the columns of the clauses below the node, for every
+row. Q31 and Q32 group by words, but under `SearchPhrase <> ''`: each
+pass decompressed and compared the strings again. The floor left 2.9
+and 0.6 per cent of their 13.2 M filtered rows, and still the two
+passes took 1.32 and 1.18 times the cycles of one; Q32's profile puts
+the reads of `SearchPhrase` first and the filter at 5 per cent. So the
+planner takes the passes only where every column that the keys and the
+clauses below the node read has a fixed length, a key computed from a
+string as well as a clause over one: a value of variable length, a
+string or a `numeric`, costs a pass more than the groups it drops save.
+
+- **Refused: keys of strings and of dictionaries.** Their hashes are
+  the dictionary's, which the first pass would have to make without
+  numbering a value, and two reads of a string key cost more than
+  their table saves.
+
+### The hash of a row is the hash of its keys' values
+
+With keys of words alone, the table's own hash of a row's keys is a
+hash of their values: the grouping keeps integers, dates, times,
+timestamps, booleans and money as words, whose equality is the words',
+and hashes them in key order with `NULL` as a value of its own. The
+first pass computes that hash without the table's index; the second
+pass computes it for every row before it drops any. No dictionary
+takes part.
+
+The node hands the filter the hashes of a batch made 64 bits wide,
+and chooses the sample by them. It copies every row's hash and tests
+every row for the sample in plain loops, which the compiler turns into
+vector instructions, and keeps the selected rows by their mask after.
+
+The hash is 32 bits, so past some 10^5 keys two keys share one now and
+then, and a key of one row is marked by another of the same hash:
+over Q33's 100 M keys some 2 per cent more, beside the filter's own one
+or two. A collision only keeps a row, so the answer is the same.
+
+- **Refused: a walk of the selected rows, row by row.** It took a fifth
+  of Q16's time; the plain loops took Q16 from 10.91 to 8.39 G cycles,
+  and Q33 from 27.95 to 23.79 with one filter.
+
+### The node switches while it runs
+
+The planner's estimate of the groups of a Parquet table, or of a table
+not analyzed, can be far off, so the node does not decide from it. It
+groups as always, and once the records of its groups take a 64th of
+`hash_mem`, not the index the planner's estimate sized, it compares
+the groups it has made with the rows it has read: past one group in
+eight rows it drops the table and takes the two passes; below it, or
+with no bound given, it goes on in one pass and never checks again. A
+grouping of few groups pays nothing. A grouping that switches pays the
+rows it read before the switch once more. The eighth follows deltax,
+an extension of PostgreSQL that takes such passes for keys of strings
+past one group in eight rows, and for keys of integers past nine in
+ten. Tied to `hash_mem`, the switch is reached by the suites and the
+random queries under a small `work_mem`, as the spill is.
+
+- **Refused: the planner's estimate.** It would gate the queries the
+  passes are for on statistics a Parquet table often lacks; the plan
+  stays the same, with no cost of the passes, and the node decides.
+- **Refused: a count of rows read.** A suite or a random query would
+  need millions of rows, or a setting for tests, to reach it.
+- **Refused: the filters during the first, normal pass.** They would
+  cost every grouping under a bound an add a row, and the rows before
+  the switch must be read again in any case.
+- **Refused: one group in sixteen rows.** It takes in Q36, keyed by
+  `ClientIP` and three expressions of it, whose groups are a tenth of
+  the rows where it switches. Its floor came out at 2250, which the
+  counters take as 255; 27 M of its 100 M rows passed, in groups of
+  hundreds of rows, and the query took 1.12 times the cycles of one
+  pass. A floor past 255 would drop more of them.
+
+### The input is read again
+
+The node rescans its child for each pass, as it does on a rescan. The
+Parquet source makes a column only when a consumer asks for it, so the
+first pass reads the keys' columns alone; the heap source deforms the
+rows anyway. The node takes the passes only where its child is a
+`TessHeapScan` or a `TessParquetScan`, under a `TessFilter` or not,
+and nothing below it is volatile, so that each pass reads the same rows
+under the query's snapshot or the same files. A join below would cost
+too much to read three times, and another source of rows makes no
+promise of the same rows on a rescan. A Parquet file replaced while
+the query runs is found at the next pass, as a rescan finds it, by the
+error of a changed file: a single pass would have read the old file to
+its end.
+
+A sample holds a 128th of the groups. If it would pass `hash_mem` the
+node gives the floor up and groups in one pass from a rescan.
+
+### When the passes keep the core's answer
+
+The planner writes into the plan's data whether the node may take the
+passes, with the index of `count(*)` among its aggregates; the spec
+lists the conditions. Each one keeps an error or a row of the core:
+
+- The second pass neither computes the arguments of a dropped row nor
+  steps a transition with them, so an aggregate that can fail there,
+  as `sum` of `float8` past its range or any aggregate through the
+  core's functions, would no longer raise the core's error. The node
+  takes `count` of anything, `min` and `max` of the types the spec
+  lists and `sum` and `avg` of integers, each of a column or a
+  constant, and checks again that each state is one it folds itself,
+  a word or a sum state of integers.
+- An expression over a group, as `1 / k` in a sort, is computed only
+  for the groups kept, so it too must be absent: the outputs are the
+  keys, the aggregates and constants.
+- `HAVING` can drop groups of the n largest, so the n-th group the
+  sort sees may have fewer rows than the floor, and a group it would
+  return could have been dropped.
+- A `FILTER` on the sort's count would count other rows than the
+  filter does, and break the floor.
+- Grouping sets make several groupings of one input, each of its own
+  largest groups; a stage of a parallel plan reads its rows in another
+  order on each rescan, and its counts are a part of each group's.
+- The keys are computed for every row in both passes, so a key that
+  fails fails as in the core.
+- A value of a Parquet column that only a dropped row would have asked
+  for is never made, so its check of UTF-8 or of a length raises
+  nothing: the source promises its values only where a consumer asks,
+  as when a filter drops the row.
+
+### How the bound reaches the node
+
+`TessSort` and `TessAgg` are nodes of one module. When the sort is
+begun over a child that is `TessAgg`, it asks the node whether its
+output column of the sort's first key is that `count(*)` and the order
+descending. Then, each time the sort reads its child, the first time
+and each time again, after a rescan or a bound grown past the one it
+used, it hands the node its bound, or none, and whether the count is
+its only key, through a call of `nodes/internal.h`. A rescan of the
+node rebuilds its groups with the bound last handed.
+
+- **Refused: an optional callback of `TessNode` in the C API.** No
+  node of another module needs it, and a callback is a boundary to
+  keep.
+- **Refused: the bound written into the plan by the planner.** The
+  bound of a `LIMIT` with a parameter is known only at run time, and
+  the executor already carries it.
+
+### What it gained
+
+Counted on an Apple M5 Pro with PostgreSQL 19 built for release, by
+`pg_pmu`, cycles deciding, over ClickBench's `hits.parquet` serially
+with a `work_mem` of 2 GB, five readings a query; the runs are kept
+under `docs/benchmarks/`, which lists them. Cycles in billions, one
+pass against the two, and pg_duckdb's in one thread:
+
+- Q33: 61.25 against 23.86, 0.39; pg_duckdb 32.62
+- Q16: 11.32 against 8.39, 0.74; pg_duckdb 6.83
+
+Every other query of the top-N form keeps one pass: Q31 and Q32 by
+their clauses, Q36 by its share, and those of strings by their keys.
+They and the queries sorted by a distinct count took 0.99 to 1.02 of
+the cycles they took before, Q36 1.00 to 1.04 in three runs, with the
+same instructions but for the smallest queries, whose readings spread
+by a per cent; the groupings of `bench/pg`'s families took the same
+instructions. Of what is left, the second filter's adds and probes are
+a third of Q33's time, waiting on memory, and the counters three
+tenths of Q16's.
+
 ## What we decided not to do
 
 - **Dates and times.** `timestamp` plus a month clamps the day and
@@ -408,6 +730,15 @@ Past either bound the grouping is the core's.
   merge of records over words of flags
 - `bench/pg/aggfold.sql`: the family of benchmarks of the fold and of
   more than 64 aggregates
+- `nodes/agg_planner.c`: whether a node may take the two passes of a
+  top-N by count, its functions of the floor
+- `nodes/agg_group.c`: the watch, the switch, the passes, the sample,
+  the floor and the drops, its functions of the floor and the drain
+- `nodes/agg.c`: the bound handed by the sort, and what EXPLAIN shows
+  of the floor
+- `nodes/sort.c`, `nodes/internal.h`: the hand-over of the bound from
+  the sort to its child grouping
+- `crates/relhash/src/table/counts.rs`: the filters of counts
 
 ## Tests
 
@@ -429,6 +760,16 @@ Past either bound the grouping is the core's.
   `TessAgg`.
 - `test/sql/coverage.sql`: 65 sums of different expressions in the
   node.
+- `test/sql/agg.sql`, the section of a top-N by count past a floor:
+  each query against the same with Tessera off, with what `EXPLAIN
+  (ANALYZE, VERBOSE)` shows of the floor and the filter kept; keys of
+  each word, `NULL` keys, ties at the bound and an offset, a floor past
+  255, groups of one row and the fillers, a bound at run time and
+  rescans, and every condition that keeps one pass, with the errors a
+  floor would hide; `test/sql/parquet_copy.sql`: the passes over a
+  Parquet table, and one pass under its source's clause over text.
+- `tools/tessera-crosscheck`: random queries that sort a grouping by
+  its count first and descending under a bound.
 - `crates/tessera-kernels/src/accumulate.rs` and
   `crates/tessera-capi/tests/table.rs`: the merge of 0, 63, 64, 65,
   127, 128 and 130 states, flags set and clear in each word, payloads

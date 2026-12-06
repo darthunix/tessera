@@ -1127,6 +1127,83 @@ requires; the calls over a shared filter, or one filled together, take
 a pointer and check that the words are aligned to 8, since they read
 them as atomic words.
 
+## The filters of counts
+
+A grouping that keeps only its n largest groups by count, as under
+`ORDER BY count(*) DESC LIMIT n`, need not make a group for every key:
+a key with fewer rows than the n-th group can never be returned. A
+first pass over the rows can learn which keys may have many rows
+without a table, by adding each row's hash to a filter; a second pass
+then asks the filter of each row's hash and drops the rows of the keys
+below a floor. The module
+[`counts`](../../../crates/relhash/src/table/counts.rs) keeps two such
+filters over memory the caller gives; its documentation holds their
+layout, their sizes, the most each counts and their rules. Tessera's
+aggregation takes them as the design of `aggregate` tells.
+
+Both filters can overstate a count but never understate it: other
+hashes that fall on the same places only add, never take away. So a
+row a filter drops has fewer rows of its hash than the floor, and a
+grouping that drops it keeps its answer. A row a filter keeps that it
+could have dropped costs only a group made in vain.
+
+**The filter of counters** is a counting Bloom filter: a hash raises
+two small counters of one block, and its estimate is the lesser. Over
+100 rows and 64 counters, two of them a row, a counter holds some
+three rows of other hashes, so it answers floors well above that, as
+the tenth group of a query whose largest groups have thousands of
+rows.
+
+**The filter of keys met twice** answers the floor of 2, where the
+counters of a large input are too crowded to tell a key of one row
+from one of two. A hash picks a unit of two blocks and the same two
+bits in each:
+
+```
+ hash h, its unit, its bits a and b
+
+ first add of h:   a, b not both set in the first block
+                   ──▶ set a, b in the first block
+ second add of h:  a, b both set in the first block
+                   ──▶ set a, b in the second block: h is marked
+ a probe of h:     a, b both set in the second block ──▶ 2 or more
+```
+
+A hash added twice is always marked, as bits are never cleared. A
+hash of one row is marked only where other hashes set its bits first,
+one or two in a hundred at the bits a key the module's sizing gives.
+
+A row touches one block of the filter of counters, one line of 64
+bytes, and one unit of the filter of keys met twice, two such lines,
+the second read only where the first holds both bits. A batch's places
+are asked of memory first, as the table's probes ask for their
+buckets, a line a row; a filter past the caches costs a miss a row
+otherwise. On one core of an M5 Pro an add takes 31 cycles a row and a
+probe 30 over a filter of keys met twice of 512 MB, and 12 each over
+32 MB of counters; the asks save some 30 per cent of each. The hash is
+mixed by the finalizer of SplitMix64 before it picks a place, so that
+a caller's hash whose high bits follow its own buckets does not crowd
+a block.
+
+- **Refused: the filters in the C of the caller.** The crate holds the
+  proofs and the model tests of its other filter, and the proofs of
+  "never below the adds" and "a key added twice is marked" are short
+  here. They are rules of a filter, not of SQL: the crate keeps no
+  rule of grouping, of which keys a caller hashes or of the floor.
+- **Refused: one filter of counters large enough for a floor of 2.**
+  Eight counters a row, a gigabyte over 100 M rows, mark 3.3 per cent
+  of the keys of one row; the bits mark fewer in half the memory.
+- **Kept: the hash mixed twice a row.** Each add and probe mixes a
+  row's hash once to ask for its place and again to use it. Keeping
+  the first mix would save a few instructions a row, small beside the
+  miss a row of a filter past the caches.
+
+The proofs by Kani show, for every hash and every size within their
+bounds, that the places of a hash lie within its filter, that a
+counter never falls below the adds of its hash, that a hash added
+twice is marked, and that the sizes the module gives are sizes its
+calls take.
+
 ## The marks of a RIGHT or FULL join
 
 A RIGHT join returns every row of its build side, the side the table
@@ -1583,6 +1660,8 @@ interfaces it touched.
   shared and filled together
 - `crates/relhash/src/table/marks.rs`: the marks of a RIGHT or
   FULL join and their walk
+- `crates/relhash/src/table/counts.rs`: the filters of counts, their
+  sizes, adds and probes
 - `crates/relhash/src/table/loom/`: the memory of the loom model,
   the model table the models of the phases and the rounds run over,
   and the models of the table, the filter and the marks under several
@@ -1656,6 +1735,16 @@ interfaces it touched.
   (`.github/workflows/fuzz.yml`), and for longer when started by hand.
 - `crates/tessera-capi/tests/table.rs` and `test/sql/table.sql`: the
   calls through Tessera's C API.
+- `crates/relhash/src/table/tests/counts.rs`: the mix and the places
+  of a hash against the documented layout, estimates never below the
+  adds, probes under each floor, keys of one row marked rarely, sizes
+  and wrong sizes; the proofs of the filters of counts in `proofs.rs`;
+  `crates/tessera-capi/tests/counts.rs`: their C entry points against
+  the crate's calls.
+- The benchmark `count_filters` of `tessera-bench` counts the add and
+  the probe a row of each filter at the sizes of three ClickBench
+  queries, beside a reference that adds row by row without asking for
+  the blocks first.
 - The benchmarks `table_int32` and `table_large` of `tessera-bench`
   count the instructions and cycles of append, probe and find-or-insert;
   `table_large` also those of the Bloom filter's check.
