@@ -26,6 +26,10 @@ parquet.workspace = true
 # the source and the filter match a string by one rule.
 tessera-kernels.workspace = true
 
+# The model of the reservation of ranges that processes share.
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
 [dev-dependencies]
 # The decoder the module snappy is checked against.
 snap.workspace = true
