@@ -117,6 +117,19 @@ from the share of groups to rows it saw and the rows of the input,
 within a quarter of `hash_mem`; past that it takes the quarter and
 marks more keys of one row.
 
+The second filter costs more than the counters, as it is larger:
+on one core of the M5 Pro an add takes 31 cycles a row and a probe 30
+at the 512 MB of Q33's 100 M keys, 28 and 26 at 128 MB, against 12 for
+either on 32 MB of counters (run `compare-McwaTc`; the asks of a
+batch's blocks save some 30 per cent of each). So the first pass adds
+to the second filter only where the table at the switch foretells a
+low floor: where the n-th greatest count among its groups is 1. Its
+counts are exact counts of a part of the input, so a count of 2 or
+more there is a floor of 2 or more for the whole, and most often far
+more, which the counters answer. Where the guess is wrong and the floor
+comes out low without the second filter, the counters drop fewer rows,
+and the answer is the same.
+
 - **Refused: one filter of counters large enough for a floor of 2.**
   deltax keeps eight counters a row for its Q32, a gigabyte over 100 M
   rows, to mark 3.3 per cent of the keys of one row; the bits mark
@@ -133,6 +146,23 @@ all of them tie at 1. Every group of more rows is kept, and the n
 fillers make up the rest of the answer, which may be any groups of one
 row. With a further key of the sort, ties at 1 are ordered by it, so
 no filler is chosen, and the floor stays 1.
+
+### Keys of words alone
+
+A pass reads every key of every row, and a key of a string costs far
+more to read than to group. The count of step 1 of the measurement
+plan read each query's keys alone, as a pass would, and compared two
+such reads with the query today, in cycles: Q33, keyed by `WatchID` and
+`ClientIP`, 0.07; Q36, by `ClientIP`, 0.20; Q16, by `UserID`, 0.24;
+Q32 and Q31, by integers among the rows of a clause on `SearchPhrase`,
+0.60 and 0.70; but Q19, with `SearchPhrase` among its keys, 0.53, Q34
+by `URL` 0.85, Q17 0.88, Q15 1.27 and Q13 1.34. Two reads of a string
+key leave little or nothing for the filters, and the share of groups
+to rows does not tell those queries apart: Q34 and Q16 have some 18
+groups in 100 rows each. So the node takes the passes only where every
+key is a word: an integer, a date, a time or a boolean. Q19 would gain
+some 35 per cent by the count and is left for a cheaper hash of
+strings.
 
 ### The hash of a row is the hash of its keys' values
 
@@ -200,24 +230,25 @@ The planner writes into the plan's data whether the node may take the
 passes, with the index of `count(*)` among its aggregates. It may where
 it groups with `GROUP BY` and no grouping sets, has no `HAVING`, is not
 a stage of a parallel plan, its child is as above, its keys and its
-child hold no volatile function, its outputs are its keys, its
-aggregates and constants, the `count(*)` the sort reads has no `FILTER`,
-and each aggregate cannot fail on a row the second pass drops: `count`
-of anything, `min` and `max`, `sum` and `avg` of `smallint`, `integer`
-and `bigint` and of `numeric` of a declared precision, each of a column
-or a constant, with no `FILTER` or one of columns and constants that
-cannot fail, `DISTINCT` or not. The second pass neither computes the
-arguments of a dropped row nor steps a transition with them, so an
-aggregate that can fail there, as `sum` of `float8` past its range or
-any aggregate through the core's functions, would no longer raise the
-core's error. An expression over a group, as `1 / k` in a sort, is
-computed only for the groups kept, so it too must be absent. A `FILTER`
-on the sort's count would count other rows than the filters do, and
-break the floor. The keys are computed for every row in both passes, so
-a key that fails fails as in the core. A value of a Parquet column that
-only a dropped row would have asked for is never made, so its check of
-UTF-8 or of a length raises nothing: the source promises its values only
-where a consumer asks, as when a filter drops the row.
+child hold no volatile function, every key is a word, its outputs are
+its keys, its aggregates and constants, the `count(*)` the sort reads
+has no `FILTER`, and each aggregate cannot fail on a row the second pass
+drops: `count` of anything, `min` and `max`, `sum` and `avg` of
+`smallint`, `integer` and `bigint` and of `numeric` of a declared
+precision, each of a column or a constant, with no `FILTER` or one of
+columns and constants that cannot fail, `DISTINCT` or not. The second
+pass neither computes the arguments of a dropped row nor steps a
+transition with them, so an aggregate that can fail there, as `sum` of
+`float8` past its range or any aggregate through the core's functions,
+would no longer raise the core's error. An expression over a group, as
+`1 / k` in a sort, is computed only for the groups kept, so it too must
+be absent. A `FILTER` on the sort's count would count other rows than
+the filters do, and break the floor. The keys are computed for every row
+in both passes, so a key that fails fails as in the core. A value of a
+Parquet column that only a dropped row would have asked for is never
+made, so its check of UTF-8 or of a length raises nothing: the source
+promises its values only where a consumer asks, as when a filter drops
+the row.
 
 ### How the bound reaches the node
 
@@ -282,7 +313,12 @@ of each query by pg_pmu, `cargo clickbench run --counters --tries 5
 --workers 0 --work-mem 2GB` over `hits.parquet`, PostgreSQL 19, the
 machine checked idle and the maintainer asked first.
 
-1. **Before code of the node**, the cost of a pass.
+1. **Before code of the node**, the cost of a pass. Counted on
+   2026-12-06: the reads of the keys in `keyscan-20261206` and the
+   queries in `clickbench-GgpANp` (Q34 and Q36 from the record of
+   2026-12-03, past the run's deadline); the filters in
+   `compare-McwaTc`. What they show is in "Keys of words alone" and
+   "Two filters for two kinds of floor".
    - The scan of each query's keys alone, made into values, against
      the query, for Q10, Q13, Q15, Q16, Q17, Q19, Q31 to Q38 and Q40:
      the query's own clauses and one more that computes every key and

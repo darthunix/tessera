@@ -29,7 +29,7 @@ request before it is ready.
       a row on one thread, with and without the asks of a batch.
       Check: `cargo test --locked -p relhash`; `cargo kani -p relhash
       --harness <each harness>`; `.github/scripts/check-trust.sh`
-- [ ] 2.2 Count, at the method of the plan, step 1 of the measurement
+- [x] 2.2 Count, at the method of the plan, step 1 of the measurement
       plan: the scans of the keys made into values, and the filters'
       benchmark at the sizes of Q33, Q19 and Q34; write the counts and
       the queries that can gain into the design. If none can, stop
