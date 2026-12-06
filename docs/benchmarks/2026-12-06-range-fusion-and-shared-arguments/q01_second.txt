@@ -1,0 +1,5 @@
+ Execution PMU: instructions=16266958475 cycles=2522296591
+ Execution PMU: instructions=16266877631 cycles=2559154839
+ Execution PMU: instructions=16266886498 cycles=2514943053
+ Execution PMU: instructions=16266887244 cycles=2540866211
+ Execution PMU: instructions=16266875996 cycles=2535909445

@@ -7,6 +7,13 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-06, range fusion and shared arguments of
+  aggregates](2026-12-06-range-fusion-and-shared-arguments/README.md):
+  two hypotheses of [hypotheses.md](../hypotheses.md) bounded from
+  above by pairs of queries over TPC-H's `lineitem` at scale factor 1,
+  cycles and instructions by pg_pmu, one process; range fusion at most
+  2.9 % of Q6's cycles, a shared product at most 8.6 % of Q1's; Apple
+  M5 Pro, PostgreSQL 19rc2.
 - [2026-12-06, matching without regard to case in batches,
   `regexp-case-insensitive`](2026-12-06-regexp-case-insensitive/README.md):
   the family `regexp`'s ten cases of `~*`, `regexp_like`, `regexp_match`
