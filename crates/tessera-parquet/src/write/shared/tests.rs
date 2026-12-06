@@ -29,8 +29,8 @@ fn a_range_at_the_edge_of_the_format() {
 fn the_size_of_a_piece() {
     assert_eq!(Shared::size(0), Some(33));
     assert_eq!(Shared::size(10), Some(43));
-    assert_eq!(Shared::size(usize::MAX - 33), Some(usize::MAX));
-    assert_eq!(Shared::size(usize::MAX - 32), None);
+    assert_eq!(Shared::size(PATH_LIMIT), Some(33 + PATH_LIMIT));
+    assert_eq!(Shared::size(PATH_LIMIT + 1), None);
     assert_eq!(Shared::size(usize::MAX), None);
     let shared = Shared::new(7, 8, 9);
     assert_eq!((shared.device, shared.inode, shared.path_len), (7, 8, 9));

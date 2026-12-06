@@ -731,7 +731,8 @@ RESET tessera.enable;
 
 -- spec: parquet-copy/A table, a partitioned table and row security
 -- Under costs that make small plans parallel: a table, a query of a
--- partitioned table and a table whose policy shows half of its rows,
+-- partitioned table, a query whose Gather carries a subquery the backend
+-- runs once, and a table whose policy shows half of its rows,
 -- each with the backend taking part and not, and the query with Tessera
 -- on, its Append then over Tessera's scans, whose model keeps the scan
 -- of a small table serial; each statement's count of rows and
@@ -788,6 +789,7 @@ SET tessera.enable = off;
 SET parallel_leader_participation = off;
 SELECT written('par') AS par_alone;
 SELECT written('(SELECT * FROM ppar)') AS ppar_alone;
+SELECT written('(SELECT * FROM par WHERE a > (SELECT avg(a) FROM par))') AS initplan_alone;
 SET ROLE parquet_copy_writer;
 SELECT written('rpar') AS rpar_alone;
 SELECT count(*) AS shown FROM copied_csv;
@@ -833,9 +835,9 @@ SELECT count(*) AS gone FROM gone_back;
 
 -- spec: parquet-copy/An error or a cancel in a worker
 -- A value a worker refuses, the backend not taking part: 22008, the
--- column named and no row; the target as it was, no temporary file and
--- no writer alive. The cancel and the file replaced are
--- parquet_cancel's.
+-- column named and no row; then the same caught by a block of PL/pgSQL.
+-- After both the target as it was, no temporary file and no writer
+-- alive. The cancel and the file replaced are parquet_cancel's.
 CREATE TABLE late (d date);
 INSERT INTO late SELECT date '2000-01-01' + i FROM generate_series(1, 999) i;
 INSERT INTO late VALUES ('infinity');
@@ -847,6 +849,13 @@ SET tessera.enable = off;
 SET parallel_leader_participation = off;
 COPY late TO :'late_file' (FORMAT parquet);
 \echo :SQLSTATE
+DO $$
+BEGIN
+    EXECUTE format('COPY late TO %L (FORMAT parquet)',
+                   current_setting('copy.dir') || '/late.parquet');
+EXCEPTION WHEN datetime_field_overflow THEN
+    RAISE NOTICE 'caught %', SQLSTATE;
+END $$;
 RESET parallel_leader_participation;
 RESET tessera.enable;
 SELECT parallel FROM parquet_test_copy();

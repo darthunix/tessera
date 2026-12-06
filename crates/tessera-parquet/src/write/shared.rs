@@ -29,6 +29,11 @@ pub const START: u64 = 4;
 /// signed 64 bits.
 pub const LIMIT: u64 = i64::MAX as u64;
 
+/// The longest path a piece names, Linux's `PATH_MAX`: a longer one opens
+/// on no system the copy runs on, and a worker bounds by it the length it
+/// reads from shared memory.
+pub const PATH_LIMIT: usize = 4096;
+
 /// The head of the shared piece, which the path follows.
 #[repr(C)]
 #[derive(Debug)]
@@ -66,9 +71,10 @@ impl Shared {
     }
 
     /// The bytes of a piece whose path has `path_len` bytes: the head,
-    /// the path and its zero byte; none where they do not fit a `usize`.
+    /// the path and its zero byte; none for a path longer than
+    /// [`PATH_LIMIT`].
     pub fn size(path_len: usize) -> Option<usize> {
-        size_of::<Shared>().checked_add(path_len)?.checked_add(1)
+        (path_len <= PATH_LIMIT).then(|| size_of::<Shared>() + path_len + 1)
     }
 
     /// Reserves a range of `len` bytes, and gives its first byte.

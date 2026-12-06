@@ -176,12 +176,12 @@ The new node:
 
 **The node's id.** The core keys the shared memory of nodes and their
 counts by `plan_node_id`, which the planner gives and does not keep the
-last of. After `ExecutorStart`, the backend walks the plan's states,
-those of the subplans included, through the core's walker, and gives
-the node an id one past the largest; the first call of the `Gather`,
-which sends the plan to the workers, comes after. A plan the executor
-pruned at its start has no state and may hold that id; it asks for no
-shared memory, so the id names one node there.
+last of. Before `ExecutorStart`, the backend walks the plan's nodes and
+those of its subplans and gives the node an id one past the largest.
+The walk is over the plan, not over the executor's states: a node the
+backend prunes at its start has no state there, and a worker, which
+prunes on its own, may still run it and look up its shared memory by
+its id.
 
 **The order of the start.** `ExecutorStart` begins the node; then the
 backend makes the temporary file and hands its path, device and inode
@@ -305,8 +305,9 @@ kept whole where it cannot be cut, so it may pass the 1 GiB of one
 value of PostgreSQL. The node sends a tail in pieces of at most 32 KiB,
 each one `bytea`, and the merger in Rust joins them in memory of its
 own, so no joined tail is a value of PostgreSQL. A tail past the
-footer's 4 GiB raises `54000` at the piece that passes it; pieces that
-do not join into `tail_len` bytes in order are an internal error.
+footer's 4 GiB raises `54000` at its first piece, which carries
+`tail_len`; pieces that do not join into `tail_len` bytes in order are
+an internal error.
 
 ```
  offset  size  field

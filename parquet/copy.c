@@ -754,24 +754,57 @@ make_merger(TupleDesc desc)
 	return file;
 }
 
-/* The largest id of a node of the plan's states. */
-static bool
-largest_id(PlanState *planstate, void *context)
+/*
+ * The largest id of a node of the plan, -1 for none. The plan's nodes,
+ * not its states: a node the backend prunes at its start has no state
+ * there, and a worker may still run it.
+ */
+static int
+largest_id(Plan *plan)
 {
-	int		   *largest = context;
+	List	   *children = NIL;
+	int			largest;
 
-	*largest = Max(*largest, planstate->plan->plan_node_id);
-	return planstate_tree_walker(planstate, largest_id, context);
+	if (plan == NULL)
+		return -1;
+	largest = Max(plan->plan_node_id,
+				  Max(largest_id(plan->lefttree), largest_id(plan->righttree)));
+	switch (nodeTag(plan))
+	{
+		case T_Append:
+			children = ((Append *) plan)->appendplans;
+			break;
+		case T_MergeAppend:
+			children = ((MergeAppend *) plan)->mergeplans;
+			break;
+		case T_BitmapAnd:
+			children = ((BitmapAnd *) plan)->bitmapplans;
+			break;
+		case T_BitmapOr:
+			children = ((BitmapOr *) plan)->bitmapplans;
+			break;
+		case T_SubqueryScan:
+			children = list_make1(((SubqueryScan *) plan)->subplan);
+			break;
+		case T_CustomScan:
+			children = ((CustomScan *) plan)->custom_plans;
+			break;
+		default:
+			break;
+	}
+	foreach_ptr(Plan, child, children)
+		largest = Max(largest, largest_id(child));
+	return largest;
 }
 
 /*
  * Runs a plan that qualifies into a new file at the target, written in
- * parallel, and returns its rows. The write node goes under the Gather;
- * after ExecutorStart the backend makes the temporary file, writes its
- * first four bytes, hands the file to its node, and gives the node an id
- * one past the largest of the plan's, since the core keys the nodes'
- * shared memory by it; the Gather's first call then fills the node's
- * shared piece and starts the workers. The merger takes the tails as
+ * parallel, and returns its rows. The write node goes under the Gather,
+ * with an id one past the largest of the plan's nodes and subplans,
+ * since the core keys the nodes' shared memory by it; after ExecutorStart
+ * the backend makes the temporary file, writes its first four bytes and
+ * hands the file to its node; the Gather's first call then fills the
+ * node's shared piece and starts the workers. The merger takes the tails as
  * they come and writes the footer once every participant is done.
  */
 static uint64
@@ -788,10 +821,14 @@ run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
 	bool		exists;
 	mode_t		mode = 0;
 	int			fd;
-	int			largest = 0;
+	int			largest;
 	struct stat st;
 
 	parquet_write_rewrite((Gather *) plan->planTree, options->compression);
+	largest = largest_id(plan->planTree);
+	foreach_ptr(Plan, subplan, plan->subplans)
+		largest = Max(largest, largest_id(subplan));
+	outerPlan(plan->planTree)->plan_node_id = largest + 1;
 	PushCopiedSnapshot(GetActiveSnapshot());
 	UpdateActiveSnapshotCommandId();
 	desc = CreateQueryDesc(plan, source, GetActiveSnapshot(), InvalidSnapshot,
@@ -822,8 +859,6 @@ run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
 				 errmsg("could not stat file \"%s\": %m", file->temp)));
 	node = outerPlanState(desc->planstate);
 	parquet_write_attach(node, fd, file->temp, (uint64) st.st_dev, (uint64) st.st_ino);
-	(void) largest_id(desc->planstate, &largest);
-	node->plan->plan_node_id = largest + 1;
 
 	ExecutorRun(desc, ForwardScanDirection, 0);
 	last_workers = ((GatherState *) desc->planstate)->nworkers_launched;
@@ -1063,37 +1098,38 @@ not_parallel(const PlannedStmt *plan)
  * copy.
  */
 static PlannedStmt *
-plan_copy(Query *query, const char *source, bool table)
+plan_copy(Query *query, const char *source, bool table, bool *parallel)
 {
 	PlannedStmt *plan;
+	const char *reason = "an ORDER BY";
 	int			nest;
 
-	last_parallel = false;
+	if (query->sortClause != NIL)
+		plan = plan_query(query, source);
+	else
+	{
+		nest = NewGUCNestLevel();
+		if (GetConfigOption("tessera.batch_gather", true, false) != NULL)
+			(void) set_config_option("tessera.batch_gather", "off", PGC_USERSET,
+									 PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+		if (table)
+			(void) set_config_option("parallel_tuple_cost", "0", PGC_USERSET, PGC_S_SESSION,
+									 GUC_ACTION_SAVE, true, 0, false);
+		plan = plan_query(copyObject(query), source);
+		AtEOXact_GUC(true, nest);
+		reason = not_parallel(plan);
+		if (reason != NULL)
+			plan = plan_query(query, source);
+	}
+	/* Kept and reported after the planning, which may run another copy. */
+	*parallel = reason == NULL;
+	last_parallel = *parallel;
+	last_reason = reason;
 	last_workers = 0;
 	last_worker_groups = 0;
 	last_backend_groups = 0;
 	last_pieces = 0;
-	if (query->sortClause != NIL)
-	{
-		last_reason = "an ORDER BY";
-		return plan_query(query, source);
-	}
-	nest = NewGUCNestLevel();
-	if (GetConfigOption("tessera.batch_gather", true, false) != NULL)
-		(void) set_config_option("tessera.batch_gather", "off", PGC_USERSET, PGC_S_SESSION,
-								 GUC_ACTION_SAVE, true, 0, false);
-	if (table)
-		(void) set_config_option("parallel_tuple_cost", "0", PGC_USERSET, PGC_S_SESSION,
-								 GUC_ACTION_SAVE, true, 0, false);
-	plan = plan_query(copyObject(query), source);
-	AtEOXact_GUC(true, nest);
-	last_reason = not_parallel(plan);
-	if (last_reason == NULL)
-	{
-		last_parallel = true;
-		return plan;
-	}
-	return plan_query(query, source);
+	return plan;
 }
 
 /*
@@ -1129,6 +1165,7 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 	Query	   *query;
 	PlannedStmt *plan;
 	uint64		processed;
+	bool		parallel;
 
 	check_stack_depth();
 
@@ -1171,7 +1208,7 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		raw->stmt_len = pstmt->stmt_len;
 	}
 	query = analyze_query(pstate, raw);
-	plan = plan_copy(query, pstate->p_sourcetext, stmt->relation != NULL);
+	plan = plan_copy(query, pstate->p_sourcetext, stmt->relation != NULL, &parallel);
 
 	/*
 	 * The plan reads the table locked, as the core checks it of a table
@@ -1181,7 +1218,7 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		ereport(ERROR,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 				 errmsg("relation referenced by COPY statement has changed")));
-	if (last_parallel)
+	if (parallel)
 		processed = run_in_parallel(plan, pstate->p_sourcetext, stmt->filename, &options);
 	else
 		processed = run_into_file(plan, pstate->p_sourcetext, stmt->filename, &options);

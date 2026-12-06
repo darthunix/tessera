@@ -250,6 +250,22 @@ write_initialize_dsm(CustomScanState *node, ParallelContext *pcxt, void *coordin
 	state->shared = coordinate;
 }
 
+/* Whether st is the regular file the backend made. */
+static bool
+same_file(const WriteState *state, const struct stat *st)
+{
+	return S_ISREG(st->st_mode) && (uint64) st->st_dev == state->device &&
+		(uint64) st->st_ino == state->inode;
+}
+
+pg_noreturn static void
+file_changed(const WriteState *state)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			 errmsg("file \"%s\" was changed while a copy wrote it", state->path)));
+}
+
 /*
  * A worker opens the file the shared piece names: for writing, neither
  * made nor cut, no link followed and no pipe waited on, and the same
@@ -270,19 +286,24 @@ write_initialize_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 	INJECTION_POINT("tessera-parquet-copy-open", (void *) state->path);
 	state->fd = OpenTransientFile(state->path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | PG_BINARY);
 	if (state->fd < 0)
+	{
+		int			error = errno;
+
+		/* Gone, or a link, a directory or another file in its place. */
+		if (lstat(state->path, &st) != 0 || !same_file(state, &st))
+			file_changed(state);
+		errno = error;
 		ereport(ERROR,
 				(errcode_for_file_access(),
 				 errmsg("could not open file \"%s\": %m", state->path)));
+	}
 	state->opened = true;
 	if (fstat(state->fd, &st) != 0)
 		ereport(ERROR,
 				(errcode_for_file_access(),
 				 errmsg("could not stat file \"%s\": %m", state->path)));
-	if (!S_ISREG(st.st_mode) || (uint64) st.st_dev != state->device ||
-		(uint64) st.st_ino != state->inode)
-		ereport(ERROR,
-				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-				 errmsg("file \"%s\" was changed while a copy wrote it", state->path)));
+	if (!same_file(state, &st))
+		file_changed(state);
 }
 
 /* The writer of fragments, made at the first call, owned by a resource. */
@@ -324,7 +345,7 @@ place_body(WriteState *state)
 		size_t		chunk = (size_t) Min(left, (uint64) WRITE_CHUNK);
 		ssize_t		done;
 
-		tess_loop_turn("parquet copy write");
+		tess_loop_turn("parquet copy body");
 		INJECTION_POINT("tessera-parquet-copy-write", (void *) state->path);
 		errno = 0;
 		done = pg_pwrite(state->fd, body, chunk, (off_t) (state->base + body_len - left));
