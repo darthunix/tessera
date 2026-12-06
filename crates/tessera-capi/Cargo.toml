@@ -89,6 +89,10 @@ name = "table_large"
 harness = false
 
 [[bench]]
+name = "count_filters"
+harness = false
+
+[[bench]]
 name = "spill"
 harness = false
 

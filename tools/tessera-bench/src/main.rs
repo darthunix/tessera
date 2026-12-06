@@ -54,7 +54,7 @@ const BENCHES: [&str; 15] = [
 /// The benchmarks a run takes only when `--bench` names them: a case of
 /// theirs takes up to minutes and gigabytes, past a full run's hundred
 /// seconds.
-const LONG: [&str; 2] = ["sort", "table_passes"];
+const LONG: [&str; 3] = ["sort", "table_passes", "count_filters"];
 
 #[derive(Parser, Debug)]
 #[command(

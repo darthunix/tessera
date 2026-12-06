@@ -16,6 +16,10 @@ use crate::error::Kind;
 use super::batch::{check_partitions, partition_of};
 use super::bloom::{place, shift_for, words_within};
 use super::chunks::chunk_fits;
+use super::counts::{
+    self, BLOCK_BYTES, UNIT_WORDS, bits_of, block_of, counter_add, counter_estimate, counters_of,
+    twice_add, twice_estimate,
+};
 use super::header::{
     CHUNK_HEADER, Header, KEY_SLOT, Layout, MAX_KEYS, NRECORDS, Place, RECORD_HEADER,
 };
@@ -387,6 +391,74 @@ fn the_words_of_a_filter_within_a_limit_are_a_filter() {
         assert!(words.is_power_of_two());
         assert!(words == 1 || words * 8 <= limit / 8);
     }
+}
+
+/// The block or unit of any hash lies within a filter of counts of any
+/// size that passes, and its two counters and its two bits lie within
+/// their block, each pair two different places.
+#[kani::proof]
+fn the_places_of_a_hash_lie_within_its_filter_of_counts() {
+    let count: usize = kani::any();
+    if let Ok(shift) = counts::shift_for(count, 0) {
+        kani::cover!(count > 1, "a filter of more than one block");
+        let mixed: u64 = kani::any();
+        assert!(block_of(mixed, shift) < count);
+        let (first, second) = counters_of(mixed);
+        assert!(first < BLOCK_BYTES && second < BLOCK_BYTES && first != second);
+        let (first, second) = bits_of(mixed);
+        assert!(first < 512 && second < 512 && first != second);
+    }
+}
+
+/// An add of another hash never lowers a hash's estimate among the
+/// counters, and an add of the hash raises it by one, up to 255: so from
+/// a filter of zeros, a hash's estimate is never below its adds, or 255.
+#[kani::proof]
+fn a_counter_never_falls_below_the_adds() {
+    let mut counters: [u8; 2 * BLOCK_BYTES] = kani::any();
+    let Ok(shift) = counts::shift_for(2, 0) else {
+        unreachable!()
+    };
+    let hash: u64 = kani::any();
+    let before = counter_estimate(&counters, shift, hash);
+    counter_add(&mut counters, shift, kani::any());
+    let between = counter_estimate(&counters, shift, hash);
+    assert!(between >= before);
+    counter_add(&mut counters, shift, hash);
+    assert!(counter_estimate(&counters, shift, hash) >= between.saturating_add(1));
+}
+
+/// An add of another hash never lowers a hash's estimate among the keys
+/// met twice, and an add of the hash raises it by one, up to 2: so from a
+/// filter of zeros, a hash added twice is always marked.
+#[kani::proof]
+fn a_hash_added_twice_is_marked() {
+    let mut words: [u64; 2 * UNIT_WORDS] = kani::any();
+    let Ok(shift) = counts::shift_for(2, 0) else {
+        unreachable!()
+    };
+    let hash: u64 = kani::any();
+    let before = twice_estimate(&words, shift, hash);
+    twice_add(&mut words, shift, kani::any());
+    let between = twice_estimate(&words, shift, hash);
+    assert!(between >= before);
+    twice_add(&mut words, shift, hash);
+    kani::cover!(between == 1, "a hash added once");
+    assert!(twice_estimate(&words, shift, hash) >= (between + 1).min(2));
+}
+
+/// The bytes of a filter of counters within a limit and the words of a
+/// filter of keys met twice are powers of two of their blocks, within the
+/// limit unless one block is not.
+#[kani::proof]
+fn the_filters_of_counts_within_a_limit_are_filters() {
+    let limit: usize = kani::any();
+    let bytes = counts::counters_within(limit);
+    assert!(bytes.is_multiple_of(BLOCK_BYTES) && (bytes / BLOCK_BYTES).is_power_of_two());
+    assert!(bytes == BLOCK_BYTES || bytes <= limit);
+    let words = counts::twice_within(kani::any(), limit);
+    assert!(words.is_multiple_of(UNIT_WORDS) && (words / UNIT_WORDS).is_power_of_two());
+    assert!(words == UNIT_WORDS || words * 8 <= limit);
 }
 
 /// The marks a reference sets: the record it names, in a word within the

@@ -45,6 +45,14 @@ The benchmark programs:
   it passes. About 0.5 % of absent keys pass, and every batch holds as
   many of them, at the same rows, so the second one too does the same
   work in every call.
+- [count_filters](count_filters.rs) adds batches of 1024 random hashes
+  to the filters of counts of `relhash` and probes them under a floor
+  of 2: a filter of counters of 32 MiB, and filters of keys met twice
+  sized for the keys of ClickBench's Q33, Q19 and Q34, 512, 256 and 128
+  MiB. The hashes come from a ring of 4 Mi, so that every block comes
+  from memory. Each group's `reference` adds the same hashes row by row
+  with no block asked of memory first. A run takes it only when
+  `--bench` names it.
 - [spill](spill.rs) measures the kernels of a spill: a chunk of records
   packed and unpacked (a join's record of int4 values, and a wider one
   of words of 20 bits), a chunk of columns packed and unpacked (4 words,
