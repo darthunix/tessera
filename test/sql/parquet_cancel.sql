@@ -470,9 +470,19 @@ SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries FROM t_target;
 
 -- spec: parquet-copy/An error or a cancel in a worker
 -- A copy in parallel cancelled while a worker writes, through an
--- injection point of its write that cancels the statement: 57014; the
--- target as it was, no temporary file and no writer alive.
+-- injection point of its write that cancels the statement: 57014; then
+-- the temporary file replaced by a rename at an injection point before
+-- each worker opens it: 55000. After each the target as it was, no
+-- temporary file and no writer alive.
 SELECT parquet_test_copy_write(:'parquet_module', 'cancel', NULL);
+\set VERBOSITY sqlstate
+COPY par TO :'target' (FORMAT parquet);
+\set VERBOSITY default
+SELECT parquet_test_copy_write(:'parquet_module', NULL, NULL);
+SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries,
+       parquet_test_writers() AS writers
+FROM t_target;
+SELECT parquet_test_copy_write(:'parquet_module', 'replace', NULL);
 \set VERBOSITY sqlstate
 COPY par TO :'target' (FORMAT parquet);
 \set VERBOSITY default

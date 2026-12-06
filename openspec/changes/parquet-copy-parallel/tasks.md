@@ -85,7 +85,7 @@
   rewrite and the receiver work only together. Check: `make
   installcheck` on master, CI's suites on PostgreSQL 19 and 18,
   `.github/scripts/check-specs.sh`.
-- [ ] 3.5 The injection point before a worker's open of the file and
+- [x] 3.5 The injection point before a worker's open of the file and
   the third case of "An error or a cancel in a worker": the file
   replaced by a rename there, `55000`. Check: `make installcheck` on
   master.
