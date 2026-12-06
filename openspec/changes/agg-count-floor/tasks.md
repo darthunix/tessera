@@ -37,7 +37,7 @@ request before it is ready.
 
 ## 3. The C calls
 
-- [ ] 3.1 The C calls of both filters in `tessera-capi`,
+- [x] 3.1 The C calls of both filters in `tessera-capi`,
       `include/tessera/table.h` and `kernel_ops_list.h`, with the test
       of sizing, filling and probing through C. Check: `cargo test
       --locked -p tessera-capi`; the check of installed headers

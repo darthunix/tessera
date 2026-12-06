@@ -897,6 +897,63 @@ extern TessStatusCode tess_bloom_probe(const uint64 *words, Size nwords,
 									   TessStatus *status);
 
 /*
+ * Filters of counts (relhash::counts): how many rows each hash may have,
+ * for a grouping that keeps only its largest groups. Neither filter ever
+ * understates a count, so a row a probe drops has fewer rows of its hash
+ * than the floor. The filter of counters is nbytes bytes, a power of two
+ * of blocks of 64 byte counters that stop at 255; the filter of keys met
+ * twice is nwords words, a power of two of units of 16, and marks every
+ * hash added twice. The caller allocates either aligned to 64 bytes and
+ * zeroed, and owns it; a size of another shape is refused. hashes has a
+ * hash per row of rows. The rule is in openspec/specs/relhash/.
+ */
+
+/* The bytes of a filter of counters within limit, one block at least. */
+extern TessStatusCode tess_counts_counters_bytes(Size limit, Size *bytes,
+												 TessStatus *status);
+
+/*
+ * The words of a filter of keys met twice for keys keys, 16 bits a key in
+ * each of its arrays, within limit bytes, one unit at least.
+ */
+extern TessStatusCode tess_counts_twice_words(uint64 keys, Size limit,
+											  Size *nwords, TessStatus *status);
+
+/* Raise the two counters of the hash of every row of rows. */
+extern TessStatusCode tess_counts_add_counters(uint8 *counters, Size nbytes,
+											   const uint64 *hashes,
+											   const TessRowMask *rows,
+											   TessStatus *status);
+
+/* Add the hash of every row of rows to a filter of keys met twice. */
+extern TessStatusCode tess_counts_add_twice(uint64 *words, Size nwords,
+											const uint64 *hashes,
+											const TessRowMask *rows,
+											TessStatus *status);
+
+/*
+ * The rows of rows whose estimate among the counters reaches floor, a
+ * floor past 255 taken as 255, into found, which this call fills whole.
+ * found may be rows, as for tess_table_probe.
+ */
+extern TessStatusCode tess_counts_probe_counters(const uint8 *counters, Size nbytes,
+												 const uint64 *hashes, uint32 floor,
+												 const TessRowMask *rows,
+												 TessRowMask *found,
+												 TessStatus *status);
+
+/*
+ * The rows of rows whose estimate among the keys met twice reaches floor,
+ * a floor past 2 taken as 2: under a floor of 2 or more, the rows whose
+ * hash is marked. found as for tess_counts_probe_counters.
+ */
+extern TessStatusCode tess_counts_probe_twice(const uint64 *words, Size nwords,
+											  const uint64 *hashes, uint32 floor,
+											  const TessRowMask *rows,
+											  TessRowMask *found,
+											  TessStatus *status);
+
+/*
  * A shared Bloom filter, next to a shared table: a state word (none,
  * building, ready), then the words of a filter. One participant clears
  * it before the others use it; the first that wants the filter builds it

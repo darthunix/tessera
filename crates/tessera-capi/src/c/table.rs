@@ -2334,6 +2334,187 @@ pub unsafe extern "C" fn tess_bloom_probe(
     }
 }
 
+/// `tess_counts_counters_bytes`: the bytes of a filter of counters within
+/// `limit` bytes, one block of 64 at least.
+///
+/// # Safety
+///
+/// `bytes` must point to a writable size; `status` as for every entry
+/// point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_counts_counters_bytes(
+    limit: usize,
+    bytes: *mut usize,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let out = output(bytes, "result")?;
+            out.write(tessera_kernels::table::counts::counters_within(limit));
+            Ok(())
+        })
+    }
+}
+
+/// `tess_counts_twice_words`: the words of a filter of keys met twice for
+/// `keys` keys within `limit` bytes, one unit of 16 words at least.
+///
+/// # Safety
+///
+/// `nwords` must point to a writable size; `status` as for every entry
+/// point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_counts_twice_words(
+    keys: u64,
+    limit: usize,
+    nwords: *mut usize,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let out = output(nwords, "result")?;
+            out.write(tessera_kernels::table::counts::twice_within(keys, limit));
+            Ok(())
+        })
+    }
+}
+
+/// `tess_counts_add_counters`: raise the counters of the hashes of a
+/// batch's rows.
+///
+/// # Safety
+///
+/// `counters` must point to `nbytes` writable bytes that nothing else
+/// accesses; `rows` to a valid mask; `hashes` to a hash per row; `status`
+/// as for every entry point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_counts_add_counters(
+    counters: *mut u8,
+    nbytes: usize,
+    hashes: *const u64,
+    rows: *const Mask,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let rows = rows.as_ref().context("a null row mask")?.view()?;
+            let counters = slots(counters, nbytes, "filter counters")?;
+            let hashes = values(hashes, rows.nrows(), "hashes")?;
+            Ok(tessera_kernels::table::counts::add_counters(
+                counters, hashes, &rows,
+            )?)
+        })
+    }
+}
+
+/// `tess_counts_add_twice`: add the hashes of a batch's rows to a filter of
+/// keys met twice.
+///
+/// # Safety
+///
+/// `words` must point to `nwords` writable words that nothing else
+/// accesses; `rows` to a valid mask; `hashes` to a hash per row; `status`
+/// as for every entry point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_counts_add_twice(
+    words: *mut u64,
+    nwords: usize,
+    hashes: *const u64,
+    rows: *const Mask,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let rows = rows.as_ref().context("a null row mask")?.view()?;
+            let words = slots(words, nwords, "filter words")?;
+            let hashes = values(hashes, rows.nrows(), "hashes")?;
+            Ok(tessera_kernels::table::counts::add_twice(
+                words, hashes, &rows,
+            )?)
+        })
+    }
+}
+
+/// `tess_counts_probe_counters`: the rows of a batch whose estimate among
+/// the counters reaches `floor`.
+///
+/// # Safety
+///
+/// `counters` must point to `nbytes` initialized bytes; `rows` and
+/// `found` as for [`LookupMasks::new`], of the same row count; `hashes`
+/// to a hash per row; `status` as for every entry point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_counts_probe_counters(
+    counters: *const u8,
+    nbytes: usize,
+    hashes: *const u64,
+    floor: u32,
+    rows: *const Mask,
+    found: *mut Mask,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let masks = LookupMasks::new(rows, found)?;
+            let counters = values(counters, nbytes, "filter counters")?;
+            let hashes = values(hashes, masks.nrows(), "hashes")?;
+            // A probe of no rows checks the filter, before `found` changes.
+            let mut none = RowMask::try_new(0, &mut [])?;
+            tessera_kernels::table::counts::probe_counters(counters, &[], floor, &mut none)?;
+            tessera_kernels::table::counts::probe_counters(
+                counters,
+                hashes,
+                floor,
+                &mut masks.narrowed()?,
+            )?;
+            Ok(())
+        })
+    }
+}
+
+/// `tess_counts_probe_twice`: the rows of a batch whose estimate among the
+/// keys met twice reaches `floor`.
+///
+/// # Safety
+///
+/// `words` must point to `nwords` initialized words; `rows` and `found`
+/// as for [`LookupMasks::new`], of the same row count; `hashes` to a hash
+/// per row; `status` as for every entry point.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tess_counts_probe_twice(
+    words: *const u64,
+    nwords: usize,
+    hashes: *const u64,
+    floor: u32,
+    rows: *const Mask,
+    found: *mut Mask,
+    status: *mut Status,
+) -> Code {
+    // SAFETY: the caller's contract.
+    unsafe {
+        guard(status, || {
+            let masks = LookupMasks::new(rows, found)?;
+            let words = values(words, nwords, "filter words")?;
+            let hashes = values(hashes, masks.nrows(), "hashes")?;
+            // A probe of no rows checks the filter, before `found` changes.
+            let mut none = RowMask::try_new(0, &mut [])?;
+            tessera_kernels::table::counts::probe_twice(words, &[], floor, &mut none)?;
+            tessera_kernels::table::counts::probe_twice(
+                words,
+                hashes,
+                floor,
+                &mut masks.narrowed()?,
+            )?;
+            Ok(())
+        })
+    }
+}
+
 /// `tess_bloom_shared_words`: the words of a shared Bloom filter, its
 /// state word included, for a table of `records` records.
 ///

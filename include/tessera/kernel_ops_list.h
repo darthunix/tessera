@@ -142,6 +142,12 @@
 	X(shared_build_init) \
 	X(shared_build_step) \
 	X(shared_build_stop) \
-	X(text_sort_words)
+	X(text_sort_words) \
+	X(counts_counters_bytes) \
+	X(counts_twice_words) \
+	X(counts_add_counters) \
+	X(counts_add_twice) \
+	X(counts_probe_counters) \
+	X(counts_probe_twice)
 
 #endif							/* TESSERA_KERNEL_OPS_LIST_H */
