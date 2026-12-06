@@ -77,7 +77,7 @@ request before it is ready.
 
 ## 6. The count
 
-- [ ] 6.1 Count step 2 of the measurement plan; set R and the bar from
+- [x] 6.1 Count step 2 of the measurement plan; set R and the bar from
       the counts, with every value tried named in the design. Check:
       the runs' ids in the design
 

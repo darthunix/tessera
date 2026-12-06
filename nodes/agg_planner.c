@@ -2782,9 +2782,27 @@ floor_safe_aggregate(const Aggref *agg)
 }
 
 /*
+ * Whether every column clauses read has a fixed length: a pass of a top-N
+ * by count reads the columns of the clauses for every row, and one of
+ * variable length, as a string, costs each pass more than the groups it
+ * drops save.
+ */
+static bool
+floor_fixed_columns(Node *clauses)
+{
+	foreach_node(Var, var, pull_var_clause(clauses, PVC_RECURSE_PLACEHOLDERS))
+	{
+		if (get_typlen(var->vartype) <= 0)
+			return false;
+	}
+	return true;
+}
+
+/*
  * Whether a plan below the node reads the same rows each time it is
- * read: TessFilter over TessHeapScan or the Parquet source's scan, with no
- * volatile function in what they compute.
+ * read, at a cost a pass can bear: TessFilter over TessHeapScan or the
+ * Parquet source's scan, with no volatile function in what they compute
+ * and clauses over columns of a fixed length alone.
  */
 static bool
 floor_rereadable(Plan *plan)
@@ -2800,7 +2818,9 @@ floor_rereadable(Plan *plan)
 		contain_volatile_functions((Node *) plan->targetlist) ||
 		contain_volatile_functions((Node *) plan->qual) ||
 		contain_volatile_functions((Node *) scan->custom_exprs) ||
-		contain_volatile_functions((Node *) scan->custom_scan_tlist))
+		contain_volatile_functions((Node *) scan->custom_scan_tlist) ||
+		!floor_fixed_columns((Node *) plan->qual) ||
+		!floor_fixed_columns((Node *) scan->custom_exprs))
 		return false;
 	if (strcmp(info.node->name, TESS_FILTER_NODE_NAME) == 0)
 		return list_length(scan->custom_plans) == 1 &&

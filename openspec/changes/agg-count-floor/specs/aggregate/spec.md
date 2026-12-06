@@ -7,11 +7,11 @@ its input twice and make groups only for the keys that a first pass
 can not rule out of the n largest groups. It MAY do so only where it
 groups with `GROUP BY` and no grouping sets, has no `HAVING`, is no
 stage of a parallel plan, reads a `TessHeapScan` or a
-`TessParquetScan`, has no volatile function in its keys or its input,
-groups by keys of integers, dates, times, timestamps, booleans or money
-alone, gives as
-outputs only its keys, its aggregates and constants, sorts by
-a `count(*)` without `FILTER`, and computes only `count`, `min` and
+`TessParquetScan` whose clauses read columns of a fixed length alone,
+has no volatile function in its keys or its input, groups by keys of
+integers, dates, times, timestamps, booleans or money alone, gives as
+outputs only its keys, its aggregates and constants, sorts by a
+`count(*)` without `FILTER`, and computes only `count`, `min` and
 `max` of integers, dates, times and timestamps, and `sum` and `avg` of
 `smallint`, `integer` and `bigint`, each of a column or a constant,
 with no `FILTER` and no `DISTINCT`. The rows SHALL
@@ -81,7 +81,8 @@ SHALL show neither.
 
 #### Scenario: Groupings that read their input once
 - **WHEN** a grouping has a key of `text`, of `numeric` or of
-  `float8`, `HAVING`, a volatile function, a `sum` of
+  `float8`, a clause over a column of `text` below it, `HAVING`, a
+  volatile function, a `sum` of
   `float8` two of whose rows in a small group pass its range, an
   argument that can fail, an output `1 / k` of a key 0 in a small
   group, a sort by `count(*) FILTER (...)`, an ascending sort, a sort
