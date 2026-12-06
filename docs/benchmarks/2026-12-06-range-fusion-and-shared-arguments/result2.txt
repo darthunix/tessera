@@ -1,0 +1,8 @@
+r4: cycles med 340.0 M (min 329.8, max 349.3), instr med 1980.0 M
+r3t: cycles med 349.4 M (min 344.3, max 367.2), instr med 2145.4 M
+r3: cycles med 345.7 M (min 338.9, max 356.8), instr med 2141.8 M
+q06: cycles med 533.0 M (min 519.0, max 547.7), instr med 3035.7 M
+r3t-r4 per round M: 15.1 8.6 6.8 20.9 14.4 21.2 17.6 10.4 14.3 6.6 10.3
+r3t-r4: median of paired 14.3 M = 2.68 % of Q6; difference of medians 9.4 M = 1.76 %; instr 27.6/row of lineitem, 38.1/row reaching it; cycles 3.30/row reaching it
+r3-r4 per round M: 9.8 2.0 4.4 5.9 12.1 10.2 7.4 10.2 18.9 0.8 9.1
+r3-r4: median of paired 9.1 M = 1.70 % of Q6; difference of medians 5.6 M = 1.05 %; instr 27.0/row of lineitem, 37.3/row reaching it; cycles 2.09/row reaching it
