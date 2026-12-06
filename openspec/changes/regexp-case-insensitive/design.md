@@ -1165,7 +1165,8 @@ None open: the maintainer answered every question of the plan on
   scratch context was reset after each row. A predicate's rows reset it
   after the rows of a word computed together, up to 64, and after a
   row that leaves it holding more than 1 MiB, task 2.9. Refused: the
-  cost accepted as the guard's.
+  cost accepted as the guard's. Counted again after it, the guard took
+  0.998 of the base's cycles and 1.000 of its instructions.
 
 ## Files
 
