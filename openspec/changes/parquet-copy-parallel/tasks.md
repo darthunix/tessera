@@ -5,7 +5,7 @@
 - [x] 1.1 The proposal: proposal, the spec's delta, design and tasks.
   Check: `openspec validate parquet-copy-parallel --strict`,
   `.github/scripts/check-specs.sh`.
-- [ ] 1.2 Move the writer's C entry points out of
+- [x] 1.2 Move the writer's C entry points out of
   `crates/tessera-parquet/src/c.rs` into `src/c/write.rs`, a move
   alone. Check: `make rust-check`, `make`,
   `.github/scripts/check-entry-points.sh`.
