@@ -1324,8 +1324,8 @@ rows_write(TessAggState *state, RowSpill *spill, const TessRowMask *rows)
 				Size		size = tess_value_size(from->values[row],
 												   state->computed_lens[column], &expanded);
 
-				tess_value_copy(from->values[row], expanded,
-								writer->values + writer->values_used, size);
+				tess_value_copy_padded(from->values[row], expanded,
+									   writer->values + writer->values_used, size);
 				lane[0] = TESS_SPILL_VALUE_REF(0, writer->values_used);
 				writer->values_used += MAXALIGN(size);
 			}

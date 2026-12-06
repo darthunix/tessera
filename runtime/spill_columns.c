@@ -47,7 +47,9 @@ tess_columns_writer_init(TessColumnsWriter *writer, const TessKernelOps *kernels
 {
 	writer->kernels = kernels;
 	writer->chunk_len = chunk_len;
-	writer->chunk = MemoryContextAllocExtended(context, chunk_len, MCXT_ALLOC_HUGE);
+	/* Written whole, the rows it does not hold too: zeroed, no byte unwritten. */
+	writer->chunk = MemoryContextAllocExtended(context, chunk_len,
+											   MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	writer->values_len = Max(values_len, 8);
 	writer->values = MemoryContextAllocExtended(context, writer->values_len, MCXT_ALLOC_HUGE);
 	writer->words = words;
