@@ -5,6 +5,7 @@
 //! the owning table under any order of its calls.
 
 mod arguments;
+mod counts;
 mod damage;
 mod filter;
 mod format;

@@ -261,7 +261,7 @@ filter. A node that did not switch shows neither.
 ## Risks / Trade-offs
 
 - **The keys read twice, and the filters touched, may cost more than
-  the table saves.** The second filter of Q33 is some 400 MB, past the
+  the table saves.** The second filter of Q33 is 512 MB, past the
   caches: a row costs a miss in each pass, which the asks of a batch
   must hide. The measurement counts both before any code of the node.
 - **A floor of 1 with a further key of the sort drops nothing.** Both

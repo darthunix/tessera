@@ -18,7 +18,7 @@ request before it is ready.
 
 ## 2. The cost of a pass, before code of the node
 
-- [ ] 2.1 `relhash::table::counts`: the filter of counters and the
+- [x] 2.1 `relhash::table::counts`: the filter of counters and the
       filter of keys met twice over the caller's blocks, their add,
       estimate and probe under a floor, their sizing within a limit,
       with the crate's documentation of each item; tests of the

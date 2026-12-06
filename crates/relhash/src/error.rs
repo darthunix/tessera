@@ -301,6 +301,8 @@ rules! {
     MostRecords,
     /// A cursor of a pass in pieces whose phase is not one of its pass's.
     Phase,
+    /// A filter of counts whose size is not a power of two of its blocks.
+    CountsSize,
 }
 
 /// Every rule, for the tests that look for a case of each.
@@ -569,6 +571,10 @@ impl fmt::Display for Error {
                 f.write_str("the words of a filter filled at once must be aligned to 8 bytes")
             }
             Rule::FilterNotBuilt => f.write_str("the shared filter is not built yet"),
+            Rule::CountsSize => write!(
+                f,
+                "a filter of counts has a power of two of its blocks, not {a} bytes"
+            ),
             Rule::EmptyWalk => f.write_str("a walk gives at least one record a call"),
             Rule::PartitionCount => write!(f, "the count of rows of partition {a} is full"),
             Rule::MostRecords => write!(

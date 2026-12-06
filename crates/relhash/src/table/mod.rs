@@ -5,6 +5,7 @@
 mod batch;
 pub mod bloom;
 mod chunks;
+pub mod counts;
 mod header;
 mod keys;
 mod lanes;

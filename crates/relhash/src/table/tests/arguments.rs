@@ -975,6 +975,10 @@ fn every_rule_has_its_case() {
         ),
         (Rule::ChunkLimit, "the owning table's: tests/format.rs"),
         (
+            Rule::CountsSize,
+            "counts.rs: a_filter_of_counts_of_the_wrong_size_is_refused",
+        ),
+        (
             Rule::MergedFound,
             "tests.rs: a_merge_refuses_a_record_found_in_its_source",
         ),

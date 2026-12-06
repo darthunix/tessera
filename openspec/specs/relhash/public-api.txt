@@ -13,6 +13,16 @@ pub fn relhash::bloom::probe_shared(filter: &relhash::bloom::SharedFilter<'_>, h
 pub fn relhash::bloom::shared_words_for(records: u64) -> core::result::Result<usize, relhash::Error>
 pub fn relhash::bloom::words_for(records: u64) -> core::result::Result<usize, relhash::Error>
 pub fn relhash::bloom::words_within(records: u64, limit: usize) -> core::result::Result<usize, relhash::Error>
+pub mod relhash::counts
+pub const relhash::counts::BLOCK_BYTES: usize
+pub const relhash::counts::MOST_COUNT: u8
+pub const relhash::counts::UNIT_WORDS: usize
+pub fn relhash::counts::add_counters(counters: &mut [u8], hashes: &[u64], rows: &relhash::RowMaskView<'_>) -> core::result::Result<(), relhash::Error>
+pub fn relhash::counts::add_twice(words: &mut [u64], hashes: &[u64], rows: &relhash::RowMaskView<'_>) -> core::result::Result<(), relhash::Error>
+pub fn relhash::counts::counters_within(limit: usize) -> usize
+pub fn relhash::counts::probe_counters(counters: &[u8], hashes: &[u64], floor: u32, rows: &mut relhash::RowMask<'_>) -> core::result::Result<usize, relhash::Error>
+pub fn relhash::counts::probe_twice(words: &[u64], hashes: &[u64], floor: u32, rows: &mut relhash::RowMask<'_>) -> core::result::Result<usize, relhash::Error>
+pub fn relhash::counts::twice_within(keys: u64, limit: usize) -> usize
 pub enum relhash::Kind
 pub relhash::Kind::Damaged
 pub relhash::Kind::WrongCall
@@ -33,6 +43,7 @@ pub relhash::Rule::Chunk
 pub relhash::Rule::ChunkLimit
 pub relhash::Rule::Chunks
 pub relhash::Rule::Config
+pub relhash::Rule::CountsSize
 pub relhash::Rule::Cursor
 pub relhash::Rule::CursorPast
 pub relhash::Rule::EmptySlot
