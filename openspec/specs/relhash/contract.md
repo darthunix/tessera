@@ -120,6 +120,12 @@ touches no module of the crate. On Tessera's side it touches the kinds
 of the C API's keys, their reading from a column, and the nodes'
 header of key kinds: one interface, and no other code of a node.
 
+### Wider counters
+The filter of counters counts in bytes, to 255. Counters of more bits,
+or a byte that counts by steps, touch the module of the filters of
+counts, its sizes and its C entry points, and the node that sizes and
+probes them: no table, no other filter and no format.
+
 ### Removing records
 Records are only appended. Removing them by one writer touches the
 crate's calls of one writer, its chunks, which gain free places, the one

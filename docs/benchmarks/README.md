@@ -40,6 +40,16 @@ with the plans of the cases the README cites, newest first:
   cycles where a numeric is read almost alone; a multiply for 10, 100
   and 1000 alone, 0.996 in ten rounds, within the moves of its
   controls; neither confirmed; Apple M5 Pro, PostgreSQL 19rc2.
+- [2026-12-06, a top-N by count past a floor,
+  `agg-count-floor`](2026-12-06-agg-count-floor/README.md): ClickBench's
+  queries of the form and those sorted by a distinct count, the base
+  against the branch with pg_duckdb beside, four tries of the switch
+  and the filters with their profiles, and the build kept again in one
+  session: Q33 0.39 and Q16 0.74 of the base's cycles, the others
+  0.99 to 1.02; `bench/pg`'s families of grouping by cycles and
+  instructions, the same instructions; the machine code of the
+  benchmark programs, the kernels and the nodes; Apple M5 Pro,
+  PostgreSQL 19rc2.
 - [2026-12-06, matching without regard to case in batches,
   `regexp-case-insensitive`](2026-12-06-regexp-case-insensitive/README.md):
   the family `regexp`'s ten cases of `~*`, `regexp_like`, `regexp_match`

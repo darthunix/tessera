@@ -1,0 +1,90 @@
+# Where the time of the branch's switched queries went: the top of the
+# stack of macOS's sample at 1 ms over two to five executions, in per
+# cent of the samples, the functions of 1 per cent and more of the
+# first 15. Before the tries (the branch of the first count) and after
+# try A (tries.txt).
+
+Q16, before
+   18.1%  floor_widen
+   12.4%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts12add_counters
+   10.4%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts14probe_counters
+    9.9%  agg_group_drain
+    6.1%  batch_column
+    5.7%  _RINvNtNtCs13sVsHJ2Ncj_7relhash5table6writer12resolve_rowsNtNtB4_6region9RawRegionNtNtNtCsiZY5hn
+    2.9%  <deduplicated_symbol>
+    2.5%  _RINvMs_NtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB5_10RleDecoder19get_batch_with_dictxEB9_
+    2.4%  _RNvMs_NtCslUGbNMoHpqg_11datum_arrow4readNtB4_8ReadPlan10read_plain
+    1.5%  _platform_memset
+    1.4%  _RNvNtCskPJOGBJ9Uzp_15tessera_parquet6snappy10decompress
+    1.3%  _RNvNtCscYP4l1DRTzs_15tessera_kernels10accumulate10count_rows
+    1.2%  _RNvNtNtCscYP4l1DRTzs_15tessera_kernels4simd6hash6410hash_lanes
+    0.9%  _platform_memmove
+    0.9%  expr_column
+
+Q32, before
+   13.7%  _RNvNtCskPJOGBJ9Uzp_15tessera_parquet6snappy10decompress
+    7.5%  <deduplicated_symbol>
+    6.9%  _RNvNtCskPJOGBJ9Uzp_15tessera_parquet6reader9selectors
+    4.1%  _RNvMs0_NtCskPJOGBJ9Uzp_15tessera_parquet6clauseNtB5_10ClauseTest5apply
+    3.9%  _RNvMs_NtCskPJOGBJ9Uzp_15tessera_parquet6clauseNtB4_10StringTest6passes
+    3.5%  _RNvMs_NtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB4_10RleDecoder4skip
+    3.0%  _RNvNtNtCsjSChVPSeKys_11arrow_array7builder26generic_bytes_view_builder9make_view
+    3.0%  _RNvXs1_NtNtNtCsc4M94bu6IWm_7parquet5arrow12arrow_reader9selectionNtB5_12RowSelectionINtNtCs8Mbv
+    2.8%  _platform_memmove
+    2.6%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts11probe_twice
+    2.6%  batch_column
+    2.4%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts9add_twice
+    2.0%  pread
+    2.0%  _RINvMs_NtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB5_10RleDecoder19get_batch_with_dictlEB9_
+    2.0%  _platform_memcmp
+
+Q33, before
+   17.2%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts11probe_twice
+   12.2%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts9add_twice
+    7.8%  batch_column
+    7.2%  floor_widen
+    6.4%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts12add_counters
+    4.4%  agg_group_drain
+    4.0%  _RINvNtNtCs13sVsHJ2Ncj_7relhash5table6writer12resolve_rowsNtNtB4_6region9RawRegionNtNtNtCsiZY5hn
+    2.7%  _RNvMs_NtCslUGbNMoHpqg_11datum_arrow4readNtB4_8ReadPlan10read_plain
+    2.3%  _RINvMs_NtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB5_10RleDecoder19get_batch_with_dictlEB9_
+    2.2%  <deduplicated_symbol>
+    1.7%  _platform_memset
+    1.6%  _platform_memmove
+    1.4%  _RINvNtCscYP4l1DRTzs_15tessera_kernels10accumulate9sum_termsNtNtNtCsiZY5hn4mNaI_12tessera_capi1c
+    1.3%  _RNvNtCscYP4l1DRTzs_15tessera_kernels10accumulate10count_rows
+    1.1%  _RINvNtNtCsiZY5hn4mNaI_12tessera_capi1c6status5guardNCNvNtB4_5table21tess_table_accumulate0EB6_
+
+Q16, after try A
+   16.4%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts12add_counters
+   13.1%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts14probe_counters
+    7.5%  batch_column
+    6.9%  _RINvNtNtCs13sVsHJ2Ncj_7relhash5table6writer12resolve_rowsNtNtB4_6region9RawRegionNtNtNtCsiZY5hn
+    3.9%  agg_group_drain
+    3.3%  floor_widen
+    3.1%  <deduplicated_symbol>
+    3.0%  _RINvMs_NtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB5_10RleDecoder19get_batch_with_dictxEB9_
+    2.7%  _RNvMs_NtCslUGbNMoHpqg_11datum_arrow4readNtB4_8ReadPlan10read_plain
+    1.9%  _RNvNtNtCscYP4l1DRTzs_15tessera_kernels4simd6hash6410hash_lanes
+    1.7%  _platform_memmove
+    1.5%  _RNvNtCscYP4l1DRTzs_15tessera_kernels10accumulate10count_rows
+    1.5%  _platform_memset
+    1.4%  __bzero
+    1.3%  _RNvNtCskPJOGBJ9Uzp_15tessera_parquet6snappy10decompress
+
+Q33, after try A
+   20.3%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts11probe_twice
+   14.3%  _RNvNtNtCs13sVsHJ2Ncj_7relhash5table6counts9add_twice
+    8.9%  batch_column
+    4.5%  _RINvNtNtCs13sVsHJ2Ncj_7relhash5table6writer12resolve_rowsNtNtB4_6region9RawRegionNtNtNtCsiZY5hn
+    3.2%  _RNvMs_NtCslUGbNMoHpqg_11datum_arrow4readNtB4_8ReadPlan10read_plain
+    2.6%  _RINvMs_NtNtCsc4M94bu6IWm_7parquet9encodings3rleNtB5_10RleDecoder19get_batch_with_dictlEB9_
+    2.6%  agg_group_drain
+    2.5%  _platform_memset
+    2.4%  <deduplicated_symbol>
+    2.0%  _platform_memmove
+    1.5%  _RINvNtCscYP4l1DRTzs_15tessera_kernels10accumulate9sum_termsNtNtNtCsiZY5hn4mNaI_12tessera_capi1c
+    1.4%  pread
+    1.4%  floor_widen
+    1.2%  _RNvNtCscYP4l1DRTzs_15tessera_kernels10accumulate10count_rows
+    1.1%  _RINvNtNtCsiZY5hn4mNaI_12tessera_capi1c6status5guardNCNvNtB4_5table21tess_table_accumulate0EB6_

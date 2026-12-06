@@ -1,0 +1,19 @@
+Sun Dec  6 16:25:09 +07 2026
+Now drawing from 'AC Power'
+base 41a14d39 branch 34229cca
+16:26:08 base Q16 -> /Users/darthunix/git/tessera-acf-base/target/bench-runs/clickbench-aR47AM rc=0
+16:27:02 branch Q16 -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/clickbench-lVbNcF rc=0
+16:27:43 base Q31 -> /Users/darthunix/git/tessera-acf-base/target/bench-runs/clickbench-uz7G7Z rc=0
+16:28:24 branch Q31 -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/clickbench-tED6D3 rc=0
+16:29:08 base Q32 -> /Users/darthunix/git/tessera-acf-base/target/bench-runs/clickbench-Xb5wII rc=0
+16:29:53 branch Q32 -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/clickbench-GfHY2y rc=0
+16:31:38 base Q33 -> /Users/darthunix/git/tessera-acf-base/target/bench-runs/clickbench-dJECFc rc=0
+16:32:33 branch Q33 -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/clickbench-67H6X0 rc=0
+16:33:34 base Q36 -> /Users/darthunix/git/tessera-acf-base/target/bench-runs/clickbench-pCnSRF rc=0
+16:34:14 branch Q36 -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/clickbench-o0Qw6i rc=0
+Sun Dec  6 16:34:14 +07 2026
+done
+16:34:51 base Q36 round 1 -> /Users/darthunix/git/tessera-acf-base/target/bench-runs/clickbench-zkYsJ1 rc=0
+16:35:11 branch Q36 round 1 -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/clickbench-ZNpMO1 rc=0
+16:35:30 base Q36 round 2 -> /Users/darthunix/git/tessera-acf-base/target/bench-runs/clickbench-vI4PD0 rc=0
+16:35:50 branch Q36 round 2 -> /Users/darthunix/git/tessera-agg-count-floor/target/bench-runs/clickbench-GY78C6 rc=0
