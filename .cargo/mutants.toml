@@ -192,7 +192,11 @@ exclude_globs = [
 # Length); and the arrays of a window that are one array, copied by the
 # general concatenation instead (concat); and an | of the bits of rows
 # asked and of the others, which never meet, that ^ gives alike
-# (merge_nulls).
+# (merge_nulls), and of the flags of a tail's first and last piece, a
+# bit each (Piece::at); and the first read of a reservation taken as 0,
+# which the compare-and-swap corrects, and which refuses only a length
+# past the limit, refused from any value (the load of AtomicU64's
+# Word).
 # relhash's, judged by its own tests: the most records a chunk holds,
 # taken for the bound of a pass's pieces, with the header added to the
 # chunk's bytes, not taken from them: the header, 8 bytes, is under a
@@ -286,6 +290,8 @@ exclude_re = [
     "replace <impl Length for SharedFile>::len -> u64 with [01]$",
     "tessera-parquet/src/reader\\.rs:[0-9]+:[0-9]+: delete match arm \\[one\\] in concat$",
     "tessera-parquet/src/c\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in merge_nulls$",
+    "tessera-parquet/src/write/merge\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in Piece::at$",
+    "replace <impl Word for AtomicU64>::load -> u64 with 0$",
     "relhash/src/table/pass\\.rs:26:45: replace - with \\+$",
 ]
 

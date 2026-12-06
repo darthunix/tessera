@@ -19,6 +19,9 @@ fn a_range_at_the_edge_of_the_format() {
     let error = reserve(&near, 11, LIMIT).unwrap_err();
     assert_eq!(error.sqlstate(), "54000");
     assert_eq!(near.load(Ordering::Relaxed), LIMIT - 10);
+    // The whole of a limit from 0, which a first read of any other value
+    // would refuse before the compare-and-swap could correct it.
+    assert_eq!(reserve(&AtomicU64::new(0), 10, 10).unwrap(), 0);
     // A length that would wrap is refused, not wrapped.
     let error = shared.reserve(u64::MAX).unwrap_err();
     assert_eq!(error.sqlstate(), "54000");
