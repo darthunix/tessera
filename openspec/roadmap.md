@@ -3919,10 +3919,18 @@ becomes an entry, joins one, or is dropped.
   over strings of some 12 bytes and under 1 per cent of a row of URLs
   (`docs/benchmarks/2026-12-02-regexp-match-batch`); a filter's rows of
   the core kept their cycles and took some 67 instructions a row more.
-  The maintainer accepted the cost on 2026-12-02. The way not taken:
-  count where the 42 cycles go, the copy of the result or the reset of
-  the scratch context, and, if the reset, reset the context once a
-  word rather than once a row. The maintainer may still place it.
+  The maintainer accepted the cost on 2026-12-02. Since
+  `regexp-case-insensitive` (2026-12-06), a predicate's rows reset the
+  context after the rows of a word computed together, up to 64, and
+  after a row that leaves it holding more than 1 MiB. Through the
+  frame, `regexp_like` with the flags `ix` had taken 8.7 per cent more
+  instructions a row than through the core's interpreter, most of it in
+  the reset. A value's rows still
+  reset the context each row. The way not taken for them: count where
+  the 42 cycles go, the copy of the result or the reset. If the reset,
+  reset once a word, with a bound on what a word keeps:
+  `regexp_match_no_flags` leaves some eight times the string a row.
+  The maintainer may still place it.
 - **Anchors beside a `|` outside a group, and `^$`, refused by
   `pg-regex`** (`regexp-match-batch`). The crate takes `^` only as the
   first character of a pattern with no `|` outside a group, and `$`

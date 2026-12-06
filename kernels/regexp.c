@@ -84,7 +84,9 @@
  * compiles every pattern first, with the
  * call's own flags, and raises its errors at the first row it evaluates. It
  * runs through a call frame of the step's own, in a scratch context reset
- * after each row, and a value's result is copied into the call's context.
+ * after each row of a value, whose result is copied into the call's
+ * context, and, of a predicate, after the rows of a word it computes
+ * together or a row that leaves it past REGEXP_SCRATCH_KEPT.
  *
  * A compressed or external value the crate leaves: it is detoasted here
  * for its row and computed as a column of that one row, in calls of its
@@ -171,6 +173,9 @@
 
 /* The slots of the bounds of a word's matches, two a piece of 64 rows. */
 #define REGEXP_BOUNDS (2 * 64 * REGEXP_PIECES)
+
+/* The most a predicate's rows of the core keep in the scratch context between rows. */
+#define REGEXP_SCRATCH_KEPT ((Size) 1024 * 1024)
 
 /*
  * The use of a pattern, a part of an entry's key: which way the crate
@@ -914,19 +919,33 @@ core_call(RegexStep *step, const TessTextArg *arg, int row, bool *isnull)
 	return result;
 }
 
-/* The end of a row of core_call: its value freed, the scratch context reset. */
+/*
+ * The end of a row of core_call: its value freed; the scratch context
+ * reset after a value's row, and of a predicate after the rows of a word
+ * it computes together instead (core_word, check_word), or after its row
+ * where the context holds more than REGEXP_SCRATCH_KEPT. A predicate's
+ * function needs nothing of a row after it, and the core's regular
+ * expressions take memory past the context's first block at each row and
+ * free it, which a reset each row would give back to malloc and take
+ * again: some 800 instructions a row. What the core does not free, a
+ * compressed or external string it detoasts, the bound keeps from piling
+ * up over a word.
+ */
 static void
 core_reset(RegexStep *step)
 {
 	tess_string_free(step->made);
 	step->made = NULL;
-	MemoryContextReset(step->scratch);
+	if (step->call->function->kind != TESS_FUNCTION_PREDICATE ||
+		MemoryContextMemAllocated(step->scratch, false) > REGEXP_SCRATCH_KEPT)
+		MemoryContextReset(step->scratch);
+	Assert(MemoryContextMemAllocated(step->scratch, false) <= REGEXP_SCRATCH_KEPT);
 }
 
 /*
- * A row of the core (core_call), the scratch context reset after it: a
- * predicate's result is a bool; a value's, by reference, is copied first
- * into the call's context, where the call's results live.
+ * A row of the core (core_call), ended by core_reset: a predicate's
+ * result is a bool; a value's, by reference, is copied first into the
+ * call's context, where the call's results live.
  */
 static Datum
 core_row(RegexStep *step, const TessTextArg *arg, int row, bool *isnull)
@@ -982,6 +1001,8 @@ core_word(RegexStep *step, const TessTextArg *arg, uint64 rows, int word, int ba
 			((Datum *) call->values)[base + row] = result;
 		present |= UINT64CONST(1) << bit;
 	}
+	if (step->scratch != NULL)
+		MemoryContextReset(step->scratch);
 	return present;
 }
 
@@ -1104,6 +1125,8 @@ check_word(RegexStep *step, const TessTextArg *arg, int word, uint64 done, uint6
 			elog(ERROR, "%s of row %d by the crate pg-regex differs from the core's function",
 				 get_func_name(call->function->funcid), base + row);
 	}
+	if (step->scratch != NULL)
+		MemoryContextReset(step->scratch);
 }
 #endif
 

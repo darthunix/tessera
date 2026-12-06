@@ -258,9 +258,11 @@ effect within seconds.
    │                                       │   of the call, a row at
    │     the setting's rows reached: ──────┘   a time, in a scratch
    │       a filter: tess_regex_compile_filter context reset after
-   │       else: tess_regex_compile            each row, a turn of
-   ├─ the budget of a call, the setting        "regexp core row"
-   │   tessera.regexp_call_budget              before each row
+   │       else: tess_regex_compile            each row of a value,
+   ├─ the budget of a call, the setting        after a word's rows of
+   │   tessera.regexp_call_budget              a predicate; a turn of
+   │                                           "regexp core row"
+   │                                           before each row
    ├─ for each word of 64 rows of the mask,          ▲
    │   a scratch area, and a turn of "regexp word"   │
    │   before each call of the crate:                │
@@ -1083,11 +1085,12 @@ These **rows of the core**, which the three uses share, call the core's
 function through a call frame of the step's own, of six arguments, the
 most of a call the step computes, which reads whether the result is
 `NULL`, in the step's **scratch context**, a memory context reset after
-each row. The step turns the loop "regexp core row" before each row it
-gives the core's function: the core's `regexp_replace` with a start
-past the end turns the whole string into 4-byte characters and checks
-for no cancel, so a cancel waits for one such row, as it would without
-Tessera, not for 64. A value's result by reference is copied
+each row of a value, and of a predicate after the rows of a word it
+computes together. The step turns the loop "regexp core row" before each
+row it gives the core's function: the core's `regexp_replace` with a
+start past the end turns the whole string into 4-byte characters and
+checks for no cancel, so a cancel waits for one such row, as it would
+without Tessera, not for 64. A value's result by reference is copied
 into the call's memory first; a subscript reads its element out of the
 core's array before the reset, so only the element is copied.
 `regexp_match_no_flags` and `textregexsubstr` need both: they return
@@ -1098,7 +1101,7 @@ would pile up in the call's memory, and a filter's over the whole
 query.
 
 What it costs: the frame filled a row, the copy of each result, and the
-reset of the scratch context after each row. The family's case of a
+reset after each row of a value. The family's case of a
 pattern the crate refuses, `regexp_replace(x, '\d+', '#')` over strings
 of some 12 bytes, all its rows the core's, took some 42 cycles and 229
 instructions a row more than a call by `DirectFunctionCall` in the
@@ -1112,6 +1115,22 @@ are the rare ones once a pattern is the crate's. Flags that Tessera
 leaves to the core, as `gi`, took 1.002 of the cycles they took through
 the core's interpreter, some 7 cycles and 212 instructions a row more,
 over strings of some 12 bytes.
+
+A predicate's rows reset the scratch context after the rows of a word
+that the core computes together, up to 64, not after each row. A
+predicate's result is a `bool`, so nothing of a row is needed after it.
+The core's regular expressions take memory past the context's first
+block at each row and free it before they return. A reset each row gave
+those blocks back to `malloc`, and the next row took them again.
+`regexp_like` with the flags `ix`, which Tessera leaves to the core,
+took some 825 instructions and 112 cycles a row more that way than
+through the core's interpreter, 8.7 per cent of its instructions. The
+core does not free everything: it detoasts a compressed or external
+string into the context and keeps the copy. So a row that leaves the
+context holding more than 1 MiB resets it at once, and the context keeps
+at most 1 MiB and one row's memory. A value's row still resets the
+context after it: `regexp_match_no_flags` leaves some eight times the
+string there.
 
 Refused: **`DirectFunctionCall` in the call's memory**: it fails on a
 `NULL` result, and it keeps each row's work until the call's memory is
@@ -1141,11 +1160,12 @@ step keeps nothing past its call:
   batch anyway.
 - **The scratch context** is a child of the call's memory, made at the
   first row of a call that needs it, a row of the core or a row whose
-  array `regexp_match` makes, reset after each row, and deleted before
-  the call returns. An error raised inside the call frees it with the
-  expression's memory, its parent. The text values of an array's pieces
-  are made there, and the array itself in the call's memory, so a batch
-  keeps its arrays alone.
+  array `regexp_match` makes, reset after each row of a value, and of a
+  predicate after the rows of a word it computes together, and deleted
+  before the call returns. An error raised inside the call frees it
+  with the expression's memory, its parent. The text values of an
+  array's pieces are made there, and the array itself in the call's
+  memory, so a batch keeps its arrays alone.
 - **The value of a compressed or external row** is unpacked into the
   call's memory for its row and freed after it.
 

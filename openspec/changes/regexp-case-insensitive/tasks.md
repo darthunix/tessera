@@ -336,6 +336,20 @@
       and which it leaves, and that the cluster's `--no-locale` makes
       its default collation `C`. Check: `cargo test --locked -p
       tessera-crosscheck`; `make crosscheck SEED=1 QUERIES=2000`
+- [ ] 2.9 The rows of the core of a predicate, in
+      `kernels/regexp.c`, reset the step's scratch context after the
+      rows of a word computed together rather than after each row, in
+      the step and in the check of builds
+      with assertions, and after a row that leaves it holding more than
+      1 MiB, as a compressed string the core detoasts there does; a
+      value's rows still reset it each row. `test/sql/types.sql`: a
+      filter left to the core over compressed strings of more than
+      1 MiB, Tessera on against off. The design of `regexp-functions`
+      and the roadmap's entry of the rows of the core say so. The
+      maintainer's decision of 2026-12-06 on the guard
+      `guard_ci_flags`. Check: the suites on PostgreSQL master with
+      assertions; the guards counted again against the base of 2.1,
+      task 3.1
 
 ## 3. The count
 
