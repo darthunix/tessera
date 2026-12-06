@@ -2312,8 +2312,9 @@ task 6.8).
 Faster reading of numeric. From plan 4.23 analysis of 2026-09-30, lines
 1740–1752.
 
-- **What:** The hypothesis left to test: parsing numeric while the
-  tuple is deformed, so that the value's bytes are not read twice.
+- **What:** Two hypotheses to test: a fast path of numeric parsing for
+  the short header and the scale of the sum; and parsing numeric while
+  the tuple is deformed, so that the value's bytes are not read twice.
 - **Why:** `sum(n)` without grouping is only ×0.40–0.435 of the core,
   where integer sums reach ×0.2. Three quarters of Tessera's time there
   is reading numeric (46 %) and deforming the varlena column (28 %).
@@ -2321,13 +2322,14 @@ Faster reading of numeric. From plan 4.23 analysis of 2026-09-30, lines
   and expressions take about 37 % of the query (sum 12 %, reading 9 %),
   in Q18 the sums 17 %; the deform of the numerics before them was
   cut by `deform-past-varlena` (Q01 0.80 of its time).
-- **Known:** The first hypothesis, a fast path of numeric parsing for
-  the short header and the scale of the sum, was counted on 2026-12-06
-  as a reading without division and not confirmed on an Apple M5 Pro:
-  see [docs/hypotheses.md](../docs/hypotheses.md). The gain of the
-  second is unknown. Not measured; the rule is to count instructions
-  per row with objdump first (line 1750–1752). Named in the order of
-  2026-09-30 as "by measurement" (line 2813–2814).
+- **Known:** Estimate for the first hypothesis: −3…4 ms of 19.4 (×0.40 →
+  about ×0.33); the gain of the second is unknown. The division of the
+  first was counted on 2026-12-06: a multiply in its place did not pay
+  on an Apple M5 Pro, see [docs/hypotheses.md](../docs/hypotheses.md);
+  the rest of its fast path was not counted. Not measured; the rule is
+  to count instructions per row with objdump first (line 1750–1752).
+  Named in the order of 2026-09-30 as "by measurement" (line
+  2813–2814).
 - **Depends on:** nothing.
 - **Capabilities:** type-support, aggregate, scan-heap
 - **Size:** the log does not say.
@@ -4714,7 +4716,7 @@ becomes an entry, joins one, or is dropped.
 
 Not future work: each was weighed and refused, or left to the core, with
 the reason at the plan lines given. Proposing one again needs a new
-fact. An idea that a measurement did not confirm is in
+fact. An idea that was measured and closed is in
 [docs/hypotheses.md](../docs/hypotheses.md) instead.
 
 - A guard of Tessera's join cost against the core's underestimate of a

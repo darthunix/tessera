@@ -11,9 +11,9 @@ with the plans of the cases the README cites, newest first:
   aggregates](2026-12-06-range-fusion-and-shared-arguments/README.md):
   two hypotheses of [hypotheses.md](../hypotheses.md) bounded from
   above by pairs of queries over TPC-H's `lineitem` at scale factor 1,
-  cycles and instructions by pg_pmu, one process; range fusion at most
-  2.9 % of Q6's cycles, a shared product at most 8.6 % of Q1's; Apple
-  M5 Pro, PostgreSQL 19rc2.
+  cycles and instructions by pg_pmu, one process, in two counts; range
+  fusion at most 2.7 % of Q6's cycles, a shared product at most 8.6 %
+  of Q1's; Apple M5 Pro, PostgreSQL 19rc2.
 - [2026-12-06, reading a numeric without a
   division](2026-12-06-numeric-reading-division/README.md): two
   candidates that replace `Decimal::read`'s division by a power of ten

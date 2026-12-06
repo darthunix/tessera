@@ -1,0 +1,15 @@
+-- The share of lineitem's rows that reach Q6's second clause on the
+-- date, read once before the count:
+select min(l_shipdate), max(l_shipdate),
+       round(avg((l_shipdate >= date '1994-01-01')::int), 3)
+from lineitem;
+1992-01-02|1998-12-01|0.723
+
+-- Q1 under EXPLAIN (ANALYZE, PMU, TIMING OFF, COSTS OFF, VERBOSE), the
+-- first query of its session:
+Execution PMU: instructions=16583138060 cycles=2737974100
+
+-- Q1 with the shared product in a subquery with OFFSET 0, the same
+-- options, the first query of its session; its plan runs TessAgg over
+-- TessPack over a Subquery Scan over TessFilter:
+Execution PMU: instructions=19343250985 cycles=3376506569
