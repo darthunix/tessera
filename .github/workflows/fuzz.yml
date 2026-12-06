@@ -16,7 +16,8 @@
 # corpus the runs before it grew, kept in the cache. An input that
 # fails is kept as an artifact, and becomes a case of the crate's
 # tests: of its matrix of damage, of a machine's tests or, for
-# pg-regex, of its list of patterns written by hand.
+# pg-regex, of its list of patterns written by hand, or of its unit
+# tests where the input is slow, not answered wrong.
 name: Fuzz
 
 on:
@@ -86,12 +87,20 @@ jobs:
         working-directory: crates/${{ matrix.crate }}
         # The cargo-fuzz installed is built for musl and builds for it
         # unless told: AddressSanitizer needs the host's glibc. An input
-        # that runs ten seconds is taken for a call without end.
+        # that runs ten seconds is taken for a call without end, sixty for
+        # pg-regex. Its target compiles a pattern eight times, each within
+        # the tenth of a second the crate promises in a build that
+        # optimizes, and the sanitizer and the fuzzer's counters slow it
+        # some fourteen times on a Mac and more here: sixteen `.` and a
+        # space, refused in 31 ms each time, ran 3.6 seconds on a Mac and
+        # past 12 here.
+        env:
+          TIMEOUT: ${{ matrix.crate == 'pg-regex' && '60' || '10' }}
         run: |
           host=$(rustc -vV | sed -n 's/^host: //p')
           for target in $(cargo fuzz list); do
             cargo fuzz run --target "$host" "$target" -- \
-              -max_total_time="$SECONDS_EACH" -timeout=10 -rss_limit_mb=4096
+              -max_total_time="$SECONDS_EACH" -timeout="$TIMEOUT" -rss_limit_mb=4096
           done
       - uses: actions/cache/save@v4
         if: always()

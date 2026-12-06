@@ -631,6 +631,37 @@ fn the_literals_compile_fast() {
     assert!(elapsed.as_millis() < most, "{elapsed:?}");
 }
 
+/// Sixteen `.` and a space, on which the fuzz target `pattern` once ran
+/// past its timeout: refused each way the target compiles it, past the
+/// bound of memory of its automata. The time is a guard only:
+/// CI's machines are slower than the one the tenth of a second was
+/// measured on, and `fuzz.yml` gives the target's timeout its reasons.
+#[test]
+fn sixteen_dots_are_refused() {
+    let pattern = format!("{} ", ".".repeat(16));
+    // The rows of ASCII, and those the target draws from an empty
+    // replacement, each character its own cases.
+    let (of_ascii, own) = (rows(&pattern, ascii), rows(&pattern, |c| (c, c)));
+    let readings = [&of_ascii, &own]
+        .map(|rows| Options::new().case_insensitive(Cases::new(rows).expect("rows ascending")));
+    let most = if cfg!(debug_assertions) {
+        30_000
+    } else {
+        1_000
+    };
+    for options in [Options::new()].into_iter().chain(readings) {
+        for without_groups in [false, true] {
+            let started = std::time::Instant::now();
+            let refusal = Regex::with_options(&pattern, options.without_groups(without_groups))
+                .expect_err("past a limit");
+            let elapsed = started.elapsed();
+            assert_eq!(refusal.kind(), RefusalKind::Limit, "{refusal}");
+            assert!(refusal.reason().starts_with("automata"), "{refusal}");
+            assert!(elapsed.as_millis() < most, "{elapsed:?}");
+        }
+    }
+}
+
 #[test]
 fn trees() {
     assert_eq!(
