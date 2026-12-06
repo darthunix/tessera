@@ -830,6 +830,96 @@ Refused:
   only, and a direct dependency that the contract's rule "Free of
   Tessera and of PostgreSQL" does not allow.
 
+## A class of the collation: the caller's classes
+
+A **class** of characters is named in a pattern by an escape, `\d`,
+`\s` and `\w`, the classes `digit`, `space` and `word`, and `\D`, `\S`
+and `\W`, their complements, or inside a bracket expression by
+`[:name:]`, for fourteen names (`regc_lex.c`, `regc_locale.c`). Four
+classes are fixed whatever the collation: `ascii`, `blank`, `cntrl`
+and `xdigit`. The nine others hold the characters for which the
+collation's test of one character says yes (`regc_pg_locale.c`):
+`alnum`, `alpha`, `digit`, `graph`, `lower`, `print`, `punct`, `space`
+and `upper`; `word` is `alnum` and `_`. The test differs from one
+collation to another:
+
+- a collation of the C character type, as `C`, accepts characters of
+  ASCII alone;
+- the builtin provider tests Unicode's properties, with the digits
+  `0-9` alone under `pg_c_utf8` and Unicode's under `pg_unicode_fast`;
+- ICU and libc give their library's and their locale's tests.
+
+So one pattern with a class has other answers under other collations:
+`\w` matches `é` under `pg_c_utf8` and not under `C`. A class of
+letters under such a collation holds hundreds of ranges of Unicode.
+Read without regard to case, `upper` and `lower` are read as `alpha`,
+and the members of a class are not folded.
+
+It was: the crate refused every class, so the collation changed no
+answer of a pattern read with regard to case, and the rule "PostgreSQL's
+answer or a refusal" promised such a pattern PostgreSQL's answers under
+every deterministic collation.
+
+It will be: the crate compiles a pattern with a class by the
+characters its caller gives for each of the nine classes the pattern
+names, as ranges, read only while it compiles, and builds the four
+fixed classes and `word` itself. It refuses a pattern that names a
+class of the nine its caller does not give, so that its caller leaves
+the pattern to PostgreSQL. The rule names the facts of a collation a
+caller gives, the cases of the characters a pattern folds and the
+characters of each class of the collation the pattern reads, and
+promises PostgreSQL's answers under a deterministic collation whose
+facts are those the caller gives. A pattern **reads** a class of the
+collation where its meaning takes that class's characters: `\w` and
+`[[:word:]]` read `alnum`, and `[[:upper:]]` and `[[:lower:]]` read
+`alpha` without regard to case; the four fixed classes are no fact of
+a collation, the same under all of them. For a pattern that reads no
+class of the collation its words promise what they did. Until the
+crate takes a class, "The forms taken, the rest refused", "Characters
+and bytes" and "What we decided not to do" describe the code.
+
+Why the words change: no one set of answers of a pattern with a class
+of the nine holds under every deterministic collation, as `\w` shows,
+so the words of before cannot hold once the crate takes such a
+pattern. And the crate cannot know a collation's classes by itself. It
+depends on no code of PostgreSQL and on no library of collations, by
+the contract's rule "Free of Tessera and of PostgreSQL", and a locale's
+tests are the system's. A caller inside a database can ask the
+collation's own test for every character, as PostgreSQL itself does.
+So the promise names the classes the caller gives, as it names the
+cases: a caller that gives each pattern its collation's facts gives
+PostgreSQL's answers everywhere.
+
+What it costs: the answers of such a pattern are as right as the
+classes its caller gives. Wrong classes give wrong answers, and no
+check of the crate can see them, as the crate never sees the
+collation; so a caller checks the classes it builds against
+PostgreSQL's whole class under its collations. The crate's own tests
+check its answers under the collations whose classes they derive from
+PostgreSQL, not under every collation. And a caller builds each class
+it gives by a test of every character of Unicode.
+
+What is kept: the rule's purpose, PostgreSQL's answer or a refusal, and
+its checks, which keep their items and gain the tests of the answers
+with classes when those tests come.
+
+Refused:
+
+- **The classes of the C character type alone**, which the crate could
+  hold itself: the promise would cover only the collations of the C
+  character type, not `pg_c_utf8`, ICU or libc for a language, short
+  of every deterministic collation.
+- **Unicode's tables of `regex-syntax`.** They are not a locale's of
+  libc nor ICU's, nor the builtin provider's digits under `pg_c_utf8`,
+  and they follow the crate's version of Unicode, not the server's.
+- **A function of the caller that tests a character, called while the
+  crate compiles**: its panic would break the crate's promise that no
+  call panics, as for the cases. The crate takes ranges, checked in
+  order when they are made.
+- **The classes of `C` for a class the caller does not give.** They
+  would give other answers than PostgreSQL's under every other
+  collation, against the rule.
+
 ## The replacement
 
 A replacement is parsed once, beside its pattern, into runs of

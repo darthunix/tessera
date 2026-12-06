@@ -30,11 +30,12 @@ process that calls it.
 No pattern the crate takes that PostgreSQL compiles has, for a string of
 valid UTF-8 without U+0000, a match or a group other than PostgreSQL's
 in a server in UTF-8 under a deterministic collation, or, for a pattern
-compiled without regard to case, under a deterministic collation whose
-lower and upper case of each character the pattern folds are those its
-caller gives, so that a caller that leaves every refused pattern to
-PostgreSQL and gives each pattern without regard to case its
-collation's cases gives PostgreSQL's answers everywhere.
+compiled by the facts of a collation its caller gives, the lower and
+upper case of each character the pattern folds and the characters of
+each class of the collation it reads, under a deterministic collation
+whose facts are those its caller gives, so that a caller that leaves
+every refused pattern to PostgreSQL and gives each pattern its
+collation's facts gives PostgreSQL's answers everywhere.
 - **Checked by:**
   `crates/pg-regex/tests/corpus.rs::the_world_of_answers`;
   `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
