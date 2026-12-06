@@ -39,9 +39,8 @@ maintainer took the roadmap's entry `agg-count-floor` out of turn on
   function, keys of integers, dates, times or booleans alone, outputs
   that are its keys, aggregates and constants, a
   sort's `count(*)` without `FILTER`, and aggregates whose arguments,
-  `FILTER` and transitions cannot fail: `count`, `min` and `max`,
-  `sum` and `avg` of integers and of `numeric` of a declared
-  precision.
+  `FILTER` and transitions cannot fail: `count`, `min` and `max` of
+  words, `sum` and `avg` of integers, with no `FILTER` or `DISTINCT`.
 - Such a node, given a bound, groups as today until its table takes a
   share of `hash_mem` while its groups pass a share of the rows it has
   read. It then drops its table

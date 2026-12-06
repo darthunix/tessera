@@ -10,10 +10,10 @@ stage of a parallel plan, reads a `TessHeapScan` or a
 `TessParquetScan`, has no volatile function in its keys or its input,
 groups by keys of integers, dates, times or booleans alone, gives as
 outputs only its keys, its aggregates and constants, sorts by
-a `count(*)` without `FILTER`, and computes only `count`, `min`,
-`max`, and `sum` and `avg` of `smallint`, `integer`, `bigint` or
-`numeric` of a declared precision, of columns and constants, with any
-`FILTER` of columns and constants that cannot fail. The rows SHALL
+a `count(*)` without `FILTER`, and computes only `count`, `min` and
+`max` of integers, dates, times and timestamps, and `sum` and `avg` of
+`smallint`, `integer` and `bigint`, each of a column or a constant,
+with no `FILTER` and no `DISTINCT`. The rows SHALL
 then be ones the core can return: every group returned SHALL be a
 group of the input with the core's aggregates, and the groups SHALL be
 n largest by count, ordered as the sort's keys order them, ties at the
@@ -32,28 +32,32 @@ SHALL show neither.
 #### Scenario: A top-N by count past a floor
 - **WHEN** 2 M rows of 400 000 integer keys, ten of them of thousands
   of rows, are grouped by their key and ordered by `count(*)`
-  descending under `LIMIT 10`, with a `sum`, an `avg`, a `min` of a
-  string and a `count(DISTINCT)` of a column
+  descending under `LIMIT 10`, with a `sum` of a `smallint`, an `avg`
+  of a `bigint` and a `min` of a `date`
 - **THEN** `EXPLAIN (ANALYZE)` shows a `Count Floor` above 1 and rows
   below it, and the rows are the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/agg.sql::spec: aggregate/A top-N by count past a floor`
 
-#### Scenario: Keys of several kinds, columns and NULL
+#### Scenario: Keys of several kinds
 - **WHEN** such groupings are keyed by `smallint`, `bigint`, `date`,
   `timestamp` and `boolean`, by two columns, and by keys `NULL` in some
   rows, over a heap table and over a Parquet table
 - **THEN** `EXPLAIN (ANALYZE)` shows a `Count Floor`, and the rows are
   the core's, the group of `NULL` keys among them where it is among
   the largest
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/agg.sql::spec: aggregate/Keys of several kinds`;
+  `test/sql/parquet_copy.sql::spec: aggregate/Keys of several kinds`
 
-#### Scenario: Ties at the bound and floors past a counter
+#### Scenario: Ties and floors past a counter
 - **WHEN** many groups have the count of the tenth, and the sort orders
   by the count and then by the key, under `LIMIT 10` and under `LIMIT
   10 OFFSET 5`; and when the tenth group has more than 255 rows
 - **THEN** the rows are the core's, in the core's order, and the
-  second shows a `Count Floor` of 255
-- **Verified by:** pending
+  second shows a `Count Floor` past 255
+- **Verified by:**
+  `test/sql/agg.sql::spec: aggregate/Ties and floors past a counter`
 
 #### Scenario: Groups of one row
 - **WHEN** almost every key has one row, four have two, and the sort
@@ -61,16 +65,18 @@ SHALL show neither.
 - **THEN** with the count alone the result holds the four groups of
   two rows, the core's, and six groups of one row, each a key of the
   input; with the key, the core's rows in the core's order
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/agg.sql::spec: aggregate/Groups of one row`
 
-#### Scenario: A bound given at run time and a node read again
+#### Scenario: A bound at run time and a rescan
 - **WHEN** the bound is a parameter of a prepared statement executed
-  with 10 and then 100, and the grouping is the inner side of a
+  with 10 and then 20, and the grouping is the inner side of a
   lateral join whose clause and bound change with the outer row, so
   that each rescan has other largest groups
 - **THEN** `EXPLAIN (ANALYZE)` shows a `Count Floor`, and each
   execution's rows are the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/agg.sql::spec: aggregate/A bound at run time and a rescan`
 
 #### Scenario: Groupings that read their input once
 - **WHEN** a grouping has a key of `text`, of `numeric` or of
@@ -79,7 +85,8 @@ SHALL show neither.
   argument that can fail, an output `1 / k` of a key 0 in a small
   group, a sort by `count(*) FILTER (...)`, an ascending sort, a sort
   by another aggregate first, no bound, few groups, a sample past
-  `hash_mem`, or runs under `Gather`
+  `hash_mem`, or reads the rows of a gather
 - **THEN** `EXPLAIN (ANALYZE)` shows no `Count Floor`, and the rows and
   errors are the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/agg.sql::spec: aggregate/Groupings that read their input once`

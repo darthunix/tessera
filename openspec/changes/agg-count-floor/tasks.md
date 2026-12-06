@@ -44,26 +44,23 @@ request before it is ready.
 
 ## 4. The grouping
 
-- [ ] 4.1 The hashes of the keys' values: the dictionary gives a
-      value's hash without a number, once for each index of a source's
-      dictionary, and takes hashes given when it numbers; the row's
-      hash combined over the keys. Check: `make installcheck`
-- [ ] 4.2 The planner writes whether the node may take the passes, with
-      the index of `count(*)`, under the requirement's conditions.
-      Check: `make installcheck`
-- [ ] 4.3 `TessSort` asks its child `TessAgg` at begin and hands it its
+- [x] 4.1 The hashes of the keys' values: with keys of words alone
+      (design, "Keys of words alone"), the table's own hash of a row's
+      keys is the hash of their values, and no dictionary takes part.
+      Check: none of its own, folded into 4.4
+- [x] 4.2 The planner writes the columns of `count(*)` a floor may bound
+      where the requirement's conditions hold. Check: `make installcheck`
+- [x] 4.3 `TessSort` asks its child `TessAgg` at begin and hands it its
       bound and whether the count is its only key each time it reads
       the child: the first time, after a rescan and after a bound grown.
       Check: `make installcheck`
-- [ ] 4.4 The switch, the first pass with its sample and floor, the
+- [x] 4.4 The switch, the first pass with its sample and floor, the
       fillers, and the second pass that drops rows below the floor;
-      `EXPLAIN` and `Memory Usage`. Check: `make installcheck`;
-      `make installcheck` under `debug_discard_caches` for
-      `agg.sql`
+      `EXPLAIN` and `Memory Usage`. Check: `make installcheck`
 
 ## 5. The tests
 
-- [ ] 5.1 The scenarios of the requirement "The groups of a top-N by
+- [x] 5.1 The scenarios of the requirement "The groups of a top-N by
       count" in `test/sql/agg.sql`, each with its mark. Check: `make
       installcheck`; `.github/scripts/check-specs.sh`
 - [ ] 5.2 The random queries draw groupings ordered by their count

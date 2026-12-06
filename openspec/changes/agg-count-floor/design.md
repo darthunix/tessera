@@ -78,6 +78,12 @@ rows, since neither filter understates. So no group the answer may
 hold is dropped, and a group kept has every row of its own, since the
 filters answer the same for all rows of one key.
 
+The table the node built before it switched holds exact counts of the
+rows read so far, never more than a group's rows in all, so its n-th
+greatest count is a floor too, by the same argument; the node takes
+the greater of the two. It is the higher where the sample, a 128th of
+the keys, holds none of the few largest groups.
+
 A sample keyed by hashes alone would merge two keys that share a hash,
 count them as one, and could raise F past a group of the answer.
 Collisions in the filters only keep a row that could have been
@@ -188,8 +194,9 @@ place of its own, through the path it has for hashes given (`hashed`).
 
 The planner's estimate of the groups of a Parquet table, or of a table
 not analyzed, can be far off, so the node does not decide from it. It
-groups as today, and once its table takes a share s of `hash_mem` it
-compares the groups it has made with the rows it has read: past a bar
+groups as today, and once the records of its groups take a share s
+of `hash_mem`, not the index the planner's estimate sized, it compares
+the groups it has made with the rows it has read: past a bar
 b it drops the table and its dictionaries and takes the two passes;
 below the bar, or with no bound given, it goes on as today, and never
 checks again. A grouping of few groups pays nothing. A grouping that
@@ -233,10 +240,11 @@ a stage of a parallel plan, its child is as above, its keys and its
 child hold no volatile function, every key is a word, its outputs are
 its keys, its aggregates and constants, the `count(*)` the sort reads
 has no `FILTER`, and each aggregate cannot fail on a row the second pass
-drops: `count` of anything, `min` and `max`, `sum` and `avg` of
-`smallint`, `integer` and `bigint` and of `numeric` of a declared
-precision, each of a column or a constant, with no `FILTER` or one of
-columns and constants that cannot fail, `DISTINCT` or not. The second
+drops: `count` of anything, `min` and `max` of integers, dates, times
+and timestamps, `sum` and `avg` of `smallint`, `integer` and `bigint`,
+each of a column or a constant, with no `FILTER` and no `DISTINCT`;
+the node checks again that each state is one it folds itself, a word
+or a sum state of integers. The second
 pass neither computes the arguments of a dropped row nor steps a
 transition with them, so an aggregate that can fail there, as `sum` of
 `float8` past its range or any aggregate through the core's functions,

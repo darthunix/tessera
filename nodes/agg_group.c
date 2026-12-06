@@ -22,6 +22,8 @@
  * every DISTINCT set; and alive, the bytes of an index that a new one has
  * replaced and that is not freed yet, which none of these counts.
  */
+static void floor_drop(TessAggState *state, int nrows, TessRowMask *valid);
+
 #ifdef USE_ASSERT_CHECKING
 /*
  * Whether the table's count of its bytes is its index and the chunks it
@@ -55,6 +57,8 @@ note_memory_alive(TessAggState *state, Size alive)
 		memory += agg_distinct_bytes(state);
 	if (state->row_spill)
 		memory += rows_spill_memory(state);
+	/* A top-N by count's filters (agg-count-floor). */
+	memory += state->floor_counter_bytes + state->floor_twice_words * sizeof(uint64);
 	state->peak_memory = Max(state->peak_memory, memory + alive);
 }
 
@@ -93,12 +97,12 @@ new_index(TessAggState *state, uint64 capacity, Size *size)
 	return MemoryContextAllocExtended(state->table_context, *size, MCXT_ALLOC_HUGE);
 }
 
-/* An empty table of groups, its index sized for the planner's estimate. */
+/* An empty table of groups, its index sized for groups groups. */
 static void
-create_table(TessAggState *state)
+create_table_for(TessAggState *state, uint64 groups)
 {
 	Size		payload_size = state->payload_size;
-	uint64		capacity = first_capacity(state->groups_estimate);
+	uint64		capacity = first_capacity(groups);
 	Size		size;
 
 	MemoryContextReset(state->table_context);
@@ -117,6 +121,13 @@ create_table(TessAggState *state)
 	check(state, state->kernels->table_create(state->table.index, size, state->nkeys, payload_size,
 											  capacity, &state->status));
 	note_memory(state);
+}
+
+/* An empty table of groups, its index sized for the planner's estimate. */
+static void
+create_table(TessAggState *state)
+{
+	create_table_for(state, state->groups_estimate);
 }
 
 /* Room for nchunks chunks in the table's directory: 54000 past the most. */
@@ -284,18 +295,27 @@ agg_read_in_order(TessAggState *state, TessBatch *batch)
 	}
 }
 
+/* A computed column of the projection's wrapper for the rows of rows, checked. */
+static void
+computed_column_of(TessAggState *state, TessBatch *batch, int computed,
+				   TessColumnPurpose purpose, bool decimals, const TessRowMask *rows,
+				   TessDatumColumn *result)
+{
+	*result = (TessDatumColumn) TESS_STRUCT_INITIALIZER(TessDatumColumn);
+	result->accept_decimals = decimals;
+	batch->ops->get_datum_column(batch, state->child_layout.ncolumns + computed,
+								 rows, purpose, result);
+	if (result->values == NULL || result->isnull == NULL ||
+		result->nrows != batch->rows.nrows)
+		elog(ERROR, "Tessera projection returned an invalid column");
+}
+
 /* A computed column of the projection's wrapper, checked. */
 static void
 computed_column(TessAggState *state, TessBatch *batch, int computed,
 				TessColumnPurpose purpose, bool decimals, TessDatumColumn *result)
 {
-	*result = (TessDatumColumn) TESS_STRUCT_INITIALIZER(TessDatumColumn);
-	result->accept_decimals = decimals;
-	batch->ops->get_datum_column(batch, state->child_layout.ncolumns + computed,
-								 &batch->rows, purpose, result);
-	if (result->values == NULL || result->isnull == NULL ||
-		result->nrows != batch->rows.nrows)
-		elog(ERROR, "Tessera projection returned an invalid column");
+	computed_column_of(state, batch, computed, purpose, decimals, &batch->rows, result);
 }
 
 /*
@@ -345,6 +365,47 @@ key_values(TessAggState *state, TessBatch *batch, int key, const TessRowMask *ro
 	result->values = values;
 	result->isnull = isnull;
 	result->nrows = nrows;
+}
+
+/*
+ * Give each row of pending the record of its group in the table, made
+ * where none exists, the rows pending growing the index or taking another
+ * chunk when the table has no room; the groups made go into inserted.
+ */
+static void
+place_pending(TessAggState *state, TessRowMask *pending, TessRowMask *inserted)
+{
+	for (;;)
+	{
+		TessTableStats stats = TESS_STRUCT_INITIALIZER(TessTableStats);
+
+		/*
+		 * Each call adds the groups it makes to inserted, cleared once for
+		 * the batch: the groups made before a chunk ran out keep their
+		 * mark, and get their initial states after.
+		 */
+		check(state, state->kernels->table_find_or_insert(&state->table,
+														  state->table.nchunks - 1,
+														  state->hashes,
+														  state->nkeys,
+														  state->table_keys,
+														  pending,
+														  state->offsets,
+														  inserted,
+														  &state->status));
+		if (tess_row_mask_count(pending) == 0)
+			break;
+		/*
+		 * The rows left pending find room in a larger index, when the
+		 * groups reached half the buckets, or else in another chunk.
+		 */
+		check(state, state->kernels->table_stats(&state->table, &stats,
+												 &state->status));
+		if (stats.records * 2 >= stats.buckets)
+			regrow_table(state, stats.records);
+		else
+			add_chunk(state);
+	}
 }
 
 /*
@@ -438,6 +499,9 @@ group_batch(TessAggState *state, TessBatch *batch)
 		state->table_keys[key].column = column;
 		state->table_keys[key].prepared = NULL;
 	}
+	/* A top-N by count's second pass: the rows below the floor leave. */
+	if (state->floor_phase == AGG_FLOOR_SECOND)
+		floor_drop(state, nrows, &valid);
 	/* A frozen table's rows spill by their values' hashes. */
 	if (state->has_dicts && state->frozen)
 	{
@@ -553,37 +617,8 @@ group_batch(TessAggState *state, TessBatch *batch)
 		else if (state->table.nchunks == 0)
 			add_chunk(state);
 	}
-	for (; !probe && state->spill == NULL && !state->frozen;)
-	{
-		TessTableStats stats = TESS_STRUCT_INITIALIZER(TessTableStats);
-
-		/*
-		 * Each call adds the groups it makes to inserted, cleared once for
-		 * the batch above: the groups made before a chunk ran out keep
-		 * their mark, and get their initial states below.
-		 */
-		check(state, state->kernels->table_find_or_insert(&state->table,
-														  state->table.nchunks - 1,
-														  state->hashes,
-														  state->nkeys,
-														  state->table_keys,
-														  &pending,
-														  state->offsets,
-														  &inserted,
-														  &state->status));
-		if (tess_row_mask_count(&pending) == 0)
-			break;
-		/*
-		 * The rows left pending find room in a larger index, when the
-		 * groups reached half the buckets, or else in another chunk.
-		 */
-		check(state, state->kernels->table_stats(&state->table, &stats,
-												 &state->status));
-		if (stats.records * 2 >= stats.buckets)
-			regrow_table(state, stats.records);
-		else
-			add_chunk(state);
-	}
+	if (!probe && state->spill == NULL && !state->frozen)
+		place_pending(state, &pending, &inserted);
 	if (state->has_forms)
 		agg_key_forms(state, &inserted);
 	nsums = 0;
@@ -596,9 +631,12 @@ group_batch(TessAggState *state, TessBatch *batch)
 		TessRowMask rows = value->filter >= 0 ?
 			agg_filtered_rows(state, batch, value->filter, &valid) : valid;
 
+		/* The second pass of a top-N by count: the rows it keeps alone. */
 		if (value->computed >= 0)
-			computed_column(state, batch, value->computed,
-							TESS_COLUMN_FOR_PROJECTION, fast_decimals(value), &column);
+			computed_column_of(state, batch, value->computed,
+							   TESS_COLUMN_FOR_PROJECTION, fast_decimals(value),
+							   state->floor_phase == AGG_FLOOR_SECOND ? &valid : &batch->rows,
+							   &column);
 		if (value->check >= 0 && !state->replaying)
 			agg_check_take(state, value, &column, &rows);
 		if (value->generic != NULL)
@@ -786,6 +824,414 @@ agg_setop_side(TessAggState *state, int side)
 	state->child_layout = state->side_layouts[side];
 }
 
+
+/*
+ * A top-N by count (agg-count-floor). Under a TessSort that keeps the
+ * bound largest groups by count(*), the node groups as today while it
+ * watches; once its table takes a share of hash_mem while its groups are
+ * a share of the rows it read, it reads its input twice. The first pass
+ * computes the keys alone, adds each row's hash to the filters of counts,
+ * and groups a sample of the keys, chosen by their hash, counting their
+ * rows. The bound-th greatest count of the sample is a floor every group
+ * the sort can return reaches; the second pass groups as today but drops
+ * the rows the filters put below it. The keys are words alone, whose
+ * table hash is the hash of their values.
+ */
+
+/* The switch: the table at a 64th of hash_mem, a group in 8 rows at least. */
+#define AGG_FLOOR_SHARE 64
+#define AGG_FLOOR_BAR 8
+/* The sample: the keys whose mixed hash has its top 7 bits clear, 1 in 128. */
+#define AGG_FLOOR_SAMPLE_SHIFT 57
+/* The counters: 32 MB at most, and the floor at least 4 times their load. */
+#define AGG_FLOOR_COUNTERS_MOST ((Size) 32 * 1024 * 1024)
+#define AGG_FLOOR_LOAD_FACTOR 4
+
+/*
+ * Whether every state is one the node folds itself, a word or a sum state
+ * of integers, which the planner's conditions leave alone (floor_counts):
+ * no generic aggregate of the core's functions, which a dropped row would
+ * not step.
+ */
+static bool
+floor_states_safe(const TessAggState *state)
+{
+	for (int index = 0; index < state->nvalues; index++)
+	{
+		const AggValue *value = &state->values[index];
+
+		if (value->kind == AGG_GENERIC &&
+			(value->generic == NULL || !value->generic->sum_state))
+			return false;
+	}
+	return true;
+}
+
+/* The filters freed, the counters EXPLAIN shows kept. */
+static void
+floor_free(TessAggState *state)
+{
+	if (state->floor_context != NULL)
+		MemoryContextReset(state->floor_context);
+	state->floor_counters = NULL;
+	state->floor_counter_bytes = 0;
+	state->floor_twice = NULL;
+	state->floor_twice_words = 0;
+	state->floor_counters_used = false;
+	state->floor_twice_used = false;
+}
+
+/*
+ * The bound-th greatest count among the table's groups, 0 when it has
+ * fewer groups: a min-heap of the greatest counts seen.
+ */
+static uint64
+floor_nth(TessAggState *state, int64 bound)
+{
+	const AggValue *value = &state->values[state->floor_value];
+	uint64		cursor = 0;
+	uint32		walked[AGG_GROUP_ROWS];
+	uint64		counts[AGG_GROUP_ROWS];
+	uint64	   *heap;
+	uint64		size = 0;
+	uint64		result;
+
+	if (state->table.index == NULL || bound <= 0)
+		return 0;
+	heap = palloc_array(uint64, Min((uint64) bound, (uint64) MaxAllocSize / sizeof(uint64)));
+	for (;;)
+	{
+		int			count;
+		uint64		all;
+		TessRowMask groups;
+
+		check(state, state->kernels->table_scan(&state->table, &cursor, walked,
+												AGG_GROUP_ROWS, &count, &state->status));
+		if (count == 0)
+			break;
+		all = count == 64 ? UINT64_MAX : (UINT64CONST(1) << count) - 1;
+		groups = (TessRowMask) {count, &all};
+		check(state, state->kernels->table_gather(&state->table, walked, &groups,
+												  sizeof(uint64) * value->slot,
+												  (Datum *) counts, &state->status));
+		for (int group = 0; group < count; group++)
+		{
+			uint64		item = counts[group];
+			uint64		at;
+
+			if (size == (uint64) bound)
+			{
+				if (item <= heap[0])
+					continue;
+				/* The least of the heap leaves; item sinks from the top. */
+				at = 0;
+				for (;;)
+				{
+					uint64		child = 2 * at + 1;
+
+					if (child >= size)
+						break;
+					if (child + 1 < size && heap[child + 1] < heap[child])
+						child++;
+					if (heap[child] >= item)
+						break;
+					heap[at] = heap[child];
+					at = child;
+				}
+				heap[at] = item;
+				continue;
+			}
+			/* item rises from the bottom. */
+			at = size++;
+			while (at > 0 && heap[(at - 1) / 2] > item)
+			{
+				heap[at] = heap[(at - 1) / 2];
+				at = (at - 1) / 2;
+			}
+			heap[at] = item;
+		}
+	}
+	result = size == (uint64) bound ? heap[0] : 0;
+	pfree(heap);
+	return result;
+}
+
+/* The child read again from its first row, for a pass. */
+static void
+floor_rescan(TessAggState *state)
+{
+	if (state->projection != NULL)
+		tess_projection_reset(state->projection);
+	tess_rescan_child(&state->css.ss.ps, state->child, state->input);
+	state->floor_rows = 0;
+}
+
+/*
+ * The first pass begins: the table of the rows so far dropped, the
+ * filters made for the groups the share foretells, the table made anew
+ * for the sample, the input read again. The filter of keys met twice only
+ * where the table foretells a floor of 1: past it, the counters answer.
+ */
+static void
+floor_first(TessAggState *state, uint64 groups)
+{
+	Size		limit = tess_hash_memory_limit();
+	double		rows = Max(state->child->plan->plan_rows, (double) state->floor_rows);
+	uint64		keys = (uint64) Min((double) groups * rows / Max(state->floor_rows, 1),
+									(double) PG_INT64_MAX);
+	uint64		prefix = floor_nth(state, state->floor_bound);
+	bool		twice = prefix <= 1;
+	Size		bytes;
+
+	/*
+	 * The table's counts are of the rows read so far, so at least these
+	 * many rows have the bound largest groups: a floor too, kept for the
+	 * second pass beside the sample's.
+	 */
+	state->floor_prefix = prefix;
+	if (state->floor_context == NULL)
+		state->floor_context = AllocSetContextCreate(state->css.ss.ps.state->es_query_cxt,
+													 "TessAgg floor filters",
+													 ALLOCSET_DEFAULT_SIZES);
+	floor_free(state);
+	check(state, state->kernels->counts_counters_bytes(Min(AGG_FLOOR_COUNTERS_MOST, limit / 8),
+													   &bytes, &state->status));
+	state->floor_counters = MemoryContextAllocAligned(state->floor_context, bytes, 64,
+													  MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	state->floor_counter_bytes = bytes;
+	if (twice)
+	{
+		Size		words;
+
+		check(state, state->kernels->counts_twice_words(keys, limit / 4, &words,
+														&state->status));
+		state->floor_twice = MemoryContextAllocAligned(state->floor_context,
+													   mul_size(words, sizeof(uint64)), 64,
+													   MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+		state->floor_twice_words = words;
+	}
+	/* The sample holds a 128th of the keys. */
+	create_table_for(state, keys >> (64 - AGG_FLOOR_SAMPLE_SHIFT));
+	state->floor_phase = AGG_FLOOR_FIRST;
+	floor_rescan(state);
+}
+
+/*
+ * Watching the first rows: once the groups' records take their share of
+ * hash_mem, the passes begin where the groups are a share of the rows
+ * read, and never otherwise.
+ */
+static void
+floor_watch(TessAggState *state)
+{
+	TessTableStats stats = TESS_STRUCT_INITIALIZER(TessTableStats);
+
+	if (state->spill != NULL)
+	{
+		state->floor_phase = AGG_FLOOR_OFF;
+		return;
+	}
+	/* The groups' records, not the index the planner's estimate sized. */
+	check(state, state->kernels->table_stats(&state->table, &stats, &state->status));
+	if (stats.records * state->record_size < tess_hash_memory_limit() / AGG_FLOOR_SHARE)
+		return;
+	if (stats.records * AGG_FLOOR_BAR < state->floor_rows)
+	{
+		state->floor_phase = AGG_FLOOR_OFF;
+		return;
+	}
+	floor_first(state, stats.records);
+}
+
+/* The rows' hashes widened for the filters, for the rows of rows. */
+static void
+floor_widen(TessAggState *state, int nrows, const TessRowMask *rows)
+{
+	int			row = -1;
+
+	if (state->floor_hash_rows < nrows)
+	{
+		MemoryContext query = state->css.ss.ps.state->es_query_cxt;
+
+		if (state->floor_hashes != NULL)
+			pfree(state->floor_hashes);
+		if (state->floor_kept_bits != NULL)
+			pfree(state->floor_kept_bits);
+		state->floor_hashes = MemoryContextAlloc(query, sizeof(uint64) * nrows);
+		state->floor_kept_bits = MemoryContextAlloc(query,
+													sizeof(uint64) * tess_row_mask_word_count(nrows));
+		state->floor_hash_rows = nrows;
+	}
+	while ((row = tess_row_mask_next(rows, row)) >= 0)
+		state->floor_hashes[row] = state->hashes[row];
+}
+
+/*
+ * One batch of the first pass: its keys and their hashes, each row's hash
+ * into the filters, the rows of the sample into the table, counting.
+ */
+static void
+floor_first_batch(TessAggState *state, TessBatch *batch)
+{
+	const AggValue *value = &state->values[state->floor_value];
+	int			nrows = batch->rows.nrows;
+	int			nwords = tess_row_mask_word_count(nrows);
+	TessRowMask valid;
+	TessRowMask pending;
+	TessRowMask inserted;
+	int			row = -1;
+
+	reserve_rows(state, nrows);
+	memset(state->valid_bits, 0, sizeof(uint64) * nwords);
+	memset(state->pending_bits, 0, sizeof(uint64) * nwords);
+	memset(state->inserted_bits, 0, sizeof(uint64) * nwords);
+	valid = (TessRowMask) {nrows, state->valid_bits};
+	pending = (TessRowMask) {nrows, state->pending_bits};
+	inserted = (TessRowMask) {nrows, state->inserted_bits};
+	for (int key = 0; key < state->nkeys; key++)
+	{
+		TessDatumColumn *column = &state->key_columns[key];
+
+		computed_column(state, batch, key, TESS_COLUMN_FOR_FILTER, false, column);
+		if (key == 0)
+			check(state, tess_key_hash(state->kernels, state->kinds[key]) (column, NULL, &batch->rows,
+													  TESS_NULL_KEYS_GROUP,
+													  state->hashes, &valid,
+													  &state->status));
+		else
+			check(state, tess_key_hash_next(state->kernels, state->kinds[key]) (column, NULL,
+														   TESS_NULL_KEYS_GROUP,
+														   state->hashes, &valid,
+														   &state->status));
+		state->table_keys[key].kind = state->kinds[key];
+		state->table_keys[key].column = column;
+		state->table_keys[key].prepared = NULL;
+	}
+	floor_widen(state, nrows, &valid);
+	check(state, state->kernels->counts_add_counters(state->floor_counters,
+													 state->floor_counter_bytes,
+													 state->floor_hashes, &valid,
+													 &state->status));
+	if (state->floor_twice != NULL)
+		check(state, state->kernels->counts_add_twice(state->floor_twice,
+													  state->floor_twice_words,
+													  state->floor_hashes, &valid,
+													  &state->status));
+	/* The sample: the keys whose mixed hash has its top bits clear. */
+	while ((row = tess_row_mask_next(&valid, row)) >= 0)
+		if (murmurhash64((uint64) state->hashes[row]) >> AGG_FLOOR_SAMPLE_SHIFT == 0)
+			state->pending_bits[row / 64] |= UINT64CONST(1) << (row % 64);
+	if (tess_row_mask_count(&pending) == 0)
+		return;
+	memcpy(state->floor_kept_bits, state->pending_bits, sizeof(uint64) * nwords);
+	if (state->table.nchunks == 0)
+		add_chunk(state);
+	place_pending(state, &pending, &inserted);
+	pending = (TessRowMask) {nrows, state->floor_kept_bits};
+	state->calls++;
+	check(state, state->kernels->table_accumulate(&state->table, state->offsets, &pending,
+												  value->accumulate, NULL, NULL,
+												  sizeof(uint64) * value->slot,
+												  sizeof(uint64) * (state->floor_value / 64),
+												  (uint32) (state->floor_value % 64),
+												  &state->status));
+	note_memory(state);
+	/*
+	 * A sample past hash_mem gives the floor up: the grouping of today from
+	 * the first row, once the batch is done (agg_group_drain).
+	 */
+	if (groups_memory(state) > tess_hash_memory_limit() / 8 * AGG_SPILL_FILL)
+		state->floor_give_up = true;
+}
+
+/*
+ * The first pass read: the floor from the sample, and the second pass
+ * begins, or, where no floor drops a row, the grouping of today from the
+ * first row again. Either way the table starts anew and the input is read
+ * again.
+ */
+static void
+floor_second(TessAggState *state)
+{
+	TessTableStats stats = TESS_STRUCT_INITIALIZER(TessTableStats);
+	uint64		nth = Max(floor_nth(state, state->floor_bound), state->floor_prefix);
+	uint64		load;
+
+	check(state, state->kernels->table_stats(&state->table, &stats, &state->status));
+	state->floor_sampled += stats.records;
+	state->floor = (uint32) Min(Max(nth, 1), PG_UINT32_MAX);
+	state->floor_fillers = 0;
+	/*
+	 * Groups of one row tie at 1, and where the count is the sort's only key
+	 * any of them will do: the floor of 2 keeps every larger group, and the
+	 * first bound rows below it, each a group of one row, fill the rest.
+	 */
+	if (state->floor <= 1 && state->floor_only_key)
+	{
+		state->floor = 2;
+		state->floor_fillers = state->floor_bound;
+	}
+	/* The rows a counter holds of other keys on average. */
+	load = 2 * state->floor_rows / Max(state->floor_counter_bytes, 1);
+	state->floor_counters_used = state->floor > 1 &&
+		(uint64) state->floor >= AGG_FLOOR_LOAD_FACTOR * Max(load, 1);
+	state->floor_twice_used = state->floor_twice != NULL && state->floor > 1;
+	create_table_for(state, Max(stats.records, (uint64) state->floor_bound) * 2);
+	if (state->floor <= 1 || (!state->floor_counters_used && !state->floor_twice_used))
+	{
+		floor_free(state);
+		state->floor_phase = AGG_FLOOR_OFF;
+		create_table(state);
+	}
+	else
+	{
+		state->floor_phase = AGG_FLOOR_SECOND;
+		state->floor_shown = state->floor;
+	}
+	floor_rescan(state);
+}
+
+/*
+ * The second pass: of the rows of valid, those the filters put below the
+ * floor leave, but the fillers still wanted; the rest are grouped.
+ */
+static void
+floor_drop(TessAggState *state, int nrows, TessRowMask *valid)
+{
+	int			nwords = tess_row_mask_word_count(nrows);
+	TessRowMask kept;
+
+	floor_widen(state, nrows, valid);
+	memcpy(state->floor_kept_bits, valid->bits, sizeof(uint64) * nwords);
+	kept = (TessRowMask) {nrows, state->floor_kept_bits};
+	if (state->floor_counters_used)
+		check(state, state->kernels->counts_probe_counters(state->floor_counters,
+														   state->floor_counter_bytes,
+														   state->floor_hashes, state->floor,
+														   &kept, &kept, &state->status));
+	if (state->floor_twice_used)
+		check(state, state->kernels->counts_probe_twice(state->floor_twice,
+														state->floor_twice_words,
+														state->floor_hashes, state->floor,
+														&kept, &kept, &state->status));
+	for (int word = 0; word < nwords; word++)
+	{
+		uint64		dropped = valid->bits[word] & ~kept.bits[word];
+
+		/* A filler: a row below 2 is a group of one row of its own. */
+		while (dropped != 0 && state->floor_fillers > 0)
+		{
+			uint64		lowest = dropped & -dropped;
+
+			kept.bits[word] |= lowest;
+			dropped &= ~lowest;
+			state->floor_fillers--;
+		}
+		state->floor_dropped += pg_popcount64(dropped);
+		valid->bits[word] = kept.bits[word];
+	}
+}
+
 void
 agg_group_drain(TessAggState *state)
 {
@@ -806,6 +1252,14 @@ agg_group_drain(TessAggState *state)
 	create_table(state);
 	agg_reset_distinct(state);
 	agg_check_reset(state);
+	/* A top-N by count watches the first rows, where it may take the passes. */
+	floor_free(state);
+	state->floor_rows = 0;
+	state->floor_give_up = false;
+	state->floor_phase = state->floor_bound > 0 && state->floor_value >= 0 &&
+		!state->has_dicts && !state->has_distinct && floor_states_safe(state) &&
+		state->setop < 0 && !state->partial && !state->finalize ?
+		AGG_FLOOR_WATCH : AGG_FLOOR_OFF;
 	for (;;)
 	{
 		TessBatch  *batch;
@@ -848,6 +1302,11 @@ agg_group_drain(TessAggState *state)
 			agg_setop_side(state, 1);
 			continue;
 		}
+		if (batch == NULL && state->floor_phase == AGG_FLOOR_FIRST)
+		{
+			floor_second(state);
+			continue;
+		}
 		if (batch == NULL)
 			break;
 		rows = tess_row_mask_count(&batch->rows);
@@ -860,10 +1319,24 @@ agg_group_drain(TessAggState *state)
 			TessBatch  *input = tess_projection_wrap(state->projection, batch);
 
 			ResetExprContext(state->css.ss.ps.ps_ExprContext);
-			group_batch(state, input);
+			if (state->floor_phase == AGG_FLOOR_FIRST)
+				floor_first_batch(state, input);
+			else
+				group_batch(state, input);
 			input->ops->release(input);
 		}
 		tess_input_finish(state->input);
+		state->floor_rows += rows;
+		if (state->floor_phase == AGG_FLOOR_WATCH)
+			floor_watch(state);
+		if (state->floor_give_up)
+		{
+			state->floor_give_up = false;
+			floor_free(state);
+			state->floor_phase = AGG_FLOOR_OFF;
+			create_table(state);
+			floor_rescan(state);
+		}
 	}
 	/* Before a set or a partition is read back, and before any group goes out. */
 	agg_check_finish(state);

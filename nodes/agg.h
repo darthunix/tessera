@@ -160,6 +160,20 @@ typedef struct PairSpill
 	Size		weighed;
 } PairSpill;
 
+/*
+ * A grouping under a top-N by count (agg-count-floor): no bound or no
+ * passes; grouping as today while watching its share of groups; the
+ * first pass, which fills the filters and groups a sample; the second,
+ * which drops the rows the filters put below the floor.
+ */
+typedef enum AggFloorPhase
+{
+	AGG_FLOOR_OFF,
+	AGG_FLOOR_WATCH,
+	AGG_FLOOR_FIRST,
+	AGG_FLOOR_SECOND,
+} AggFloorPhase;
+
 /* The execution state of TessAgg. */
 typedef struct TessAggState
 {
@@ -321,6 +335,46 @@ typedef struct TessAggState
 	TessBytesColumn key_bytes[TESS_TABLE_MAX_KEYS];
 	/* The values a frozen table makes of such keys for its rows to disk, a batch's. */
 	MemoryContext key_values_context;
+
+	/*
+	 * The columns of the scan tuple, from 1, that are a count(*) a top-N by
+	 * count may bound by a floor (agg-count-floor), NIL where two passes
+	 * over the input would not keep the core's answer.
+	 */
+	List	   *floor_counts;
+
+	/*
+	 * A top-N by count: the bound the TessSort above handed, -1 for none;
+	 * the state of the count(*) its first key reads, -1 for none; whether
+	 * that count is the sort's only key. Then the phase, the rows read in
+	 * it, the floor, the fillers still to keep (groups of one row, when the
+	 * count is the only key and the floor 2 stands for 1), the filters
+	 * (NULL when not made) with their sizes and the context they live in,
+	 * the rows' hashes of a batch widened for them, and what EXPLAIN shows:
+	 * the floor last used, the rows dropped, the groups sampled.
+	 */
+	int64		floor_bound;
+	int			floor_value;
+	bool		floor_only_key;
+	AggFloorPhase floor_phase;
+	bool		floor_give_up;
+	uint64		floor_rows;
+	uint64		floor_prefix;
+	uint32		floor;
+	int64		floor_fillers;
+	bool		floor_counters_used;
+	bool		floor_twice_used;
+	uint8	   *floor_counters;
+	Size		floor_counter_bytes;
+	uint64	   *floor_twice;
+	Size		floor_twice_words;
+	MemoryContext floor_context;
+	uint64	   *floor_hashes;
+	uint64	   *floor_kept_bits;
+	int			floor_hash_rows;
+	uint64		floor_shown;
+	uint64		floor_dropped;
+	uint64		floor_sampled;
 
 	/*
 	 * GROUP BY: the keys, computed columns before the arguments, and the

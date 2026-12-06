@@ -2729,6 +2729,149 @@ filter_value(Expr *condition)
 	return tess_expr_supports_value((Node *) choice, 0) ? (Node *) choice : (Node *) condition;
 }
 
+/*
+ * Whether an aggregate cannot fail on a row the second pass of a top-N by
+ * count drops, which neither computes its argument nor steps it: count,
+ * min and max of a type a word holds, sum and avg of an integer, each of
+ * a column or a constant, with no FILTER, DISTINCT or ORDER BY.
+ */
+static bool
+floor_safe_aggregate(const Aggref *agg)
+{
+	Node	   *argument;
+	TessTableKeyKind kind;
+
+	if (agg->aggfilter != NULL || agg->aggdistinct != NIL || agg->aggorder != NIL ||
+		agg->aggkind != AGGKIND_NORMAL)
+		return false;
+	if (agg->aggfnoid == F_COUNT_)
+		return true;
+	if (list_length(agg->args) != 1)
+		return false;
+	argument = (Node *) linitial_node(TargetEntry, agg->args)->expr;
+	if (!IsA(argument, Var) && !IsA(argument, Const))
+		return false;
+	switch (agg->aggfnoid)
+	{
+		case F_COUNT_ANY:
+		case F_SUM_INT2:
+		case F_SUM_INT4:
+		case F_SUM_INT8:
+		case F_AVG_INT2:
+		case F_AVG_INT4:
+		case F_AVG_INT8:
+			return true;
+		case F_MIN_INT2:
+		case F_MIN_INT4:
+		case F_MIN_INT8:
+		case F_MIN_DATE:
+		case F_MIN_TIME:
+		case F_MIN_TIMESTAMP:
+		case F_MIN_TIMESTAMPTZ:
+		case F_MAX_INT2:
+		case F_MAX_INT4:
+		case F_MAX_INT8:
+		case F_MAX_DATE:
+		case F_MAX_TIME:
+		case F_MAX_TIMESTAMP:
+		case F_MAX_TIMESTAMPTZ:
+			return tess_word_key_kind(exprType(argument), &kind);
+		default:
+			return false;
+	}
+}
+
+/*
+ * Whether a plan below the node reads the same rows each time it is
+ * read: TessFilter over TessHeapScan or the Parquet source's scan, with no
+ * volatile function in what they compute.
+ */
+static bool
+floor_rereadable(Plan *plan)
+{
+	TessPlanInfo info = TESS_STRUCT_INITIALIZER(TessPlanInfo);
+	CustomScan *scan;
+
+	if (!IsA(plan, CustomScan) || plan->parallel_aware)
+		return false;
+	scan = (CustomScan *) plan;
+	tess_plan_get_info(scan, &info);
+	if (info.node == NULL ||
+		contain_volatile_functions((Node *) plan->targetlist) ||
+		contain_volatile_functions((Node *) plan->qual) ||
+		contain_volatile_functions((Node *) scan->custom_exprs) ||
+		contain_volatile_functions((Node *) scan->custom_scan_tlist))
+		return false;
+	if (strcmp(info.node->name, TESS_FILTER_NODE_NAME) == 0)
+		return list_length(scan->custom_plans) == 1 &&
+			floor_rereadable(linitial(scan->custom_plans));
+	return scan->custom_plans == NIL &&
+		(strcmp(info.node->name, TESS_HEAP_SCAN_NODE_NAME) == 0 ||
+		 strcmp(info.node->name, "tessera_parquet.scan") == 0);
+}
+
+/*
+ * The columns of the scan tuple, from 1, that a top-N by count may read
+ * as the count a floor bounds (agg-count-floor): each count(*) without
+ * FILTER or DISTINCT, where two passes over the input keep the core's
+ * answer, rows and errors; NIL where they may not. The node takes the
+ * passes only when a TessSort above it sorts by one of them first,
+ * descending, with a bound.
+ */
+static List *
+floor_counts(PlannerInfo *root, List *tlist, List *scan_tlist, int nkeys, int setop,
+			 int flags, const AggFold *fold, Plan *child)
+{
+	List	   *counts = NIL;
+
+	/* The node applies the query's HAVING where AGG_PATH_HAVING marks it. */
+	if (setop >= 0 || nkeys == 0 || root->parse->groupingSets != NIL ||
+		(flags & (AGG_PATH_PARTIAL | AGG_PATH_FINALIZE)) != 0 ||
+		(flags & AGG_PATH_HAVING) == 0 || root->parse->havingQual != NULL ||
+		fold->derived != NIL || fold->checks != NIL || !floor_rereadable(child))
+		return NIL;
+	foreach_node(TargetEntry, entry, scan_tlist)
+	{
+		TessTableKeyKind kind;
+
+		if (foreach_current_index(entry) >= nkeys)
+			break;
+		if (!tess_word_key_kind(exprType((Node *) entry->expr), &kind) ||
+			contain_volatile_functions((Node *) entry->expr))
+			return NIL;
+	}
+	foreach_node(Aggref, agg, fold->states)
+	{
+		if (!floor_safe_aggregate(agg))
+			return NIL;
+	}
+	/* The outputs are keys, aggregates and constants: nothing to fail a group. */
+	foreach_node(TargetEntry, entry, tlist)
+	{
+		bool		key = false;
+
+		if (IsA(entry->expr, Aggref) || IsA(entry->expr, Const))
+			continue;
+		foreach_node(TargetEntry, scan_entry, scan_tlist)
+		{
+			if (foreach_current_index(scan_entry) >= nkeys)
+				break;
+			key = key || equal(scan_entry->expr, entry->expr);
+		}
+		if (!key)
+			return NIL;
+	}
+	foreach_node(TargetEntry, entry, scan_tlist)
+	{
+		Aggref	   *agg = (Aggref *) entry->expr;
+
+		if (foreach_current_index(entry) >= nkeys && IsA(agg, Aggref) &&
+			agg->aggfnoid == F_COUNT_ && agg->aggfilter == NULL && agg->aggdistinct == NIL)
+			counts = lappend_int(counts, foreach_current_index(entry) + 1);
+	}
+	return counts;
+}
+
 static Plan *
 agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		 List *tlist, List *clauses, List *custom_plans)
@@ -2869,6 +3012,9 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	tess_plan_write_int(writer, "own_states", (flags & AGG_PATH_OWN_STATES) != 0);
 	tess_plan_write_int(writer, "finalize", (flags & AGG_PATH_FINALIZE) != 0);
 	tess_plan_write_int(writer, "groups_kb", list_nth_int(path_data, 4 + nkeys));
+	tess_plan_write_int_list(writer, "floor_counts",
+							 floor_counts(root, tlist, info.expressions, nkeys, setop, flags,
+										  &fold, child.plan));
 	config.methods = &tess_agg_scan_methods;
 	config.layout_policy = TESS_LAYOUT_DENSE;
 	config.qual = (flags & AGG_PATH_HAVING) ? (List *) root->parse->havingQual : NIL;
