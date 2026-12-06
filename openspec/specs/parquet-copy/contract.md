@@ -124,8 +124,14 @@ in a memory that only its footer makes grow.
   options and the writer's properties; not the receiver.
 - **`COPY ... FROM` a Parquet file.** The hook's choice of a statement
   and the reader's entry points; not the writer.
-- **A table written by parallel workers.** The hook, which starts the
-  workers and gives each a share of the table; a receiver in each
-  worker; the writer's entry points, which give a group's encoded
-  bytes and take groups encoded elsewhere into one file; not the rules
-  of the core or the reader.
+- **A table written by parallel workers.** The hook's planning of the
+  copy's query, with Tessera's setting of its own `Gather` turned off
+  by name, a nested level of settings around it; a rewrite of the
+  finished plan that puts a node of the module under the core's
+  `Gather`; that node in each participant, which packs rows as the
+  receiver does, writes its groups' bytes into the temporary file and
+  sends their descriptions; a receiver of descriptions in the backend;
+  the writer's entry points, which give a group as a small file of its
+  own, reserve ranges of the file in shared memory and merge the
+  descriptions into one footer; not the rules of the core, the reader
+  or Tessera's nodes.
