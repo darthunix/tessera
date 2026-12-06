@@ -1,0 +1,94 @@
+diff --git a/crates/tessera-kernels/src/decimal.rs b/crates/tessera-kernels/src/decimal.rs
+index 7e75c5b0..6ebdde5e 100644
+--- a/crates/tessera-kernels/src/decimal.rs
++++ b/crates/tessera-kernels/src/decimal.rs
+@@ -145,7 +145,7 @@ impl Decimal {
+             if invalid {
+                 return None;
+             }
+-            rescale(value, exponent)?
++            rescale_short(value, exponent)?
+         } else {
+             read_long(groups, exponent)?
+         };
+@@ -346,6 +346,49 @@ fn aligned(left: Decimal, right: Decimal) -> (i128, i128) {
+     }
+ }
+ 
++/// 10^k and ceil(2^64 / 10^k), k from 0 to 3, read by one load.
++#[derive(Clone, Copy)]
++#[repr(C, align(16))]
++struct Short {
++    power: u64,
++    reciprocal: u64,
++}
++
++/// The divisors of [`rescale_short`]; the entry of 10^0 is never read.
++const SHORT: [Short; 4] = {
++    let mut table = [Short {
++        power: 1,
++        reciprocal: 0,
++    }; 4];
++    let mut k = 1;
++    while k < table.len() {
++        let power = POWERS[k] as u64;
++        table[k] = Short {
++            power,
++            reciprocal: (1_u128 << 64).div_ceil(power as u128) as u64,
++        };
++        k += 1;
++    }
++    table
++};
++
++/// [`rescale`] of a value below 10^16, four digit groups at most. A
++/// numeric the core stores ends in a group that is not zero, so it drops
++/// at most three digits: a division by 10, 100 or 1000, which for such a
++/// value is the high word of a multiply by the reciprocal (the error of
++/// the reciprocal times the value stays below 2^64, as 10^3 < 2^10 and
++/// 10^16 < 2^54). Other exponents go to [`rescale`].
++#[inline(always)]
++fn rescale_short(value: u64, exponent: i32) -> Option<u64> {
++    debug_assert!(value < 10_u64.pow(16));
++    if (-3..0).contains(&exponent) {
++        let short = SHORT[exponent.unsigned_abs() as usize];
++        let quotient = ((u128::from(value) * u128::from(short.reciprocal)) >> 64) as u64;
++        return (quotient * short.power == value).then_some(quotient);
++    }
++    rescale(value, exponent)
++}
++
+ /// `value * 10^exponent` below 10^18, or `None`; the digits a negative
+ /// exponent drops must be zeros. One branch on the sign: a division by a
+ /// power from the table costs less than a mispredicted choice among
+@@ -1695,6 +1738,30 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_short_rescale_divides_as_the_divide_instruction() {
++        let below = 10_u64.pow(16);
++        for exponent in -6..=6 {
++            for value in [0, 1, 9, 10, 99, 100, 999, 1000, below - 1, below - 1000] {
++                assert_eq!(
++                    rescale_short(value, exponent),
++                    rescale(value, exponent),
++                    "{value} at {exponent}"
++                );
++            }
++        }
++        property((0..below, -4_i32..=4), |(value, exponent)| -> Result<()> {
++            ensure!(rescale_short(value, exponent) == rescale(value, exponent));
++            let k = exponent.unsigned_abs();
++            if exponent < 0 && k <= 3 {
++                // Multiples of the power, which the division takes.
++                let multiple = value / 10_u64.pow(k) * 10_u64.pow(k);
++                ensure!(rescale_short(multiple, exponent) == rescale(multiple, exponent));
++            }
++            Ok(())
++        });
++    }
++
+     #[test]
+     fn reads_long_forms_and_refuses_what_is_not_a_decimal() {
+         // 12.5 in the long form, with a trailing zero digit written out.

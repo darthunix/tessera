@@ -1,0 +1,78 @@
+SET
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (sum(i)), (count(i)), (min(i)), (max(i))
+   Input Batches: 44117
+   Input Rows: 2000000
+   Kernel Calls: 125004
+   Computed Datums: 2000000
+   ->  Custom Scan (TessHeapScan) on public.bench_fold (actual rows=2000000.00 loops=1)
+         Output: i
+         Batch Size: 64
+         Batches: 44117
+         Pages: 14706
+         Deformed Datums: 2000000
+         Restarted Datums: 0
+(13 rows)
+
+                                                                                                                                       QUERY PLAN                                                                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (sum((n + '0'::numeric))), (sum((n + '1'::numeric))), (sum((n + '2'::numeric))), (sum((n + '3'::numeric))), (sum((n + '4'::numeric))), (sum((n + '5'::numeric))), (sum((n + '6'::numeric))), (sum((n + '7'::numeric))), (sum((n + '8'::numeric))), (sum((n + '9'::numeric)))
+   Folded Aggregates: 10
+   Input Batches: 44117
+   Input Rows: 2000000
+   Kernel Calls: 31251
+   Computed Datums: 2000000
+   ->  Custom Scan (TessHeapScan) on public.bench_fold (actual rows=2000000.00 loops=1)
+         Output: n
+         Batch Size: 64
+         Batches: 44117
+         Pages: 14706
+         Deformed Datums: 2000000
+         Restarted Datums: 0
+(14 rows)
+
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (avg(n)), (count(n))
+   Input Batches: 44117
+   Input Rows: 2000000
+   Kernel Calls: 31251
+   Computed Datums: 2000000
+   ->  Custom Scan (TessHeapScan) on public.bench_fold (actual rows=2000000.00 loops=1)
+         Output: n
+         Batch Size: 64
+         Batches: 44117
+         Pages: 14706
+         Deformed Datums: 2000000
+         Restarted Datums: 0
+(13 rows)
+
+SET
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: sum(i), count(i), min(i), max(i)
+   ->  Seq Scan on public.bench_fold (actual rows=2000000.00 loops=1)
+         Output: s, i, b, n, k, m
+(4 rows)
+
+                                                                                                                             QUERY PLAN                                                                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: sum((n + '0'::numeric)), sum((n + '1'::numeric)), sum((n + '2'::numeric)), sum((n + '3'::numeric)), sum((n + '4'::numeric)), sum((n + '5'::numeric)), sum((n + '6'::numeric)), sum((n + '7'::numeric)), sum((n + '8'::numeric)), sum((n + '9'::numeric))
+   ->  Seq Scan on public.bench_fold (actual rows=2000000.00 loops=1)
+         Output: s, i, b, n, k, m
+(4 rows)
+
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: avg(n), count(n)
+   ->  Seq Scan on public.bench_fold (actual rows=2000000.00 loops=1)
+         Output: s, i, b, n, k, m
+(4 rows)
+

@@ -1,0 +1,109 @@
+diff --git a/crates/tessera-kernels/src/decimal.rs b/crates/tessera-kernels/src/decimal.rs
+index 7e75c5b0..8cf9b1ba 100644
+--- a/crates/tessera-kernels/src/decimal.rs
++++ b/crates/tessera-kernels/src/decimal.rs
+@@ -346,18 +346,66 @@ fn aligned(left: Decimal, right: Decimal) -> (i128, i128) {
+     }
+ }
+ 
++/// 10^k and its reciprocal, for a division without a divide instruction.
++#[derive(Clone, Copy)]
++struct Power {
++    value: u64,
++    multiplier: u64,
++    shift: u32,
++}
++
++/// 10^0 through 10^18 with their reciprocals. `n / 10^k` is
++/// `(n >> k) / 5^k`, and below 2^(64 - k) the division by 5^k is the high
++/// word of `(n >> k) * multiplier`, shifted right by `shift` (Granlund and
++/// Montgomery, 1994: `multiplier` = ceil(2^(64 - k + l) / 5^k) with
++/// l = ceil(log2 5^k), and `shift` = l - k). The entry of 10^0 divides
++/// nothing.
++const POWER_TABLE: [Power; DIGITS as usize + 1] = {
++    let mut table = [Power {
++        value: 1,
++        multiplier: 0,
++        shift: 0,
++    }; DIGITS as usize + 1];
++    let mut k = 1;
++    while k < table.len() {
++        let five = 5_u128.pow(k as u32);
++        let bits = 128 - five.leading_zeros(); // ceil(log2 5^k): not a power of two
++        let width = 64 - k as u32 + bits;
++        let multiplier = (1_u128 << width).div_ceil(five);
++        assert!(multiplier < 1 << 64);
++        // The condition of the theorem: 2^width <= m * d <= 2^width + 2^l.
++        assert!(multiplier * five - (1 << width) <= 1 << bits);
++        table[k] = Power {
++            value: POWERS[k] as u64,
++            multiplier: multiplier as u64,
++            shift: bits - k as u32,
++        };
++        k += 1;
++    }
++    table
++};
++
++/// `value / 10^k` rounded down, for `power` = `POWER_TABLE[k]`, k >= 1.
++#[inline(always)]
++fn divide(value: u64, k: u32, power: Power) -> u64 {
++    let high = (u128::from(value >> k) * u128::from(power.multiplier)) >> 64;
++    (high as u64) >> power.shift
++}
++
+ /// `value * 10^exponent` below 10^18, or `None`; the digits a negative
+ /// exponent drops must be zeros. One branch on the sign: a division by a
+-/// power from the table costs less than a mispredicted choice among
+-/// constant divisors, and the choice depends on every value.
++/// power from the table, as a multiply by its reciprocal, costs less than
++/// a mispredicted choice among constant divisors, and the choice depends
++/// on every value.
+ #[inline(always)]
+ fn rescale(value: u64, exponent: i32) -> Option<u64> {
+-    let power = *POWERS.get(exponent.unsigned_abs() as usize)? as u64;
++    let k = exponent.unsigned_abs();
++    let power = *POWER_TABLE.get(k as usize)?;
+     let result = if exponent >= 0 {
+-        value.checked_mul(power)?
++        value.checked_mul(power.value)?
+     } else {
+-        let quotient = value / power;
+-        if quotient * power != value {
++        let quotient = divide(value, k, power);
++        if quotient * power.value != value {
+             return None;
+         }
+         quotient
+@@ -1695,6 +1743,31 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn divides_by_a_power_of_ten_as_the_divide_instruction() {
++        for k in 1..=DIGITS {
++            let power = POWER_TABLE[k as usize];
++            let mut edges = vec![0, 1, u64::MAX, u64::MAX - 1, (1 << (64 - k)) - 1];
++            for multiple in [1, 2, 9, 99_999, u64::MAX / power.value] {
++                if let Some(at) = multiple.checked_mul(power.value) {
++                    edges.extend([at - 1, at, at.saturating_add(1)]);
++                }
++            }
++            for value in edges {
++                assert_eq!(
++                    divide(value, k, power),
++                    value / power.value,
++                    "{value} / 10^{k}"
++                );
++            }
++        }
++        property((any::<u64>(), 1..=DIGITS), |(value, k)| -> Result<()> {
++            let power = POWER_TABLE[k as usize];
++            ensure!(divide(value, k, power) == value / power.value);
++            Ok(())
++        });
++    }
++
+     #[test]
+     fn reads_long_forms_and_refuses_what_is_not_a_decimal() {
+         // 12.5 in the long form, with a trailing zero digit written out.
