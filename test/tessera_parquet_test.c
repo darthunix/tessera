@@ -11,6 +11,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include "access/htup_details.h"
 #include "access/parallel.h"
 #include "executor/executor.h"
 #include "executor/spi.h"
@@ -68,6 +69,7 @@ PG_FUNCTION_INFO_V1(tessera_parquet_test_asks);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_bytes);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_holds);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_writers);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_copy);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_point);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_every_row);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace_in_worker);
@@ -710,6 +712,36 @@ tessera_parquet_test_writers(PG_FUNCTION_ARGS)
 															  "tess_parquet_test_writers",
 															  true, NULL);
 	PG_RETURN_INT64((int64) writers());
+}
+
+/*
+ * parquet_test_copy(OUT parallel boolean, OUT reason text): how this
+ * backend's last COPY to Parquet was written, as tessera_parquet's
+ * library keeps it: in parallel, or by the backend alone and why.
+ */
+Datum
+tessera_parquet_test_copy(PG_FUNCTION_ARGS)
+{
+	static void (*last) (bool *parallel, const char **reason) = NULL;
+	TupleDesc	desc;
+	Datum		values[2];
+	bool		nulls[2] = {false, false};
+	bool		parallel;
+	const char *reason;
+
+	if (last == NULL)
+		last = (void (*) (bool *, const char **))
+			load_external_function("$libdir/tessera_parquet", "tessera_parquet_last_copy",
+								   true, NULL);
+	last(&parallel, &reason);
+	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
+		elog(ERROR, "parquet_test_copy must return a row");
+	values[0] = BoolGetDatum(parallel);
+	if (reason == NULL)
+		nulls[1] = true;
+	else
+		values[1] = CStringGetTextDatum(reason);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(desc), values, nulls)));
 }
 
 /* A row of parquet_test_bytes: a column's bytes of a row, as one ask gave it. */

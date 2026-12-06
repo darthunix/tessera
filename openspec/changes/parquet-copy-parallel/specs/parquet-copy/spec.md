@@ -40,7 +40,8 @@ SHALL write every group.
   with its reason: an `ORDER BY`, no `Gather`, a `Gather` that computes,
   a `Gather` of one worker; the wrapper returns the ordered queries'
   rows in their order and the others' rows as `FORMAT csv` writes them
-- **Verified by:** pending
+- **Verified by:** `test/sql/parquet_copy.sql::-- spec:
+  parquet-copy/Plans written by the backend alone`
 
 #### Scenario: No worker started
 - **WHEN** the table is copied with `max_parallel_workers` set to 0

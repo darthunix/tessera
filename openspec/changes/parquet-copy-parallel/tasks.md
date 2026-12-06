@@ -61,7 +61,7 @@
 - [x] 3.2 The packing of rows into portions made one piece that the
   receiver and a node both use, no change of behavior. Check: `make
   installcheck` on master.
-- [ ] 3.3 The choice of a plan: a query with `ORDER BY` planned as
+- [x] 3.3 The choice of a plan: a query with `ORDER BY` planned as
   now; the others in a nested level of settings, Tessera's setting off
   where it is defined and, for a table, the cost of a row through a
   `Gather` at 0; a plan that does not qualify planned again with the

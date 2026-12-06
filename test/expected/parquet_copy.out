@@ -1116,6 +1116,89 @@ SELECT set_config('copy.dir', :'dir', false) IS NOT NULL AS dir_set_again;
  t
 (1 row)
 
+-- spec: parquet-copy/Plans written by the backend alone
+-- Copies of one table whose plans the backend writes alone, each with
+-- its reason: an ORDER BY, with and without a LIMIT; a query with a WITH
+-- clause, a subquery and a condition, whose plan has no Gather; a column
+-- of pg_backend_pid(), which the Gather computes, under costs that make
+-- the plan parallel, with Tessera off, whose scan of a small table costs
+-- less than any parallel plan; and the table under debug_parallel_query with
+-- parallel plans made costly, a Gather of one worker. The rows of each
+-- file against those of the same copy in the format csv, and the
+-- ordered copies' rows in their order.
+CREATE FUNCTION parquet_test_copy(OUT parallel boolean, OUT reason text)
+    AS :'parquet_test', 'tessera_parquet_test_copy' LANGUAGE C STRICT;
+CREATE TABLE par (a int, b text);
+INSERT INTO par SELECT i, 'row ' || i FROM generate_series(1, 1000) i;
+ANALYZE par;
+CREATE TABLE copied_csv (a int, b text);
+\set copied :dir '/copied.parquet'
+CREATE FOREIGN TABLE copied_back (a int, b text) SERVER pq OPTIONS (files :'copied');
+-- How a source was copied to Parquet, the rows its file and the same
+-- copy in the format csv differ by, Tessera off then on, and for an
+-- ordered source whether both hold the rows in the same order.
+CREATE FUNCTION copied(source text, ordered boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    dir text := current_setting('copy.dir');
+    way record;
+    same boolean;
+BEGIN
+    EXECUTE format('COPY %s TO %L (FORMAT parquet)', source, dir || '/copied.parquet');
+    SELECT * INTO way FROM parquet_test_copy();
+    EXECUTE format('COPY %s TO %L (FORMAT csv)', source, dir || '/copied.csv');
+    TRUNCATE copied_csv;
+    EXECUTE format('COPY copied_csv FROM %L (FORMAT csv)', dir || '/copied.csv');
+    IF ordered THEN
+        same := (SELECT string_agg(a || ' ' || b, ',') FROM copied_back) =
+                (SELECT string_agg(a || ' ' || b, ',') FROM copied_csv);
+    END IF;
+    RETURN concat_ws(', ',
+                     CASE WHEN way.parallel THEN 'parallel' ELSE 'backend: ' || way.reason END,
+                     'differ ' || differ_off_on('TABLE copied_back', 'TABLE copied_csv'),
+                     CASE WHEN ordered THEN 'in order ' || same END);
+END $$;
+SELECT copied('(SELECT * FROM par ORDER BY a DESC)', true) AS ordered;
+                     ordered                     
+-------------------------------------------------
+ backend: an ORDER BY, differ 0 0, in order true
+(1 row)
+
+SELECT copied('(SELECT * FROM par ORDER BY b LIMIT 100)', true) AS limited;
+                     limited                     
+-------------------------------------------------
+ backend: an ORDER BY, differ 0 0, in order true
+(1 row)
+
+SELECT copied('(WITH w AS (SELECT * FROM par WHERE a > 10) '
+              'SELECT * FROM (SELECT * FROM w) s WHERE a % 3 = 0)', false) AS nested;
+             nested             
+--------------------------------
+ backend: no Gather, differ 0 0
+(1 row)
+
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET tessera.enable = off;
+SELECT copied('(SELECT a + 0 * pg_backend_pid() AS a, b FROM par)', false) AS computed;
+                  computed                   
+---------------------------------------------
+ backend: a Gather that computes, differ 0 0
+(1 row)
+
+RESET tessera.enable;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
+SET parallel_setup_cost = 1000000000;
+SET debug_parallel_query = on;
+SELECT copied('par', false) AS one_worker;
+                 one_worker                  
+---------------------------------------------
+ backend: a Gather of one worker, differ 0 0
+(1 row)
+
+RESET debug_parallel_query;
+RESET parallel_setup_cost;
 -- A database of the encoding LATIN1: a text column is refused; a column
 -- of a name that is not ASCII is written under its name in UTF-8.
 \set main_db :DBNAME
@@ -1198,7 +1281,7 @@ DROP SEQUENCE t_seq;
 DROP TABLE t, t_in, t_changed, t_nothing, types, edges, secret, policed, secret_a_csv,
     policed_csv, family, family_child, parted, parted_far, parted_csv, r_date, r_tz, r_ts,
     r_bytes, r_zero, refused_types, t_gen, big_rows, t_empty, t_ten, policed_parts,
-    parts_csv;
+    parts_csv, par, copied_csv;
 DROP DOMAIN small_int, short_text;
 DROP ROLE parquet_copy_reader, parquet_copy_writer;
 DROP FUNCTION copy_state(text, text, text), sqlstate_of(text), files(text),
@@ -1207,6 +1290,7 @@ DROP FUNCTION copy_state(text, text, text), sqlstate_of(text), files(text),
     parquet_test_schema(text), parquet_test_writers(),
     parquet_test_fresh_dir(text), parquet_test_mode(text),
     parquet_test_set_mode(text, int), parquet_test_symlink(text, text),
-    parquet_test_fifo(text), parquet_test_raw_text(bytea);
+    parquet_test_fifo(text), parquet_test_raw_text(bytea), parquet_test_copy(),
+    copied(text, boolean);
 DROP EXTENSION tessera_parquet;
 DROP EXTENSION tessera;

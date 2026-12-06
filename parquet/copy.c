@@ -34,6 +34,7 @@
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/parsenodes.h"
+#include "nodes/plannodes.h"
 #include "parser/parse_node.h"
 #include "parser/parse_relation.h"
 #include "storage/fd.h"
@@ -41,6 +42,7 @@
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -60,6 +62,13 @@ static ProcessUtility_hook_type previous_utility = NULL;
 
 /* The number of the backend's next temporary file. */
 static uint32 temp_counter = 0;
+
+/*
+ * How the backend's last copy was written: in parallel, or by the
+ * backend alone and why, for the suite's test module.
+ */
+static bool last_parallel = false;
+static const char *last_reason = NULL;
 
 /*
  * The writer of a statement and its temporary file, in TopMemoryContext,
@@ -837,6 +846,100 @@ table_query(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt, 
 	return raw;
 }
 
+/* The query planned as the core plans the query of a COPY. */
+static PlannedStmt *
+plan_query(Query *query, const char *source)
+{
+#if PG_VERSION_NUM >= 190000
+	return pg_plan_query(query, source, CURSOR_OPT_PARALLEL_OK, NULL, NULL);
+#else
+	return pg_plan_query(query, source, CURSOR_OPT_PARALLEL_OK, NULL);
+#endif
+}
+
+/*
+ * Why a plan is not written in parallel, or NULL where it is: its top is
+ * the core's Gather of more than one worker, whose columns are its
+ * input's, in their order, each a plain reference.
+ */
+static const char *
+not_parallel(const PlannedStmt *plan)
+{
+	const Gather *gather = (const Gather *) plan->planTree;
+	int			position = 0;
+
+	if (!IsA(gather, Gather))
+		return "no Gather";
+	if (gather->single_copy)
+		return "a Gather of one worker";
+	if (list_length(gather->plan.targetlist) != list_length(outerPlan(gather)->targetlist))
+		return "a Gather that computes";
+	foreach_node(TargetEntry, entry, gather->plan.targetlist)
+	{
+		const Var  *var = (const Var *) entry->expr;
+
+		position++;
+		if (entry->resjunk || !IsA(var, Var) || var->varno != OUTER_VAR ||
+			var->varattno != position)
+			return "a Gather that computes";
+	}
+	return NULL;
+}
+
+/*
+ * The plan of a copy. A query with ORDER BY is planned with the
+ * session's settings and written by the backend alone. Any other is
+ * planned in a nested level of settings, which its end or an error
+ * undoes: Tessera's TessGather off, where Tessera defines it, so that the
+ * core's Gather stands at the top, and for a table the cost of a row
+ * through a Gather at 0, since only a group's description passes there.
+ * A plan that does not qualify is planned again with the session's
+ * settings. The planner changes its query, so the first planning takes a
+ * copy.
+ */
+static PlannedStmt *
+plan_copy(Query *query, const char *source, bool table)
+{
+	PlannedStmt *plan;
+	int			nest;
+
+	last_parallel = false;
+	if (query->sortClause != NIL)
+	{
+		last_reason = "an ORDER BY";
+		return plan_query(query, source);
+	}
+	nest = NewGUCNestLevel();
+	if (GetConfigOption("tessera.batch_gather", true, false) != NULL)
+		(void) set_config_option("tessera.batch_gather", "off", PGC_USERSET, PGC_S_SESSION,
+								 GUC_ACTION_SAVE, true, 0, false);
+	if (table)
+		(void) set_config_option("parallel_tuple_cost", "0", PGC_USERSET, PGC_S_SESSION,
+								 GUC_ACTION_SAVE, true, 0, false);
+	plan = plan_query(copyObject(query), source);
+	AtEOXact_GUC(true, nest);
+	last_reason = not_parallel(plan);
+	if (last_reason == NULL)
+	{
+		last_parallel = true;
+		return plan;
+	}
+	return plan_query(query, source);
+}
+
+/*
+ * How the backend's last copy to Parquet was written: in parallel, or
+ * by the backend alone and why. The suite's test module reads it.
+ */
+PGDLLEXPORT void tessera_parquet_last_copy(bool *parallel, const char **reason);
+
+void
+tessera_parquet_last_copy(bool *parallel, const char **reason)
+{
+	*parallel = last_parallel;
+	*reason = last_reason;
+}
+
 /* The statement, in the core's order of checks. */
 static void
 parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
@@ -890,11 +993,7 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		raw->stmt_len = pstmt->stmt_len;
 	}
 	query = analyze_query(pstate, raw);
-#if PG_VERSION_NUM >= 190000
-	plan = pg_plan_query(query, pstate->p_sourcetext, CURSOR_OPT_PARALLEL_OK, NULL, NULL);
-#else
-	plan = pg_plan_query(query, pstate->p_sourcetext, CURSOR_OPT_PARALLEL_OK, NULL);
-#endif
+	plan = plan_copy(query, pstate->p_sourcetext, stmt->relation != NULL);
 
 	/*
 	 * The plan reads the table locked, as the core checks it of a table
