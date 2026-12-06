@@ -336,7 +336,7 @@
       and which it leaves, and that the cluster's `--no-locale` makes
       its default collation `C`. Check: `cargo test --locked -p
       tessera-crosscheck`; `make crosscheck SEED=1 QUERIES=2000`
-- [ ] 2.9 The rows of the core of a predicate, in
+- [x] 2.9 The rows of the core of a predicate, in
       `kernels/regexp.c`, reset the step's scratch context after the
       rows of a word computed together rather than after each row, in
       the step and in the check of builds
@@ -353,7 +353,7 @@
 
 ## 3. The count
 
-- [ ] 3.1 The design's measurement plan on an idle machine, after the
+- [x] 3.1 The design's measurement plan on an idle machine, after the
       maintainer's word, on PostgreSQL 19rc2 built for release: the
       stand's `datlocprovider`, `datcollate` and `datctype` written into
       the record; `tessera-bench --base <the commit of 2.1> --disasm
