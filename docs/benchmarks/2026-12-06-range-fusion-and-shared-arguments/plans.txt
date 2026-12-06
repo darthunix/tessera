@@ -1,0 +1,113 @@
+q01
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessSort) (actual rows=4.00 loops=1)
+   Sort Key: l_returnflag, l_linestatus
+   Sort Method: in memory
+   Memory Usage: 149 kB
+   Buffers: shared hit=112555
+   ->  Custom Scan (TessAgg) (actual rows=4.00 loops=1)
+         Group Key: l_returnflag, l_linestatus
+         Memory Usage: 69 kB
+         Buffers: shared hit=112555
+         ->  Custom Scan (TessFilter) on lineitem (actual rows=5916591.00 loops=1)
+               Batch Filter: (l_shipdate <= '1998-09-02 00:00:00'::timestamp without time zone)
+               Rows Removed by Batch Filter: 84624
+               Buffers: shared hit=112555
+               ->  Custom Scan (TessHeapScan) on lineitem (actual rows=6001215.00 loops=1)
+                     Buffers: shared hit=112555
+ Planning:
+   Buffers: shared hit=154 read=15
+ Planning Time: 0.485 ms
+ Planning PMU: instructions=4963444 cycles=1978839
+ Execution PMU: instructions=16584809861 cycles=2742827889
+ Execution Time: 631.421 ms
+(21 rows)
+
+q06
+                                                                                                     QUERY PLAN                                                                                                      
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Buffers: shared hit=112555
+   ->  Custom Scan (TessFilter) on lineitem (actual rows=114160.00 loops=1)
+         Batch Filter: ((l_shipdate >= '1994-01-01'::date) AND (l_shipdate < '1995-01-01 00:00:00'::timestamp without time zone) AND (l_discount >= 0.05) AND (l_discount <= 0.07) AND (l_quantity < '24'::numeric))
+         Rows Removed by Batch Filter: 5887055
+         Buffers: shared hit=112555
+         ->  Custom Scan (TessHeapScan) on lineitem (actual rows=6001215.00 loops=1)
+               Buffers: shared hit=112555
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.079 ms
+ Planning PMU: instructions=387365 cycles=359536
+ Execution PMU: instructions=3035538321 cycles=531805323
+ Execution Time: 122.251 ms
+(14 rows)
+
+r1
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Buffers: shared hit=112555
+   ->  Custom Scan (TessFilter) on lineitem (actual rows=2574528.00 loops=1)
+         Batch Filter: (l_shipdate < '1995-01-01'::date)
+         Rows Removed by Batch Filter: 3426687
+         Buffers: shared hit=112555
+         ->  Custom Scan (TessHeapScan) on lineitem (actual rows=6001215.00 loops=1)
+               Buffers: shared hit=112555
+ Planning Time: 0.050 ms
+ Planning PMU: instructions=172514 cycles=226177
+ Execution PMU: instructions=2031903379 cycles=332324996
+ Execution Time: 76.673 ms
+(12 rows)
+
+r2
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Buffers: shared hit=112555
+   ->  Custom Scan (TessFilter) on lineitem (actual rows=2574528.00 loops=1)
+         Batch Filter: ((l_shipdate >= '1992-01-01'::date) AND (l_shipdate < '1995-01-01'::date))
+         Rows Removed by Batch Filter: 3426687
+         Buffers: shared hit=112555
+         ->  Custom Scan (TessHeapScan) on lineitem (actual rows=6001215.00 loops=1)
+               Buffers: shared hit=112555
+ Planning Time: 0.057 ms
+ Planning PMU: instructions=196880 cycles=243712
+ Execution PMU: instructions=2217262316 cycles=363062673
+ Execution Time: 83.891 ms
+(12 rows)
+
+c0
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Buffers: shared hit=112555
+   ->  Custom Scan (TessFilter) on lineitem (actual rows=5916591.00 loops=1)
+         Batch Filter: (l_shipdate <= '1998-09-02 00:00:00'::timestamp without time zone)
+         Rows Removed by Batch Filter: 84624
+         Buffers: shared hit=112555
+         ->  Custom Scan (TessHeapScan) on lineitem (actual rows=6001215.00 loops=1)
+               Buffers: shared hit=112555
+ Planning Time: 0.061 ms
+ Planning PMU: instructions=231057 cycles=258911
+ Execution PMU: instructions=3830878718 cycles=623693165
+ Execution Time: 143.916 ms
+(12 rows)
+
+c2
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Buffers: shared hit=112555
+   ->  Custom Scan (TessFilter) on lineitem (actual rows=5916591.00 loops=1)
+         Batch Filter: (l_shipdate <= '1998-09-02 00:00:00'::timestamp without time zone)
+         Rows Removed by Batch Filter: 84624
+         Buffers: shared hit=112555
+         ->  Custom Scan (TessHeapScan) on lineitem (actual rows=6001215.00 loops=1)
+               Buffers: shared hit=112555
+ Planning Time: 0.061 ms
+ Planning PMU: instructions=260828 cycles=277702
+ Execution PMU: instructions=5285451060 cycles=836556312
+ Execution Time: 193.215 ms
+(12 rows)
+

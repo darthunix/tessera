@@ -49,7 +49,9 @@ Read in this order, and stop when the question is answered.
    behind: see "Closing a change".
 5. [openspec/roadmap.md](openspec/roadmap.md): the queue of work, what
    is not built yet and in which order, and what was decided against.
-6. [docs/plan/](docs/plan/README.md): the working log in Russian of how
+6. [docs/hypotheses.md](docs/hypotheses.md): ideas that were measured
+   and did not pay, with their numbers and what would reopen each.
+7. [docs/plan/](docs/plan/README.md): the working log in Russian of how
    the code came to be, frozen on 2026-10-04. Its
    [index](docs/plan/INDEX.md) lists the items by part of the system.
 

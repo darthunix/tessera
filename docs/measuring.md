@@ -9,7 +9,10 @@ them. Most rules here were paid for with a wrong finding.
 
 - **A hypothesis comes first.** A run answers a question written down
   before it: which cases should move, in which direction, and why. A
-  tool or a threshold is not tuned until the run passes.
+  tool or a threshold is not tuned until the run passes. A hypothesis
+  the run does not confirm is written in
+  [hypotheses.md](hypotheses.md), with what was not measured, so that
+  it is not tried again without a new fact.
 - **An optimization is proposed with evidence**: a profile, or a count
   of instructions per row in the disassembly of the built module, and
   the expected gain against the measured base. An item below a few

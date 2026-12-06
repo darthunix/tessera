@@ -4692,12 +4692,21 @@ becomes an entry, joins one, or is dropped.
   integers in their own width would spare the 6 per cent, not the
   copy. Suggested: an entry for the batch pointing at the window's
   values, measured on Q3, Q4 and Q7.
+- **The cost of a filter's clause** (a finding of the count of range
+  fusion, [docs/hypotheses.md](../docs/hypotheses.md)). In
+  `TessFilter`, one clause on a date over batches whose every row
+  reaches it costs 31 instructions and 3.5 to 3.7 cycles a row on an
+  Apple M5 Pro, whether its bound is a date or a `timestamp`; a compare
+  of a batch's values in vectors would take a few instructions a row.
+  TPC-H's Q6 checks five clauses. Suggested: read the machine code of
+  a clause's pass with `tessera-bench --disasm` before any change.
 
 ## Decided against
 
 Not future work: each was weighed and refused, or left to the core, with
 the reason at the plan lines given. Proposing one again needs a new
-fact.
+fact. An idea that a measurement did not confirm is in
+[docs/hypotheses.md](../docs/hypotheses.md) instead.
 
 - A guard of Tessera's join cost against the core's underestimate of a
   join on several keys (TPC-H Q9: lineitem with partsupp estimated at

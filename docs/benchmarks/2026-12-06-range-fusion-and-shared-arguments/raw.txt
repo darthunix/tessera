@@ -1,0 +1,187 @@
+round 1
+q01
+ Execution PMU: instructions=16582805149 cycles=2734650769
+q06
+ Execution PMU: instructions=3035497900 cycles=535056140
+r1
+ Execution PMU: instructions=2031924544 cycles=331578267
+r2
+ Execution PMU: instructions=2217251362 cycles=352215181
+c0
+ Execution PMU: instructions=3830850767 cycles=621194620
+c2
+ Execution PMU: instructions=5285407414 cycles=840613367
+e1
+ Execution PMU: instructions=1976850667 cycles=319381520
+e2
+ Execution PMU: instructions=2165534503 cycles=335322451
+round 2
+q01
+ Execution PMU: instructions=16582805738 cycles=2751956389
+q06
+ Execution PMU: instructions=3035494618 cycles=538335356
+r1
+ Execution PMU: instructions=2031927336 cycles=342816604
+r2
+ Execution PMU: instructions=2217260589 cycles=359460588
+c0
+ Execution PMU: instructions=3830855829 cycles=619980746
+c2
+ Execution PMU: instructions=5285425476 cycles=841173996
+e1
+ Execution PMU: instructions=1976849050 cycles=316084139
+e2
+ Execution PMU: instructions=2165560843 cycles=347168130
+round 3
+q01
+ Execution PMU: instructions=16582953420 cycles=2780280040
+q06
+ Execution PMU: instructions=3035535763 cycles=546526508
+r1
+ Execution PMU: instructions=2031936170 cycles=340072924
+r2
+ Execution PMU: instructions=2217261577 cycles=363253777
+c0
+ Execution PMU: instructions=3830891045 cycles=636272297
+c2
+ Execution PMU: instructions=5285415570 cycles=843613842
+e1
+ Execution PMU: instructions=1976843200 cycles=320234405
+e2
+ Execution PMU: instructions=2165539453 cycles=342003023
+round 4
+q01
+ Execution PMU: instructions=16582902175 cycles=2767482053
+q06
+ Execution PMU: instructions=3035494491 cycles=542096265
+r1
+ Execution PMU: instructions=2031934652 cycles=336542399
+r2
+ Execution PMU: instructions=2217260962 cycles=363862505
+c0
+ Execution PMU: instructions=3830889636 cycles=629017576
+c2
+ Execution PMU: instructions=5285453096 cycles=861498482
+e1
+ Execution PMU: instructions=1976837986 cycles=325534341
+e2
+ Execution PMU: instructions=2165545031 cycles=343595060
+round 5
+q01
+ Execution PMU: instructions=16582847721 cycles=2794401214
+q06
+ Execution PMU: instructions=3035492000 cycles=548369592
+r1
+ Execution PMU: instructions=2031938218 cycles=346566030
+r2
+ Execution PMU: instructions=2217277222 cycles=372724093
+c0
+ Execution PMU: instructions=3830915223 cycles=631781952
+c2
+ Execution PMU: instructions=5285467705 cycles=850528197
+e1
+ Execution PMU: instructions=1976844961 cycles=328589404
+e2
+ Execution PMU: instructions=2165570771 cycles=372347645
+round 6
+q01
+ Execution PMU: instructions=16582917226 cycles=2742920495
+q06
+ Execution PMU: instructions=3035504024 cycles=544152545
+r1
+ Execution PMU: instructions=2031942024 cycles=349756998
+r2
+ Execution PMU: instructions=2217275433 cycles=370595800
+c0
+ Execution PMU: instructions=3830846092 cycles=631890733
+c2
+ Execution PMU: instructions=5285437271 cycles=845266831
+e1
+ Execution PMU: instructions=1976829403 cycles=322598153
+e2
+ Execution PMU: instructions=2165541482 cycles=345781691
+round 7
+q01
+ Execution PMU: instructions=16582871675 cycles=2772961295
+q06
+ Execution PMU: instructions=3035492321 cycles=547259315
+r1
+ Execution PMU: instructions=2031933039 cycles=346710502
+r2
+ Execution PMU: instructions=2217254474 cycles=365377952
+c0
+ Execution PMU: instructions=3830859764 cycles=624940862
+c2
+ Execution PMU: instructions=5285455524 cycles=845184095
+e1
+ Execution PMU: instructions=1976853550 cycles=323392168
+e2
+ Execution PMU: instructions=2165559763 cycles=351941350
+round 8
+q01
+ Execution PMU: instructions=16582822715 cycles=2761106545
+q06
+ Execution PMU: instructions=3035517433 cycles=548644302
+r1
+ Execution PMU: instructions=2031944121 cycles=344650824
+r2
+ Execution PMU: instructions=2217265219 cycles=363355917
+c0
+ Execution PMU: instructions=3830879853 cycles=630339472
+c2
+ Execution PMU: instructions=5285422078 cycles=860148640
+e1
+ Execution PMU: instructions=1976864140 cycles=326646910
+e2
+ Execution PMU: instructions=2165548525 cycles=342315250
+round 9
+q01
+ Execution PMU: instructions=16582839678 cycles=2780839303
+q06
+ Execution PMU: instructions=3035517117 cycles=544775740
+r1
+ Execution PMU: instructions=2031950467 cycles=341657413
+r2
+ Execution PMU: instructions=2217284017 cycles=364911992
+c0
+ Execution PMU: instructions=3830856835 cycles=612865446
+c2
+ Execution PMU: instructions=5285413950 cycles=826914126
+e1
+ Execution PMU: instructions=1976847907 cycles=317926147
+e2
+ Execution PMU: instructions=2165549806 cycles=341381036
+round 10
+q01
+ Execution PMU: instructions=16582963333 cycles=2771066985
+q06
+ Execution PMU: instructions=3035538784 cycles=549141945
+r1
+ Execution PMU: instructions=2031917994 cycles=341756216
+r2
+ Execution PMU: instructions=2217277891 cycles=367521581
+c0
+ Execution PMU: instructions=3830875797 cycles=626198366
+c2
+ Execution PMU: instructions=5285418991 cycles=850384525
+e1
+ Execution PMU: instructions=1976845162 cycles=326999369
+e2
+ Execution PMU: instructions=2165564330 cycles=347779158
+round 11
+q01
+ Execution PMU: instructions=16582990213 cycles=2734706108
+q06
+ Execution PMU: instructions=3035528711 cycles=535324113
+r1
+ Execution PMU: instructions=2031921113 cycles=335419718
+r2
+ Execution PMU: instructions=2217269828 cycles=358924126
+c0
+ Execution PMU: instructions=3830864460 cycles=619633561
+c2
+ Execution PMU: instructions=5285435731 cycles=840132923
+e1
+ Execution PMU: instructions=1976843452 cycles=317584240
+e2
+ Execution PMU: instructions=2165537958 cycles=338549768
