@@ -82,12 +82,16 @@ An entry says:
   a fast path of numeric parsing for the short header and the scale of
   the sum; the rest of that fast path was not counted.
 - **Threshold**: none for the first try, which was expected to gain a
-  few per cent of reading's cycles at most; the second confirms it if
-  the cycles of `twin_ten_numeric` fall by at least 1 % beyond the
-  move of the core's run of the same case.
+  few per cent of reading's cycles at most. The second was to lower the
+  cycles of `twin_ten_numeric` by at least 1 %, with no control named
+  for it; after a review found two controls that disagreed, a recount
+  in ten rounds was judged by a rule written before it: the median at
+  most 0.99, and at most 0.99 over the ratio of each of three
+  controls, `g_sum_numeric`, the core's run of the same case and
+  `twin_ten_int4`, which reads the same table and no numeric.
 - **Counted**: Apple M5 Pro, PostgreSQL 19, release, against `main` at
   `41a14d39`, by `cargo ab measure --counters --cycles` in two rounds,
-  the second try's cases again in three, and instructions by
+  the second try's cases again in three and in ten, and instructions by
   `--counters`; each ratio stands beside the core's run of the same
   case, which moves with the machine. The cases of `aggfold` read a
   `numeric(12,2)` with cents, so nearly every value divides by 100
@@ -107,17 +111,18 @@ An entry says:
   - A numeric the core stores ends in a group of digits that is not
     zero, so reading it drops at most three digits, and with at most
     four groups the value is below 10^16, so a division by 10, 100 or
-    1000 is the high word of one multiply: instructions −0.6 %;
-    cycles of `twin_ten_numeric` 0.987 and 0.991 against 0.992 of the
-    core's run, no fall beyond it; `fold_ten_numeric` 0.991 and 0.987
-    against 1.020; `g_max_numeric_col` 0.999 and 0.993 against 0.995.
+    1000 is the high word of one multiply: instructions −0.6 %. In ten
+    rounds `twin_ten_numeric` took 0.989 of the base's cycles by the
+    minimum and **0.996** by the median; over the controls' ratios
+    0.992 for `g_sum_numeric`, 0.993 for `twin_ten_int4` and 0.982 for
+    the core's run, which itself moved 1.4 %. `fold_ten_numeric`, which
+    reads the same column, took 1.010.
 
-  The core's runs moved from 0.992 to 1.020 across the cases, so the
-  count cannot tell no gain from a gain of about 1 % of these queries'
-  cycles; the rows do not wait on each other's division. A first count
-  in two rounds showed −5 % on `twin_ten_numeric`; the count in three
-  rounds did not repeat it. Spotlight held a core at 100 % during
-  both.
+  The ratios are of the whole query, and the controls moved by up to
+  1.7 % in the ten rounds, so a gain below about 1 % of the query's
+  cycles cannot be told from the machine's noise. Two earlier counts,
+  in two and in three rounds, read 0.947 and 0.991 by the median, with
+  Spotlight on a core; `routined` held a core during the ten.
 - **Not counted**: x86-64, where a 64-bit division costs several times
   more; GitHub's x86 runners give no counters of the processor.
 - **Run**:
