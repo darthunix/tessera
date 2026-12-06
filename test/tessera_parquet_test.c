@@ -7,6 +7,7 @@
 #include "postgres.h"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -70,6 +71,7 @@ PG_FUNCTION_INFO_V1(tessera_parquet_test_bytes);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_holds);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_writers);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_copy);
+PG_FUNCTION_INFO_V1(tessera_parquet_test_copy_write);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_point);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_every_row);
 PG_FUNCTION_INFO_V1(tessera_parquet_test_replace_in_worker);
@@ -90,6 +92,11 @@ extern PGDLLEXPORT void tessera_parquet_test_fail_bytes(const char *name,
 extern PGDLLEXPORT void tessera_parquet_test_count_every_row(const char *name,
 															 const void *private_data,
 															 void *arg);
+extern PGDLLEXPORT void tessera_parquet_test_copy_mode(const char *name,
+													   const void *private_data, void *arg);
+extern PGDLLEXPORT void tessera_parquet_test_cancel_leader(const char *name,
+														   const void *private_data,
+														   void *arg);
 
 /* The time of modification of a stat, to the nanosecond. */
 #ifdef __APPLE__
@@ -715,25 +722,33 @@ tessera_parquet_test_writers(PG_FUNCTION_ARGS)
 }
 
 /*
- * parquet_test_copy(OUT parallel boolean, OUT reason text): how this
- * backend's last COPY to Parquet was written, as tessera_parquet's
- * library keeps it: in parallel, or by the backend alone and why.
+ * parquet_test_copy(OUT parallel boolean, OUT reason text, OUT workers
+ * int, OUT worker_groups bigint, OUT backend_groups bigint, OUT pieces
+ * bigint): how this backend's last COPY to Parquet was written, as
+ * tessera_parquet's library keeps it: in parallel, or by the backend
+ * alone and why; in parallel, the workers started, the groups the
+ * workers and the backend wrote, and the pieces of their descriptions.
  */
 Datum
 tessera_parquet_test_copy(PG_FUNCTION_ARGS)
 {
-	static void (*last) (bool *parallel, const char **reason) = NULL;
+	static void (*last) (bool *parallel, const char **reason, int *workers,
+						 uint64 *worker_groups, uint64 *backend_groups, uint64 *pieces) = NULL;
 	TupleDesc	desc;
-	Datum		values[2];
-	bool		nulls[2] = {false, false};
+	Datum		values[6];
+	bool		nulls[6] = {false, false, false, false, false, false};
 	bool		parallel;
 	const char *reason;
+	int			workers;
+	uint64		worker_groups;
+	uint64		backend_groups;
+	uint64		pieces;
 
 	if (last == NULL)
-		last = (void (*) (bool *, const char **))
+		last = (void (*) (bool *, const char **, int *, uint64 *, uint64 *, uint64 *))
 			load_external_function("$libdir/tessera_parquet", "tessera_parquet_last_copy",
 								   true, NULL);
-	last(&parallel, &reason);
+	last(&parallel, &reason, &workers, &worker_groups, &backend_groups, &pieces);
 	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
 		elog(ERROR, "parquet_test_copy must return a row");
 	values[0] = BoolGetDatum(parallel);
@@ -741,6 +756,10 @@ tessera_parquet_test_copy(PG_FUNCTION_ARGS)
 		nulls[1] = true;
 	else
 		values[1] = CStringGetTextDatum(reason);
+	values[2] = Int32GetDatum(workers);
+	values[3] = Int64GetDatum((int64) worker_groups);
+	values[4] = Int64GetDatum((int64) backend_groups);
+	values[5] = Int64GetDatum((int64) pieces);
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(desc), values, nulls)));
 }
 
@@ -1045,6 +1064,75 @@ tessera_parquet_test_point(PG_FUNCTION_ARGS)
 	InjectionPointDetach(point);
 	if (PG_GETARG_BOOL(2))
 		InjectionPointAttach(point, library, callback, &pid, sizeof(pid));
+	PG_RETURN_VOID();
+}
+
+/*
+ * The callback of the injection point "tessera-parquet-copy-write": in a
+ * worker of a copy in parallel, the mode of the temporary file it is
+ * about to write written as text into the file the point's data names.
+ */
+void
+tessera_parquet_test_copy_mode(const char *name, const void *private_data, void *arg)
+{
+	const char *out = private_data;
+	struct stat st;
+	char	   *mode;
+	int			fd;
+
+	if (!IsParallelWorker())
+		return;
+	st = stat_of(arg);
+	mode = psprintf("%04o\n", (unsigned) (st.st_mode & 07777));
+	fd = open(out, O_WRONLY | O_CREAT | O_TRUNC | PG_BINARY, S_IRUSR | S_IWUSR);
+	if (fd < 0 || write(fd, mode, strlen(mode)) != (ssize_t) strlen(mode) || close(fd) != 0)
+		file_error("write", out);
+}
+
+/*
+ * The callback of the injection point "tessera-parquet-copy-write": in a
+ * worker of a copy in parallel, a cancel sent to the backend whose
+ * process the point's data names, as pg_cancel_backend sends one.
+ */
+void
+tessera_parquet_test_cancel_leader(const char *name, const void *private_data, void *arg)
+{
+	int			leader = *(const int *) private_data;
+
+	if (IsParallelWorker() && leader > 1)
+		(void) kill(leader, SIGINT);
+}
+
+/*
+ * parquet_test_copy_write(module text, action text, out text): from now
+ * on, at each write of a worker of a copy in parallel, its temporary
+ * file's mode written into the file out ('mode'), or a cancel sent to
+ * this backend ('cancel'); NULL for neither. The callback is loaded from
+ * `module`, this module's file without its suffix.
+ */
+Datum
+tessera_parquet_test_copy_write(PG_FUNCTION_ARGS)
+{
+	const char *point = "tessera-parquet-copy-write";
+	char	   *library = module_from_pkglib(text_to_cstring(PG_GETARG_TEXT_PP(0)));
+	char	   *action = PG_ARGISNULL(1) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(1));
+	int			pid = MyProcPid;
+
+	InjectionPointDetach(point);
+	if (action == NULL)
+		PG_RETURN_VOID();
+	if (strcmp(action, "mode") == 0)
+	{
+		char	   *out = text_to_cstring(PG_GETARG_TEXT_PP(2));
+
+		InjectionPointAttach(point, library, "tessera_parquet_test_copy_mode", out,
+							 strlen(out) + 1);
+	}
+	else if (strcmp(action, "cancel") == 0)
+		InjectionPointAttach(point, library, "tessera_parquet_test_cancel_leader", &pid,
+							 sizeof(pid));
+	else
+		elog(ERROR, "no action \"%s\" at a copy's write", action);
 	PG_RETURN_VOID();
 }
 

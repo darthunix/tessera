@@ -1802,6 +1802,7 @@ void
 _PG_init(void)
 {
 	RegisterCustomScanMethods(&scan_methods);
+	parquet_write_register();
 	parquet_register();
 	parquet_copy_init();
 }

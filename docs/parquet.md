@@ -381,6 +381,19 @@ and every error's SQLSTATE (`openspec/specs/parquet-copy/`). In short:
   keep them for each page too. A greatest string or `bytea` whose first
   64 bytes cannot be raised, such as bytes all `0xFF`, is kept whole,
   and a footer past 4 GiB, which the format cannot hold, is refused.
+- A copy is written in parallel when the plan of its query has the
+  core's `Gather` at its top with nothing computed in it: each worker,
+  and the backend unless `parallel_leader_participation` is off, writes
+  the groups of the rows it reads into the same temporary file, and the
+  backend writes the footer. A table's query is planned with the cost
+  of a row through a `Gather` at 0, since only a group's description
+  passes there; a query in parentheses keeps the session's costs, and
+  one with `ORDER BY` is written by the backend alone. The number of
+  workers is the core's choice, as for a query; Tessera's scan model
+  keeps the scan of a small table serial, and with it the copy. Each
+  process holds a group of rows, so a copy in parallel holds about one
+  group a process; a refused value is named by its column, not its
+  row.
 
 ## Limits
 

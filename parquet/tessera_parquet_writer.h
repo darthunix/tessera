@@ -207,10 +207,12 @@ extern bool tess_parquet_shared_init(void *piece, size_t size,
 									 const char *path, size_t path_len,
 									 TessParquetStatus *status);
 
-/* The file a piece names; path ends with a zero byte. */
-extern bool tess_parquet_shared_file(const void *piece, size_t size,
-									 uint64_t *device, uint64_t *inode,
-									 const char **path,
+/*
+ * The file a whole piece names, its size read from its head; path ends
+ * with a zero byte.
+ */
+extern bool tess_parquet_shared_file(const void *piece, uint64_t *device,
+									 uint64_t *inode, const char **path,
 									 TessParquetStatus *status);
 
 /*

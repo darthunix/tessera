@@ -30,6 +30,7 @@
 #include "commands/copy.h"
 #include "commands/defrem.h"
 #include "executor/executor.h"
+#include "nodes/nodeFuncs.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
@@ -69,6 +70,10 @@ static uint32 temp_counter = 0;
  */
 static bool last_parallel = false;
 static const char *last_reason = NULL;
+static int	last_workers = 0;
+static uint64 last_worker_groups = 0;
+static uint64 last_backend_groups = 0;
+static uint64 last_pieces = 0;
 
 /*
  * The writer of a statement and its temporary file, in TopMemoryContext,
@@ -79,7 +84,8 @@ static const char *last_reason = NULL;
  */
 typedef struct CopyFile
 {
-	TessParquetWriter *writer;
+	TessParquetWriter *writer;	/* of a copy by the backend alone */
+	TessParquetMerger *merger;	/* of a copy in parallel */
 	char	   *temp;
 	bool		created;
 	mode_t		mode;			/* the bits the file gets when it is whole */
@@ -299,6 +305,8 @@ drop_copy_file(CopyFile *file)
 {
 	if (file->writer != NULL)
 		tess_parquet_writer_free(file->writer);
+	if (file->merger != NULL)
+		tess_parquet_merger_free(file->merger);
 	if (file->temp != NULL)
 	{
 		if (file->created && unlink(file->temp) != 0 && errno != ENOENT)
@@ -322,9 +330,9 @@ release_copy_file(Datum resource)
  * where `desc` is given and a hint to cast a type refused, and the row's
  * place among the rows written.
  */
-static void
-raise_writer(const TessParquetStatus *status, int32 column, const char *const *names,
-			 TupleDesc desc, uint64 first_row)
+void
+copy_raise_writer(const TessParquetStatus *status, int32 column, const char *const *names,
+				  TupleDesc desc, bool name_row, uint64 first_row)
 {
 	const char *s = status->sqlstate;
 	int			code = MAKE_SQLSTATE(s[0], s[1], s[2], s[3], s[4]);
@@ -342,7 +350,7 @@ raise_writer(const TessParquetStatus *status, int32 column, const char *const *n
 					   format_type_with_typemod(attr->atttypid, attr->atttypmod)) : 0,
 			 attr != NULL && code == ERRCODE_FEATURE_NOT_SUPPORTED ?
 			 errhint("Copy a query that casts the column to a type a Parquet file holds.") : 0,
-			 status->row >= 0 ?
+			 name_row && status->row >= 0 ?
 			 errdetail("The value is in row %llu of the rows written.",
 					   (unsigned long long) (first_row + (uint64) status->row + 1)) : 0));
 	pg_unreachable();
@@ -350,7 +358,7 @@ raise_writer(const TessParquetStatus *status, int32 column, const char *const *n
 
 /* Writes bytes to the temporary file, with a turn every mebibyte. */
 static void
-write_bytes(const CopyReceiver *r, const uint8 *bytes, size_t len)
+write_bytes(int fd, const char *path, const uint8 *bytes, size_t len)
 {
 	while (len > 0)
 	{
@@ -359,7 +367,7 @@ write_bytes(const CopyReceiver *r, const uint8 *bytes, size_t len)
 
 		tess_loop_turn("parquet copy write");
 		errno = 0;
-		done = write(r->fd, bytes, chunk);
+		done = write(fd, bytes, chunk);
 		if (done < 0 && errno == EINTR)
 			continue;
 		if (done <= 0)
@@ -369,7 +377,7 @@ write_bytes(const CopyReceiver *r, const uint8 *bytes, size_t len)
 				errno = ENOSPC;
 			ereport(ERROR,
 					(errcode_for_file_access(),
-					 errmsg("could not write file \"%s\": %m", r->file->temp)));
+					 errmsg("could not write file \"%s\": %m", path)));
 		}
 		bytes += done;
 		len -= (size_t) done;
@@ -388,8 +396,9 @@ write_portion(CopyReceiver *r)
 
 	if (!tess_parquet_writer_append(r->file->writer, copy_portion_columns(p), p->rows,
 									&bytes, &len, &column, &status))
-		raise_writer(&status, column, (const char *const *) p->names, NULL, r->processed);
-	write_bytes(r, bytes, len);
+		copy_raise_writer(&status, column, (const char *const *) p->names, NULL, true,
+						  r->processed);
+	write_bytes(r->fd, r->file->temp, bytes, len);
 	r->processed += p->rows;
 	copy_portion_reset(p);
 }
@@ -457,7 +466,8 @@ make_writer(TupleDesc desc, const CopyReceiver *r, int32 compression)
 								 &status))
 	{
 		pfree(file);
-		raise_writer(&status, column, (const char *const *) r->portion->names, desc, 0);
+		copy_raise_writer(&status, column, (const char *const *) r->portion->names, desc,
+						  true, 0);
 	}
 	file->writer = writer;
 	file->owner = CurrentResourceOwner;
@@ -672,8 +682,8 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	PopActiveSnapshot();
 
 	if (!tess_parquet_writer_finish(file->writer, &bytes, &len, &status))
-		raise_writer(&status, -1, (const char *const *) r->portion->names, NULL, r->processed);
-	write_bytes(r, bytes, len);
+		copy_raise_writer(&status, -1, NULL, NULL, true, r->processed);
+	write_bytes(r->fd, file->temp, bytes, len);
 	publish(file, r->fd, target);
 	processed = r->processed;
 	ResourceOwnerForget(file->owner, PointerGetDatum(file), &copy_file_desc);
@@ -681,6 +691,161 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	MemoryContextDelete(r->portion->arena_context);
 	MemoryContextDelete(r->portion->row_context);
 	return processed;
+}
+
+/* The receiver of the tails the Gather collects, in pieces. */
+typedef struct TailReceiver
+{
+	DestReceiver pub;
+	CopyFile   *file;
+} TailReceiver;
+
+/* A piece to the merger; a NULL, a turn of the backend's own share, passed. */
+static bool
+tail_receive(TupleTableSlot *slot, DestReceiver *self)
+{
+	TailReceiver *r = (TailReceiver *) self;
+	bool		isnull;
+	Datum		value = slot_getattr(slot, 1, &isnull);
+	struct varlena *piece;
+	TessParquetStatus status;
+
+	if (isnull)
+		return true;
+	piece = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(value));
+	if (!tess_parquet_merger_take(r->file->merger, (const uint8 *) VARDATA_ANY(piece),
+								  VARSIZE_ANY_EXHDR(piece), &status))
+		copy_raise_writer(&status, -1, NULL, NULL, false, 0);
+	if (piece != (struct varlena *) DatumGetPointer(value))
+		pfree(piece);
+	return true;
+}
+
+/*
+ * The merger of the columns of desc, owned by a resource of the current
+ * resource owner from the moment it exists; a column the writer refuses
+ * is refused before any file is made, as the copy by the backend alone
+ * refuses it.
+ */
+static CopyFile *
+make_merger(TupleDesc desc)
+{
+	TessParquetField *fields = copy_fields(desc);
+	char	  **names = palloc_array(char *, Max(desc->natts, 1));
+	CopyFile   *file;
+	TessParquetMerger *merger = NULL;
+	int32		column = -1;
+	TessParquetStatus status;
+
+	for (int c = 0; c < desc->natts; c++)
+		names[c] = NameStr(TupleDescAttr(desc, c)->attname);
+	ResourceOwnerEnlarge(CurrentResourceOwner);
+	file = MemoryContextAllocZero(TopMemoryContext, sizeof(CopyFile));
+	if (!tess_parquet_merger_new(fields, desc->natts, GetDatabaseEncoding() == PG_UTF8,
+								 &merger, &column, &status))
+	{
+		pfree(file);
+		copy_raise_writer(&status, column, (const char *const *) names, desc, true, 0);
+	}
+	file->merger = merger;
+	file->owner = CurrentResourceOwner;
+	ResourceOwnerRemember(file->owner, PointerGetDatum(file), &copy_file_desc);
+	copy_check_columns(desc, fields);
+	return file;
+}
+
+/* The largest id of a node of the plan's states. */
+static bool
+largest_id(PlanState *planstate, void *context)
+{
+	int		   *largest = context;
+
+	*largest = Max(*largest, planstate->plan->plan_node_id);
+	return planstate_tree_walker(planstate, largest_id, context);
+}
+
+/*
+ * Runs a plan that qualifies into a new file at the target, written in
+ * parallel, and returns its rows. The write node goes under the Gather;
+ * after ExecutorStart the backend makes the temporary file, writes its
+ * first four bytes, hands the file to its node, and gives the node an id
+ * one past the largest of the plan's, since the core keys the nodes'
+ * shared memory by it; the Gather's first call then fills the node's
+ * shared piece and starts the workers. The merger takes the tails as
+ * they come and writes the footer once every participant is done.
+ */
+static uint64
+run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
+				const CopyOptions *options)
+{
+	TupleDesc	columns = ExecCleanTypeFromTL(plan->planTree->targetlist);
+	QueryDesc  *desc;
+	TailReceiver *r;
+	CopyFile   *file;
+	PlanState  *node;
+	TessParquetFooter footer;
+	TessParquetStatus status;
+	bool		exists;
+	mode_t		mode = 0;
+	int			fd;
+	int			largest = 0;
+	struct stat st;
+
+	parquet_write_rewrite((Gather *) plan->planTree, options->compression);
+	PushCopiedSnapshot(GetActiveSnapshot());
+	UpdateActiveSnapshotCommandId();
+	desc = CreateQueryDesc(plan, source, GetActiveSnapshot(), InvalidSnapshot,
+						   None_Receiver, NULL, NULL, 0);
+	ExecutorStart(desc, 0);
+
+	/* The path, as BeginCopyTo checks it after the plan. */
+	if (!is_absolute_path(target))
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_NAME),
+				 errmsg("relative path not allowed for COPY to file")));
+
+	r = palloc0_object(TailReceiver);
+	r->pub.receiveSlot = tail_receive;
+	r->pub.rStartup = copy_startup;
+	r->pub.rShutdown = copy_shutdown;
+	r->pub.rDestroy = copy_destroy;
+	r->pub.mydest = DestCopyOut;
+	desc->dest = (DestReceiver *) r;
+	file = make_merger(columns);
+	r->file = file;
+	check_target(target, &exists, &mode);
+	fd = make_temp(file, target, exists, mode);
+	write_bytes(fd, file->temp, (const uint8 *) "PAR1", 4);
+	if (fstat(fd, &st) != 0)
+		ereport(ERROR,
+				(errcode_for_file_access(),
+				 errmsg("could not stat file \"%s\": %m", file->temp)));
+	node = outerPlanState(desc->planstate);
+	parquet_write_attach(node, fd, file->temp, (uint64) st.st_dev, (uint64) st.st_ino);
+	(void) largest_id(desc->planstate, &largest);
+	node->plan->plan_node_id = largest + 1;
+
+	ExecutorRun(desc, ForwardScanDirection, 0);
+	last_workers = ((GatherState *) desc->planstate)->nworkers_launched;
+	last_backend_groups = parquet_write_groups(node);
+	ExecutorFinish(desc);
+	ExecutorEnd(desc);
+	FreeQueryDesc(desc);
+	PopActiveSnapshot();
+
+	if (!tess_parquet_merger_finish(file->merger, &footer, &status))
+		copy_raise_writer(&status, -1, NULL, NULL, false, 0);
+	if (lseek(fd, (off_t) footer.at, SEEK_SET) < 0)
+		ereport(ERROR,
+				(errcode_for_file_access(),
+				 errmsg("could not seek in file \"%s\": %m", file->temp)));
+	write_bytes(fd, file->temp, footer.bytes, footer.len);
+	publish(file, fd, target);
+	last_worker_groups = footer.groups - last_backend_groups;
+	last_pieces = footer.pieces;
+	ResourceOwnerForget(file->owner, PointerGetDatum(file), &copy_file_desc);
+	drop_copy_file(file);
+	return footer.rows;
 }
 
 /*
@@ -904,6 +1069,10 @@ plan_copy(Query *query, const char *source, bool table)
 	int			nest;
 
 	last_parallel = false;
+	last_workers = 0;
+	last_worker_groups = 0;
+	last_backend_groups = 0;
+	last_pieces = 0;
 	if (query->sortClause != NIL)
 	{
 		last_reason = "an ORDER BY";
@@ -929,15 +1098,24 @@ plan_copy(Query *query, const char *source, bool table)
 
 /*
  * How the backend's last copy to Parquet was written: in parallel, or
- * by the backend alone and why. The suite's test module reads it.
+ * by the backend alone and why; in parallel, the workers started, the
+ * groups the workers and the backend wrote, and the pieces of their
+ * descriptions. The suite's test module reads it.
  */
-PGDLLEXPORT void tessera_parquet_last_copy(bool *parallel, const char **reason);
+PGDLLEXPORT void tessera_parquet_last_copy(bool *parallel, const char **reason, int *workers,
+										   uint64 *worker_groups, uint64 *backend_groups,
+										   uint64 *pieces);
 
 void
-tessera_parquet_last_copy(bool *parallel, const char **reason)
+tessera_parquet_last_copy(bool *parallel, const char **reason, int *workers,
+						  uint64 *worker_groups, uint64 *backend_groups, uint64 *pieces)
 {
 	*parallel = last_parallel;
 	*reason = last_reason;
+	*workers = last_workers;
+	*worker_groups = last_worker_groups;
+	*backend_groups = last_backend_groups;
+	*pieces = last_pieces;
 }
 
 /* The statement, in the core's order of checks. */
@@ -1003,7 +1181,10 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		ereport(ERROR,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 				 errmsg("relation referenced by COPY statement has changed")));
-	processed = run_into_file(plan, pstate->p_sourcetext, stmt->filename, &options);
+	if (last_parallel)
+		processed = run_in_parallel(plan, pstate->p_sourcetext, stmt->filename, &options);
+	else
+		processed = run_into_file(plan, pstate->p_sourcetext, stmt->filename, &options);
 	if (qc != NULL)
 		SetQueryCompletion(qc, CMDTAG_COPY, processed);
 }

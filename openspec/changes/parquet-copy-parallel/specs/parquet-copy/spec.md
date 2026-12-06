@@ -20,14 +20,16 @@ as `max_parallel_workers_per_gather`; where none starts, the backend
 SHALL write every group.
 
 #### Scenario: A table written by workers, its query by the backend
-- **WHEN** a table large enough for the core to scan it with two
-  workers is copied under the core's default costs, and then the query
-  `SELECT * FROM` it in parentheses
+- **WHEN** a table of 300,000 rows, which the core scans with two
+  workers once a table of one page may be scanned in parallel, is
+  copied with Tessera off under the core's default costs, and then the
+  query `SELECT * FROM` it in parentheses
 - **THEN** the suite's test function shows that the first copy was
   written in parallel, with groups written by workers, and the second
   by the backend alone, and the wrapper over each file returns the
   table's rows
-- **Verified by:** pending
+- **Verified by:** `test/sql/parquet_copy.sql::-- spec:
+  parquet-copy/A table written by workers, its query by the backend`
 
 #### Scenario: Plans written by the backend alone
 - **WHEN** the same table is copied as a query with `ORDER BY`, a query
@@ -48,7 +50,8 @@ SHALL write every group.
 - **THEN** the test function shows the copy written in parallel with no
   worker started and every group written by the backend, and the
   wrapper over the file returns the table's rows
-- **Verified by:** pending
+- **Verified by:** `test/sql/parquet_copy.sql::-- spec:
+  parquet-copy/No worker started`
 
 ### Requirement: A copy written in parallel
 A copy written by several processes SHALL copy the same rows, columns,
@@ -68,36 +71,41 @@ made, and SHALL raise `55000`, a file changed, where the file at its
 name is no longer that one.
 
 #### Scenario: A table, a partitioned table and row security
-- **WHEN** a table, a partitioned table on PostgreSQL 19 and later and
-  a table whose row security policy shows half of its rows are copied
-  in parallel, each once with `parallel_leader_participation` off and
-  once on, and a table of `bytea` values of 100,000 bytes all `0xFF`,
-  which the descriptions of its groups keep whole
+- **WHEN** a table, a query of a partitioned table and a table whose
+  row security policy shows half of its rows are copied in parallel,
+  each once with `parallel_leader_participation` off and once on, the
+  query also with Tessera on, and a table of `bytea` values of 100,000
+  bytes all `0xFF`, which the descriptions of its groups keep whole
 - **THEN** each statement reports the count of rows that the same
   statement with `FORMAT csv` writes and the wrapper over each file
   returns those rows in some order; with the backend not taking part,
   the test function shows two workers started and every group written
   by a worker; for the table of `bytea` it shows a description joined
   from more than one piece
-- **Verified by:** pending
+- **Verified by:** `test/sql/parquet_copy.sql::-- spec:
+  parquet-copy/A table, a partitioned table and row security`
 
 #### Scenario: An empty result in parallel
 - **WHEN** a table with `autovacuum_enabled` off whose rows were all
   deleted, its pages still there, is copied in parallel
 - **THEN** the statement reports `COPY 0` and the wrapper over the file
   returns no row
-- **Verified by:** pending
+- **Verified by:** `test/sql/parquet_copy.sql::-- spec:
+  parquet-copy/An empty result in parallel`
 
 #### Scenario: An error or a cancel in a worker
 - **WHEN** a table holding `'infinity'::date` is copied in parallel
-  with `parallel_leader_participation` off, a copy is cancelled while a
-  worker waits at an injection point in its write, and the temporary
+  with `parallel_leader_participation` off, a copy is cancelled from an
+  injection point of a worker's write, and the temporary
   file is replaced by a rename while a worker waits at an injection
   point before it opens the file
 - **THEN** the first raises `22008` naming the column and no row, the
   third `55000`, and after each the target is as it was, no temporary
   file is left and no writer is alive in the backend
-- **Verified by:** pending
+- **Verified by:** `test/sql/parquet_copy.sql::-- spec:
+  parquet-copy/An error or a cancel in a worker`;
+  `test/sql/parquet_cancel.sql::-- spec:
+  parquet-copy/An error or a cancel in a worker`
 
 ### Requirement: The state the participants share
 The processes of a copy written in parallel SHALL share one piece of
@@ -435,11 +443,12 @@ does.
 #### Scenario: The bits given before the rename
 - **WHEN** a file of mode `0640` is at the target and a table is copied
   over it in parallel, the suite's test module reading the temporary
-  file's mode while a worker waits at an injection point in its write
+  file's mode at an injection point of a worker's write
 - **THEN** the temporary file's mode is `0600` then, and after the
   statement the target's mode is `0640`, the wrapper over it returns the
   table's rows, and the directory holds no temporary file
-- **Verified by:** pending
+- **Verified by:** `test/sql/parquet_cancel.sql::-- spec:
+  parquet-copy/The bits given before the rename`
 
 ## REMOVED Requirements
 

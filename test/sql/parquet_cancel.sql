@@ -434,6 +434,60 @@ SELECT a, temporaries(:'copy_dir') AS temporaries FROM t_target;
 -- The next copy writes its file.
 COPY (SELECT 4 AS a) TO :'target' (FORMAT parquet);
 SELECT a, temporaries(:'copy_dir') AS temporaries FROM t_target;
+-- spec: parquet-copy/The bits given before the rename
+-- A file of mode 0640 at the target, and a table copied over it in
+-- parallel, the backend not taking part: each worker reads the
+-- temporary file's mode at an injection point of its write, 0600 then;
+-- after the statement the target's mode is 0640, and the wrapper over
+-- it returns the table's rows.
+CREATE FUNCTION parquet_test_copy_write(text, text, text) RETURNS void
+    AS :'parquet_test', 'tessera_parquet_test_copy_write' LANGUAGE C;
+CREATE FUNCTION parquet_test_mode(text) RETURNS text
+    AS :'parquet_test', 'tessera_parquet_test_mode' LANGUAGE C STRICT;
+CREATE FUNCTION parquet_test_set_mode(text, int) RETURNS void
+    AS :'parquet_test', 'tessera_parquet_test_set_mode' LANGUAGE C STRICT;
+CREATE FUNCTION parquet_test_copy(OUT parallel boolean, OUT reason text, OUT workers int,
+                                  OUT worker_groups bigint, OUT backend_groups bigint,
+                                  OUT pieces bigint)
+    AS :'parquet_test', 'tessera_parquet_test_copy' LANGUAGE C STRICT;
+CREATE TABLE par (a int);
+INSERT INTO par SELECT generate_series(1, 1000);
+ANALYZE par;
+\set seen :copy_dir '/seen.txt'
+SELECT parquet_test_set_mode(:'target', 416);
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET parallel_leader_participation = off;
+SET tessera.enable = off;
+SELECT parquet_test_copy_write(:'parquet_module', 'mode', :'seen');
+COPY par TO :'target' (FORMAT parquet);
+SELECT parquet_test_copy_write(:'parquet_module', NULL, NULL);
+SELECT parallel, workers FROM parquet_test_copy();
+SELECT rtrim(pg_read_file(:'seen'), E'\n') AS while_written,
+       parquet_test_mode(:'target') AS after;
+SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries FROM t_target;
+
+-- spec: parquet-copy/An error or a cancel in a worker
+-- A copy in parallel cancelled while a worker writes, through an
+-- injection point of its write that cancels the statement: 57014; the
+-- target as it was, no temporary file and no writer alive.
+SELECT parquet_test_copy_write(:'parquet_module', 'cancel', NULL);
+\set VERBOSITY sqlstate
+COPY par TO :'target' (FORMAT parquet);
+\set VERBOSITY default
+SELECT parquet_test_copy_write(:'parquet_module', NULL, NULL);
+SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries,
+       parquet_test_writers() AS writers
+FROM t_target;
+RESET tessera.enable;
+RESET parallel_leader_participation;
+RESET min_parallel_table_scan_size;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+DROP TABLE par;
+DROP FUNCTION parquet_test_copy_write(text, text, text), parquet_test_mode(text),
+    parquet_test_set_mode(text, int), parquet_test_copy();
 DROP FOREIGN TABLE t_target;
 DROP FUNCTION parquet_test_fresh_dir(text), parquet_test_hold(text, text),
     parquet_test_writers(), temporaries(text), held_backend(), exited(int);

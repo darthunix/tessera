@@ -2873,7 +2873,7 @@ fn the_shared_piece_through_the_c_entries() {
     let mut st = status();
     let (mut device, mut inode, mut path) = (0u64, 0u64, ptr::null());
     assert!(unsafe {
-        tess_parquet_shared_file(piece, size, &mut device, &mut inode, &mut path, &mut st)
+        tess_parquet_shared_file(piece, &mut device, &mut inode, &mut path, &mut st)
     });
     assert_eq!((device, inode), (7, 9));
     let named = unsafe { std::ffi::CStr::from_ptr(path) };
@@ -2907,12 +2907,8 @@ fn the_shared_piece_through_the_c_entries() {
     assert!(init(words.as_mut_ptr().cast(), size, &mut st));
     let bytes = words.as_mut_ptr().cast::<u8>();
     unsafe { bytes.add(size - 1).write(b'x') };
-    let ok = unsafe {
-        tess_parquet_shared_file(bytes, size, &mut device, &mut inode, &mut path, &mut st)
-    };
-    refused(ok, &st);
     let ok =
-        unsafe { tess_parquet_shared_file(bytes, 32, &mut device, &mut inode, &mut path, &mut st) };
+        unsafe { tess_parquet_shared_file(bytes, &mut device, &mut inode, &mut path, &mut st) };
     refused(ok, &st);
 }
 

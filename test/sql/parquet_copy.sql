@@ -645,7 +645,9 @@ SELECT set_config('copy.dir', :'dir', false) IS NOT NULL AS dir_set_again;
 -- parallel plans made costly, a Gather of one worker. The rows of each
 -- file against those of the same copy in the format csv, and the
 -- ordered copies' rows in their order.
-CREATE FUNCTION parquet_test_copy(OUT parallel boolean, OUT reason text)
+CREATE FUNCTION parquet_test_copy(OUT parallel boolean, OUT reason text, OUT workers int,
+                                  OUT worker_groups bigint, OUT backend_groups bigint,
+                                  OUT pieces bigint)
     AS :'parquet_test', 'tessera_parquet_test_copy' LANGUAGE C STRICT;
 CREATE TABLE par (a int, b text);
 INSERT INTO par SELECT i, 'row ' || i FROM generate_series(1, 1000) i;
@@ -693,6 +695,165 @@ SET debug_parallel_query = on;
 SELECT copied('par', false) AS one_worker;
 RESET debug_parallel_query;
 RESET parallel_setup_cost;
+
+-- spec: parquet-copy/A table written by workers, its query by the backend
+-- A table of 300,000 rows, which the core scans with two workers once a
+-- table of a page may be scanned in parallel, copied under the core's
+-- default costs, with Tessera off, whose own scan the core's model
+-- prefers serial at this size: written in parallel, with groups written
+-- by workers; the same table as a query in parentheses, at the session's
+-- cost of a row through a Gather, by the backend alone.
+CREATE TABLE wide (a int, b text);
+INSERT INTO wide SELECT i, 'row ' || i FROM generate_series(1, 300000) i;
+ANALYZE wide;
+\set wide_file :dir '/wide.parquet'
+CREATE FOREIGN TABLE wide_back (a int, b text) SERVER pq OPTIONS (files :'wide_file');
+SET min_parallel_table_scan_size = '8kB';
+SET tessera.enable = off;
+COPY wide TO :'wide_file' (FORMAT parquet);
+SELECT parallel, workers, worker_groups > 0 AS by_workers FROM parquet_test_copy();
+SELECT differ_off_on('TABLE wide_back', 'TABLE wide') AS rows_differ;
+COPY (SELECT * FROM wide) TO :'wide_file' (FORMAT parquet);
+SELECT parallel, reason FROM parquet_test_copy();
+SELECT differ_off_on('TABLE wide_back', 'TABLE wide') AS rows_differ;
+
+-- spec: parquet-copy/No worker started
+-- The same table with no worker to start: written in parallel by the
+-- backend alone.
+SET max_parallel_workers = 0;
+COPY wide TO :'wide_file' (FORMAT parquet);
+SELECT parallel, workers, worker_groups, backend_groups > 0 AS by_backend
+FROM parquet_test_copy();
+RESET max_parallel_workers;
+SELECT differ_off_on('TABLE wide_back', 'TABLE wide') AS rows_differ;
+RESET min_parallel_table_scan_size;
+RESET tessera.enable;
+
+-- spec: parquet-copy/A table, a partitioned table and row security
+-- Under costs that make small plans parallel: a table, a query of a
+-- partitioned table and a table whose policy shows half of its rows,
+-- each with the backend taking part and not, and the query with Tessera
+-- on, its Append then over Tessera's scans, whose model keeps the scan
+-- of a small table serial; each statement's count of rows and
+-- the rows of its file against the same statement in the format csv,
+-- and with the backend not taking part, two workers and every group
+-- written by a worker. Then a table of bytea values of 100,000 bytes
+-- all 0xFF, which the descriptions of its groups keep whole: a
+-- description joined from more than one piece.
+CREATE TABLE ppar (a int, b text) PARTITION BY RANGE (a);
+CREATE TABLE ppar_1 PARTITION OF ppar FOR VALUES FROM (0) TO (500);
+CREATE TABLE ppar_2 PARTITION OF ppar FOR VALUES FROM (500) TO (2000);
+INSERT INTO ppar SELECT a, b FROM par;
+CREATE TABLE rpar (a int, b text);
+INSERT INTO rpar SELECT a, b FROM par;
+ALTER TABLE rpar ENABLE ROW LEVEL SECURITY;
+CREATE POLICY rpar_even ON rpar FOR SELECT USING (a % 2 = 0);
+GRANT SELECT ON rpar TO parquet_copy_writer;
+GRANT SELECT ON copied_csv TO parquet_copy_writer;
+GRANT TRUNCATE, INSERT ON copied_csv TO parquet_copy_writer;
+GRANT pg_read_server_files TO parquet_copy_writer;
+GRANT SELECT ON copied_back TO parquet_copy_writer;
+ANALYZE ppar, rpar;
+-- A source copied to Parquet and to csv in parallel: the workers, the
+-- backend's part when it takes none, whether the two report the same
+-- count of rows, and the rows the files differ by, Tessera off then on,
+-- which leaves Tessera on until the statement ends: one a statement.
+CREATE FUNCTION written(source text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    dir text := current_setting('copy.dir');
+    way record;
+    parquet_rows bigint;
+    csv_rows bigint;
+BEGIN
+    EXECUTE format('COPY %s TO %L (FORMAT parquet)', source, dir || '/copied.parquet');
+    GET DIAGNOSTICS parquet_rows = ROW_COUNT;
+    SELECT * INTO way FROM parquet_test_copy();
+    EXECUTE format('COPY %s TO %L (FORMAT csv)', source, dir || '/copied.csv');
+    GET DIAGNOSTICS csv_rows = ROW_COUNT;
+    TRUNCATE copied_csv;
+    EXECUTE format('COPY copied_csv FROM %L (FORMAT csv)', dir || '/copied.csv');
+    RETURN concat_ws(', ',
+                     CASE WHEN way.parallel THEN 'parallel' ELSE 'backend: ' || way.reason END,
+                     CASE WHEN NOT current_setting('parallel_leader_participation')::boolean
+                          THEN 'workers ' || way.workers || ', groups by the backend '
+                               || way.backend_groups END,
+                     'rows ' || CASE WHEN parquet_rows = csv_rows THEN 'as csv'
+                                     ELSE parquet_rows || ' against ' || csv_rows END,
+                     'differ ' || differ_off_on('TABLE copied_back', 'TABLE copied_csv'));
+END $$;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET tessera.enable = off;
+SET parallel_leader_participation = off;
+SELECT written('par') AS par_alone;
+SELECT written('(SELECT * FROM ppar)') AS ppar_alone;
+SET ROLE parquet_copy_writer;
+SELECT written('rpar') AS rpar_alone;
+SELECT count(*) AS shown FROM copied_csv;
+RESET ROLE;
+SET parallel_leader_participation = on;
+SELECT written('par') AS par_with_backend;
+SELECT written('(SELECT * FROM ppar)') AS ppar_with_backend;
+SET ROLE parquet_copy_writer;
+SELECT written('rpar') AS rpar_with_backend;
+RESET ROLE;
+RESET tessera.enable;
+SET parallel_leader_participation = off;
+SELECT written('(SELECT * FROM ppar)') AS ppar_tessera;
+RESET parallel_leader_participation;
+REVOKE pg_read_server_files FROM parquet_copy_writer;
+CREATE TABLE blobs (a int, v bytea) WITH (parallel_workers = 2);
+INSERT INTO blobs SELECT i, decode(repeat('ff', 100000), 'hex') FROM generate_series(1, 20) i;
+ANALYZE blobs;
+\set blobs_file :dir '/blobs.parquet'
+SET tessera.enable = off;
+COPY blobs TO :'blobs_file' (FORMAT parquet);
+SELECT parallel, pieces > worker_groups + backend_groups AS joined FROM parquet_test_copy();
+RESET tessera.enable;
+CREATE FOREIGN TABLE blobs_back (a int, v bytea) SERVER pq OPTIONS (files :'blobs_file');
+SELECT count(*) AS blobs, bool_and(v = decode(repeat('ff', 100000), 'hex')) AS whole,
+       sum(a) AS sum FROM blobs_back;
+
+-- spec: parquet-copy/An empty result in parallel
+-- A table whose rows were all deleted, its pages and its statistics
+-- still there: written in parallel, no row and no group.
+CREATE TABLE gone (a int, b text) WITH (autovacuum_enabled = off);
+INSERT INTO gone SELECT a, b FROM par;
+ANALYZE gone;
+DELETE FROM gone;
+\set gone_file :dir '/gone.parquet'
+SET tessera.enable = off;
+COPY gone TO :'gone_file' (FORMAT parquet);
+SELECT :ROW_COUNT AS gone_rows;
+SELECT parallel, worker_groups + backend_groups AS groups FROM parquet_test_copy();
+RESET tessera.enable;
+CREATE FOREIGN TABLE gone_back (a int, b text) SERVER pq OPTIONS (files :'gone_file');
+SELECT count(*) AS gone FROM gone_back;
+
+-- spec: parquet-copy/An error or a cancel in a worker
+-- A value a worker refuses, the backend not taking part: 22008, the
+-- column named and no row; the target as it was, no temporary file and
+-- no writer alive. The cancel and the file replaced are
+-- parquet_cancel's.
+CREATE TABLE late (d date);
+INSERT INTO late SELECT date '2000-01-01' + i FROM generate_series(1, 999) i;
+INSERT INTO late VALUES ('infinity');
+ANALYZE late;
+\set late_file :dir '/late.parquet'
+COPY (SELECT 1 AS a) TO :'late_file' (FORMAT parquet);
+CREATE FOREIGN TABLE late_back (a int) SERVER pq OPTIONS (files :'late_file');
+SET tessera.enable = off;
+SET parallel_leader_participation = off;
+COPY late TO :'late_file' (FORMAT parquet);
+\echo :SQLSTATE
+RESET parallel_leader_participation;
+RESET tessera.enable;
+SELECT parallel FROM parquet_test_copy();
+SELECT a, temporaries(:'dir') AS temporaries, parquet_test_writers() AS writers FROM late_back;
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
 
 -- A database of the encoding LATIN1: a text column is refused; a column
 -- of a name that is not ASCII is written under its name in UTF-8.
@@ -748,7 +909,7 @@ DROP SEQUENCE t_seq;
 DROP TABLE t, t_in, t_changed, t_nothing, types, edges, secret, policed, secret_a_csv,
     policed_csv, family, family_child, parted, parted_far, parted_csv, r_date, r_tz, r_ts,
     r_bytes, r_zero, refused_types, t_gen, big_rows, t_empty, t_ten, policed_parts,
-    parts_csv, par, copied_csv;
+    parts_csv, par, copied_csv, wide, ppar, rpar, blobs, gone, late;
 DROP DOMAIN small_int, short_text;
 DROP ROLE parquet_copy_reader, parquet_copy_writer;
 DROP FUNCTION copy_state(text, text, text), sqlstate_of(text), files(text),
@@ -758,6 +919,6 @@ DROP FUNCTION copy_state(text, text, text), sqlstate_of(text), files(text),
     parquet_test_fresh_dir(text), parquet_test_mode(text),
     parquet_test_set_mode(text, int), parquet_test_symlink(text, text),
     parquet_test_fifo(text), parquet_test_raw_text(bytea), parquet_test_copy(),
-    copied(text, boolean);
+    copied(text, boolean), written(text);
 DROP EXTENSION tessera_parquet;
 DROP EXTENSION tessera;

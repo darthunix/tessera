@@ -712,19 +712,18 @@ pub unsafe extern "C" fn tess_parquet_shared_init(
     }
 }
 
-/// Gives the temporary file that the shared piece of `size` bytes at
-/// `piece` names: its device, its inode and its path, ended by a zero
-/// byte.
+/// Gives the temporary file that the shared piece at `piece` names: its
+/// device, its inode and its path, ended by a zero byte. The piece's size
+/// comes from the length of the path in its head, since a worker that
+/// finds the piece in the `Gather`'s shared memory does not know it.
 ///
 /// # Safety
 ///
-/// `piece` must point to `size` readable bytes that
-/// [`tess_parquet_shared_init`] filled; the outputs must be writable;
-/// `status` as [`guard`] says.
+/// `piece` must point to a whole piece that [`tess_parquet_shared_init`]
+/// filled; the outputs must be writable; `status` as [`guard`] says.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_parquet_shared_file(
     piece: *const u8,
-    size: usize,
     device: *mut u64,
     inode: *mut u64,
     path: *mut *const c_char,
@@ -733,14 +732,19 @@ pub unsafe extern "C" fn tess_parquet_shared_file(
     // SAFETY: as the function's contract says.
     unsafe {
         guard(status, false, || {
-            let (shared, named) = shared_piece(piece, size)?;
-            let len = usize::try_from(shared.path_len)
+            let (head, _) = shared_piece(piece, size_of::<Shared>() + 1)?;
+            let size = usize::try_from(head.path_len)
                 .ok()
-                .filter(|&len| len < named.len() && named[len] == 0 && !named[..len].contains(&0))
+                .and_then(Shared::size)
                 .ok_or_else(|| broken("a shared piece of a broken path"))?;
+            let (shared, named) = shared_piece(piece, size)?;
+            let len = named.len() - 1;
+            if named[len] != 0 || named[..len].contains(&0) {
+                return Err(broken("a shared piece of a broken path"));
+            }
             put(device, shared.device)?;
             put(inode, shared.inode)?;
-            put(path, named[..=len].as_ptr().cast::<c_char>())
+            put(path, named.as_ptr().cast::<c_char>())
         })
     }
 }
