@@ -5,6 +5,7 @@ use datum_arrow::oid;
 
 use super::*;
 use crate::testing::{self, Column, Values};
+use crate::write::MAX_COLUMNS;
 
 fn status() -> Status {
     Status {
