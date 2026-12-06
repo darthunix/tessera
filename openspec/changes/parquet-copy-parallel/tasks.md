@@ -92,7 +92,7 @@
 
 ## 4. Measurement and reviews
 
-- [ ] 4.1 The family `copy` of `bench/pg`: the large cases, the case
+- [x] 4.1 The family `copy` of `bench/pg`: the large cases, the case
   just above the core's floor and the settings of workers; the counts
   of cycles of all processes, then the times, against the copy by the
   backend alone, recorded in `docs/benchmarks/` as `docs/measuring.md`

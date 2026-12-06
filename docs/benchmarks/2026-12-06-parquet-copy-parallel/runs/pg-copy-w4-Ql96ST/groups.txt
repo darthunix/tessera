@@ -1,0 +1,14 @@
+     test     | mode | groups | rows_a_group 
+--------------+------+--------+--------------
+ floor_core   | on   |      1 |       160000
+ floor_core   | off  |      1 |       160000
+ mixed_table  | on   |      5 |       800030
+ mixed_table  | off  |      4 |      1000038
+ narrow_table | on   |     20 |       800040
+ narrow_table | off  |     16 |      1000050
+ urls_table   | on   |      4 |       400000
+ urls_table   | off  |      2 |       800000
+ wide_table   | on   |     10 |       200028
+ wide_table   | off  |      8 |       250035
+(10 rows)
+

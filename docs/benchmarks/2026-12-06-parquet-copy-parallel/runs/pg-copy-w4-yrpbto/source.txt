@@ -1,0 +1,20 @@
+HEAD 11d96c4623c2a924d93feb2711b93888285f2628
+metric cycles
+workers 4
+cases all
+repetitions 3
+core_format default
+writer default
+preload tessera, tessera_nodes, tessera_kernels
+scale 8
+shared_buffers 2GB
+status:
+ M bench/pg/README.md
+ M bench/pg/copy.sql
+sha256:
+617a8436dada4369312c99ba4a2ebba226907fc58189b52ac2d9a6a3e05ff596  /Users/darthunix/git/tessera-copy/target/pg19/lib/postgresql/tessera.dylib
+6265b085f52e30975c058878605c9b7dced1f2f55d864efa02429e8df98a717e  /Users/darthunix/git/tessera-copy/target/pg19/lib/postgresql/tessera_nodes.dylib
+b624747a6faff7cf3fa1cac43e28f5760ca12dd1ec813b8d6ecd33e28e75c340  /Users/darthunix/git/tessera-copy/target/pg19/lib/postgresql/tessera_kernels.dylib
+6580f62f8a9cfd1bf6b399d90297903f9af0e118003b314a0966d2322f8cee25  /Users/darthunix/git/tessera-copy/target/pg19/lib/postgresql/tessera_parquet.dylib
+fce4880ec626a53d69d69bb7cac8f41b80f21ac3e1a6af020660e5c152c56904  /Users/darthunix/git/tessera-copy/target/pg19/lib/postgresql/libtessera_runtime.a
+a260c523af101b611603ecd0fe09145babae1d4023a62b7181869518b3b17fee  /Users/darthunix/git/tessera-copy/target/pg19/bin/postgres

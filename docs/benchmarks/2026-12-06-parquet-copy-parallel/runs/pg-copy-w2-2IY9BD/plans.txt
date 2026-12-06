@@ -1,0 +1,38 @@
+SET
+                        QUERY PLAN                         
+-----------------------------------------------------------
+ Gather
+   Workers Planned: 2
+   ->  Parallel Custom Scan (TessHeapScan) on bench_narrow
+(3 rows)
+
+SET
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Gather
+   Workers Planned: 2
+   ->  Parallel Custom Scan (TessHeapScan) on bench_wide
+(3 rows)
+
+SET
+                        QUERY PLAN                        
+----------------------------------------------------------
+ Gather
+   Workers Planned: 2
+   ->  Parallel Custom Scan (TessHeapScan) on bench_mixed
+(3 rows)
+
+SET
+                          QUERY PLAN                          
+--------------------------------------------------------------
+ Gather
+   Workers Planned: 2
+   ->  Parallel Custom Scan (TessHeapScan) on bench_copy_urls
+(3 rows)
+
+SET
+          QUERY PLAN          
+------------------------------
+ Seq Scan on bench_copy_floor
+(1 row)
+

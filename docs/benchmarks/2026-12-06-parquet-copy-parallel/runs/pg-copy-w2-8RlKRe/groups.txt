@@ -1,0 +1,6 @@
+    test    | mode | groups | rows_a_group 
+------------+------+--------+--------------
+ floor_core | on   |      2 |       140000
+ floor_core | off  |      1 |       280000
+(2 rows)
+

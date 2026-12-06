@@ -1,0 +1,8 @@
+SET
+                 QUERY PLAN                  
+---------------------------------------------
+ Gather
+   Workers Planned: 1
+   ->  Parallel Seq Scan on bench_copy_floor
+(3 rows)
+

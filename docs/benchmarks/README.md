@@ -7,6 +7,15 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-06, `COPY ... TO` a Parquet file in parallel,
+  `parquet-copy-parallel`](2026-12-06-parquet-copy-parallel/README.md):
+  the family `copy` with workers, four tables of 285 to 920 MB and one
+  at the floor of a copy in parallel, 17 MB, to Parquet with two and
+  four workers against the backend alone, cycles of all processes,
+  instructions, times, groups and sizes; 1.04 to 1.13 of the cycles,
+  0.38 to 0.43 of the time with two workers and 0.27 to 0.35 with four,
+  the floor 1.14 of the cycles and 0.70 of the time; Apple M5 Pro,
+  PostgreSQL 19rc2.
 - [2026-12-06, range fusion and shared arguments of
   aggregates](2026-12-06-range-fusion-and-shared-arguments/README.md):
   two hypotheses of [hypotheses.md](../hypotheses.md) bounded from

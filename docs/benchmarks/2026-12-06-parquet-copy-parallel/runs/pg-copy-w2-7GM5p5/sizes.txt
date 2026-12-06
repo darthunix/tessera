@@ -1,0 +1,6 @@
+    test    | mode |  bytes  
+------------+------+---------
+ floor_core | on   | 8970097
+ floor_core | off  | 8969530
+(2 rows)
+
