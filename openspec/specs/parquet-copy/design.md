@@ -428,10 +428,13 @@ file, `0644`, so that others may read it; a file that replaces another
 takes the other's permission bits of its owner, its group and others, so
 that a private file stays private, as the core keeps them by writing
 over it; its setuid and setgid bits, which the core's write clears, are
-not taken. The file is created with the mode `0600` and given its bits,
-the old file's or the `0644` of the core's umask, right after it is
-created, before any byte is written, so that rows of a private file are
-never readable by others in the meantime.
+not taken. The file is created with the mode `0600` and keeps it until
+it is whole, so that rows of a private file are never readable by others
+in the meantime, and so that the workers of a copy written in parallel,
+which open it by its path as the server's user, may open it for writing
+whatever bits the old file gives its owner. It gets its bits, the old
+file's or the `0644` of the core's umask, just before it is made durable
+and renamed.
 
 The Rust writer and the file are owned by a resource of the current
 resource owner, a kind of the module's own (`ResourceOwnerDesc`,

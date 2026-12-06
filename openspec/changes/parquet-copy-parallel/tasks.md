@@ -53,7 +53,7 @@
 
 ## 3. The module
 
-- [ ] 3.1 The temporary file keeps `0600` until it is whole and gets its
+- [x] 3.1 The temporary file keeps `0600` until it is whole and gets its
   bits before it is made durable, for the copy by the backend alone too;
   `docs/parquet.md` and the section on the bits of
   `openspec/specs/parquet-copy/design.md` say so. Check: `make
