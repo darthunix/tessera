@@ -83,17 +83,32 @@ impl Piece {
     /// The pieces of a tail of `tail_len` bytes: their heads in order.
     pub fn of_tail(participant: i32, base: u64, body_len: u64, tail_len: u64) -> Vec<Piece> {
         let step = PIECE_BYTES as u64;
-        let count = tail_len.div_ceil(step).max(1);
-        (0..count)
-            .map(|i| Piece {
-                participant,
-                flags: if i == 0 { FIRST } else { 0 } | if i + 1 == count { LAST } else { 0 },
-                base,
-                body_len,
-                tail_len,
-                at: i * step,
-            })
+        (0..tail_len.div_ceil(step).max(1))
+            .filter_map(|i| Piece::at(participant, base, body_len, tail_len, i * step))
             .collect()
+    }
+
+    /// The piece of a tail of `tail_len` bytes that starts at its byte
+    /// `at`, carrying up to [`PIECE_BYTES`] bytes; none where `at` is past
+    /// the tail's end, or at its end but for an empty tail.
+    pub fn at(participant: i32, base: u64, body_len: u64, tail_len: u64, at: u64) -> Option<Piece> {
+        if at > tail_len || (at == tail_len && at > 0) {
+            return None;
+        }
+        let first = if at == 0 { FIRST } else { 0 };
+        let last = if tail_len - at <= PIECE_BYTES as u64 {
+            LAST
+        } else {
+            0
+        };
+        Some(Piece {
+            participant,
+            flags: first | last,
+            base,
+            body_len,
+            tail_len,
+            at,
+        })
     }
 
     /// The count of the tail's bytes this piece carries.
@@ -177,6 +192,9 @@ pub struct Footer {
     pub rows: u64,
     /// The groups of rows.
     pub groups: usize,
+    /// The pieces taken, as many as the groups where each tail came in
+    /// one.
+    pub pieces: u64,
 }
 
 /// The merger of the tails of one copy's fragments.
@@ -188,6 +206,7 @@ pub struct Merger {
     groups: Vec<Group>,
     max_groups: usize,
     footer: usize,
+    pieces: u64,
     finished: bool,
 }
 
@@ -225,6 +244,7 @@ impl Merger {
             groups: Vec::new(),
             max_groups,
             footer,
+            pieces: 0,
             finished: false,
         })
     }
@@ -244,6 +264,7 @@ impl Merger {
             return Err(broken("a merger that finished"));
         }
         let (head, bytes) = Piece::read(piece)?;
+        self.pieces += 1;
         if head.flags & FIRST != 0 {
             if self.joining.contains_key(&head.participant) || head.at != 0 {
                 return Err(broken("a tail started before the last one ended"));
@@ -466,6 +487,7 @@ impl Merger {
             at: end,
             rows,
             groups: count,
+            pieces: self.pieces,
         })
     }
 }

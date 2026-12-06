@@ -90,14 +90,28 @@ tess_parquet_column_info                 accepted  A2
 tess_parquet_comparison                  constant
 tess_parquet_file_free                   accepted  A2 A5
 tess_parquet_file_info                   accepted  A2
+tess_parquet_fragment_body               constant
+tess_parquet_fragment_piece              constant
+tess_parquet_fragments_append            batch     A2 A4
+tess_parquet_fragments_finish            accepted  A2
+tess_parquet_fragments_free              accepted  A2
+tess_parquet_fragments_new               constant
 tess_parquet_group_rows                  constant
 tess_parquet_group_ruled_out             accepted  A2 A4 A5
 tess_parquet_hold_free                   accepted  A2
 tess_parquet_like_checked                constant  A4
+tess_parquet_merger_finish               accepted  A2
+tess_parquet_merger_free                 accepted  A2
+tess_parquet_merger_new                  constant
+tess_parquet_merger_take                 accepted  A2
 tess_parquet_open                        accepted  A2 A5
 tess_parquet_read                        accepted  A2 A5
 tess_parquet_reader                      accepted  A2
 tess_parquet_reader_free                 accepted  A2 A5
+tess_parquet_shared_file                 constant
+tess_parquet_shared_init                 constant
+tess_parquet_shared_reserve              accepted  A13
+tess_parquet_shared_size                 constant
 tess_parquet_test                        accepted  A11
 tess_parquet_test_free                   constant
 tess_parquet_test_head_dictionaries      accepted  A7

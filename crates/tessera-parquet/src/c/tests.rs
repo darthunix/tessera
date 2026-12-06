@@ -2676,3 +2676,265 @@ fn the_writer_s_outputs_the_caller_has_not_initialized() {
     );
     unsafe { tess_parquet_writer_free(writer) };
 }
+
+/// The closed fragments of a writer of fragments, after a call that gave
+/// `closed`: each one's body and its pieces sent from `participant`, the
+/// body's place reserved in `shared`.
+fn sent_fragments(
+    writer: *const FragmentsHandle,
+    closed: usize,
+    participant: i32,
+    shared: *mut u8,
+) -> Vec<(u64, Vec<u8>, Vec<Vec<u8>>)> {
+    use crate::write::merge::{PIECE_BYTES, PIECE_HEAD};
+    let mut sent = Vec::new();
+    let mut st = status();
+    for index in 0..closed {
+        let (mut body, mut body_len, mut tail_len) = (ptr::null(), 0u64, 0u64);
+        assert!(unsafe {
+            tess_parquet_fragment_body(
+                writer,
+                index,
+                &mut body,
+                &mut body_len,
+                &mut tail_len,
+                &mut st,
+            )
+        });
+        let body = unsafe { std::slice::from_raw_parts(body, body_len as usize) }.to_vec();
+        let mut base = 0;
+        assert!(unsafe { tess_parquet_shared_reserve(shared, body_len, &mut base, &mut st) });
+        let mut pieces = Vec::new();
+        let mut at = 0;
+        while at < tail_len {
+            let mut out = vec![0u8; PIECE_HEAD + PIECE_BYTES];
+            let mut len = 0;
+            assert!(unsafe {
+                tess_parquet_fragment_piece(
+                    writer,
+                    index,
+                    participant,
+                    base,
+                    at,
+                    out.as_mut_ptr(),
+                    &mut len,
+                    &mut st,
+                )
+            });
+            out.truncate(len);
+            at += (len - PIECE_HEAD) as u64;
+            pieces.push(out);
+        }
+        assert_eq!(at, tail_len);
+        // No fragment past those closed, and no piece past the tail.
+        let mut len = 0;
+        let mut out = [0u8; 64];
+        assert!(!unsafe {
+            tess_parquet_fragment_piece(
+                writer,
+                index,
+                0,
+                0,
+                at,
+                out.as_mut_ptr(),
+                &mut len,
+                &mut st,
+            )
+        });
+        sent.push((base, body, pieces));
+    }
+    let (mut body, mut len) = (ptr::null(), 0u64);
+    assert!(!unsafe {
+        tess_parquet_fragment_body(writer, closed, &mut body, &mut len, &mut len, &mut st)
+    });
+    assert_eq!(text(&st.sqlstate), "XX000");
+    sent
+}
+
+/// A shared piece in a buffer of words, for the path `path`.
+fn shared_buffer(path: &[u8]) -> (Vec<u64>, usize) {
+    let size = tess_parquet_shared_size(path.len());
+    let mut words = vec![0u64; size.div_ceil(8)];
+    let mut st = status();
+    assert!(unsafe {
+        tess_parquet_shared_init(
+            words.as_mut_ptr().cast(),
+            size,
+            7,
+            9,
+            path.as_ptr().cast(),
+            path.len(),
+            &mut st,
+        )
+    });
+    (words, size)
+}
+
+#[test]
+fn a_copy_of_several_processes_through_the_c_entries() {
+    let names = fields_of(&[("i", oid::INT8)]);
+    let (mut words, _) = shared_buffer(b"/tmp/a");
+    let shared = words.as_mut_ptr().cast::<u8>();
+    let start = tess_parquet_test_writers();
+    let mut st = status();
+    let mut column = 99;
+    let mut merger = ptr::null_mut();
+    assert!(unsafe {
+        tess_parquet_merger_new(
+            names.as_ptr(),
+            names.len(),
+            true,
+            &mut merger,
+            &mut column,
+            &mut st,
+        )
+    });
+    let mut file = b"PAR1".to_vec();
+    let mut sent = Vec::new();
+    for (participant, values) in [(-1, [1u64, 2, 3]), (0, [4, 5, 6])] {
+        let mut writer = ptr::null_mut();
+        assert!(unsafe {
+            tess_parquet_fragments_new(
+                names.as_ptr(),
+                names.len(),
+                COMPRESSION_SNAPPY,
+                true,
+                &mut writer,
+                &mut column,
+                &mut st,
+            )
+        });
+        let mut closed = 99;
+        let portion = [words_column(&values, &[0])];
+        assert!(unsafe {
+            tess_parquet_fragments_append(
+                writer,
+                portion.as_ptr(),
+                3,
+                &mut closed,
+                &mut column,
+                &mut st,
+            )
+        });
+        assert_eq!(closed, 0);
+        assert!(unsafe { tess_parquet_fragments_finish(writer, &mut closed, &mut st) });
+        assert_eq!(closed, 1);
+        sent.extend(sent_fragments(writer, closed, participant, shared));
+        unsafe { tess_parquet_fragments_free(writer) };
+    }
+    assert_eq!(tess_parquet_test_writers(), start + 1, "the merger alive");
+    for (base, body, _) in &sent {
+        assert_eq!(*base as usize, file.len());
+        file.extend_from_slice(body);
+    }
+    // The second participant's pieces first.
+    for (_, _, pieces) in sent.iter().rev() {
+        for piece in pieces {
+            assert!(unsafe {
+                tess_parquet_merger_take(merger, piece.as_ptr(), piece.len(), &mut st)
+            });
+        }
+    }
+    let mut footer = std::mem::MaybeUninit::<CFooter>::uninit();
+    assert!(unsafe { tess_parquet_merger_finish(merger, footer.as_mut_ptr(), &mut st) });
+    let footer = unsafe { footer.assume_init() };
+    assert_eq!(footer.at as usize, file.len());
+    assert_eq!((footer.rows, footer.groups, footer.pieces), (6, 2, 2));
+    file.extend_from_slice(unsafe { std::slice::from_raw_parts(footer.bytes, footer.len) });
+    // A merger finished takes no more.
+    let piece = &sent[0].2[0];
+    assert!(!unsafe { tess_parquet_merger_take(merger, piece.as_ptr(), piece.len(), &mut st) });
+    unsafe { tess_parquet_merger_free(merger) };
+    assert_eq!(tess_parquet_test_writers(), start);
+
+    let reader = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
+        bytes::Bytes::from(file),
+    )
+    .unwrap()
+    .build()
+    .unwrap();
+    let mut back = Vec::new();
+    for batch in reader {
+        let batch = batch.unwrap();
+        let ints = batch
+            .column(0)
+            .as_primitive::<arrow_array::types::Int64Type>();
+        back.extend(ints.values().iter().copied());
+    }
+    assert_eq!(back, [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn the_shared_piece_through_the_c_entries() {
+    assert_eq!(tess_parquet_shared_size(6), 32 + 6 + 1);
+    assert_eq!(tess_parquet_shared_size(usize::MAX), 0);
+    let (mut words, size) = shared_buffer(b"/tmp/a");
+    let piece = words.as_mut_ptr().cast::<u8>();
+    let mut st = status();
+    let (mut device, mut inode, mut path) = (0u64, 0u64, ptr::null());
+    assert!(unsafe {
+        tess_parquet_shared_file(piece, size, &mut device, &mut inode, &mut path, &mut st)
+    });
+    assert_eq!((device, inode), (7, 9));
+    let named = unsafe { std::ffi::CStr::from_ptr(path) };
+    assert_eq!(named.to_bytes(), b"/tmp/a");
+    let mut start = 0;
+    assert!(unsafe { tess_parquet_shared_reserve(piece, 10, &mut start, &mut st) });
+    assert_eq!(start, 4);
+    assert!(unsafe { tess_parquet_shared_reserve(piece, 5, &mut start, &mut st) });
+    assert_eq!(start, 14);
+    assert!(!unsafe { tess_parquet_shared_reserve(piece, u64::MAX, &mut start, &mut st) });
+    assert_eq!(text(&st.sqlstate), "54000");
+    assert_eq!(start, 14);
+
+    // A piece of another size, one not aligned, a null one, and a path
+    // without its zero byte.
+    let refused = |ok: bool, st: &Status| {
+        assert!(!ok);
+        assert_eq!(text(&st.sqlstate), "XX000");
+    };
+    let mut words = vec![0u64; 8];
+    let name = b"/tmp/a";
+    let init = |piece: *mut u8, size: usize, st: &mut Status| unsafe {
+        tess_parquet_shared_init(piece, size, 0, 0, name.as_ptr().cast(), name.len(), st)
+    };
+    refused(init(words.as_mut_ptr().cast(), size + 1, &mut st), &st);
+    let unaligned = unsafe { words.as_mut_ptr().cast::<u8>().add(1) };
+    refused(init(unaligned, size, &mut st), &st);
+    refused(init(ptr::null_mut(), size, &mut st), &st);
+    let ok = unsafe { tess_parquet_shared_reserve(unaligned, 1, &mut start, &mut st) };
+    refused(ok, &st);
+    assert!(init(words.as_mut_ptr().cast(), size, &mut st));
+    let bytes = words.as_mut_ptr().cast::<u8>();
+    unsafe { bytes.add(size - 1).write(b'x') };
+    let ok = unsafe {
+        tess_parquet_shared_file(bytes, size, &mut device, &mut inode, &mut path, &mut st)
+    };
+    refused(ok, &st);
+    let ok =
+        unsafe { tess_parquet_shared_file(bytes, 32, &mut device, &mut inode, &mut path, &mut st) };
+    refused(ok, &st);
+}
+
+#[test]
+fn the_header_names_the_sizes_of_a_piece() {
+    use crate::write::merge::{PIECE_BYTES, PIECE_HEAD};
+    let header = include_str!("../../../../parquet/tessera_parquet_writer.h");
+    let defined = |name: &str| -> usize {
+        let line = header
+            .lines()
+            .find(|line| line.split_whitespace().take(2).eq(["#define", name]))
+            .unwrap();
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    assert_eq!(defined("TESS_PARQUET_PIECE_HEAD"), PIECE_HEAD);
+    assert_eq!(defined("TESS_PARQUET_PIECE_BYTES"), PIECE_BYTES);
+    assert_eq!(
+        defined("TESS_PARQUET_COMPRESSION_SNAPPY"),
+        COMPRESSION_SNAPPY as usize
+    );
+    assert_eq!(
+        defined("TESS_PARQUET_COMPRESSION_UNCOMPRESSED"),
+        COMPRESSION_UNCOMPRESSED as usize
+    );
+}

@@ -139,6 +139,7 @@ fn fragments_of_several_writers_make_one_file() {
     let (file, footer) = merged(&mut merger, &writers).unwrap();
     assert_eq!(footer.rows, 250 + 100 + 310);
     assert_eq!(footer.groups, 3 + 1 + 4);
+    assert!(footer.pieces > 8);
     assert_eq!(merger.finish().unwrap_err().sqlstate(), "XX000");
     assert_eq!(
         merger.take(&[0; PIECE_HEAD]).unwrap_err().sqlstate(),
@@ -431,6 +432,14 @@ fn the_pieces_of_a_tail() {
             (LAST, 2 * step, 1)
         ]
     );
+    assert_eq!(
+        Piece::at(0, 0, 0, 0, 0).map(|p| p.flags),
+        Some(FIRST | LAST)
+    );
+    assert_eq!(Piece::at(0, 0, 0, 10, 10), None);
+    assert_eq!(Piece::at(0, 0, 0, 10, 11), None);
+    assert_eq!(Piece::at(0, 0, 0, step + 1, 1).map(|p| p.flags), Some(LAST));
+    assert_eq!(Piece::at(0, 0, 0, step + 2, 1).map(|p| p.flags), Some(0));
     assert!(Piece::of_tail(0, 0, 0, 0)[0].is_empty());
     assert!(!Piece::of_tail(0, 0, 0, 1)[0].is_empty());
     let piece = Piece {
