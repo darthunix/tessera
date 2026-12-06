@@ -66,6 +66,8 @@ fn the_places_follow_the_layout() {
     let first = mixed & 511;
     assert_eq!(bits_of(mixed), (first, (first + 42) & 511));
     assert_eq!(bits_of(510 | (510 << 9)), (510, 509));
+    // Bits 9 to 17 all set: 511 mod 511 is 0, a step of one.
+    assert_eq!(bits_of(5 | (511 << 9)), (5, 6));
 }
 
 #[test]
