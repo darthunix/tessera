@@ -14,6 +14,16 @@ with the plans of the cases the README cites, newest first:
   cycles and instructions by pg_pmu, one process; range fusion at most
   2.9 % of Q6's cycles, a shared product at most 8.6 % of Q1's; Apple
   M5 Pro, PostgreSQL 19rc2.
+- [2026-12-06, reading a numeric without a
+  division](2026-12-06-numeric-reading-division/README.md): two
+  candidates that replace `Decimal::read`'s division by a power of ten
+  with a multiply by its reciprocal, an idea of pg_genexec, counted
+  against their base in the cases of `aggfold` and `anyagg` that read
+  a numeric, cycles and instructions, with the machine code on ARM
+  and x86-64: a table for 10^1 to 10^18, 1.017 to 1.053 of the base's
+  cycles where a numeric is read almost alone; a multiply for 10, 100
+  and 1000 alone, 0.996 in ten rounds, within the moves of its
+  controls; neither confirmed; Apple M5 Pro, PostgreSQL 19rc2.
 - [2026-12-06, matching without regard to case in batches,
   `regexp-case-insensitive`](2026-12-06-regexp-case-insensitive/README.md):
   the family `regexp`'s ten cases of `~*`, `regexp_like`, `regexp_match`

@@ -1,0 +1,52 @@
+SET
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (sum((a)::numeric))
+   Input Batches: 9091
+   Input Rows: 500000
+   Kernel Calls: 0
+   Computed Datums: 500000
+   ->  Custom Scan (TessHeapScan) on public.bench_mixed (actual rows=500000.00 loops=1)
+         Output: a
+         Batch Size: 64
+         Batches: 9091
+         Pages: 4546
+         Deformed Datums: 500000
+         Restarted Datums: 0
+(13 rows)
+
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(n))
+   Input Batches: 42386
+   Input Rows: 2000000
+   Kernel Calls: 0
+   Computed Datums: 2000000
+   ->  Custom Scan (TessHeapScan) on public.bench_tfact (actual rows=2000000.00 loops=1)
+         Output: n
+         Batch Size: 64
+         Batches: 42386
+         Pages: 14129
+         Deformed Datums: 2000000
+         Restarted Datums: 0
+(13 rows)
+
+SET
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: sum((a)::numeric)
+   ->  Seq Scan on public.bench_mixed (actual rows=500000.00 loops=1)
+         Output: a, b, c, d, e, f
+(4 rows)
+
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(n)
+   ->  Seq Scan on public.bench_tfact (actual rows=2000000.00 loops=1)
+         Output: k, n, w, v
+(4 rows)
+
