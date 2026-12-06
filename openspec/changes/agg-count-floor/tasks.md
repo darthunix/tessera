@@ -48,8 +48,9 @@ request before it is ready.
       (design, "Keys of words alone"), the table's own hash of a row's
       keys is the hash of their values, and no dictionary takes part.
       Check: none of its own, folded into 4.4
-- [x] 4.2 The planner writes the columns of `count(*)` a floor may bound
-      where the requirement's conditions hold. Check: `make installcheck`
+- [x] 4.2 The planner writes the columns of `count(*)` a floor may
+      bound where the requirement's conditions hold. Check: `make
+      installcheck`
 - [x] 4.3 `TessSort` asks its child `TessAgg` at begin and hands it its
       bound and whether the count is its only key each time it reads
       the child: the first time, after a rescan and after a bound grown.
@@ -63,12 +64,14 @@ request before it is ready.
 - [x] 5.1 The scenarios of the requirement "The groups of a top-N by
       count" in `test/sql/agg.sql`, each with its mark. Check: `make
       installcheck`; `.github/scripts/check-specs.sh`
-- [ ] 5.2 The random queries draw groupings ordered by their count
+- [x] 5.2 The random queries draw groupings ordered by their count
       first, descending, under `LIMIT`, with the other outputs after
       it, and their record of what ran names a `TessAgg` that read its
-      input twice, which `--reach` asks of a night; the fillers, which
-      need the count alone, stay with the suite until
-      `crosscheck-limit-ties`. Check: `make crosscheck`
+      input twice. They reach it only with keys of bare columns over
+      some 10^5 rows: none of 3000 queries at 2000 rows, nor of 1000 at
+      200 000, so a night's `--reach` does not ask it, and
+      `crosscheck-limit-ties` takes what would. Check: `make crosscheck`
+      with `QUERIES=3000`; the tool with `--rows 200000`
 - [ ] 5.3 The mutants of the diff in `relhash` and `tessera-capi`,
       survivors killed or named. Check: `cargo mutants --in-diff`
 

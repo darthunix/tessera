@@ -161,7 +161,8 @@ fn joins_inner(plan: &str, joins: usize) -> bool {
 
 /// The nodes of Tessera that ran in a plan of EXPLAIN ANALYZE in JSON, each
 /// by its name, and again with each way it ran: "spilled", its Disk Usage
-/// shown; "in workers", below a Gather that launched any; and "rescanned",
+/// shown; "past a floor", its Count Floor shown (a top-N by count read
+/// twice); "in workers", below a Gather that launched any; and "rescanned",
 /// more loops than the processes that ran it. A node of no loop never ran
 /// and counts for nothing, though those below it may have: a gather that
 /// launched no worker reads the plan below its send itself. A plan
@@ -174,6 +175,9 @@ fn ran(plan: &str) -> Vec<String> {
             ran.push(name.to_string());
             if node.get("Disk Usage").is_some() {
                 ran.push(format!("{name} spilled"));
+            }
+            if node.get("Count Floor").is_some() {
+                ran.push(format!("{name} past a floor"));
             }
             if processes > 1 {
                 ran.push(format!("{name} in workers"));
@@ -799,7 +803,7 @@ mod tests {
 
     #[test]
     fn what_ran_is_each_node_of_tessera_and_the_ways_it_ran() {
-        let plan = r#"[{"Plan": {"Custom Plan Provider": "TessAgg", "Actual Loops": 1,
+        let plan = r#"[{"Plan": {"Custom Plan Provider": "TessAgg", "Actual Loops": 1, "Count Floor": 3,
             "Plans": [{"Node Type": "Gather", "Workers Launched": 2, "Actual Loops": 1, "Plans": [
                 {"Custom Plan Provider": "TessHashJoin", "Disk Usage": 64, "Actual Loops": 3,
                  "Plans": [{"Node Type": "Nested Loop", "Actual Loops": 3, "Plans": [
@@ -812,6 +816,7 @@ mod tests {
             ran(plan),
             [
                 "TessAgg",
+                "TessAgg past a floor",
                 "TessHashJoin",
                 "TessHashJoin spilled",
                 "TessHashJoin in workers",

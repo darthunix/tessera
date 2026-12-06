@@ -1490,7 +1490,13 @@ Random queries ordered by a part of their outputs under `LIMIT`.
   and `top-n-bound-in-scan` keep rows by the sort's first key. deltax's
   harness keeps such a comparison, `limit_ties`.
 - **Known:** Values equal but written differently tie, as the generator
-  already knows for its orders of every column.
+  already knows for its orders of every column. The change
+  `agg-count-floor` made the generator draw a grouping's count first and
+  descending, and the record of what ran name a TessAgg "past a floor";
+  but the random queries reach the two passes only with a key of a bare
+  column over a table of some 10^5 rows: none of 3000 queries at 2000
+  rows did, nor of 1000 at 200 000 (2026-12-06). Keys and arguments of
+  bare columns now and then, over a larger table, would reach it.
 - **Depends on:** nothing.
 - **Capabilities:** tools
 - **Size:** one pull request.

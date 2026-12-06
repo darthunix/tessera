@@ -1201,10 +1201,29 @@ fn select_query() -> impl Strategy<Value = (Select, Option<Expr>)> {
             proptest::option::weighted(0.2, 1_u32..20),
             proptest::option::weighted(0.15, Just(())),
             partition(&tables, &exprs),
+            proptest::bool::weighted(0.5),
         )
             .prop_map(
-                move |(joins, (items, grouping, distinct), filter, limit, ordered, partition)| {
+                move |(
+                    joins,
+                    (items, grouping, distinct),
+                    filter,
+                    limit,
+                    ordered,
+                    partition,
+                    by_count,
+                )| {
                     let ordered = limit.is_none() && ordered.is_some();
+                    // A grouping under a limit sorted by a count first,
+                    // descending, half the time: the largest groups, as a
+                    // top-N by count takes them (agg-count-floor).
+                    let first_desc = (grouping.is_some() && limit.is_some() && by_count)
+                        .then(|| {
+                            items.iter().position(|(_, item)| {
+                                matches!(item, Expr::Aggregate { name: "count", .. })
+                            })
+                        })
+                        .flatten();
                     let select = Select {
                         distinct,
                         items: items
@@ -1222,6 +1241,7 @@ fn select_query() -> impl Strategy<Value = (Select, Option<Expr>)> {
                         grouping,
                         limit,
                         ordered,
+                        first_desc,
                     };
                     let partition = select.splits().then_some(partition);
                     (select, partition)
@@ -1276,6 +1296,7 @@ fn typed_select(
                 grouping: None,
                 limit: None,
                 ordered: false,
+                first_desc: None,
             })
     })
 }
