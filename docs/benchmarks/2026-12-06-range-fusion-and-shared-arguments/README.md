@@ -107,12 +107,18 @@ median, the difference of medians beside it; the threshold is the same.
 
 - `r3t - r4`: 14.3 million cycles by the median of the rounds'
   differences, **2.68 %** of Q6's cycles; 1.76 % by the difference of
-  medians. Per round 6.6 to 21.2 million.
+  medians. Per round 6.6 to 21.2 million, 1.2 to 4.0 % of Q6; 3
+  rounds of the 11 exceed the threshold.
 - `r3 - r4`: 9.1 million, 1.70 %; 1.05 % by the difference of medians.
-- Below the threshold either way: fusion would save at most that pass.
+- Below the threshold by both estimates: fusion would save at most
+  that pass. The count assumes a clause's pass costs the same whatever
+  share of its rows passes: every row that reaches `r3t`'s second
+  clause passes it, while Q6's drops most of them.
 - The pass costs 27.6 instructions a row of `lineitem`, 38 a row that
-  reaches it, against 31 a row for a pass over whole batches: its cost
-  goes mostly by the batch.
+  reaches it, against 31 a row for a pass over whole batches: the
+  instructions go mostly by the batch. Its cycles, 14.3 million against
+  22.1 for a whole pass in the first count, did not show it; the two
+  counts ran under different conditions of the machine.
 
 ## A trap of the count
 

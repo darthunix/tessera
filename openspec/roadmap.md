@@ -2326,8 +2326,9 @@ Faster reading of numeric. From plan 4.23 analysis of 2026-09-30, lines
   about ×0.33); the gain of the second is unknown. The division of the
   first was counted on 2026-12-06: a multiply in its place did not pay
   on an Apple M5 Pro, see [docs/hypotheses.md](../docs/hypotheses.md);
-  the rest of its fast path was not counted. Not measured; the rule is
-  to count instructions per row with objdump first (line 1750–1752).
+  the rest of its fast path was not counted. The estimates are not
+  measured; the rule is to count instructions per row with objdump
+  first (line 1750–1752).
   Named in the order of 2026-09-30 as "by measurement" (line
   2813–2814).
 - **Depends on:** nothing.
@@ -3557,10 +3558,10 @@ takes the "Not placed" item on subqueries in FROM (plan 9.8, lines
   S3R counts a run in which no operation met a fault as failed, and
   pgrust makes the parts of the grammar a run never drew visible
   (both read on 2026-11-25). A parameter reaches the clauses a source
-  checks and the aggregate's choice to fold an argument, and only
-  hand-written suites draw one; pg_cpjit describes a random test that
-  runs each query as `PREPARE` and six `EXECUTE`s and fails a run that
-  never took the cached path (read on 2026-12-06).
+  checks and the aggregate's refusal to fold an argument that holds
+  one, and only hand-written suites draw one; pg_cpjit describes a
+  random test that runs each query as `PREPARE` and six `EXECUTE`s and
+  fails a run that never took the cached path (read on 2026-12-06).
 - **Known:** The broad mode accepts two different errors on purpose;
   `kernel-errors-on-demand` is why.
 - **Depends on:** nothing.

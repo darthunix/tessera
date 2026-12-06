@@ -33,11 +33,15 @@ An entry says:
   in memory, one process, pg_pmu. Fusion saves at most the pass of the
   second clause. Over the batches Q6's first clause leaves, where 72 %
   of the rows reach it, that pass costs 14.3 million cycles by the
-  median of 11 rounds' differences, **2.7 %** of Q6's 533 million;
-  1.8 % by the difference of medians. A pass over whole batches costs
-  3.5 to 3.7 cycles and 31 instructions a row, whether the bound is a
-  date or a `timestamp`; over masked ones 38 instructions a row that
-  reaches it: the cost goes mostly by the batch.
+  median of 11 rounds' differences, about **2.7 %** of Q6's 533
+  million; 1.8 % by the difference of medians. Per round it ran from
+  1.2 to 4.0 %, above the threshold in 3 rounds of the 11. The count
+  assumes a clause's pass costs the same whatever share of its rows
+  passes; in Q6 the second clause drops most of them. A pass over
+  whole batches costs 3.5 to 3.7 cycles and 31 instructions a row,
+  whether the bound is a date or a `timestamp`; over masked ones 38
+  instructions a row that reaches it, so the instructions go mostly by
+  the batch, while the cycles fell to 62 to 65 % of a whole pass's.
 - **Not counted**: a source whose rows cost less to read than the
   heap's, such as the Parquet source, where a clause's pass weighs
   more; a processor other than the M5 Pro. The cost of a clause itself,
@@ -103,8 +107,9 @@ An entry says:
   whole numerics, which never divide, and `g_sum_numeric` is the
   control the protocol names.
   - A table of reciprocals for 10^1 to 10^18, after Granlund and
-    Montgomery: no division left in the functions that read a numeric
-    (83 `udiv` on ARM, 86 `div` on x86-64), but about 9 more
+    Montgomery: the 64-bit divisions of reading gone (83 `udiv` on
+    ARM, 86 `div` on x86-64; the 128-bit one, for five or six digit
+    groups past a `u64`, stays), but about 9 more
     instructions a row; instructions +2.8 %, cycles +1.7 to +5.3 % in
     the cases that read almost alone (`twin_ten_numeric` 1.017 and
     1.018, the core's run 0.996).
@@ -112,10 +117,11 @@ An entry says:
     zero, so reading it drops at most three digits, and with at most
     four groups the value is below 10^16, so a division by 10, 100 or
     1000 is the high word of one multiply: instructions −0.6 %. In ten
-    rounds `twin_ten_numeric` took 0.989 of the base's cycles by the
-    minimum and **0.996** by the median; over the controls' ratios
-    0.992 for `g_sum_numeric`, 0.993 for `twin_ten_int4` and 0.982 for
-    the core's run, which itself moved 1.4 %. `fold_ten_numeric`, which
+    rounds `twin_ten_numeric` took **0.996** of the base's cycles by
+    the median, and over the controls' ratios by the median 0.992 for
+    `g_sum_numeric`, 0.993 for `twin_ten_int4` and 0.982 for the core's
+    run, which itself moved 1.4 %. By the minimum it took 0.989, which
+    the rule does not judge. `fold_ten_numeric`, which
     reads the same column, took 1.010.
 
   The ratios are of the whole query, and the controls moved by up to
@@ -124,7 +130,9 @@ An entry says:
   in two and in three rounds, read 0.947 and 0.991 by the median, with
   Spotlight on a core; `routined` held a core during the ten.
 - **Not counted**: x86-64, where a 64-bit division costs several times
-  more; GitHub's x86 runners give no counters of the processor.
+  more; GitHub's x86 runners give no counters of the processor. The
+  rest of the first hypothesis's fast path, for the short header and
+  the scale of the sum.
 - **Run**:
   [2026-12-06-numeric-reading-division](benchmarks/2026-12-06-numeric-reading-division/README.md).
 - **Closed**: the maintainer, 2026-12-06.
