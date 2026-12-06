@@ -94,8 +94,8 @@ None.
 - Code: `crates/relhash/src/table/` (the filters, their tests and
   proofs), `crates/tessera-capi` and `include/tessera/table.h` with
   `kernel_ops_list.h` (their calls), `nodes/agg.c`, `agg_group.c`,
-  `agg_keydict.c` and `agg_planner.c` (the passes, the hashes of
-  values, the conditions), `nodes/sort.c` (the bound handed down),
+  `agg_spill.c` and `agg_planner.c` (the passes, the filters' memory,
+  the conditions), `nodes/sort.c` (the bound handed down),
   `tools/tessera-crosscheck` (the draw).
 - Public API: `relhash` grows by the filters; its snapshot
   `openspec/specs/relhash/public-api.txt` changes. The C API grows by

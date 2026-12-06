@@ -121,7 +121,8 @@ The counters are bytes and stop at 255; a floor past 255 is taken as
 filter takes 16 bits in each array for each key the switch predicts,
 from the share of groups to rows it saw and the rows of the input,
 within a quarter of `hash_mem`; past that it takes the quarter and
-marks more keys of one row.
+marks more keys of one row. The spill of the second pass counts the
+filters with the groups, so both stay within `hash_mem`.
 
 The second filter costs more than the counters, as it is larger:
 on one core of the M5 Pro an add takes 31 cycles a row and a probe 30
@@ -172,23 +173,23 @@ strings.
 
 ### The hash of a row is the hash of its keys' values
 
-The table hashes a key of a dictionary by its number, which the first
-pass does not make, so the filters need a hash of their own: a hash of
-each key's value, combined over the keys in their order, a `NULL` its
-own value. For a word, the word: the grouping keeps only integers,
-dates, times and booleans as words, whose equality is the words'. For
-a value of a dictionary, the hash the dictionary already takes to look
-it up: the type's hash function under its collation, or of the bytes
-where a key compares by bytes, so equal values give one hash, also of
-`numeric` of different scales, of floats such as -0 and 0, or of text
-under a nondeterministic collation. A value of the bytes form with a
-source's dictionary is hashed once for each index of that dictionary,
-as the numbers are now. The second pass computes the same hashes for
-its rows before it numbers them, and the dictionary takes them in
-place of its own, through the path it has for hashes given (`hashed`).
+With keys of words alone (above), the table's own hash of a row's keys
+is a hash of their values: the grouping keeps integers, dates, times,
+timestamps, booleans and money as words, whose equality is the words',
+and hashes them in key order with `NULL` as a value of its own. The
+first pass computes that hash without the table's index, and the
+filters take it widened to 64 bits; the second pass computes it for
+every row before it drops any. No dictionary takes part.
 
-- **Refused: the first pass numbering its keys.** The dictionaries
-  would grow to every value, which is the memory this change saves.
+The hash is 32 bits, so past some 10^5 keys two keys share one now and
+then, and a key of one row is marked by another of the same hash:
+over Q33's 100 M keys some 2 per cent more, beside the filter's own one
+or two. A collision only keeps a row, so the answer is the same.
+
+- **Refused: keys of strings and of dictionaries, for now.** Their
+  hashes are the dictionary's, which the first pass would have to make
+  without numbering a value, and two reads of a string key cost more
+  than their table saves (step 1 of the measurement plan).
 
 ### The node switches while it runs
 
@@ -266,7 +267,7 @@ output column of the sort's first key is that `count(*)` and the order
 descending. Then, each time the sort reads its child, the first time
 and each time again, after a rescan or a bound grown past the one it
 used, it hands the node its bound, or none, and whether the count is
-its only key, through a call of `nodes/agg_node.h`. A rescan of the
+its only key, through a call of `nodes/internal.h`. A rescan of the
 node rebuilds its groups as now, with the bound last handed.
 
 - **Refused: an optional callback of `TessNode` in the C API.** No

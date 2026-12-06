@@ -1684,7 +1684,12 @@ the groups is the table's insertion order and is
 not promised, as for the core's `HashAggregate`. A rescan builds the
 table again from the rescanned child. Rescan passes changed parameters on to the child, since
 the core does that for outer and inner plans only, and resets the values.
-The node forwards no tuple bound, as the core's aggregate does not. Under
+The node forwards no tuple bound, as the core's aggregate does not, but
+it takes one from a `TessSort` above it that sorts by its `count(*)`
+first and descending: a top-N by count, which may read the input twice
+and make groups only for the keys past a floor. How, and when, is the
+capability [aggregate](../openspec/specs/aggregate/spec.md)'s
+requirement "The groups of a top-N by count". Under
 a `Gather` every participant runs the node over its share of the child's
 batches and sends its one row of partial values up the tuple queue; the
 node shares only its counters (`TessSharedStats`,
@@ -2712,7 +2717,12 @@ so that keys in the reverse of the order, each row beating the ones kept,
 take bounded memory. At the end the heap's items sorted give the rows in
 order. A rescan with a bound larger than the rows kept reads the child
 again; a smaller one returns the first of them. `Sort Method: top-N in
-memory`.
+memory`. A first key that is the `count(*)` of a child `TessAgg`,
+descending, hands the child the bound before each read of it, the first
+and every one after a rescan or a bound grown (`tess_agg_set_floor_bound`
+in `nodes/internal.h`): the child may then make only the groups a top-N
+of that bound can return, so the rows read serve that bound alone, and a
+larger one reads the child again, also after a sort without a heap.
 
 With a key of another type the heap is the node's, in C, as the core's
 bounded heap: slots of the items' words (the kernels' layout, from

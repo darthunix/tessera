@@ -34,6 +34,21 @@ fn changed<T: PartialEq + Copy>(before: &[T], after: &[T]) -> Vec<usize> {
         .collect()
 }
 
+/// The mix is SplitMix64's finalizer, whose bits every place of a hash
+/// takes: a weaker one keeps the filters' promises but crowds them.
+#[test]
+fn the_mix_is_the_finalizer_of_splitmix64() {
+    for (hash, mixed) in [
+        (0, 0),
+        (1, 0x5692_161D_100B_05E5),
+        (0xDEAD_BEEF, 0x4E06_2702_EC92_9EEA),
+        (0x1_0000_0001, 0x106E_11B2_223F_6961),
+        (u64::MAX, 0xB4D0_55FC_F2CB_BD7B),
+    ] {
+        assert_eq!(counts::mix(hash), mixed, "{hash:#x}");
+    }
+}
+
 #[test]
 fn the_counters_and_the_bits_of_a_hash() -> Result<()> {
     for blocks in [1, 2, 1024] {

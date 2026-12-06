@@ -58,7 +58,7 @@ note_memory_alive(TessAggState *state, Size alive)
 	if (state->row_spill)
 		memory += rows_spill_memory(state);
 	/* A top-N by count's filters (agg-count-floor). */
-	memory += state->floor_counter_bytes + state->floor_twice_words * sizeof(uint64);
+	memory += agg_floor_bytes(state);
 	state->peak_memory = Max(state->peak_memory, memory + alive);
 }
 
@@ -230,6 +230,8 @@ groups_memory(TessAggState *state)
 	for (int key = 0; key < state->nkeys; key++)
 		if (state->dicts[key] != NULL)
 			bytes += MemoryContextMemAllocated(state->dicts[key]->context, true);
+	/* A top-N by count's filters take their share of hash_mem too. */
+	bytes += agg_floor_bytes(state);
 	return bytes;
 }
 
@@ -441,7 +443,12 @@ group_batch(TessAggState *state, TessBatch *batch)
 		state->key_by_bytes[key] = state->key_bytes_column[key] >= 0 && !state->replaying &&
 			tess_batch_bytes_column(batch, state->key_bytes_column[key], &batch->rows,
 									&state->key_bytes[key]);
-	if (!state->replaying)
+	/*
+	 * In order, for a provider that deforms a row column after column; not
+	 * in a top-N by count's second pass, which asks the arguments of the
+	 * rows it keeps alone.
+	 */
+	if (!state->replaying && state->floor_phase != AGG_FLOOR_SECOND)
 		agg_read_in_order(state, batch);
 	memset(state->valid_bits, 0, sizeof(uint64) * nwords);
 	memset(state->inserted_bits, 0, sizeof(uint64) * nwords);
@@ -499,8 +506,11 @@ group_batch(TessAggState *state, TessBatch *batch)
 		state->table_keys[key].column = column;
 		state->table_keys[key].prepared = NULL;
 	}
-	/* A top-N by count's second pass: the rows below the floor leave. */
-	if (state->floor_phase == AGG_FLOOR_SECOND)
+	/*
+	 * A top-N by count's second pass: the rows below the floor leave. Rows
+	 * read back from disk passed already, the fillers among them too.
+	 */
+	if (state->floor_phase == AGG_FLOOR_SECOND && !state->replaying)
 		floor_drop(state, nrows, &valid);
 	/* A frozen table's rows spill by their values' hashes. */
 	if (state->has_dicts && state->frozen)
@@ -892,13 +902,18 @@ floor_nth(TessAggState *state, int64 bound)
 	uint64		cursor = 0;
 	uint32		walked[AGG_GROUP_ROWS];
 	uint64		counts[AGG_GROUP_ROWS];
+	TessTableStats stats = TESS_STRUCT_INITIALIZER(TessTableStats);
 	uint64	   *heap;
 	uint64		size = 0;
 	uint64		result;
 
 	if (state->table.index == NULL || bound <= 0)
 		return 0;
-	heap = palloc_array(uint64, Min((uint64) bound, (uint64) MaxAllocSize / sizeof(uint64)));
+	/* Fewer groups than the bound: no bound-th. The heap holds bound counts. */
+	check(state, state->kernels->table_stats(&state->table, &stats, &state->status));
+	if (stats.records < (uint64) bound)
+		return 0;
+	heap = MemoryContextAllocHuge(CurrentMemoryContext, mul_size((Size) bound, sizeof(uint64)));
 	for (;;)
 	{
 		int			count;
@@ -1026,7 +1041,7 @@ floor_watch(TessAggState *state)
 {
 	TessTableStats stats = TESS_STRUCT_INITIALIZER(TessTableStats);
 
-	if (state->spill != NULL)
+	if (state->spill != NULL || state->frozen)
 	{
 		state->floor_phase = AGG_FLOOR_OFF;
 		return;
