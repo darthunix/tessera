@@ -1,6 +1,11 @@
 //! Unit tests of the parser and of PostgreSQL's tree.
 
-use crate::parse::{MAX_CHARS, Node, parse, parse_with, parse_without_groups};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+use crate::parse::{MAX_CHARS, MAX_SIZE, Node, Parsed, parse, parse_with, parse_without_groups};
 use crate::properties::{ascii, rows, simple, turkish};
 use crate::tree::{Tree, tree};
 use crate::{Cases, Options, Refusal, RefusalKind, Regex, Replacement};
@@ -1138,5 +1143,593 @@ fn limits_without_regard_to_case() {
     assert_eq!(
         verdict(folded(sigmas, simple, false).unwrap_err()),
         (RefusalKind::Limit, 0, PAST_MEMORY)
+    );
+}
+
+/// The ranges of a class, ascending and apart.
+type Ranges = Vec<(char, char)>;
+
+/// The classes PostgreSQL master gives under `collation`, read from the
+/// file of `tests/data/` that `pg-regex-check classes` wrote: the nine
+/// classes of the collation, each ascending and apart.
+fn classes_of(collation: &str) -> BTreeMap<String, Ranges> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(format!("classes-{collation}.txt"));
+    let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
+    let mut classes: BTreeMap<String, Ranges> = BTreeMap::new();
+    let mut named = None;
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let character = |field: &str| {
+            u32::from_str_radix(field, 16)
+                .ok()
+                .and_then(char::from_u32)
+                .unwrap_or_else(|| panic!("{path:?}: {line:?}"))
+        };
+        match fields[..] {
+            ["collation", name] => assert!(named.replace(name).is_none(), "{path:?}"),
+            [class, first, last] => {
+                let (first, last) = (character(first), character(last));
+                let ranges = classes.entry(class.into()).or_default();
+                let after = ranges.last().map_or(0, |&(_, end)| u32::from(end) + 2);
+                assert!(
+                    first <= last && u32::from(first) >= after,
+                    "{path:?}: {line:?}"
+                );
+                ranges.push((first, last));
+            }
+            _ => panic!("{path:?}: {line:?}"),
+        }
+    }
+    assert_eq!(named, Some(collation), "{path:?}");
+    let names: Vec<&str> = classes.keys().map(String::as_str).collect();
+    let nine = [
+        "alnum", "alpha", "digit", "graph", "lower", "print", "punct", "space", "upper",
+    ];
+    assert_eq!(names, nine, "{path:?}");
+    classes
+}
+
+/// `ranges` and `more`, sorted and joined as the parser keeps the members
+/// of a bracket expression.
+fn joined(ranges: &[(char, char)], more: &[(char, char)]) -> Ranges {
+    let mut all: Ranges = ranges.iter().chain(more).copied().collect();
+    all.sort_unstable();
+    all.dedup_by(|next, last| {
+        let joined = u32::from(next.0) <= u32::from(last.1) + 1;
+        if joined {
+            last.1 = last.1.max(next.1);
+        }
+        joined
+    });
+    all
+}
+
+fn repeat(node: Node, min: u32, max: Option<u32>) -> Node {
+    Node::Repeat {
+        node: Box::new(node),
+        min,
+        max,
+    }
+}
+
+fn plus(node: Node) -> Node {
+    repeat(node, 1, None)
+}
+
+fn star(node: Node) -> Node {
+    repeat(node, 0, None)
+}
+
+/// A group that does not capture.
+fn uncaptured(node: Node) -> Node {
+    Node::Group {
+        capture: None,
+        node: Box::new(node),
+    }
+}
+
+/// The groups that capture in `node`.
+fn captured(node: &Node) -> u32 {
+    match node {
+        Node::Char(_) | Node::Any | Node::Class { .. } => 0,
+        Node::Concat(nodes) | Node::Alt(nodes) => nodes.iter().map(captured).sum(),
+        Node::Group { capture, node } => u32::from(capture.is_some()) + captured(node),
+        Node::Repeat { node, .. } => captured(node),
+    }
+}
+
+/// The measure of a pattern the design of the classes defines: its size
+/// as the limit of size counts it, but a class or a bracket expression
+/// counts its ranges, one where it has none.
+fn measure(node: &Node) -> u64 {
+    match node {
+        Node::Char(_) | Node::Any => 1,
+        Node::Class { ranges, .. } => (ranges.len() as u64).max(1),
+        Node::Concat(nodes) | Node::Alt(nodes) => nodes
+            .iter()
+            .fold(0, |sum, node| sum.saturating_add(measure(node))),
+        Node::Group { node, .. } => measure(node),
+        Node::Repeat { node, min, max } => {
+            measure(node).saturating_mul(max.map_or(u64::from(*min) + 1, u64::from))
+        }
+    }
+}
+
+/// The patterns of the gate, parsed by hand as the parser will read them
+/// by `classes`, with their groups or, as a filter, without them: each
+/// named as written, `^` first and `$` last its anchors.
+fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Parsed)> {
+    let set = |name: &str| -> Ranges {
+        match name {
+            "word" => joined(&classes["alnum"], &[('_', '_')]),
+            name => classes[name].clone(),
+        }
+    };
+    let class = |name: &str| Node::Class {
+        ranges: set(name),
+        negated: false,
+    };
+    let not = |name: &str| Node::Class {
+        ranges: set(name),
+        negated: true,
+    };
+    let w = || class("word");
+    let group = |number: u32, node: Node| Node::Group {
+        capture: groups.then_some(number),
+        node: Box::new(node),
+    };
+    let word_dot_dash = || joined(&set("word"), &[('-', '.')]);
+    // `www.` without regard to case: each letter its lower and its upper
+    // case, as the parser folds a character that stands for itself.
+    let www = |folded: bool| -> Vec<Node> {
+        "www."
+            .chars()
+            .map(|c| match c {
+                'w' if folded => Node::Class {
+                    ranges: vec![('w', 'w'), ('W', 'W')],
+                    negated: false,
+                },
+                c => Node::Char(c),
+            })
+            .collect()
+    };
+    let url = |folded: bool| {
+        let mut parts = vec![
+            group(1, plus(w())),
+            Node::Char(':'),
+            Node::Char('/'),
+            Node::Char('/'),
+        ];
+        parts.push(repeat(uncaptured(Node::Concat(www(folded))), 0, Some(1)));
+        parts.push(plus(Node::Class {
+            ranges: vec![('/', '/')],
+            negated: true,
+        }));
+        parts.push(Node::Char('/'));
+        parts.push(group(2, plus(w())));
+        Node::Concat(parts)
+    };
+    let fields = |count: u32| {
+        let mut parts = vec![group(1, plus(w()))];
+        for number in 2..=count {
+            parts.push(plus(class("space")));
+            parts.push(group(number, plus(w())));
+        }
+        Node::Concat(parts)
+    };
+    let field = || uncaptured(Node::Concat(vec![plus(w()), plus(class("space"))]));
+    // The class of words cut in seven classes, branches of `|`.
+    let cut = || {
+        let word = set("word");
+        let parts = word
+            .chunks(word.len().div_ceil(7))
+            .map(|ranges| Node::Class {
+                ranges: ranges.to_vec(),
+                negated: false,
+            })
+            .collect();
+        uncaptured(Node::Alt(parts))
+    };
+    let mut gate: Vec<(String, Node)> = vec![
+        // The thirty of the design's first run.
+        (r"\w".into(), w()),
+        (r"\w+".into(), plus(w())),
+        (r"\W+".into(), plus(not("word"))),
+        (r"\s+".into(), plus(class("space"))),
+        (r"\S+".into(), plus(not("space"))),
+        (r"\d+".into(), plus(class("digit"))),
+        (r"\D+".into(), plus(not("digit"))),
+        ("[[:alpha:]]+".into(), plus(class("alpha"))),
+        ("[^[:alpha:]]+".into(), plus(not("alpha"))),
+        ("[[:upper:]]+".into(), plus(class("upper"))),
+        ("[[:lower:]]+".into(), plus(class("lower"))),
+        ("[[:alnum:]]+".into(), plus(class("alnum"))),
+        ("[^[:alnum:]]+".into(), plus(not("alnum"))),
+        ("[[:punct:]]+".into(), plus(class("punct"))),
+        ("[[:print:]]+".into(), plus(class("print"))),
+        ("[[:graph:]]+".into(), plus(class("graph"))),
+        (
+            r"x\w+".into(),
+            Node::Concat(vec![Node::Char('x'), plus(w())]),
+        ),
+        (
+            r"[\w.-]+@[\w.-]+".into(),
+            Node::Concat(vec![
+                plus(Node::Class {
+                    ranges: word_dot_dash(),
+                    negated: false,
+                }),
+                Node::Char('@'),
+                plus(Node::Class {
+                    ranges: word_dot_dash(),
+                    negated: false,
+                }),
+            ]),
+        ),
+        (r"\w{1,20}".into(), repeat(w(), 1, Some(20))),
+        (
+            r"(\w+)@(\w+)\.(\w+)".into(),
+            Node::Concat(vec![
+                group(1, plus(w())),
+                Node::Char('@'),
+                group(2, plus(w())),
+                Node::Char('.'),
+                group(3, plus(w())),
+            ]),
+        ),
+        (r"^\w+$".into(), plus(w())),
+        ("^[[:alpha:]]+".into(), plus(class("alpha"))),
+        (
+            "^[^[:alpha:]]*([[:upper:]][[:lower:]]+)".into(),
+            Node::Concat(vec![
+                star(not("alpha")),
+                group(1, Node::Concat(vec![class("upper"), plus(class("lower"))])),
+            ]),
+        ),
+        (
+            r"^\s*(\d+)\s+(\w+)".into(),
+            Node::Concat(vec![
+                star(class("space")),
+                group(1, plus(class("digit"))),
+                plus(class("space")),
+                group(2, plus(w())),
+            ]),
+        ),
+        (r"\w+$".into(), plus(w())),
+        (
+            r"^\W*(\w+)".into(),
+            Node::Concat(vec![star(not("word")), group(1, plus(w()))]),
+        ),
+        (r"^(\w+)\s+(\w+)\s+(\w+)".into(), fields(3)),
+        (r"\w{1,20}$".into(), repeat(w(), 1, Some(20))),
+        (r"^(\w+)://(?:www\.)?[^/]+/(\w+)".into(), url(false)),
+        (r"^(\w+)://(?:www\.)?[^/]+/(\w+) with i".into(), url(true)),
+        // Without regard to case `upper` and `lower` read as `alpha`.
+        ("[[:upper:]]+ with i".into(), plus(class("alpha"))),
+        ("[[:lower:]]+ with i".into(), plus(class("alpha"))),
+    ];
+    // The bounded repetitions of the second run near or past the tenth.
+    for n in 4..=7 {
+        gate.push((format!(r"\w{{1,{n}}}"), repeat(w(), 1, Some(n))));
+    }
+    gate.push((r"\w{5}".into(), repeat(w(), 5, Some(5))));
+    for n in 3..=4 {
+        gate.push((
+            format!("[^[:alnum:]]{{1,{n}}}"),
+            repeat(not("alnum"), 1, Some(n)),
+        ));
+    }
+    for n in 6..=12 {
+        gate.push((format!(r"\w{{1,{n}}}$"), repeat(w(), 1, Some(n))));
+    }
+    for n in 5..=16 {
+        gate.push((format!(r"\D{{1,{n}}}"), repeat(not("digit"), 1, Some(n))));
+    }
+    gate.push((r"\w{2,}".into(), repeat(w(), 2, None)));
+    // The third run: the shapes a count by class misses, fields, the
+    // middle classes, the counts of 7 and the negated brackets.
+    let mut optional = vec![w()];
+    optional.extend((0..7).map(|_| repeat(w(), 0, Some(1))));
+    gate.extend([
+        (
+            r"\w{1,6}\w{1,6}$".into(),
+            Node::Concat(vec![repeat(w(), 1, Some(6)), repeat(w(), 1, Some(6))]),
+        ),
+        (
+            r"\w{1,4}\w{0,4}$".into(),
+            Node::Concat(vec![repeat(w(), 1, Some(4)), repeat(w(), 0, Some(4))]),
+        ),
+        (
+            r"\w{1,4}\w{0,4}".into(),
+            Node::Concat(vec![repeat(w(), 1, Some(4)), repeat(w(), 0, Some(4))]),
+        ),
+        (r"\w\w?\w?\w?\w?\w?\w?\w?$".into(), Node::Concat(optional)),
+        (
+            r"\w\w\w\w\w\w\w\w$".into(),
+            Node::Concat((0..8).map(|_| w()).collect()),
+        ),
+        (
+            r"\w{1,6}[[:alpha:]]{1,6}$".into(),
+            Node::Concat(vec![
+                repeat(w(), 1, Some(6)),
+                repeat(class("alpha"), 1, Some(6)),
+            ]),
+        ),
+        (r"(?:\w cut in 7){1,8}$".into(), repeat(cut(), 1, Some(8))),
+        (r"(?:\w cut in 7)+".into(), plus(cut())),
+        (r"^(?:\w+\s+){3}".into(), repeat(field(), 3, Some(3))),
+        (r"(?:\w+\s+){3}".into(), repeat(field(), 3, Some(3))),
+    ]);
+    for name in ["punct", "upper", "lower"] {
+        for n in 4..=8 {
+            let node = || repeat(class(name), 1, Some(n));
+            gate.push((format!("[[:{name}:]]{{1,{n}}}"), node()));
+            gate.push((format!("[[:{name}:]]{{1,{n}}}$"), node()));
+        }
+    }
+    for n in [12, 16] {
+        gate.push((
+            format!("[[:punct:]]{{1,{n}}}$"),
+            repeat(class("punct"), 1, Some(n)),
+        ));
+    }
+    for n in [8, 16, 32, 64] {
+        gate.push((format!(r"\D{{1,{n}}}$"), repeat(not("digit"), 1, Some(n))));
+    }
+    gate.extend([
+        (r"\w{7}".into(), repeat(w(), 7, Some(7))),
+        ("[^[:alpha:]]{1,4}".into(), repeat(not("alpha"), 1, Some(4))),
+        (
+            "[^[:alpha:]]{1,6}$".into(),
+            repeat(not("alpha"), 1, Some(6)),
+        ),
+        ("[^[:punct:]]{1,4}".into(), repeat(not("punct"), 1, Some(4))),
+        (
+            "[^[:punct:]]{1,6}$".into(),
+            repeat(not("punct"), 1, Some(6)),
+        ),
+        ("[^[:upper:]]+".into(), plus(not("upper"))),
+        (
+            "[^[:lower:]]{1,6}$".into(),
+            repeat(not("lower"), 1, Some(6)),
+        ),
+        (r"\W{1,6}$".into(), repeat(not("word"), 1, Some(6))),
+        (
+            r"[^\w.-]+".into(),
+            plus(Node::Class {
+                ranges: word_dot_dash(),
+                negated: true,
+            }),
+        ),
+        (r"^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)".into(), fields(4)),
+        (r"(\w+)\s+(\w+)\s+(\w+)\s+(\w+)".into(), fields(4)),
+    ]);
+    gate.into_iter()
+        .map(|(name, node)| {
+            let parsed = Parsed {
+                start: name.starts_with('^'),
+                end: name.ends_with('$'),
+                groups: captured(&node),
+                node,
+            };
+            (name, parsed)
+        })
+        .collect()
+}
+
+/// What the crate of today does with each pattern of the gate, under
+/// `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu` in turn, with its
+/// groups then as a filter: `T` taken, `R` refused as past a limit.
+const THE_GATE_TODAY: &[(&str, &str)] = &[
+    (r"\w", "RR RR RR"),
+    (r"\w+", "RR RR RR"),
+    (r"\W+", "RR RR RR"),
+    (r"\s+", "TT TT TT"),
+    (r"\S+", "TT TT TT"),
+    (r"\d+", "TT TT TT"),
+    (r"\D+", "TT TT TT"),
+    ("[[:alpha:]]+", "RR RR RR"),
+    ("[^[:alpha:]]+", "RR RR RR"),
+    ("[[:upper:]]+", "TT TT TT"),
+    ("[[:lower:]]+", "TT TT TT"),
+    ("[[:alnum:]]+", "RR RR RR"),
+    ("[^[:alnum:]]+", "RR RR RR"),
+    ("[[:punct:]]+", "TT TT TT"),
+    ("[[:print:]]+", "RR RR RR"),
+    ("[[:graph:]]+", "RR RR RR"),
+    (r"x\w+", "RR RR RR"),
+    (r"[\w.-]+@[\w.-]+", "RR RR RR"),
+    (r"\w{1,20}", "RR RR RR"),
+    (r"(\w+)@(\w+)\.(\w+)", "RR RR RR"),
+    (r"^\w+$", "TT TT TT"),
+    ("^[[:alpha:]]+", "TT TT TT"),
+    ("^[^[:alpha:]]*([[:upper:]][[:lower:]]+)", "TT TT TT"),
+    (r"^\s*(\d+)\s+(\w+)", "TT RT TT"),
+    (r"\w+$", "TT TT TT"),
+    (r"^\W*(\w+)", "TT TT TT"),
+    (r"^(\w+)\s+(\w+)\s+(\w+)", "RT RT RT"),
+    (r"\w{1,20}$", "RR RR RR"),
+    (r"^(\w+)://(?:www\.)?[^/]+/(\w+)", "TT TT TT"),
+    (r"^(\w+)://(?:www\.)?[^/]+/(\w+) with i", "TT TT TT"),
+    ("[[:upper:]]+ with i", "RR RR RR"),
+    ("[[:lower:]]+ with i", "RR RR RR"),
+    (r"\w{1,4}", "RR RR RR"),
+    (r"\w{1,5}", "RR RR RR"),
+    (r"\w{1,6}", "RR RR RR"),
+    (r"\w{1,7}", "RR RR RR"),
+    (r"\w{5}", "RR RR RR"),
+    ("[^[:alnum:]]{1,3}", "RR RR RR"),
+    ("[^[:alnum:]]{1,4}", "RR RR RR"),
+    (r"\w{1,6}$", "TT TT TT"),
+    (r"\w{1,7}$", "TT TT TT"),
+    (r"\w{1,8}$", "TT TT TT"),
+    (r"\w{1,9}$", "TT TT TT"),
+    (r"\w{1,10}$", "TT TT TT"),
+    (r"\w{1,11}$", "TT RR TT"),
+    (r"\w{1,12}$", "RR RR RR"),
+    (r"\D{1,5}", "TT TT TT"),
+    (r"\D{1,6}", "TT RR RR"),
+    (r"\D{1,7}", "TT RR RR"),
+    (r"\D{1,8}", "TT RR RR"),
+    (r"\D{1,9}", "TT RR RR"),
+    (r"\D{1,10}", "TT RR RR"),
+    (r"\D{1,11}", "TT RR RR"),
+    (r"\D{1,12}", "TT RR RR"),
+    (r"\D{1,13}", "TT RR RR"),
+    (r"\D{1,14}", "TT RR RR"),
+    (r"\D{1,15}", "TT RR RR"),
+    (r"\D{1,16}", "TT RR RR"),
+    (r"\w{2,}", "RR RR RR"),
+    (r"\w{1,6}\w{1,6}$", "RR RR RR"),
+    (r"\w{1,4}\w{0,4}$", "RR RR RR"),
+    (r"\w{1,4}\w{0,4}", "RR RR RR"),
+    (r"\w\w?\w?\w?\w?\w?\w?\w?$", "RR RR RR"),
+    (r"\w\w\w\w\w\w\w\w$", "TT TT TT"),
+    (r"\w{1,6}[[:alpha:]]{1,6}$", "RR RR RR"),
+    (r"(?:\w cut in 7){1,8}$", "TT TT TT"),
+    (r"(?:\w cut in 7)+", "RR RR RR"),
+    (r"^(?:\w+\s+){3}", "TT TT TT"),
+    (r"(?:\w+\s+){3}", "RR RR RR"),
+    ("[[:punct:]]{1,4}", "RR TT TT"),
+    ("[[:punct:]]{1,4}$", "TT TT TT"),
+    ("[[:punct:]]{1,5}", "RR TT TT"),
+    ("[[:punct:]]{1,5}$", "TT TT TT"),
+    ("[[:punct:]]{1,6}", "RR RR RR"),
+    ("[[:punct:]]{1,6}$", "TT TT TT"),
+    ("[[:punct:]]{1,7}", "RR RR RR"),
+    ("[[:punct:]]{1,7}$", "TT TT TT"),
+    ("[[:punct:]]{1,8}", "RR RR RR"),
+    ("[[:punct:]]{1,8}$", "TT TT TT"),
+    ("[[:upper:]]{1,4}", "RR RR RR"),
+    ("[[:upper:]]{1,4}$", "TT TT TT"),
+    ("[[:upper:]]{1,5}", "RR RR RR"),
+    ("[[:upper:]]{1,5}$", "TT TT TT"),
+    ("[[:upper:]]{1,6}", "RR RR RR"),
+    ("[[:upper:]]{1,6}$", "TT TT TT"),
+    ("[[:upper:]]{1,7}", "RR RR RR"),
+    ("[[:upper:]]{1,7}$", "TT TT TT"),
+    ("[[:upper:]]{1,8}", "RR RR RR"),
+    ("[[:upper:]]{1,8}$", "TT TT TT"),
+    ("[[:lower:]]{1,4}", "RR RR RR"),
+    ("[[:lower:]]{1,4}$", "TT TT TT"),
+    ("[[:lower:]]{1,5}", "RR RR RR"),
+    ("[[:lower:]]{1,5}$", "TT TT TT"),
+    ("[[:lower:]]{1,6}", "RR RR RR"),
+    ("[[:lower:]]{1,6}$", "TT TT TT"),
+    ("[[:lower:]]{1,7}", "RR RR RR"),
+    ("[[:lower:]]{1,7}$", "TT TT TT"),
+    ("[[:lower:]]{1,8}", "RR RR RR"),
+    ("[[:lower:]]{1,8}$", "TT TT TT"),
+    ("[[:punct:]]{1,12}$", "TT TT TT"),
+    ("[[:punct:]]{1,16}$", "TT TT TT"),
+    (r"\D{1,8}$", "TT TT TT"),
+    (r"\D{1,16}$", "TT TT TT"),
+    (r"\D{1,32}$", "TT TT TT"),
+    (r"\D{1,64}$", "TT TT TT"),
+    (r"\w{7}", "RR RR RR"),
+    ("[^[:alpha:]]{1,4}", "RR RR RR"),
+    ("[^[:alpha:]]{1,6}$", "TT TT TT"),
+    ("[^[:punct:]]{1,4}", "RR RR RR"),
+    ("[^[:punct:]]{1,6}$", "TT TT TT"),
+    ("[^[:upper:]]+", "RR RR RR"),
+    ("[^[:lower:]]{1,6}$", "TT TT TT"),
+    (r"\W{1,6}$", "TT TT TT"),
+    (r"[^\w.-]+", "RR RR RR"),
+    (r"^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "RT RT RT"),
+    (r"(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "RR RR RR"),
+];
+
+/// The gate of the classes of Unicode: each pattern of the design's runs,
+/// parsed by hand with the classes PostgreSQL master gives under
+/// `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, compiled by the engine
+/// as `Regex::new` and `Regex::new_without_groups` compile a parsed
+/// pattern, is taken within the memory `Regex::memory_usage` documents,
+/// or refused by the bounds of the automata, as [`THE_GATE_TODAY`] pins.
+/// With `--nocapture` it prints for each its measure, its outcome and the
+/// time of compiling or refusing it: of one try, or, with the variable
+/// `PG_REGEX_GATE_TIMES=1` set, the median of nine, the times to read in
+/// a build that optimizes on a quiet machine. Its 696 compilings take
+/// some 25 seconds: the build that optimizes runs it, and the tests'
+/// builds, the mutants' among them, leave it out.
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "696 compilings, run in a build that optimizes"
+)]
+fn the_classes_of_unicode() {
+    // One try a case, so that the checks pay one compiling of each.
+    let timed = std::env::var("PG_REGEX_GATE_TIMES").is_ok_and(|value| value == "1");
+    let tries = if timed { 9 } else { 1 };
+    let mut found: BTreeMap<String, Vec<char>> = BTreeMap::new();
+    for collation in ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"] {
+        let classes = classes_of(collation);
+        let sizes: Vec<String> = classes
+            .iter()
+            .map(|(name, ranges)| format!("{name} {}", ranges.len()))
+            .collect();
+        println!("{collation}: ranges {}", sizes.join(", "));
+        for groups in [true, false] {
+            let mode = if groups { "groups" } else { "filter" };
+            for (name, parsed) in the_gate(&classes, groups) {
+                assert!(parsed.node.size() <= MAX_SIZE, "{name}");
+                let mut times = Vec::with_capacity(tries);
+                let mut compiled = None;
+                for _ in 0..tries {
+                    let parsed = parsed.clone();
+                    let started = Instant::now();
+                    let regex = Regex::compile(parsed);
+                    times.push(started.elapsed());
+                    compiled = Some(regex);
+                }
+                times.sort_unstable();
+                let (code, outcome) = match compiled.expect("one try at least") {
+                    Ok(regex) => {
+                        let memory = regex.memory_usage();
+                        assert!(memory <= 5 << 20, "{collation} {mode} {name}: {memory}");
+                        ('T', format!("taken, {} KiB", memory / 1024))
+                    }
+                    Err(refusal) => {
+                        assert_eq!(
+                            verdict(refusal),
+                            (RefusalKind::Limit, 0, PAST_MEMORY),
+                            "{collation} {mode} {name}"
+                        );
+                        ('R', "refused".to_string())
+                    }
+                };
+                println!(
+                    "{collation} | {mode} | {name} | measure {} | {outcome} | {:.2} ms, the median of {tries}",
+                    measure(&parsed.node),
+                    times[tries / 2].as_secs_f64() * 1e3
+                );
+                found.entry(name).or_default().push(code);
+            }
+        }
+    }
+    let found: Vec<(String, String)> = found
+        .into_iter()
+        .map(|(name, codes)| {
+            let codes: Vec<String> = codes.chunks(2).map(String::from_iter).collect();
+            (name, codes.join(" "))
+        })
+        .collect();
+    let mut pinned: Vec<(String, String)> = THE_GATE_TODAY
+        .iter()
+        .map(|&(name, codes)| (name.into(), codes.into()))
+        .collect();
+    pinned.sort_unstable();
+    let differ: Vec<String> = found
+        .iter()
+        .filter(|found| !pinned.contains(found))
+        .map(|(name, codes)| format!("    ({name:?}, {codes:?}),"))
+        .collect();
+    assert!(
+        differ.is_empty() && found.len() == pinned.len(),
+        "{} pinned, {} found; found otherwise than pinned:\n{}",
+        pinned.len(),
+        found.len(),
+        differ.join("\n")
     );
 }
