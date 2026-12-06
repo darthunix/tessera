@@ -3533,7 +3533,11 @@ takes the "Not placed" item on subqueries in FROM (plan 9.8, lines
   time, `date_trunc` and `extract` of every unit and field, intervals
   of months and days, `float4`; a correlated subquery whose inner side
   is a Tessera node, so that it rescans; subqueries in FROM; a scroll
-  cursor fetched backward. A strict mode for kernels fixes the order of
+  cursor fetched backward; a query run as `PREPARE` and several
+  `EXECUTE`s under `plan_cache_mode = force_generic_plan`, its
+  constants turned into parameters with new values at each `EXECUTE`,
+  with a count of the queries in which a node of Tessera took a
+  parameter. A strict mode for kernels fixes the order of
   evaluation, compares the SQLSTATE, and compares the order of rows
   where it is total. The runner keeps the SQL of a finding, not only
   its seed. Its record of which node ran and how, and the failure of a
@@ -3549,7 +3553,11 @@ takes the "Not placed" item on subqueries in FROM (plan 9.8, lines
   the runner counts only the queries whose plan has a node of Tessera.
   S3R counts a run in which no operation met a fault as failed, and
   pgrust makes the parts of the grammar a run never drew visible
-  (both read on 2026-11-25).
+  (both read on 2026-11-25). A parameter reaches the clauses a source
+  checks and the aggregate's choice to fold an argument, and only
+  hand-written suites draw one; pg_cpjit describes a random test that
+  runs each query as `PREPARE` and six `EXECUTE`s and fails a run that
+  never took the cached path (read on 2026-12-06).
 - **Known:** The broad mode accepts two different errors on purpose;
   `kernel-errors-on-demand` is why.
 - **Depends on:** nothing.
