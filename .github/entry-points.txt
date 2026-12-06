@@ -25,6 +25,12 @@ tess_build_stopped                       constant
 tess_build_take_chunk                    accepted  A13
 tess_build_totals                        constant
 tess_count                               batch
+tess_counts_add_counters                 batch
+tess_counts_add_twice                    batch
+tess_counts_counters_bytes               constant
+tess_counts_probe_counters               batch
+tess_counts_probe_twice                  batch
+tess_counts_twice_words                  constant
 tess_date_add_interval                   batch
 tess_date_arith                          batch
 tess_date_extract                        batch

@@ -56,7 +56,7 @@ typedef struct TessKernelOps
 } TessKernelOps;
 
 #define TESS_KERNEL_OPS_MIN_SIZE \
-	TESS_ABI_SIZE_INCLUDING_FIELD(TessKernelOps, text_sort_words)
+	TESS_ABI_SIZE_INCLUDING_FIELD(TessKernelOps, counts_probe_twice)
 
 /* The operations' count, and the last of them is the last field. */
 #define TESS_KERNEL_OP_COUNT(name) + 1
