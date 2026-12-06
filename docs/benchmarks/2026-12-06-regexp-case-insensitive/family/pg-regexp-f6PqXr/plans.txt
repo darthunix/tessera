@@ -1,0 +1,71 @@
+SET
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((u)::text, '[^a-z]+'::text, ' '::text, 'g'::text)))
+   Input Batches: 5859
+   Input Rows: 200000
+   Gathered Rows: 12
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: u
+         Batch Size: 64
+         Batches: 5859
+         Pages: 2930
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(14 rows)
+
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 20
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual rows=20.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual rows=20.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 20
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+(27 rows)
+
+SET
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((u)::text, '[^a-z]+'::text, ' '::text, 'g'::text))
+   ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: u, x
+(4 rows)
+
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  HashAggregate (actual rows=20.00 loops=1)
+         Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]), NULL::bigint
+         Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+         Batches: 1  Memory Usage: 2081kB
+         ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+(8 rows)
+

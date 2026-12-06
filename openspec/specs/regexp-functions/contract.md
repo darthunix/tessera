@@ -82,19 +82,31 @@ crates share do not take the crate's automata and their dependencies.
 
 ## Forecast
 
-- **The flags and the other functions of regular expressions**, such
-  as `i` with `~*` and `!~*`, the flags of `regexp_match` and
-  `regexp_like`, or `regexp_count`, `regexp_instr` and the splits:
+- **The other flags and functions of regular expressions**, such as
+  `n` and `x`, or `regexp_count`, `regexp_instr` and the splits:
   answers the crate does not give yet, its API and corpus; the steps,
-  which read the flags as the forms of `regexp_replace` read them, and
-  the entry points, each call within the budget of a call; the cache's
-  key, by a use of a pattern for each set of flags with which the core
-  compiles it; the count of arguments the compiler of expressions,
-  `runtime/expr.c`, takes, for a function of more, such as
-  `regexp_instr` of seven; the rows of the core, whose call frame takes
-  the most arguments of a call a step computes; not the setting of a
-  call's budget, its reading or the turns of the step's loops, which
-  every new call shares, nor the bound of the cache's memory.
+  whose one reading of the flags gains the letters, and the entry
+  points, by a bit of their word of flags, each call within the budget
+  of a call; the cache's key, by a field beside the use and the case
+  for each flag with which the core compiles a pattern apart; the count
+  of arguments the compiler of expressions, `runtime/expr.c`, takes,
+  for a function of more, such as `regexp_instr` of seven; the rows of
+  the core, whose call frame takes the most arguments of a call a step
+  computes; not the setting of a call's budget, its reading or the
+  turns of the step's loops, which every new call shares, nor the bound
+  of the cache's memory.
+- **More facts of a collation**, as the characters of each class of
+  `\w` or `[[:alpha:]]` under the call's collation, or the cases of the
+  characters of a range beyond ASCII: the one builder of a collation's
+  facts in the step, with its split between PostgreSQL 18 and later
+  releases; `TessRegexCollation`, which gains fields after its size, a
+  change of the C API; the marks of an entry whose facts Tessera does
+  not give, and the rows of the core they send; the crate's `Options`;
+  not the cache's bound, the calls over a word or the compiler.
+- **A supported release of PostgreSQL dropped**, as 18: the copy of its
+  strategies of case in the builder, the mark of ICU on it, and the
+  part of a kind of the rule "The crate computes a taken pattern" that
+  names it; not the steps, the cache or the entry points.
 - **Strings given up by the calls of the first match**, as the crate
   would give up a string of back references past its own budget: the
   entry points of the find, the filter and the match, with a mask of

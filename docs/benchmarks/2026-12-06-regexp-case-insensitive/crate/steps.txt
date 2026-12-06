@@ -1,0 +1,63 @@
+== --lines --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern /(?:PHOTO|VIDEO)/ --pattern ^HTTPS?://(?:WWW\.)?([^/]+)/.*$ --pattern PHOTO /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, without regard to case under C: the crate's steps
+"/(?:PHOTO|VIDEO)/" as a filter: match 0.942 steps a byte, 69.1 a string, 0 words
+  in all 13817018 steps and words, 0.942 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"^HTTPS?://(?:WWW\\.)?([^/]+)/.*$" as a filter: match 0.339 steps a byte, 24.9 a string, 0 words
+  in all 4972271 steps and words, 0.339 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"PHOTO" as a filter: match 0.925 steps a byte, 67.9 a string, 0 words
+  in all 13576916 steps and words, 0.925 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --filter --pattern /(?:photo|video)/ --pattern ^https?://(?:www\.)?([^/]+)/.*$ --pattern photo /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"/(?:photo|video)/" as a filter: match 0.942 steps a byte, 69.1 a string, 0 words
+  in all 13817018 steps and words, 0.942 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"^https?://(?:www\\.)?([^/]+)/.*$" as a filter: match 0.356 steps a byte, 26.1 a string, 0 words
+  in all 5222271 steps and words, 0.356 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"photo" as a filter: match 0.925 steps a byte, 67.9 a string, 0 words
+  in all 13576916 steps and words, 0.925 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/cutf8.txt --pattern /(?:PHOTO|VIDEO)/ /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, without regard to case under pg_c_utf8: the crate's steps
+"/(?:PHOTO|VIDEO)/" as a filter: match 0.942 steps a byte, 69.1 a string, 0 words
+  in all 13817018 steps and words, 0.942 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/cutf8.txt --pattern ſite1 --pattern Site1 /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/v.txt
+200000 strings of 14720412 bytes, 73.6 on average, in batches of 64, a call's budget of 125506000 steps, without regard to case under pg_c_utf8: the crate's steps
+"ſite1" as a filter: match 1.220 steps a byte, 89.8 a string, 0 words
+  in all 17959070 steps and words, 1.220 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"Site1" as a filter: match 1.220 steps a byte, 89.8 a string, 0 words
+  in all 17960926 steps and words, 1.220 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern [^A-Z]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, without regard to case under C: the crate's steps
+"[^A-Z]+" by " ": sizing 2.950 steps a byte, 216.4 a string, 448335 words; write 2.950 a byte, 216.4 a string, 448335 words
+  in all 87461292 steps and words, 5.962 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --pattern [^a-z]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps: the crate's steps
+"[^a-z]+" by " ": sizing 2.950 steps a byte, 216.4 a string, 448335 words; write 2.950 a byte, 216.4 a string, 448335 words
+  in all 87461292 steps and words, 5.962 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern ^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, without regard to case under C: the crate's steps
+"^(HTTPS?)://(?:WWW\\.)?[^/]+/([A-Z]+)" by "": match 1.185 steps a byte, 86.9 a string, 400000 words; replacement 1.280 a byte, 93.9 a string, 0 words
+  in all 36569966 steps and words, 2.493 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --pattern ^(https?)://(?:www\.)?[^/]+/([a-z]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"^(https?)://(?:www\\.)?[^/]+/([a-z]+)" by "": match 1.202 steps a byte, 88.2 a string, 400000 words; replacement 1.280 a byte, 93.9 a string, 0 words
+  in all 36819966 steps and words, 2.510 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0

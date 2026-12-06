@@ -1,0 +1,19 @@
+HEAD de9474e4a73a570103ec493cbaa61f0dda78823f
+metric instructions
+workers 0
+cases ^guard_(ci_flags|filter_refused)$
+repetitions 3
+core_format default
+writer default
+preload tessera, tessera_nodes, tessera_kernels
+scale 1
+shared_buffers 2GB
+status:
+ M kernels/regexp.c
+sha256:
+617a8436dada4369312c99ba4a2ebba226907fc58189b52ac2d9a6a3e05ff596  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera.dylib
+a2c176a8611ac17c35d1061b41f7c772d86aef12015720de530468088de45ebb  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_nodes.dylib
+99d7d11b427ec8adfafac73058f472bbce2403d9d34811861e12be3438ebfc24  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_kernels.dylib
+b77d5634bfc31c298908d36e10d9f0f24de1fd6bd79dfe0b87ec15e545753f62  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_parquet.dylib
+e6fdba6b85a48a313edb2ad336f97ce1bb554bb016f4b0b876d124c0ac99d06c  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/libtessera_runtime.a
+baf397782b4b548ddaf2107aeffb4265eb98ccc920f2485aa393ce63b50b2da1  /Users/darthunix/git/tessera-duckdb/target/pg19/bin/postgres

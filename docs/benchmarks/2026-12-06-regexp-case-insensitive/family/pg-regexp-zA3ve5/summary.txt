@@ -1,0 +1,26 @@
+          test          | mode | runs |   min   | median  |   p10   |   p90   
+------------------------+------+------+---------+---------+---------+---------
+ regexp_ci_beyond_ascii | on   |   11 |   7.389 |   7.461 |   7.394 |   7.564
+ regexp_ci_beyond_ascii | off  |   11 |  49.948 |  50.593 |  50.260 |  50.960
+ regexp_ci_c_utf8       | on   |   11 |   7.304 |   7.492 |   7.380 |   7.606
+ regexp_ci_c_utf8       | off  |   11 |  77.443 |  78.130 |  77.455 |  80.263
+ regexp_ci_cases_ascii  | on   |   11 |   7.271 |   7.452 |   7.292 |   7.526
+ regexp_ci_cases_ascii  | off  |   11 |  58.135 |  58.505 |  58.236 |  58.553
+ regexp_ci_filter_path  | on   |   11 |   7.247 |   7.444 |   7.293 |   7.494
+ regexp_ci_filter_path  | off  |   11 |  76.407 |  77.071 |  76.536 |  77.521
+ regexp_ci_like_q29     | on   |   11 |   7.141 |   7.360 |   7.143 |   7.449
+ regexp_ci_like_q29     | off  |   11 | 135.449 | 135.994 | 135.802 | 136.864
+ regexp_ci_match_piece  | on   |   11 |  27.329 |  27.541 |  27.345 |  28.403
+ regexp_ci_match_piece  | off  |   11 | 641.110 | 642.468 | 641.622 | 643.712
+ regexp_ci_word         | on   |   11 |   5.651 |   5.766 |   5.674 |   5.889
+ regexp_ci_word         | off  |   11 |  49.610 |  49.743 |  49.618 |  50.069
+ regexp_filter_path     | on   |   11 |   5.500 |   5.638 |   5.551 |   5.732
+ regexp_filter_path     | off  |   11 |  76.515 |  76.716 |  76.682 |  76.919
+ regexp_like_q29        | on   |   11 |   7.095 |   7.337 |   7.147 |   7.444
+ regexp_like_q29        | off  |   11 | 133.492 | 134.160 | 133.801 | 135.007
+ regexp_match_piece     | on   |   11 |  27.289 |  27.540 |  27.362 |  27.836
+ regexp_match_piece     | off  |   11 | 615.439 | 621.365 | 616.425 | 623.627
+ regexp_word            | on   |   11 |   4.736 |   4.884 |   4.785 |   4.924
+ regexp_word            | off  |   11 |  49.593 |  50.110 |  49.704 |  51.319
+(22 rows)
+

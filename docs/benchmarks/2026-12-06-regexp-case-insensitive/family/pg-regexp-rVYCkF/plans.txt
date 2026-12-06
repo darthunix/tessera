@@ -1,0 +1,70 @@
+SET
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1161
+   Input Rows: 33330
+   Gathered Rows: 32
+   Kernel Calls: 1161
+   ->  Custom Scan (TessFilter) on public.bench_regexp_cases (actual rows=33330.00 loops=1)
+         Filter: ((bench_regexp_cases.v)::text ~* 'ſite1'::text)
+         Rows Removed by Filter: 166670
+         Rows Removed by Residual Filter: 166670
+         Input Batches: 5219
+         Input Rows: 200000
+         Output Rows: 33330
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp_cases (actual rows=200000.00 loops=1)
+               Output: v
+               Batch Size: 64
+               Batches: 5219
+               Pages: 2610
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(20 rows)
+
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1161
+   Input Rows: 33329
+   Gathered Rows: 31
+   Kernel Calls: 1161
+   ->  Custom Scan (TessFilter) on public.bench_regexp_cases (actual rows=33329.00 loops=1)
+         Filter: ((bench_regexp_cases.v)::text ~* 'Site1'::text)
+         Rows Removed by Filter: 166671
+         Rows Removed by Residual Filter: 166671
+         Input Batches: 5219
+         Input Rows: 200000
+         Output Rows: 33329
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp_cases (actual rows=200000.00 loops=1)
+               Output: v
+               Batch Size: 64
+               Batches: 5219
+               Pages: 2610
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(20 rows)
+
+SET
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp_cases (actual rows=33330.00 loops=1)
+         Output: v
+         Filter: ((bench_regexp_cases.v)::text ~* 'ſite1'::text)
+         Rows Removed by Filter: 166670
+(6 rows)
+
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp_cases (actual rows=33329.00 loops=1)
+         Output: v
+         Filter: ((bench_regexp_cases.v)::text ~* 'Site1'::text)
+         Rows Removed by Filter: 166671
+(6 rows)
+

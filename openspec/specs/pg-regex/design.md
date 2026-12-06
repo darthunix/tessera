@@ -14,10 +14,11 @@ copy it; `(?:...)` groups without capturing. `^` and `$`, the
 
 PostgreSQL's `regexp_replace` finds the match of a pattern in a string,
 divides it among the pattern's groups, and writes a replacement in its
-place; with the flag `g` it replaces every match, and with a start it
-searches from a character inside the string. The crate `pg-regex`
-gives PostgreSQL's answers to the same questions, fast and over many
-strings at once, with no PostgreSQL to run.
+place; with the flag `g` it replaces every match, with a start it
+searches from a character inside the string, and with the flag `i` it
+reads the pattern without regard to case. The crate `pg-regex` gives
+PostgreSQL's answers to the same questions, fast and over many strings
+at once, with no PostgreSQL to run.
 It is a crate of the workspace meant for use outside Tessera. Its
 documentation holds the rules of its API: the forms of a pattern it
 takes, its limits, the rules of the match and of the replacement, the
@@ -101,6 +102,11 @@ the group `b` in PostgreSQL and `bb` in Perl (see "PostgreSQL's tree").
   code ([contract.md](contract.md)). The cost: what a caller such as
   Tessera needs around it, a cache of compiled patterns or a C API,
   lives in the caller.
+- **PostgreSQL's answers without regard to case under any collation.**
+  The crate folds a pattern by the cases its caller gives, as
+  PostgreSQL folds it by its collation's. The cost: a caller builds the
+  cases of each pattern's characters from its collation, and the
+  crate's answers are as right as those cases.
 
 ## The whole
 
@@ -165,7 +171,8 @@ since the rest, `ex.com/a`, matches. The lower one gives the group the
 longest piece after which `/.*` matches the rest: `ex.com`. The
 replacement `\1` writes `ex.com`.
 
-The modules follow the picture: `parse.rs` reads the forms, `tree.rs`
+The modules follow the picture: `parse.rs` reads the forms, and folds
+a pattern read without regard to case by its caller's cases, `tree.rs`
 builds PostgreSQL's tree, `literals.rs` and `automata.rs` build what a
 call searches with, `search.rs` finds the match and divides it,
 `replace.rs` writes the replacement, and `lib.rs` is the API over them.
@@ -260,14 +267,16 @@ is left out too:
   database's rules for classifying characters.
 - **Constraints** such as `\y`, which match no character but look at
   the neighbours.
-- **`^` and `$` inside a pattern, flags, embedded options and
-  directors.** Flags are the letters of `regexp_replace`'s fourth
-  argument that change how a pattern is compiled, such as `i` or `n`.
-  Options and directors, such as `***=`, change how the rest of the
-  pattern is read. All of them are rare, and each is a rule of its own.
-  The flag `g` is no form of a pattern: it compiles nothing, and its
-  caller reads the matches one after another (see "The matches of a
-  string one after another").
+- **`^` and `$` inside a pattern, flags other than `i`, embedded
+  options and directors.** Flags are the letters of `regexp_replace`'s
+  fourth argument that change how a pattern is compiled, such as `n` or
+  `x`. Options and directors, such as `***=` and `(?i)`, change how the
+  rest of the pattern is read. All of them are rare, and each is a rule
+  of its own. The flag `g` is no form of a pattern: it compiles
+  nothing, and its caller reads the matches one after another (see "The
+  matches of a string one after another"). The flag `i` is a reading of
+  the whole pattern, by the cases its caller gives (see "A pattern
+  without regard to case: the caller's cases").
 - **Anchors beside a `|` outside a group.** PostgreSQL splits a pattern
   at `|` first, so `^a|b` is `^a` or `b`, and matches `b` in `/b`.
 
@@ -630,8 +639,10 @@ Bytes that are not UTF-8, and the character U+0000, cannot reach a
 server in UTF-8 as text, so PostgreSQL has no answer for them to compare
 with; [`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs) says
 what the crate promises for them. The forms taken use no class that
-depends on the locale and no folding of case. So the **collation**, a
-database's rules for comparing and classifying text, changes no answer.
+depends on the locale. So the **collation**, a database's rules for
+comparing and classifying text, changes no answer of a pattern read
+with regard to case, and changes those of a pattern read without it
+only through the cases its caller gives (see the next section).
 PostgreSQL refuses regular expressions under a collation that is not
 deterministic, one that may call different strings equal
 (`regc_pg_locale.c`), and the caller leaves those to it.
@@ -649,9 +660,9 @@ back references without regard to case would need those cases too. A
 plain character of the pattern, and a single member of a bracket
 expression, stands for its lower and its upper case (`allcases`). A
 range written with `-` stands for itself and the lower and upper case of
-each of its characters (`range`). Each case comes from the collation's
-mapping of one character, and the mapping differs from one collation to
-another:
+each of its characters (`range`). A bracket expression with `^` is
+complemented after. Each case comes from the collation's mapping of one
+character, and the mapping differs from one collation to another:
 
 - a collation of the C character type, as `C`, maps the letters of
   ASCII alone;
@@ -668,37 +679,103 @@ mapping gives a lower and an upper case, not always the character
 itself: under `pg_c_utf8` the letter `ǅ` gives `ǆ` and `Ǆ`, so the
 pattern `ǅ` without regard to case does not match the string `ǅ`.
 
-It was: the crate compiled no pattern without regard to case. Its forms
-used no class that depends on the locale and no folding of case, so the
-collation changed no answer (see "Characters and bytes"). The contract's
-rule "PostgreSQL's answer or a refusal" promised PostgreSQL's answers
-under every deterministic collation, and a caller left every pattern
-without regard to case to PostgreSQL.
+The crate cannot know a collation's mapping by itself. It depends on no
+code of PostgreSQL and on no library of collations, by the contract's
+rule "Free of Tessera and of PostgreSQL", and the mapping of a locale of
+libc is the system's. A caller inside a database can ask the mapping of
+its collation for the few characters a pattern folds. So the crate
+compiles a pattern without regard to case by the cases its caller
+gives: a row for each character the pattern folds, of the character,
+its lower case and its upper case.
 
-It will be: the crate compiles a pattern without regard to case by the
-cases its caller gives: a row for each character the pattern folds, of
-the character, its lower case and its upper case. It folds the pattern
-by those rows as PostgreSQL folds it by its mapping, and it refuses a
-pattern with a character to fold that the rows lack, so that its caller
-leaves that pattern to PostgreSQL. For such a pattern the rule promises
-PostgreSQL's answers under a deterministic collation whose lower and
-upper case of each character the pattern folds are those the caller
-gives. For a pattern with regard to case its words are those of before.
-Until the crate compiles a pattern without regard to case, "Characters
-and bytes" describes the code.
+**`Cases` and `Options`.** `Cases` is a view of the caller's rows,
+checked ascending by the character when `Cases::new` makes it, so that
+a lookup is a binary search. `Options` reads a pattern with its groups
+or without them, and with regard to case or without it, by a `Cases`;
+`Options::new()` is the reading of `Regex::new`, and
+`Regex::with_options` compiles by them. `Regex::new` and
+`Regex::new_without_groups` stay, the first two readings. The options
+borrow the rows while compiling alone: a compiled pattern keeps nothing
+of them, and its calls over strings are those of any pattern. The
+documentation of `Regex::with_options` and of `Cases` holds the rules of
+the reading, its forms and limits, the refusal of a character whose
+cases the rows lack, and the collation under which its answers are
+PostgreSQL's; this section gives the idea. The rows of the pattern's
+characters and of the 128 ASCII characters hold every character the
+forms fold, as the ranges they take are of ASCII.
 
-Why the words change: no one set of answers of a pattern without regard
-to case holds under every deterministic collation, as the pattern `i`
-shows, so the words of before cannot hold once the crate compiles such
-a pattern. And the crate cannot know a collation's mapping by itself.
-It depends on no code of PostgreSQL and on no library of collations, by
-the contract's rule "Free of Tessera and of PostgreSQL", and the mapping
-of a locale of libc is the system's. A caller inside a database can ask
-the mapping of its collation for the few characters a pattern folds. So
-the promise names the cases the caller gives: a caller that gives each
-pattern without regard to case its collation's cases gives PostgreSQL's
-answers everywhere, as it did before for the patterns with regard to
-case.
+**The folding.** The parser folds as `allcases` and `range` fold. A
+plain character and a single member of a bracket expression become the
+class of its lower and upper case, which may leave the character itself
+out, as `ǅ` does. A written range keeps itself and gains the cases of
+each of its characters. A bracket expression with `^` is complemented
+after. A character whose cases are itself alone, as a digit or a sign,
+stays a plain character, so the runs of literals keep it. A character
+the rows lack refuses the pattern as a form, at its place, at the `\`
+of its escape, or where a range that holds it begins, so that the
+caller leaves the pattern to PostgreSQL. A bracket expression keeps its
+members sorted, those that overlap or touch joined: a folded `[a-z]`
+holds two ranges for the pattern's life in place of 53. That holds with
+regard to case too, where it changes only the parsed pattern and its
+memory, as the automata read a class sorted and joined either way. No
+code of the caller runs while the crate compiles.
+
+The folded pattern is an ordinary parsed pattern: the tree, the
+literals, the automata, the division and the search take it as they
+take any bracket expression, with no change of their code. A class
+counts one in the size, as the character did, and a refusal keeps its
+place, so the forms and the limits are those of the same way with
+regard to case. Only the memory of the automata may differ, as the
+folded pattern has other states: `aA` reads as `[aA][aA]`, whose walks
+from overlapping starts go on where those of `aA` stop, and a pattern
+of `σ` and `ς` may pass the bound of memory only without regard to
+case. What the folding changes downstream, with no code of its own:
+
+- **The literals a match begins with.** `regex-syntax` reads them from
+  the expression, a class of two characters as two literals, of
+  different lengths where the cases differ in bytes, as `ſ` of two
+  bytes and `S` of one: `google` has 64, from `google` to `GOOGLE`,
+  within the crate's bound of 64 literals of up to 16 bytes, and a
+  longer run is cut shorter, as `regex-syntax` cuts any set past it.
+  Their search is one of many literals, `Teddy` of `aho-corasick`
+  through `regex-automata`, in place of `memchr`'s search of one.
+- **A literal every match holds.** A run of characters breaks at a
+  class, so only the runs of characters without other cases remain, as
+  `/` and `://`. Where no such run is worth a search, the check is not
+  made.
+- **The common start of the literals**, compared at `^`: only the bytes
+  before the first character with other cases, often none, as `http`
+  is lost to `^HTTPS?://`.
+- **Ranges and bracket expressions**: classes of more ranges, of
+  characters of several lengths in bytes, the same automata otherwise.
+
+All of these stay within the bounds of a pattern with regard to case:
+the literals within their count and length, the automata within their
+memory and building, a call's work within the bound that
+`Regex::find_batch` documents. A search of many literals costs more
+than `memchr`'s search of one: over URLs, `/(?:PHOTO|VIDEO)/` without
+regard to case took 1.57 cycles a byte against 1.02 with it, for the
+same steps, and `PHOTO` 1.07 against 0.79.
+
+The model, the reference of the property tests, reads the parsed
+pattern as it reads any other, so it checks the tree, the automata and
+the division over the folded pattern. The folding itself, in the parser
+the model shares, is checked by PostgreSQL's answers under several
+collations (see "Tests against PostgreSQL").
+
+**The rule "PostgreSQL's answer or a refusal".** It was: the crate
+compiled no pattern without regard to case, its forms used no class
+that depends on the locale and no folding of case, so the collation
+changed no answer, and the rule promised PostgreSQL's answers under
+every deterministic collation. It is: for a pattern without regard to
+case, the rule promises PostgreSQL's answers under a deterministic
+collation whose lower and upper case of each character the pattern
+folds are those the caller gives; for a pattern with regard to case its
+words are those of before. Why: no one set of answers of a pattern
+without regard to case holds under every deterministic collation, as
+the pattern `i` shows. A caller that gives each pattern without regard
+to case its collation's cases gives PostgreSQL's answers everywhere, as
+it did before for the patterns with regard to case.
 
 What it costs: the answers of such a pattern are as right as the cases
 its caller gives. Wrong cases give wrong answers, and no check of the
@@ -710,8 +787,7 @@ builds rows for each pattern it compiles, two calls of its mapping for
 each character.
 
 What is kept: the rule's purpose, PostgreSQL's answer or a refusal, and
-its checks, which keep their items and gain the tests of the answers
-without regard to case when those tests come.
+its checks, which gained the test of the worlds of case.
 
 Refused:
 
@@ -735,9 +811,24 @@ Refused:
 - **A function of the caller that maps a character, called while the
   crate compiles.** The crate promises that no call panics, whatever
   its input, and the caller's code could panic inside the crate's
-  compiling; a caller in C would run code that must not raise an error
-  across the frames of Rust. So the crate takes rows, checked in order
-  when they are made, and reads them only while it compiles.
+  compiling; catching it needs the unwinding of panics, which a caller
+  built with `panic = "abort"` does not have, and a caller in C would
+  run code that must not raise an error across the frames of Rust. So
+  the crate takes rows, checked in order when they are made, and reads
+  them only while it compiles.
+- **Two more constructors**, a reading without regard to case with its
+  groups and without them, or **a flag argument of `Regex::new`**: four
+  ways to compile for two readings, which each later reading, as the
+  classes of a collation, would double; and a change of every caller of
+  today. `Options` grows by a field instead.
+- **The folding in the building of the automata**, apart from the
+  parser, so that the model would fold by its own comparison: it would
+  touch the building of the expressions, the literals and the model,
+  where PostgreSQL's answers check the parser.
+- **A search of literals without regard to case of its own**, or
+  `aho-corasick`'s `ascii_case_insensitive` called by the crate: ASCII
+  only, and a direct dependency that the contract's rule "Free of
+  Tessera and of PostgreSQL" does not allow.
 
 ## The replacement
 
@@ -1192,12 +1283,57 @@ right by definition.
      29's pattern over two addresses, and digits among letters, each
      replaced with `[\&]` and `<\1>` too.
      Its patterns are compiled both ways where taken. As its patterns
-     must be taken, a crate that refuses everything cannot pass.
+     must be taken, a crate that refuses everything cannot pass. Under
+     each collation of the worlds of case it also holds lines without
+     regard to case: query 29's pattern in capitals over addresses of
+     both cases, `google` over words of mixed case, `[a-f]`, `[A-F]`
+     and `[^a]` against both cases, `k` and the Kelvin sign, `s` and
+     `ſ`, `i`, `I`, `ı` and `İ`, `é` and `É`, `ǅ` and `[ǅ]` against
+     `ǅ`, `σ`, `ς` and `Σ`, and `wikipedia`, whose literals of every
+     case pass the crate's 64; and `[ǅ-ǅ]`, a written range beyond the
+     crate's ranges, which it refuses, with PostgreSQL's answer kept for
+     the day such ranges are taken;
+   - three **worlds of case**, under three collations whose cases do
+     not depend on the machine: `C`, `pg_c_utf8` and ICU's `und-x-icu`,
+     a file each. Each world's patterns are of the atoms `a`, `A`, `é`,
+     `ſ`, the Kelvin sign, `ǅ`, `σ`, `ς`, `.`, `[a-c]`, `[ǅ]` and
+     `[^A]`: every atom alone, with `?`, `*` or none, inside a group
+     that captures or not, with both anchors and without, 144 patterns;
+     and two atoms of `a`, `ſ` and `ǅ`, each with `*` or none, a group
+     that captures around one or none, with both anchors and without,
+     216 patterns; each compiled without regard to case, with its
+     groups and without them. The strings are the empty one, each of
+     the fifteen characters `a`, `A`, `é`, `É`, `s`, `S`, `ſ`, `k`, the
+     Kelvin sign, `ǅ`, `ǆ`, `Ǆ`, `σ`, `ς` and `Σ`, and every pair of
+     `a`, `A`, `ſ`, `S`, `ǅ` and `ǆ`: 52. For each pattern and string
+     the file holds the bounds of the match and of its groups, asked of
+     `regexp_instr(s COLLATE x, p, 1, 1, end, 'i', group)`, the match
+     alone with the group 0, which the core compiles without its
+     groups, and the string `regexp_replace` returns with `gi` and
+     `[\&]`. It begins with the rows of the cases the crate's tests
+     give the crate, derived from the core (see below): 861 lines and
+     about 170 KB a file.
+
+   The tool has no function of PostgreSQL's mapping of one character to
+   call, so it derives a character's cases from the core by a **probe**:
+   does the character `d` match the pattern of the one character `c`
+   without regard to case, `regexp_like(d COLLATE x, c, 'iq')`, where
+   `q` reads the pattern as a quoted literal, so that a sign of ASCII,
+   as `.`, is the character itself. `d` is one character, so a match is
+   `d` in the core's `allcases(c)`. It asks among the characters it
+   compares and those of ASCII but U+0000, which no `text` holds. Two
+   found are the lower and the upper case; one, that one twice; none,
+   as for `ǅ` when neither `ǆ` nor `Ǆ` is among them, a character of
+   the Private Use Area that no string holds, twice, so that its class
+   matches no character of the strings, as the core's does not; more
+   than two fail the run. A case outside the characters asked about
+   changes no answer, as no string holds it.
 
    The bounds come from `regexp_instr`, converted from characters to
    bytes. The answers are written into files of the crate's tests,
-   some eight megabytes, the world of every match one and a half of
-   them, which Rust tests read with no server. So they
+   some eight and a half megabytes, the world of every match one and a
+   half of them and the worlds of case half a megabyte, which Rust
+   tests read with no server. So they
    also judge the crate's **mutants**, copies of the code with one
    change each, which the tests must catch. A job of CI makes the files
    again on PostgreSQL 18, 19 and master and fails when they differ
@@ -1211,10 +1347,19 @@ right by definition.
    list's strings, for every match from a drawn start, and replaces
    every match from it. Where the crate gives a string up, the matches
    it gave before are compared with PostgreSQL's first ones, and the
-   string is counted. It runs in CI on PostgreSQL 18, 19 and master.
-   Every night it runs on that night's master with larger bounds, and
-   once more with CI's bounds in a database of a collation
-   other than `C`, whose answers must not change. A drawn pattern that
+   string is counted. It compiles half its drawn patterns without
+   regard to case, both ways, its strings with capitals and the letters
+   of the worlds of case, by cases derived by the probe among the
+   characters it compares. It runs in CI on PostgreSQL 18, 19 and
+   master, under the C locale. Every night it runs on that night's
+   master with larger bounds, then with CI's bounds in databases of
+   collations other than `C`: ICU's `en-US` and, by `--libc-locale`,
+   libc's `en_US.UTF-8` and `tr_TR.UTF-8`, which the night's job makes.
+   There the answers with regard to case must not change, and those
+   without it follow each collation's cases; the data of these
+   collations differ between machines, so they are not kept in the
+   corpus. Where `GITHUB_ACTIONS` is set, a locale missing fails the
+   run rather than skip it. A drawn pattern that
    the crate takes and PostgreSQL finds too complex is counted, not
    failed; a pattern at a limit, or one of the list that must be taken,
    must compile in both.
@@ -1232,32 +1377,65 @@ right by definition.
    from the engine" asks, and is itself checked against the corpus.
    Property tests compare the crate with it on patterns and strings
    drawn past the small worlds, long strings over few letters among
-   them, where the divisions run past their budget. It is compiled for
+   them, where the divisions run past their budget; and the reading
+   without regard to case, both ways, for the first match and every
+   match, by tables drawn from those of `C`, of Unicode's simple
+   mappings over the letters of the worlds of case and of a Turkish
+   `i`, over strings with capitals. It is compiled for
    the unit tests and under the feature `model`, off by default and
    outside the public API, which the fuzz target turns on. The mutants
    leave it out, as an oracle is not the code under test.
-4. **Fuzzing.** A fuzz target compiles any text as a pattern, both
-   ways, and walks the patterns taken over any bytes, so that nothing
-   may panic. It searches every match from a drawn start and replaces
-   every match in the two calls a caller makes, checks the first match
-   from the start against the first of every match, and compares them
-   with the model over short strings of valid UTF-8.
+4. **Fuzzing.** A fuzz target compiles any text as a pattern, four
+   ways, with its groups and without them, with regard to case and
+   without it by the table of `C` and by a drawn one, builds `Cases` of
+   drawn rows, which it refuses out of order, and walks the patterns
+   taken over any bytes, so that nothing may panic. It searches every
+   match from a drawn start and replaces every match in the two calls a
+   caller makes, checks the first match from the start against the
+   first of every match, and compares them with the model over short
+   strings of valid UTF-8.
 
 ## The tool
 
-`tools/pg-regex-check`, not published, has three commands. `corpus`
+`tools/pg-regex-check`, not published, has four commands. `corpus`
 writes the files of answers. `compare` compares the crate with a running
-server. `count` counts the cycles and instructions a byte of a batch
+server. `cases` writes to a file the cases of the characters of given
+patterns and of ASCII under a named collation, by the probe of the
+corpus against a running server, for a count over strings no server
+sees. `count` counts the cycles and instructions a byte of a batch
 call, over the strings of a column of a Parquet file or of a file of
 lines. It reads the processor's counters with the crate `pmu`. With
 `--filter` it compiles the patterns without their groups and counts the
-match alone. A count of the first match from the string's start is
+match alone. With `--cases` and such a file it compiles them without
+regard to case by `Regex::with_options`, in each of its modes.
+
+The table `cases` writes must be complete, not complete among some
+strings: a pattern `é` under `pg_c_utf8` needs `É` though no string of
+ASCII asks about it. So for each character `c` it probes the candidates
+`c`, the characters of `lower(c)`, `upper(c)` and `initcap(c)` under
+the collation, and the 127 of ASCII. It takes only the collations whose
+engine's mapping lies among them: those of the C character type, whose
+mapping is ASCII's; the builtin provider, whose `lower`, `upper` and
+`initcap` of `C.UTF-8` are the simple mappings the engine uses, and
+those of `PG_UNICODE_FAST` its full mappings, which hold the simple ones
+among their characters, as `ᾳ` keeps `ᾼ` in its title case alone; ICU's
+root, `und-x-icu`, whose full mappings are Unicode's; and libc, whose
+`lower` and `upper` map each character by the functions the engine
+calls. It refuses every collation of ICU but the root, whose tailored
+full mappings may leave the simple one out. `compare` checks the table
+before its draws, on each release CI runs: the row of `ᾳ` under
+`und-x-icu` and `pg_unicode_fast`, which only `initcap` brings among
+the candidates, and, under the corpus's three collations, the rows of
+the characters of the worlds of case against the cases the corpus
+derives. A count of the first match from the string's start is
 also split by the match: the strings are divided by the answer of
 `find_batch` first, then each part is counted apart, which bounds from
 above what a call that answers only whether a string matches could
 save. Built with its feature `steps`, the tool's `count --steps` gives
-the crate's own count of steps instead, which needs no counters. That
-build refuses to count cycles, as counting steps costs time. `--every`
+the crate's own count of steps instead, which needs no counters, of a
+filter's match alone too. That build refuses to count cycles, as
+counting steps costs time. `--compile` counts the compiling of each
+pattern, with its groups or, with `--filter`, without them. `--every`
 counts every match of each string from `--start`, by the two passes of
 `replace_every`, one that sizes each result and one that writes it, and
 `--start` alone the first match from a start by `find_batch_from`;
@@ -1296,11 +1474,26 @@ margin. Every match of `[^a-z]+` over URLs costs some 44 cycles a byte
 a pass, some 270 cycles a match beyond its bytes, and every match of a
 literal that most strings lack some 2 cycles a byte a pass.
 
+Without regard to case the same tool counted, over 200 000 URLs, the
+same steps a byte as with it for the filters of the words of a path and
+for every run of what is not a letter replaced, and some 1 to 5 per
+cent fewer for query 29's pattern and a piece of a match: the walks are
+the same. The cycles differ where the literals do: the filter of
+`/(?:PHOTO|VIDEO)/` took 1.57 cycles a byte against 1.02, 3.44 against
+1.63 on the strings that match and 1.28 against 0.91 on the others, and
+`PHOTO` 1.07 against 0.79, a search of the literals of every case in
+place of one or two. Query 29's pattern took 0.97 of the cycles of its
+twin with regard to case, the replacement of every match 1.004 and the
+piece 1.009. Compiling took 1.1 to 3.2 times the cycles of the same
+pattern with regard to case, at most some 0.7 million cycles.
+
 ## What we decided not to do
 
-- **Flags, quantifiers that prefer the shortest, back references,
-  classes of the locale.** Left to PostgreSQL; each later form comes
-  with its corpus of answers.
+- **Flags other than `i`, quantifiers that prefer the shortest, back
+  references, classes of the locale, ranges beyond ASCII.** Left to
+  PostgreSQL; each later form comes with its corpus of answers. A class
+  of the locale, or a range beyond ASCII without regard to case, needs
+  more facts of the caller's collation, given as the cases are.
 - **Other functions of PostgreSQL**, such as `regexp_count`,
   `regexp_matches` and `regexp_split_to_table`. The crate gives the
   first match, the matches one after another from a start, their
@@ -1333,9 +1526,10 @@ literal that most strings lack some 2 cycles a byte a pass.
   feature model, and alloc-count for the tests under its cfg.
 - **`crates/pg-regex/README.md`**: the crate's page.
 - **`crates/pg-regex/src/lib.rs`**: the public API, Regex, Matches,
-  and the crate's documentation.
+  Cases and Options, and the crate's documentation.
 - **`crates/pg-regex/src/parse.rs`**: the parser of the forms, its
-  reading without groups, and the limits of counts and of size.
+  reading without groups, its folding by the caller's cases, and the
+  limits of counts and of size.
 - **`crates/pg-regex/src/tree.rs`**: PostgreSQL's tree.
 - **`crates/pg-regex/src/literals.rs`**: the literals and their
   searches.
@@ -1357,18 +1551,20 @@ literal that most strings lack some 2 cycles a byte a pass.
 - **`crates/pg-regex/src/tests.rs`**: the unit tests of the parser, the
   tree and the limits.
 - **`crates/pg-regex/tests/corpus.rs`** and
-  **`crates/pg-regex/tests/corpus/`**: PostgreSQL's answers and the
-  tests that read them.
+  **`crates/pg-regex/tests/corpus/`**: PostgreSQL's answers, the worlds
+  of case among them, and the tests that read them.
 - **`crates/pg-regex/tests/support/corpus.rs`**: the reader of the files
   of answers, shared by the model's tests and the tests of the corpus.
 - **`crates/pg-regex/tests/alloc.rs`**: the test of allocations.
 - **`crates/pg-regex/fuzz/`**: the fuzz target.
-- **`tools/pg-regex-check/`**: the tool of the corpus, the comparison
-  and the count, with the recognizer of the forms, the generator of the
-  worlds, the world of every match and the list written by hand.
+- **`tools/pg-regex-check/`**: the tool of the corpus, the comparison,
+  the cases and the count, with the recognizer of the forms, the
+  generator of the worlds, the world of every match, the worlds of case
+  and their derived cases, and the list written by hand.
 - **`.github/workflows/ci.yml`**, **`.github/workflows/fuzz.yml`** and
   **`.github/workflows/nightly.yml`**: the jobs of the crate alone, of
-  each PostgreSQL version, of fuzzing and of the nights.
+  each PostgreSQL version, of fuzzing and of the nights, the last with
+  the locales of libc it makes for the comparison.
 - **`.github/workflows/mutants.yml`**: the job that runs the mutants of
   a change's lines.
 - **`.cargo/mutants.toml`**: the crate among the packages whose tests
@@ -1387,14 +1583,21 @@ literal that most strings lack some 2 cycles a byte a pass.
   ways where taken, and the patterns refused by one way alone for a
   limit bounded. The world of every match compares the matches, the
   first match of a batch from each start and the strings of
-  `replace_every`.
+  `replace_every`. `the_worlds_of_case` reads the three files of case,
+  compiling each pattern both ways by the file's cases, for the match
+  and the groups, the match alone and the strings replaced; the list
+  written by hand reads its lines without regard to case the same way,
+  and the refusal of `[ǅ-ǅ]`.
 - **`crates/pg-regex/src/model.rs`**: the model against the files of
   answers, of replacements and of the list written by hand, of a match
   and of a test.
 - **`crates/pg-regex/src/properties.rs`**: the crate against the model
   over drawn patterns and strings, of a match, of a test, of every match
   from drawn starts, of the string with every match replaced and of the
-  first match of a batch from a start; a batch against each string
+  first match of a batch from a start; the reading without regard to
+  case, `case_as_the_model_with_groups` and
+  `case_as_the_model_without_groups`, by drawn tables; a batch against
+  each string
   alone within the bound of work, and within budgets from none up to its
   whole work, each string answered as alone and the rest not finished;
   the covered and the checked paths in the same steps; calls refused
@@ -1415,7 +1618,14 @@ literal that most strings lack some 2 cycles a byte a pass.
 - **`crates/pg-regex/src/tests.rs`**: the forms taken, the forms
   refused and their places, both ways, the limits and where the two
   ways part, the time of compiling the
-  largest set of literals, and PostgreSQL's tree.
+  largest set of literals, and PostgreSQL's tree. Without regard to
+  case: `Cases::new` over rows out of order, `cases_ascending`; the
+  folding by the rules of `C`, by Unicode's simple mappings and by a
+  Turkish `i`; `ǅ`, `[ǅ]` and `[ǅ-ǅ]`, the Kelvin sign and `ſ`; a
+  character the rows lack, `a_character_the_rows_lack`; the refusals
+  and the limits the same as with case, both ways, and a pattern of `σ`
+  and `ς` past the bound of memory only without regard to case; and
+  the 64 literals of `google`.
 - The tests beside the modules: in `automata.rs`, the time of finding
   the settled states, in the release build, and a walker refused for
   its memory; in `literals.rs`, the literals taken; in `search.rs`, the
@@ -1427,15 +1637,19 @@ literal that most strings lack some 2 cycles a byte a pass.
   room too short; in `replace.rs`, the replacement, a write given a
   length not its sizing's, and a write past its buffer.
 - **`crates/pg-regex/tests/alloc.rs`**: no allocation in a call, under
-  `--cfg count_allocations`, with a pattern compiled either way, for
-  every match and every replacement too, a string given up and calls
-  stopped by their budget among them.
+  `--cfg count_allocations`, with a pattern compiled any of the four
+  ways, for every match and every replacement too, a string given up
+  and calls stopped by their budget among them.
 - **`crates/pg-regex/fuzz/`**: any text and any bytes, every match from
-  any start, in the fuzz workflow.
+  any start, the four ways to compile and drawn rows of cases, in the
+  fuzz workflow.
 - **`tools/pg-regex-check/`**: the tool's own tests, which
   `make rust-check` runs, with its feature `steps` too. One of them
   checks the list written by hand: every pattern to take is of the
-  forms, and no pattern to refuse is.
+  forms, and no pattern to refuse is. Others read a file of cases back
+  and refuse it out of order, and count a filter's steps without regard
+  to case. `compare` checks the table of `cases` before its draws on
+  each release CI runs, as "The tool" says.
 - CI's job of the crate alone: its tests, the allocations, Clippy over
   the crate with its feature `model`, its documentation with every
   warning an error and its examples, its direct dependencies, a dry run

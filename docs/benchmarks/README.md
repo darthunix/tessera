@@ -7,6 +7,17 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-06, matching without regard to case in batches,
+  `regexp-case-insensitive`](2026-12-06-regexp-case-insensitive/README.md):
+  the family `regexp`'s ten cases of `~*`, `regexp_like`, `regexp_match`
+  and `regexp_replace` with `i` under named collations, their twins with
+  regard to case, the controls and the guards against their base,
+  cycles and instructions, in a first count and a recount after a
+  guard's fix, and one timed run; the machine code of the kernels; and
+  `pg-regex-check count` of the crate alone, in steps at the default
+  budget and in cycles, with regard to case and without it; 0.045 to
+  0.475 of the base's cycles, at most 1.32 of a twin's; Apple M5 Pro,
+  PostgreSQL 19rc2.
 - [2026-12-05, `COPY ... TO` a Parquet file,
   `parquet-copy`](2026-12-05-parquet-copy/README.md): the family
   `copy`, thirteen cases of eight to 60 columns, to Parquet against the

@@ -1,0 +1,383 @@
+SET
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 313
+   Input Rows: 19873
+   Gathered Rows: 19861
+   Kernel Calls: 313
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=19873.00 loops=1)
+         Batch Filter: ((bench_regexp.u)::text ~ '/(?:photo|video)/'::text)
+         Rows Removed by Batch Filter: 180127
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 19873
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: u
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 5859
+   Input Rows: 200000
+   Gathered Rows: 12
+   Kernel Calls: 5859
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=200000.00 loops=1)
+         Batch Filter: regexp_like((bench_regexp.u)::text, '^https?://(?:www\.)?([^/]+)/.*$'::text)
+         Rows Removed by Batch Filter: 0
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 200000
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: u
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 20
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual rows=20.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual rows=20.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 20
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+(27 rows)
+
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 313
+   Input Rows: 19873
+   Gathered Rows: 19861
+   Kernel Calls: 313
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=19873.00 loops=1)
+         Batch Filter: ((bench_regexp.u)::text ~* '/(?:PHOTO|VIDEO)/'::text)
+         Rows Removed by Batch Filter: 180127
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 19873
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: u
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 5859
+   Input Rows: 200000
+   Gathered Rows: 12
+   Kernel Calls: 5859
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=200000.00 loops=1)
+         Batch Filter: regexp_like((bench_regexp.u)::text, '^HTTPS?://(?:WWW\.)?([^/]+)/.*$'::text, 'i'::text)
+         Rows Removed by Batch Filter: 0
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 200000
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: u
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 20
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual rows=20.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual rows=20.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)'::text, 'i'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)'::text, 'i'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 20
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)'::text, 'i'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+(27 rows)
+
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 449
+   Input Rows: 28612
+   Gathered Rows: 28599
+   Kernel Calls: 449
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=28612.00 loops=1)
+         Batch Filter: ((bench_regexp.u)::text ~* 'PHOTO'::text)
+         Rows Removed by Batch Filter: 171388
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 28612
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: u
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 449
+   Input Rows: 28612
+   Gathered Rows: 28599
+   Kernel Calls: 449
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=28612.00 loops=1)
+         Batch Filter: ((bench_regexp.u)::text ~ 'photo'::text)
+         Rows Removed by Batch Filter: 171388
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 28612
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: u
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 313
+   Input Rows: 19873
+   Gathered Rows: 19861
+   Kernel Calls: 313
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=19873.00 loops=1)
+         Batch Filter: ((bench_regexp.u)::text ~* '/(?:PHOTO|VIDEO)/'::text)
+         Rows Removed by Batch Filter: 180127
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 19873
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: u
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1161
+   Input Rows: 33330
+   Gathered Rows: 32
+   Kernel Calls: 1161
+   ->  Custom Scan (TessFilter) on public.bench_regexp_cases (actual rows=33330.00 loops=1)
+         Batch Filter: ((bench_regexp_cases.v)::text ~* 'ſite1'::text)
+         Rows Removed by Batch Filter: 166670
+         Input Batches: 5219
+         Input Rows: 200000
+         Output Rows: 33330
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp_cases (actual rows=200000.00 loops=1)
+               Output: v
+               Batch Size: 64
+               Batches: 5219
+               Pages: 2610
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1161
+   Input Rows: 33329
+   Gathered Rows: 31
+   Kernel Calls: 1161
+   ->  Custom Scan (TessFilter) on public.bench_regexp_cases (actual rows=33329.00 loops=1)
+         Batch Filter: ((bench_regexp_cases.v)::text ~* 'Site1'::text)
+         Rows Removed by Batch Filter: 166671
+         Input Batches: 5219
+         Input Rows: 200000
+         Output Rows: 33329
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp_cases (actual rows=200000.00 loops=1)
+               Output: v
+               Batch Size: 64
+               Batches: 5219
+               Pages: 2610
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+SET
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=19873.00 loops=1)
+         Output: u, x
+         Filter: ((bench_regexp.u)::text ~ '/(?:photo|video)/'::text)
+         Rows Removed by Filter: 180127
+(6 rows)
+
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: u, x
+         Filter: regexp_like((bench_regexp.u)::text, '^https?://(?:www\.)?([^/]+)/.*$'::text)
+(5 rows)
+
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  HashAggregate (actual rows=20.00 loops=1)
+         Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]), NULL::bigint
+         Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+         Batches: 1  Memory Usage: 2081kB
+         ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([a-z]+)'::text))[2]
+(8 rows)
+
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=19873.00 loops=1)
+         Output: u, x
+         Filter: ((bench_regexp.u)::text ~* '/(?:PHOTO|VIDEO)/'::text)
+         Rows Removed by Filter: 180127
+(6 rows)
+
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: u, x
+         Filter: regexp_like((bench_regexp.u)::text, '^HTTPS?://(?:WWW\.)?([^/]+)/.*$'::text, 'i'::text)
+(5 rows)
+
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  HashAggregate (actual rows=20.00 loops=1)
+         Output: ((regexp_match((bench_regexp.u)::text, '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)'::text, 'i'::text))[2]), NULL::bigint
+         Group Key: (regexp_match((bench_regexp.u)::text, '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)'::text, 'i'::text))[2]
+         Batches: 1  Memory Usage: 2081kB
+         ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: (regexp_match((bench_regexp.u)::text, '^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+)'::text, 'i'::text))[2]
+(8 rows)
+
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=28612.00 loops=1)
+         Output: u, x
+         Filter: ((bench_regexp.u)::text ~* 'PHOTO'::text)
+         Rows Removed by Filter: 171388
+(6 rows)
+
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=28612.00 loops=1)
+         Output: u, x
+         Filter: ((bench_regexp.u)::text ~ 'photo'::text)
+         Rows Removed by Filter: 171388
+(6 rows)
+
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=19873.00 loops=1)
+         Output: u, x
+         Filter: ((bench_regexp.u)::text ~* '/(?:PHOTO|VIDEO)/'::text)
+         Rows Removed by Filter: 180127
+(6 rows)
+
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp_cases (actual rows=33330.00 loops=1)
+         Output: v
+         Filter: ((bench_regexp_cases.v)::text ~* 'ſite1'::text)
+         Rows Removed by Filter: 166670
+(6 rows)
+
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp_cases (actual rows=33329.00 loops=1)
+         Output: v
+         Filter: ((bench_regexp_cases.v)::text ~* 'Site1'::text)
+         Rows Removed by Filter: 166671
+(6 rows)
+
