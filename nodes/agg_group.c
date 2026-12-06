@@ -985,9 +985,10 @@ floor_rescan(TessAggState *state)
 
 /*
  * The first pass begins: the table of the rows so far dropped, the
- * filters made for the groups the share foretells, the table made anew
- * for the sample, the input read again. The filter of keys met twice only
- * where the table foretells a floor of 1: past it, the counters answer.
+ * filter made for the groups the share foretells, the table made anew
+ * for the sample, the input read again. One filter: of keys met twice
+ * where the table foretells a floor of 1, of counters past it, as each
+ * add of a filter costs a row as much as a pass's read of its keys.
  */
 static void
 floor_first(TessAggState *state, uint64 groups)
@@ -1011,12 +1012,15 @@ floor_first(TessAggState *state, uint64 groups)
 													 "TessAgg floor filters",
 													 ALLOCSET_DEFAULT_SIZES);
 	floor_free(state);
-	check(state, state->kernels->counts_counters_bytes(Min(AGG_FLOOR_COUNTERS_MOST, limit / 8),
-													   &bytes, &state->status));
-	state->floor_counters = MemoryContextAllocAligned(state->floor_context, bytes, 64,
-													  MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-	state->floor_counter_bytes = bytes;
-	if (twice)
+	if (!twice)
+	{
+		check(state, state->kernels->counts_counters_bytes(Min(AGG_FLOOR_COUNTERS_MOST, limit / 8),
+														   &bytes, &state->status));
+		state->floor_counters = MemoryContextAllocAligned(state->floor_context, bytes, 64,
+														  MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+		state->floor_counter_bytes = bytes;
+	}
+	else
 	{
 		Size		words;
 
@@ -1060,12 +1064,14 @@ floor_watch(TessAggState *state)
 	floor_first(state, stats.records);
 }
 
-/* The rows' hashes widened for the filters, for the rows of rows. */
+/*
+ * The rows' hashes widened for the filters: every row's, in a loop the
+ * compiler widens, as a walk of the selected rows costs more than the
+ * copy; the filters read the selected ones alone.
+ */
 static void
-floor_widen(TessAggState *state, int nrows, const TessRowMask *rows)
+floor_widen(TessAggState *state, int nrows)
 {
-	int			row = -1;
-
 	if (state->floor_hash_rows < nrows)
 	{
 		MemoryContext query = state->css.ss.ps.state->es_query_cxt;
@@ -1079,7 +1085,7 @@ floor_widen(TessAggState *state, int nrows, const TessRowMask *rows)
 													sizeof(uint64) * tess_row_mask_word_count(nrows));
 		state->floor_hash_rows = nrows;
 	}
-	while ((row = tess_row_mask_next(rows, row)) >= 0)
+	for (int row = 0; row < nrows; row++)
 		state->floor_hashes[row] = state->hashes[row];
 }
 
@@ -1096,7 +1102,6 @@ floor_first_batch(TessAggState *state, TessBatch *batch)
 	TessRowMask valid;
 	TessRowMask pending;
 	TessRowMask inserted;
-	int			row = -1;
 
 	reserve_rows(state, nrows);
 	memset(state->valid_bits, 0, sizeof(uint64) * nwords);
@@ -1124,20 +1129,32 @@ floor_first_batch(TessAggState *state, TessBatch *batch)
 		state->table_keys[key].column = column;
 		state->table_keys[key].prepared = NULL;
 	}
-	floor_widen(state, nrows, &valid);
-	check(state, state->kernels->counts_add_counters(state->floor_counters,
-													 state->floor_counter_bytes,
-													 state->floor_hashes, &valid,
-													 &state->status));
+	floor_widen(state, nrows);
+	if (state->floor_counters != NULL)
+		check(state, state->kernels->counts_add_counters(state->floor_counters,
+														 state->floor_counter_bytes,
+														 state->floor_hashes, &valid,
+														 &state->status));
 	if (state->floor_twice != NULL)
 		check(state, state->kernels->counts_add_twice(state->floor_twice,
 													  state->floor_twice_words,
 													  state->floor_hashes, &valid,
 													  &state->status));
-	/* The sample: the keys whose mixed hash has its top bits clear. */
-	while ((row = tess_row_mask_next(&valid, row)) >= 0)
-		if (murmurhash64((uint64) state->hashes[row]) >> AGG_FLOOR_SAMPLE_SHIFT == 0)
-			state->pending_bits[row / 64] |= UINT64CONST(1) << (row % 64);
+	/*
+	 * The sample: the keys whose mixed hash has its top bits clear, a word
+	 * of rows at a time, every row's, then those of valid kept.
+	 */
+	for (int word = 0; word < nwords; word++)
+	{
+		int			first = word * 64;
+		int			count = Min(64, nrows - first);
+		uint64		bits = 0;
+
+		for (int bit = 0; bit < count; bit++)
+			bits |= (uint64) (murmurhash64(state->floor_hashes[first + bit]) >>
+							  AGG_FLOOR_SAMPLE_SHIFT == 0) << bit;
+		state->pending_bits[word] = bits & state->valid_bits[word];
+	}
 	if (tess_row_mask_count(&pending) == 0)
 		return;
 	memcpy(state->floor_kept_bits, state->pending_bits, sizeof(uint64) * nwords);
@@ -1190,7 +1207,7 @@ floor_second(TessAggState *state)
 	}
 	/* The rows a counter holds of other keys on average. */
 	load = 2 * state->floor_rows / Max(state->floor_counter_bytes, 1);
-	state->floor_counters_used = state->floor > 1 &&
+	state->floor_counters_used = state->floor_counters != NULL && state->floor > 1 &&
 		(uint64) state->floor >= AGG_FLOOR_LOAD_FACTOR * Max(load, 1);
 	state->floor_twice_used = state->floor_twice != NULL && state->floor > 1;
 	create_table_for(state, Max(stats.records, (uint64) state->floor_bound) * 2);
@@ -1218,7 +1235,7 @@ floor_drop(TessAggState *state, int nrows, TessRowMask *valid)
 	int			nwords = tess_row_mask_word_count(nrows);
 	TessRowMask kept;
 
-	floor_widen(state, nrows, valid);
+	floor_widen(state, nrows);
 	memcpy(state->floor_kept_bits, valid->bits, sizeof(uint64) * nwords);
 	kept = (TessRowMask) {nrows, state->floor_kept_bits};
 	if (state->floor_counters_used)

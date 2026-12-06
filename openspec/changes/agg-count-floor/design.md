@@ -53,13 +53,14 @@ understate them.
                    the rows read, drop the table and rescan the input
   2. first pass    keys only:
                      each row's hash of its keys' values
-                       ──▶ counters: add       twice: add
+                       ──▶ one filter: add (twice where the table
+                           foretells a floor of 1, counters else)
                      rows whose hash is sampled, 1 in 128
                        ──▶ the node's table, counting rows
                    floor = the n-th greatest count of the sample
                    (1 and the count the only key: 2, with n fillers)
                    drop the sample, rescan the input
-  3. second pass   each row's hash ──▶ the filters the floor needs
+  3. second pass   each row's hash ──▶ the filter, if the floor needs it
                    below the floor: the row is dropped
                    the rest: today's grouping, dictionaries, arguments
 ```
@@ -108,12 +109,11 @@ second array: its first add set them in the first, and bits are never
 cleared. A key of one row is marked only where other keys set its
 bits first, one or two in a hundred at 16 bits a key in each array.
 
-The second pass keeps a row where every filter it consults admits the
+The second pass keeps a row where the filter it consults admits the
 floor: the second filter, for a floor of 2 or more, that the key is
 marked; the counters, where the floor is at least four times their
-load, that the estimate reaches it. Both answers can only overstate,
-so a row both admit may be kept and a row either refuses has fewer
-rows than the floor. The four is a candidate for the count.
+load, that the estimate reaches it. Either answer can only overstate,
+so a row it refuses has fewer rows than the floor.
 
 The counters are bytes and stop at 255; a floor past 255 is taken as
 255, and a counter at 255 stands for 255 or more. The counters take
@@ -128,19 +128,28 @@ The second filter costs more than the counters, as it is larger:
 on one core of the M5 Pro an add takes 31 cycles a row and a probe 30
 at the 512 MB of Q33's 100 M keys, 28 and 26 at 128 MB, against 12 for
 either on 32 MB of counters (run `compare-McwaTc`; the asks of a
-batch's blocks save some 30 per cent of each). So the first pass adds
-to the second filter only where the table at the switch foretells a
-low floor: where the n-th greatest count among its groups is 1. Its
-counts are exact counts of a part of the input, so a count of 2 or
-more there is a floor of 2 or more for the whole, and most often far
-more, which the counters answer. Where the guess is wrong and the floor
-comes out low without the second filter, the counters drop fewer rows,
-and the answer is the same.
+batch's blocks save some 30 per cent of each). So the first pass keeps
+one filter, chosen by the table at the switch: the second filter where
+the n-th greatest count among its groups is 1, which foretells a low
+floor, and the counters otherwise. The table's counts are exact counts
+of a part of the input, so a count of 2 or more there is a floor of 2
+or more for the whole, and most often far more, which the counters
+answer. Where the guess is wrong, the filter kept drops fewer rows:
+the counters none under a floor of 2, the second filter only the keys
+of one row under a higher floor; and the answer is the same.
 
 - **Refused: one filter of counters large enough for a floor of 2.**
   deltax keeps eight counters a row for its Q32, a gigabyte over 100 M
   rows, to mark 3.3 per cent of the keys of one row; the bits mark
   fewer in half the memory.
+- **Refused: both filters where the floor is foretold low.** The
+  counters' adds then serve no probe: Q33's floor of 2 is below four
+  times their load, so its second pass never reads them, and their
+  adds took 6 per cent of its samples (`profiles.txt` of the record).
+- **Refused: 8 MB of counters.** Q16 took 8.12 G cycles against 8.39
+  at 32 MB (run `clickbench-CgRN0B`), 3 per cent fewer, but the
+  counters answer a floor of 255, at four times their load, over 250 M
+  rows at 8 MB and over a thousand million at 32 MB.
 
 ### Fillers where the floor is 1
 
@@ -202,12 +211,11 @@ b it drops the table and its dictionaries and takes the two passes;
 below the bar, or with no bound given, it goes on as today, and never
 checks again. A grouping of few groups pays nothing. A grouping that
 switches pays the rows it read before the switch once more. s and b
-are constants, set by the count of the measurement plan: deltax took
-the two passes where the groups are at least an eighth of the rows for
-a key of strings, and nine tenths for keys of integers. The first
-candidates are s = 1/64 and b = 1/8. Tied to `hash_mem`, the switch is
-reached by the suites and the random queries under a small
-`work_mem`, as the spill is.
+are constants, set by the count of the measurement plan at s = 1/64
+and b = 1/8: deltax took the two passes where the groups are at least
+an eighth of the rows for a key of strings, and nine tenths for keys
+of integers. Tied to `hash_mem`, the switch is reached by the suites
+and the random queries under a small `work_mem`, as the spill is.
 
 - **Refused: the planner's estimate.** It would gate the queries the
   change is for on statistics a Parquet table often lacks.
@@ -216,6 +224,12 @@ reached by the suites and the random queries under a small
 - **Refused: the filters during the first, normal pass.** They would
   cost every grouping under a bound an add a row, and the rows before
   the switch must be read again in any case.
+- **Refused: b = 1/16.** It takes in Q36, keyed by `ClientIP` and three
+  expressions of it, whose groups are a tenth of the rows where it
+  switches. Its floor came out at 2250, which the counters take as
+  255; 27 M of its 100 M rows passed, in groups of hundreds of rows,
+  and the query took 14.78 G cycles against 13.15 in one pass (run
+  `clickbench-8ABA1s`). A floor past 255 would drop more of them.
 
 ### The input is read again
 
@@ -231,6 +245,17 @@ the same rows on a rescan. A Parquet file replaced while the query
 runs is found at the next pass, as a rescan finds it now, by the error
 of a changed file: a single pass would have read the old file to its
 end.
+
+A pass also reads the columns of the clauses below the node, for every
+row. Q31 and Q32 group by words, but under `SearchPhrase <> ''`: each
+pass decompressed and compared the strings again. The floor left 0.2
+and 1.5 per cent of their filtered rows, and still the queries took
+18.67 and 19.47 G cycles against 14.11 and 16.53 in one pass (runs
+`clickbench-29uPUx`, `clickbench-p8yqQn`); their profiles show the
+reads of `SearchPhrase` first, the filters at 5 per cent. So the node
+takes the passes only where every column the clauses read has a fixed
+length, as a key must be a word: a value of variable length, a string
+or a `numeric`, costs a pass more than the groups it drops save.
 
 ### When the passes keep the core's answer
 
@@ -291,6 +316,17 @@ table's probes are. They are in the node's memory and counted in
   "never below the adds" and "a key added twice is marked" are short
   there.
 
+The node hands the filters the hashes of a batch widened to 64 bits,
+and chooses the sample by them. It widens every row's hash and tests
+every row for the sample in plain loops, which the compiler widens,
+and keeps the selected rows by their mask after.
+
+- **Refused: a walk of the selected rows, row by row.** It was a fifth
+  of Q16's samples; the plain loops took Q16 from 10.91 to 8.39 G
+  cycles, and Q33 from 27.95 to 23.79 with one filter (runs
+  `clickbench-rCvKWA` and `clickbench-t2yCdA`, `clickbench-vc8aZQ` and
+  `clickbench-q3yPBm`).
+
 ### What EXPLAIN shows
 
 Under `ANALYZE`, a node that took the two passes shows `Count Floor`,
@@ -303,7 +339,8 @@ filter. A node that did not switch shows neither.
 - **The keys read twice, and the filters touched, may cost more than
   the table saves.** The second filter of Q33 is 512 MB, past the
   caches: a row costs a miss in each pass, which the asks of a batch
-  must hide. The measurement counts both before any code of the node.
+  must hide. After the count, its add and probe are a third of Q33's
+  samples, and the counters' a quarter of Q16's.
 - **A floor of 1 with a further key of the sort drops nothing.** Both
   passes are then paid for today's grouping. The share of groups to
   rows makes this rare among the queries switched, and the count shows
@@ -313,8 +350,9 @@ filter. A node that did not switch shows neither.
   is many more than n for any usual n.
 - **The hash mixed twice a row.** Each add and probe mixes a row's hash
   once to ask memory for its block and again to use it; reusing the
-  first would save some instructions a row, which the filters' count
-  of step 1 holds. Left for the count of step 2.
+  first would save some instructions a row. The count of step 2 found
+  the filters' time in their misses, not their instructions, and left
+  it.
 - **A sample that would spill.** It holds a 128th of the groups. If it
   would pass `hash_mem` the node gives up the floor and groups as
   today from a rescan.
@@ -353,3 +391,20 @@ machine checked idle and the maintainer asked first.
    the bar of no loss past noise where the node does not switch. R,
    s, b and the factor of the counters' load are set from these
    counts, with every value tried named in the design.
+
+   Counted on 2026-12-06, the record `2026-12-06-agg-count-floor`:
+   origin/main and the branch in turns, a query a run, pg_duckdb
+   beside, over Q9 to Q17, Q19 and Q31 to Q41. Where the node does not
+   switch the branch took 0.990 to 1.015 of the base's cycles, its
+   instructions within 0.3 per cent. The values tried are named above,
+   with their runs; the factor four of the counters' load was kept
+   untried, as no floor counted lay within four times the load. The
+   build kept, base and branch again in one
+   session, in G cycles:
+   - Q16: 11.32 against 8.39, 0.741; pg_duckdb 6.83
+   - Q33: 61.25 against 23.86, 0.390; pg_duckdb 32.62
+   - Q31, Q32: 1.003 and 1.000, one pass
+   - Q36: 1.001 and 1.011 in two rounds, one pass
+
+   The base's Q33 took 67.34 in the first session and 61.25 in the
+   second: a table of 12.92 GB moves with the memory it is given.

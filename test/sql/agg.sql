@@ -1753,6 +1753,14 @@ SELECT q, agg_floor(q), agg_same(q) FROM (VALUES
     ($$SELECT k, sum(s), count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 3 DESC, 1 LIMIT 5$$),
     ($$SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 OFFSET 189990$$),
     ($$SELECT k % 100, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$)) AS cases (q);
+-- A clause over a column of variable length, read again in each pass:
+-- one pass; the same grouping under a clause over its key: a floor.
+CREATE TABLE agg_top_text WITH (autovacuum_enabled = off) AS
+SELECT k, k::text AS t FROM agg_top;
+ANALYZE agg_top_text;
+SELECT q, agg_floor(q), agg_same(q) FROM (VALUES
+    ($$SELECT k, count(*) FROM agg_top_text WHERE t <> '' GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*) FROM agg_top_text WHERE k <> -1 GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$)) AS cases (q);
 -- The errors of a small group a floor would drop: a sum of float8 past
 -- its range, an argument and an output that divide by zero.
 INSERT INTO agg_top VALUES (777777, 1, 1, '2020-01-01', true, 1e308),
@@ -1787,7 +1795,7 @@ RESET tessera.scan_parallel_setup_cost;
 RESET tessera.scan_worker_page_cost;
 RESET parallel_tuple_cost;
 RESET work_mem;
-DROP TABLE agg_top, agg_ties, agg_wide, agg_ones, agg_many_keys;
+DROP TABLE agg_top, agg_top_text, agg_ties, agg_wide, agg_ones, agg_many_keys;
 DROP FUNCTION agg_floor(text);
 DROP FUNCTION agg_many_list(int, bool);
 DROP TABLE agg_fold;
