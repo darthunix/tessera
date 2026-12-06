@@ -337,14 +337,25 @@ blocks, the second after `crosscheck-limit-ties`.
 ### regexp-class-escapes
 
 The class escapes `\d`, `\s` and `\w`, and the named classes such as
-`[[:alpha:]]`, under every deterministic collation.
+`[[:alpha:]]`, under every deterministic collation; it is the change
+`regexp-class-escapes`.
 
 - **What:** The crate takes `\d`, `\s`, `\w` and their negations `\D`,
   `\S` and `\W`, alone and inside a bracket expression, as `[\w.-]`,
   and the named classes of a bracket expression, as `[[:alpha:]]`,
   `[^[:alnum:]]` and `[[:space:]]`, under every deterministic
   collation, each class holding the characters the core's rules give it
-  under the call's collation.
+  under the call's collation. Tessera builds the characters of each
+  class a pattern names, by the core's own test of one character under
+  the entry's collation, for the entry while it compiles, and gives
+  them to the crate as `Classes`; the C API takes them in later fields
+  of `TessRegexCollation`. On PostgreSQL 18, which keeps its tests
+  static, Tessera copies them for the C character type, the builtin
+  provider and libc; ICU there is left to the core. The crate builds a
+  backward automaton shrunk where it stays small unshrunk, and refuses
+  before any automaton a pattern whose size, each class counted as its
+  ranges, passes a limit the change's gate calibrates on PostgreSQL's
+  own classes.
 - **Why:** Asked by the maintainer on 2026-12-03, with the seven
   entries after it, as forms of everyday queries that the crate
   refuses: the core compiled every example of the eight, and the crate
@@ -355,36 +366,18 @@ The class escapes `\d`, `\s` and `\w`, and the named classes such as
   '\d+')`.
 - **Known:** Where the collation's `LC_CTYPE` is `C` or `POSIX`, the
   core's classes hold ASCII characters alone (`regc_pg_locale.c`).
-  Under any other collation, as `C.UTF-8` or `en_US.UTF-8`, they follow
-  the collation's provider, and `\w` may take letters beyond ASCII. The
-  contract's rule "PostgreSQL's answer or a refusal" holds under every
-  deterministic collation. The maintainer chose on 2026-12-03 that the
-  crate takes these forms under every deterministic collation, not
-  under `C` and `POSIX` alone: Tessera builds once for a collation, by
-  the core's own test of a character's class, the set of characters of
-  each class, and gives the sets to the crate with the pattern. That
-  changes the crate's API, after the diagnosis of `pg-regex-boundary`
-  as for `pg-regex-test-call`; whether the core lets an extension test
-  a character's class under a collation is to be found first.
-  `regexp-case-insensitive` built what the classes build on, as the
-  maintainer chose on 2026-12-03 for whichever came first: the one
-  place in `kernels/regexp.c` that reaches a collation's rules of
-  characters, `regex_cases`, over the entry's `pg_locale_t`, with its
-  split between PostgreSQL 18, where it copies the core's strategies of
-  case and leaves ICU to the core, and 19 and later, where it calls
-  `pg_towlower` and `pg_towupper`; the description of a collation's
-  facts in the C API, `TessRegexCollation` of `tessera/text.h`, a
-  struct with its size first, whose later fields take the sets of the
-  classes beside the table of cases; and the crate's `Options`, which
-  takes a type of the sets beside `Cases`, borrowed while compiling.
-  The sets differ in shape from the cases, ranges over all the
-  characters a class holds, so they are built and bounded by this
-  change; on PostgreSQL 18 a class's test under ICU meets the same
-  limit as its cases. The family `regexp` has two guards,
+  Under any other collation they follow the collation's provider, and a
+  class of letters holds hundreds of ranges of Unicode, whose automata
+  pass the crate's bounds or its tenth of a second in some shapes: the
+  core computes the patterns the crate's bounds and its measure refuse,
+  as the e-mail `(\w+)@(\w+)\.(\w+)` with its groups and long bounded
+  repetitions of a class of letters. The sets live in the call's memory
+  while an entry compiles; sets kept for a collation in the cache, which
+  change the rule "Kept memory within a bound" first, come only if the
+  change's count asks them. The family `regexp` has two guards,
   `guard_refused` and `guard_filter_refused`, whose patterns use `\d`
   because the crate refuses it; the change gives them a form still
-  refused. The forecast of pg-regex's contract names the characters of
-  each class among the facts of a collation `Options` carries.
+  refused.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
