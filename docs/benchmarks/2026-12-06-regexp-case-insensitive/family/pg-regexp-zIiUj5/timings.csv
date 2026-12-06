@@ -1,0 +1,13 @@
+test,mode,run,reading,disk,plan
+regexp_g_path,on,1,1246804253,0,TessAgg(TessHeapScan on bench_regexp)
+regexp_g_path,on,2,1241068675,0,TessAgg(TessHeapScan on bench_regexp)
+regexp_g_path,on,3,1240887050,0,TessAgg(TessHeapScan on bench_regexp)
+regexp_g_path,off,1,2594274519,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+regexp_g_path,off,2,2606067068,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+regexp_g_path,off,3,2589102575,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+regexp_match_piece,on,1,122687814,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp))))
+regexp_match_piece,on,2,122643988,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp))))
+regexp_match_piece,on,3,122502813,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp))))
+regexp_match_piece,off,1,2696776488,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp))
+regexp_match_piece,off,2,2694863409,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp))
+regexp_match_piece,off,3,2698127337,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp))

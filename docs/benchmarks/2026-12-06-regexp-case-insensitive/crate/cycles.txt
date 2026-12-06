@@ -1,0 +1,182 @@
+== --lines --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern /(?:PHOTO|VIDEO)/ --pattern ^HTTPS?://(?:WWW\.)?([^/]+)/.*$ --pattern PHOTO /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget, without regard to case under C; the medians of 5 readings after one
+"/(?:PHOTO|VIDEO)/" as a filter:
+  match          1.57 cycles and   9.31 instructions a byte,   115.5 cycles and   682.6 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     2.9 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 19873 strings of 1458643 bytes match, 180127 of 13211769 do not
+  matching       3.44 cycles and  21.87 instructions a byte,   252.3 cycles and  1605.1 instructions a string
+  bound          0.34 cycles and   2.17 instructions a byte,    25.1 cycles and   159.5 instructions a string
+  not matching   1.28 cycles and   7.92 instructions a byte,    93.6 cycles and   580.8 instructions a string
+  the call's readings, cycles a byte: 1.57 (cores Some(14) to Some(13)), 1.60 (cores Some(13) to Some(15)), 1.57 (cores Some(15) to Some(12)), 1.58 (cores Some(12) to Some(17)), 1.57 (cores Some(17) to Some(16)); 0 blocks run again
+"^HTTPS?://(?:WWW\\.)?([^/]+)/.*$" as a filter:
+  match          1.40 cycles and   7.26 instructions a byte,   102.4 cycles and   532.6 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     2.9 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       1.38 cycles and   7.26 instructions a byte,   101.2 cycles and   532.6 instructions a string
+  bound          1.38 cycles and   7.26 instructions a byte,   101.2 cycles and   532.6 instructions a string
+  the call's readings, cycles a byte: 1.37 (cores Some(12) to Some(12)), 1.42 (cores Some(12) to Some(14)), 1.39 (cores Some(14) to Some(16)), 1.40 (cores Some(16) to Some(13)), 1.40 (cores Some(13) to Some(17)); 0 blocks run again
+"PHOTO" as a filter:
+  match          1.07 cycles and   6.76 instructions a byte,    78.2 cycles and   496.0 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     2.9 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 28612 strings of 2100719 bytes match, 171388 of 12569693 do not
+  matching       2.70 cycles and  15.56 instructions a byte,   198.6 cycles and  1142.5 instructions a string
+  bound          0.39 cycles and   2.23 instructions a byte,    28.4 cycles and   163.4 instructions a string
+  not matching   0.79 cycles and   5.29 instructions a byte,    57.6 cycles and   388.0 instructions a string
+  the call's readings, cycles a byte: 1.06 (cores Some(16) to Some(15)), 1.07 (cores Some(15) to Some(13)), 1.07 (cores Some(13) to Some(14)), 1.07 (cores Some(14) to Some(16)), 1.06 (cores Some(16) to Some(15)); 0 blocks run again
+exit 0
+== --lines --filter --pattern /(?:photo|video)/ --pattern ^https?://(?:www\.)?([^/]+)/.*$ --pattern photo /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget; the medians of 5 readings after one
+"/(?:photo|video)/" as a filter:
+  match          1.02 cycles and   5.66 instructions a byte,    74.6 cycles and   415.3 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     2.9 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 19873 strings of 1458643 bytes match, 180127 of 13211769 do not
+  matching       1.63 cycles and   8.11 instructions a byte,   119.6 cycles and   595.0 instructions a string
+  bound          0.16 cycles and   0.81 instructions a byte,    11.9 cycles and    59.1 instructions a string
+  not matching   0.91 cycles and   5.39 instructions a byte,    66.4 cycles and   395.5 instructions a string
+  the call's readings, cycles a byte: 1.02 (cores Some(17) to Some(15)), 1.02 (cores Some(15) to Some(13)), 1.02 (cores Some(13) to Some(16)), 1.02 (cores Some(16) to Some(14)), 1.01 (cores Some(14) to Some(15)); 0 blocks run again
+"^https?://(?:www\\.)?([^/]+)/.*$" as a filter:
+  match          1.44 cycles and   7.36 instructions a byte,   105.5 cycles and   540.1 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       1.41 cycles and   7.36 instructions a byte,   103.8 cycles and   540.1 instructions a string
+  bound          1.41 cycles and   7.36 instructions a byte,   103.8 cycles and   540.1 instructions a string
+  the call's readings, cycles a byte: 1.45 (cores Some(13) to Some(16)), 1.43 (cores Some(16) to Some(15)), 1.46 (cores Some(15) to Some(17)), 1.43 (cores Some(17) to Some(12)), 1.44 (cores Some(12) to Some(13)); 0 blocks run again
+"photo" as a filter:
+  match          0.79 cycles and   4.48 instructions a byte,    57.8 cycles and   328.8 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     2.9 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 28612 strings of 2100719 bytes match, 171388 of 12569693 do not
+  matching       1.37 cycles and   6.98 instructions a byte,   100.2 cycles and   512.5 instructions a string
+  bound          0.20 cycles and   1.00 instructions a byte,    14.3 cycles and    73.3 instructions a string
+  not matching   0.68 cycles and   4.07 instructions a byte,    49.7 cycles and   298.2 instructions a string
+  the call's readings, cycles a byte: 0.79 (cores Some(15) to Some(17)), 0.79 (cores Some(17) to Some(16)), 0.79 (cores Some(16) to Some(13)), 0.80 (cores Some(13) to Some(14)), 0.79 (cores Some(14) to Some(15)); 0 blocks run again
+exit 0
+== --lines --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/cutf8.txt --pattern /(?:PHOTO|VIDEO)/ /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget, without regard to case under pg_c_utf8; the medians of 5 readings after one
+"/(?:PHOTO|VIDEO)/" as a filter:
+  match          1.56 cycles and   9.31 instructions a byte,   114.2 cycles and   682.6 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     3.1 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 19873 strings of 1458643 bytes match, 180127 of 13211769 do not
+  matching       3.35 cycles and  21.87 instructions a byte,   246.2 cycles and  1605.1 instructions a string
+  bound          0.33 cycles and   2.17 instructions a byte,    24.5 cycles and   159.5 instructions a string
+  not matching   1.27 cycles and   7.92 instructions a byte,    93.1 cycles and   580.8 instructions a string
+  the call's readings, cycles a byte: 1.56 (cores Some(12) to Some(16)), 1.57 (cores Some(16) to Some(17)), 1.56 (cores Some(17) to Some(15)), 1.55 (cores Some(15) to Some(14)), 1.56 (cores Some(14) to Some(12)); 0 blocks run again
+exit 0
+== --lines --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/cutf8.txt --pattern ſite1 --pattern Site1 /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/v.txt
+200000 strings of 14720412 bytes, 73.6 on average, in batches of 64, no budget, without regard to case under pg_c_utf8; the medians of 5 readings after one
+"ſite1" as a filter:
+  match          1.57 cycles and   9.15 instructions a byte,   115.8 cycles and   673.5 instructions a string
+  the reads      0.05 cycles and   0.04 instructions a byte,     3.5 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 33330 strings of 2458694 bytes match, 166670 of 12261718 do not
+  matching       1.39 cycles and   9.38 instructions a byte,   102.7 cycles and   691.8 instructions a string
+  bound          0.23 cycles and   1.57 instructions a byte,    17.1 cycles and   115.3 instructions a string
+  not matching   1.63 cycles and   9.10 instructions a byte,   120.2 cycles and   669.5 instructions a string
+  the call's readings, cycles a byte: 1.59 (cores Some(15) to Some(17)), 1.58 (cores Some(17) to Some(14)), 1.57 (cores Some(14) to Some(15)), 1.57 (cores Some(15) to Some(16)), 1.57 (cores Some(16) to Some(13)); 0 blocks run again
+"Site1" as a filter:
+  match          1.51 cycles and   8.90 instructions a byte,   111.1 cycles and   655.0 instructions a string
+  the reads      0.05 cycles and   0.04 instructions a byte,     3.5 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 33329 strings of 2445709 bytes match, 166671 of 12274703 do not
+  matching       1.31 cycles and   9.32 instructions a byte,    96.0 cycles and   684.1 instructions a string
+  bound          0.22 cycles and   1.55 instructions a byte,    16.0 cycles and   114.0 instructions a string
+  not matching   1.57 cycles and   8.81 instructions a byte,   115.9 cycles and   649.1 instructions a string
+  the call's readings, cycles a byte: 1.50 (cores Some(16) to Some(17)), 1.52 (cores Some(17) to Some(12)), 1.53 (cores Some(12) to Some(14)), 1.51 (cores Some(14) to Some(15)), 1.49 (cores Some(15) to Some(17)); 0 blocks run again
+exit 0
+== --lines --every --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern [^A-Z]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, no budget, without regard to case under C; the medians of 5 readings after one
+"[^A-Z]+" by " ":
+  sizing        40.31 cycles and 167.87 instructions a byte,  2956.8 cycles and 12313.3 instructions a string
+  write         41.27 cycles and 181.42 instructions a byte,  3027.0 cycles and 13307.2 instructions a string
+  the call      81.58 cycles and 349.28 instructions a byte,  5983.8 cycles and 25620.5 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 81.85 (cores Some(16) to Some(17)), 81.77 (cores Some(17) to Some(13)), 81.28 (cores Some(13) to Some(16)), 81.58 (cores Some(16) to Some(12)), 81.33 (cores Some(12) to Some(16)); 0 blocks run again
+exit 0
+== --lines --every --pattern [^a-z]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, no budget; the medians of 5 readings after one
+"[^a-z]+" by " ":
+  sizing        40.11 cycles and 167.87 instructions a byte,  2942.5 cycles and 12313.3 instructions a string
+  write         41.16 cycles and 181.42 instructions a byte,  3019.4 cycles and 13307.2 instructions a string
+  the call      81.27 cycles and 349.28 instructions a byte,  5961.7 cycles and 25620.5 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.6 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 81.51 (cores Some(13) to Some(12)), 81.27 (cores Some(12) to Some(14)), 81.11 (cores Some(14) to Some(15)), 81.24 (cores Some(15) to Some(13)), 81.36 (cores Some(13) to Some(14)); 0 blocks run again
+exit 0
+== --lines --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern ^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget, without regard to case under C; the medians of 5 readings after one
+"^(HTTPS?)://(?:WWW\\.)?[^/]+/([A-Z]+)" by "":
+  match          5.76 cycles and  27.29 instructions a byte,   422.7 cycles and  2001.6 instructions a string
+  replacement    0.67 cycles and   1.80 instructions a byte,    48.9 cycles and   132.0 instructions a string
+  the call       6.43 cycles and  29.09 instructions a byte,   471.8 cycles and  2133.6 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       5.76 cycles and  27.29 instructions a byte,   422.3 cycles and  2001.6 instructions a string
+  bound          5.76 cycles and  27.29 instructions a byte,   422.3 cycles and  2001.6 instructions a string
+  the call's readings, cycles a byte: 6.44 (cores Some(16) to Some(12)), 6.33 (cores Some(12) to Some(17)), 6.43 (cores Some(17) to Some(15)), 6.42 (cores Some(15) to Some(13)), 6.58 (cores Some(13) to Some(14)); 0 blocks run again
+exit 0
+== --lines --pattern ^(https?)://(?:www\.)?[^/]+/([a-z]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget; the medians of 5 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([a-z]+)" by "":
+  match          5.73 cycles and  27.39 instructions a byte,   420.5 cycles and  2009.1 instructions a string
+  replacement    0.64 cycles and   1.80 instructions a byte,    46.7 cycles and   132.0 instructions a string
+  the call       6.37 cycles and  29.19 instructions a byte,   467.3 cycles and  2141.1 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.3 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       5.72 cycles and  27.39 instructions a byte,   419.7 cycles and  2009.1 instructions a string
+  bound          5.72 cycles and  27.39 instructions a byte,   419.7 cycles and  2009.1 instructions a string
+  the call's readings, cycles a byte: 6.37 (cores Some(13) to Some(16)), 6.37 (cores Some(16) to Some(15)), 6.34 (cores Some(15) to Some(16)), 6.35 (cores Some(16) to Some(12)), 6.39 (cores Some(12) to Some(13)); 0 blocks run again
+exit 0
+== --compile --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern /(?:PHOTO|VIDEO)/ --pattern PHOTO --pattern ^HTTPS?://(?:WWW\.)?([^/]+)/.*$
+Regex::with_options without the groups as Tessera compiles them, without regard to case under C; the medians of 21 readings after one
+"/(?:PHOTO|VIDEO)/" as a filter:
+  compiling    428331 cycles and 2291780 instructions, the medians; cycles from 424135 to 469071
+  the readings, cycles: 516706 (core Some(15)) to warm up, then 469071 (core Some(15)), 452460 (core Some(15)), 442870 (core Some(15)), 437697 (core Some(15)), 434570 (core Some(15)), 427372 (core Some(15)), 428360 (core Some(15)), 424686 (core Some(15)), 424203 (core Some(15)), 432463 (core Some(15)), 426238 (core Some(15)), 427419 (core Some(15)), 425991 (core Some(15)), 424135 (core Some(15)), 428331 (core Some(15)), 430637 (core Some(15)), 430483 (core Some(15)), 427091 (core Some(15)), 431019 (core Some(15)), 425280 (core Some(15)), 424573 (core Some(15)); 0 blocks run again
+"PHOTO" as a filter:
+  compiling    197610 cycles and 949283 instructions, the medians; cycles from 192482 to 208024
+  the readings, cycles: 214541 (core Some(15)) to warm up, then 208024 (core Some(15)), 202433 (core Some(15)), 205846 (core Some(15)), 205384 (core Some(15)), 199142 (core Some(15)), 198996 (core Some(15)), 196713 (core Some(15)), 198065 (core Some(15)), 200251 (core Some(15)), 197401 (core Some(15)), 195333 (core Some(15)), 197610 (core Some(15)), 198397 (core Some(15)), 197513 (core Some(15)), 197372 (core Some(15)), 199044 (core Some(15)), 192886 (core Some(15)), 196915 (core Some(15)), 195930 (core Some(15)), 192482 (core Some(15)), 195834 (core Some(15)); 0 blocks run again
+"^HTTPS?://(?:WWW\\.)?([^/]+)/.*$" as a filter:
+  compiling    257542 cycles and 1395989 instructions, the medians; cycles from 255633 to 271157
+  the readings, cycles: 290655 (core Some(15)) to warm up, then 271157 (core Some(15)), 268184 (core Some(15)), 269137 (core Some(15)), 260365 (core Some(15)), 266579 (core Some(15)), 269213 (core Some(15)), 264168 (core Some(15)), 259271 (core Some(15)), 257155 (core Some(15)), 257542 (core Some(15)), 256862 (core Some(15)), 258265 (core Some(15)), 255710 (core Some(15)), 255633 (core Some(15)), 258326 (core Some(15)), 257474 (core Some(15)), 256967 (core Some(15)), 256204 (core Some(15)), 256544 (core Some(15)), 256075 (core Some(15)), 255858 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --filter --pattern /(?:photo|video)/ --pattern photo --pattern ^https?://(?:www\.)?([^/]+)/.*$
+Regex::with_options without the groups as Tessera compiles them; the medians of 21 readings after one
+"/(?:photo|video)/" as a filter:
+  compiling    178950 cycles and 881076 instructions, the medians; cycles from 174940 to 210822
+  the readings, cycles: 242262 (core Some(13)) to warm up, then 210822 (core Some(13)), 196473 (core Some(13)), 194367 (core Some(13)), 188237 (core Some(13)), 185075 (core Some(13)), 177877 (core Some(13)), 185986 (core Some(13)), 181384 (core Some(13)), 181277 (core Some(13)), 179199 (core Some(13)), 177417 (core Some(13)), 178950 (core Some(13)), 178648 (core Some(13)), 178176 (core Some(13)), 174940 (core Some(13)), 178972 (core Some(13)), 176838 (core Some(13)), 176471 (core Some(13)), 178718 (core Some(13)), 176977 (core Some(13)), 176143 (core Some(13)); 0 blocks run again
+"photo" as a filter:
+  compiling    62118 cycles and 333612 instructions, the medians; cycles from 60977 to 65269
+  the readings, cycles: 66124 (core Some(13)) to warm up, then 63280 (core Some(13)), 65269 (core Some(13)), 63646 (core Some(13)), 62381 (core Some(13)), 62972 (core Some(13)), 62107 (core Some(13)), 62127 (core Some(13)), 62037 (core Some(13)), 62676 (core Some(13)), 61313 (core Some(13)), 61664 (core Some(13)), 61414 (core Some(13)), 62889 (core Some(13)), 63508 (core Some(13)), 62514 (core Some(13)), 61489 (core Some(13)), 61961 (core Some(13)), 62118 (core Some(13)), 61064 (core Some(13)), 61844 (core Some(13)), 60977 (core Some(13)); 0 blocks run again
+"^https?://(?:www\\.)?([^/]+)/.*$" as a filter:
+  compiling    241830 cycles and 1080378 instructions, the medians; cycles from 238995 to 251513
+  the readings, cycles: 267196 (core Some(13)) to warm up, then 251513 (core Some(13)), 248171 (core Some(13)), 246725 (core Some(13)), 247029 (core Some(13)), 247126 (core Some(13)), 246280 (core Some(13)), 245836 (core Some(13)), 244534 (core Some(13)), 240766 (core Some(13)), 240290 (core Some(13)), 238995 (core Some(13)), 239784 (core Some(13)), 242435 (core Some(13)), 241830 (core Some(13)), 240072 (core Some(13)), 245631 (core Some(13)), 240170 (core Some(13)), 239157 (core Some(13)), 240420 (core Some(13)), 240107 (core Some(13)), 240349 (core Some(13)); 0 blocks run again
+exit 0
+== --compile --filter --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/cutf8.txt --pattern ſite1 --pattern Site1
+Regex::with_options without the groups as Tessera compiles them, without regard to case under pg_c_utf8; the medians of 21 readings after one
+"ſite1" as a filter:
+  compiling    237596 cycles and 1094288 instructions, the medians; cycles from 231974 to 276337
+  the readings, cycles: 311245 (core Some(17)) to warm up, then 276337 (core Some(17)), 251732 (core Some(17)), 247966 (core Some(17)), 239193 (core Some(17)), 240967 (core Some(17)), 238297 (core Some(17)), 234577 (core Some(17)), 239742 (core Some(17)), 243296 (core Some(17)), 237992 (core Some(17)), 236045 (core Some(17)), 237051 (core Some(17)), 235605 (core Some(17)), 238363 (core Some(17)), 233213 (core Some(17)), 233750 (core Some(17)), 233535 (core Some(17)), 237596 (core Some(17)), 233796 (core Some(17)), 232565 (core Some(17)), 231974 (core Some(17)); 0 blocks run again
+"Site1" as a filter:
+  compiling    171405 cycles and 874280 instructions, the medians; cycles from 167840 to 177176
+  the readings, cycles: 176097 (core Some(17)) to warm up, then 173112 (core Some(17)), 172957 (core Some(17)), 172548 (core Some(17)), 168463 (core Some(17)), 171252 (core Some(17)), 173235 (core Some(17)), 173110 (core Some(17)), 171043 (core Some(17)), 171203 (core Some(17)), 171675 (core Some(17)), 172816 (core Some(17)), 171750 (core Some(17)), 168788 (core Some(17)), 168249 (core Some(17)), 170213 (core Some(17)), 167840 (core Some(17)), 170980 (core Some(17)), 177176 (core Some(17)), 171405 (core Some(17)), 170598 (core Some(17)), 173172 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --cases /Users/darthunix/git/tessera-roadmap-regexp/target/rci31/crate/c.txt --pattern ^(HTTPS?)://(?:WWW\.)?[^/]+/([A-Z]+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, without regard to case under C; the medians of 21 readings after one
+"^(HTTPS?)://(?:WWW\\.)?[^/]+/([A-Z]+)" by "":
+  compiling    672183 cycles and 3576020 instructions, the medians; cycles from 659990 to 718773
+  the readings, cycles: 765633 (core Some(16)) to warm up, then 718773 (core Some(16)), 696423 (core Some(16)), 683433 (core Some(16)), 679786 (core Some(16)), 676162 (core Some(16)), 674167 (core Some(16)), 675018 (core Some(16)), 670236 (core Some(16)), 675082 (core Some(16)), 668685 (core Some(16)), 671610 (core Some(16)), 686515 (core Some(16)), 673145 (core Some(16)), 666053 (core Some(16)), 670161 (core Some(16)), 664204 (core Some(16)), 672183 (core Some(16)), 664536 (core Some(16)), 663026 (core Some(16)), 662902 (core Some(16)), 659990 (core Some(16)); 0 blocks run again
+exit 0
+== --compile --pattern ^(https?)://(?:www\.)?[^/]+/([a-z]+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([a-z]+)" by "":
+  compiling    571922 cycles and 2983503 instructions, the medians; cycles from 565129 to 602310
+  the readings, cycles: 647659 (core Some(15)) to warm up, then 602310 (core Some(15)), 589166 (core Some(15)), 578397 (core Some(15)), 576438 (core Some(15)), 571484 (core Some(15)), 566631 (core Some(15)), 569608 (core Some(15)), 568823 (core Some(15)), 572263 (core Some(15)), 576002 (core Some(15)), 569272 (core Some(15)), 572290 (core Some(15)), 565129 (core Some(15)), 569192 (core Some(15)), 600729 (core Some(15)), 572720 (core Some(15)), 573109 (core Some(15)), 569527 (core Some(15)), 571784 (core Some(15)), 571922 (core Some(15)), 567117 (core Some(15)); 0 blocks run again
+exit 0

@@ -1,0 +1,13 @@
+test,mode,run,reading,disk,plan
+regexp_ci_beyond_ascii,on,1,196538117,0,TessAgg(TessFilter on bench_regexp_cases(TessHeapScan on bench_regexp_cases))
+regexp_ci_beyond_ascii,on,2,196533048,0,TessAgg(TessFilter on bench_regexp_cases(TessHeapScan on bench_regexp_cases))
+regexp_ci_beyond_ascii,on,3,196529908,0,TessAgg(TessFilter on bench_regexp_cases(TessHeapScan on bench_regexp_cases))
+regexp_ci_beyond_ascii,off,1,1420723729,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_cases)
+regexp_ci_beyond_ascii,off,2,1420733375,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_cases)
+regexp_ci_beyond_ascii,off,3,1420722384,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_cases)
+regexp_ci_cases_ascii,on,1,192843538,0,TessAgg(TessFilter on bench_regexp_cases(TessHeapScan on bench_regexp_cases))
+regexp_ci_cases_ascii,on,2,192840059,0,TessAgg(TessFilter on bench_regexp_cases(TessHeapScan on bench_regexp_cases))
+regexp_ci_cases_ascii,on,3,192819582,0,TessAgg(TessFilter on bench_regexp_cases(TessHeapScan on bench_regexp_cases))
+regexp_ci_cases_ascii,off,1,1518321274,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_cases)
+regexp_ci_cases_ascii,off,2,1518320323,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_cases)
+regexp_ci_cases_ascii,off,3,1518386498,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_cases)

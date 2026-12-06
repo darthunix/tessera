@@ -7,28 +7,34 @@ or **pattern**, describes a set of strings; it **matches** a string when
 some piece of the string, the **match**, is in that set. PostgreSQL's
 own syntax, its **advanced regular expressions**, is the one the crate
 reads, as PostgreSQL's `regexp_replace` without flags reads it: case
-matters, and a newline is an ordinary character. A **group** is a part
-of a pattern in parentheses that **captures**: the piece of the match it
-covers is reported, and a replacement can copy it. Where a pattern could
-match a string in several ways, PostgreSQL's rules choose one, and the
-crate gives that one, as a server whose encoding is UTF-8 gives it under
-a deterministic collation, for every string a `text` of such a server
-can hold: valid UTF-8 without the character U+0000. PostgreSQL refuses
-regular expressions under a collation that is not deterministic, so a
-caller leaves those to it; the forms the crate takes do not depend on
-the collation. It takes only the patterns whose answers it gives as
-PostgreSQL does, a set of **forms** its documentation lists, and refuses
-every other pattern, so that its caller can leave that pattern to
-PostgreSQL. Once compiled, a pattern runs over a **batch**, many strings
-in one call, and the call takes no memory. The crate needs no PostgreSQL
-to run. The requirements go from the crate as a whole to the forms it
-takes, the match and its groups, the replacement, the calls over a
-batch, the errors, the memory a compiled pattern holds, a pattern
-compiled for a test of a match, the matches of a string one after
-another from a start, the first match of a batch from a start, and the
-budget of a call; the crate's
-documentation holds their rules and limits, and [design.md](design.md)
-explains the whole and the reasons.
+matters, and a newline is an ordinary character. It also reads a
+pattern **without regard to case**, as PostgreSQL reads it with the
+flag `i`: each character the pattern folds stands for its lower and its
+upper case, which PostgreSQL takes from its collation's mapping of one
+character and the crate from a table its caller gives. A **group** is a
+part of a pattern in parentheses that **captures**: the piece of the
+match it covers is reported, and a replacement can copy it. Where a
+pattern could match a string in several ways, PostgreSQL's rules choose
+one, and the crate gives that one, as a server whose encoding is UTF-8
+gives it under a deterministic collation, for every string a `text` of
+such a server can hold: valid UTF-8 without the character U+0000.
+PostgreSQL refuses regular expressions under a collation that is not
+deterministic, so a caller leaves those to it; the forms the crate
+takes do not depend on the collation, and a pattern read without
+regard to case depends on it only through the cases its caller gives.
+It takes only the patterns whose answers it gives as PostgreSQL does, a
+set of **forms** its documentation lists, and refuses every other
+pattern, so that its caller can leave that pattern to PostgreSQL. Once
+compiled, a pattern runs over a **batch**, many strings in one call,
+and the call takes no memory. The crate needs no PostgreSQL to run. The
+requirements go from the crate as a whole to the forms it takes, the
+match and its groups, the replacement, the calls over a batch, the
+errors, the memory a compiled pattern holds, a pattern compiled for a
+test of a match, the matches of a string one after another from a
+start, the first match of a batch from a start, the budget of a call,
+and a pattern compiled without regard to case by its caller's cases;
+the crate's documentation holds their rules and limits, and
+[design.md](design.md) explains the whole and the reasons.
 
 ## Requirements
 
@@ -106,7 +112,10 @@ of its own; the crate does not follow that measure.
 For a pattern it takes and a string of valid UTF-8 without U+0000, the
 crate SHALL find the match and the bounds of every group, in bytes of
 the string, that PostgreSQL's engine finds for `regexp_replace`
-without flags, by the rules
+without flags, or, for a pattern compiled without regard to case, with
+the flag `i` under the collation whose cases of its characters the
+caller gives (requirement "Patterns compiled without regard to case"),
+by the rules
 [`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs) states:
 the leftmost start, the longest match there, divided by PostgreSQL's
 tree of the pattern. For other bytes it SHALL not panic and SHALL give
@@ -166,15 +175,18 @@ bounds within the string.
 ### Requirement: The replacement
 The crate SHALL write, for a string, a compiled pattern and a
 replacement, the string PostgreSQL's `regexp_replace` without flags
-returns, reading the replacement as
+returns, or, for a pattern compiled without regard to case, with the
+flag `i` under the collation whose cases the caller gives, reading the
+replacement as
 [`Replacement`](../../../crates/pg-regex/src/replace.rs) states. For a
 batch it SHALL give first the length of all its replaced strings, then
 write them one after another into one buffer of the caller, with the
 end of each. For one string and a start it SHALL also give, by
 `Replacement::replace_every`, whose documentation holds its rules and
 its budgets, the string `regexp_replace` returns with every match from
-that start replaced, a piece at a time to the caller, or the error of a
-string given up.
+that start replaced, with the flag `i` too for a pattern compiled
+without regard to case, a piece at a time to the caller, or the error of
+a string given up.
 
 #### Scenario: PostgreSQL's strings over a small world
 - **WHEN** the patterns of a world of replacements, one or two pieces
@@ -418,7 +430,9 @@ under a deterministic collation, with no bounds for a group.
 For a compiled [`Regex`](../../../crates/pg-regex/src/lib.rs), a string
 and a start counted in characters, the crate SHALL give the matches
 PostgreSQL finds one after another, as its `regexp_replace` with the
-flag `g` finds them, each with the bounds of its groups, by
+flag `g` finds them, or, for a pattern compiled without regard to case,
+with the flags `gi` under the collation whose cases the caller gives,
+each with the bounds of its groups, by
 `Regex::matches`, whose documentation holds the rules, the budgets of
 work and the bound. Past the string's own budget it SHALL give the
 string up with a [`CallError`](../../../crates/pg-regex/src/search.rs)
@@ -624,3 +638,87 @@ answer all its strings.
 - **Verified by:**
   `crates/pg-regex/src/count.rs::a_covered_batch_unchecked`;
   `crates/pg-regex/src/count.rs::a_covered_replacement_unchecked`
+
+### Requirement: Patterns compiled without regard to case
+The crate SHALL compile a pattern without regard to case, with its
+groups, and without them for a test of a match as for `~*`, by
+`Regex::with_options` and a table of the lower and upper case of
+characters that its caller gives, `Cases`, whose documentation, at
+[`Regex::with_options`](../../../crates/pg-regex/src/lib.rs), holds the
+rules of the reading, its forms and its limits; it SHALL refuse a
+pattern that needs the cases of a character the table lacks, and run
+no code of its caller while it compiles. Every call over strings of a
+pattern so compiled SHALL give the answers PostgreSQL gives for the
+pattern with the flag `i` added to those the call's requirement names,
+under a deterministic collation whose lower and upper case of each
+character the pattern folds are those the caller gave, on the terms
+the call states; a pattern compiled so without its groups SHALL answer
+as the requirement "Patterns compiled for a test of a match" states,
+with `i`.
+
+#### Scenario: Case over small worlds
+- **WHEN** every pattern of a world of case, of one piece of `a`, `A`,
+  `é`, `ſ`, the Kelvin sign, `ǅ`, `σ`, `ς`, `.`, a range of letters, a
+  single member `[ǅ]` and a bracket expression with `^`, and of two
+  pieces of `a`, `ſ` and `ǅ`, with a group that captures or none, with
+  both anchors and without, is compiled without regard to case, with
+  its groups and without them, by the cases the core gives under each
+  of the collations `C`, `pg_c_utf8` and `und-x-icu`, and matched
+  against the empty string, each of fifteen letters and their cases,
+  and the pairs of six of them, also for every match replaced by
+  `[\&]`
+- **THEN** the match, the bounds of every group and the strings
+  replaced are those PostgreSQL gives with the flag `i` under that
+  collation, read from its corpus of answers
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_worlds_of_case`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
+
+#### Scenario: Case written by hand, and past the corpus
+- **WHEN** a list written by hand is matched without regard to case
+  under those collations: Q29's pattern in capitals over addresses of
+  both cases, `google` against words of mixed case, the ranges `[a-f]`
+  and `[A-F]`, `[^a]` against `A`, `k` and the Kelvin sign, `s` and
+  `ſ`, `i`, `I`, `ı` and `İ`, `é` and `É`, `ǅ`, `σ`, `ς` and `Σ`, and
+  the written range `[ǅ-ǅ]`, beyond the crate's ranges; and
+  patterns drawn past the corpus are matched against strings with
+  capitals and those letters by the crate and by a running PostgreSQL
+  of each supported release, under `C` and, where the machine has them,
+  ICU's and libc's collations for a language, a Turkish one among them
+- **THEN** the answers are PostgreSQL's under each collation, and
+  `[ǅ-ǅ]` is refused
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`;
+  `.github/workflows/nightly.yml::--icu-locale en-US`;
+  `.github/workflows/nightly.yml::--libc-locale tr_TR.UTF-8`
+
+#### Scenario: Case as the model
+- **WHEN** patterns of the forms, drawn at random past the small world,
+  are compiled without regard to case, both ways, by tables drawn from
+  those of `C`, of Unicode's simple mappings and of a Turkish `i`, and
+  matched, for the first match and for every match, against strings
+  drawn with capitals, ASCII and multibyte UTF-8
+- **THEN** the answers are what the reference apart from the engine
+  says for the same patterns
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::case_as_the_model_with_groups`;
+  `crates/pg-regex/src/properties.rs::case_as_the_model_without_groups`
+
+#### Scenario: Cases not given, no memory, no panic
+- **WHEN** a table of cases is made of rows out of order; a pattern is
+  compiled without regard to case by a table that lacks one of its
+  characters; patterns compiled without
+  regard to case match and replace batches of strings in a build that
+  counts allocations; and a fuzz target compiles arbitrary strings
+  without regard to case, both ways, and matches the ones taken against
+  arbitrary bytes
+- **THEN** the table is refused, and the pattern; no call allocates,
+  none panics, and every bound lies within the string
+- **Verified by:** `crates/pg-regex/src/tests.rs::cases_ascending`;
+  `crates/pg-regex/src/tests.rs::a_character_the_rows_lack`;
+  `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
+  `crates/pg-regex/tests/alloc.rs::every_match_takes_no_memory`;
+  `.github/workflows/ci.yml::-p pg-regex --test alloc`;
+  `crates/pg-regex/fuzz/fuzz_targets/pattern.rs::fuzz_target!`

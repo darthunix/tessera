@@ -10,13 +10,20 @@ of them a batch of rows at a time with the crate `pg-regex`:
   which replace every match, with the flag `g`, or the match a count
   names, searched from a start;
 - the **filters** `~` and `!~`, of `text` and of `char(n)`, and
-  `regexp_like(text, text)`, which keep the rows whose string holds a
-  match, or, for `!~`, holds none; `SIMILAR TO` comes with them;
-- `regexp_match(text, text)`, which gives the pieces of the match as an
-  array of `text`;
+  `regexp_like`, which keep the rows whose string holds a match, or,
+  for `!~`, holds none; `SIMILAR TO` comes with them;
+- `regexp_match`, which gives the pieces of the match as an array of
+  `text`;
 - its subscript by a constant, `(regexp_match(s, p))[n]`, one piece;
 - `substring(text, text)`, written `substring(s FROM p)`, the piece of
   the first group.
+
+Each of them may also match **without regard to case**: `~*` and
+`!~*`, and the flag `i` of `regexp_replace`, `regexp_like` and
+`regexp_match`. A letter of the pattern then stands for its lower and
+its upper case under the call's **collation**, the rules of characters
+a column's text is read by. The step gives the crate those cases, which
+it takes from the core.
 
 The crate gives the core's answers for the patterns it takes, and every
 other case is left to the core's own function. Each call of the crate
@@ -61,8 +68,10 @@ The core's functions, in `src/backend/utils/adt/regexp.c` and
   begin with a digit raise `invalid_parameter_value`, 22023, with a hint
   to cast the argument to an integer. `parse_re_flags` reads the rest:
   `g` sets no flag of compiling and asks for every match; `i`, `n`, `x`
-  and the others change how the pattern is compiled; `c`, `s` and `t`
-  clear flags that are clear already; any other letter raises 22023.
+  and the others change how the pattern is compiled; `c` clears the
+  flag of `i`, and `s` and `t` clear flags that are clear by default;
+  the letters are read in order, so the last of `i` and `c` wins; any
+  other letter raises 22023.
   `regexp_replace(text, text, text, int4, int4, text)`, OID 6251, is
   `textregexreplace_extended`, with a **start**, the character from
   which the search begins, counted from 1, and a count `N`, the number
@@ -90,6 +99,15 @@ The core's functions, in `src/backend/utils/adt/regexp.c` and
   flag `REG_NOSUB`, **without its groups**: `removecaptures` in
   `regcomp.c` turns every group that captures into one that does not,
   but those a back reference names.
+- `~*` and `!~*` of `text` are `texticregexeq` and `texticregexne`, OIDs
+  1238 and 1239; those of `char(n)`, `bpcharicregexeq` and
+  `bpcharicregexne`, 1656 and 1657, run the same C. They compile the
+  pattern with `REG_ICASE`, without regard to case, and without its
+  groups, as `~` does.
+- `regexp_like(text, text, text)`, OID 6264, and
+  `regexp_match(text, text, text)`, OID 3397, take flags, read by
+  `parse_re_flags` as for `regexp_replace`, and raise 22023 for `g`,
+  which asks for every match where they give one.
 - `regexp_match(text, text)` is `regexp_match_no_flags`. It compiles
   the pattern with its groups. It returns SQL `NULL` without a match.
   With a match it returns an array of `text`, of one dimension, lower
@@ -118,6 +136,34 @@ The core's functions, in `src/backend/utils/adt/regexp.c` and
   whose body is `substring($1, similar_to_escape($2, $3))`; the planner
   puts that body in its place.
 
+With `REG_ICASE` the core's compiler folds the pattern, not the
+string (`regcomp.c`, `regc_locale.c`). A plain character, and a single
+member of a bracket expression, stands for the set `allcases(c)`: its
+lower and its upper case by the collation's mapping of one character,
+which need not hold the character itself. A range written with `-`,
+`range(a, b, cases)`, stands for itself and the cases of each of its
+characters, and a bracket expression with `^` is complemented after.
+So under `pg_c_utf8` the letter of title case `ǅ` gives `ǆ` and `Ǆ`,
+and neither `ǅ` nor `[ǅ]` matches the string `ǅ`, where `[ǅ-ǅ]`, a
+range, does. The mapping is the collation's (`regc_pg_locale.c`):
+
+- a collation of the **C character type**, `ctype_is_c` of its
+  `pg_locale_t` (`C`, `POSIX`, `ucs_basic`, and a collation of libc
+  whose `LC_CTYPE` is `C` or `POSIX`), maps the 26 letters of ASCII and
+  leaves every other character as it is;
+- the builtin provider's `pg_c_utf8` and `pg_unicode_fast`, and ICU,
+  give Unicode's simple mappings: `é` with `É`, `ı` with `I`, the
+  Kelvin sign with `k`, `ſ` with `S`, `ς` with `Σ`;
+- libc for a language gives its locale's, `towlower_l` and
+  `towupper_l`, so a Turkish locale maps `i` to `İ` and `I` to `ı`; but
+  the database's default collation keeps the rules of `C` for the
+  characters up to 127 (`is_default`).
+
+PostgreSQL 19 and later export that mapping, `pg_towlower` and
+`pg_towupper` of `utils/pg_locale.h`. PostgreSQL 18 keeps it static in
+`regc_pg_locale.c`: a choice among strategies by the collation's
+provider, made when the engine sets its collation.
+
 Each of them turns the string into 4-byte characters in one allocation
 first, so a string longer than 268 435 454 bytes, some 256 MB, fails
 there; and it stops at a zero byte. The core keeps the 32 patterns it
@@ -131,7 +177,12 @@ The crate `pg-regex` (spec and design of pg-regex) compiles a pattern
 of the forms it takes and refuses every other. It compiles in two ways:
 `Regex::new`, with the pattern's groups, and
 `Regex::new_without_groups`, which reads every group as one that does
-not capture, as the core compiles a filter's pattern. Its call over a
+not capture, as the core compiles a filter's pattern.
+`Regex::with_options` reads a pattern either way, and also without
+regard to case, by `Cases`, rows of a character, its lower case and
+its upper case that its caller gives: it folds the pattern by them as
+`allcases` and `range` fold it, and refuses a pattern with a character
+the rows lack. Its call over a
 batch gives each string the match and the groups the core gives, for
 valid UTF-8 with no zero byte, and its replacement writes the strings
 `regexp_replace` returns. It also gives the matches of one string one
@@ -187,6 +238,19 @@ took some 12 900 cycles a row for the whole query, and the second run
 of digits some 2 400: the core searches again from the end of each
 match, building its automata's states anew.
 
+Matching without regard to case stayed the core's, a row at a time:
+`~*` and `!~*` were not registered, so a filter by them ran through the
+core's interpreter inside Tessera's filter node; `regexp_like` and
+`regexp_match` with flags were not registered either; and the step of
+`regexp_replace` left every row of a call with `i` to the core's
+function. Over the same family, with each case under the collation
+`"C"`, the filter of a word of the path by `~*` took some 1 570 cycles
+a row for the whole query, query 29's pattern by `regexp_like` with `i`
+some 2 840, `regexp_match`'s piece with `i` some 13 600, and every run
+of what is not a letter replaced with `gi` some 13 000. The core folds
+a pattern by the call's collation, so the crate could not fold it
+alone.
+
 And a call of the crate over a word could not be stopped. Its walks
 have no place to check for a cancel, and a value of up to 256 MB with a
 pattern of 32 groups held one call some 50 s for its first match.
@@ -236,6 +300,16 @@ effect within seconds.
   every match searched twice, once to size the results and once to
   write them, since the room for the matches of a word would grow with
   its bytes.
+- **Matching without regard to case under every deterministic
+  collation**, by the core's own mapping of case. The cost: a table of
+  the cases of the pattern's characters built at each compiling, a
+  copy of PostgreSQL 18's strategies for the release that does not
+  export the mapping, ICU left to the core there, and a word of flags
+  and a description of a collation in two entry points.
+- **The everyday forms with flags**, `regexp_like(s, p, 'i')` and
+  `(regexp_match(s, p, 'i'))[n]`. The cost: a filter of the compiler of
+  expressions that takes a predicate of a column and scalars after it,
+  and the promise of a flag of the C API widened to five arguments.
 
 ## The whole
 
@@ -247,23 +321,31 @@ effect within seconds.
    ▼
  the step of a filter, a match or a replacement (kernels/regexp.c)
    │
+   ├─ the flags read: g of regexp_replace, i and c, the
+   │   last of i and c deciding; ~* and !~* are i
    ├─ server not in UTF-8, no collation,  ─┐
-   │   flags neither empty nor g, a start  │
-   │   below 1, an N below 0               │
-   ├─ the cache: (collation, use, pattern, replacement)
+   │   another letter of the flags, g of   │
+   │   regexp_like or regexp_match, a      │
+   │   start below 1, an N below 0         │
+   ├─ the cache: (collation, use, case, pattern, replacement)
    │     missing: a new entry ─────────────┤
+   │     on PostgreSQL 18 under ICU,       │
+   │       without regard to case ─────────┤
    │     fewer rows by the core than       │
    │       the setting says ───────────────┤
-   │     the crate refused it ─────────────┼─► the core's function
+   │     the crate refused it, or a        │
+   │       case is not of Unicode ─────────┼─► the core's function
    │                                       │   of the call, a row at
    │     the setting's rows reached: ──────┘   a time, in a scratch
-   │       a filter: tess_regex_compile_filter context reset after
-   │       else: tess_regex_compile            each row of a value,
-   ├─ the budget of a call, the setting        after a word's rows of
-   │   tessera.regexp_call_budget              a predicate; a turn of
-   │                                           "regexp core row"
-   │                                           before each row
-   ├─ for each word of 64 rows of the mask,          ▲
+   │       without regard to case, the table   context reset after
+   │         of cases of the collation         each row of a value,
+   │       a filter: tess_regex_compile_filter after a word's rows of
+   │       else: tess_regex_compile            a predicate; a turn of
+   │       with the flags and the table,       "regexp core row"
+   │         freed after compiling             before each row
+   ├─ the budget of a call, the setting              ▲
+   │   tessera.regexp_call_budget                    │
+   ├─ for each word of 64 rows of the mask,          │
    │   a scratch area, and a turn of "regexp word"   │
    │   before each call of the crate:                │
    │     a filter: tess_text_regexp_filter           │
@@ -284,8 +366,9 @@ effect within seconds.
 ```
 
 The pattern and the replacement are scalars, so a step finds its entry
-in the cache at each batch, by the collation, the use and the bytes of
-both, as the core finds its compiled pattern at each row. The entry's
+in the cache at each batch, by the collation, the use, whether case
+matters and the bytes of both, as the core finds its compiled pattern
+at each row. The entry's
 **use** says which way its pattern is compiled and which calls it
 serves: a filter; a match, for `regexp_match`, its subscript and
 `substring`; or a replacement, for every form of `regexp_replace`. A
@@ -305,8 +388,9 @@ column first and the other arguments scalars:
   `regexp_replace(text, text, text, int4, int4)`, OID 6252; and
   `regexp_replace(text, text, text, int4, int4, text)`, OID 6251 (see
   "The forms of regexp_replace");
-- `regexp_match(text, text)`, OID 3396, a value of `text[]`, with the
-  flag `TESS_FUNCTION_SUBSCRIPT`: its subscript by a constant is a value
+- `regexp_match(text, text)`, OID 3396, and `regexp_match(text, text,
+  text)`, OID 3397, values of `text[]`, with the flag
+  `TESS_FUNCTION_SUBSCRIPT`: their subscript by a constant is a value
   of `text` (see "A subscript of the array, with no array made");
 - `substring(text, text)`, OID 2073, a value of `text`.
 
@@ -318,7 +402,10 @@ Registered as predicates on the same terms:
   `bpcharregexne`, OID 1659: the string with its trailing spaces, as
   the core reads it and as LIKE of `char(n)` is taken; `varchar` comes
   through its binary cast to `text`;
-- `regexp_like(text, text)`, OID 6263.
+- `~*` and `!~*` of `text`, OIDs 1238 and 1239, and of `char(n)`, OIDs
+  1656 and 1657, calls without regard to case;
+- `regexp_like(text, text)`, OID 6263, and `regexp_like(text, text,
+  text)`, OID 6264.
 
 A pattern or a replacement that is a column leaves the expression to
 the core, as for LIKE, and so do flags, a start or a count that is a
@@ -326,29 +413,89 @@ column: the compiler takes one column a call. A collation that is not
 deterministic leaves it to the core too, which raises its error at the
 first row.
 
-The crate's answers do not depend on the collation, as long as it is
-deterministic. Its forms hold no class of characters and no rule of
-case, which a collation's rules of characters would change, and its
-ranges are of ASCII letters of one case or of digits, which a regular
-expression compares by their codes under every collation. The cache's
-key holds the collation only so that the core's compiling, below, has
-been done under it.
+With regard to case, the crate's answers do not depend on the
+collation, as long as it is deterministic. Its forms hold no class of
+characters, which a collation's rules of characters would change, and
+its ranges are of ASCII letters of one case or of digits, which a
+regular expression compares by their codes under every collation.
+Without regard to case they do depend on it, through the cases the step
+gives the crate (see "The cases of a collation"). The cache's key holds
+the collation for both: so that the core's compiling, below, has been
+done under it, and so that an entry's cases are its collation's.
 
 Refused, each left to the core's function:
 
 - **`TESS_FUNCTION_COLLATION_INSENSITIVE`**, which the functions of the
   pieces of strings take. It would give a batch step to a collation
   that is not deterministic, where the core raises an error.
-- **The forms with flags of the other functions**,
-  `regexp_like(text, text, text)` and `regexp_match(text, text, text)`,
-  also with empty flags. Each would read the flags as the forms of
-  `regexp_replace` do, and only `g` and empty flags are taken there.
-- **`~*` and `!~*`**: matching without regard to case, which the crate
-  does not do.
-- **`~` of `name`**, `nameregexeq`: `name` is the type of the catalogs,
-  a value of fixed length, not a string the text kernels read.
+- **`~` and `~*` of `name`**, `nameregexeq` and `nameicregexeq`: `name`
+  is the type of the catalogs, a value of fixed length, not a string
+  the text kernels read.
 - **A filter as a value**, `SELECT s ~ p`: Tessera's predicates are
   filters, as LIKE is.
+- **`~*` and `!~*` alone, the functions with flags left to the core.**
+  The same compiled value serves them, and `regexp_like(s, p, 'i')` and
+  `(regexp_match(s, p, 'i'))[1]` are the everyday forms that `~*` does
+  not write.
+
+`ILIKE` is a pattern of LIKE, not a regular expression, and is not
+this part's.
+
+## The flags of a call
+
+The step reads the bytes of the flags, a scalar, for each batch, before
+it looks up its entry: `g`, for `regexp_replace` alone, asks for every
+match; `i` makes case not matter and `c` makes it matter, the last of
+the two deciding; any number of each, in any order, as the core's
+`parse_re_flags` reads them. One function reads them for the three
+functions. Any other byte leaves the call's rows to the core's
+function, with no entry of the cache, which raises the core's error
+where it has one: a letter outside the core's list, flags that begin
+with a digit for OID 2285, and `g` for `regexp_like` and
+`regexp_match`. A letter the core takes but the step does not, as `x`,
+`n`, `s` or `t`, is the core's too. `~*` and `!~*` are calls whose case
+does not matter. A `NULL` scalar is folded by the consumer, as the
+functions are strict.
+
+Empty flags, and flags whose last of `i` and `c` is `c`, compile as the
+call without flags: `regexp_like(s, p, 'c')` shares the entry of
+`regexp_like(s, p)` and `s ~ p`, and `regexp_match(s, p, '')` that of
+`regexp_match(s, p)` and `substring(s FROM p)`, as the core compiles
+them alike. A call whose last such letter is `i` shares the entry of
+the same use without regard to case: `regexp_like(s, p, 'i')` that of
+`s ~* p`.
+
+Refused:
+
+- **A list of whole flags**, as `""`, `g`, `i`, `gi` and `ig`. It
+  leaves `c` after `i` and the letters written twice to the core for no
+  rule, where a loop over the letters is as short.
+- **The core's `parse_re_flags` copied in full.** The letters the crate
+  does not follow, as `n` and `x`, would still go to the core; `s` and
+  `t`, which change nothing, few queries write.
+- **The flags decided by the planner where they are a constant.** The
+  flags of a parameter of a generic plan are known only when a batch
+  comes, so the step reads them for each batch, as it reads the
+  pattern: they may be `c` at one execution and `n` at the next.
+
+## A predicate of a column and scalars
+
+The filter of the compiler of expressions, `runtime/expr.c`, took a
+predicate of exactly two arguments, a value and a scalar or an operand,
+so `regexp_like(text, text, text)` registered as a predicate would
+have stayed in the filter node's row filter. It now takes a predicate
+of one value and scalars after it, up to the six arguments of any call,
+with no operand and no column after a scalar; a predicate of two
+arguments keeps every rule it had, the operand of a predicate of any
+shape and the commutator. The rest of the filter's path already took a
+step of any count of arguments, and the evaluation of `ANY` and `ALL`
+over an array, and of the choices, calls operators of two arguments
+and does not change. The compiler names no function of regular
+expressions: any predicate of a column and scalars can take the rule.
+
+Refused: **`regexp_like` with flags left to the core**, and
+**`regexp_match` with flags taken alone**: `regexp_like(s, p, 'i')`,
+which many queries write in place of `~*`, would stay a row at a time.
 
 ## The forms of regexp_replace
 
@@ -358,21 +505,21 @@ one:
 
 - OID 2284, without flags: a start of 0 and `n` of 1, past the reading
   of the other forms' arguments, which it has not;
-- OID 2285: a start of 0, and `n` of 1 for empty flags, 0 for `g`;
+- OID 2285: a start of 0, and `n` of 0 where the flags hold `g`, else
+  1;
 - OID 6253: the start less one, and `n` of 1;
 - OID 6252: the start less one, and `N`;
-- OID 6251: the start less one, and `N`, where the flags are empty or
-  `g`, which `N` overrides, as in the core.
+- OID 6251: the start less one, and `N`, where the flags are of the
+  letters the step takes; `N` overrides `g`, as in the core.
 
-It reads the flags' bytes, the start and `N` from the call's scalars
-for each batch, before it looks up its entry, a comparison of a few
-bytes a batch: flags given by a parameter of a generic plan may be `g`
-at one execution and `i` at the next. Flags of any other text, a start
-below 1 and an `N` below 0 leave every row of the call to the core's
-function, with no entry of the cache, as a call without a collation
-does. The core checks them before it compiles the pattern, so it raises
-its errors at the first row it evaluates, and none without a row. A
-`NULL` scalar is folded by the consumer, as the forms are strict.
+It reads the flags (see "The flags of a call"), the start and `N`
+from the call's scalars for each batch, before it looks up its entry.
+Flags the step does not take, a start below 1 and an `N` below 0 leave
+every row of the call to the core's function, with no entry of the
+cache, as a call without a collation does. The core checks them before
+it compiles the pattern, so it raises its errors at the first row it
+evaluates, and none without a row. A `NULL` scalar is folded by the
+consumer, as the forms are strict.
 
 Then the step calls one of two pairs of entry points, a find and its
 write:
@@ -398,11 +545,12 @@ the core's rule for `N`.
 
 The forms share the cache's use "a replacement", and so its entries,
 their first rows and their compiled values, with
-`regexp_replace(text, text, text)`. The core compiles the pattern of
-each of them as an advanced regular expression for empty flags and for
-`g`, as `g` sets no flag of compiling, and drops the groups by the same
-rule of the replacement; the start and `N` are arguments of the search,
-not of compiling.
+`regexp_replace(text, text, text)`, case apart. The core compiles the
+pattern of each of them as an advanced regular expression for empty
+flags, for `g` and for `c`, as neither sets a flag of compiling, and
+drops the groups by the same rule of the replacement; `i` adds
+`REG_ICASE`, which the key's case follows. The start and `N` are
+arguments of the search, not of compiling.
 
 The compiler of expressions, `runtime/expr.c`, takes calls of one to
 six arguments, the most of these forms: each step of a chain keeps a
@@ -414,14 +562,6 @@ not apply").
 
 Refused:
 
-- **The letters that change nothing, `c`, `s`, `t`, and `g` twice,
-  taken.** The step would parse flags, a copy of the core's static
-  `parse_re_flags`, for flags few queries write.
-- **`i`.** Matching without regard to case needs the crate's folding of
-  case.
-- **The flags decided by the planner where they are a constant.** The
-  flags of a parameter of a generic plan are known only when a batch
-  comes, so the step reads them for each batch, as it reads the pattern.
 - **A use of the cache for each form, or for `g`, and the start and `N`
   in the key.** The same compiled value would count twice in the
   cache's bound, and its first rows go twice to the core, for calls the
@@ -466,8 +606,9 @@ standard, with two such escapes around the piece to return, holds
 The kernels' C module keeps a hash table of **entries** in the
 process's memory (`TopMemoryContext`), bounded by the memory of its
 entries, 64 MiB, and not by their count. An entry's key is the
-collation, the use of the pattern, and copies of the pattern's and the
-replacement's bytes, the replacement empty but for `regexp_replace`.
+collation, the use of the pattern, whether case matters, and copies of
+the pattern's and the replacement's bytes, the replacement empty but for
+`regexp_replace`.
 The entry holds the count of rows the core's function has computed of
 it, and the compiled value, or a mark that the crate refused the
 pattern. A step looks its pattern up at each call. A pattern or a
@@ -478,13 +619,17 @@ characters anyway. A pattern not there gets a new entry.
 The uses are three, by the flags with which the core compiles the
 pattern:
 
-- **a filter**: `~`, `!~` and `regexp_like`, compiled by the core
-  without the groups, by the crate with `Regex::new_without_groups`;
+- **a filter**: `~`, `!~`, `~*`, `!~*` and `regexp_like`, compiled by
+  the core without the groups, by the crate without them too;
 - **a match**: `regexp_match`, its subscript and `substring`, compiled
-  by the core with the groups, by the crate with `Regex::new`; they
-  share an entry, as the core compiles them alike;
+  by the core with the groups, by the crate with them; they share an
+  entry, as the core compiles them alike;
 - **a replacement**: every form of `regexp_replace` the step takes,
-  with its replacement, compiled by the crate with `Regex::new`.
+  with its replacement, compiled by the crate with the groups.
+
+Each use is compiled with regard to case, by `Regex::new` and
+`Regex::new_without_groups`, or without it, by `Regex::with_options`
+and the entry's table of cases.
 
 The use is in the key because the core compiles a pattern with the
 flags of the call, and the crate compiles a filter's otherwise than a
@@ -496,6 +641,14 @@ lost. With the use in the key, the core has compiled each entry's
 pattern with the call's own flags before the crate computes a row of
 it. A pattern used two ways is compiled twice and counted twice in the
 bound; few queries do that.
+
+The case is in the key for the same reason. The core compiles a
+pattern without regard to case with `REG_ICASE`, so its "too complex"
+and its errors may differ, and the crate compiles it another way. The
+case is a field of the key beside the use, hashed and compared with
+it, and the uses stay three. The collation is in the key already, so
+an entry's table of cases is its collation's: it is built when the
+entry is compiled, not kept.
 
 Entries leave at two moments only, both at the start of a call: when
 an entry is made, and when it gains its compiled value. Then the least
@@ -546,6 +699,8 @@ Refused:
   an entry between `~` and a `regexp_replace` whose replacement names
   no group, which the core compiles alike but the crate does not, and
   the step would copy the core's rule of when it drops the groups.
+- **Three more uses**, a filter, a match and a replacement without
+  regard to case: six values where two fields say the same.
 - **A compiled value shared by the entries of one pattern**, counted
   once: a count of references between entries, to spare a compiling of
   a pattern used two ways.
@@ -656,10 +811,141 @@ Refused:
 - **A flag of `tess_regex_compile`**, a parameter that says "for a
   filter": the change of an entry point's signature and of every call
   of it, for a value that has no replacement. A second entry point
-  keeps the first as it is.
+  keeps the first as it is. The word of flags both take now holds the
+  case, which both readings need; the reading without groups keeps its
+  entry point, which takes no replacement.
 - **A pattern rewritten by Tessera**, `(` made `(?:` before
   `Regex::new`: a second parser of the syntax, outside the crate whose
   corpus checks it, and a `\(` or a `[(]` it would have to know.
+
+## The cases of a collation
+
+The crate follows every deterministic collation without regard to
+case: the step gives it the core's mapping of one character under the
+call's collation, and the crate folds the pattern by it as `allcases`
+and `range` do. So no collation is left to the core for its cases, but
+on PostgreSQL 18 under ICU (see "PostgreSQL 18" below).
+
+**What the crate needs.** The core folds the pattern's characters, not
+the string's, and only by the lower and the upper case of one
+character. So the crate needs, for each character it folds, its two
+cases: the characters of the pattern, and the characters of each range
+it takes. The crate's ranges are of ASCII letters of one case or of
+digits, so the cases of every character of the pattern and of all of
+ASCII cover every character the crate folds.
+
+**The table.** When an entry without regard to case is compiled, once,
+the step builds a **table of cases**: the pattern's code points, read
+from its UTF-8, and the 128 ASCII characters, sorted, with no repeat,
+each with its lower and its upper case by the collation's mapping. A
+pattern of at most 4 000 bytes, the longest the cache keeps, gives at
+most 4 128 rows of 12 bytes, some 50 KB, and under 2 KB for most
+patterns, the 128 ASCII rows among them; a row costs two calls of the
+mapping. The builder checks each case it gets: one that is not a
+character of Unicode, a surrogate or a value past U+10FFFF, which a
+library of the system could give though none known does, marks the entry
+left to the core's function, which answers by its own sets, as for a
+refused pattern. The table lives in the call's memory for the compiling
+alone: the crate's parser folds the pattern into its parsed form and
+keeps nothing of the table, so the compiled value is what it would be
+with regard to case, and the table is freed once the pattern is
+compiled. One function of `kernels/regexp.c` builds it, the one place
+that reaches a collation's rules of characters.
+
+**The mapping**, on PostgreSQL 19 and later:
+`pg_newlocale_from_collation` of the entry's collation, then
+`pg_towlower` and `pg_towupper`, the functions `allcases` and `range`
+call, for every provider. A collation
+of the C character type gives the rules of `C`, the builtin provider
+and ICU give Unicode's simple mappings, and libc gives its locale's.
+It is exact by construction: the same function the core's engine calls.
+A release that changes these functions, or the fields of 18's
+`pg_locale_t` the copy below reads, shows as a failure of the build or
+of the suites' comparison with the core: CI runs 18 and 19 at pinned
+revisions, and master each night.
+
+**The crate's side.** The crate takes the rows as a type of its own,
+`Cases`, a view of the caller's rows of a character, its lower case and
+its upper case, checked ascending by the character when it is made, in
+its `Options`, and reads it only while it compiles. A character it must
+fold that the rows lack refuses the pattern, so that the step leaves it
+to the core. `tessera-capi` turns the C table into such rows, checking
+each value (see "The calls of a word"). A type, not a function of the
+caller, so that no code of the caller runs inside the crate's
+compiling: the crate promises that no call panics, whatever its input,
+and a function of the caller could panic there.
+
+**What the classes of characters build on.** Classes such as `\w` and
+`[[:alpha:]]` under every deterministic collation would give the crate
+sets of the characters of each class, built once for a collation by the
+core's rules. They reuse three pieces of the cases: the one place in
+`kernels/regexp.c` that reaches a collation's rules of characters, with
+its split by release; the C API's description of a collation's facts,
+`TessRegexCollation`, a struct with its size first, which gains the
+sets after the table without a new parameter; and the crate's
+`Options`, which gains a type of the sets beside `Cases`, both borrowed
+while compiling. A range beyond ASCII would widen the table to each
+character of the range, which `range` folds one by one.
+
+Refused:
+
+- **A callback across the C boundary**, the crate calling Tessera's C,
+  which calls `pg_towlower`, while it compiles. The entry points
+  promise not to call PostgreSQL, an error raised there would jump
+  across the frames of Rust, which is undefined, and PostgreSQL 18 has
+  no such function to call.
+- **A table of a collation kept for the process**, every character's
+  cases or those met so far: memory outside the cache's bound, or a
+  second kind of entry, against the contract's rule "Kept memory within
+  a bound", and 1.1 million rows for a whole table, where a table a
+  compiling costs a few microseconds.
+- **The cases the crate takes from Unicode's tables**, as
+  `regex-syntax`'s `case_fold_simple`: not the collation's under libc,
+  a Turkish locale among them, and the workspace builds `regex-syntax`
+  without its tables.
+- **The C character type alone, or patterns of ASCII alone under a
+  collation that maps ASCII as `C`.** Each would serve many queries,
+  but not a pattern with a letter beyond ASCII, as `é`, nor a
+  collation that maps ASCII otherwise, as a Turkish one maps `i`: short
+  of every deterministic collation.
+- **A pattern folded by Tessera**, each letter written as a bracket
+  expression of its cases before `Regex::new`: a second parser of the
+  syntax outside the crate whose corpus checks it.
+
+### PostgreSQL 18
+
+PostgreSQL 18 does not export the mapping of one character. Its engine
+chooses a strategy when it sets its collation (`pg_set_regex_collation`)
+and maps a character by it (`pg_wc_tolower`, `pg_wc_toupper`):
+
+- the C character type, `ctype_is_c`: `pg_ascii_tolower` and
+  `pg_ascii_toupper` up to 127;
+- the builtin provider: `unicode_lowercase_simple` and
+  `unicode_uppercase_simple`, which 18 exports from
+  `common/unicode_case.h`;
+- libc in UTF-8: the rules of `C` up to 127 for the default collation
+  (`is_default`), else `towlower_l` and `towupper_l` of the locale's
+  `info.lt`, both in `pg_locale_t`;
+- ICU: `u_tolower` and `u_toupper` of ICU's library, which the backend
+  links but an extension reaches only by linking ICU itself.
+
+So on 18 the step builds the same table for the C character type, the
+builtin provider and libc by a copy of those few lines over 18's
+exports and the fields of its `pg_locale_t`, chosen by `ctype_is_c`,
+`provider` and `is_default` as the engine chooses. ICU stays the
+core's on 18: its mapping needs ICU linked into the kernels' module,
+which the rule "No collation library of Tessera's own" of string-bytes'
+contract forbids, so that every comparison under a collation is made
+by the one library the server loaded. An entry without regard to case
+under ICU is marked left to the core when it is made. The copy is a
+second writing of the core's choice, for one release; the kernels'
+test module checks its table against the core's own matches, and the
+check of builds with assertions on 18 compares every row the crate
+computes there with the core's function.
+
+Refused: **the C character type alone on 18**, which leaves the
+builtin provider and libc to the core too; and **ICU linked into the
+kernels' module**, as above.
 
 ## The crate's answer for a filter
 
@@ -708,17 +994,32 @@ match's bounds:
 ```c
 typedef struct TessRegex TessRegex;
 
+/* The bit of a pattern compiled without regard to case. */
+#define TESS_REGEX_CASE_INSENSITIVE 0x1
+
+/* The facts of a collation, borrowed while compiling. */
+typedef struct TessRegexCollation
+{
+    Size struct_size;          /* the bytes the caller fills */
+    const uint32 (*cases)[3];  /* a character, its lower, its upper */
+    Size ncases;
+} TessRegexCollation;
+
 /* *regex is NULL, and *memory 0, when the crate refuses the pattern. */
 extern TessStatusCode tess_regex_compile(const char *pattern,
                                          Size pattern_len,
                                          const char *replacement,
                                          Size replacement_len,
+                                         uint32 flags,
+                                         const TessRegexCollation *collation,
                                          TessRegex **regex,
                                          Size *memory,
                                          TessStatus *status);
 /* The pattern compiled for a filter, without its groups. */
 extern TessStatusCode tess_regex_compile_filter(const char *pattern,
                                                 Size pattern_len,
+                                                uint32 flags,
+                                                const TessRegexCollation *collation,
                                                 TessRegex **regex,
                                                 Size *memory,
                                                 TessStatus *status);
@@ -820,6 +1121,26 @@ among them. The cache adds them to its entries' memory, which its bound
 counts. A match compiles with `tess_regex_compile` and an empty
 replacement.
 
+Both take a word of flags, whose one bit, `TESS_REGEX_CASE_INSENSITIVE`,
+compiles the pattern without regard to case by the table of cases of a
+`TessRegexCollation`: its size first, then a pointer to the rows and
+their count, at most `TESS_REGEX_CASES_MAX`, 4 128, the most a pattern
+the cache keeps can need. The spec draws the description and the
+table, with the rules of the pointer, the count and the size. With the
+bit, the description is required and its table read only while
+compiling. A bit not defined, a description missing, not aligned or
+shorter than its fields, a count past the most, a table missing or not
+aligned for a count above 0, a value that is not a Unicode scalar value
+and rows out of order fail the call with a status, in that order, and
+the count is checked before any row is read, so the check stays within
+the bound of a pattern; a later flag cannot be given to a library that
+does not know it. `tessera-capi` copies the rows into the tuples the
+crate's `Cases` takes, whose layout is Rust's own, and leaves their
+order to `Cases::new`. Without the bit the description is not read.
+The step passes the entry's case and the table it built; the values
+compiled are `TessRegex` as before, and the calls over a word read them
+as any other.
+
 Each call over a word reads the selected strings of the word in place,
 as the other text kernels do, gathers them in an array of 64 on its
 stack, and calls the crate into the compiled value's room, within the
@@ -897,6 +1218,12 @@ Refused:
   would change for the function that does not use the mask.
 - **The match through the find and a second call that reads the
   bounds out of the compiled value**: two calls a word where one does.
+- **A parameter `bool case_insensitive`, and the table as two loose
+  parameters**, for the compiling entry points: each later flag and
+  each later fact of a collation, as the classes, would change both
+  signatures and their callers again. **Two more entry points**, as
+  `tess_regex_compile_filter` came beside `tess_regex_compile`: four
+  ways to compile for two readings.
 - **The whole mask in one call**, as `tess_text_like` takes it. The
   scratch area would follow the longest string of the batch, and the
   strings and answers of one word are what the call keeps on its stack
@@ -1013,16 +1340,20 @@ under it, and the arguments `s`, `p` and `n`, the last a scalar.
 `call_of` builds a new list of arguments for a subscript, the call's
 arguments and then the constant, the same way at each lookup, since its
 callers each look the call up again and index the list by the argument
-that holds the column. A flagged function takes at most two arguments
-of its own: the comment of the flag in `tessera/function.h` says so.
-That promise of the function's description is the whole rule. The
-compiler takes calls of up to six arguments, so its limit does not
-keep the rule, and it does not check it: a check that no registered
-function can reach would have no test. `regexp_match`, the one flagged
-function, takes two of its own, and its step refuses a call of any
-other count but three, the two and the subscript. A subscript whose
-call holds no column is a scalar, which the core evaluates once a
-batch, as any scalar.
+that holds the column. A flagged function takes at most five arguments
+of its own, one fewer than the calls the compiler takes: the comment of
+the flag in `tessera/function.h` says so. That promise of the
+function's description is the whole rule. The compiler bounds every
+call by the same six arguments and reads no count of a flagged
+function's own, so the promise needs no check there: a check that no
+registered function can reach would have no test. `regexp_match` of two
+arguments and of three, its flags, are the flagged functions; the step
+of each tells the subscript by its count of arguments, its own and one,
+calls its core's function with the arguments but the subscript, and
+refuses a call of any other count. A subscript whose call holds no
+column is a scalar, which the core evaluates once a batch, as any
+scalar. `(regexp_match(s, p, 'i'))[n]` is the way to read one group
+without regard to case, as `substring` takes no flags.
 
 The flag, `0x40`, is part of the C API of batch functions,
 `tessera/function.h`, which `docs/function.md` states; its spec is the
@@ -1050,6 +1381,9 @@ Refused:
   equivalent**: for `n` of 0 it gives the match, where the subscript
   gives `NULL`, and below 0 it raises an error; and the expressions
   would still have to build a call of six arguments from the node.
+- **`regexp_match` with flags registered without the flag**, and a
+  promise of three arguments: the one way to read a group without
+  regard to case would make the whole array of every row.
 
 ## The core's function where the crate does not apply
 
@@ -1057,17 +1391,21 @@ The step computes rows a row at a time with its call's own core
 function under the call's collation, with every argument of the call:
 `textregexreplace_noopt`, `textregexreplace`,
 `textregexreplace_extended` under its three names, `textregexeq`,
-`textregexne`, `regexp_like_no_flags`, `regexp_match_no_flags`, the
-same and `array_get_element` for a subscript, or `textregexsubstr`. It
-does so for:
+`textregexne`, `texticregexeq`, `texticregexne`,
+`regexp_like_no_flags`, `regexp_like`, `regexp_match_no_flags` and
+`regexp_match`, the same and `array_get_element` for a subscript, or
+`textregexsubstr`. It does so for:
 
 - all the rows of a call, when the server's encoding is not UTF-8,
   where the crate's answers are not the core's; when the call has no
   collation, where the core raises its error; when the pattern or the
-  replacement is longer than 4 000 bytes; for flags other than empty
-  and `g`, a start below 1 and a count below 0, whose errors the core
+  replacement is longer than 4 000 bytes; for flags the step does not
+  take, a start below 1 and a count below 0, whose errors the core
   raises; while the core's function has computed fewer rows of the
-  entry than the setting says; and when the crate refused the pattern;
+  entry than the setting says; when the crate refused the pattern; and,
+  without regard to case, on PostgreSQL 18 under ICU and where the
+  mapping gives a case that is not a character of Unicode (see "The
+  patterns whose cases Tessera does not give");
 - a string the crate gives up: past its own budget of work, or one that
   a whole budget of a call does not finish alone (see "The budget of a
   call: a setting"); the word's other rows keep the crate's results;
@@ -1111,10 +1449,11 @@ filter's pattern the crate refuses, whose rows the core's interpreter
 computed before a row at a time, kept its cycles within their spread
 and took some 67 instructions a row more: its result is a `bool` and is
 not copied. That cost is accepted for the rows the core computes, which
-are the rare ones once a pattern is the crate's. Flags that Tessera
-leaves to the core, as `gi`, took 1.002 of the cycles they took through
-the core's interpreter, some 7 cycles and 212 instructions a row more,
-over strings of some 12 bytes.
+are the rare ones once a pattern is the crate's. Flags of
+`regexp_replace` that Tessera leaves to the core took 1.002 of the
+cycles they took through the core's interpreter, some 7 cycles and 212
+instructions a row more, over strings of some 12 bytes, counted with
+`gi` before the step took `i`.
 
 A predicate's rows reset the scratch context after the rows of a word
 that the core computes together, up to 64, not after each row. A
@@ -1185,7 +1524,11 @@ promises the core's answer for neither. The check works as the sort's
 and the key dictionary's do (`nodes/sort_topn.c`,
 `nodes/agg_keydict.c`). CI builds PostgreSQL with assertions, so every
 suite and every random query of `tessera-crosscheck` checks each row
-the crate computes.
+the crate computes. Without regard to case the core's function compiles
+the pattern with its own `REG_ICASE` under the call's collation, so
+under every collation the suites and the random queries name, on each
+supported release, the table the step built and the crate's folding by
+it are checked against the core's own compiling, row by row.
 
 ## The budget of a call: a setting
 
@@ -1350,8 +1693,9 @@ to 5 instructions a row.
 
 Under the rules of bounded calls, `.github/entry-points.txt` gives
 `tess_regex_compile`, `tess_regex_compile_filter` and `tess_regex_free`
-the class `constant`, one pattern a call, and the six calls over a
-word the class `batch`, one word of at most 64 strings. The work on
+the class `constant`, one pattern a call, the check of a table of cases
+reading at most 4 128 rows, and the six calls over a word the class
+`batch`, one word of at most 64 strings. The work on
 each value rests on the accepted bound A4, one value of a row, which
 covers the batch functions of regular expressions with a reason of
 their own. The core's comparison and its LIKE check nothing inside a
@@ -1388,7 +1732,17 @@ of it as the margin for the target. Compiling takes up to a tenth of a
 second, some 400 million cycles, past the 40 million that the rules
 call long; it happens at most once a pattern and a use each time it
 enters the cache, and a backend that cannot be stopped while a pattern
-compiles is accepted for that tenth of a second.
+compiles is accepted for that tenth of a second. The table of cases of
+a pattern without regard to case is built once a compiling, at most
+4 128 rows of two calls of the mapping, a part of compiling.
+
+A pattern without regard to case changes none of this. It walks the
+same kind of automata, a byte a step; a search of many literals, the
+cases of a word, is a scan of the literals, a unit of the budget as a
+scan of one literal is, its steps the bytes it passes. The default of
+the budget was set by the costliest steps, the walks over the pieces
+of the divisions of 32 groups, which the folding does not make
+costlier.
 
 Refused:
 
@@ -1519,28 +1873,19 @@ PostgreSQL compiles a pattern **without regard to case** under the flag
 `i`, which `~*` and `!~*` and the flags of `regexp_replace`,
 `regexp_like` and `regexp_match` give. It folds the pattern by its
 collation's mapping of one character: each character the pattern folds
-stands for its lower and its upper case. Once `pg-regex` compiles such
-a pattern, it folds it so too, by rows of a character, its lower case
-and its upper case, that its caller gives, and gives PostgreSQL's
-answers under a collation whose cases are those rows (its contract's
-rule "PostgreSQL's answer or a refusal"). So the step that compiles an
-entry without regard to case builds those rows from the call's
-collation, for the pattern's characters and the 128 characters of
-ASCII, each with its cases by the core's mapping. Two marks of such an
-entry send every row of its pattern to the core's function, as the rows
-of a refused pattern go:
+stands for its lower and its upper case. `pg-regex` folds such a
+pattern so too, by rows of a character, its lower case and its upper
+case, that its caller gives, and gives PostgreSQL's answers under a
+collation whose cases are those rows (its contract's rule
+"PostgreSQL's answer or a refusal"). So the step that compiles an entry
+without regard to case builds those rows from the call's collation
+(see "The cases of a collation"). Two marks of such an entry send every
+row of its pattern to the core's function, as the rows of a refused
+pattern go:
 
-- **PostgreSQL 18 under a collation of ICU.** PostgreSQL 19 and later
-  export the mapping of one character, `pg_towlower` and
-  `pg_towupper`, for every provider. PostgreSQL 18 keeps it static in
-  its engine of regular expressions (`regc_pg_locale.c`). The step
-  copies 18's few lines for the C character type, the builtin provider
-  and libc, over 18's exports and the fields of its `pg_locale_t`. The
-  mapping of ICU there is a call of ICU's library, which a module
-  reaches only by linking ICU, and string-bytes' contract forbids that
-  by its rule "No collation library of Tessera's own". So on 18 an
-  entry without regard to case under ICU is marked left to the core
-  when it is made.
+- **PostgreSQL 18 under a collation of ICU**, whose mapping would need
+  ICU linked into the kernels' module (see "PostgreSQL 18"). The entry
+  is marked left to the core when it is made.
 - **A case that is not a character of Unicode**, a surrogate or a value
   past U+10FFFF, which a library of the system could give, though none
   known does. On every release, the builder finds it when the entry
@@ -1548,45 +1893,38 @@ of a refused pattern go:
   own sets; the crate never gets such a row.
 
 Such an entry counts as taken, whatever its forms, as the crate never
-reads them, so that the rule sees every row it sends to the core.
+reads them, so that the rule sees every row it sends to the core. The
+review of the rule reads the two marks in the filter, the match and
+the replacement; on PostgreSQL 19 and later only the mark of a case
+not of Unicode is there. The kind is counted:
+`tessera_test_kernels_module_regexp_case()` reads the rows the crate
+computed under each collation it names, by release, so a row that
+reaches the core in another way fails it, and it is among the rule's
+checks.
 
-It was: the crate compiled no pattern without regard to case. `~*` and
-`!~*` are not registered, and the step leaves every call of
-`regexp_replace` with flags other than empty and `g`, `i` among them,
-to the core's function before it looks up an entry (see "The core's
-function where the crate does not apply"). So no such pattern is taken,
-and the rule names no kind for it.
-
-It will be: once the step reads `i`, the crate computes every row of a
-pattern it takes without regard to case but the kinds the rule names,
-and the rule names one more, the patterns read without regard to case
-whose cases Tessera does not give the crate, every row of them. Its
-review reads the two marks in the filter, the match and the
-replacement; on PostgreSQL 19 and later the mark of a case not of
-Unicode alone is there. Until the step reads `i`, "The core's function
-where the crate does not apply" and "What we decided not to do"
-describe the code.
-
-Why the rule gains a kind: on 18 Tessera cannot give the crate the
-cases of a collation of ICU without breaking another contract's rule,
-and on any release it cannot give a case that is not a character, so
-the crate cannot compute those rows, and the words of before cannot
-hold for them.
+It was: the crate compiled no pattern without regard to case, and the
+step left every call of `i` to the core's function before it looked up
+an entry, so no such pattern was taken and the rule named no kind for
+it. It is: the crate computes every row of a pattern it takes without
+regard to case but the kinds the rule names, and the rule names one
+more, the patterns read without regard to case whose cases Tessera
+does not give the crate, every row of them. Why: on 18 Tessera cannot
+give the crate the cases of a collation of ICU without breaking another
+contract's rule, and on any release it cannot give a case that is not
+a character, so the crate cannot compute those rows, and the words of
+before cannot hold for them.
 
 What it costs: on PostgreSQL 18 under ICU, every row of a pattern
-without regard to case is the core's, at the core's price, as before,
-with the step's small cost for each row it gives the core's function
-(see "The core's function where the crate does not apply"). A case not
-of Unicode is reached by no test, as no library known gives one, so the
+without regard to case is the core's, at the core's price, with the
+step's small cost for each row it gives the core's function (see "The
+core's function where the crate does not apply"). A case not of
+Unicode is reached by no test, as no library known gives one, so the
 review alone holds its mark.
 
 What is kept: the rule's purpose. Every row the core computes for a
 pattern the crate takes is of a kind the rule names, and the marks are
 the entry's, made where the entry is made or compiled, so the review
-reads them in one place. The kind is counted: the kernels' test module
-is to read the rows the crate computed under each collation, by
-release, so a row that reaches the core in another way fails it. The
-rule's tests stay its checks, and that test joins them when it comes.
+reads them in one place.
 
 Refused:
 
@@ -1609,7 +1947,8 @@ Refused:
 `tessera-capi` depends on `pg-regex`; `tessera-kernels` does not. The
 Parquet reader depends on `tessera-kernels` for LIKE, so its build does
 not take the crate's automata. The C side is a file of its own,
-`kernels/regexp.c`: the registration, the cache, the steps of a
+`kernels/regexp.c`: the registration, the reading of the flags, the
+cache, the table of cases with its builder by release, the steps of a
 filter, a match, a piece and a replacement, the core's function where
 the crate does not apply, and the check of builds with assertions. The
 steps share the lookup of their entry, the rows of the core, the
@@ -1619,7 +1958,7 @@ both use are shared through `kernels/internal.h`. The entry points live
 in `crates/tessera-capi/src/c/regex.rs`.
 
 The crate's own forecast named this use: entry points of Tessera's C
-API over its calls. The crate gained four things for it, each one a
+API over its calls. The crate gained five things for it, each one a
 caller of the crate other than Tessera would need too: the memory a
 compiled pattern and a replacement hold, which a cache bounded by
 memory needs and only the crate can tell; the second way to compile,
@@ -1627,21 +1966,27 @@ which PostgreSQL itself uses for every call that asks for no piece of
 the match; the matches of a string one after another from a start,
 with the replacement of every match and the first match of a batch
 from a start, by PostgreSQL's rules of a start, of the next search and
-of `N`; and the budgets of a call and of a string, the crate's own
-bound of work, which any engine inside a database needs to stay
-cancellable, as PostgreSQL's own engine checks for interrupts inside a
-search. None names a word of 64 rows, a mask or a setting: the setting
-and its thousands, the masks of the rows not finished and given up, the
-turns of the step's loops and the pairs of a find and its write stay in
-`tessera-capi` and the kernels.
+of `N`; the budgets of a call and of a string, the crate's own bound of
+work, which any engine inside a database needs to stay cancellable, as
+PostgreSQL's own engine checks for interrupts inside a search; and the
+reading without regard to case by the cases its caller gives, which
+any caller that wants PostgreSQL's answers for `~*` needs, as the
+crate links no library of collations. None names a word of 64 rows, a
+mask, a setting or a table of the C API: the setting and its
+thousands, the masks of the rows not finished and given up, the turns
+of the step's loops, the pairs of a find and its write, the description
+of a collation and the choice of the rows, the pattern's characters
+and ASCII, stay in `tessera-capi` and the kernels.
 
 The functions reach three parts outside this one. The subscript reaches
-the C API of batch functions, `tessera/function.h`, by a flag, and the
-compiler of expressions, `runtime/expr.c`, by the lookup of a call that
-sees the subscript. The forms reach the compiler again by the count of
-a call's arguments, one number that no flag or function changes and
-that the C API, a call's `nargs` and a pointer to its arguments, does
-not bound. The flag and the count keep the compiler free of regular
+the C API of batch functions, `tessera/function.h`, by a flag, whose
+promise is five arguments of a function's own, and the compiler of
+expressions, `runtime/expr.c`, by the lookup of a call that sees the
+subscript. The forms reach the compiler again by the count of a call's
+arguments, one number that no flag or function changes and that the C
+API, a call's `nargs` and a pointer to its arguments, does not bound;
+and `regexp_like` with flags by the filter of a predicate of a column
+and scalars. The flag and the count keep the compiler free of regular
 expressions: it finds an implementation by the OID of a call's function
 and reads its kind, an equivalent's casts and the flags of the C API,
 and any function whose result is an array, or that takes six arguments,
@@ -1726,8 +2071,8 @@ cycles deciding, instructions beside them; the runs are kept under
   one URL in twenty holds, 0.325, 483 against 1 487; the first word
   from the ninth character 0.854, 1 031 against 1 207; the second run
   of digits 0.560, 1 353 against 2 417. The flags `gi`, which the
-  core's function computes in both, took 1.002 against a control of
-  0.984. A pass of every match, its sizing or its write, costs the
+  core's function then computed in both, took 1.002 against a control
+  of 0.984. A pass of every match, its sizing or its write, costs the
   crate some 44 cycles a byte of the URLs and some 67 of the short
   strings, some 270 cycles a match beyond its bytes; the whole case is
   still about twice as fast as the core.
@@ -1745,19 +2090,50 @@ cycles deciding, instructions beside them; the runs are kept under
   budget before each unit where the budget covers the work were cut;
   with them the same paths took 1.05 to 1.15 of their cycles (see "The
   budget of a call: a setting" and the design of pg-regex).
+- Matching without regard to case over the same family, each case
+  under a named collation, against the core's function a row at a time,
+  at the default budget of a call: the filter of two words of the path
+  by `~*` under `"C"` 0.104 of the cycles, some 163 a row for the whole
+  case against 1 569, and under `pg_c_utf8` 0.105; query 29's pattern
+  by `regexp_like` with `i` 0.057, 163 against 2 838; the word `PHOTO`
+  by `~*` 0.117, 127 against 1 085; `regexp_match`'s piece with `i`
+  0.045, 610 against 13 629; every run of what is not a letter replaced
+  with `gi` 0.475, 6 170 against 12 990; `ſite1` under `pg_c_utf8`,
+  whose cases differ in length in UTF-8, 0.151, and `Site1` 0.126.
+- Against the same calls with regard to case, at the end: query 29's
+  pattern 0.98 of the cycles, the replacement with `gi` 1.01, the piece
+  0.99, `ſite1` 1.04 of `Site1`; but the filter of two words 1.32 and
+  `PHOTO` 1.17. Folded, a word's literals are those of every case, which
+  the crate searches as many literals in place of one or two. Alone,
+  over the same strings and in the same steps, the filter of two words
+  took 1.54 of the cycles a byte of its search with regard to case, 2.1
+  times on the strings that match and 1.4 on the others, and `PHOTO`
+  1.35. A pattern without regard
+  to case compiles in 1.1 to 3.2 times the cycles of the same pattern
+  with it, some 0.2 to 0.7 million cycles, once a pattern in a backend.
+- Flags that Tessera leaves to the core, `regexp_like` with `ix`, took
+  1.071 of the cycles of the core's interpreter and 1.087 of its
+  instructions while a predicate's rows reset the scratch context after
+  each row, and 0.998 and 1.000 once they reset it after a word's rows.
+  The paths that were batch functions before stayed within their
+  spread.
 - The crate alone, at the default, over the family's strings: no
-  string given up, and one call a word of 64 strings.
+  string given up, and one call a word of 64 strings, with regard to
+  case and without it.
 
 ## What we decided not to do
 
 - **The other forms and functions of regular expressions**: the flags
-  other than `g`, among them `i`, and the forms with flags of
-  `regexp_like` and `regexp_match`; `~*` and `!~*`; and
-  `regexp_count`, `regexp_instr`, `regexp_substr`, `regexp_matches`,
+  other than `g`, `i` and `c`, as `n`, `x`, `s` and `t`, and the
+  options embedded in a pattern, as `(?i)`; and `regexp_count`,
+  `regexp_instr`, `regexp_substr`, `regexp_matches`,
   `regexp_split_to_table` and `regexp_split_to_array`. Each needs
   answers or forms the crate does not give yet, and its own corpus of
   the core's answers. The functions that read the matches after the
   first can read them as the forms of `regexp_replace` do.
+- **Matching without regard to case under ICU on PostgreSQL 18**, as
+  above: its mapping needs ICU linked into the kernels' module.
+- **`ILIKE`**, a pattern of LIKE, not of a regular expression.
 - **A replacement that names no group compiled without its groups**,
   as the core compiles it. It would take `(ab)+` in
   `regexp_replace(s, '(ab)+', '', 'g')`, which `Regex::new` refuses,
@@ -1778,22 +2154,26 @@ cycles deciding, instructions beside them; the runs are kept under
 
 ## Files
 
-- `kernels/regexp.c`: the batch functions, their cache, the steps of
-  a filter, a match, a piece and a replacement, the forms of
-  regexp_replace and their reading of the flags, the start and N, the
-  reading of the budget, the calls of a word, the turns of the
-  loops of interrupts, the check of an array's size, the rows of the
-  core in a scratch context, and the check of builds with assertions.
+- `kernels/regexp.c`: the batch functions, their cache and its key's
+  case, the reading of the flags, the table of cases and its builder by
+  release, the steps of a filter, a match, a piece and a replacement,
+  the forms of regexp_replace and their reading of the start and N, the
+  reading of the budget, the calls of a word, the turns of the loops of
+  interrupts, the check of an array's size, the rows of the core in a
+  scratch context, and the check of builds with assertions.
 - `kernels/internal.h`, `kernels/text.c`: the string helpers the text
   functions share.
 - `kernels/int.c`, `kernels/Makefile`: the functions registered at the
   module's start, and the file built.
-- `include/tessera/text.h`: the declarations of the entry points.
+- `include/tessera/text.h`: the declarations of the entry points, the
+  word of flags and the description of a collation.
 - `include/tessera/runtime_loop.h`: the turn of a loop that checks for
   interrupts.
-- `include/tessera/function.h`, `runtime/expr.c`: the flag of a
-  subscript, the lookup of a call that takes a subscript of a flagged
-  function's call, and the count of a call's arguments.
+- `include/tessera/function.h`, `runtime/expr.c`,
+  `include/tessera/expr.h`: the flag of a subscript and its promise of
+  five arguments, the lookup of a call that takes a subscript of a
+  flagged function's call, the count of a call's arguments, and the
+  filter of a predicate of a column and scalars.
 - `crates/tessera-capi/src/c/regex.rs`,
   `crates/tessera-capi/Cargo.toml`: the entry points and the dependency
   on the crate.
@@ -1801,22 +2181,29 @@ cycles deciding, instructions beside them; the runs are kept under
   compiled and of the budget of a call.
 - `.github/entry-points.txt`: the classes of the entry points and the
   bound they rest on.
-- `.github/workflows/ci.yml`: the test of allocations and the check of
-  the crates that depend on the crate.
+- `.github/workflows/ci.yml`, `.github/workflows/nightly.yml`: the test
+  of allocations, the check of the crates that depend on the crate, and
+  the locales of libc for English and Turkish made before the clusters
+  of the suites and of the random queries.
 - `docs/kernels.md`, `docs/function.md`, `docs/expr.md`,
   `docs/nodes.md`, `docs/limitations.md`, `docs/parquet.md`: the guides
-  that name the functions and the forms, the entry points, the flag of
-  a subscript, the calls the compiler takes, the exception of memory
-  and the settings.
+  that name the functions, the forms and the flags, the entry points,
+  the flag of a subscript, the calls and the predicates the compiler
+  takes, the exception of memory, the settings, how the crate follows a
+  collation's cases and what PostgreSQL 18 leaves to the core.
 - `tools/pg-regex-check/src/count.rs`,
   `tools/pg-regex-check/src/main.rs`: the count of compiling, the count
   of a filter's match split by the strings that match, and the count of
   every match, of the first match from a start, of a budget of a call
-  and of a copy, over the strings of a file.
+  and of a copy, over the strings of a file, with regard to case and
+  without it by a file of cases that its command of cases writes.
 - `tools/tessera-crosscheck/src/generate.rs`,
   `tools/tessera-crosscheck/src/ast.rs`,
-  `tools/tessera-crosscheck/README.md`: the functions and the forms in
-  the random queries, and the budget of a call in a session's settings.
+  `tools/tessera-crosscheck/src/schema.rs`,
+  `tools/tessera-crosscheck/README.md`: the functions, the forms and the
+  flags in the random queries, the collations of the regular
+  expressions and the Turkish one the setup makes, and the budget of a
+  call in a session's settings.
 - `bench/pg/regexp.sql`, `bench/pg/README.md`: the family of the
   counts.
 - `docs/benchmarks/README.md`: the list of the kept counts, those of
@@ -1841,12 +2228,20 @@ cycles deciding, instructions beside them; the runs are kept under
   rows from it not finished and taken again by a second pair of calls;
   a word whose sizing runs out after the batch's searches; the first
   match from a start within a budget that ends inside a later part.
-  Under Miri too, with small patterns, as CI runs every test of the
-  crate under Miri.
+  Without regard to case, `a_word_without_regard_to_case`: a table of
+  the rules of `C` and one that pairs `é` with `É` and `i` with `İ`,
+  query 29's pattern in capitals with `\1` and filters of capitals over
+  strings of both cases; and `a_flag_or_a_table_refused`: a bit not
+  defined, a description missing, too short or of a size alone, a
+  count past the most, a table missing, out of order or holding a
+  surrogate, each alone and two at a time, and a pattern refused for a
+  character the table lacks. Under Miri too, with small patterns, as CI
+  runs every test of the crate under Miri.
 - `crates/tessera-capi/tests/regexp_alloc.rs`: no allocation in a find
   and a write, in a find from a start and its write, for every match,
-  the second and the first, nor in a filter and a match, under `--cfg
-  count_allocations`, as the crate's own test.
+  the second and the first, nor in a filter and a match, with regard to
+  case and without it, under `--cfg count_allocations`, as the crate's
+  own test.
 - `test/tessera_kernels_module_test.c` and
   `test/sql/kernels_module.sql`: the steps over a column of 200 rows,
   four words, until each pattern passes the setting's rows, against the
@@ -1865,7 +2260,28 @@ cycles deciding, instructions beside them; the runs are kept under
   gaining their compiled values after, past the bound; and the counts
   of the cache: its memory within the bound, the patterns compiled and
   refused, the rows the crate computed, the strings given up and the
-  calls a word took. The kernels' module keeps these counts in its
+  calls a word took. The steps of `regexp_like` and `regexp_match` with
+  flags that keep case, the subscript among them, and with `i`, against
+  the core's functions of three arguments, and the counts of arguments
+  they refuse. `tessera_test_kernels_module_regexp_case()`: each step
+  without regard to case under `"C"`, `pg_c_utf8`, `"und-x-icu"` and a
+  collation of libc for a language, with a pattern of ASCII and one
+  holding `é` and `ſ`, each row against the core's function and the
+  rows the crate computed by release; and the table of cases under each
+  of them and a Turkish collation, for the characters of the crate's
+  worlds of case, `i`, `I`, `ı`, `İ` and ASCII but U+0000, against the
+  core's probe `regexp_like(d, c, 'iq')`, `q` reading the pattern as a
+  quoted literal. `kernels_module.sql` also makes a database whose
+  locale is libc's `tr_TR.UTF-8`, where the machine has it, and there
+  compares `~*` of `i` and `I`, Tessera on and off, under its default
+  collation and an explicit Turkish one, and checks both tables,
+  printing nothing when it passes; with glibc's data `i` pairs with `I`
+  under the default and with `İ` under the explicit one. Where
+  `GITHUB_ACTIONS` is set and a locale is missing, the test fails
+  rather than fall back, so that CI always tests libc's branch: a step
+  of every job that runs the suites or the random queries makes
+  `en_US.UTF-8` and `tr_TR.UTF-8` before its clusters, and the runner of
+  macOS has both. The kernels' module keeps these counts in its
   production code and gives them, and lowers its limits, by functions
   of its library that the test module reaches with
   `load_external_function`, as no module of Tessera links another. So a
@@ -1881,12 +2297,23 @@ cycles deciding, instructions beside them; the runs are kept under
   counts, the core's errors of the forms, and strings past the crate's
   budget of work; the setting of a call's budget, its values, and every
   function at 1, at a value that takes several calls a word and at the
-  default. The suites set the setting of the rows before compiling to
-  1 and compute each pattern over a first batch before the rows under
-  test, so that the crate computes those rows and the check of builds
-  with assertions compares them, and they show that the crate computed
-  rows; some cases keep the default and show the core's function
-  computing the first rows.
+  default. The forms with flags of `regexp_like` and `regexp_match`,
+  flags that keep case, the core's errors of `g` and `z`, and flags left
+  to the core. Matching without regard to case under `"C"`, `"POSIX"`,
+  `ucs_basic`, the database's default collation, `pg_c_utf8`,
+  `"und-x-icu"` and the collations of libc for a language and Turkish
+  that the suite makes, or `C.UTF-8` where a machine lacks one: each
+  query's output says only that both modes agree, so the expected files
+  do not depend on which was made, and the counts of the crate's rows
+  are read under `"C"` and `pg_c_utf8` alone, the same on every
+  machine. A filter left to the core over compressed strings of more
+  than 1 MiB, which resets the scratch context of a predicate at the
+  row. The suites set the setting of the rows before compiling to 1 and
+  compute each pattern over a first batch before the rows under test,
+  so that the crate computes those rows and the check of builds with
+  assertions compares them, and they show that the crate computed rows;
+  some cases keep the default and show the core's function computing
+  the first rows.
 - `test/sql/interrupt_loops.sql`: the turns of the four loops counted
   for a replacement, a filter and a match, and for a value unpacked as
   a column of one row; a cancel marked at the turn before a word's
@@ -1896,22 +2323,33 @@ cycles deciding, instructions beside them; the runs are kept under
   core of `regexp_replace(s, 'x', '-', 2147483647)`, whose function
   checks nothing, which ends it before the next row of the core.
 - `test/sql/parquet.sql`: the functions and the forms among those of a
-  Parquet column; `test/sql/coverage.sql`: `t ~ '^name 1'`, a
-  subscript, `substring`, a call with `g` and a call of six arguments
-  in batches, and a slice and a subscript of an array that no batch
+  Parquet column; `test/sql/coverage.sql`: `t ~ '^name 1'`, `~*`, a
+  subscript, `substring`, a call with `g`, a call of six arguments,
+  `regexp_like` with flags and `(regexp_match(t, p, 'i'))[1]` in
+  batches, and a slice and a subscript of an array that no batch
   function makes by the core.
+- `test/tessera_expr_test.c`, through `test/sql/expr.sql`: the filter
+  of a predicate of three arguments, alone, with a `NULL` scalar, under
+  `OR` and `NOT`, and the shapes it refuses: a column after a scalar, a
+  second column, a column of another relation and seven arguments.
 - `tools/tessera-crosscheck`: its runs with Tessera on set the setting
   of the rows before compiling to 1 and draw `regexp_replace` with
   patterns of the crate's forms, one it refuses, and replacements with
-  and without references to groups, also with empty flags, `g` and
-  `gi`, with a start and with a start and `N`; the filters, `SIMILAR
+  and without references to groups, also with flags, with a start and
+  with a start and `N`; the filters, `SIMILAR
   TO` and `NOT SIMILAR TO` in conditions; and `regexp_match`, its
   subscripts and `substring` in outputs and under `IS NULL`, with
-  patterns only a filter takes among them; half of its sessions set the
-  budget of a call to 1 or 2, so that strings given up and words in
-  several calls meet the core's results, in the random queries of CI
-  and of the nights.
+  patterns only a filter takes among them; `~*` and `!~*`,
+  `regexp_like` and `regexp_match` with the flags `i`, `c`, `ic`, `ci`
+  and `g`, and `regexp_replace` with `i`, `gi`, `ig`, `c` and `gx`,
+  with patterns in capitals and with `i`, `I`, `ı`, `İ` and `ſ`, under
+  `C`, `pg_c_utf8`, a collation of libc for a language, `und-x-icu` and
+  a Turkish collation of libc; half of its sessions set the budget of a
+  call to 1 or 2, so that strings given up and words in several calls
+  meet the core's results, in the random queries of CI and of the
+  nights.
 - `tools/pg-regex-check`: its own tests of the count over the strings
-  of a file, of the count split by the match, and of the counts of
-  every match and of the first match from a start within a budget.
+  of a file, of the count split by the match, of the counts of every
+  match and of the first match from a start within a budget, and of a
+  filter's steps without regard to case by a file of cases.
 - The check of every row in builds with assertions, over all of these.

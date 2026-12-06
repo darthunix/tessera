@@ -1,0 +1,23 @@
+diff --git a/kernels/regexp.c b/kernels/regexp.c
+index 25a0878a..3d283c9a 100644
+--- a/kernels/regexp.c
++++ b/kernels/regexp.c
+@@ -920,7 +920,8 @@ core_reset(RegexStep *step)
+ {
+ 	tess_string_free(step->made);
+ 	step->made = NULL;
+-	MemoryContextReset(step->scratch);
++	if (step->call->function->kind != TESS_FUNCTION_PREDICATE)
++		MemoryContextReset(step->scratch);
+ }
+ 
+ /*
+@@ -982,6 +983,8 @@ core_word(RegexStep *step, const TessTextArg *arg, uint64 rows, int word, int ba
+ 			((Datum *) call->values)[base + row] = result;
+ 		present |= UINT64CONST(1) << bit;
+ 	}
++	if (step->scratch != NULL)
++		MemoryContextReset(step->scratch);
+ 	return present;
+ }
+ 

@@ -90,7 +90,8 @@ with PostgreSQL's answers as a crate of its own, and placed
 first was done as the capability pg-regex, and the second as the
 capability regexp-functions. On 2026-12-02 he placed
 `regexp-match-batch` (done), `regexp-replace-forms` (done) and
-`regexp-case-insensitive` after `regexp-replace-batch`, in this order.
+`regexp-case-insensitive` (done) after `regexp-replace-batch`, in this
+order.
 On 2026-12-05 he took `sanitizer-reach` out of turn, first, after ASan
 came to see palloc's chunks; it was done in CI's and the nightly runs of
 the sanitizers and of the random queries. The queue:
@@ -308,35 +309,6 @@ faults, and S3R makes each race a case with a name.
 
 ## Entries
 
-### regexp-case-insensitive
-
-The flag `i`, and `~*` and `!~*`, under every deterministic collation;
-it is the change `regexp-case-insensitive`.
-
-- **What:** Matching without regard to case in batches on `pg-regex`:
-  `~*` and `!~*` of `text` and `char(n)`, `regexp_like` and
-  `regexp_match` with flags and the subscript of the second, and `i`
-  and `c` beside `g` in `regexp_replace`. Tessera gives the crate the
-  lower and upper case of the pattern's characters and of ASCII by the
-  core's own mapping for the call's collation, and the crate folds the
-  pattern as the core's engine does. On PostgreSQL 18, which exports no
-  such mapping, Tessera copies the core's strategies for the C
-  character type, the builtin provider and libc; ICU there is left to
-  the core, and so is a nondeterministic collation, whose error the
-  core raises.
-- **Why:** The maintainer placed it after `regexp-replace-forms` on
-  2026-12-02.
-- **Known:** The core pairs cases by the collation's rules of
-  characters, as the Turkish `i` with `İ`, and only the lower and upper
-  case of each pattern character, so a title case such as `ǅ` does not
-  match itself.
-- **Depends on:** nothing. The step of the forms of `regexp_replace`
-  reads their flags for each batch and leaves `i` to the core's
-  function; `i` adds a use of the cache for the flags with which the
-  core then compiles the pattern.
-- **Capabilities:** regexp-functions, pg-regex
-- **Size:** an OpenSpec change.
-
 ### regexp-class-escapes
 
 The class escapes `\d`, `\s` and `\w`, and the named classes such as
@@ -368,14 +340,26 @@ The class escapes `\d`, `\s` and `\w`, and the named classes such as
   each class, and gives the sets to the crate with the pattern. That
   changes the crate's API, after the diagnosis of `pg-regex-boundary`
   as for `pg-regex-test-call`; whether the core lets an extension test
-  a character's class under a collation is to be found first. The
-  test of the call's collation
-  in Tessera is the one `regexp-case-insensitive` needs; whichever
-  comes first makes it. The family `regexp` has two guards,
+  a character's class under a collation is to be found first.
+  `regexp-case-insensitive` built what the classes build on, as the
+  maintainer chose on 2026-12-03 for whichever came first: the one
+  place in `kernels/regexp.c` that reaches a collation's rules of
+  characters, `regex_cases`, over the entry's `pg_locale_t`, with its
+  split between PostgreSQL 18, where it copies the core's strategies of
+  case and leaves ICU to the core, and 19 and later, where it calls
+  `pg_towlower` and `pg_towupper`; the description of a collation's
+  facts in the C API, `TessRegexCollation` of `tessera/text.h`, a
+  struct with its size first, whose later fields take the sets of the
+  classes beside the table of cases; and the crate's `Options`, which
+  takes a type of the sets beside `Cases`, borrowed while compiling.
+  The sets differ in shape from the cases, ranges over all the
+  characters a class holds, so they are built and bounded by this
+  change; on PostgreSQL 18 a class's test under ICU meets the same
+  limit as its cases. The family `regexp` has two guards,
   `guard_refused` and `guard_filter_refused`, whose patterns use `\d`
   because the crate refuses it; the change gives them a form still
-  refused. The
-  contract's forecast of pg-regex does not name the classes.
+  refused. The forecast of pg-regex's contract names the characters of
+  each class among the facts of a collation `Options` carries.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
@@ -400,10 +384,14 @@ The class escapes `\d`, `\s` and `\w`, and the named classes such as
   before it for its start state, and the one after it in place of the
   end of the input. Under `C` and `POSIX` the characters of a word are
   those of `\w` there, ASCII letters, digits and `_`, and the bounds of
-  a word meet the contract's rule as the classes do. The contract's
-  forecast does not name these constraints.
-- **Depends on:** nothing; the test of the collation as in
-  `regexp-class-escapes`.
+  a word meet the contract's rule as the classes do; under another
+  collation the bounds of a word read the class `\w` of the call's
+  collation, the set `regexp-class-escapes` gives the crate. The
+  collation of a call is reached in one place of `kernels/regexp.c`
+  since `regexp-case-insensitive`. The contract's forecast does not
+  name these constraints.
+- **Depends on:** nothing under `C` and `POSIX`; `regexp-class-escapes`
+  under other collations.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
 
@@ -547,10 +535,20 @@ expression, and characters written by their codes.
   of Cyrillic letters found by `[а-яё]+`.
 - **Known:** Without the flag `i`, a range holds every character whose
   code lies between its ends, under any collation (`range` in
-  `regc_locale.c`), so ranges need no test of the collation. These
+  `regc_locale.c`), so ranges need no test of the collation. With `i`,
+  `range` adds the lower and upper case of each character of a range,
+  so a range beyond ASCII needs the cases of each of its characters:
+  the table of cases that `regexp-case-insensitive` builds holds the
+  pattern's characters and ASCII alone, at most 4 128 rows
+  (`TESS_REGEX_CASES_MAX`), and the crate refuses a pattern with a
+  character the rows lack. This change widens the table to the
+  characters of its ranges, within a bound of rows, or leaves a range
+  too long to fold to the core. The list written by hand keeps
+  PostgreSQL's answer for `[ǅ-ǅ]`, which the crate refuses today. These
   forms change the parser, its recognizer and the corpus, whose
   alphabet then needs characters beyond ASCII; not the tree or the
-  automata. The contract's forecast does not name them.
+  automata. The contract's forecast of pg-regex names a range beyond
+  ASCII that asks the cases of each of its characters, not the forms.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
@@ -979,7 +977,15 @@ forecast of its contract.
   its caller; it now names the facts of a collation a caller gives, the
   cases of characters and, for the classes, their characters, in the
   parser and the public API, and the automata only where a flag changes
-  what a form matches. A fifth departure, or a function of a caller
+  what a form matches. The rest of the change stayed within the
+  corrected forecast: the parser folds, the public API carries the
+  rows, the corpus and `pg-regex-check` gained the worlds of case, the
+  derived cases and the command `cases`, and the tree, the building of
+  the automata, the division and the search did not change. At the close
+  the item of flags names the flags left, as `n` and `x`, and more
+  facts of a collation in `Options` beside `Cases`, as the characters
+  of each class, and a range beyond ASCII, which asks the cases of each
+  of its characters. A fifth departure, or a function of a caller
   called while compiling, a fact of a collation kept in a compiled
   value, or a bound of a caller's in the crate's types, calls for the
   diagnosis again.
@@ -1084,7 +1090,25 @@ regexp-functions.
   a departure from the change's design, which had said `runtime/expr.c`
   does not change, but within the forecast's words, "the count of
   arguments the compiler of expressions takes, for a function of more".
-  The way refused: `regexp_like` with flags left to the core.
+  The way refused: `regexp_like` with flags left to the core. The rest
+  of the change touched what the forecast's item of the flags named:
+  the steps, which read the flags in one function, `read_flags`, and
+  build the table of cases of an entry without regard to case in one
+  place, `regex_cases`, the only code of the part that reaches a
+  collation's rules of characters, by `pg_towlower` and `pg_towupper`
+  on PostgreSQL 19 and later and by a copy of the core's strategies on
+  18; the entry points, by a word of flags and `TessRegexCollation`;
+  the cache's key, by a field of the case beside the use, where the
+  forecast had said a use for each set of flags; and the rows of the
+  core, whose scratch context a predicate resets after a word's rows,
+  not after each row, once the count found the guard of flags `ix` 7
+  per cent past its base's cycles. No part gained a dependency, and no
+  module links a library of collations. At the close the forecast's
+  item of the flags names the flags left, as `n` and `x`, by a bit of
+  the word and a field of the key; and two new items name more facts of
+  a collation, as the characters of the classes, in the one builder,
+  `TessRegexCollation` and the crate's `Options`, and a supported
+  release dropped, which takes the copy of 18's strategies with it.
 - **Depends on:** nothing.
 - **Capabilities:** regexp-functions
 - **Size:** small.
@@ -1131,8 +1155,9 @@ A finding of the count of the change `regexp-match-batch`.
   snapshot of its API, and tests against its model and its corpus,
   whose world of tests already holds PostgreSQL's answers of a test.
   The contract's forecast of other functions names a call for whether a
-  match exists, in the search of the match; as the fourth change of
-  the API that Tessera's needs bring, it waits for the diagnosis of
+  match exists, in the search of the match; as the fifth change of the
+  API that Tessera's needs bring, after the cases of
+  `regexp-case-insensitive`, it waits for the diagnosis of
   `pg-regex-boundary` again. `pg-regex-check count` already splits a
   count by the match, so the call's count needs only a mode of its own.
 - **Depends on:** nothing.
@@ -3812,6 +3837,55 @@ Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
 
+- **Matching without regard to case under ICU on PostgreSQL 18 left to
+  the core** (`regexp-case-insensitive`). PostgreSQL 18 keeps its
+  mapping of one character static in `regc_pg_locale.c`. Tessera
+  copies its strategies for the C character type, the builtin provider
+  and libc, but ICU's, `u_tolower` and `u_toupper`, needs ICU linked
+  into the kernels' module, which string-bytes' rule "No collation
+  library of Tessera's own" forbids. So on 18 every row of `~*`, `!~*`
+  and the flag `i` under a collation of ICU is the core's function's, a
+  row at a time, through the step's call frame, as the maintainer chose
+  on 2026-12-05; 19 and later give the crate ICU's cases by
+  `pg_towlower`. The local build of 18 has no ICU, so only CI runs that
+  path. Suggested: leave it until 18 leaves the supported cores, unless
+  a way to ICU's mapping on 18 that needs no link of ICU is found.
+- **The Turkish `i` is exercised only on glibc**
+  (`regexp-case-insensitive`). macOS's `tr_TR.UTF-8` maps the letters
+  of ASCII as `C`, so on a Mac the kernels' test of the table of cases,
+  the suite's database whose locale is Turkish and the crosscheck's
+  collation `tr` compare the same answers as under `C`. Only CI's
+  runners of Ubuntu, whose glibc maps `i` to `İ` and `I` to `ı`, test
+  the Turkish cases of libc, and there a missing locale fails the run.
+  Suggested: nothing while CI runs on glibc; a check under another libc
+  if one becomes a target.
+- **A search of many literals without regard to case**
+  (`regexp-case-insensitive`). Folded, a word's literals are those of
+  every case, which `pg-regex` searches as many literals, Teddy of
+  `aho-corasick`, in place of one or two. Over the family `regexp`'s
+  URLs the crate alone took for `/(?:PHOTO|VIDEO)/` without regard to
+  case 1.54 times the cycles a byte of its twin with case, 1.57 against
+  1.02: 3.44 against 1.63 on the strings that match and 1.28 against
+  0.91 on the others, in the same steps; in SQL the case
+  `regexp_ci_filter_path` took 1.32 times its twin's cycles a row. For
+  `PHOTO` the crate took 1.35 times, 1.07 against 0.79, and SQL 1.17.
+  Both are within the measurement plan's threshold of one and a half
+  and past its hypothesis of a tenth, and both cases still take about a
+  tenth of the core's cycles, 0.104 and 0.117
+  (`docs/benchmarks/2026-12-06-regexp-case-insensitive`). Suggested: a
+  profile of the search over the strings that match, where the cost
+  doubles, before a way is chosen.
+- **Compiling a pattern without regard to case costs 1.1 to 3.2 times
+  its twin's** (`regexp-case-insensitive`). `pg-regex-check count
+  --compile` counted `/(?:PHOTO|VIDEO)/` without its groups in 428
+  thousand cycles without regard to case against 179 thousand with it,
+  `PHOTO` 198 against 62, query 29's pattern 258 against 242, and the
+  pattern of `regexp_match`'s piece with its groups 672 against 572: at
+  most some 0.16 ms, once a pattern each time it enters the cache,
+  after 1 024 rows of the core's function by default. Not counted where
+  it goes; the literals of every case and their search are built then.
+  Suggested: a profile of compiling `PHOTO` both ways, if a workload of
+  many patterns in turns shows the cost.
 - **Entry points of the spill that no node calls**
   (`sanitizer-reach`). `tess_spill_pack`, `tess_spill_unpack`,
   `tess_spill_columns_pack` and `tess_spill_columns_unpack` are
@@ -3857,8 +3931,11 @@ becomes an entry, joins one, or is dropped.
 - **Miri over the text tests of `tessera-capi` takes some 345 s**
   (`regexp-replace-forms`). `crates/tessera-capi/tests/text.rs` took
   some 147 s under Miri before the find from a start and its write, and
-  some 345 s after. Suggested: fewer cases under `cfg(miri)` where the
-  native run already covers them, if CI's job of Miri grows too long.
+  some 345 s after. `regexp-case-insensitive` added some three minutes
+  more: the tests of a word without regard to case and of the tables
+  refused, most of it compiling by a Turkish table under Miri.
+  Suggested: fewer cases under `cfg(miri)` where the native run already
+  covers them, if CI's job of Miri grows too long.
 - **The old paths' instructions not explained**
   (`regexp-replace-forms`). After the budget of a call, the paths that
   were batch functions before it run more instructions a row than

@@ -1,0 +1,5 @@
+ test | mode | runs | min | median | p10 | p90 
+------+------+------+-----+--------+-----+-----
+(0 rows)
+
+results: /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/pg-regexp-lXacyv

@@ -1,0 +1,14 @@
+    Finished `release` profile [optimized] target(s) in 0.08s
+     Running `target/release/tessera-ab measure --base cc9e1c49 --family regexp --cases '^nothing$' --deadline 300`
+Artifacts: /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/ab-4U6Sji
+base: cc9e1c49147d428dfe6f09e35432003b0e190260 in /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/ab-builds/cacd55719c655cbc-e3b0c442
+candidate: WORKTREE@de9474e4a73a570103ec493cbaa61f0dda78823f in /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/ab-builds/bb699b628775b49a-e3b0c442
+regexp: base, round 1 of 2
+  /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/pg-regexp-9L6Tm0
+regexp: candidate, round 1 of 2
+  /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/pg-regexp-g4s1rO
+regexp: base, round 2 of 2
+  /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/pg-regexp-s7hNo7
+regexp: candidate, round 2 of 2
+  /Users/darthunix/git/tessera-roadmap-regexp/target/bench-runs/pg-regexp-lXacyv
+ERROR: timings.csv has no timings
