@@ -58,7 +58,7 @@
   `docs/parquet.md` and the section on the bits of
   `openspec/specs/parquet-copy/design.md` say so. Check: `make
   installcheck` on PostgreSQL master (scenario "A file replaced").
-- [ ] 3.2 The packing of rows into portions made one piece that the
+- [x] 3.2 The packing of rows into portions made one piece that the
   receiver and a node both use, no change of behavior. Check: `make
   installcheck` on master.
 - [ ] 3.3 The choice of a plan: a query with `ORDER BY` planned as

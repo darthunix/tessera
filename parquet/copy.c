@@ -48,15 +48,11 @@
 #include "utils/rls.h"
 #include "utils/snapmgr.h"
 
+#include "copy.h"
 #include "tessera_parquet.h"
-#include "tessera_parquet_writer.h"
 
 static ProcessUtility_hook_type previous_utility = NULL;
 
-/* A portion ends at these rows, or before a row that would carry its
- * bytes, a word a value and the strings' bytes, past these bytes. */
-#define PORTION_ROWS 8192
-#define PORTION_BYTES ((size_t) 16 * 1024 * 1024)
 /* The bytes written between two turns of the loop that writes them. */
 #define WRITE_CHUNK ((size_t) 1024 * 1024)
 /* The names tried for a temporary file. */
@@ -91,33 +87,12 @@ static const ResourceOwnerDesc copy_file_desc = {
 	.DebugPrint = NULL,
 };
 
-/* A column of a portion: words, or the bytes of strings in an arena. */
-typedef struct PortionColumn
-{
-	bool		bytes;			/* text, varchar or bytea */
-	uint64	   *values;			/* a word a row */
-	uint64	   *nulls;			/* the mask of the NULL rows */
-	uint32	   *offsets;		/* rows + 1 offsets into the arena */
-	char	   *arena;
-	size_t		arena_len;
-	size_t		arena_cap;
-} PortionColumn;
-
 /* The receiver of the rows of a statement. */
 typedef struct CopyReceiver
 {
 	DestReceiver pub;
-	int			ncolumns;
-	char	  **names;			/* the columns' names, for messages */
-	PortionColumn *columns;
-	TessParquetPortionColumn *given;
-	struct varlena **detoasted;	/* a row's strings */
-	uint32		rows_cap;		/* the most rows of a portion */
-	uint32		rows;
-	size_t		bytes;
+	CopyPortion *portion;
 	uint64		processed;		/* the rows given to the writer */
-	MemoryContext arena_context;	/* reset after each portion */
-	MemoryContext row_context;	/* reset at each row */
 	CopyFile   *file;
 	int			fd;
 } CopyReceiver;
@@ -396,133 +371,28 @@ write_bytes(const CopyReceiver *r, const uint8 *bytes, size_t len)
 static void
 write_portion(CopyReceiver *r)
 {
+	CopyPortion *p = r->portion;
 	const uint8 *bytes;
 	size_t		len;
 	int32		column = -1;
 	TessParquetStatus status;
 
-	for (int c = 0; c < r->ncolumns; c++)
-	{
-		PortionColumn *col = &r->columns[c];
-		TessParquetPortionColumn *given = &r->given[c];
-
-		given->nulls = col->nulls;
-		if (col->bytes)
-		{
-			given->values = NULL;
-			given->arena = (const uint8 *) col->arena;
-			given->arena_len = col->arena_len;
-			given->offsets = col->offsets;
-		}
-		else
-		{
-			given->values = col->values;
-			given->arena = NULL;
-			given->arena_len = 0;
-			given->offsets = NULL;
-		}
-	}
-	if (!tess_parquet_writer_append(r->file->writer, r->given, r->rows, &bytes, &len,
-									&column, &status))
-		raise_writer(&status, column, (const char *const *) r->names, NULL, r->processed);
+	if (!tess_parquet_writer_append(r->file->writer, copy_portion_columns(p), p->rows,
+									&bytes, &len, &column, &status))
+		raise_writer(&status, column, (const char *const *) p->names, NULL, r->processed);
 	write_bytes(r, bytes, len);
-	r->processed += r->rows;
-	r->rows = 0;
-	r->bytes = 0;
-	MemoryContextReset(r->arena_context);
-	for (int c = 0; c < r->ncolumns; c++)
-	{
-		PortionColumn *col = &r->columns[c];
-
-		memset(col->nulls, 0, sizeof(uint64) * ((r->rows_cap + 63) / 64));
-		if (col->bytes)
-		{
-			col->offsets[0] = 0;
-			col->arena = NULL;
-			col->arena_len = 0;
-			col->arena_cap = 0;
-		}
-	}
-}
-
-/* Room for len more bytes in a column's arena. */
-static void
-arena_reserve(CopyReceiver *r, PortionColumn *col, size_t len)
-{
-	size_t		need = col->arena_len + len;
-	size_t		cap;
-
-	if (need <= col->arena_cap)
-		return;
-	/*
-	 * A portion's arena holds 16 MiB or one value, below the gigabyte; a
-	 * small start keeps a portion of many columns of strings small.
-	 */
-	cap = Max(need, Max(col->arena_cap * 2, (size_t) 1024));
-	if (cap > MaxAllocSize)
-		cap = need;
-	if (col->arena == NULL)
-		col->arena = MemoryContextAlloc(r->arena_context, cap);
-	else
-		col->arena = repalloc(col->arena, cap);
-	col->arena_cap = cap;
+	r->processed += p->rows;
+	copy_portion_reset(p);
 }
 
 static bool
 copy_receive(TupleTableSlot *slot, DestReceiver *self)
 {
 	CopyReceiver *r = (CopyReceiver *) self;
-	size_t		row_bytes = sizeof(uint64) * r->ncolumns;
-	uint32		row;
-	MemoryContext old;
 
-	slot_getallattrs(slot);
-	MemoryContextReset(r->row_context);
-	old = MemoryContextSwitchTo(r->row_context);
-	for (int c = 0; c < r->ncolumns; c++)
-	{
-		r->detoasted[c] = NULL;
-		if (r->columns[c].bytes && !slot->tts_isnull[c])
-		{
-			r->detoasted[c] = pg_detoast_datum_packed((struct varlena *)
-													  DatumGetPointer(slot->tts_values[c]));
-			row_bytes += VARSIZE_ANY_EXHDR(r->detoasted[c]);
-		}
-	}
-	MemoryContextSwitchTo(old);
-
-	if (r->rows == r->rows_cap ||
-		(r->rows > 0 && r->bytes + row_bytes > PORTION_BYTES))
+	if (copy_portion_full(r->portion, slot))
 		write_portion(r);
-
-	row = r->rows;
-	for (int c = 0; c < r->ncolumns; c++)
-	{
-		PortionColumn *col = &r->columns[c];
-
-		if (slot->tts_isnull[c])
-			col->nulls[row / 64] |= UINT64CONST(1) << (row % 64);
-		if (!col->bytes)
-			col->values[row] = slot->tts_isnull[c] ? 0 : (uint64) slot->tts_values[c];
-		else
-		{
-			if (!slot->tts_isnull[c])
-			{
-				size_t		len = VARSIZE_ANY_EXHDR(r->detoasted[c]);
-
-				/* An empty value copies nothing: the arena may not exist yet. */
-				if (len > 0)
-				{
-					arena_reserve(r, col, len);
-					memcpy(col->arena + col->arena_len, VARDATA_ANY(r->detoasted[c]), len);
-					col->arena_len += len;
-				}
-			}
-			col->offsets[row + 1] = (uint32) col->arena_len;
-		}
-	}
-	r->rows++;
-	r->bytes += row_bytes;
+	copy_portion_add(r->portion, slot);
 	return true;
 }
 
@@ -541,48 +411,19 @@ copy_destroy(DestReceiver *self)
 {
 }
 
-/*
- * The receiver of the columns of desc, with the arrays of a portion:
- * rows enough that the columns' words fit in a portion's bytes.
- */
+/* The receiver of the columns of desc, with the arrays of a portion. */
 static CopyReceiver *
 make_receiver(TupleDesc desc)
 {
 	CopyReceiver *r = palloc0_object(CopyReceiver);
-	int			n = desc->natts;
 
 	r->pub.receiveSlot = copy_receive;
 	r->pub.rStartup = copy_startup;
 	r->pub.rShutdown = copy_shutdown;
 	r->pub.rDestroy = copy_destroy;
 	r->pub.mydest = DestCopyOut;
-	r->ncolumns = n;
-	r->rows_cap = (uint32) Max(1, Min((size_t) PORTION_ROWS,
-									  PORTION_BYTES / (sizeof(uint64) * Max(n, 1))));
-	r->names = palloc_array(char *, Max(n, 1));
-	r->columns = palloc0_array(PortionColumn, Max(n, 1));
-	r->given = palloc0_array(TessParquetPortionColumn, Max(n, 1));
-	r->detoasted = palloc0_array(struct varlena *, Max(n, 1));
-	r->arena_context = AllocSetContextCreate(CurrentMemoryContext, "COPY TO Parquet arenas",
-											 ALLOCSET_DEFAULT_SIZES);
-	r->row_context = AllocSetContextCreate(CurrentMemoryContext, "COPY TO Parquet row",
-										   ALLOCSET_DEFAULT_SIZES);
+	r->portion = copy_portion_make(desc);
 	r->fd = -1;
-	for (int c = 0; c < n; c++)
-	{
-		Form_pg_attribute attr = TupleDescAttr(desc, c);
-		int32		typmod = attr->atttypmod;
-		Oid			base = getBaseTypeAndTypmod(attr->atttypid, &typmod);
-		PortionColumn *col = &r->columns[c];
-
-		r->names[c] = pstrdup(NameStr(attr->attname));
-		col->bytes = base == TEXTOID || base == VARCHAROID || base == BYTEAOID;
-		col->nulls = palloc0_array(uint64, (r->rows_cap + 63) / 64);
-		if (col->bytes)
-			col->offsets = palloc0_array(uint32, r->rows_cap + 1);
-		else
-			col->values = palloc_array(uint64, r->rows_cap);
-	}
 	return r;
 }
 
@@ -594,24 +435,12 @@ make_receiver(TupleDesc desc)
 static CopyFile *
 make_writer(TupleDesc desc, const CopyReceiver *r, int32 compression)
 {
-	TessParquetField *fields = palloc0_array(TessParquetField, Max(desc->natts, 1));
+	TessParquetField *fields = copy_fields(desc);
 	CopyFile   *file;
 	TessParquetWriter *writer = NULL;
 	int32		column = -1;
 	TessParquetStatus status;
 
-	for (int c = 0; c < desc->natts; c++)
-	{
-		Form_pg_attribute attr = TupleDescAttr(desc, c);
-		int32		typmod = attr->atttypmod;
-		Oid			base = getBaseTypeAndTypmod(attr->atttypid, &typmod);
-		const char *name = NameStr(attr->attname);
-
-		fields[c].name = pg_server_to_any(name, strlen(name), PG_UTF8);
-		fields[c].name_len = strlen(fields[c].name);
-		fields[c].type_oid = base;
-		fields[c].typmod = typmod;
-	}
 	ResourceOwnerEnlarge(CurrentResourceOwner);
 	file = MemoryContextAllocZero(TopMemoryContext, sizeof(CopyFile));
 	if (!tess_parquet_writer_new(fields, desc->natts, compression,
@@ -619,22 +448,12 @@ make_writer(TupleDesc desc, const CopyReceiver *r, int32 compression)
 								 &status))
 	{
 		pfree(file);
-		raise_writer(&status, column, (const char *const *) r->names, desc, 0);
+		raise_writer(&status, column, (const char *const *) r->portion->names, desc, 0);
 	}
 	file->writer = writer;
 	file->owner = CurrentResourceOwner;
 	ResourceOwnerRemember(file->owner, PointerGetDatum(file), &copy_file_desc);
-
-	/* A type the writer takes is one of words or one of bytes. */
-	for (int c = 0; c < desc->natts; c++)
-	{
-		int16		typlen;
-		bool		byval;
-
-		get_typlenbyval(fields[c].type_oid, &typlen, &byval);
-		if (!r->columns[c].bytes && !byval)
-			elog(ERROR, "column \"%s\" is neither of words nor of bytes", r->names[c]);
-	}
+	copy_check_columns(desc, fields);
 	return file;
 }
 
@@ -836,7 +655,7 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	r->fd = make_temp(file, target, exists, mode);
 
 	ExecutorRun(desc, ForwardScanDirection, 0);
-	if (r->rows > 0)
+	if (r->portion->rows > 0)
 		write_portion(r);
 	ExecutorFinish(desc);
 	ExecutorEnd(desc);
@@ -844,14 +663,14 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	PopActiveSnapshot();
 
 	if (!tess_parquet_writer_finish(file->writer, &bytes, &len, &status))
-		raise_writer(&status, -1, (const char *const *) r->names, NULL, r->processed);
+		raise_writer(&status, -1, (const char *const *) r->portion->names, NULL, r->processed);
 	write_bytes(r, bytes, len);
 	publish(file, r->fd, target);
 	processed = r->processed;
 	ResourceOwnerForget(file->owner, PointerGetDatum(file), &copy_file_desc);
 	drop_copy_file(file);
-	MemoryContextDelete(r->arena_context);
-	MemoryContextDelete(r->row_context);
+	MemoryContextDelete(r->portion->arena_context);
+	MemoryContextDelete(r->portion->row_context);
 	return processed;
 }
 
