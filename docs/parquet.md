@@ -363,8 +363,9 @@ and every error's SQLSTATE (`openspec/specs/parquet-copy/`). In short:
   and the target must be nothing or a regular file: a directory, a
   symbolic link, a pipe or a device at the path is refused. The new file
   keeps the old one's permission bits, or gets `0644`, and belongs to
-  the server's user and to the group a new file of the server gets. It
-  stays when the transaction rolls back, as the core's does.
+  the server's user and to the group a new file of the server gets; the
+  temporary file stays readable by the server's user alone until it is
+  whole. It stays when the transaction rolls back, as the core's does.
 - A column is written as the wrapper reads it back: `boolean`,
   `smallint`, `integer`, `bigint`, `real`, `double precision`, `date`,
   `timestamp`, `timestamptz`, `text`, `varchar` and `bytea`, and a

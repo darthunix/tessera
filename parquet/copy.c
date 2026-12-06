@@ -77,6 +77,7 @@ typedef struct CopyFile
 	TessParquetWriter *writer;
 	char	   *temp;
 	bool		created;
+	mode_t		mode;			/* the bits the file gets when it is whole */
 	ResourceOwner owner;
 } CopyFile;
 
@@ -639,9 +640,11 @@ make_writer(TupleDesc desc, const CopyReceiver *r, int32 compression)
 
 /*
  * The temporary file beside the target, created new: a name taken is
- * left as it is and the next tried, ten in all. It gets its permission
- * bits before any byte: the old file's, or those of a new file of the
- * core's COPY.
+ * left as it is and the next tried, ten in all. It stays readable and
+ * writable by the server's user alone until it is whole, so that no
+ * other user reads its rows and the workers of a copy in parallel may
+ * open it for writing; publish gives it its bits, the old file's or
+ * those of a new file of the core's COPY.
  */
 static int
 make_temp(CopyFile *file, const char *target, bool exists, mode_t mode)
@@ -677,17 +680,14 @@ make_temp(CopyFile *file, const char *target, bool exists, mode_t mode)
 					 errmsg("could not create a temporary file beside \"%s\": %m",
 							target)));
 	}
-	if (fchmod(fd, exists ? mode : (S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH)) != 0)
-		ereport(ERROR,
-				(errcode_for_file_access(),
-				 errmsg("could not change the mode of file \"%s\": %m", file->temp)));
+	file->mode = exists ? mode : (S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
 	return fd;
 }
 
 /*
- * The whole file made durable and renamed over the target, then its
- * directory synced: an error before the rename leaves the old target,
- * one after it the new file, whole.
+ * The whole file given its bits, made durable and renamed over the
+ * target, then its directory synced: an error before the rename leaves
+ * the old target, one after it the new file, whole.
  */
 static void
 publish(CopyFile *file, int fd, const char *target)
@@ -695,6 +695,10 @@ publish(CopyFile *file, int fd, const char *target)
 	char	   *dir = pstrdup(target);
 	int			dfd;
 
+	if (fchmod(fd, file->mode) != 0)
+		ereport(ERROR,
+				(errcode_for_file_access(),
+				 errmsg("could not change the mode of file \"%s\": %m", file->temp)));
 	if (pg_fsync(fd) != 0)
 		ereport(ERROR,
 				(errcode_for_file_access(),
