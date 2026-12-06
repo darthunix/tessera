@@ -1,15 +1,21 @@
 //! Any text as a pattern and a replacement, and any bytes as a batch of
-//! strings, the pattern compiled the four ways: with its groups, and
-//! without them for a test of a match, each with regard to case and
-//! without it, by the rows of `C` and by rows whose cases are drawn from
-//! the replacement's characters, for the pattern's characters and ASCII.
-//! Rows drawn from the replacement's characters, three a row, make
-//! `Cases` only where they ascend. The crate must not panic; a refusal's
-//! place lies within the pattern; a pattern taken with its groups is
-//! taken without them unless it passes a limit, and one refused without
-//! them for its form is refused with them; read without regard to case,
-//! a pattern is taken and refused as with regard to case but for the
-//! bound of memory of its automata; each answer of a batch is the
+//! strings, the pattern compiled with its groups, and without them for a
+//! test of a match, each of four readings: with no class given and with
+//! regard to case; by the classes of `C`; by them and the rows of `C`
+//! without regard to case; and by classes and rows drawn from the
+//! replacement's characters, the rows for the pattern's characters and
+//! ASCII. Rows drawn from the replacement's characters, three a row, make
+//! `Cases` only where they ascend; ranges drawn from them, two a range,
+//! the ranges of each class in turn, make `Classes` only where they
+//! ascend apart, and the classes read are those ranges sorted and joined.
+//! The crate must not panic; a refusal's place lies within the pattern; a
+//! pattern taken with its groups is taken without them unless it passes a
+//! limit, and one refused without them for its form is refused with them;
+//! a pattern taken with no class is taken alike by classes, and one
+//! refused by classes for its form is refused with none; read without
+//! regard to case or by other classes, a pattern is taken and refused as
+//! by the classes of `C` with regard to case but for the bounds of memory
+//! of its automata and of its ranges; each answer of a batch is the
 //! string's alone, its bounds within the string, between characters over
 //! UTF-8, and each group's within its match; the work of a call stays
 //! within the bound the crate promises; the replaced strings fill the
@@ -38,7 +44,9 @@ use pg_regex::count::{
     Count, bound, counted, every_bound, every_replacement_bound, replacement_bound,
 };
 use pg_regex::model::Model;
-use pg_regex::{CallError, Captures, Cases, Options, Refusal, RefusalKind, Regex, Replacement};
+use pg_regex::{
+    CallError, Captures, Cases, Class, Classes, Options, Refusal, RefusalKind, Regex, Replacement,
+};
 
 /// The model is slow: it judges strings of up to this many characters,
 /// enough to reach past the first word of the scratch area.
@@ -89,11 +97,70 @@ fn rows(pattern: &str, case: impl Fn(usize, char) -> (char, char)) -> Vec<(char,
         .collect()
 }
 
-/// Whether a refusal is for the bound of memory of the automata, the one
-/// limit a pattern read without regard to case may meet alone.
+/// The nine classes, in the order of [`Class`].
+const NINE: [Class; 9] = [
+    Class::Alnum,
+    Class::Alpha,
+    Class::Digit,
+    Class::Graph,
+    Class::Lower,
+    Class::Print,
+    Class::Punct,
+    Class::Space,
+    Class::Upper,
+];
+
+/// The ranges of the characters of ASCII but U+0000 that `test` accepts.
+fn ascii_ranges(test: impl Fn(char) -> bool) -> Vec<(char, char)> {
+    let mut ranges: Vec<(char, char)> = Vec::new();
+    for c in ('\u{1}'..='\u{7f}').filter(|&c| test(c)) {
+        match ranges.last_mut() {
+            Some(last) if u32::from(last.1) + 1 == u32::from(c) => last.1 = c,
+            _ => ranges.push((c, c)),
+        }
+    }
+    ranges
+}
+
+/// The nine classes of `C`, by PostgreSQL's table of ASCII.
+fn c_classes() -> [Vec<(char, char)>; 9] {
+    [
+        ascii_ranges(|c| c.is_ascii_alphanumeric()),
+        ascii_ranges(|c| c.is_ascii_alphabetic()),
+        ascii_ranges(|c| c.is_ascii_digit()),
+        ascii_ranges(|c| c.is_ascii_graphic()),
+        ascii_ranges(|c| c.is_ascii_lowercase()),
+        ascii_ranges(|c| c.is_ascii_graphic() || c == ' '),
+        ascii_ranges(|c| c.is_ascii_punctuation()),
+        ascii_ranges(|c| matches!(c, '\t'..='\r' | ' ')),
+        ascii_ranges(|c| c.is_ascii_uppercase()),
+    ]
+}
+
+/// The classes of `ranges`, each given.
+fn given(ranges: &[Vec<(char, char)>; 9]) -> Classes<'_> {
+    NINE.iter()
+        .zip(ranges)
+        .fold(Classes::new(), |classes, (&class, ranges)| {
+            classes
+                .with(class, ranges)
+                .expect("ranges ascending and apart")
+        })
+}
+
+/// Whether `ranges` are ascending and apart, as `Classes::with` asks.
+fn apart(ranges: &[(char, char)]) -> bool {
+    ranges.iter().all(|&(first, last)| first <= last)
+        && ranges.windows(2).all(|pair| pair[0].1 < pair[1].0)
+}
+
+/// Whether a refusal is for a bound of memory, of the automata or of the
+/// ranges, the limits a pattern read without regard to case or by other
+/// classes may meet alone.
 fn past_memory(compiled: &Result<Regex, Refusal>) -> bool {
     compiled.as_ref().is_err_and(|refusal| {
-        refusal.kind() == RefusalKind::Limit && refusal.reason().starts_with("automata")
+        refusal.kind() == RefusalKind::Limit
+            && (refusal.reason().starts_with("automata") || refusal.reason().starts_with("ranges"))
     })
 }
 
@@ -126,21 +193,70 @@ fuzz_target!(|data: &[u8]| {
         0 => (c, c),
         count => (drawn[2 * place % count], drawn[(2 * place + 1) % count]),
     });
-    let mut readings = vec![Options::new()];
-    for rows in [&ascii, &other] {
-        let cases = Cases::new(rows).expect("rows ascending");
-        readings.push(Options::new().case_insensitive(cases));
+    // Ranges of the replacement's characters, two a range, to each class
+    // in turn: `Classes` only where they ascend apart; read sorted and
+    // joined.
+    let mut joined: [Vec<(char, char)>; 9] = Default::default();
+    for (at, &[first, last]) in drawn.as_chunks::<2>().0.iter().enumerate() {
+        joined[at % 9].push((first, last));
     }
-    let with_groups = Regex::new(&pattern);
-    let without_groups = Regex::new_without_groups(&pattern);
-    for options in readings {
-        let compiled = Regex::with_options(&pattern, options);
-        let tested = Regex::with_options(&pattern, options.without_groups(true));
-        // Read without regard to case by rows that hold each character, a
-        // pattern is taken and refused as with regard to case, but for the
-        // bound of memory of its automata.
-        for (folded, plain) in [(&compiled, &with_groups), (&tested, &without_groups)] {
-            if !past_memory(folded) && !past_memory(plain) {
+    for (class, ranges) in NINE.iter().zip(&mut joined) {
+        let taken = Classes::new().with(*class, ranges).is_some();
+        assert_eq!(taken, apart(ranges), "{ranges:?}");
+        for range in ranges.iter_mut() {
+            *range = (range.0.min(range.1), range.0.max(range.1));
+        }
+        ranges.sort_unstable();
+        ranges.dedup_by(|next, last| {
+            let overlap = next.0 <= last.1;
+            if overlap {
+                last.1 = last.1.max(next.1);
+            }
+            overlap
+        });
+    }
+    let c = c_classes();
+    let of_c = Options::new().classes(given(&c));
+    let readings = [
+        Options::new(),
+        of_c,
+        of_c.case_insensitive(Cases::new(&ascii).expect("rows ascending")),
+        Options::new()
+            .classes(given(&joined))
+            .case_insensitive(Cases::new(&other).expect("rows ascending")),
+    ];
+    let compiled = readings.map(|options| {
+        (
+            Regex::with_options(&pattern, options),
+            Regex::with_options(&pattern, options.without_groups(true)),
+        )
+    });
+    let [(plain, plain_tested), (by_c, by_c_tested), ..] = &compiled;
+    for (none, given) in [(plain, by_c), (plain_tested, by_c_tested)] {
+        // A pattern taken with no class reads none, and is read alike by
+        // classes; refused by classes for its form, it is refused with
+        // none, which takes fewer forms.
+        if none.is_ok() {
+            assert_eq!(
+                given.as_ref().map(Regex::groups).ok(),
+                none.as_ref().map(Regex::groups).ok(),
+                "{pattern:?}"
+            );
+        }
+        if given
+            .as_ref()
+            .is_err_and(|refusal| refusal.kind() == RefusalKind::Form)
+        {
+            assert!(none.is_err(), "{pattern:?}");
+        }
+    }
+    for ((options, (compiled, tested)), at) in readings.into_iter().zip(&compiled).zip(0..) {
+        // Read without regard to case by rows that hold each character, or
+        // by other classes each given, a pattern is taken and refused as by
+        // the classes of `C` with regard to case, but for the bounds of
+        // memory of its automata and of its ranges.
+        for (folded, plain) in [(compiled, by_c), (tested, by_c_tested)] {
+            if at >= 2 && !past_memory(folded) && !past_memory(plain) {
                 assert_eq!(
                     folded.as_ref().map(Regex::groups).err(),
                     plain.as_ref().map(Regex::groups).err(),

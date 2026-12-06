@@ -1,21 +1,28 @@
-//! A call over a batch takes no memory: with `--cfg count_allocations`
-//! the test links the allocator of `alloc-count`, which counts each
-//! thread's allocations; without it, as in the crate's package alone, the
-//! same calls run uncounted.
+//! A call over a batch takes no memory, and compiling with a caller's
+//! huge class makes no copy of it: with `--cfg count_allocations` the test
+//! links the allocator of `alloc-count`, which counts each thread's
+//! allocations and their bytes; without it, as in the crate's package
+//! alone, the same calls run uncounted.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     reason = "a test reports a failure by panicking"
 )]
 
-use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Class, Classes, Options, Regex, Replacement};
 
 #[cfg(count_allocations)]
-use alloc_count::allocations;
+use alloc_count::{allocated_bytes, allocations};
 
 /// No allocation is counted without the allocator of `alloc-count`.
 #[cfg(not(count_allocations))]
 fn allocations() -> usize {
+    0
+}
+
+/// No byte is counted without the allocator of `alloc-count`.
+#[cfg(not(count_allocations))]
+fn allocated_bytes() -> usize {
     0
 }
 
@@ -37,23 +44,62 @@ fn ascii_rows() -> Vec<(char, char, char)> {
         .collect()
 }
 
+/// The nine classes of `C`, by its table of ASCII, as a caller gives
+/// them for a pattern with classes under `C`.
+fn c_classes() -> Vec<(Class, Vec<(char, char)>)> {
+    type Test = fn(char) -> bool;
+    let tests: [(Class, Test); 9] = [
+        (Class::Alnum, |c| c.is_ascii_alphanumeric()),
+        (Class::Alpha, |c| c.is_ascii_alphabetic()),
+        (Class::Digit, |c| c.is_ascii_digit()),
+        (Class::Graph, |c| c.is_ascii_graphic()),
+        (Class::Lower, |c| c.is_ascii_lowercase()),
+        (Class::Print, |c| c.is_ascii_graphic() || c == ' '),
+        (Class::Punct, |c| c.is_ascii_punctuation()),
+        (Class::Space, |c| matches!(c, '\t'..='\r' | ' ')),
+        (Class::Upper, |c| c.is_ascii_uppercase()),
+    ];
+    tests
+        .into_iter()
+        .map(|(class, test)| {
+            let mut ranges: Vec<(char, char)> = Vec::new();
+            for c in ('\u{1}'..='\u{7f}').filter(|&c| test(c)) {
+                match ranges.last_mut() {
+                    Some(last) if u32::from(last.1) + 1 == u32::from(c) => last.1 = c,
+                    _ => ranges.push((c, c)),
+                }
+            }
+            (class, ranges)
+        })
+        .collect()
+}
+
 /// The patterns compiled the four ways: with their groups and without
 /// them, `with_groups` and `without_groups`, each with regard to case and
-/// without it, by the rows of `C`; each with whether it is read without
-/// regard to case.
-fn four_ways(with_groups: &[&str], without_groups: &[&str]) -> Vec<(Regex, bool)> {
+/// without it, by the rows and the classes of `C`; each with whether a
+/// budget of one step may answer the first string, as for a pattern read
+/// without regard to case, or for any where `loose`.
+fn four_ways(with_groups: &[&str], without_groups: &[&str], loose: bool) -> Vec<(Regex, bool)> {
     let rows = ascii_rows();
     let cases = Cases::new(&rows).unwrap();
-    let ignoring = Options::new().case_insensitive(cases);
+    let c = c_classes();
+    let classes = c.iter().fold(Classes::new(), |classes, (class, ranges)| {
+        classes.with(*class, ranges).unwrap()
+    });
+    let plain = Options::new().classes(classes);
+    let ignoring = plain.case_insensitive(cases);
     let groups = with_groups.iter().flat_map(|pattern| {
         [
-            (Regex::new(pattern), false),
+            (Regex::with_options(pattern, plain), loose),
             (Regex::with_options(pattern, ignoring), true),
         ]
     });
     let tests = without_groups.iter().flat_map(|pattern| {
         [
-            (Regex::new_without_groups(pattern), false),
+            (
+                Regex::with_options(pattern, plain.without_groups(true)),
+                loose,
+            ),
             (
                 Regex::with_options(pattern, ignoring.without_groups(true)),
                 true,
@@ -62,17 +108,18 @@ fn four_ways(with_groups: &[&str], without_groups: &[&str]) -> Vec<(Regex, bool)
     });
     groups
         .chain(tests)
-        .map(|(regex, folded)| (regex.unwrap(), folded))
+        .map(|(regex, loose)| (regex.unwrap(), loose))
         .collect()
 }
 
 /// Matching and replacing take no memory, for calls that succeed and calls
 /// refused for a scratch area, slots or a buffer too small, or stopped by
-/// their budget, with patterns compiled the four ways.
+/// their budget, with patterns compiled the four ways, with classes among
+/// them.
 #[test]
 fn a_call_takes_no_memory() {
     let haystacks: [&[u8]; 4] = [b"http://www.example.com/a", b"", b"ftp://x/", &[0xff; 100]];
-    let regexes = four_ways(
+    let mut regexes = four_ways(
         &[
             r"^https?://(?:www\.)?([^/]+)/.*$",
             "(a*)(b*)c",
@@ -88,8 +135,21 @@ fn a_call_takes_no_memory() {
         ],
         // For a test of a match: quantified groups and a `|` over one.
         &[r"^https?://(www\.)?([^/]+)/", "(a|b)+c", "(x)|(w+)"],
+        false,
     );
-    for (regex, folded) in &regexes {
+    regexes.extend(four_ways(
+        &[
+            r"^(\w+)://(?:www\.)?([^/]+)/",
+            r"^\s*(\d+)\s+(\w+)",
+            r"[\w.-]+@[\w.-]+",
+            r"(\W+)(\w*)$",
+            "[[:upper:]][[:lower:]]+",
+            "[^[:alnum:][:blank:]]",
+        ],
+        &[r"(\d)+", "[[:punct:]]|(\\s)", r"(www\.)?\w+"],
+        true,
+    ));
+    for (regex, loose) in &regexes {
         let mut scratch = vec![u64::MAX; Regex::scratch_words(100)];
         let mut answers = [Captures::default(); 4];
         let mut budget = u64::MAX;
@@ -113,7 +173,7 @@ fn a_call_takes_no_memory() {
             let mut budget = within;
             let answered =
                 quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut budget));
-            let most = if *folded { within } else { 0 };
+            let most = if *loose { within } else { 0 };
             assert!(
                 answered.is_ok_and(|count| count as u64 <= most),
                 "{regex:?}"
@@ -278,7 +338,7 @@ fn replace_every(
 /// starts at, inside and past the strings, for strings it finishes,
 /// strings given up by the walks and by the replacement, calls stopped by
 /// their budget and a scratch area too small, with patterns compiled
-/// the four ways.
+/// the four ways, with classes among them.
 #[test]
 fn every_match_takes_no_memory() {
     let late = [b'x'; 64];
@@ -290,7 +350,7 @@ fn every_match_takes_no_memory() {
         b"12ab345cd6",
         &late,
     ];
-    let regexes = four_ways(
+    let mut regexes = four_ways(
         &[
             r"^https?://(?:www\.)?([^/]+)/.*$",
             "(a*)(b*)c",
@@ -302,7 +362,13 @@ fn every_match_takes_no_memory() {
             "x[^y]*z|x",
         ],
         &["(a|b)+c", "(x)|(w+)"],
+        false,
     );
+    regexes.extend(four_ways(
+        &[r"\d+", r"\w*", "[[:alpha:]]+", r"(\S)(\s)", r"x\W*z|x"],
+        &[r"(\d|\s)+", r"(\w)|(\D)"],
+        true,
+    ));
     let replacement = Replacement::new(r"[\1\&\\x]");
     for (regex, _) in &regexes {
         for start in [0, 2, 200] {
@@ -370,7 +436,11 @@ fn a_long_batch_takes_no_memory() {
         "[a-z ](goo)(gle)",
         "(?:foo|bar|baz)",
     ];
-    for (regex, _) in four_ways(&patterns, &patterns) {
+    let classes = [r"[\w]google", r"^x\s.*google", r"(\w)(?:oo)(\S+)"];
+    let readings = four_ways(&patterns, &patterns, false)
+        .into_iter()
+        .chain(four_ways(&classes, &classes, true));
+    for (regex, _) in readings {
         let mut scratch = vec![0; Regex::scratch_words(10)];
         let mut answers = vec![Captures::default(); haystacks.len()];
         quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX }))
@@ -384,4 +454,35 @@ fn a_long_batch_takes_no_memory() {
 #[should_panic(expected = "took memory")]
 fn an_allocation_of_a_call_is_seen() {
     quiet(|| std::hint::black_box(vec![0_u8; 8]));
+}
+
+/// A class of a caller's whose ranges pass the limit of ranges by far is
+/// refused before they are read: compiling `x\d`, `x[\d]` and a bracket
+/// expression of 499 `\W` by a class of half a million ranges, 4 MB,
+/// asks for the parser's own few kilobytes, 28 KiB for the longest, its
+/// characters, and no copy of the class.
+#[test]
+fn a_huge_class_is_not_copied() {
+    // Far below one copy of the class, with room above what the
+    // refusals ask for.
+    const MOST: usize = 64 << 10;
+    let huge: Vec<(char, char)> = (0..500_000)
+        .map(|at| {
+            let c = char::from_u32(0x1_0000 + 2 * at).unwrap();
+            (c, c)
+        })
+        .collect();
+    let many = format!("[{}]", r"\W".repeat(499));
+    for (class, pattern) in [
+        (Class::Digit, r"x\d"),
+        (Class::Digit, r"x[\d]"),
+        (Class::Alnum, many.as_str()),
+    ] {
+        let classes = Classes::new().with(class, &huge).unwrap();
+        let before = allocated_bytes();
+        let compiled = Regex::with_options(pattern, Options::new().classes(classes));
+        let bytes = allocated_bytes() - before;
+        assert!(compiled.is_err(), "{pattern:?}");
+        assert!(bytes <= MOST, "{pattern:?}: {bytes} bytes");
+    }
 }

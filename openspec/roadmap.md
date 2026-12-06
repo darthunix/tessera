@@ -999,7 +999,56 @@ forecast of its contract.
   of its characters. A fifth departure, or a function of a caller
   called while compiling, a fact of a collation kept in a compiled
   value, or a bound of a caller's in the crate's types, calls for the
-  diagnosis again.
+  diagnosis again. The change `regexp-class-escapes` brought the
+  classes of a collation a caller gives: `Class`, the nine classes
+  whose characters PostgreSQL takes from the collation; `Classes`, the
+  ranges of characters of each class given, checked ascending and apart
+  when they are made; and `Options::classes`. The parser reads `\d`,
+  `\s`, `\w`, their complements and `[:name:]` by them, and builds
+  `ascii`, `blank`, `cntrl`, `xdigit` and `word` itself. So the
+  constructors of before change too: `Regex::new` and
+  `Regex::new_without_groups`, which give no class, take PostgreSQL's
+  four fixed classes, `[[:ascii:]]`, `[[:blank:]]`, `[[:cntrl:]]` and
+  `[[:xdigit:]]`, which hold the same characters under every
+  collation, and still refuse `[[:word:]]`, which reads `alnum`: new
+  forms of every reading, which any caller can use. Its task of the
+  crate made the diagnosis first: the boundary has not worn. The
+  change touches what the forecast's item of flags names, the parser
+  and `Options`, which carries the characters of each class; but a
+  compiled value keeps the ranges of the classes its pattern names,
+  where the item's words said it would keep nothing of them. Each new
+  item serves any caller that wants PostgreSQL's
+  answers for a class under a collation, as a database in Rust with
+  collations of its own: the crate links no library of collations, so
+  the characters of a class can come only from its caller, as its
+  cases do. Their rules are PostgreSQL's: the nine are the classes its
+  `cclasscvec` builds by the collation's test of one character,
+  `word` is `alnum` and `_`, `upper` and `lower` read as `alpha` under
+  `REG_ICASE`, the other four classes are fixed, a class is not folded,
+  and a complemented class inside a bracket expression adds the
+  characters outside it. None names a caller's use: no word of 64
+  rows, cache, use of a pattern, most ranges of a class or shape of the
+  C API, which stay in `tessera-capi` and the kernels. None of the
+  three signs shows. No function of a caller is called while
+  compiling: `Classes` holds slices of ranges. No bound of a caller's
+  is in the crate's types: `Classes` takes a class of any number of
+  ranges, and the limit of 16 384 ranges in a pattern is the crate's
+  own, from the memory `Regex::memory_usage` documents. And a compiled
+  pattern keeps nothing of `Classes`, as `Regex` borrows nothing: in
+  its bracket expressions it keeps only the ranges of the classes its
+  pattern names, joined with its other members, the meaning of the
+  pattern under the collation, as a pattern folded by `Cases` keeps
+  `[aA]` for `a`; a class it does not name, and which class a range
+  came from, are not kept. Read as a fact of a collation kept, those
+  ranges would be the third sign, a stop for the maintainer before the
+  code. So the forecast is corrected, as the rules of contracts ask of
+  a forecast a change shows wrong, on the evidence above: the item's
+  words now say that a compiled value keeps the ranges of the classes
+  its pattern names as its meaning, and nothing of them as facts of a
+  collation. The maintainer confirms the correction with the third
+  sign. The same change departs from the forecast later, in how the
+  crate builds its backward automata, which its own task diagnoses
+  here.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
 - **Size:** small.

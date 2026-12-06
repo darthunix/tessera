@@ -11,7 +11,7 @@
       compiles, and on PostgreSQL 18 the copy of its tests, ICU left to
       the core. Check: `openspec validate regexp-class-escapes
       --strict`; `.github/scripts/check-specs.sh`
-- [ ] 1.2 A pull request of its own, on a branch of its own, that
+- [x] 1.2 A pull request of its own, on a branch of its own, that
       changes nothing but contracts and designs: the words of the rule
       "PostgreSQL's answer or a refusal" of
       `openspec/specs/pg-regex/contract.md` changed, for a pattern
@@ -97,7 +97,7 @@
       computed by the step's rows of the core and `regexp_space_g` and
       the twins by the crate, as the count needs; the guards' results
       equal to those of their patterns of before; no count
-- [ ] 2.3 `pg-regex`, once the pull request of 1.2 is merged: first the
+- [x] 2.3 `pg-regex`, once the pull request of 1.2 is merged: first the
       diagnosis the roadmap's entry `pg-regex-boundary` asks of a change
       of the crate's API that Tessera's needs bring, written into the
       pull request's Architecture: each new item, whether a caller other
