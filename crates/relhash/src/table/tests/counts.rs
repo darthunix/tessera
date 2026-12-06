@@ -5,7 +5,8 @@ use anyhow::Result;
 
 use super::*;
 use crate::table::counts::{
-    self, BLOCK_BYTES, MOST_COUNT, UNIT_WORDS, counter_estimate, shift_for, twice_estimate,
+    self, BLOCK_BYTES, MOST_COUNT, UNIT_WORDS, bits_of, block_of, counter_estimate, counters_of,
+    shift_for, twice_estimate,
 };
 
 /// The rows of a mask of `nrows` rows that hold `kept`, every row selected
@@ -47,6 +48,24 @@ fn the_mix_is_the_finalizer_of_splitmix64() {
     ] {
         assert_eq!(counts::mix(hash), mixed, "{hash:#x}");
     }
+}
+
+/// The places of a mixed hash as the module's layout draws them: the
+/// block from the top bits, the first counter or bit from the lowest, the
+/// second a step of one more than the next bits past it, never the same.
+#[test]
+fn the_places_follow_the_layout() {
+    let mixed: u64 = 0xA5A5_0000_0000_0000 | (41 << 9) | (7 << 6) | 13;
+    assert_eq!(block_of(mixed, 64 - 4), 0xA);
+    assert_eq!(block_of(mixed, 64), 0);
+    // Counters: 13, then 13 + 1 + (bits 6 to 11 mod 63).
+    let step = 1 + ((mixed >> 6) & 63) % 63;
+    assert_eq!(counters_of(mixed), (13, (13 + step as usize) & 63));
+    assert_eq!(counters_of(62 | (63 << 6)), (62, 63));
+    // Bits: bits 0 to 8, then a step of 1 + (bits 9 to 17 mod 511).
+    let first = mixed & 511;
+    assert_eq!(bits_of(mixed), (first, (first + 42) & 511));
+    assert_eq!(bits_of(510 | (510 << 9)), (510, 509));
 }
 
 #[test]
