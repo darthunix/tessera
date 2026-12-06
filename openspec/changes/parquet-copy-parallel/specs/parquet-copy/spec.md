@@ -74,7 +74,9 @@ name is no longer that one.
 - **WHEN** a table, a query of a partitioned table and a table whose
   row security policy shows half of its rows are copied in parallel,
   each once with `parallel_leader_participation` off and once on, the
-  query also with Tessera on, and a table of `bytea` values of 100,000
+  query also with Tessera on, a query whose `Gather` carries an
+  initplan, a subquery the backend runs once, with the backend not
+  taking part, and a table of `bytea` values of 100,000
   bytes all `0xFF`, which the descriptions of its groups keep whole
 - **THEN** each statement reports the count of rows that the same
   statement with `FORMAT csv` writes and the wrapper over each file
@@ -95,13 +97,17 @@ name is no longer that one.
 
 #### Scenario: An error or a cancel in a worker
 - **WHEN** a table holding `'infinity'::date` is copied in parallel
-  with `parallel_leader_participation` off, a copy is cancelled from an
-  injection point of a worker's write, and the temporary file is
-  replaced by a rename at an injection point before a worker opens it
+  with `parallel_leader_participation` off, at the top and in a block
+  of PL/pgSQL that catches the error; a copy is cancelled from an
+  injection point of a worker's write, at the top and in such a block;
+  the temporary file is replaced, by a rename and by a symbolic link,
+  at an injection point before a worker opens it; and a second
+  session's copy, its workers held at their write, is ended by
+  `pg_terminate_backend`
 - **THEN** the first raises `22008` naming the column and no row, the
-  second `57014`, the third `55000`, and after each the target is as
-  it was, no temporary file is left and no writer is alive in the
-  backend
+  second `57014`, the third `55000`; after each the target is as it
+  was, no temporary file is left and no writer is alive in the
+  backend, and the next copy writes its file
 - **Verified by:** `test/sql/parquet_copy.sql::-- spec:
   parquet-copy/An error or a cancel in a worker`;
   `test/sql/parquet_cancel.sql::-- spec:
@@ -123,7 +129,10 @@ starts:
 ```
 
 The piece SHALL be aligned to 8 bytes and SHALL take 32 bytes, the
-path's length and its zero byte. To place a group's column chunks of
+path's length and its zero byte. The path SHALL be at most 4096 bytes,
+and a worker SHALL refuse with `XX000` a piece whose `path_len` passes
+that or whose path holds a zero byte before its end or none at it. To
+place a group's column chunks of
 `len` bytes, a process SHALL move `next` from its value `old` to
 `old + len` in one atomic step, and the group's range SHALL be `[old,
 old + len)`; where `old + len` would pass the largest offset of the

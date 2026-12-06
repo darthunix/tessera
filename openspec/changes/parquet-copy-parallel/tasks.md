@@ -97,7 +97,7 @@
   of cycles of all processes, then the times, against the copy by the
   backend alone, recorded in `docs/benchmarks/` as `docs/measuring.md`
   says. Check: the thresholds of the measurement plan.
-- [ ] 4.2 The findings of the reviews by Codex and Fable, fixed or
+- [x] 4.2 The findings of the reviews by Codex and Fable, fixed or
   placed. Check: what each fix names.
 
 ## 5. Close

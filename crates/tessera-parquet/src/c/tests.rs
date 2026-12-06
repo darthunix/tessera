@@ -2910,6 +2910,11 @@ fn the_shared_piece_through_the_c_entries() {
     let ok =
         unsafe { tess_parquet_shared_file(bytes, &mut device, &mut inode, &mut path, &mut st) };
     refused(ok, &st);
+    // A head whose path is longer than any piece's, read no further.
+    unsafe { bytes.add(24).cast::<u64>().write(u64::MAX) };
+    let ok =
+        unsafe { tess_parquet_shared_file(bytes, &mut device, &mut inode, &mut path, &mut st) };
+    refused(ok, &st);
 }
 
 #[test]

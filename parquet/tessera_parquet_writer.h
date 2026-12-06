@@ -197,7 +197,8 @@ extern void tess_parquet_merger_free(TessParquetMerger *merger);
 
 /*
  * The bytes of the shared piece for a temporary file whose path has
- * path_len bytes, 8-byte aligned; 0 where they pass a size_t.
+ * path_len bytes, which goes at an address aligned to 8 bytes; 0 for a
+ * path longer than 4096 bytes.
  */
 extern size_t tess_parquet_shared_size(size_t path_len);
 

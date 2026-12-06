@@ -23,6 +23,7 @@
 #include "port.h"
 #include "storage/fd.h"
 #include "storage/latch.h"
+#include "storage/proc.h"
 #include "utils/builtins.h"
 #include "utils/injection_point.h"
 #include "utils/lsyscache.h"
@@ -97,6 +98,15 @@ extern PGDLLEXPORT void tessera_parquet_test_copy_mode(const char *name,
 extern PGDLLEXPORT void tessera_parquet_test_cancel_leader(const char *name,
 														   const void *private_data,
 														   void *arg);
+extern PGDLLEXPORT void tessera_parquet_test_link_open(const char *name,
+													   const void *private_data, void *arg);
+
+/* A cancel sent once to a backend: by the process that makes the token. */
+typedef struct CancelOnce
+{
+	int			pid;
+	char		token[512];
+} CancelOnce;
 
 /* The time of modification of a stat, to the nanosecond. */
 #ifdef __APPLE__
@@ -498,7 +508,11 @@ tessera_parquet_test_hold_turn(const char *name, const void *private_data, void 
 	const LoopHold *hold = private_data;
 	static uint32 event = 0;
 
-	if (hold->pid != MyProcPid || strcmp(arg, hold->loop) != 0)
+	/* The backend that set the hold, or a worker of its. */
+	if ((hold->pid != MyProcPid &&
+		 !(IsParallelWorker() && MyProc->lockGroupLeader != NULL &&
+		   MyProc->lockGroupLeader->pid == hold->pid)) ||
+		strcmp(arg, hold->loop) != 0)
 		return;
 	if (event == 0)
 		event = WaitEventExtensionNew("ParquetTestHold");
@@ -511,9 +525,9 @@ tessera_parquet_test_hold_turn(const char *name, const void *private_data, void 
 }
 
 /*
- * parquet_test_hold(module text, loop text): from now on this backend
- * holds at the first turn of the loop named until a signal cancels its
- * statement or ends it, so that another session can find it waiting and
+ * parquet_test_hold(module text, loop text): from now on this backend,
+ * and each worker of its, holds at the first turn of the loop named until
+ * a signal cancels its statement or ends it, so that another session can find it waiting and
  * signal it; with loop NULL, no backend holds. The callback is loaded
  * from module, this module's file without its suffix.
  */
@@ -1090,26 +1104,57 @@ tessera_parquet_test_copy_mode(const char *name, const void *private_data, void 
 }
 
 /*
- * The callback of the injection point "tessera-parquet-copy-write": in a
- * worker of a copy in parallel, a cancel sent to the backend whose
- * process the point's data names, as pg_cancel_backend sends one.
+ * The callback of the injection point "tessera-parquet-copy-write": in the
+ * first worker of a copy in parallel to reach it, the one that makes the
+ * token file, a cancel sent to the backend the point's data names, as
+ * pg_cancel_backend sends one; once, so that no second cancel reaches a
+ * later statement.
  */
 void
 tessera_parquet_test_cancel_leader(const char *name, const void *private_data, void *arg)
 {
-	int			leader = *(const int *) private_data;
+	const CancelOnce *once = private_data;
+	int			fd;
 
-	if (IsParallelWorker() && leader > 1)
-		(void) kill(leader, SIGINT);
+	if (!IsParallelWorker() || once->pid <= 1)
+		return;
+	fd = open(once->token, O_WRONLY | O_CREAT | O_EXCL | PG_BINARY, S_IRUSR | S_IWUSR);
+	if (fd < 0)
+		return;
+	close(fd);
+	(void) kill(once->pid, SIGINT);
+}
+
+/*
+ * The callback of the injection point "tessera-parquet-copy-open": in a
+ * worker, the temporary file it is about to open replaced by a symbolic
+ * link to no file; its link's name is the process's, so that workers race
+ * on the rename alone.
+ */
+void
+tessera_parquet_test_link_open(const char *name, const void *private_data, void *arg)
+{
+	const char *path = arg;
+	char	   *link;
+
+	if (!IsParallelWorker())
+		return;
+	link = psprintf("%s.%d.link", path, MyProcPid);
+	if (symlink("/nonexistent/tessera", link) != 0)
+		file_error("make the link", link);
+	if (rename(link, path) != 0)
+		file_error("rename", link);
 }
 
 /*
  * parquet_test_copy_write(module text, action text, out text): from now
  * on, at each write of a worker of a copy in parallel, its temporary
- * file's mode written into the file out ('mode'), or a cancel sent to
- * this backend ('cancel'); or, before a worker opens the temporary file,
- * the file replaced by a rename ('replace'); NULL for none. The callback
- * is loaded from `module`, this module's file without its suffix.
+ * file's mode written into the file out ('mode'), or a cancel sent once
+ * to this backend by the worker that makes the token file out
+ * ('cancel'); or, before a worker opens the temporary file, the file
+ * replaced by a rename ('replace') or by a symbolic link ('link'); NULL
+ * for none. The callback is loaded from `module`, this module's file
+ * without its suffix.
  */
 Datum
 tessera_parquet_test_copy_write(PG_FUNCTION_ARGS)
@@ -1117,14 +1162,15 @@ tessera_parquet_test_copy_write(PG_FUNCTION_ARGS)
 	const char *point = "tessera-parquet-copy-write";
 	char	   *library = module_from_pkglib(text_to_cstring(PG_GETARG_TEXT_PP(0)));
 	char	   *action = PG_ARGISNULL(1) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(1));
-	int			pid = MyProcPid;
+	CancelOnce	once = {.pid = MyProcPid};
 
 	InjectionPointDetach(point);
 	InjectionPointDetach("tessera-parquet-copy-open");
 	if (action == NULL)
 		PG_RETURN_VOID();
-	if (strcmp(action, "replace") == 0)
+	if (strcmp(action, "replace") == 0 || strcmp(action, "link") == 0)
 		InjectionPointAttach("tessera-parquet-copy-open", library,
+							 strcmp(action, "link") == 0 ? "tessera_parquet_test_link_open" :
 							 "tessera_parquet_test_replace_open", NULL, 0);
 	else if (strcmp(action, "mode") == 0)
 	{
@@ -1134,8 +1180,11 @@ tessera_parquet_test_copy_write(PG_FUNCTION_ARGS)
 							 strlen(out) + 1);
 	}
 	else if (strcmp(action, "cancel") == 0)
-		InjectionPointAttach(point, library, "tessera_parquet_test_cancel_leader", &pid,
-							 sizeof(pid));
+	{
+		strlcpy(once.token, text_to_cstring(PG_GETARG_TEXT_PP(2)), sizeof(once.token));
+		InjectionPointAttach(point, library, "tessera_parquet_test_cancel_leader", &once,
+							 sizeof(once));
+	}
 	else
 		elog(ERROR, "no action \"%s\" at a copy's write", action);
 	PG_RETURN_VOID();

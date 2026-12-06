@@ -469,15 +469,30 @@ SELECT rtrim(pg_read_file(:'seen'), E'\n') AS while_written,
 SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries FROM t_target;
 
 -- spec: parquet-copy/An error or a cancel in a worker
--- A copy in parallel cancelled while a worker writes, through an
--- injection point of its write that cancels the statement: 57014; then
--- the temporary file replaced by a rename at an injection point before
--- each worker opens it: 55000. After each the target as it was, no
--- temporary file and no writer alive.
-SELECT parquet_test_copy_write(:'parquet_module', 'cancel', NULL);
+-- A copy in parallel cancelled by an injection point of a worker's
+-- write, its range of the file reserved: 57014, at the top and inside an
+-- EXCEPTION block that catches it. Then the temporary file replaced at
+-- an injection point before each worker opens it, by a rename and by a
+-- symbolic link: 55000. Then a second session's copy in parallel, whose
+-- workers hold at the loop that writes a group's body, its backend ended
+-- by pg_terminate_backend. After each the target as it was, no temporary
+-- file and no writer alive; then the next copy writes its file.
+SELECT parquet_test_copy_write(:'parquet_module', 'cancel', :'copy_dir' || '/cancel-1');
 \set VERBOSITY sqlstate
 COPY par TO :'target' (FORMAT parquet);
 \set VERBOSITY default
+SELECT parquet_test_copy_write(:'parquet_module', NULL, NULL);
+SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries,
+       parquet_test_writers() AS writers
+FROM t_target;
+SELECT parquet_test_copy_write(:'parquet_module', 'cancel', :'copy_dir' || '/cancel-2');
+SELECT set_config('copy.target', :'target', false) IS NOT NULL AS set;
+DO $$
+BEGIN
+    EXECUTE format('COPY par TO %L (FORMAT parquet)', current_setting('copy.target'));
+EXCEPTION WHEN query_canceled THEN
+    RAISE NOTICE 'caught %', SQLSTATE;
+END $$;
 SELECT parquet_test_copy_write(:'parquet_module', NULL, NULL);
 SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries,
        parquet_test_writers() AS writers
@@ -486,10 +501,25 @@ SELECT parquet_test_copy_write(:'parquet_module', 'replace', NULL);
 \set VERBOSITY sqlstate
 COPY par TO :'target' (FORMAT parquet);
 \set VERBOSITY default
+SELECT parquet_test_copy_write(:'parquet_module', 'link', NULL);
+\set VERBOSITY sqlstate
+COPY par TO :'target' (FORMAT parquet);
+\set VERBOSITY default
 SELECT parquet_test_copy_write(:'parquet_module', NULL, NULL);
 SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries,
        parquet_test_writers() AS writers
 FROM t_target;
+\! "$COPY_PSQL" -X -q -d "$COPY_DB" -c "LOAD 'tessera_parquet'" -c "SET parallel_setup_cost = 0" -c "SET parallel_tuple_cost = 0" -c "SET min_parallel_table_scan_size = 0" -c "SET parallel_leader_participation = off" -c "SET tessera.enable = off" -c "SELECT parquet_test_hold('$COPY_MODULE', 'parquet copy body')" -c "COPY par TO '$COPY_TARGET' (FORMAT parquet)" > /dev/null 2>&1 &
+SELECT held_backend() AS held \gset
+SELECT leader_pid AS leader FROM pg_stat_activity WHERE pid = :held \gset
+SELECT :leader IS NOT NULL AS by_a_worker, temporaries(:'copy_dir') AS while_held;
+SELECT pg_terminate_backend(:leader) AS terminated;
+SELECT exited(:leader) AS backend_exited, exited(:held) AS worker_exited;
+SELECT parquet_test_hold(:'parquet_module', NULL);
+SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries FROM t_target;
+COPY par TO :'target' (FORMAT parquet);
+SELECT parallel, workers FROM parquet_test_copy();
+SELECT count(*), sum(a), temporaries(:'copy_dir') AS temporaries FROM t_target;
 RESET tessera.enable;
 RESET parallel_leader_participation;
 RESET min_parallel_table_scan_size;
