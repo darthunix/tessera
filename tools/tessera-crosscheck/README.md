@@ -131,6 +131,9 @@ A query is a typed tree, drawn by proptest:
   them, and a HAVING on a count.
 - **Ordering and limits.** ORDER BY every output column, with a LIMIT
   or without one.
+- **Partitions.** A SELECT without a grouping, DISTINCT or a LIMIT gets
+  one more condition, an expression or now and then a semi or anti join,
+  by which its rows split (below).
 - **Set operations.** UNION, INTERSECT or EXCEPT, with or without ALL, of
   two queries of one row type.
 - **Settings.** Serial or with two workers (parallel plans made free),
@@ -177,10 +180,17 @@ core. The runs with Tessera off set only `tessera.enable`.
   shows there. A finding over the twin shrinks to one over the twin, and
   its file keeps the seed's files of the twin beside it, with the SQL
   that reads them.
-- **Agree.** The same rows. Or both modes fail, whatever their SQLSTATEs,
-  unless one is an internal error (class XX). A batch evaluates a condition
-  for its 64 rows before it computes their outputs, so of two rows that
-  would each raise an error, the batch can meet the other first.
+- **Agree.** The same rows. Or both modes fail with SQLSTATEs of one
+  class, the first two characters, unless one is an internal error (class
+  XX). A batch evaluates a condition for its 64 rows before it computes
+  their outputs, so of two rows that would each raise an error, the batch
+  can meet the other first.
+- **Agree: errors of two classes, both the data's.** Two rows can raise
+  errors of two classes, such as an overflow (22003) and a NaN cast to an
+  integer (0A000), and which a mode meets first is its order of the rows.
+  So the relaxed query and the probes (below) run with Tessera off until
+  one raises an error of the class Tessera raised: then that error is the
+  data's too. Otherwise the error is Tessera's own.
 - **Agree: an error of a row one plan skips.** A data exception (class 22,
   such as an overflow or a division by zero) in one mode while the other
   returns rows. Plans differ in which rows they evaluate. A batch of 64
@@ -213,14 +223,29 @@ core. The runs with Tessera off set only `tessera.enable`.
 - **The probes.** The probes of one table run first. One that times out
   or fails otherwise tells nothing, and the next one runs; an internal
   error or a crash ends them, a finding of its own. If any of them
-  raises a data exception too, the error is the data's.
-- **Disagree.** Different rows. An error in one mode only that neither
-  the relaxed query nor a probe confirms. An internal error. A timeout
+  raises an error of the class sought too, a data exception after an
+  error in one mode only, the error is the data's. The first error of a
+  probe ends it, so an error of another class can hide the one sought
+  in the same probe.
+- **The rows split by a condition.** A query whose modes return the same
+  rows, and which has a partition (above), runs once more with Tessera
+  on as `(Q WHERE c AND (p IS TRUE)) UNION ALL (… (p IS FALSE)) UNION
+  ALL (… (p IS UNKNOWN))`, ordered as the query when it is ordered. Every
+  row is in one part, so the union has the query's rows; a row that
+  Tessera's `IS TRUE`, `IS FALSE` or `IS UNKNOWN` over its batches, or
+  its plan of the parts, loses or doubles shows against the rows the
+  core gave. An error or a timeout of the union decides nothing: the
+  partition runs over rows the query never evaluated it for. A finding's
+  file then holds the union too.
+- **Disagree.** Different rows, in the modes or in the union of the
+  parts. An error in one mode only that neither the relaxed query nor a
+  probe confirms, and an error of another class with Tessera that the
+  core raises on neither. An internal error, in the union too. A timeout
   with Tessera only (5 s), the limit of the query alone; a query whose
   limit fires while its rows go out has timed out. Rows the other mode
   returned after half the limit count as timed out too: both modes ran
   near it, and which ends first is the machine's. A lost connection,
-  which means the backend crashed.
+  which means the backend crashed, in the union too.
 - **Not judged.** A timeout without Tessera only. The core is the
   oracle, and it gave no answer to compare with, so the query is
   counted apart and is no finding, unless the mode with Tessera raised
@@ -260,8 +285,8 @@ is its shrunk query, added as a case to a suite.
 
 ## What ran
 
-Each seed's line counts its queries by how their modes ended, and a second
-line counts what ran of their plans with Tessera on, read from `EXPLAIN
+Each seed's line counts its queries by how their modes ended, those over
+the Parquet twin and those split by a condition, and a second line counts what ran of their plans with Tessera on, read from `EXPLAIN
 (ANALYZE, FORMAT JSON)` after the query: each node of Tessera by its name,
 and again as `spilled` where it shows a Disk Usage, `in workers` below a
 Gather that launched any, and `rescanned` where it ran more loops than the

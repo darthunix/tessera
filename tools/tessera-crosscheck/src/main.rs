@@ -182,6 +182,8 @@ struct Counts {
     queries: u32,
     with_tessera: u32,
     over_twin: u32,
+    /// The queries whose rows ran once more split by a condition.
+    partitioned: u32,
     kinds: BTreeMap<&'static str, u32>,
     /// The nodes of Tessera that ran, and the ways they ran (oracle::ran),
     /// each counted once a query.
@@ -314,6 +316,7 @@ fn run_seed(
                     *counts.ran.entry(node).or_default() += 1;
                 }
                 counts.over_twin += u32::from(oracle::reads_twinned(&query.sql()));
+                counts.partitioned += u32::from(verdict.partitions.is_some());
                 Ok(())
             }
         }
@@ -417,12 +420,23 @@ fn write_finding(
     } else {
         String::new()
     };
+    // A finding in the split rows keeps the query that splits them.
+    let split = match finding.query.partitioned() {
+        Some(split) if finding.original.1.in_partitions() || finding.verdict.in_partitions() => {
+            format!(
+                "-- its rows split by a condition, with Tessera on, which must be its rows:\n\
+                 {}\n{split};\n",
+                oracle::ON
+            )
+        }
+        _ => String::new(),
+    };
     let text = format!(
         "-- tessera-crosscheck finding {number}, seed {seed}, {rows} rows: {headline}\n\
          -- {verdict}\n\
          -- first found as:\n-- {original}\n-- {original_verdict}\n\n\
          {setup}\n{settings}\n\
-         {on}\n{analyze}{sql};\nSET tessera.enable = off;\n{sql};\n{twin}",
+         {on}\n{analyze}{sql};\nSET tessera.enable = off;\n{sql};\n{twin}{split}",
         on = oracle::ON,
         // A crash of the analysis: the query with Tessera on is analyzed.
         analyze = if finding.analyzed {
@@ -481,8 +495,13 @@ fn run(args: RunArgs) -> Result<u8> {
             &oracle.borrow().twin_files(),
             &runs_dir().join("crosscheck"),
         )?;
+        // The shrunk condition shows only in the union of the parts.
+        let split = match finding.query.partitioned() {
+            Some(split) if finding.verdict.in_partitions() => format!("\nsplit: {split};"),
+            _ => String::new(),
+        };
         println!(
-            "FINDING ({}), shrunk:\n{}\n{}\nfirst found as:\n{}\n{}\nwritten to {}",
+            "FINDING ({}), shrunk:\n{}{split}\n{}\nfirst found as:\n{}\n{}\nwritten to {}",
             finding.headline(),
             finding.query,
             finding.verdict.describe(),
@@ -502,12 +521,14 @@ fn run(args: RunArgs) -> Result<u8> {
             .map(|(kind, count)| format!("{count} {kind}"))
             .collect();
         println!(
-            "seed {seed}: {} queries in {:.1} s ({}), {} with a Tessera node, {} over the Parquet twin",
+            "seed {seed}: {} queries in {:.1} s ({}), {} with a Tessera node, {} over the Parquet twin, \
+             {} split by a condition",
             counts.queries,
             started.elapsed().as_secs_f64(),
             kinds.join(", "),
             counts.with_tessera,
             counts.over_twin,
+            counts.partitioned,
         );
         let nodes: Vec<String> = counts
             .ran
@@ -608,12 +629,14 @@ mod tests {
                 work_mem: "64kB",
                 regexp_call_budget: None,
             },
+            partition: None,
         };
         let verdict = |off: &str, twin| Verdict {
             on: Outcome::Rows(Some("{a}".into())),
             off: Outcome::Rows(Some(off.into())),
             relaxed: None,
             twin,
+            partitions: None,
         };
         let finding = Finding {
             seed: 9,
@@ -652,6 +675,34 @@ mod tests {
             text.contains(&format!("{} SELECT", oracle::ANALYZE)),
             "{text}"
         );
+        assert!(!text.contains("UNION ALL"), "{text}");
+        // A finding in the split rows keeps the query that splits them.
+        let split = |partitions: &str| Verdict {
+            partitions: Some(Outcome::Rows(Some(partitions.into()))),
+            ..verdict("{a}", false)
+        };
+        let query = Query {
+            partition: Some(Expr::IsNull {
+                arg: Box::new(Expr::Column {
+                    table: 0,
+                    name: "t",
+                }),
+                negated: false,
+            }),
+            ..finding.query
+        };
+        let finding = Finding {
+            number: 4,
+            query: query.clone(),
+            verdict: split("{a}"),
+            original: (query, split("{}")),
+            analyzed: false,
+            ..finding
+        };
+        let path = write_finding(&finding, &args, &sources, &out).unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        assert!(text.contains("rows of the partitions differ"), "{text}");
+        assert!(text.contains("((t0.t IS NULL) IS UNKNOWN));"), "{text}");
     }
 
     /// What run_seed counts on to go on after a finding: a run started

@@ -1011,6 +1011,12 @@ fn condition(
     .boxed()
 }
 
+/// The condition that splits a query's rows in three (`Query::partitioned`):
+/// an expression, or a semi or anti join now and then.
+fn partition(tables: &[Table], exprs: &HashMap<Ty, BoxedStrategy<Expr>>) -> BoxedStrategy<Expr> {
+    prop_oneof![4 => exprs[&Ty::Bool].clone(), 1 => exists(tables)].boxed()
+}
+
 /// An aggregate over the expressions of depth 1: the ones TessAgg takes
 /// natively and through the core's transition functions, and none whose
 /// result depends on the order rows come in (no sum or avg of float8).
@@ -1135,8 +1141,9 @@ fn grouped(exprs: &HashMap<Ty, BoxedStrategy<Expr>>) -> BoxedStrategy<(Vec<Expr>
 }
 
 /// A SELECT over a FROM list: expressions or a grouping as its outputs, a
-/// condition, DISTINCT now and then, a limit now and then.
-fn select_query() -> impl Strategy<Value = Select> {
+/// condition, DISTINCT now and then, a limit now and then; and, where its
+/// rows split by a condition, one to split them by.
+fn select_query() -> impl Strategy<Value = (Select, Option<Expr>)> {
     from_list().prop_flat_map(|(first, joined)| {
         let tables: Vec<Table> = std::iter::once(first)
             .chain(joined.iter().map(|(_, table)| *table))
@@ -1193,11 +1200,12 @@ fn select_query() -> impl Strategy<Value = Select> {
             condition(&tables, &exprs),
             proptest::option::weighted(0.2, 1_u32..20),
             proptest::option::weighted(0.15, Just(())),
+            partition(&tables, &exprs),
         )
             .prop_map(
-                move |(joins, (items, grouping, distinct), filter, limit, ordered)| {
+                move |(joins, (items, grouping, distinct), filter, limit, ordered, partition)| {
                     let ordered = limit.is_none() && ordered.is_some();
-                    Select {
+                    let select = Select {
                         distinct,
                         items: items
                             .into_iter()
@@ -1214,7 +1222,9 @@ fn select_query() -> impl Strategy<Value = Select> {
                         grouping,
                         limit,
                         ordered,
-                    }
+                    };
+                    let partition = select.splits().then_some(partition);
+                    (select, partition)
                 },
             )
     })
@@ -1317,15 +1327,16 @@ fn set_operation() -> impl Strategy<Value = (Select, SetOp, Select)> {
 /// A query and its settings: a SELECT, or a set operation of two, one
 /// time in eight.
 pub fn query() -> impl Strategy<Value = Query> {
-    let single = select_query().prop_map(|select| (select, None));
-    let combined = set_operation().prop_map(|(left, op, right)| (left, Some((op, right))));
-    (prop_oneof![7 => single, 1 => combined], settings()).prop_map(|((select, set), settings)| {
-        Query {
+    let single = select_query().prop_map(|(select, partition)| (select, None, partition));
+    let combined = set_operation().prop_map(|(left, op, right)| (left, Some((op, right)), None));
+    (prop_oneof![7 => single, 1 => combined], settings()).prop_map(
+        |((select, set, partition), settings)| Query {
             select,
             set,
             settings,
-        }
-    })
+            partition,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -1468,6 +1479,27 @@ mod tests {
         for wanted in ["regexp_replace(", r"'\d+'", r"'\1'"] {
             assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
         }
+    }
+
+    /// Every single SELECT whose rows split gets a partition, a semi or
+    /// anti join now and then, and no other query gets one.
+    #[test]
+    fn partitions_are_drawn_where_the_rows_split() {
+        let mut runner = runner(12);
+        let queries: Vec<Query> = (0..500)
+            .map(|_| query().new_tree(&mut runner).unwrap().current())
+            .collect();
+        let mut split = 0;
+        let mut exists = 0;
+        for query in &queries {
+            let splits = query.set.is_none() && query.select.splits();
+            assert_eq!(query.partition.is_some(), splits, "{query}");
+            assert_eq!(query.partitioned().is_some(), splits, "{query}");
+            split += usize::from(splits);
+            exists += usize::from(matches!(query.partition, Some(Expr::Exists { .. })));
+        }
+        assert!(split > 100, "{split}");
+        assert!(exists > 0);
     }
 
     /// `regexp_replace` is drawn in its forms of four, five and six
@@ -1680,6 +1712,9 @@ mod tests {
                 if let Some(filter) = &select.filter {
                     walk(filter, &mut conditions);
                 }
+            }
+            if let Some(partition) = &query.partition {
+                walk(partition, &mut conditions);
             }
         }
         let (in_outputs, in_conditions): (Vec<Form>, Vec<Form>) = (

@@ -36,6 +36,8 @@ pub enum Expr {
     },
     /// `arg IS [NOT] NULL`.
     IsNull { arg: Box<Expr>, negated: bool },
+    /// `arg IS TRUE`, `arg IS FALSE` or `arg IS UNKNOWN`, `truth` the word.
+    Is { arg: Box<Expr>, truth: &'static str },
     /// `arg [NOT] BETWEEN low AND high`.
     Between {
         arg: Box<Expr>,
@@ -120,6 +122,7 @@ impl Expr {
             Expr::Column { .. } | Expr::Literal(_) => Vec::new(),
             Expr::Prefix { arg, .. }
             | Expr::IsNull { arg, .. }
+            | Expr::Is { arg, .. }
             | Expr::Cast { arg, .. }
             | Expr::Subscript { arg, .. }
             | Expr::Collate { arg, .. }
@@ -177,6 +180,7 @@ impl Expr {
             Expr::Column { .. } | Expr::Literal(_) | Expr::Like { .. } => {}
             Expr::Prefix { arg, .. }
             | Expr::IsNull { arg, .. }
+            | Expr::Is { arg, .. }
             | Expr::Cast { arg, .. }
             | Expr::Subscript { arg, .. }
             | Expr::Collate { arg, .. } => {
@@ -266,6 +270,11 @@ impl Expr {
                 } else {
                     " IS NULL)"
                 });
+            }
+            Expr::Is { arg, truth } => {
+                out.push('(');
+                arg.write(out, depth);
+                let _ = write!(out, " IS {truth})");
             }
             Expr::Between {
                 arg,
@@ -568,6 +577,69 @@ pub struct Query {
     /// Another query of the same row type and how the two combine.
     pub set: Option<(SetOp, Select)>,
     pub settings: Settings,
+    /// A condition over the query's tables that splits its rows in three,
+    /// those for which it is true, false and unknown (`partitioned`).
+    pub partition: Option<Expr>,
+}
+
+impl Select {
+    /// Whether the rows of the SELECT are the rows of its three parts by a
+    /// condition added to its WHERE: no grouping, DISTINCT or LIMIT, which
+    /// would take each part's rows apart.
+    pub fn splits(&self) -> bool {
+        self.grouping.is_none() && !self.distinct && self.limit.is_none()
+    }
+}
+
+impl Query {
+    /// The query as the union of its rows split by `partition`: the rows
+    /// for which it is true, those for which it is false, and those for
+    /// which it is unknown, in the query's order where it has one. Each
+    /// row of the query is in one part, so the union has its rows; `None`
+    /// without a partition, and for a set operation or a SELECT that does
+    /// not split.
+    pub fn partitioned(&self) -> Option<String> {
+        let partition = self.partition.as_ref()?;
+        if self.set.is_some() || !self.select.splits() {
+            return None;
+        }
+        let mut out = String::new();
+        for (index, truth) in ["TRUE", "FALSE", "UNKNOWN"].into_iter().enumerate() {
+            let part = Expr::Is {
+                arg: Box::new(partition.clone()),
+                truth,
+            };
+            let filter = match &self.select.filter {
+                Some(filter) => Expr::Binary {
+                    op: "AND",
+                    left: Box::new(filter.clone()),
+                    right: Box::new(part),
+                },
+                None => part,
+            };
+            let branch = Select {
+                filter: Some(filter),
+                ordered: false,
+                ..self.select.clone()
+            };
+            if index > 0 {
+                out.push_str(" UNION ALL ");
+            }
+            out.push('(');
+            branch.write(&mut out);
+            out.push(')');
+        }
+        if self.select.ordered {
+            out.push_str(" ORDER BY ");
+            for index in 0..self.select.items.len() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{}", index + 1);
+            }
+        }
+        Some(out)
+    }
 }
 
 impl Query {
@@ -619,6 +691,7 @@ impl Query {
             select: relax(&self.select),
             set: self.set.as_ref().map(|(op, other)| (*op, relax(other))),
             settings: self.settings,
+            partition: None,
         }
     }
 }
@@ -848,6 +921,7 @@ impl Query {
                     select: select.clone(),
                     set: None,
                     settings: self.settings,
+                    partition: None,
                 };
                 (branch, select.joins.len())
             })
@@ -904,6 +978,7 @@ mod tests {
     #[test]
     fn a_query_is_written_with_every_parenthesis() {
         let query = Query {
+            partition: None,
             select: Select {
                 distinct: false,
                 items: vec![
@@ -956,8 +1031,104 @@ mod tests {
     }
 
     #[test]
+    fn a_query_splits_in_three_parts_by_its_partition() {
+        let compare = |op, name, value: &str| Expr::Binary {
+            op,
+            left: Box::new(column(0, name)),
+            right: Box::new(Expr::literal(value)),
+        };
+        let query = Query {
+            select: Select {
+                distinct: false,
+                items: vec![column(0, "a")],
+                from: FACT,
+                joins: Vec::new(),
+                filter: Some(compare(">", "a", "0::int4")),
+                grouping: None,
+                limit: None,
+                ordered: true,
+            },
+            set: None,
+            settings: Settings {
+                workers: 0,
+                work_mem: "64kB",
+                regexp_call_budget: None,
+            },
+            partition: Some(compare("<", "b", "5::int4")),
+        };
+        // The query's condition holds in each part, the parts' order is
+        // the query's.
+        let part = |truth| {
+            format!(
+                "(SELECT t0.a AS c0 FROM fact AS t0 \
+                 WHERE ((t0.a > 0::int4) AND ((t0.b < 5::int4) IS {truth})))"
+            )
+        };
+        assert_eq!(
+            query.partitioned().unwrap(),
+            format!(
+                "{} UNION ALL {} UNION ALL {} ORDER BY 1",
+                part("TRUE"),
+                part("FALSE"),
+                part("UNKNOWN")
+            )
+        );
+        // Without a condition of its own, the partition is each part's.
+        let unfiltered = Query {
+            select: Select {
+                filter: None,
+                ordered: false,
+                ..query.select.clone()
+            },
+            ..query.clone()
+        };
+        assert!(unfiltered.partitioned().unwrap().ends_with(
+            "UNION ALL (SELECT t0.a AS c0 FROM fact AS t0 WHERE ((t0.b < 5::int4) IS UNKNOWN))"
+        ));
+        // A grouping, DISTINCT, a LIMIT or a set operation takes the parts'
+        // rows apart; without a partition there is nothing to split by.
+        let grouped = Grouping {
+            keys: Vec::new(),
+            having: None,
+        };
+        let apart = [
+            Select {
+                grouping: Some(grouped),
+                ..query.select.clone()
+            },
+            Select {
+                distinct: true,
+                ..query.select.clone()
+            },
+            Select {
+                limit: Some(3),
+                ..query.select.clone()
+            },
+        ];
+        for select in apart {
+            assert!(!select.splits());
+            let query = Query {
+                select,
+                ..query.clone()
+            };
+            assert!(query.partitioned().is_none(), "{query}");
+        }
+        let set = Query {
+            set: Some((SetOp::Union, query.select.clone())),
+            ..query.clone()
+        };
+        assert!(set.partitioned().is_none());
+        let none = Query {
+            partition: None,
+            ..query
+        };
+        assert!(none.partitioned().is_none());
+    }
+
+    #[test]
     fn a_collation_and_an_order_without_a_limit() {
         let query = Query {
+            partition: None,
             select: Select {
                 distinct: false,
                 items: vec![Expr::Collate {
@@ -999,6 +1170,7 @@ mod tests {
             ordered: false,
         };
         let query = Query {
+            partition: None,
             select: select.clone(),
             set: Some((SetOp::Intersect, select)),
             settings: Settings {
@@ -1022,6 +1194,7 @@ mod tests {
             }],
         }];
         let query = Query {
+            partition: None,
             select: aggregated,
             set: None,
             ..query
@@ -1035,6 +1208,7 @@ mod tests {
     #[test]
     fn a_probe_reads_each_table_through_its_own_parts_of_the_expressions() {
         let query = Query {
+            partition: None,
             select: Select {
                 distinct: false,
                 items: vec![
@@ -1123,6 +1297,7 @@ mod tests {
     #[test]
     fn a_condition_over_two_tables_is_probed_over_their_join_by_the_others() {
         let query = Query {
+            partition: None,
             select: Select {
                 distinct: false,
                 items: vec![column(0, "id")],
@@ -1196,6 +1371,7 @@ mod tests {
     #[test]
     fn a_side_of_an_equality_over_two_tables_is_probed_by_itself() {
         let query = Query {
+            partition: None,
             select: Select {
                 distinct: false,
                 items: vec![column(0, "id")],
