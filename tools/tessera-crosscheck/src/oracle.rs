@@ -2,12 +2,15 @@
 //! as the SQL suites' `agg_same` runs it. The rows are compared as a
 //! multiset (aggregated in a sorted array of their text), and those of a
 //! query ordered by every output column in their order. When both modes
-//! fail, they agree whatever the SQLSTATEs, unless one is an internal
+//! fail with SQLSTATEs of one class, they agree, unless one is an internal
 //! error (class XX): a batch evaluates a condition for its 64 rows before
 //! it computes their outputs, so of two rows that would each raise an
-//! error the batch can meet the other first. A lost connection is a crash
-//! of the backend; the server restarts every backend after one, and the
-//! oracle connects again.
+//! error the batch can meet the other first. Errors of two classes, such
+//! as an overflow (22003) and a NaN cast to an integer (0A000), agree only
+//! when the error with Tessera is the data's too: the core raises one of
+//! its class on the relaxed query or a probe (below). A lost connection is
+//! a crash of the backend; the server restarts every backend after one,
+//! and the oracle connects again.
 //!
 //! A data exception (class 22: an overflow, a division by zero) in one
 //! mode only is a row that mode's plan evaluates and the other's does not:
@@ -33,6 +36,16 @@
 //! reads the table of strings, and whose modes agree, runs once more over
 //! the twin with Tessera on, against the heap table with it off: a fault
 //! of the reader, which both modes over the twin would share, shows there.
+//!
+//! A query whose modes return the same rows, and whose rows split by a
+//! condition (`Query::partitioned`), runs once more with Tessera on as
+//! the union of three parts: its rows for which the condition is true,
+//! false and unknown. Each row is in one part, so the union has the
+//! query's rows. Tessera evaluates `IS TRUE`, `IS FALSE` and `IS
+//! UNKNOWN` of the condition in its own batches, under a plan of its own,
+//! and a row lost or doubled between the parts shows against the rows the
+//! core gave. An error or a timeout of the union decides nothing: the
+//! condition runs over rows the query never evaluated it for.
 
 use std::fmt::Write;
 use std::fs::{self, File};
@@ -236,7 +249,15 @@ impl Outcome {
 
 impl Outcome {
     fn is_data_exception(&self) -> bool {
-        matches!(self, Outcome::Error { code, .. } if code.starts_with("22"))
+        self.error_class() == Some("22")
+    }
+
+    /// The class of an error's SQLSTATE, its first two characters.
+    fn error_class(&self) -> Option<&str> {
+        match self {
+            Outcome::Error { code, .. } => code.get(..2),
+            _ => None,
+        }
     }
 }
 
@@ -246,12 +267,16 @@ pub struct Verdict {
     pub on: Outcome,
     pub off: Outcome,
     /// After a data exception in one mode only: the relaxed query in the
-    /// mode that returned rows.
+    /// mode that returned rows. After errors of two classes: the relaxed
+    /// query without Tessera, seeking an error of the class with it.
     pub relaxed: Option<Outcome>,
     /// Whether `on` is the query over the Parquet twin of the table of
     /// strings with Tessera on, and `off` the query over the heap table
     /// with it off.
     pub twin: bool,
+    /// After the same rows in both modes: the query's rows split by its
+    /// partition, with Tessera on (`Query::partitioned`).
+    pub partitions: Option<Outcome>,
 }
 
 impl Verdict {
@@ -272,11 +297,55 @@ impl Verdict {
 
     /// What kind of finding this is, if it is one; shrinking keeps it.
     pub fn class(&self) -> Option<&'static str> {
+        self.modes_class().or_else(|| self.partitions_class())
+    }
+
+    /// Whether the finding is in the rows split by the partition, the two
+    /// modes agreeing.
+    pub fn in_partitions(&self) -> bool {
+        self.modes_class().is_none() && self.partitions_class().is_some()
+    }
+
+    /// The finding of the split rows against the rows of both modes.
+    fn partitions_class(&self) -> Option<&'static str> {
+        match (&self.on, &self.partitions) {
+            (Outcome::Rows(on), Some(Outcome::Rows(split))) => {
+                (on != split).then_some("rows of the partitions differ")
+            }
+            (_, Some(Outcome::Lost(_))) => Some("crash in the partitions"),
+            (_, Some(Outcome::Error { code, .. })) if code.starts_with("XX") => {
+                Some("internal error in the partitions")
+            }
+            _ => None,
+        }
+    }
+
+    /// The class of the error with Tessera where both modes failed with
+    /// errors of two classes, neither internal: the class the relaxed
+    /// query and the probes without Tessera seek.
+    fn classes_apart(&self) -> Option<String> {
+        let on = self.on.error_class()?;
+        let off = self.off.error_class()?;
+        (on != off && on != "XX" && off != "XX").then(|| on.to_string())
+    }
+
+    /// The finding of the two modes alone.
+    fn modes_class(&self) -> Option<&'static str> {
         match (&self.on, &self.off) {
             (Outcome::Lost(_), _) | (_, Outcome::Lost(_)) => Some("crash"),
             (Outcome::Rows(on), Outcome::Rows(off)) => (on != off).then_some("rows differ"),
-            (Outcome::Error { code: on, .. }, Outcome::Error { code: off, .. }) => {
-                (on.starts_with("XX") || off.starts_with("XX")).then_some("internal error")
+            (Outcome::Error { code: on, .. }, Outcome::Error { code: off, .. })
+                if on.starts_with("XX") || off.starts_with("XX") =>
+            {
+                Some("internal error")
+            }
+            // The core raised no error of the class Tessera did.
+            (Outcome::Error { .. }, Outcome::Error { .. }) => {
+                let class = self.classes_apart();
+                let found = self.relaxed.as_ref().and_then(Outcome::error_class);
+                class
+                    .filter(|class| found != Some(class))
+                    .map(|_| "error of another class with Tessera")
             }
             (Outcome::Timeout, Outcome::Timeout) => None,
             (Outcome::Timeout, _) => Some("timeout with Tessera only"),
@@ -322,6 +391,7 @@ impl Verdict {
             (Outcome::Error { code: on, .. }, Outcome::Error { code: off, .. }) if on == off => {
                 "same error"
             }
+            _ if self.classes_apart().is_some() => "errors of two classes, both the data's",
             (Outcome::Error { .. }, _) => "both failed",
             _ => "both timed out",
         }
@@ -335,9 +405,15 @@ impl Verdict {
             );
         }
         let _ = write!(text, "on: {}\noff: {}", self.on.short(), self.off.short());
-        if let (Some(on), Some(relaxed)) = (self.one_sided(), &self.relaxed) {
+        // The relaxed query runs in the mode that returned rows, and after
+        // errors of two classes without Tessera.
+        let probed = self.one_sided().or(self.classes_apart().map(|_| false));
+        if let (Some(on), Some(relaxed)) = (probed, &self.relaxed) {
             let mode = if on { "on" } else { "off" };
             let _ = write!(text, "\nrelaxed, {mode}: {}", relaxed.short());
+        }
+        if let Some(partitions) = &self.partitions {
+            let _ = write!(text, "\npartitions, on: {}", partitions.short());
         }
         text
     }
@@ -442,11 +518,14 @@ impl<'c> Oracle<'c> {
         let sql = query.sql();
         // The subquery's order holds: a subquery with ORDER BY is not
         // pulled up, and the aggregate over it is not parallel.
-        let wrapped = if query.ordered() {
-            format!("SELECT array_agg(q::text) FROM ({sql}) AS q")
-        } else {
-            format!("SELECT array_agg(q::text ORDER BY q::text) FROM ({sql}) AS q")
+        let aggregated = |sql: &str| {
+            if query.ordered() {
+                format!("SELECT array_agg(q::text) FROM ({sql}) AS q")
+            } else {
+                format!("SELECT array_agg(q::text ORDER BY q::text) FROM ({sql}) AS q")
+            }
         };
+        let wrapped = aggregated(&sql);
         let prelude = query.settings.statements();
         let mut run = |mode: &str, sql: &str| -> Result<(Outcome, Duration)> {
             self.reconnect()?;
@@ -457,6 +536,14 @@ impl<'c> Oracle<'c> {
         };
         let on = run(ON, &wrapped)?;
         let off = run("SET tessera.enable = off;", &wrapped)?;
+        // The rows split by the partition, only where both modes gave the
+        // same: they are the oracle the parts are held to.
+        let partitions = match (query.partitioned(), &on.0, &off.0) {
+            (Some(split), Outcome::Rows(on), Outcome::Rows(off)) if on == off => {
+                Some(run(ON, &aggregated(&split))?.0)
+            }
+            _ => None,
+        };
         let twin = (reads_twinned(&sql))
             .then(|| run(ON, &twinned(&wrapped)))
             .transpose()?;
@@ -466,9 +553,12 @@ impl<'c> Oracle<'c> {
             off: off_outcome,
             relaxed: None,
             twin: false,
+            partitions,
         };
         if let Some(on) = verdict.one_sided() {
-            verdict.relaxed = Some(self.relaxed(query, &prelude, on, false)?);
+            verdict.relaxed = Some(self.relaxed(query, &prelude, on, false, "22")?);
+        } else if let Some(class) = verdict.classes_apart() {
+            verdict.relaxed = Some(self.relaxed(query, &prelude, false, false, &class)?);
         }
         let Some(twin) = twin else {
             return Ok(verdict);
@@ -482,9 +572,12 @@ impl<'c> Oracle<'c> {
             off,
             relaxed: None,
             twin: true,
+            partitions: None,
         };
         if let Some(on) = over_twin.one_sided() {
-            over_twin.relaxed = Some(self.relaxed(query, &prelude, on, on)?);
+            over_twin.relaxed = Some(self.relaxed(query, &prelude, on, on, "22")?);
+        } else if let Some(class) = over_twin.classes_apart() {
+            over_twin.relaxed = Some(self.relaxed(query, &prelude, false, false, &class)?);
         }
         Ok(if over_twin.is_finding() {
             over_twin
@@ -501,9 +594,17 @@ impl<'c> Oracle<'c> {
     /// join still skips its inner side after an empty outer one, in the
     /// core and in Tessera alike; the probes do not.
     /// With `twin`, all of them over the Parquet twin. The outcome is the
-    /// first data exception or crash among them, or else the relaxed
-    /// query's.
-    fn relaxed(&mut self, query: &Query, prelude: &str, on: bool, twin: bool) -> Result<Outcome> {
+    /// first error of `class` (22, a data exception, after an error in
+    /// one mode only), internal error or crash among them, or else the
+    /// relaxed query's.
+    fn relaxed(
+        &mut self,
+        query: &Query,
+        prelude: &str,
+        on: bool,
+        twin: bool,
+        class: &str,
+    ) -> Result<Outcome> {
         let over = |sql: String| if twin { twinned(&sql) } else { sql };
         let sql = over(query.relaxed().sql());
         let wrapped = format!("SELECT array_agg(q::text ORDER BY q::text) FROM ({sql}) AS q");
@@ -526,9 +627,9 @@ impl<'c> Oracle<'c> {
              SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off;"
         ));
         // Then each probe, those of one table first, which are small, until
-        // one raises a data exception. One that times out or fails otherwise
-        // tells nothing, and a savepoint lets the next one run; an internal
-        // error or a crash is a finding of its own and ends them.
+        // one raises an error of the class. One that times out or fails
+        // otherwise tells nothing, and a savepoint lets the next one run; an
+        // internal error or a crash is a finding of its own and ends them.
         let probes = query.probes().into_iter().chain(joint).map(over);
         let outcome = settings.map_err(anyhow::Error::from).and_then(|()| {
             let mut outcome = None;
@@ -537,7 +638,8 @@ impl<'c> Oracle<'c> {
                 let probed = self.run(&sql);
                 let internal =
                     matches!(&probed, Outcome::Error { code, .. } if code.starts_with("XX"));
-                if internal || probed.is_data_exception() || matches!(probed, Outcome::Lost(_)) {
+                let sought = probed.error_class() == Some(class);
+                if internal || sought || matches!(probed, Outcome::Lost(_)) {
                     return Ok(probed);
                 }
                 if !matches!(probed, Outcome::Rows(_)) {
@@ -740,6 +842,7 @@ mod tests {
             off: rows("{2}"),
             relaxed: None,
             twin,
+            partitions: None,
         };
         assert!(same_finding(&verdict(true), &verdict(true)));
         assert!(!same_finding(&verdict(true), &verdict(false)));
@@ -771,6 +874,7 @@ mod tests {
             off,
             relaxed: None,
             twin: false,
+            partitions: None,
         };
         assert!(!verdict(rows("{1}"), rows("{1}")).is_finding());
         assert!(verdict(rows("{1}"), rows("{2}")).is_finding());
@@ -858,6 +962,7 @@ mod tests {
             off,
             relaxed,
             twin: false,
+            partitions: None,
         };
         let skipped = verdict(error("22012"), rows("{1}"), Some(error("22003")));
         assert!(!skipped.is_finding());
@@ -872,5 +977,84 @@ mod tests {
         // Not a data exception: no relaxed run decides it.
         assert!(verdict(error("42883"), rows("{1}"), Some(error("22003"))).is_finding());
         assert!(verdict(error("22012"), rows("{1}"), Some(Outcome::Timeout)).is_finding());
+    }
+
+    #[test]
+    fn errors_of_two_classes_agree_when_the_core_raises_the_class_of_tesseras() {
+        let verdict = |on, off, relaxed| Verdict {
+            on,
+            off,
+            relaxed,
+            twin: false,
+            partitions: None,
+        };
+        // Of one class the order of the rows decides, as before.
+        let same = verdict(error("22012"), error("22003"), None);
+        assert!(same.classes_apart().is_none());
+        assert_eq!(same.kind(), "both failed");
+        // A NaN cast to an integer before an overflow, by the data.
+        let data = verdict(error("0A000"), error("22003"), Some(error("0A000")));
+        assert_eq!(data.classes_apart().as_deref(), Some("0A"));
+        assert!(!data.is_finding());
+        assert_eq!(data.kind(), "errors of two classes, both the data's");
+        assert!(data.describe().ends_with("relaxed, off: ERROR 0A000: m"));
+        // An error the core never raises on the data is Tessera's own.
+        for relaxed in [None, Some(error("22003")), Some(rows("{1}"))] {
+            let own = verdict(error("53200"), error("22003"), relaxed);
+            assert_eq!(own.class(), Some("error of another class with Tessera"));
+        }
+        // A data exception with Tessera where the core raises another class.
+        let other = verdict(error("22003"), error("0A000"), Some(error("0A000")));
+        assert_eq!(other.class(), Some("error of another class with Tessera"));
+        // An internal error stays one, whatever the classes.
+        assert!(
+            verdict(error("XX000"), error("22003"), None)
+                .classes_apart()
+                .is_none()
+        );
+        assert_eq!(
+            verdict(error("22003"), error("XX000"), None).class(),
+            Some("internal error")
+        );
+    }
+
+    #[test]
+    fn the_split_rows_are_held_to_the_rows_of_both_modes() {
+        let verdict = |partitions| Verdict {
+            on: rows("{1,2}"),
+            off: rows("{1,2}"),
+            relaxed: None,
+            twin: false,
+            partitions,
+        };
+        assert!(!verdict(None).is_finding());
+        assert!(!verdict(Some(rows("{1,2}"))).is_finding());
+        let lost = verdict(Some(rows("{1}")));
+        assert_eq!(lost.class(), Some("rows of the partitions differ"));
+        assert!(lost.in_partitions());
+        assert!(lost.describe().ends_with("partitions, on: rows {1}"));
+        assert_eq!(
+            verdict(Some(rows("{1,1,2}"))).class(),
+            Some("rows of the partitions differ")
+        );
+        // The condition runs over rows the query never evaluated it for.
+        for decides_nothing in [error("22012"), error("0A000"), Outcome::Timeout] {
+            assert!(!verdict(Some(decides_nothing)).is_finding());
+        }
+        assert_eq!(
+            verdict(Some(error("XX000"))).class(),
+            Some("internal error in the partitions")
+        );
+        assert_eq!(
+            verdict(Some(Outcome::Lost("x".into()))).class(),
+            Some("crash in the partitions")
+        );
+        // The modes' own finding comes first.
+        let differ = Verdict {
+            off: rows("{1}"),
+            ..verdict(Some(rows("{1}")))
+        };
+        assert_eq!(differ.class(), Some("rows differ"));
+        assert!(!differ.in_partitions());
     }
 }
