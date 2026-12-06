@@ -72,9 +72,12 @@ so that a fault of the tree or the division cannot hide in both.
   `[^...]`, `^` and `$`, not where the parser folds the pattern into
   forms they take; and the public API, whose `Options` carries the flag
   and, beside `Cases`, the facts of the call's collation, as the
-  characters of each class, borrowed while compiling and kept in no
-  compiled value; not the tree, the division, or the search from a
-  place and the replacement of every match, which `g` reads.
+  characters of each class, borrowed while compiling. A compiled value
+  keeps nothing of them as facts of a collation: it keeps, in its
+  parsed pattern and its automata, the ranges of the classes the
+  pattern names, as the meaning of the pattern, as it keeps `[aA]` for
+  a folded `a`. Not the tree, the division, or the search from a place
+  and the replacement of every match, which `g` reads.
 - **A bound of the work of a new kind of call, or of a string's.** The
   units of the budget of a call for each new walk or pass, checked
   before it or once where the budget covers the work, and a budget of a

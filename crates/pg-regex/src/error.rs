@@ -8,16 +8,17 @@ use core::fmt;
 pub enum RefusalKind {
     /// The pattern holds a form the crate does not take, or is not a
     /// pattern PostgreSQL compiles, or, read without regard to case, holds
-    /// a character whose cases its caller did not give (see
+    /// a character whose cases its caller did not give, or reads a class
+    /// whose characters its caller did not give (see
     /// [`Regex::with_options`](crate::Regex::with_options)); the caller
     /// leaves it to PostgreSQL, which answers it or raises its own error.
     Form,
     /// The pattern passes one of the crate's limits (see
     /// [`Regex::new`](crate::Regex::new)). A limit of a count, of
-    /// characters, depth or groups, is met while reading, so the rest of
-    /// the pattern was not read and may hold forms the crate does not take
-    /// as well; the limits of size and of memory are checked last, on a
-    /// pattern wholly of the forms.
+    /// characters, depth, groups or ranges, is met while reading, so the
+    /// rest of the pattern was not read and may hold forms the crate does
+    /// not take as well; the limits of size and of memory are checked
+    /// last, on a pattern wholly of the forms.
     Limit,
 }
 

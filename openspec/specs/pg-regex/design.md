@@ -262,9 +262,16 @@ is left out too:
   iteration and alternation in its tree in the general case
   (`citerdissect`, `caltdissect`), and repetitions it rewrites around
   the group in others.
-- **Class escapes and class names** such as `\d` and `[[:alpha:]]`.
-  They depend on the classes of characters of the **locale**, a
-  database's rules for classifying characters.
+- **A class of the collation whose characters the caller does not
+  give**, such as `\d` and `[[:alpha:]]` read by `Regex::new`. Its
+  characters depend on the **collation**, a database's rules for
+  classifying characters, which the crate cannot know (see "A class of
+  the collation: the caller's classes"). The four classes fixed
+  whatever the collation are taken by every reading.
+- **Collating elements, equivalence classes and the other escapes
+  inside a bracket expression**, such as `[[.a.]]`, `[[=a=]]` and
+  `[\n]`, and a `[` as a plain member of one: syntax the parser leaves
+  out.
 - **Constraints** such as `\y`, which match no character but look at
   the neighbours.
 - **`^` and `$` inside a pattern, flags other than `i`, embedded
@@ -284,10 +291,11 @@ is left out too:
 
 A pattern of the forms is still refused past the limits that
 [`Regex::new`](../../../crates/pg-regex/src/lib.rs) lists: of its
-characters, of the depth of its parentheses, of its groups, of its size
-once its counts are written out, of the memory of its automata and of
-their building, and of the nondeterministic automata they are built
-from. A refusal for a limit is an error of its own kind, apart from a
+characters, of the depth of its parentheses, of its groups, of the
+ranges of its bracket expressions and classes, of its size once its
+counts are written out, of the memory of its automata and of their
+building, and of the nondeterministic automata they are built from.
+A refusal for a limit is an error of its own kind, apart from a
 form not taken, so that the tests can tell the two.
 
 The limits keep compiling small, fast and shallow:
@@ -638,11 +646,14 @@ pieces needs.
 Bytes that are not UTF-8, and the character U+0000, cannot reach a
 server in UTF-8 as text, so PostgreSQL has no answer for them to compare
 with; [`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs) says
-what the crate promises for them. The forms taken use no class that
-depends on the locale. So the **collation**, a database's rules for
-comparing and classifying text, changes no answer of a pattern read
-with regard to case, and changes those of a pattern read without it
-only through the cases its caller gives (see the next section).
+what the crate promises for them. The **collation**, a database's
+rules for comparing and classifying text, changes the answers of a
+pattern only through the facts its caller gives: the cases of a
+pattern read without regard to case (see the next section), and the
+characters of the classes of the collation a pattern reads (see "A
+class of the collation: the caller's classes"). A pattern read with
+regard to case that reads no such class has the same answers under
+every collation.
 PostgreSQL refuses regular expressions under a collation that is not
 deterministic, one that may call different strings equal
 (`regc_pg_locale.c`), and the caller leaves those to it.
@@ -729,7 +740,9 @@ regard to case. Only the memory of the automata may differ, as the
 folded pattern has other states: `aA` reads as `[aA][aA]`, whose walks
 from overlapping starts go on where those of `aA` stop, and a pattern
 of `σ` and `ς` may pass the bound of memory only without regard to
-case. What the folding changes downstream, with no code of its own:
+case. So may the limit of ranges of a pattern with a class, as a
+folded member beside the class adds the cases of its characters.
+What the folding changes downstream, with no code of its own:
 
 - **The literals a match begins with.** `regex-syntax` reads them from
   the expression, a class of two characters as two literals, of
@@ -840,8 +853,9 @@ classes are fixed whatever the collation: `ascii`, `blank`, `cntrl`
 and `xdigit`. The nine others hold the characters for which the
 collation's test of one character says yes (`regc_pg_locale.c`):
 `alnum`, `alpha`, `digit`, `graph`, `lower`, `print`, `punct`, `space`
-and `upper`; `word` is `alnum` and `_`. The test differs from one
-collation to another:
+and `upper`. Which of them each form reads, `\w` and `word` among them,
+[`Regex::with_options`](../../../crates/pg-regex/src/lib.rs) states.
+The test differs from one collation to another:
 
 - a collation of the C character type, as `C`, accepts characters of
   ASCII alone;
@@ -852,8 +866,8 @@ collation to another:
 So one pattern with a class has other answers under other collations:
 `\w` matches `é` under `pg_c_utf8` and not under `C`. A class of
 letters under such a collation holds hundreds of ranges of Unicode.
-Read without regard to case, `upper` and `lower` are read as `alpha`,
-and the members of a class are not folded.
+Read without regard to case, PostgreSQL reads some classes by others
+and folds no class's characters, as `Regex::with_options` states.
 
 It was: the crate refused every class, so the collation changed no
 answer of a pattern read with regard to case, and the rule "PostgreSQL's
@@ -870,13 +884,10 @@ caller gives, the cases of the characters a pattern folds and the
 characters of each class of the collation the pattern reads, and
 promises PostgreSQL's answers under a deterministic collation whose
 facts are those the caller gives. A pattern **reads** a class of the
-collation where its meaning takes that class's characters: `\w` and
-`[[:word:]]` read `alnum`, and `[[:upper:]]` and `[[:lower:]]` read
-`alpha` without regard to case; the four fixed classes are no fact of
-a collation, the same under all of them. For a pattern that reads no
-class of the collation its words promise what they did. Until the
-crate takes a class, "The forms taken, the rest refused", "Characters
-and bytes" and "What we decided not to do" describe the code.
+collation where its meaning takes that class's characters, as
+`Regex::with_options` states for each form; the four fixed classes are
+no fact of a collation, the same under all of them. For a pattern that
+reads no class of the collation its words promise what they did.
 
 Why the words change: no one set of answers of a pattern with a class
 of the nine holds under every deterministic collation, as `\w` shows,
@@ -1580,10 +1591,10 @@ pattern with regard to case, at most some 0.7 million cycles.
 ## What we decided not to do
 
 - **Flags other than `i`, quantifiers that prefer the shortest, back
-  references, classes of the locale, ranges beyond ASCII.** Left to
-  PostgreSQL; each later form comes with its corpus of answers. A class
-  of the locale, or a range beyond ASCII without regard to case, needs
-  more facts of the caller's collation, given as the cases are.
+  references, ranges beyond ASCII.** Left to PostgreSQL; each later
+  form comes with its corpus of answers. A range beyond ASCII without
+  regard to case needs the cases of each of its characters, given as
+  the cases of the pattern's characters are.
 - **Other functions of PostgreSQL**, such as `regexp_count`,
   `regexp_matches` and `regexp_split_to_table`. The crate gives the
   first match, the matches one after another from a start, their

@@ -5,10 +5,12 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use crate::parse::{MAX_CHARS, MAX_SIZE, Node, Parsed, parse, parse_with, parse_without_groups};
-use crate::properties::{ascii, rows, simple, turkish};
+use crate::parse::{
+    MAX_CHARS, MAX_RANGES, MAX_SIZE, Node, Parsed, parse, parse_with, parse_without_groups,
+};
+use crate::properties::{ascii, c_classes, given, rows, simple, turkish};
 use crate::tree::{Tree, tree};
-use crate::{Cases, Options, Refusal, RefusalKind, Regex, Replacement};
+use crate::{Cases, Class, Classes, Options, Refusal, RefusalKind, Regex, Replacement};
 
 fn refused(pattern: &str) -> Refusal {
     match Regex::new(pattern) {
@@ -76,6 +78,13 @@ const FORMS: &[&str] = &[
     "^(?:a|b)$",
     "^(a|b)$",
     "^a?(?:ab)?((b*)(b*))$",
+    // The classes PostgreSQL fixes, which need no class given.
+    "[[:xdigit:]]+",
+    "[^[:blank:]]",
+    "[[:ascii:][:cntrl:]]",
+    "[-[:xdigit:]]",
+    "[[:blank:]-]",
+    "[a[:xdigit:]_]",
 ];
 
 #[test]
@@ -120,6 +129,9 @@ const FOR_GROUPS: [&str; 3] = [
     "a group that captures under a |",
 ];
 
+/// The reason of a refusal for a class whose characters are not given.
+const NOT_GIVEN: &str = "a class whose characters are not given";
+
 /// Patterns not of the forms, each with the place and the reason of its
 /// refusal.
 fn refusals() -> Vec<(&'static str, usize, &'static str)> {
@@ -139,6 +151,7 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
     let inside = "an anchor inside the pattern";
     let group = "a group the forms leave out";
     let character = "a character the forms leave out";
+    let not_given = NOT_GIVEN;
     vec![
         ("", 0, "the empty pattern"),
         ("^", 1, around_nothing),
@@ -182,8 +195,9 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         ("a{1 }", 1, bound),
         ("a{", 1, bound),
         ("a{x", 1, bound),
-        (r"\d", 0, escape),
-        (r"\w", 0, escape),
+        (r"\d", 0, not_given),
+        (r"\w", 0, not_given),
+        (r"x\S", 1, not_given),
         (r"\1", 0, escape),
         (r"\0", 0, escape),
         (r"\x41", 0, escape),
@@ -195,9 +209,24 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         (r"a\é", 1, escape),
         (r"\ü", 0, escape),
         ("a\\", 1, "a \\ at the end"),
-        ("[[:alpha:]]", 1, member),
-        (r"[\d]", 1, member),
+        ("[[:alpha:]]", 1, not_given),
+        ("[a[:upper:]]", 2, not_given),
+        (r"[\d]", 1, not_given),
+        (r"[^.\W]", 3, not_given),
+        ("[[:alpha:]", 1, not_given),
         ("[a[]", 2, member),
+        ("[[:foo:]]", 1, member),
+        ("[[:<:]]", 1, member),
+        ("[[:>:]]", 1, member),
+        ("[[.a.]]", 1, member),
+        ("[[=a=]]", 1, member),
+        ("[[:alpha]", 1, member),
+        ("[[:ALPHA:]]", 1, member),
+        ("[[::]]", 1, member),
+        (r"[\n]", 1, member),
+        (r"[\]]", 1, member),
+        (r"[\y]", 1, member),
+        ("[\\", 1, member),
         ("[A-z]", 1, range),
         ("[z-a]", 1, range),
         ("[]-a]", 1, range),
@@ -209,15 +238,21 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         ("[+-0]", 1, range),
         (r"[z-a\d]", 1, range),
         ("[z-a[:alpha:]]", 1, range),
+        (r"[a-\d]", 1, range),
+        ("[a-[:xdigit:]]", 1, range),
         ("[a-c-e]", 4, dash),
         ("[0-9-a]", 4, dash),
         ("[a-b--]", 4, dash),
         ("[a-c-e", 4, dash),
+        ("[[:xdigit:]-a]", 11, dash),
+        ("[x[:blank:]--]", 11, dash),
         ("[]", 0, unclosed_bracket),
         ("[", 0, unclosed_bracket),
         ("[^]", 0, unclosed_bracket),
         ("[a-", 0, unclosed_bracket),
+        ("[[:xdigit:]", 0, unclosed_bracket),
         ("[a-]]", 4, character),
+        ("[[:cntrl:]]x]", 12, character),
         ("(", 0, unclosed_group),
         ("(a", 0, unclosed_group),
         ("(a|", 0, unclosed_group),
@@ -1146,6 +1181,601 @@ fn limits_without_regard_to_case() {
     );
 }
 
+/// A bracket expression of `ranges`, or its complement.
+fn class_of(ranges: &[(char, char)], negated: bool) -> Node {
+    Node::Class {
+        ranges: ranges.to_vec(),
+        negated,
+    }
+}
+
+/// The match of `regex` in `text`, if any, and of its group 1.
+fn found_in(
+    regex: &Regex,
+    text: &str,
+) -> (
+    Option<std::ops::Range<usize>>,
+    Option<std::ops::Range<usize>>,
+) {
+    let mut scratch = vec![0; Regex::scratch_words(text.len())];
+    let answer = regex
+        .find(text.as_bytes(), &mut scratch, &mut { u64::MAX })
+        .expect("room enough");
+    (answer.get(0), answer.get(1))
+}
+
+/// Ranges that end before they start, out of order or that overlap are
+/// refused; ranges that touch are apart; a class given again is given
+/// anew.
+#[test]
+fn classes_ascending_and_apart() {
+    let with = |ranges: &[(char, char)]| Classes::new().with(Class::Alpha, ranges).is_some();
+    assert!(with(&[]));
+    assert!(with(&[('a', 'a')]));
+    assert!(with(&[('a', 'b'), ('c', 'd')]));
+    assert!(with(&[('a', 'b'), ('x', 'z'), ('é', 'é')]));
+    assert!(!with(&[('b', 'a')]));
+    assert!(!with(&[('a', 'a'), ('d', 'c')]));
+    assert!(!with(&[('d', 'e'), ('a', 'b')]));
+    assert!(!with(&[('a', 'a'), ('c', 'c'), ('b', 'b')]));
+    assert!(!with(&[('a', 'c'), ('c', 'd')]));
+    assert!(!with(&[('a', 'd'), ('b', 'c')]));
+    assert!(!with(&[('a', 'b'), ('a', 'b')]));
+    // Given empty, then again with digits: the digits.
+    let (none, digits) = ([], [('0', '9')]);
+    let classes = Classes::new()
+        .with(Class::Digit, &none)
+        .and_then(|classes| classes.with(Class::Digit, &digits))
+        .expect("ascending and apart");
+    let regex = Regex::with_options(r"\d+", Options::new().classes(classes)).expect("given");
+    assert_eq!(found_in(&regex, "ab123c").0, Some(2..5));
+    // Each class is its own: digits given leave the others not given.
+    assert_eq!(classes.of(Class::Digit), Some(&digits[..]));
+    assert_eq!(classes.of(Class::Alnum), None);
+}
+
+/// `\d`, `\s` and `\w` alone are their classes, `\w` with `_`, and `\D`,
+/// `\S` and `\W` the same complemented; inside a bracket expression a
+/// class adds its ranges, and a complemented one every character outside
+/// its class, beside the other members.
+#[test]
+fn class_escapes() {
+    let c = c_classes();
+    let options = Options::new().classes(given(&c));
+    let node = |pattern: &str| parse_with(pattern, options).expect("taken").node;
+    let digit = [('0', '9')];
+    let space = [('\t', '\r'), (' ', ' ')];
+    let word = [('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')];
+    for (escape, ranges) in [('d', &digit[..]), ('s', &space), ('w', &word)] {
+        let complement = escape.to_ascii_uppercase();
+        assert_eq!(node(&format!(r"\{escape}")), class_of(ranges, false));
+        assert_eq!(node(&format!(r"\{complement}")), class_of(ranges, true));
+        assert_eq!(node(&format!(r"[\{escape}]")), class_of(ranges, false));
+        assert_eq!(node(&format!(r"[^\{escape}]")), class_of(ranges, true));
+    }
+    let not_digit = [('\0', '/'), (':', char::MAX)];
+    assert_eq!(node(r"[\D]"), class_of(&not_digit, false));
+    assert_eq!(node(r"[^\D]"), class_of(&not_digit, true));
+    assert_eq!(node(r"[a\D]"), class_of(&not_digit, false));
+    assert_eq!(node(r"[\Da]"), class_of(&not_digit, false));
+    assert_eq!(
+        node(r"[5\D]"),
+        class_of(&[('\0', '/'), ('5', '5'), (':', char::MAX)], false)
+    );
+    assert_eq!(node(r"[0-9\D]"), class_of(&[('\0', char::MAX)], false));
+    assert_eq!(node(r"[\s\S]"), class_of(&[('\0', char::MAX)], false));
+    let not_word = [
+        ('\0', '/'),
+        (':', '@'),
+        ('[', '^'),
+        ('`', '`'),
+        ('{', char::MAX),
+    ];
+    assert_eq!(node(r"[\W]"), class_of(&not_word, false));
+    assert_eq!(
+        node(r"[\W_]"),
+        class_of(
+            &[('\0', '/'), (':', '@'), ('[', '`'), ('{', char::MAX)],
+            false
+        )
+    );
+    let word_dot_dash = [('-', '.'), ('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')];
+    assert_eq!(node(r"[\w.-]"), class_of(&word_dot_dash, false));
+    assert_eq!(
+        node(r"[\d\s]"),
+        class_of(&[('\t', '\r'), (' ', ' '), ('0', '9')], false)
+    );
+    assert_eq!(
+        node(r"\d+"),
+        Node::Repeat {
+            node: Box::new(class_of(&digit, false)),
+            min: 1,
+            max: None,
+        }
+    );
+    assert_eq!(
+        node(r"(\w)x"),
+        Node::Concat(vec![
+            Node::Group {
+                capture: Some(1),
+                node: Box::new(class_of(&word, false)),
+            },
+            Node::Char('x'),
+        ])
+    );
+    // A complement that ends before the surrogates and one after them.
+    let cjk = [('\u{4e00}', '\u{d7ff}')];
+    let classes = Classes::new().with(Class::Digit, &cjk).expect("apart");
+    let around = parse_with(r"[\D]", Options::new().classes(classes)).expect("taken");
+    assert_eq!(
+        around.node,
+        class_of(&[('\0', '\u{4dff}'), ('\u{e000}', char::MAX)], false)
+    );
+    // The other escapes of a letter stay refused, alone and inside.
+    for (pattern, place) in [(r"\x", 0), (r"\y", 0), (r"[\x]", 1), (r"[\n]", 1)] {
+        let refusal = Regex::with_options(pattern, options).expect_err("refused");
+        assert_eq!(refusal.kind(), RefusalKind::Form, "{pattern:?}");
+        assert_eq!(refusal.place(), place, "{pattern:?}");
+    }
+}
+
+/// The fourteen names PostgreSQL knows, inside a bracket expression, by
+/// the classes of `C`: the nine of the collation as given, `word` as
+/// `alnum` and `_`, and the four PostgreSQL fixes; several, beside other
+/// members, joined.
+#[test]
+fn class_names() {
+    let c = c_classes();
+    let options = Options::new().classes(given(&c));
+    let node = |pattern: &str| parse_with(pattern, options).expect("taken").node;
+    let names: [(&str, &[(char, char)]); 14] = [
+        ("alnum", &[('0', '9'), ('A', 'Z'), ('a', 'z')]),
+        ("alpha", &[('A', 'Z'), ('a', 'z')]),
+        ("ascii", &[('\0', '\x7f')]),
+        ("blank", &[('\t', '\t'), (' ', ' ')]),
+        ("cntrl", &[('\0', '\x1f'), ('\x7f', '\u{9f}')]),
+        ("digit", &[('0', '9')]),
+        ("graph", &[('!', '~')]),
+        ("lower", &[('a', 'z')]),
+        ("print", &[(' ', '~')]),
+        ("punct", &[('!', '/'), (':', '@'), ('[', '`'), ('{', '~')]),
+        ("space", &[('\t', '\r'), (' ', ' ')]),
+        ("upper", &[('A', 'Z')]),
+        ("xdigit", &[('0', '9'), ('A', 'F'), ('a', 'f')]),
+        ("word", &[('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')]),
+    ];
+    for (name, ranges) in names {
+        assert_eq!(
+            node(&format!("[[:{name}:]]")),
+            class_of(ranges, false),
+            "{name}"
+        );
+        assert_eq!(
+            node(&format!("[^[:{name}:]]")),
+            class_of(ranges, true),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        node("[[:alpha:][:digit:]_]"),
+        class_of(&[('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')], false)
+    );
+    assert_eq!(
+        node("[x[:upper:]a-f[:digit:]-]"),
+        class_of(
+            &[('-', '-'), ('0', '9'), ('A', 'Z'), ('a', 'f'), ('x', 'x')],
+            false
+        )
+    );
+    assert_eq!(
+        node("^[[:blank:]]*([[:xdigit:]]+)$"),
+        Node::Concat(vec![
+            Node::Repeat {
+                node: Box::new(class_of(names[3].1, false)),
+                min: 0,
+                max: None,
+            },
+            Node::Group {
+                capture: Some(1),
+                node: Box::new(Node::Repeat {
+                    node: Box::new(class_of(names[12].1, false)),
+                    min: 1,
+                    max: None,
+                }),
+            },
+        ])
+    );
+}
+
+/// `ascii`, `blank`, `cntrl` and `xdigit` are PostgreSQL's whatever the
+/// collation: `Regex::new` and `Regex::new_without_groups` take them, and
+/// every reading reads them alike, with classes or none and without
+/// regard to case, not folded; a class of the collation, `\d` or
+/// `[[:alpha:]]`, they refuse.
+#[test]
+fn the_fixed_classes() {
+    let c = c_classes();
+    let rows = rows("", ascii);
+    let cases = Cases::new(&rows).expect("ascending");
+    for name in ["ascii", "blank", "cntrl", "xdigit"] {
+        let pattern = format!("[[:{name}:]]+");
+        let plain = parse(&pattern).expect("taken");
+        assert_eq!(parse_without_groups(&pattern), Ok(plain.clone()));
+        for options in [
+            Options::new().classes(given(&c)),
+            Options::new().case_insensitive(cases),
+            Options::new().case_insensitive(cases).classes(given(&c)),
+        ] {
+            assert_eq!(parse_with(&pattern, options), Ok(plain.clone()), "{name}");
+        }
+    }
+    let blank = Regex::new("[[:blank:]]+").expect("taken");
+    assert_eq!(found_in(&blank, "a \t\nb").0, Some(1..3));
+    let digits = Regex::new_without_groups("[[:xdigit:]]{2}").expect("taken");
+    assert_eq!(found_in(&digits, "xyF0").0, Some(2..4));
+    let cntrl = Regex::new("[[:cntrl:]]").expect("taken");
+    assert_eq!(found_in(&cntrl, "a\u{85}").0, Some(1..3));
+    assert_eq!(found_in(&cntrl, "a\u{a0}").0, None);
+    let ascii = Regex::new("[^[:ascii:]]").expect("taken");
+    assert_eq!(found_in(&ascii, "a\u{7f}é").0, Some(2..4));
+    for (pattern, place) in [(r"\d", 0), ("[[:alpha:]]", 1)] {
+        for compiled in [Regex::new(pattern), Regex::new_without_groups(pattern)] {
+            let refusal = compiled.expect_err("refused");
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Form, place, NOT_GIVEN),
+                "{pattern:?}"
+            );
+        }
+    }
+}
+
+/// Without regard to case `upper` and `lower` read `alpha`, and a class's
+/// characters are not folded, as PostgreSQL's `cclasscvec` builds them:
+/// the rows need not hold them; the other members fold as before.
+#[test]
+fn classes_without_regard_to_case() {
+    let rows = rows("", ascii);
+    let cases = Cases::new(&rows).expect("ascending");
+    let (upper, lower, alpha, alnum) = (
+        [('A', 'A')],
+        [('z', 'z')],
+        [('b', 'b')],
+        [('5', '5'), ('b', 'b')],
+    );
+    let classes = Classes::new()
+        .with(Class::Upper, &upper)
+        .and_then(|classes| classes.with(Class::Lower, &lower))
+        .and_then(|classes| classes.with(Class::Alpha, &alpha))
+        .and_then(|classes| classes.with(Class::Alnum, &alnum))
+        .expect("apart");
+    let with = |pattern: &str| {
+        parse_with(pattern, Options::new().classes(classes))
+            .expect("taken")
+            .node
+    };
+    let without = |pattern: &str| {
+        parse_with(
+            pattern,
+            Options::new().classes(classes).case_insensitive(cases),
+        )
+        .expect("taken")
+        .node
+    };
+    assert_eq!(with("[[:upper:]]"), class_of(&upper, false));
+    assert_eq!(with("[^[:lower:]]"), class_of(&lower, true));
+    assert_eq!(without("[[:upper:]]"), class_of(&alpha, false));
+    assert_eq!(without("[^[:lower:]]"), class_of(&alpha, true));
+    assert_eq!(without("[[:alpha:]]"), class_of(&alpha, false));
+    assert_eq!(
+        without(r"\w"),
+        class_of(&[('5', '5'), ('_', '_'), ('b', 'b')], false)
+    );
+    assert_eq!(
+        without(r"[a\w]"),
+        class_of(&[('5', '5'), ('A', 'A'), ('_', '_'), ('a', 'b')], false)
+    );
+    // `upper` alone given: taken with regard to case, refused without it,
+    // which reads `alpha`; and the reverse.
+    let only_upper = Classes::new().with(Class::Upper, &upper).expect("apart");
+    let only_alpha = Classes::new().with(Class::Alpha, &alpha).expect("apart");
+    assert!(Regex::with_options("[[:upper:]]", Options::new().classes(only_upper)).is_ok());
+    let refusal = Regex::with_options(
+        "x[[:upper:]]",
+        Options::new().classes(only_upper).case_insensitive(cases),
+    )
+    .expect_err("alpha not given");
+    assert_eq!(verdict(refusal), (RefusalKind::Form, 2, NOT_GIVEN));
+    let refusal = Regex::with_options("x[[:lower:]]", Options::new().classes(only_alpha))
+        .expect_err("lower not given");
+    assert_eq!(verdict(refusal), (RefusalKind::Form, 2, NOT_GIVEN));
+    let lowered = Options::new().classes(only_alpha).case_insensitive(cases);
+    let regex = Regex::with_options("[[:lower:]]", lowered).expect("alpha given");
+    assert_eq!(found_in(&regex, "Bb").0, Some(1..2));
+    // `é`, a class's character that the rows of ASCII lack: taken, and
+    // not folded, so `É` is not matched.
+    let accented = [('é', 'é')];
+    let classes = Classes::new().with(Class::Alpha, &accented).expect("apart");
+    let regex = Regex::with_options(
+        "[[:alpha:]]",
+        Options::new().classes(classes).case_insensitive(cases),
+    )
+    .expect("taken");
+    assert_eq!(found_in(&regex, "Éé").0, Some(2..4));
+}
+
+/// A class given with no character: a bracket expression of it alone is
+/// taken and matches nothing, complemented everything; the `]` after it
+/// closes its bracket expression and a `-` after it is no member, as
+/// PostgreSQL tells the first member by its place.
+#[test]
+fn classes_given_empty() {
+    let none = [];
+    let classes = Classes::new()
+        .with(Class::Upper, &none)
+        .and_then(|classes| classes.with(Class::Digit, &none))
+        .expect("apart");
+    let options = Options::new().classes(classes);
+    for without_groups in [false, true] {
+        let compile =
+            |pattern: &str| Regex::with_options(pattern, options.without_groups(without_groups));
+        for pattern in ["[[:upper:]]", r"\d", r"[\d]", r"[\d[:upper:]]+"] {
+            let regex = compile(pattern).expect("taken");
+            for text in ["", "A", "a", "5", "AZ09"] {
+                assert_eq!(found_in(&regex, text).0, None, "{pattern:?} on {text:?}");
+            }
+            let (mut scratch, mut budget) = ([0; 1], u64::MAX);
+            let mut matches = regex.matches(b"A5", 0, &mut scratch, &mut budget);
+            assert_eq!(matches.next_match(), Ok(None), "{pattern:?}");
+        }
+        for pattern in ["[^[:upper:]]", r"\D", r"[x\D]"] {
+            let regex = compile(pattern).expect("taken");
+            assert_eq!(found_in(&regex, "A5").0, Some(0..1), "{pattern:?}");
+        }
+        let regex = compile("a[[:upper:]]*b").expect("taken");
+        assert_eq!(found_in(&regex, "xab").0, Some(1..3));
+        for (pattern, place, reason) in [
+            (r"[\d]x]", 5, "a character the forms leave out"),
+            ("[[:upper:]]x]", 12, "a character the forms leave out"),
+            ("[[:upper:]-a]", 10, "a - the forms leave out"),
+            (r"[\d-a]", 3, "a - the forms leave out"),
+            (r"[^\d-a]", 4, "a - the forms leave out"),
+        ] {
+            let refusal = compile(pattern).expect_err("refused");
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Form, place, reason),
+                "{pattern:?}"
+            );
+        }
+        for (pattern, text) in [("[[:upper:]-]", "-"), (r"[-\d]", "-"), (r"[^]\d]", "x")] {
+            let regex = compile(pattern).expect("taken");
+            assert_eq!(found_in(&regex, text).0, Some(0..1), "{pattern:?}");
+        }
+    }
+    let regex = Regex::with_options(r"x(\d?)y", options).expect("taken");
+    assert_eq!(found_in(&regex, "xy"), (Some(0..2), Some(1..1)));
+}
+
+/// With the classes of `C`, every pattern refused for another reason than
+/// a class not given is refused at the same place for the same reason,
+/// with its groups and without them, with regard to case and without it:
+/// a class at an end of a range, another name, `[.`, `[=` and any other
+/// `\` in a bracket expression among them; a class not given is refused
+/// where it is met, after the reasons met before it.
+#[test]
+fn refusals_with_classes() {
+    let c = c_classes();
+    for (pattern, place, reason) in refusals() {
+        if reason == NOT_GIVEN {
+            continue;
+        }
+        let rows = rows(pattern, ascii);
+        let cases = Cases::new(&rows).expect("ascending");
+        let plain = Options::new().classes(given(&c));
+        for options in [plain, plain.case_insensitive(cases)] {
+            let refusal = Regex::with_options(pattern, options).expect_err("refused");
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Form, place, reason),
+                "{pattern:?}"
+            );
+            if !FOR_GROUPS.contains(&reason) {
+                let refusal = Regex::with_options(pattern, options.without_groups(true))
+                    .expect_err("refused");
+                assert_eq!(
+                    verdict(refusal),
+                    (RefusalKind::Form, place, reason),
+                    "{pattern:?}"
+                );
+            }
+        }
+    }
+    let dash = "a - the forms leave out";
+    let range = "a range the forms leave out";
+    let options = Options::new().classes(given(&c));
+    for (pattern, place, reason) in [
+        (r"[\w-z]", 3, dash),
+        (r"[\D-a]", 3, dash),
+        ("[[:alpha:]-z]", 10, dash),
+        (r"[a-\d]", 1, range),
+        ("[a-[:alpha:]]", 1, range),
+    ] {
+        let refusal = Regex::with_options(pattern, options).expect_err("refused");
+        assert_eq!(
+            verdict(refusal),
+            (RefusalKind::Form, place, reason),
+            "{pattern:?}"
+        );
+    }
+    // A class not given, after the reasons met before it.
+    let digits = [('0', '9')];
+    let options =
+        Options::new().classes(Classes::new().with(Class::Digit, &digits).expect("apart"));
+    for (pattern, place, reason) in [
+        (r"\d\s", 2, NOT_GIVEN),
+        (r"[\d[:space:]]", 3, NOT_GIVEN),
+        (r"[^\d\W]", 4, NOT_GIVEN),
+        (r"a**\s", 2, "a quantifier after a quantifier"),
+        (r"\s**", 0, NOT_GIVEN),
+        (r"[\s", 1, NOT_GIVEN),
+        (r"[\d", 0, "a bracket expression not closed"),
+    ] {
+        let refusal = Regex::with_options(pattern, options).expect_err("refused");
+        assert_eq!(
+            verdict(refusal),
+            (RefusalKind::Form, place, reason),
+            "{pattern:?}"
+        );
+    }
+}
+
+/// The ranges of `count` characters of four bytes from `from`, one apart.
+fn spaced(from: u32, count: u32) -> Vec<(char, char)> {
+    (0..count)
+        .map(|at| {
+            let c = char::from_u32(from + 2 * at).expect("a character");
+            (c, c)
+        })
+        .collect()
+}
+
+/// The bracket expressions and class escapes of a pattern hold at most
+/// 16 384 ranges in all, as the parser keeps them: a pattern at the
+/// limit is taken, and one past it refused as past a limit, at the class
+/// whose ranges pass it, alone or joined with those before them, or at
+/// the bracket expression whose other members do; ranges that a bracket
+/// expression joins count once.
+#[test]
+fn the_limit_of_ranges() {
+    let limit = |place| (RefusalKind::Limit, place, "ranges past 16 384");
+    let most = MAX_RANGES as u32;
+    let (at_most, past) = (spaced(0x1_0000, most), spaced(0x1_0000, most + 1));
+    let less = spaced(0x1_0000, most - 1);
+    // Two classes of half as many, apart from each other.
+    let (half, other_half) = (spaced(0x1_0000, most / 2), spaced(0x2_0000, most / 2));
+    let half_past = spaced(0x2_0000, most / 2 + 1);
+    // `a` and one range fewer than the limit: as many as it, and one
+    // more where `a` is folded.
+    let mut with_a = vec![('a', 'a')];
+    with_a.extend(&less);
+    // `alnum` with `_` among its ranges, which `word` counts once more.
+    let mut with_underscore = vec![('_', '_')];
+    with_underscore.extend(&less);
+    let rows = rows("", ascii);
+    let cases = Cases::new(&rows).expect("ascending");
+    fn classes<'a>(digits: &'a [(char, char)], spaces: &'a [(char, char)]) -> Options<'a> {
+        let classes = Classes::new().with(Class::Digit, digits).expect("apart");
+        Options::new().classes(classes.with(Class::Space, spaces).expect("apart"))
+    }
+    fn alnum(ranges: &[(char, char)]) -> Options<'_> {
+        Options::new().classes(Classes::new().with(Class::Alnum, ranges).expect("apart"))
+    }
+    for without_groups in [false, true] {
+        let taken = |pattern: &str, options: Options<'_>| {
+            Regex::with_options(pattern, options.without_groups(without_groups))
+                .unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"))
+        };
+        let refused = |pattern: &str, options: Options<'_>| {
+            verdict(
+                Regex::with_options(pattern, options.without_groups(without_groups))
+                    .expect_err("refused"),
+            )
+        };
+        let regex = taken(r"^\d$", classes(&at_most, &[]));
+        assert_eq!(found_in(&regex, "\u{17ffe}").0, Some(0..4));
+        assert!(regex.memory_usage() <= 5 << 20, "{}", regex.memory_usage());
+        assert_eq!(refused(r"^\d$", classes(&past, &[])), limit(1));
+        assert_eq!(refused(r"x[\d]", classes(&past, &[])), limit(2));
+        assert_eq!(refused("x[a[:digit:]]", classes(&past, &[])), limit(3));
+        // A complement holds one range more at most.
+        taken(r"^\D$", classes(&less, &[]));
+        assert_eq!(refused(r"\D", classes(&at_most, &[])), limit(0));
+        assert_eq!(refused(r"x[a\D]", classes(&at_most, &[])), limit(3));
+        // `word` counts `_` beside `alnum`, before they are read, even
+        // where `alnum` holds it and the join would hold the limit.
+        taken(r"^\w$", alnum(&less));
+        assert_eq!(refused(r"^\w$", alnum(&at_most)), limit(1));
+        assert_eq!(refused(r"^\w$", alnum(&with_underscore)), limit(1));
+        assert_eq!(refused("^[[:word:]]$", alnum(&with_underscore)), limit(2));
+        taken("^[[:alnum:]]$", alnum(&with_underscore));
+        // Two classes: apart, and in a bracket expression joined after
+        // each, refused at the one that passes the limit.
+        taken(r"^\d\s$", classes(&half, &other_half));
+        assert_eq!(refused(r"^\d\s$", classes(&half, &half_past)), limit(3));
+        taken(r"^[\d\s]$", classes(&half, &other_half));
+        assert_eq!(refused(r"^[\d\s]$", classes(&half, &half_past)), limit(4));
+        // The same class twice in a bracket expression counts once, and
+        // twice apart.
+        taken(r"^[\d\d]$", classes(&at_most, &[]));
+        assert_eq!(refused(r"\d|\d", classes(&half_past, &[])), limit(3));
+        // A class and its complement join into one range.
+        taken(r"^[\d\D]$", classes(&less, &[]));
+        // The other members of a bracket expression, at its end.
+        taken(r"^\s[a]$", classes(&[], &less));
+        assert_eq!(refused(r"^\s[a]$", classes(&[], &at_most)), limit(3));
+        // Folded, `a` is `a` and `A`: one range past the limit.
+        taken(r"^[a\d]$", classes(&with_a, &[]));
+        let folded = classes(&with_a, &[]).case_insensitive(cases);
+        assert_eq!(refused(r"^[a\d]$", folded), limit(3));
+        // Today's patterns, of 1 000 characters, come nowhere near.
+        let folded = format!("[{}]", "a-z".repeat(332));
+        taken(&folded, Options::new());
+        taken(&folded, Options::new().case_insensitive(cases));
+    }
+}
+
+/// A class of a caller's whose ranges pass the limit by far is refused
+/// as past the limit where it is named, the class's `\` or `[`: half a
+/// million ranges named by `\d`, and by a bracket expression of 499
+/// `\W`. That no copy of them is made first, the test of allocations
+/// shows (`tests/alloc.rs`, `a_huge_class_is_not_copied`).
+#[test]
+fn a_huge_class() {
+    let huge = spaced(0x1_0000, 500_000);
+    let many = format!("[{}]", r"\W".repeat(499));
+    let rows = rows("", ascii);
+    let cases = Cases::new(&rows).expect("ascending");
+    for (class, pattern, place) in [
+        (Class::Digit, r"x\d", 1),
+        (Class::Digit, r"x[\d]", 2),
+        (Class::Alnum, many.as_str(), 1),
+    ] {
+        let classes = Classes::new().with(class, &huge).expect("apart");
+        let options = Options::new().classes(classes);
+        for options in [
+            options,
+            options.without_groups(true),
+            options.case_insensitive(cases),
+        ] {
+            let refusal = Regex::with_options(pattern, options).expect_err("past the limit");
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Limit, place, "ranges past 16 384"),
+                "{pattern:?}"
+            );
+        }
+    }
+}
+
+/// The name of a class is read through the limit of characters: one
+/// that passes the 1 000th character is refused there, as past the limit,
+/// and one that ends at it is taken.
+#[test]
+fn a_class_name_at_the_limit_of_characters() {
+    let at_the_limit = format!("{}[[:ascii:]]", "a".repeat(989));
+    assert_eq!(at_the_limit.chars().count(), MAX_CHARS);
+    assert!(Regex::new(&at_the_limit).is_ok());
+    for before in [990, 992, 994] {
+        let pattern = format!("{}[[:ascii:]]", "a".repeat(before));
+        assert_eq!(
+            verdict(refused(&pattern)),
+            (RefusalKind::Limit, MAX_CHARS, "more than 1 000 characters"),
+            "{before}"
+        );
+    }
+}
+
 /// The ranges of a class, ascending and apart.
 type Ranges = Vec<(char, char)>;
 
@@ -1643,9 +2273,11 @@ const THE_GATE_TODAY: &[(&str, &str)] = &[
 
 /// The gate of the classes of Unicode: each pattern of the design's runs,
 /// parsed by hand with the classes PostgreSQL master gives under
-/// `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, compiled by the engine
-/// as `Regex::new` and `Regex::new_without_groups` compile a parsed
-/// pattern, is taken within the memory `Regex::memory_usage` documents,
+/// `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, is read by the parser
+/// as parsed by hand, given those classes as [`Classes`], and compiled by
+/// `Regex::with_options` with them, or, the class of words cut in seven,
+/// which no pattern writes, by the engine from the pattern parsed by
+/// hand; each is taken within the memory `Regex::memory_usage` documents,
 /// or refused by the bounds of the automata, as [`THE_GATE_TODAY`] pins.
 /// With `--nocapture` it prints for each its measure, its outcome and the
 /// time of compiling or refusing it: of one try, or, with the variable
@@ -1663,6 +2295,8 @@ fn the_classes_of_unicode() {
     let timed = std::env::var("PG_REGEX_GATE_TIMES").is_ok_and(|value| value == "1");
     let tries = if timed { 9 } else { 1 };
     let mut found: BTreeMap<String, Vec<char>> = BTreeMap::new();
+    let rows = rows("", ascii);
+    let cases = Cases::new(&rows).expect("ascending");
     for collation in ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"] {
         let classes = classes_of(collation);
         let sizes: Vec<String> = classes
@@ -1670,16 +2304,47 @@ fn the_classes_of_unicode() {
             .map(|(name, ranges)| format!("{name} {}", ranges.len()))
             .collect();
         println!("{collation}: ranges {}", sizes.join(", "));
+        let given = classes
+            .iter()
+            .fold(Classes::new(), |given, (name, ranges)| {
+                let class = match name.as_str() {
+                    "alnum" => Class::Alnum,
+                    "alpha" => Class::Alpha,
+                    "digit" => Class::Digit,
+                    "graph" => Class::Graph,
+                    "lower" => Class::Lower,
+                    "print" => Class::Print,
+                    "punct" => Class::Punct,
+                    "space" => Class::Space,
+                    _ => Class::Upper,
+                };
+                given.with(class, ranges).expect("ascending and apart")
+            });
         for groups in [true, false] {
             let mode = if groups { "groups" } else { "filter" };
             for (name, parsed) in the_gate(&classes, groups) {
                 assert!(parsed.node.size() <= MAX_SIZE, "{name}");
+                // The pattern as written, read by the classes given, and
+                // without regard to case by the rows of ASCII.
+                let written = (!name.contains(" cut in 7")).then(|| {
+                    let options = Options::new().without_groups(!groups).classes(given);
+                    match name.strip_suffix(" with i") {
+                        Some(pattern) => (pattern, options.case_insensitive(cases)),
+                        None => (name.as_str(), options),
+                    }
+                });
+                if let Some((pattern, options)) = written {
+                    assert_eq!(parse_with(pattern, options).as_ref(), Ok(&parsed), "{name}");
+                }
                 let mut times = Vec::with_capacity(tries);
                 let mut compiled = None;
                 for _ in 0..tries {
                     let parsed = parsed.clone();
                     let started = Instant::now();
-                    let regex = Regex::compile(parsed);
+                    let regex = match written {
+                        Some((pattern, options)) => Regex::with_options(pattern, options),
+                        None => Regex::compile(parsed),
+                    };
                     times.push(started.elapsed());
                     compiled = Some(regex);
                 }

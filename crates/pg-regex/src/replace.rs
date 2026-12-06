@@ -50,7 +50,9 @@ fn push_text(parts: &mut Vec<Part>, start: usize, end: usize) {
 /// compiled without regard to case (see
 /// [`Regex::with_options`](crate::Regex::with_options)), the strings are
 /// those `regexp_replace` returns with the flag `i` beside the others,
-/// under the collation whose cases the pattern was compiled by.
+/// under the collation whose cases the pattern was compiled by; over
+/// those of a pattern compiled with classes, those it returns under the
+/// collation whose classes the pattern was compiled by.
 ///
 /// In the text, `\1` to `\9` stand for the piece of that group, and for
 /// nothing when the pattern has no such group; `\&` stands for the whole
@@ -438,7 +440,8 @@ impl Replacement {
     /// Gives `emit`, a piece at a time and in order, the string
     /// `regexp_replace` returns for `haystack` with every match of `regex`
     /// from its character `start` on replaced, as with the flag `g` or a
-    /// count of 0, and `i` for a pattern compiled without regard to case:
+    /// count of 0, and `i` for a pattern compiled without regard to case,
+    /// under the collation of its classes for one compiled with classes:
     /// the bytes before the first match, those before the start among
     /// them; the replacement of each match, read for that match as for the
     /// first; the bytes between the matches; and the bytes after the last.

@@ -4,8 +4,10 @@
 The crate SHALL compile a pattern with the class escapes `\d`, `\s`,
 `\w`, `\D`, `\S` and `\W`, alone or inside a bracket expression, and
 with the named classes of a bracket expression, `[:name:]`. It SHALL
-read the characters of a class of the collation from `Classes`, which
-its caller gives through `Regex::with_options`. The documentation of
+read the characters of each
+[`Class`](../../../crates/pg-regex/src/lib.rs) of the collation from
+[`Classes`](../../../crates/pg-regex/src/lib.rs), which its caller
+gives through `Regex::with_options`. The documentation of
 [`Regex::with_options`](../../../crates/pg-regex/src/lib.rs) holds the
 classes, the rules of the reading, its forms and its limits. The
 reading SHALL work with the pattern's groups and without them, with
@@ -60,7 +62,9 @@ caller gave, on the terms the call states.
   UTF-8
 - **THEN** the answers are what the reference apart from the engine
   says for the same patterns
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::classes_as_the_model_with_groups`;
+  `crates/pg-regex/src/properties.rs::classes_as_the_model_without_groups`
 
 #### Scenario: Classes not given, at the limits, no memory, no panic
 - **WHEN** `Classes` is given ranges out of order and ranges that
@@ -160,7 +164,8 @@ of its own; the crate does not follow that measure.
   `(?:a|b)*a(?:a|b){20}`
 - **THEN** each one at a limit or within it is taken, and each one past
   a limit is refused as past a limit
-- **Verified by:** `crates/pg-regex/src/tests.rs::limits`
+- **Verified by:** `crates/pg-regex/src/tests.rs::limits`;
+  `crates/pg-regex/src/tests.rs::the_limit_of_ranges`
 
 ### Requirement: The match and its groups
 For a pattern it takes and a string of valid UTF-8 without U+0000, the

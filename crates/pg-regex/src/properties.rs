@@ -4,7 +4,7 @@
 use proptest::prelude::*;
 
 use crate::model::Model;
-use crate::{CallError, Captures, Cases, Options, RefusalKind, Regex};
+use crate::{CallError, Captures, Cases, Class, Classes, Options, RefusalKind, Regex};
 
 /// The atoms of the patterns drawn: characters of one to four bytes and
 /// bracket expressions.
@@ -19,6 +19,55 @@ const ATOMS: &[&str] = &[
 const CASE_ATOMS: &[&str] = &[
     "a", "A", "b", "é", "É", "s", "S", "ſ", "k", "\u{212a}", "ǅ", "σ", "ς", "Σ", "i", "I", "ı",
     "İ", ".", "[^A]", "[^ſ]", "[aB]", "[a-c]", "[A-C]", "[ǅ]", "\\.",
+];
+
+/// The atoms of the patterns drawn with classes: the class escapes and
+/// their complements, named classes alone, beside other members and with
+/// `^`, `upper` and `lower`, which read `alpha` without regard to case,
+/// and characters the classes tell apart.
+const CLASS_ATOMS: &[&str] = &[
+    r"\d",
+    r"\s",
+    r"\w",
+    r"\D",
+    r"\S",
+    r"\W",
+    "[[:alpha:]]",
+    "[[:upper:]]",
+    "[[:lower:]]",
+    "[^[:alnum:]]",
+    "[^[:lower:]]",
+    r"[\w.-]",
+    r"[a\D]",
+    r"[^\W]",
+    "[[:space:][:digit:]_]",
+    "[[:xdigit:]]",
+    "[[:punct:]]",
+    "a",
+    "A",
+    "é",
+    "5",
+    ".",
+];
+
+/// The characters of the strings drawn with classes, ascending: some of
+/// each class of `C`, and beyond ASCII a letter, a digit of another
+/// script, and characters of three and four bytes.
+const CLASS_CHARS: [char; 15] = [
+    '\t', '\n', ' ', '-', '.', '5', 'A', 'Z', '_', 'a', 'z', 'é', '٣', '中', '😀',
+];
+
+/// The nine classes, in the order of [`Class`].
+const NINE: [Class; 9] = [
+    Class::Alnum,
+    Class::Alpha,
+    Class::Digit,
+    Class::Graph,
+    Class::Lower,
+    Class::Print,
+    Class::Punct,
+    Class::Space,
+    Class::Upper,
 ];
 
 /// An atom of `atoms` with no group, its quantifier, or none.
@@ -208,6 +257,74 @@ pub(crate) fn rows(pattern: &str, case: fn(char) -> (char, char)) -> Vec<(char, 
             (c, lower, upper)
         })
         .collect()
+}
+
+/// The nine classes of `C`, by PostgreSQL's table of ASCII
+/// (`pg_char_properties`), each as its ranges.
+pub(crate) fn c_classes() -> Vec<(Class, Vec<(char, char)>)> {
+    let tests: [fn(char) -> bool; 9] = [
+        |c| c.is_ascii_alphanumeric(),
+        |c| c.is_ascii_alphabetic(),
+        |c| c.is_ascii_digit(),
+        |c| c.is_ascii_graphic(),
+        |c| c.is_ascii_lowercase(),
+        |c| c.is_ascii_graphic() || c == ' ',
+        |c| c.is_ascii_punctuation(),
+        |c| matches!(c, '\t'..='\r' | ' '),
+        |c| c.is_ascii_uppercase(),
+    ];
+    NINE.into_iter()
+        .zip(tests)
+        .map(|(class, test)| {
+            let mut ranges: Vec<(char, char)> = Vec::new();
+            for c in ('\0'..='\x7f').filter(|&c| test(c)) {
+                match ranges.last_mut() {
+                    Some(last) if u32::from(last.1) + 1 == u32::from(c) => last.1 = c,
+                    _ => ranges.push((c, c)),
+                }
+            }
+            (class, ranges)
+        })
+        .collect()
+}
+
+/// The classes of `ranges`, each given.
+pub(crate) fn given(ranges: &[(Class, Vec<(char, char)>)]) -> Classes<'_> {
+    ranges
+        .iter()
+        .fold(Classes::new(), |classes, (class, ranges)| {
+            classes
+                .with(*class, ranges)
+                .expect("ranges ascending and apart")
+        })
+}
+
+/// Classes drawn: those of `C`, or, for each class, the characters of
+/// [`CLASS_CHARS`] a mask drawn picks, each a range.
+fn drawn_classes() -> impl Strategy<Value = Vec<(Class, Vec<(char, char)>)>> {
+    prop_oneof![
+        Just(c_classes()),
+        any::<[u16; 9]>().prop_map(|masks| {
+            NINE.into_iter()
+                .zip(masks)
+                .map(|(class, mask)| {
+                    let picked = CLASS_CHARS
+                        .iter()
+                        .enumerate()
+                        .filter(|&(at, _)| mask >> at & 1 == 1)
+                        .map(|(_, &c)| (c, c));
+                    (class, picked.collect())
+                })
+                .collect()
+        }),
+    ]
+}
+
+/// A string of the characters the classes tell apart, newlines among
+/// them.
+fn class_text() -> impl Strategy<Value = String> {
+    prop::collection::vec(prop::sample::select(CLASS_CHARS.to_vec()), 0..48)
+        .prop_map(|chars| chars.into_iter().collect())
 }
 
 /// A mapping of case drawn: of `C`, of Unicode's simple mappings, or of a
@@ -860,11 +977,12 @@ proptest! {
     }
 }
 
-/// The checks of a pattern compiled without regard to case as `options`
-/// say: the first match and the replaced string of each string, every
-/// match from a drawn start and every match replaced, and the first match
-/// of the batch from a start, each the model's for the same options.
-fn case_as_the_model(
+/// The checks of a pattern compiled as `options` say, without regard to
+/// case or by classes: the first match and the replaced string of each
+/// string, every match from a drawn start and every match replaced, and
+/// the first match of the batch from a start, each the model's for the
+/// same options.
+fn options_as_the_model(
     pattern: &str,
     options: Options<'_>,
     texts: &[(String, usize)],
@@ -934,7 +1052,7 @@ proptest! {
         let rows = rows(&pattern, case);
         let cases = Cases::new(&rows).expect("rows ascending");
         let options = Options::new().case_insensitive(cases);
-        case_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+        options_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
     }
 
     /// Compiled without regard to case and without its groups, the crate
@@ -950,7 +1068,52 @@ proptest! {
         let rows = rows(&pattern, case);
         let cases = Cases::new(&rows).expect("rows ascending");
         let options = Options::new().without_groups(true).case_insensitive(cases);
-        case_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+        options_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// Compiled by the classes of `C` or by classes drawn over the
+    /// characters of the strings, with regard to case or without it by the
+    /// rows of a drawn mapping, the crate gives the model's first match,
+    /// every match and the strings replaced, with the right sides'
+    /// automata forward and without them.
+    #[test]
+    fn classes_as_the_model_with_groups(
+        pattern in pattern(CLASS_ATOMS),
+        classes in drawn_classes(),
+        case in prop::option::of(mapping()),
+        texts in prop::collection::vec((class_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
+        let mut options = Options::new().classes(given(&classes));
+        if case.is_some() {
+            options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
+        }
+        options_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+    }
+
+    /// Compiled by classes and without its groups, the crate gives the
+    /// model's answers too.
+    #[test]
+    fn classes_as_the_model_without_groups(
+        pattern in tested(CLASS_ATOMS),
+        classes in drawn_classes(),
+        case in prop::option::of(mapping()),
+        texts in prop::collection::vec((class_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
+        let mut options = Options::new().without_groups(true).classes(given(&classes));
+        if case.is_some() {
+            options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
+        }
+        options_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
     }
 }
 

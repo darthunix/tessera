@@ -38,6 +38,15 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   collations: its caller gives the lower and upper case of the
   characters as [`Cases`], rows the crate reads while it compiles, and
   a pattern with a character the rows lack is refused.
+- **Classes of a collation.** PostgreSQL takes the characters of `\d`,
+  `\s`, `\w` and of the classes named in a bracket expression, as
+  `[[:alpha:]]`, from the call's collation, by its test of one
+  character: `\w` matches `é` under `pg_c_utf8`, not under `C`.
+  [`Regex::with_options`] reads them by the ranges of characters its
+  caller gives for each [`Class`] as [`Classes`], also without regard
+  to case, and refuses a pattern that reads a class not given. The four
+  classes PostgreSQL fixes whatever the collation, `ascii`, `blank`,
+  `cntrl` and `xdigit`, every reading takes.
 - **PostgreSQL's replacement.** A [`Replacement`] writes, for a batch
   of strings and their matches, the strings `regexp_replace` returns,
   into one buffer of the caller whose length it gives first.
@@ -78,12 +87,14 @@ under a deterministic collation, for strings a `text` of such a server
 can hold: valid UTF-8 without the character U+0000; for a pattern
 compiled without regard to case, under a deterministic collation whose
 lower and upper case of the characters it folds are those its caller
-gave. PostgreSQL refuses regular expressions under a collation that is
-not deterministic, so a caller leaves those to it; the forms the crate
-takes do not depend on the collation.
+gave; for a pattern compiled with classes, under one whose classes hold
+the characters its caller gave. PostgreSQL refuses regular expressions
+under a collation that is not deterministic, so a caller leaves those
+to it; the forms the crate takes do not depend on the collation, but
+on the classes given.
 
 ```
-use pg_regex::{Cases, Options, Regex, RefusalKind, Replacement};
+use pg_regex::{Cases, Class, Classes, Options, Regex, RefusalKind, Replacement};
 
 // The domain of an address, as ClickBench's query 29 takes it.
 let domain = Regex::new(r"^https?://(?:www\.)?([^/]+)/.*$")?;
@@ -120,5 +131,18 @@ let options = Options::new().without_groups(true).case_insensitive(cases);
 let site = Regex::with_options(r"^HTTPS?://(WWW\.)?([^/]+)/", options)?;
 let found = site.find(b"http://Example.com/", &mut scratch, &mut budget)?;
 assert_eq!(found.get(0), Some(0..19));
+
+// `\s+` and `\d+` by the spaces and digits of `C`, which a caller reads
+// from its collation; a class not given, as `\w`'s `alnum`, is refused.
+let (spaces, digits) = ([('\t', '\r'), (' ', ' ')], [('0', '9')]);
+let classes = Classes::new()
+    .with(Class::Space, &spaces)
+    .and_then(|classes| classes.with(Class::Digit, &digits))
+    .ok_or("ranges out of order")?;
+let options = Options::new().classes(classes);
+let fields = Regex::with_options(r"^\s*(\d+)\s+(\d+)", options)?;
+let found = fields.find(b" 12\t345", &mut scratch, &mut budget)?;
+assert_eq!((found.get(1), found.get(2)), (Some(1..3), Some(4..7)));
+assert!(Regex::with_options(r"\w+", options).is_err());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
