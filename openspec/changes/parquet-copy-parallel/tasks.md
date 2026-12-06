@@ -30,7 +30,7 @@
   reserved by several processes" and "A range at the edge of the
   format". Check: `make rust-check`, `make rust-loom`,
   `cargo kani -p tessera-parquet`.
-- [ ] 2.3 The merger: a tail read with the fragment's length and both
+- [x] 2.3 The merger: a tail read with the fragment's length and both
   page indexes, its schema checked, its offsets moved and checked inside
   the body, the groups sorted by place and their ranges checked, the
   footer written through a `TrackedWrite` that first drops the bytes

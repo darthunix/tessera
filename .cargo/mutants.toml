@@ -23,8 +23,8 @@
 # every proofs.rs of relspill, datum-arrow's proofs.rs, and the clauses'
 # clause/proofs.rs, the C entries' c/proofs.rs, the bytes form's
 # bytes/proofs.rs, the decoder's snappy/proofs.rs, the writer's
-# write/proofs.rs and the shared ranges' write/shared/proofs.rs of
-# tessera-parquet),
+# write/proofs.rs, the shared ranges' write/shared/proofs.rs and the
+# merger's write/merge/proofs.rs of tessera-parquet),
 # built only under Kani.
 exclude_globs = [
     "tools/**",
@@ -47,6 +47,7 @@ exclude_globs = [
     "crates/tessera-parquet/src/snappy/proofs.rs",
     "crates/tessera-parquet/src/write/proofs.rs",
     "crates/tessera-parquet/src/write/shared/proofs.rs",
+    "crates/tessera-parquet/src/write/merge/proofs.rs",
     "crates/tessera-capi/src/column/proofs.rs",
     "crates/tessera-core/src/reader/proofs.rs",
     "crates/tessera-core/src/pieces/proofs.rs",

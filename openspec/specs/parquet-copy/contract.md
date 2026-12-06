@@ -107,6 +107,21 @@ in a memory that only its footer makes grow.
   with what bounds its size; one whose size grows with the rows written,
   other than the footer's metadata, fails
 
+### One range for each group
+No two processes of a copy write the same byte of the file, and the
+footer names each range written once, from the file's mark to the
+footer without a gap, so that a group never overwrites another and no
+byte a footer names is left unwritten.
+- **Checked by:**
+  `crates/tessera-parquet/src/write/shared/loom.rs::ranges_reserved_by_several_processes`,
+  the ranges that processes reserve in the orders loom explores;
+  `crates/tessera-parquet/src/write/shared/proofs.rs::a_reservation_never_wraps_or_passes_the_limit`
+  and
+  `crates/tessera-parquet/src/write/merge/proofs.rs::an_offset_moves_inside_its_range_or_is_refused`,
+  a range and a moved offset for any value;
+  `crates/tessera-parquet/src/write/merge/tests.rs::ranges_that_do_not_cover_the_file_are_refused`,
+  the merger's check of the ranges on every copy
+
 ## Forecast
 
 - **`TO STDOUT`, the protocol of `COPY`.** The module's C side that
