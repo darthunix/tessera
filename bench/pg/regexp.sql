@@ -6,12 +6,15 @@
 -- regexp_match, a piece of it and substring by a pattern as a grouping's
 -- key; matching without regard to case by ~* and the flag i, each case
 -- beside a twin: read with case, or under another collation or pattern;
--- and guards whose pattern the crate pg-regex refuses, or whose flags
--- Tessera leaves to the core, which the core's function computes in
--- every mode. A ratio below one is the win. A whole run at the default
--- repetitions passes five minutes: a count runs the family by groups of
--- cases (CASES of run.sh), each within five minutes, and a whole run
--- needs fewer repetitions.
+-- classes of characters, \d, \s, \w and named classes, each case naming
+-- its collation, as a class's characters follow it, beside a twin: the
+-- same characters written out, or the same case under "C"; and guards
+-- whose pattern the crate pg-regex refuses, or whose flags Tessera leaves
+-- to the core, which the core's function computes in every mode. A
+-- ratio below one is the win. A whole run at the default repetitions
+-- passes five minutes: a count runs the family by groups of cases (CASES
+-- of run.sh), each within five minutes, and a whole run needs fewer
+-- repetitions.
 \set ON_ERROR_STOP on
 \if :{?repetitions}
 \else
@@ -67,6 +70,42 @@ FROM (SELECT u, row_number() OVER (ORDER BY u COLLATE "C", x COLLATE "C") AS n
       FROM bench_regexp) AS r;
 VACUUM (ANALYZE) bench_regexp_cases;
 
+-- The tables of the cases of classes, made once. bench_regexp's URLs
+-- with each / written as two spaces and each - as three, so that runs of
+-- white space occur, some five a string; no tab, so that \copy writes
+-- the strings as they are, with no escape.
+CREATE TABLE IF NOT EXISTS bench_regexp_spaces AS
+SELECT replace(replace(u, '/', '  '), '-', '   ') AS w FROM bench_regexp;
+-- Strings of five to eight words, each a word of Latin with accents,
+-- Greek, Cyrillic, Arabic, Devanagari or Han, or one time in six a
+-- number in the digits of one of five scripts, between spaces and signs,
+-- one string in four led by a sign, so that a walk under a collation of
+-- Unicode visits the states of its classes; no tab and no backslash, so
+-- that \copy writes the strings as they are.
+CREATE TABLE IF NOT EXISTS bench_regexp_scripts AS
+SELECT (CASE WHEN g % 4 = 0 THEN l[1 + g / 4 % 4] ELSE '' END) ||
+       (SELECT string_agg(CASE WHEN h % 6 = 0
+                               THEN translate((h / 9000 % 100000)::text, '0123456789',
+                                              d[1 + h / 180 % 5])
+                               ELSE w[1 + h / 6 % 30] END ||
+                          CASE WHEN i < n THEN p[1 + h / 900 % 10] ELSE '' END,
+                          '' ORDER BY i)
+        FROM generate_series(1, n) AS i,
+             LATERAL (SELECT abs(hashint8(g::bigint * 16 + i)::bigint) AS h) AS hashes) AS s
+FROM generate_series(1, 200000) AS g,
+     LATERAL (SELECT 5 + g % 4 AS n) AS words,
+     LATERAL (SELECT ARRAY['café', 'naïve', 'façade', 'señor', 'Zürich', 'crème',
+                           'λόγος', 'Ελλάδα', 'θάλασσα', 'φως', 'ήλιος',
+                           'привет', 'Москва', 'слово', 'ёжик', 'Україна',
+                           'مرحبا', 'كتاب', 'سلام', 'العربية', 'مدينة',
+                           'नमस्ते', 'भारत', 'हिन्दी', 'संस्कृत',
+                           '中文', '漢字', '北京', '東京', '日本語'] AS w,
+                     ARRAY['0123456789', '٠١٢٣٤٥٦٧٨٩', '०१२३४५६७८९', '০১২৩৪৫৬৭৮৯',
+                           '０１２３４５６７８９'] AS d,
+                     ARRAY[' ', ', ', ' — ', '; ', ': ', ' «', '» ', '. ', ' - ', '! '] AS p,
+                     ARRAY['«', '(', '¿', '— '] AS l) AS lists;
+VACUUM (ANALYZE) bench_regexp_spaces, bench_regexp_scripts;
+
 \ir reading.sql
 
 /*
@@ -117,19 +156,23 @@ SELECT pg_temp.measure_pair('regexp_q29',
 -- The host and the scheme by \1, without a tail, in an output.
 SELECT pg_temp.measure_pair('regexp_host',
     $q$SELECT max(regexp_replace(u, '^https?://([^/]+)', '\1')) FROM bench_regexp$q$, :repetitions);
--- Digits without a literal over the short strings.
+-- Digits without a literal over the short strings; under "C", as its
+-- twin regexp_class_digits.
 SELECT pg_temp.measure_pair('regexp_digits',
-    $q$SELECT max(regexp_replace(x, '[0-9]+', '#')) FROM bench_regexp$q$, :repetitions);
+    $q$SELECT max(regexp_replace(x COLLATE "C", '[0-9]+', '#')) FROM bench_regexp$q$, :repetitions);
 -- 40 patterns that take turns, each over the inner side's 128 rows a
 -- turn, given by the outer side as a parameter of the inner.
 SELECT pg_temp.measure_pair('regexp_turns',
     $q$SELECT sum((SELECT count(*) FROM bench_regexp_turn_rows AS r
                    WHERE regexp_replace(r.u, t.pattern, '\1') <> r.u))
        FROM (SELECT pattern FROM bench_regexp_turns ORDER BY place) AS t$q$, :repetitions);
--- A guard: a class escape, which the crate refuses, over the short
--- strings, so the core's function computes it in every mode.
+-- A guard: the director ***:, which says the rest is an advanced
+-- expression, as it is by default, so the core reads [0-9]+ and does its
+-- work; the crate refuses a director and no entry of the roadmap takes
+-- one, so the core's function computes it in every mode. It held \d+
+-- before the crate took classes.
 SELECT pg_temp.measure_pair('guard_refused',
-    $q$SELECT max(regexp_replace(x, '\d+', '#')) FROM bench_regexp$q$, :repetitions);
+    $q$SELECT max(regexp_replace(x, '***:[0-9]+', '#')) FROM bench_regexp$q$, :repetitions);
 -- The forms of regexp_replace. The flag g: digits without a literal
 -- over the short strings, several matches a string.
 SELECT pg_temp.measure_pair('regexp_g_digits',
@@ -170,9 +213,9 @@ SELECT pg_temp.measure_pair('regexp_filter_capture',
 SELECT pg_temp.measure_pair('regexp_filter_path',
     $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "C" ~ '/(?:photo|video)/'$q$, :repetitions);
 -- Three digits running, without a literal, negated, over the short
--- strings.
+-- strings; under "C", as its twin regexp_class_not_digits.
 SELECT pg_temp.measure_pair('regexp_filter_not_digits',
-    $q$SELECT count(*) FROM bench_regexp WHERE x !~ '[0-9]{3}'$q$, :repetitions);
+    $q$SELECT count(*) FROM bench_regexp WHERE x COLLATE "C" !~ '[0-9]{3}'$q$, :repetitions);
 -- regexp_like by query 29's pattern, which keeps every row; under "C",
 -- as its twin regexp_ci_like_q29.
 SELECT pg_temp.measure_pair('regexp_like_q29',
@@ -196,10 +239,11 @@ SELECT pg_temp.measure_pair('regexp_substring_host',
     $q$SELECT count(*) FROM (SELECT substring(u FROM '^https?://(?:www\.)?([^/]+)/') AS k,
                                     count(*)
                              FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
--- A guard of a filter: a class escape, which the crate refuses, so the
--- core's function computes it in every mode.
+-- A guard of a filter: the director ***: before [0-9]{3}, which the
+-- crate refuses, so the core's function computes it in every mode, as
+-- guard_refused. It held \d{3} before the crate took classes.
 SELECT pg_temp.measure_pair('guard_filter_refused',
-    $q$SELECT count(*) FROM bench_regexp WHERE x ~ '\d{3}'$q$, :repetitions);
+    $q$SELECT count(*) FROM bench_regexp WHERE x ~ '***:[0-9]{3}'$q$, :repetitions);
 -- Without regard to case, each case naming its collation, as the cases
 -- of a letter follow it, beside a twin: read with case, or under another
 -- collation or pattern. A word of the path by ~* under "C", the twin
@@ -243,6 +287,65 @@ SELECT pg_temp.measure_pair('regexp_ci_cases_ascii',
 SELECT pg_temp.measure_pair('guard_ci_flags',
     $q$SELECT count(*) FROM bench_regexp
        WHERE regexp_like(u COLLATE "C", '/(?:photo|video)/', 'ix')$q$, :repetitions);
+-- Classes of characters, each case naming its collation, as a class's
+-- characters follow it, beside a twin: the same characters written out,
+-- or the same case under "C". \d+ over the short strings, its twin
+-- regexp_digits.
+SELECT pg_temp.measure_pair('regexp_class_digits',
+    $q$SELECT max(regexp_replace(x COLLATE "C", '\d+', '#')) FROM bench_regexp$q$, :repetitions);
+-- [[:digit:]]{3} negated, its twin regexp_filter_not_digits.
+SELECT pg_temp.measure_pair('regexp_class_not_digits',
+    $q$SELECT count(*) FROM bench_regexp WHERE x COLLATE "C" !~ '[[:digit:]]{3}'$q$, :repetitions);
+-- g: each run of white space written as one space, over the URLs whose /
+-- and - are runs of spaces, its twin regexp_space_g.
+SELECT pg_temp.measure_pair('regexp_class_space_g',
+    $q$SELECT max(regexp_replace(w COLLATE "C", '\s+', ' ', 'g')) FROM bench_regexp_spaces$q$, :repetitions);
+-- The same by the six characters of \s under "C" written out, a bracket
+-- expression the crate takes.
+SELECT pg_temp.measure_pair('regexp_space_g',
+    $q$SELECT max(regexp_replace(w COLLATE "C", E'[ \t\n\x0B\f\r]+', ' ', 'g')) FROM bench_regexp_spaces$q$, :repetitions);
+-- regexp_class_space_g under the builtin provider's pg_c_utf8, whose \s
+-- holds Unicode's white space, its twin regexp_class_space_g.
+SELECT pg_temp.measure_pair('regexp_class_space_utf8_g',
+    $q$SELECT max(regexp_replace(w COLLATE "pg_c_utf8", '\s+', ' ', 'g')) FROM bench_regexp_spaces$q$, :repetitions);
+-- Piece 2 of regexp_match by \w+, the first word of the path, its twin
+-- regexp_match_piece, whose pieces are the same over these URLs.
+SELECT pg_temp.measure_pair('regexp_class_word_piece',
+    $q$SELECT count(*) FROM (SELECT (regexp_match(u COLLATE "C", '^(\w+)://(?:www\.)?[^/]+/(\w+)'))[2] AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
+-- The same under pg_c_utf8, a \w of Unicode's letters, its twin
+-- regexp_class_word_piece.
+SELECT pg_temp.measure_pair('regexp_class_word_utf8',
+    $q$SELECT count(*) FROM (SELECT (regexp_match(u COLLATE "pg_c_utf8", '^(\w+)://(?:www\.)?[^/]+/(\w+)'))[2] AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
+-- The same under ICU's root, und-x-icu, its twin regexp_class_word_piece.
+SELECT pg_temp.measure_pair('regexp_class_word_icu',
+    $q$SELECT count(*) FROM (SELECT (regexp_match(u COLLATE "und-x-icu", '^(\w+)://(?:www\.)?[^/]+/(\w+)'))[2] AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
+-- g: each run of what is not a letter, its twin regexp_g_path, the same
+-- over URLs without capitals.
+SELECT pg_temp.measure_pair('regexp_class_alpha_g',
+    $q$SELECT max(regexp_replace(u COLLATE "C", '[^[:alpha:]]+', ' ', 'g')) FROM bench_regexp$q$, :repetitions);
+-- The same under pg_c_utf8, a class of Unicode's letters with no anchor,
+-- its twin regexp_class_alpha_g.
+SELECT pg_temp.measure_pair('regexp_class_alpha_utf8_g',
+    $q$SELECT max(regexp_replace(u COLLATE "pg_c_utf8", '[^[:alpha:]]+', ' ', 'g')) FROM bench_regexp$q$, :repetitions);
+-- The groups by the first word of each string of many scripts, by ^\W*
+-- under pg_c_utf8, whose walks cross Unicode's letters; its twin
+-- regexp_class_word_scripts_c.
+SELECT pg_temp.measure_pair('regexp_class_word_scripts',
+    $q$SELECT count(*) FROM (SELECT substring(s COLLATE "pg_c_utf8" FROM '^\W*(\w+)') AS k,
+                                    count(*)
+                             FROM bench_regexp_scripts GROUP BY 1) AS g$q$, :repetitions);
+-- The same under "C", whose \w is of ASCII: the same strings walked by
+-- small tables.
+SELECT pg_temp.measure_pair('regexp_class_word_scripts_c',
+    $q$SELECT count(*) FROM (SELECT substring(s COLLATE "C" FROM '^\W*(\w+)') AS k,
+                                    count(*)
+                             FROM bench_regexp_scripts GROUP BY 1) AS g$q$, :repetitions);
 
 \copy timings TO 'timings.csv' CSV HEADER
 
@@ -269,7 +372,12 @@ FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 
                   'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused',
                   'regexp_ci_filter_path', 'regexp_ci_like_q29', 'regexp_ci_g_path',
                   'regexp_ci_match_piece', 'regexp_ci_word', 'regexp_word', 'regexp_ci_c_utf8',
-                  'regexp_ci_beyond_ascii', 'regexp_ci_cases_ascii', 'guard_ci_flags']) AS name
+                  'regexp_ci_beyond_ascii', 'regexp_ci_cases_ascii', 'guard_ci_flags',
+                  'regexp_class_digits', 'regexp_class_not_digits', 'regexp_class_space_g',
+                  'regexp_space_g', 'regexp_class_space_utf8_g', 'regexp_class_word_piece',
+                  'regexp_class_word_utf8', 'regexp_class_word_icu', 'regexp_class_alpha_g',
+                  'regexp_class_alpha_utf8_g', 'regexp_class_word_scripts',
+                  'regexp_class_word_scripts_c']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 SET tessera.enable = off;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE off_%s', name)
@@ -281,7 +389,12 @@ FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 
                   'regexp_match_piece', 'regexp_substring_host', 'guard_filter_refused',
                   'regexp_ci_filter_path', 'regexp_ci_like_q29', 'regexp_ci_g_path',
                   'regexp_ci_match_piece', 'regexp_ci_word', 'regexp_word', 'regexp_ci_c_utf8',
-                  'regexp_ci_beyond_ascii', 'regexp_ci_cases_ascii', 'guard_ci_flags']) AS name
+                  'regexp_ci_beyond_ascii', 'regexp_ci_cases_ascii', 'guard_ci_flags',
+                  'regexp_class_digits', 'regexp_class_not_digits', 'regexp_class_space_g',
+                  'regexp_space_g', 'regexp_class_space_utf8_g', 'regexp_class_word_piece',
+                  'regexp_class_word_utf8', 'regexp_class_word_icu', 'regexp_class_alpha_g',
+                  'regexp_class_alpha_utf8_g', 'regexp_class_word_scripts',
+                  'regexp_class_word_scripts_c']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 \o
 DEALLOCATE ALL;
