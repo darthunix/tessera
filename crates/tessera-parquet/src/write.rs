@@ -717,6 +717,7 @@ fn broken_by(what: &str, error: &dyn std::fmt::Display) -> Error {
 }
 
 mod fragment;
+pub mod merge;
 pub mod shared;
 
 pub use fragment::{Fragment, FragmentWriter};

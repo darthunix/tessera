@@ -258,7 +258,8 @@ requirement "Statistics, codecs and dictionaries".
   bound
 - **THEN** it raises `54000` at the group past the last, and `54000`
   when the footer is written
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-parquet/src/write/merge/tests.rs::the_limits_of_the_whole_file`
 
 ## MODIFIED Requirements
 
