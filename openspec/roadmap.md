@@ -152,11 +152,11 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `parquet-reader-boundary`: the boundaries of the Parquet reader,
   which the bytes form and the views of strings crossed beside the
   forecast
-- `parquet-writer-boundary`: the boundary of the module
-  `tessera_parquet` and of its crate, which a writer of Parquet files
-  for `COPY` crossed beside the forecast
-- `parquet-copy-parallel`: `COPY` of a table to a Parquet file by
-  PostgreSQL's parallel workers; the maintainer added it on 2026-12-05
+- `parquet-copy-plan-boundary`: the boundary between the module
+  `tessera_parquet` and Tessera's nodes, which the plan of a copy
+  written in parallel crossed beside the forecast
+- `parquet-copy-parallel-gain`, `parquet-copy-ordered-parallel`: what
+  the change `parquet-copy-parallel` left undone
 - `copy-to-stdout-parquet`, `parquet-codecs`, `parquet-copy-types`,
   `parquet-copy-progress`, `parquet-copy-batches`,
   `parquet-uncut-bounds-option`: what the change `parquet-copy` left
@@ -668,78 +668,71 @@ forecast of `parquet-fdw`'s contract.
 - **Capabilities:** parquet-fdw
 - **Size:** small.
 
-### parquet-writer-boundary
+### parquet-copy-plan-boundary
 
-The boundary of the module `tessera_parquet` and of its crate
-`tessera-parquet`. Opened by the change `parquet-copy`, whose writer of
-Parquet files crossed it beside the forecast of `parquet-fdw`'s
-contract.
+The boundary between the module `tessera_parquet` and Tessera's nodes.
+Opened by the change `parquet-copy-parallel`, whose plan of a copy
+crossed it beside the forecast of `parquet-copy`'s contract.
 
-- **What:** Find whether the module and its crate still hold one part
-  or two: the module, a foreign data wrapper and its node, gains a hook
-  of the core's utility statements in `_PG_init` and the statement
-  `COPY ... TO ... (FORMAT parquet)`, and the crate, a reader, gains a
-  writer and its C entry points beside the reader's. Split them where
-  the writer and the reader share nothing but the crate's build, before
-  the next change of either adds to it.
-- **Why:** The rules of contracts: a change that touches a part its
-  forecast did not name opens an entry for simplifying that part,
-  naming the boundary it crossed.
-- **Known:** The forecast named readers alone; the writer shares with
-  the reader the crate's statuses, its catch of panics and the mapping
-  of `datum-arrow`, and with the wrapper the module's library and
-  preload. The forecast now names a writer beside the reader.
+- **What:** Find whether the module should keep turning Tessera's
+  setting `tessera.batch_gather` off by name to get the core's `Gather`
+  at the top of a copy's plan, or ask Tessera's planner for it through
+  the public C API, before the next change of the plan adds to it.
+- **Why:** The rules of contracts: a change that adds a dependency
+  between parts opens an entry for simplifying that part, naming the
+  boundary it crossed.
+- **Known:** The module looks the setting up by name, sets it in a
+  nested level of settings for its planning, and leaves it alone where
+  Tessera's nodes do not define it; the forecast now names it. No other
+  part of the module reads a setting of Tessera.
 - **Depends on:** nothing.
-- **Capabilities:** parquet-fdw, parquet-copy
+- **Capabilities:** parquet-copy
 - **Size:** small.
 
-### parquet-copy-parallel
+### parquet-copy-parallel-gain
 
-`COPY ... TO` a Parquet file written by PostgreSQL's parallel workers.
-Opened by the change `parquet-copy`, whose writer works in the backend
-alone; the maintainer chose PostgreSQL's model of processes over
-threads in the backend on 2026-12-05.
+What keeps a copy written in parallel from its share of the work. Left
+by the change `parquet-copy-parallel`.
 
-- **What:** Split the table form of `COPY` to Parquet over parallel
-  workers, as the core builds a B-tree index in parallel. The hook
-  starts the workers in a parallel context; each worker scans its share
-  of the table's pages, gathers its rows into portions and encodes
-  groups of its own; the leader writes the groups into the one file as
-  they arrive and writes the footer that names them all. The query form
-  stays in the backend, as an `ORDER BY` sets the order of its rows.
-- **Why:** After the writer chose its dictionaries, the profiles of
-  `docs/benchmarks/2026-12-05-parquet-copy` put 44 to 57 per cent of a
-  table of integers in the conversion to Arrow and the encoders and 21
-  to 35 in the scan, all in one process; only the file's writes, 2 to 6
-  per cent, need one process. By those shares four workers would take
-  some three times less time on a large table: an estimate, not a
-  count. DuckDB writes a Parquet file by several threads, one group
-  each.
-- **Known:**
-  - Threads in the backend were weighed and left: Tessera starts no
-    thread in a backend, and threads need the signals blocked in them,
-    no call of PostgreSQL, a join at each error and cancel, a setting
-    of their count, and a count of cycles over all threads, where
-    `pg_pmu` on macOS counts the backend's thread alone. Their gain is
-    bounded by the leader's share, some two times on the integers, and
-    on a table of one column only the encoders can move, 1.3 times.
-  - Workers keep the module's rules: no file touched from Rust, the
-    memory a worker holds bounded by a group. The price is the parallel
-    context, the shared memory that carries encoded groups to the
-    leader, a scan of Tessera in a worker, a footer of groups encoded
-    elsewhere (the `parquet` crate's
-    `SerializedRowGroupWriter::append_column` takes a chunk encoded
-    elsewhere), and errors and cancels in workers.
-  - The spec of `parquet-copy` promises no order of a table's rows in
-    the file, so the groups may come in any order. A table smaller than
-    a group a worker gains less, in more and smaller groups.
-  - The core's parallel plan of a query already runs under the
-    receiver, which plans with `CURSOR_OPT_PARALLEL_OK`: it moves the
-    scan alone, and the rows come back through tuple queues; not
-    counted.
-- **Depends on:** nothing; it meets `parquet-writer-boundary`.
+- **What:** Profile the backend and the workers of a copy of
+  `bench_narrow` with four workers, and count apart the backend's last
+  steps, the merger, the footer and the sync of the whole file; then
+  weigh the costs that keep a table of under about a million rows of
+  Tessera's scan out of a `Gather`, which the core with Tessera off
+  plans in parallel from 280,000 rows of eight integers.
+- **Why:** In `docs/benchmarks/2026-12-06-parquet-copy-parallel` the
+  time falls to 0.30 of the backend's alone with four workers and the
+  backend, not to a fifth, while the instructions grow by 0 to 3 per
+  cent and the cycles by 4 to 13; with Tessera on, a table of 60 MB is
+  copied by the backend alone, where the core's plan of a 17 MB table
+  took 0.70 of the time.
+- **Known:** The cycles of an instruction grow when several processes
+  encode at once; the backend writes the footer and syncs the file
+  alone; a participant's last group is smaller. None of these was
+  counted apart.
+- **Depends on:** nothing.
 - **Capabilities:** parquet-copy
-- **Size:** large: several pull requests.
+- **Size:** a measurement, then a change if it finds one.
+
+### parquet-copy-ordered-parallel
+
+`COPY` of a query with `ORDER BY` to a Parquet file written in parallel.
+Left by the change `parquet-copy-parallel`, which writes such a query by
+the backend alone.
+
+- **What:** Workers that only encode: the backend reads the rows in
+  their order and hands portions to workers, each group numbered; the
+  merger places the groups by their numbers.
+- **Why:** An ordered copy keeps the backend's one process for the
+  conversion and the encoders, 44 to 57 per cent of a profile of
+  integers.
+- **Known:** The gain is bounded by the backend's scan and sort, which
+  stay in one process: some two times at most on integers. The forecast
+  of `parquet-copy`'s contract names the parts it would touch. No case
+  asks for it yet.
+- **Depends on:** nothing.
+- **Capabilities:** parquet-copy
+- **Size:** an OpenSpec change, with a measurement plan.
 
 ### copy-to-stdout-parquet
 

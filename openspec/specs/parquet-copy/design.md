@@ -53,12 +53,20 @@ write, absolute paths, which rows and columns a table gives.
 - Memory bounded by one group of rows and one portion of rows, plus the
   footer's metadata, which grows with the pages written and nothing
   else.
+- A table the core's plan reads in parallel is also encoded and written
+  in parallel, by the processes that read it, with the same rows,
+  values, faults and count as the copy by the backend alone; the core's
+  settings choose the workers, and the module has no setting of its own.
+  The cost: a node of the module in the plan, a counter in shared memory
+  that several processes move, and a merger of the groups' descriptions
+  in the backend, each checked by a model, by proofs and, for the ranges
+  of the file, on every copy.
 
 Not built: `COPY ... FROM` a Parquet file, since the wrapper reads
 files and `INSERT INTO t SELECT * FROM` a foreign table loads one;
 `TO STDOUT` and psql's `\copy`; writing through the wrapper, `INSERT`
-into a foreign table; a writer in several processes. "What we do not
-do" at the end says why.
+into a foreign table; a query with `ORDER BY` written in parallel.
+"What we do not do" at the end says why.
 
 ## The whole
 
@@ -89,9 +97,12 @@ do" at the end says why.
  fsync of the file, rename over /d/t.parquet, fsync of the directory
 ```
 
-Every step from the hook to the rename runs in the backend that runs
-the statement. A parallel plan reads the rows in parallel; the writer
-is one, in the leader.
+This is the copy by the backend alone: every step from the hook to the
+rename runs in the backend that runs the statement. When the plan's top
+is the core's `Gather`, a node of the module under it takes the place of
+the receiver of rows, and every process that runs the plan's part under
+the `Gather` encodes and writes groups of its own; "Writing in parallel"
+below shows that whole.
 
 ## The statement: `COPY` through the hook of utility statements
 
@@ -484,6 +495,328 @@ written but not renamed over; the module refuses it before any row too,
 directory belongs to the server's user, the system's own rule, rather
 than fail at the rename after every row.
 
+## Writing in parallel
+
+The profile of a copy of integers puts 44 to 57 per cent of its time in
+the conversion to Arrow and the encoders and 21 to 35 in the scan ("What
+it gained"); only the file's first bytes and its footer need one
+process. So a copy whose plan reads the rows in parallel is encoded and
+written in parallel too. The terms:
+
+- A **participant** is a process that runs the part of a plan under a
+  `Gather`: each parallel worker, and the backend unless
+  `parallel_leader_participation` is off.
+- A **fragment** is one group of rows written as a whole small Parquet
+  file in memory: the mark `PAR1`, the group's column chunks, its page
+  indexes, its own footer, the footer's length and `PAR1` again.
+- The **body** of a fragment is its column chunks; its **tail** is what
+  follows them: the page indexes, the footer, its length and the mark. A
+  tail is the group's description.
+
+```
+ backend                                  workers 1 … n
+ ───────────────────────────────────────  ─────────────────────────────
+ plan; a Gather of the right shape on
+ top?  no → the receiver of rows
+       yes → the write node under it
+ the node's id fixed; ExecutorStart
+ temporary file made (mode 0600), PAR1
+ written; its path, device and inode
+ handed to the node
+ first Gather call: the node's shared
+ piece filled, next = 4; workers start ─► write node, in each participant:
+                                            rows of its share → portions
+                                            portion → writer of fragments
+                                            a group closed → fragment:
+                                              reserve len(body) → base
+                                              pwrite body at base (C)
+ Gather returns tuples ◄──────────────────    send the tail in pieces
+ receiver: tails joined by participant;
+ merger: offsets moved, group kept
+ … every participant done; the shared
+ piece is gone with the Gather
+ merger: ranges checked, footer at end
+ bits of the old file, fsync, rename
+```
+
+The backend writes the first four bytes and the footer; every group's
+column chunks lie where a participant reserved them.
+
+### A node under the core's `Gather`
+
+A custom scan node of the module, `TessParquetWrite`, stands between the
+top `Gather` and its input. In each participant it reads its input's
+rows, writes fragments, and returns their tails to the `Gather`, which
+collects them for the backend's receiver of tails. The core then gives
+what a copy in parallel needs: the shares of the table's blocks, the
+partitions under a `Parallel Append`, the quals of row security,
+Tessera's batch scans in the workers, the snapshot, and the errors and
+cancels of workers. `pg_pmu` counts the workers, since they run the
+executor through its hooks.
+
+Refused:
+
+- A parallel context of the module, as the core builds a B-tree in
+  parallel (`nbtsort.c`). The module would scan a heap table itself
+  through `table_beginscan_parallel`: a second path of reading beside
+  the plan, for plain tables only, without partitions, row security or
+  Tessera's scans, with its own choice of workers, and workers that
+  `pg_pmu` does not see.
+- Workers that only encode, the backend scanning and handing them
+  portions. Its scan, 21 to 35 per cent, would stay in one process: some
+  two times faster at most.
+- Threads in the backend, as "What we do not do" says.
+
+### When a copy is written in parallel
+
+The rule is the spec's requirement "When a copy is written in parallel".
+How the module keeps it:
+
+- **A query with `ORDER BY`** is known before planning: it is planned
+  with the session's settings and written by the backend alone. A plain
+  `Gather` keeps no order, so this is also what the plan would say; the
+  rule is kept plain because an `ORDER BY` whose keys a condition makes
+  constant can still leave a `Gather` on top.
+- **Otherwise** the query is planned in a nested level of settings,
+  which the end of the planning or an error undoes, with Tessera's
+  `tessera.batch_gather` off, where Tessera's nodes define it, since
+  otherwise Tessera's `TessGather` stands at the top in place of the
+  core's `Gather`. The module looks the setting up by name and leaves it
+  alone where it is not defined. A table's query is also planned with
+  `parallel_tuple_cost` at 0: only a tail a group passes through the
+  `Gather`, and at the default cost of moving a row a scan of all rows
+  never gets a `Gather`. A query in parentheses keeps the session's
+  cost, since lowering it would move every `Gather` and `Gather Merge`
+  inside the query too.
+- **The plan qualifies** when its top is a `Gather` that is not
+  `single_copy` and whose target list is its input's columns, each a
+  plain reference to the input's column of the same position. A `Gather`
+  computes in the backend what is not safe in a worker, such as
+  `pg_backend_pid()`, and such a plan does not qualify.
+- **A plan that does not qualify** is thrown away and the query planned
+  again with the session's settings, so that a copy written by the
+  backend alone keeps `TessGather` and every other choice it would have.
+  The planner changes the query it is given, so the first planning takes
+  a copy of the query and the second the original. Planning twice costs
+  a planning, not a scan.
+
+The choice is the planning's result, kept in a local variable of the
+statement: a static would be overwritten by a copy that a function of
+the query runs while it is planned. Tessera's scan of a table is cheaper
+than a `Gather` up to about a million rows of eight integers, so with
+Tessera on such a table is planned without one and written by the
+backend alone; the core's settings and Tessera's costs decide, as for
+any query.
+
+Refused: a path of the copy's own in the planner's upper stage, which
+cannot change the shape of the tuple the planner labels with the query's
+columns; and a write node under `TessGather`, which would make the node
+a batch node.
+
+### The plan's rewrite
+
+The rewrite works on a finished plan, after the planner set its
+references. The node's methods are registered by name in the module's
+`_PG_init`, so that a worker, which gets the plan as text, finds them.
+The node:
+
+- has `scanrelid` 0 and a `custom_scan_tlist` of one `bytea` column; its
+  own target list is one reference to that column (`INDEX_VAR`), and the
+  `Gather`'s target list becomes one reference to the node's column
+  (`OUTER_VAR`);
+- holds the `Gather`'s input in `custom_plans` and starts it into
+  `custom_ps`, so that the core's walks of a parallel plan reach the
+  scans below;
+- takes `extParam` and `allParam` from its input; the `Gather`'s
+  `initParam` stays as it is, since no expression moves;
+- is `parallel_safe` and `parallel_aware`, so that the core calls its
+  callbacks of shared memory;
+- carries in `custom_private` the columns' names, types and modifiers,
+  taken from the `Gather`'s target list before the rewrite, and the
+  codec.
+
+**The node's id.** The core keys the shared memory of nodes and their
+counts by `plan_node_id`, which the planner gives and does not keep the
+last of. Before `ExecutorStart`, the backend walks the plan's nodes and
+those of its subplans and gives the node an id one past the largest. The
+walk is over the plan, not over the executor's states: a node the
+backend prunes at its start has no state there, and a worker, which
+prunes on its own, may still run it and look up its shared memory by its
+id.
+
+**The order of the start.** `ExecutorStart` begins the node; then the
+backend makes the temporary file and hands its path, device and inode to
+the node's state; the first call of the `Gather` fills the shared piece
+and starts the workers. A node whose shared piece was never set up, in
+the backend or in a worker, raises an internal error before it writes
+anything. The backend checks the columns' types before it makes any
+file, in the core's order, from the saved columns: the planned tuple is
+one `bytea`.
+
+### A group in a participant: the writer of fragments
+
+The copy by the backend alone has one writer, and the `parquet` crate's
+writer closes a group by its count of rows inside a call. In a copy
+written in parallel each participant has a writer of fragments, which
+takes the count of rows on itself: where a portion would carry a group
+past 1,048,576 rows, it writes the portion's first rows, closes the
+fragment, and gives the rest to the next fragment, so a fragment always
+holds exactly one group. A group also closes by memory after a portion.
+The writer chooses a column's dictionary once, from the first portion
+the participant takes, and keeps the choice for every fragment: choosing
+again for each group would cost the hash tables the choice exists to
+avoid.
+
+```
+ fragment:  PAR1 | column chunks … | page indexes | footer | len | PAR1
+            0    4        4 + body_len                          frag_len
+                 └── body ────────┘└───────────── tail ─────────────────┘
+```
+
+The body goes into the file at the participant's range; the tail goes to
+the backend. A participant's last group closes with the rows it has, so
+a file written in parallel holds one smaller group a participant more
+than the backend's, as "What it gained" counts.
+
+### The ranges of the file
+
+The layout of the shared piece and the rule of a reservation are the
+spec's requirement "The state the participants share". The piece is laid
+out by Rust: a `#[repr(C)]` type whose size and offsets are fixed by
+constant assertions, with `next` an `AtomicU64`. C asks Rust for the
+piece's size from the path's length, and never reads or writes `next`
+itself; a worker reads the path through Rust, which refuses a length
+past the bound before it reads past the head.
+
+A reservation is a loop of compare-and-swap with checked arithmetic:
+read `next`, compute `old + len` with a checked addition and compare it
+with the format's largest offset, then swap; another process's swap in
+between sends it round again. A refused reservation changes nothing. A
+plain `fetch_add` would wrap without a word and publish a `next` past
+the limit. The count of groups is not shared: the merger counts the
+groups it takes and refuses the one past the last, so a worker may write
+a group's body that the backend then refuses, and the statement fails.
+
+loom runs the reservation of production, the same type built over loom's
+atomics: three participants of lengths 3, 5 and 7 reserve two ranges
+each under a limit that refuses some of them, one of them stopping after
+a reservation, as a worker that fails does. In every order loom explores
+within its bound of preemptions, three as `make rust-loom` sets it,
+given ranges never overlap; a refused reservation stores nothing; and
+once all are done the given ranges cover `[4, next)` without a gap. The
+model is not a proof over every order; Kani proves the arithmetic ("What
+Kani proves"), and Miri runs the C entry points over a buffer of bytes
+laid out as the shared piece.
+
+### A participant writes its own body
+
+A worker opens the temporary file by its path, for writing, without
+creating or truncating it, without following a link and without waiting
+on a pipe, then checks through the descriptor that it is a regular file
+of the device and inode in the shared piece. A file found changed raises
+`55000`, as the wrapper raises for a file replaced between participants;
+so does an open that fails where the name no longer leads to that file,
+such as one replaced by a link that leads nowhere. It writes the body at
+its base through PostgreSQL's functions of files, in C, and closes the
+file at the end of its part of the plan. The backend writes through its
+own descriptor. No Rust code touches the file. A body is written before
+its tail is sent, so every byte a tail names is written once the backend
+has the tail. The file keeps `0600` until its footer is written, so that
+a worker, the server's user, may open it whatever bits the old file
+gives its owner ("A whole file or none").
+
+Refused: the groups through the tuple queues. A worker would send each
+fragment whole to the backend, which would append its column chunks with
+the `parquet` crate's `append_column`. The backend would hold up to one
+group a worker while pieces of several arrive, copy each byte several
+times, and do every write itself, so it could not take a share of its
+own.
+
+### The backend: tails, offsets and the footer
+
+**A tail in pieces.** A tail holds the greatest value of each chunk,
+kept whole where it cannot be cut, so it may pass the 1 GiB of one value
+of PostgreSQL. The node sends a tail in pieces of at most 32 KiB, each
+one `bytea`, and the merger in Rust joins them in memory of its own, so
+no joined tail is a value of PostgreSQL. A tail past the footer's 4 GiB
+raises `54000` at its first piece, which carries `tail_len`; pieces that
+do not join into `tail_len` bytes in order are an internal error.
+
+```
+ offset  size  field
+ 0       4     participant   ParallelWorkerNumber, −1 in the backend
+ 4       4     flags         1 = first piece, 2 = last piece
+ 8       8     base          the body's first byte in the file
+ 16      8     body_len      the body's length
+ 24      8     tail_len      the tail's whole length
+ 32      8     at            this piece's offset in the tail
+ 40      …     bytes         this piece
+```
+
+A participant sends the pieces of a tail in order before it starts the
+next, and the `Gather` keeps each worker's order, so the merger joins
+pieces by participant, at most one tail a participant at a time.
+
+**The backend's own share.** The `Gather` reads the workers' queues only
+between the tuples of the backend's own part. A tail of a wide table may
+pass a queue's 64 KiB, and a worker's send then waits for the backend.
+So the node in the backend, and only there, returns a tuple whose
+`bytea` is `NULL` after each portion it encodes; the receiver passes it
+over and goes on. An empty slot would end the backend's part for good,
+since the `Gather` takes it for the end of the local plan. These tuples
+count in the executor's count of rows, so the count `COPY` reports comes
+from the merger alone.
+
+**The merger.** For a tail, the merger in Rust reads the footer and both
+page indexes through the `parquet` crate's reader, told the fragment's
+length, `4 + body_len + tail_len`, so that offsets counted from the
+fragment's start fall inside the tail. It checks the fragment's schema
+against the file's, field by field, and that it holds one group. It then
+rebuilds the group's metadata:
+
+- the group's start and each chunk's first data page and dictionary page
+  move by `base − 4`, each checked inside the body;
+- each page's place in the offset index moves the same way;
+- a chunk's own `file_offset`, which the format no longer uses, stays 0,
+  and a Bloom filter, an index page or a chunk in another file, which
+  the writer never makes, is refused;
+- the places of the page indexes are not kept: they are written anew
+  with the footer.
+
+At the end the merger sorts the groups by their base, gives them their
+ordinals in that order, and checks that their ranges cover `[4, end)`
+without a gap or an overlap, `end` the end of the last range: the
+contract's rule, checked on every copy. It counts the groups against the
+file's 32,768, `54000` at the group past the last. It writes the page
+indexes and the footer through the `parquet` crate's
+`ParquetMetaDataWriter` over a `TrackedWrite` that first takes `end`
+bytes and drops them, in slices of a fixed buffer, so that the offsets
+it writes are those of the file; for a file of 100 GiB that is some 1.6
+million calls that copy nothing. It measures the footer against 4 GiB,
+`54000`. The file's schema and the Arrow schema of its key-value
+metadata come from the columns, as the writer makes them, so a copy of
+no row still gives a file of the columns and no group; the fragments'
+own key-value metadata is dropped. The backend writes the result at
+`end`. The count of rows is the sum of the groups' rows.
+
+The shared piece is gone once the `Gather` ends, before the footer is
+written; the merger does not need it, since the ranges come with the
+tails.
+
+### Errors and cancels
+
+An error in a worker reaches the backend through the `Gather` with its
+SQLSTATE and message, and the statement aborts as it would in the
+backend. In a copy written in parallel no process names the row of a
+refused value, since no process counts the file's rows; the backend's
+own share follows the same rule, so a suite's expected output does not
+depend on which process met the value. A cancel stops the workers
+through the core. At an abort the core stops the workers before the
+resources are released, so the backend removes the temporary file after
+every worker ended; each worker's writer is released by the worker's own
+resources. The backend publishes only after the executor finished, when
+the core has seen every worker end.
+
 ## Errors
 
 Every error is raised by the C side after the Rust call has returned: a
@@ -537,6 +870,14 @@ does, and PostgreSQL restarts every backend of the cluster, where its
 own allocator would raise an error. The bounds above keep what one
 statement asks for near 200 MiB; a quota of Rust's memory, checked by
 a part before the work that allocates, is not built yet.
+
+In a copy written in parallel each participant holds one group in its
+writer of fragments, one portion, and one fragment while it writes it.
+The backend holds, beside its own share, at most one tail a participant
+being joined and the merger's metadata and page indexes of the groups,
+which grow with the pages written, as the footer's do. The statement as
+a whole holds a group and a portion once a participant: three times the
+copy by the backend alone under the default two workers.
 Refused: the statistics of pages for strings and `bytea`, the crate's
 default, which could keep a whole value for every page. The wrapper
 reads of a string's bounds only its emptiness, which a chunk's give, and
@@ -565,6 +906,13 @@ arithmetic, over every input within small bounds:
   overflows. The proof checks agreement with the documented sizes;
   that `WritePlan::write` keeps its documentation is `datum-arrow`'s
   own tests'.
+- **A reservation of the file.** For any `old`, `len` and limit: a range
+  given ends at or below the limit and never wraps, and one refused is
+  exactly one whose end passes the limit.
+- **An offset moved.** For any 64-bit offset read from a tail, an offset
+  outside the body, or a page whose offset plus its compressed size
+  passes the body's end, is refused, and one inside lands at exactly
+  `offset − 4 + base`, its whole span inside `[base, base + len)`.
 
 Kani does not reach `ArrowWriter`'s encoders, the Snappy codec of the
 crate `snap`, Arrow's arrays or the check of UTF-8: they are large
@@ -617,6 +965,23 @@ and the encoders 44 to 57, the scan 21 to 35, the receiver's copies 13
 to 17 and the file's writes 2 to 6; on the URLs with Snappy the
 encoders and the codec 72.
 
+Written in parallel, counted the same way, the cycles of all processes
+against the copy of the same table by the backend alone, Tessera on, at
+some ten times the rows above: `narrow`, 16 million rows, 1.04 with two
+workers and 1.09 with four; `wide`, 2 million, 1.06 and 1.09; `mixed`, 4
+million, 1.08 and 1.13; `urls`, 1.6 million, 1.07 and 1.10, with three
+workers where four were allowed. The instructions grow by 0 to 3 per
+cent, so the processes do the same work and each instruction takes more
+cycles when several encode at once. The time of the statement falls to
+0.38 to 0.43 of the backend's alone with two workers and to 0.27 to 0.35
+with four: not to a third and a fifth, by those cycles and by the
+backend's last steps, the footer and the sync of the whole file, which
+no worker shares and which were not counted apart. A table of eight
+integers of 280,000 rows, 17 MB, the least the core's default costs plan
+in parallel, with one worker and Tessera off, took 1.14 of the cycles
+and 0.70 of the time. A file written in parallel holds one more group a
+participant and is as large as the backend's, within 1.5 per cent.
+
 ## The contracts
 
 The part keeps a contract of its own, [contract.md](contract.md). The
@@ -629,6 +994,24 @@ for the writer's code: it reads no private structure of Tessera.
 `datum-arrow` is used as any caller uses it. The accepted bound of
 `bounded-calls` on a unit of a Parquet file names a file written, as
 above.
+
+The writer and the reader share, in the crate, the error type and its
+SQLSTATEs, the catch of panics at the C boundary and the mapping of
+`datum-arrow`; the crate's build, one static library, since a shared
+library that linked two Rust static libraries would hold two copies of
+Rust's standard library and their symbols would clash; and the module's
+library and its one preload. They share no path of code: the reader's
+modules never call the writer's, and the writer calls none of the
+reader's. So they stay one part, the crate and the module each holding a
+reader and a writer side by side, and the crate's C entry points of the
+writer have a module of their own, `src/c/write.rs`.
+
+The rule "One range for each group" of the contract is the one that
+writing in parallel adds: no two processes write the same byte, and the
+footer names each range once. The plan of a copy depends on Tessera's
+nodes through one setting, `tessera.batch_gather`, which the module
+turns off by name for its planning and leaves alone where it is not
+defined.
 
 ## Risks / Trade-offs
 
@@ -677,6 +1060,31 @@ above.
   misses a part] → The flush watches the larger after every portion;
   each passes 64 MiB by at most one portion's encoding, and the group
   holds at most the two together; see "Memory".
+- [A table just above the core's floor goes parallel where the backend
+  alone would be as fast] → Counted: the least table the core plans in
+  parallel took 0.70 of the time; the core's setup cost and floor stay
+  in force.
+- [Each participant closes its own last group: small groups compress
+  worse and add footer] → Counted: one group more a participant, files
+  within 1.5 per cent of the backend's.
+- [An offset moved wrong makes a file some reader refuses] → Kani's
+  proofs; the merger's check of the ranges; the merged file read back by
+  the crate's reader, by the `parquet` crate's own reader and by the
+  wrapper, with its page indexes compared.
+- [Groups listed in the footer in another order than their places] → The
+  merger sorts them by place, so the file has the shape of one written
+  by one process.
+- [Workers open the file by its path, in a directory others may write] →
+  No link followed, no pipe waited on, never created, checked by its
+  device and inode through the descriptor; `55000` otherwise.
+- [The backend syncs data that other processes wrote] → `fsync` syncs a
+  file, not a descriptor, on Linux and macOS; no test can show it,
+  review only.
+- [A worker writes a body the merger then refuses, past the last group]
+  → The statement fails and the file is removed; the bound is 32,768
+  groups of up to 64 MiB, far past a common copy.
+- [PostgreSQL 18 and 19 differ in parallel plans of partitioned tables]
+  → CI runs the suites on both.
 
 ## What we do not do
 
@@ -699,14 +1107,18 @@ above.
 - Batches straight from Tessera's nodes: they may spare the receiver's
   copies, 13 to 17 per cent of a profile, but a query's top node is
   often the core's.
-- A table written by several processes. The writer works in the
-  backend alone. Threads in the backend were weighed and refused:
-  Tessera starts no thread in a backend, and threads need the signals
-  blocked in them, no call of PostgreSQL, a join at each error and
-  cancel, and a count of cycles over all threads. PostgreSQL's
-  parallel workers, each encoding groups of its own for the leader to
-  write, keep the module's rules, at the price of a parallel context
-  and of shared memory that carries the groups.
+- Threads in the backend: Tessera starts no thread in a backend, and
+  threads need the signals blocked in them, no call of PostgreSQL, a
+  join at each error and cancel, and a count of cycles over all threads.
+  PostgreSQL's parallel workers keep the module's rules, and the core
+  starts and stops them.
+- A query with `ORDER BY` written in parallel. Workers that only encode,
+  each group numbered and written in order, could keep the order; the
+  gain is bounded by the backend's scan.
+- A `Gather` below the plan's top, or `Gather Merge`: the write node
+  needs every row of the copy under it.
+- A setting of the module's own, or a floor of size of its own: the
+  core's settings already choose the workers by the table's size.
 - `COPY ... FROM` a Parquet file and writing through the wrapper: the
   wrapper reads files, and `INSERT INTO t SELECT * FROM` a foreign
   table loads one; a Parquet file takes no rows after its footer, so
@@ -718,15 +1130,30 @@ the core does, `22023`; removing the module from
 
 ## Files
 
-- `parquet/copy.c`: the hook, the core's rules, the receiver and its
-  portions, the temporary file, its resource and its rename.
+- `parquet/copy.c`: the hook, the core's rules, the receiver, the
+  choice of a plan written in parallel and its rewrite, the receiver of
+  tails, the temporary file, its resource and its rename.
+- `parquet/portion.c`: the packing of rows into portions, for the
+  receiver and the write node.
+- `parquet/write_node.c`: the write node of a copy in parallel.
 - `parquet/tessera_parquet_writer.h`: the writer's entry points.
 - `parquet/node.c`: the module's start installs the hook.
 - `parquet/Makefile`: the object of `parquet/copy.c`.
 - `crates/tessera-parquet/src/write.rs`: the writer.
+- `crates/tessera-parquet/src/write/fragment.rs`: the writer of
+  fragments.
+- `crates/tessera-parquet/src/write/merge.rs`: the merger of tails.
+- `crates/tessera-parquet/src/write/shared.rs`: the shared piece and
+  the reservation.
 - `crates/tessera-parquet/src/write/tests.rs`,
-  `crates/tessera-parquet/src/write/proofs.rs`: its tests and proofs.
-- `crates/tessera-parquet/src/c.rs`,
+  `crates/tessera-parquet/src/write/proofs.rs`,
+  `crates/tessera-parquet/src/write/merge/tests.rs`,
+  `crates/tessera-parquet/src/write/merge/proofs.rs`,
+  `crates/tessera-parquet/src/write/shared/tests.rs`,
+  `crates/tessera-parquet/src/write/shared/proofs.rs`,
+  `crates/tessera-parquet/src/write/shared/loom.rs`: their tests,
+  proofs and the loom model.
+- `crates/tessera-parquet/src/c/write.rs`,
   `crates/tessera-parquet/src/c/tests.rs`: the entry points and their
   tests.
 - `.github/entry-points.txt`: their lines.
@@ -769,3 +1196,22 @@ the core does, `22023`; removing the module from
 - `crates/tessera-parquet/src/c/tests.rs`: the entry points and their
   statuses, and the count of the writers alive, under Miri in CI.
 - `crates/tessera-parquet/src/write/proofs.rs`: Kani's proofs.
+- `test/sql/parquet_copy.sql`, for a copy in parallel: each scenario
+  tells from the suite's test function whether the copy was rewritten,
+  how many workers started and how many groups workers and the backend
+  wrote; a table, a partitioned table, row security, an initplan and
+  Tessera on against the same copy in CSV; an empty result; a refused
+  value in a worker, at the top and in a block that catches it.
+- `test/sql/parquet_cancel.sql`, for a copy in parallel: the temporary
+  file's bits while a worker writes; a cancel from a worker's write; the
+  file replaced by a rename and by a link before a worker opens it; a
+  backend ended while its workers write.
+- `crates/tessera-parquet/src/write/merge/tests.rs`: fragments of
+  several writers merged and read back by the crate's reader and by the
+  `parquet` crate's reader, page indexes compared; a base past 4 GiB;
+  tails refused; the limits of groups and of the footer; the ranges
+  checked.
+- `crates/tessera-parquet/src/write/shared/loom.rs`,
+  `crates/tessera-parquet/src/write/shared/proofs.rs`,
+  `crates/tessera-parquet/src/write/merge/proofs.rs`: the model and the
+  proofs of what the participants share.

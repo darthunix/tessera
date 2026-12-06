@@ -139,14 +139,9 @@ byte a footer names is left unwritten.
   options and the writer's properties; not the receiver.
 - **`COPY ... FROM` a Parquet file.** The hook's choice of a statement
   and the reader's entry points; not the writer.
-- **A table written by parallel workers.** The hook's planning of the
-  copy's query, with Tessera's setting of its own `Gather` turned off
-  by name, a nested level of settings around it; a rewrite of the
-  finished plan that puts a node of the module under the core's
-  `Gather`; that node in each participant, which packs rows as the
-  receiver does, writes its groups' bytes into the temporary file and
-  sends their descriptions; a receiver of descriptions in the backend;
-  the writer's entry points, which give a group as a small file of its
-  own, reserve ranges of the file in shared memory and merge the
-  descriptions into one footer; not the rules of the core, the reader
-  or Tessera's nodes.
+- **A query with `ORDER BY` written in parallel.** The hook's choice of
+  a plan, which writes such a query by the backend alone; workers that
+  only encode portions the backend hands them, each group numbered; the
+  merger, which places the groups in the order of their numbers rather
+  than of their ranges; not the shared piece, the reader or the rules of
+  the core.
