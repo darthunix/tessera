@@ -202,6 +202,13 @@ typedef struct TessSortState
 	int64		bound;
 	int64		used_bound;
 	bool		topn;
+	/*
+	 * A child TessAgg whose count(*) the first key sorts descending, its
+	 * column of the scan tuple, else -1 (agg-count-floor): the node is
+	 * handed the bound before each read, and makes the groups of a top-N
+	 * of that bound alone, so the rows read serve no larger bound.
+	 */
+	int			floor_attno;
 	uint64	   *heap;
 	Size		heap_capacity;
 	uint64		heap_len;

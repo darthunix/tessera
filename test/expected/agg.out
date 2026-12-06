@@ -4503,6 +4503,338 @@ SELECT agg_same(format('SELECT md5(string_agg(q::text, %L ORDER BY q::text)) FRO
  {(e7f48dfd8ed88c29770b7f3b10659cad)}
 (1 row)
 
+-- A top-N by count past a floor (agg-count-floor): under a sort that
+-- keeps the largest groups by count(*), the node reads its input twice
+-- and makes groups only for the keys that can reach a floor. What
+-- EXPLAIN shows of it, a floor or one pass, and the core's rows.
+CREATE FUNCTION agg_floor(query text) RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+    line text;
+    floor bigint;
+    dropped bigint;
+    gather boolean := false;
+BEGIN
+    PERFORM set_config('tessera.enable', 'on', true);
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || query LOOP
+        floor := coalesce(substring(line FROM 'Count Floor: (\d+)')::bigint, floor);
+        dropped := coalesce(substring(line FROM 'Rows Below Floor: (\d+)')::bigint, dropped);
+        gather := gather OR line ~ 'TessGather';
+    END LOOP;
+    RETURN CASE WHEN floor IS NULL AND gather THEN 'one pass, over a gather'
+                WHEN floor IS NULL THEN 'one pass'
+                ELSE format('floor %s, rows dropped %s',
+                            CASE WHEN floor > 255 THEN 'past 255' WHEN floor > 1 THEN 'above 1'
+                                 ELSE floor::text END, dropped > 0) END;
+END $$;
+-- 200 000 rows: ten keys of a thousand rows, the others mostly of one.
+CREATE TABLE agg_top WITH (autovacuum_enabled = off) AS
+SELECT CASE WHEN g % 20 = 0 THEN (g / 20) % 10 ELSE g END AS k,
+       (g % 1000)::smallint AS s, g::bigint AS b, date '2020-01-01' + g % 400 AS d,
+       g % 3 = 0 AS f, g::float8 AS x
+FROM generate_series(1, 200000) AS g;
+ANALYZE agg_top;
+SET work_mem = '4MB';
+-- spec: aggregate/A top-N by count past a floor
+SELECT agg_floor($$SELECT k, count(*), sum(s), avg(b), min(d) FROM agg_top
+                   GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$);
+           agg_floor           
+-------------------------------
+ floor above 1, rows dropped t
+(1 row)
+
+SELECT agg_same($$SELECT k, count(*), sum(s), avg(b), min(d) FROM agg_top
+                  GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$);
+                                                                                                                                                                                                                                              agg_same                                                                                                                                                                                                                                              
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"(0,1000,400000,100100.000000000000,01-01-2020)","(1,1001,420001,99820.180819180819,01-02-2020)","(2,1001,440002,99840.161838161838,01-03-2020)","(3,1001,460003,99860.142857142857,01-04-2020)","(4,1001,480004,99880.123876123876,01-05-2020)","(5,1001,500005,99900.104895104895,01-06-2020)","(6,1001,520006,99920.085914085914,01-07-2020)","(7,1001,540007,99940.066933066933,01-08-2020)","(8,1001,560008,99960.047952047952,01-09-2020)","(9,1001,580009,99980.028971028971,01-10-2020)"}
+(1 row)
+
+-- spec: aggregate/Keys of several kinds
+-- Keys of each kind a word holds, two keys, and a group of NULL keys
+-- among the largest.
+SELECT q, agg_floor(q), agg_same(q) FROM (VALUES
+    ($$SELECT (k % 30000)::smallint AS key, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k::bigint * 1000003, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT date '2000-01-01' + k, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT timestamp '2000-01-01' + k * interval '1 second', count(*) FROM agg_top
+       GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, f, count(*) FROM agg_top GROUP BY k, f ORDER BY 3 DESC, 1, 2 LIMIT 5$$),
+    ($$SELECT CASE WHEN k = 3 THEN NULL ELSE k END, count(*) FROM agg_top
+       GROUP BY 1 ORDER BY 2 DESC, 1 NULLS FIRST LIMIT 5$$)) AS cases (q);
+                                                q                                                 |           agg_floor           |                                                                                            agg_same                                                                                             
+--------------------------------------------------------------------------------------------------+-------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ SELECT (k % 30000)::smallint AS key, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5 | floor above 1, rows dropped t | {"(1,1007)","(2,1007)","(3,1007)","(4,1007)","(5,1007)"}
+ SELECT k::bigint * 1000003, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5          | floor above 1, rows dropped t | {"(1000003,1001)","(2000006,1001)","(3000009,1001)","(4000012,1001)","(5000015,1001)"}
+ SELECT date '2000-01-01' + k, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5        | floor above 1, rows dropped t | {"(01-02-2000,1001)","(01-03-2000,1001)","(01-04-2000,1001)","(01-05-2000,1001)","(01-06-2000,1001)"}
+ SELECT timestamp '2000-01-01' + k * interval '1 second', count(*) FROM agg_top                  +| floor above 1, rows dropped t | {"(\"Sat Jan 01 00:00:01 2000\",1001)","(\"Sat Jan 01 00:00:02 2000\",1001)","(\"Sat Jan 01 00:00:03 2000\",1001)","(\"Sat Jan 01 00:00:04 2000\",1001)","(\"Sat Jan 01 00:00:05 2000\",1001)"}
+        GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5                                                     |                               | 
+ SELECT k, f, count(*) FROM agg_top GROUP BY k, f ORDER BY 3 DESC, 1, 2 LIMIT 5                   | floor above 1, rows dropped t | {"(1,f,668)","(2,f,668)","(4,f,668)","(5,f,668)","(7,f,668)"}
+ SELECT CASE WHEN k = 3 THEN NULL ELSE k END, count(*) FROM agg_top                              +| floor above 1, rows dropped t | {"(,1001)","(1,1001)","(2,1001)","(4,1001)","(5,1001)"}
+        GROUP BY 1 ORDER BY 2 DESC, 1 NULLS FIRST LIMIT 5                                         |                               | 
+(6 rows)
+
+-- spec: aggregate/Ties and floors past a counter
+-- Thirty keys of 500 rows tie at the tenth; then ten keys of 10 000 rows
+-- each, whose tenth group passes what a counter holds.
+CREATE TABLE agg_ties WITH (autovacuum_enabled = off) AS
+SELECT CASE WHEN g % 10 = 0 THEN (g / 10) % 30 ELSE g END AS k
+FROM generate_series(1, 150000) AS g;
+CREATE TABLE agg_wide WITH (autovacuum_enabled = off) AS
+SELECT CASE WHEN g % 2 = 0 THEN (g / 2) % 10 ELSE g END AS k
+FROM generate_series(1, 200000) AS g;
+ANALYZE agg_ties, agg_wide;
+SELECT q, agg_floor(q), agg_same(q) FROM (VALUES
+    ($$SELECT k, count(*) FROM agg_ties GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$),
+    ($$SELECT k, count(*) FROM agg_ties GROUP BY k ORDER BY count(*) DESC, k LIMIT 10 OFFSET 5$$)) AS cases (q);
+                                            q                                            |           agg_floor           |                                                  agg_same                                                   
+-----------------------------------------------------------------------------------------+-------------------------------+-------------------------------------------------------------------------------------------------------------
+ SELECT k, count(*) FROM agg_ties GROUP BY k ORDER BY count(*) DESC, k LIMIT 10          | floor above 1, rows dropped t | {"(1,501)","(11,501)","(2,501)","(3,501)","(4,501)","(5,501)","(6,501)","(7,501)","(8,501)","(9,501)"}
+ SELECT k, count(*) FROM agg_ties GROUP BY k ORDER BY count(*) DESC, k LIMIT 10 OFFSET 5 | floor above 1, rows dropped t | {"(11,501)","(12,501)","(13,501)","(14,501)","(15,501)","(16,501)","(6,501)","(7,501)","(8,501)","(9,501)"}
+(2 rows)
+
+SET work_mem = '16MB';
+SELECT agg_floor($$SELECT k, count(*) FROM agg_wide GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$);
+           agg_floor            
+--------------------------------
+ floor past 255, rows dropped t
+(1 row)
+
+SELECT agg_same($$SELECT k, count(*) FROM agg_wide GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$);
+                                                         agg_same                                                          
+---------------------------------------------------------------------------------------------------------------------------
+ {"(0,10000)","(1,10001)","(2,10000)","(3,10001)","(4,10000)","(5,10001)","(6,10000)","(7,10001)","(8,10000)","(9,10001)"}
+(1 row)
+
+SET work_mem = '4MB';
+-- spec: aggregate/Groups of one row
+-- Four keys of two rows, the first eight rows; every other key of one.
+CREATE TABLE agg_ones WITH (autovacuum_enabled = off) AS
+SELECT CASE WHEN g <= 8 THEN (g + 1) / 2 * 1000000 ELSE g END AS k
+FROM generate_series(1, 200000) AS g;
+ANALYZE agg_ones;
+SELECT agg_floor($$SELECT k, count(*) FROM agg_ones GROUP BY k ORDER BY count(*) DESC LIMIT 10$$);
+           agg_floor           
+-------------------------------
+ floor above 1, rows dropped t
+(1 row)
+
+-- With the count alone: the four groups of two rows, and six of one row,
+-- each a key of the input; with the key too, the core's rows.
+WITH top AS (SELECT k, count(*) AS c FROM agg_ones GROUP BY k ORDER BY count(*) DESC LIMIT 10)
+SELECT count(*) FILTER (WHERE c = 2 AND k IN (1000000, 2000000, 3000000, 4000000)) AS twos,
+       count(*) FILTER (WHERE c = 1) AS ones,
+       bool_and(k IN (SELECT k FROM agg_ones)) AS of_the_input
+FROM top;
+ twos | ones | of_the_input 
+------+------+--------------
+    4 |    6 | t
+(1 row)
+
+SELECT agg_floor($$SELECT k, count(*) FROM agg_ones GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$);
+ agg_floor 
+-----------
+ one pass
+(1 row)
+
+SELECT agg_same($$SELECT k, count(*) FROM agg_ones GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$);
+                                                    agg_same                                                    
+----------------------------------------------------------------------------------------------------------------
+ {"(10,1)","(1000000,2)","(11,1)","(12,1)","(13,1)","(14,1)","(2000000,2)","(3000000,2)","(4000000,2)","(9,1)"}
+(1 row)
+
+-- spec: aggregate/A bound at run time and a rescan
+-- A bound that is a parameter of a generic plan, executed with 10, then
+-- 20; a lateral grouping whose clause and bound come from the outer row.
+SET plan_cache_mode = force_generic_plan;
+PREPARE agg_top_n(int) AS
+    SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY count(*) DESC, k LIMIT $1;
+SELECT agg_floor('EXECUTE agg_top_n(10)');
+           agg_floor           
+-------------------------------
+ floor above 1, rows dropped t
+(1 row)
+
+SET tessera.enable = on;
+EXECUTE agg_top_n(10);
+ k | count 
+---+-------
+ 1 |  1001
+ 2 |  1001
+ 3 |  1001
+ 4 |  1001
+ 5 |  1001
+ 6 |  1001
+ 7 |  1001
+ 8 |  1001
+ 9 |  1001
+ 0 |  1000
+(10 rows)
+
+EXECUTE agg_top_n(20);
+ k  | count 
+----+-------
+  1 |  1001
+  2 |  1001
+  3 |  1001
+  4 |  1001
+  5 |  1001
+  6 |  1001
+  7 |  1001
+  8 |  1001
+  9 |  1001
+  0 |  1000
+ 10 |     1
+ 11 |     1
+ 12 |     1
+ 13 |     1
+ 14 |     1
+ 15 |     1
+ 16 |     1
+ 17 |     1
+ 18 |     1
+ 19 |     1
+(20 rows)
+
+SET tessera.enable = off;
+EXECUTE agg_top_n(20);
+ k  | count 
+----+-------
+  1 |  1001
+  2 |  1001
+  3 |  1001
+  4 |  1001
+  5 |  1001
+  6 |  1001
+  7 |  1001
+  8 |  1001
+  9 |  1001
+  0 |  1000
+ 10 |     1
+ 11 |     1
+ 12 |     1
+ 13 |     1
+ 14 |     1
+ 15 |     1
+ 16 |     1
+ 17 |     1
+ 18 |     1
+ 19 |     1
+(20 rows)
+
+RESET tessera.enable;
+DEALLOCATE agg_top_n;
+RESET plan_cache_mode;
+SELECT format('%s', $$SELECT o.r, x.k, x.c FROM (VALUES (0, 3), (1, 5)) AS o (r, n),
+    LATERAL (SELECT k, count(*) AS c FROM agg_top WHERE k % 2 = o.r GROUP BY k
+             ORDER BY count(*) DESC, k LIMIT o.n) AS x$$) AS lateral_top \gset
+SELECT agg_floor(:'lateral_top'), agg_same(:'lateral_top');
+           agg_floor           |                                                 agg_same                                                  
+-------------------------------+-----------------------------------------------------------------------------------------------------------
+ floor above 1, rows dropped t | {"(0,2,1001)","(0,4,1001)","(0,6,1001)","(1,1,1001)","(1,3,1001)","(1,5,1001)","(1,7,1001)","(1,9,1001)"}
+(1 row)
+
+-- spec: aggregate/Groupings that read their input once
+-- Keys a word does not hold, HAVING, a volatile function, an aggregate
+-- that can fail, an output of a group, a count with FILTER, another
+-- order, no bound and few groups: one pass, the core's rows.
+SELECT q, agg_floor(q), agg_same(q) FROM (VALUES
+    ($$SELECT k::text, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k::numeric, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k::float8, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*) FROM agg_top GROUP BY k HAVING count(*) > 0 ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*) FROM agg_top WHERE random() >= 0 GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*), sum(x) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*) FILTER (WHERE f) AS c FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2, 1 LIMIT 5$$),
+    ($$SELECT k, sum(s), count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 3 DESC, 1 LIMIT 5$$),
+    ($$SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 OFFSET 189990$$),
+    ($$SELECT k % 100, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5$$)) AS cases (q);
+                                              q                                              | agg_floor |                                                                     agg_same                                                                     
+---------------------------------------------------------------------------------------------+-----------+--------------------------------------------------------------------------------------------------------------------------------------------------
+ SELECT k::text, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5                 | one pass  | {"(1,1001)","(2,1001)","(3,1001)","(4,1001)","(5,1001)"}
+ SELECT k::numeric, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5              | one pass  | {"(1,1001)","(2,1001)","(3,1001)","(4,1001)","(5,1001)"}
+ SELECT k::float8, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5               | one pass  | {"(1,1001)","(2,1001)","(3,1001)","(4,1001)","(5,1001)"}
+ SELECT k, count(*) FROM agg_top GROUP BY k HAVING count(*) > 0 ORDER BY 2 DESC, 1 LIMIT 5   | one pass  | {"(1,1001)","(2,1001)","(3,1001)","(4,1001)","(5,1001)"}
+ SELECT k, count(*) FROM agg_top WHERE random() >= 0 GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5   | one pass  | {"(1,1001)","(2,1001)","(3,1001)","(4,1001)","(5,1001)"}
+ SELECT k, count(*), sum(x) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5               | one pass  | {"(1,1001,99920001)","(2,1001,99940002)","(3,1001,99960003)","(4,1001,99980004)","(5,1001,100000005)"}
+ SELECT k, count(*) FILTER (WHERE f) AS c FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5 | one pass  | {"(0,333)","(1,333)","(3,335)","(6,335)","(9,335)"}
+ SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2, 1 LIMIT 5                            | one pass  | {"(10,1)","(11,1)","(12,1)","(13,1)","(14,1)"}
+ SELECT k, sum(s), count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 3 DESC, 1 LIMIT 5       | one pass  | {"(5,500005,1001)","(6,520006,1001)","(7,540007,1001)","(8,560008,1001)","(9,580009,1001)"}
+ SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 OFFSET 189990                 | one pass  | {"(199989,1)","(199990,1)","(199991,1)","(199992,1)","(199993,1)","(199994,1)","(199995,1)","(199996,1)","(199997,1)","(199998,1)","(199999,1)"}
+ SELECT k % 100, count(*) FROM agg_top GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5                 | one pass  | {"(1,3000)","(2,3000)","(3,3000)","(4,3000)","(5,3000)"}
+(11 rows)
+
+-- The errors of a small group a floor would drop: a sum of float8 past
+-- its range, an argument and an output that divide by zero.
+INSERT INTO agg_top VALUES (777777, 1, 1, '2020-01-01', true, 1e308),
+                           (777777, 1, 1, '2020-01-01', true, 1e308);
+SELECT agg_error($$SELECT k, count(*), sum(x) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
+                                         agg_error                                         
+-------------------------------------------------------------------------------------------
+ 0 folded; on: 22003 value out of range: overflow; off: 22003 value out of range: overflow
+(1 row)
+
+SELECT agg_error($$SELECT k, count(*), sum(1000000 / (k - 777777)) FROM agg_top
+                   GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
+                             agg_error                             
+-------------------------------------------------------------------
+ 0 folded; on: 22012 division by zero; off: 22012 division by zero
+(1 row)
+
+SELECT agg_error($$SELECT k, count(*), 1 / (k - 777777) FROM agg_top
+                   GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
+                             agg_error                             
+-------------------------------------------------------------------
+ 0 folded; on: 22012 division by zero; off: 22012 division by zero
+(1 row)
+
+-- A sample past hash_mem: one pass from the first row again.
+SET work_mem = '64kB';
+CREATE TABLE agg_many_keys WITH (autovacuum_enabled = off) AS
+SELECT CASE WHEN g % 20 = 0 THEN (g / 20) % 10 ELSE g END AS k
+FROM generate_series(1, 600000) AS g;
+ANALYZE agg_many_keys;
+SELECT agg_floor($$SELECT k, count(*) FROM agg_many_keys GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
+ agg_floor 
+-----------
+ one pass
+(1 row)
+
+SELECT agg_same($$SELECT k, count(*) FROM agg_many_keys GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
+                         agg_same                         
+----------------------------------------------------------
+ {"(1,3001)","(2,3001)","(3,3001)","(4,3001)","(5,3001)"}
+(1 row)
+
+SET work_mem = '4MB';
+-- A parallel plan: a grouping over a gather, whose rows come in another
+-- order each time it is read, takes one pass.
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET tessera.scan_parallel_setup_cost = 0;
+SET tessera.scan_worker_page_cost = 0;
+SET parallel_tuple_cost = 0;
+SELECT agg_floor($$SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
+        agg_floor        
+-------------------------
+ one pass, over a gather
+(1 row)
+
+SELECT agg_same($$SELECT k, count(*) FROM agg_top GROUP BY k ORDER BY 2 DESC, 1 LIMIT 5$$);
+                         agg_same                         
+----------------------------------------------------------
+ {"(1,1001)","(2,1001)","(3,1001)","(4,1001)","(5,1001)"}
+(1 row)
+
+RESET max_parallel_workers_per_gather;
+RESET parallel_setup_cost;
+RESET tessera.scan_parallel_setup_cost;
+RESET tessera.scan_worker_page_cost;
+RESET parallel_tuple_cost;
+RESET work_mem;
+DROP TABLE agg_top, agg_ties, agg_wide, agg_ones, agg_many_keys;
+DROP FUNCTION agg_floor(text);
 DROP FUNCTION agg_many_list(int, bool);
 DROP TABLE agg_fold;
 DROP FUNCTION agg_folded(text);

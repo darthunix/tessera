@@ -750,6 +750,9 @@ sort_begin(CustomScanState *css, EState *estate, int eflags)
 		state->keys[index].kind = kinds[index];
 		state->keys[index].flags = (uint32) list_nth_int(key_flags, index);
 	}
+	/* A count(*) of a TessAgg child sorted descending first (agg-count-floor). */
+	state->floor_attno = (state->keys[0].flags & TESS_SORT_DESCENDING) == 0 ? -1 :
+		tess_agg_floor_column(state->child, state->child_columns[state->key_columns[0]]);
 	state->nkernel = state->generic < 0 ? state->nkeys : state->generic + 1;
 	if (state->generic >= 0)
 		generic_begin(state, desc, key_sortops, key_collations);
@@ -961,6 +964,18 @@ sort_rows(TessSortState *state)
 	state->topn = sort_choose_topn(state);
 	sort_runs_begin(state);
 	state->used_bound = state->topn ? state->bound : -1;
+	/*
+	 * A child that groups by a count this sort orders first takes the
+	 * bound: it may make only the groups a top-N of it can return, so the
+	 * rows serve that bound alone, and a larger one reads them again.
+	 */
+	if (state->floor_attno >= 0)
+	{
+		tess_agg_set_floor_bound(state->child, state->floor_attno, state->bound,
+								 state->nkeys == 1);
+		if (state->bound >= 0)
+			state->used_bound = state->bound;
+	}
 	if (state->topn)
 	{
 		/* It fits work_mem (sort_choose_topn): the counts are exact. */

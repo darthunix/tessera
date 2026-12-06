@@ -76,6 +76,14 @@ enum
 	AGG_SPILLED_PAIRS,
 	/* The input rows copied into gathered batches. */
 	AGG_GATHERED,
+	/*
+	 * A top-N by count: the floor last used, the rows its second pass
+	 * dropped, the groups of its sample, the bytes of its filters.
+	 */
+	AGG_FLOOR,
+	AGG_FLOOR_DROPPED,
+	AGG_FLOOR_SAMPLED,
+	AGG_FLOOR_BYTES,
 	AGG_NCOUNTERS
 };
 
@@ -674,6 +682,7 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 	state->finalize = tess_plan_read_int(reader, "finalize") != 0;
 	groups_kb = tess_plan_read_int(reader, "groups_kb");
 	state->groups_bytes_estimate = (Size) Max(groups_kb, 0) * 1024;
+	state->floor_counts = tess_plan_read_int_list(reader, "floor_counts");
 	tess_plan_reader_finish(reader);
 	if (state->finalize && (state->partial || state->setop >= 0))
 		elog(ERROR, "TessAgg received a foreign plan");
@@ -1781,6 +1790,10 @@ agg_counters(TessAggState *state, uint64 *values)
 	values[AGG_EARLY] = state->early_emits;
 	values[AGG_SPILLED_ROWS] = state->spilled_rows;
 	values[AGG_SPILLED_PAIRS] = state->spilled_pairs;
+	values[AGG_FLOOR] = state->floor_shown;
+	values[AGG_FLOOR_DROPPED] = state->floor_dropped;
+	values[AGG_FLOOR_SAMPLED] = state->floor_sampled;
+	values[AGG_FLOOR_BYTES] = state->floor_counter_bytes + state->floor_twice_words * sizeof(uint64);
 }
 
 /* The totals of every participant in a parallel plan, else the node's own. */
@@ -1825,6 +1838,17 @@ agg_explain(CustomScanState *css, List *ancestors, ExplainState *es)
 	/* As the core's hashed aggregate shows its table and its spill. */
 	if (state->nkeys > 0)
 	{
+		/* A top-N by count that read its input twice (agg-count-floor). */
+		if (totals[AGG_FLOOR] > 0)
+		{
+			ExplainPropertyInteger("Count Floor", NULL, totals[AGG_FLOOR], es);
+			ExplainPropertyInteger("Rows Below Floor", NULL, totals[AGG_FLOOR_DROPPED], es);
+			if (es->verbose)
+			{
+				ExplainPropertyInteger("Sampled Groups", NULL, totals[AGG_FLOOR_SAMPLED], es);
+				tess_explain_kb("Floor Filters", totals[AGG_FLOOR_BYTES], es);
+			}
+		}
 		tess_explain_kb("Memory Usage", totals[AGG_MEMORY], es);
 		if (totals[AGG_PARTITIONS] > 0)
 		{
@@ -1886,7 +1910,65 @@ agg_create_state(CustomScan *cscan)
 		newNode(sizeof(TessAggState), T_CustomScanState);
 
 	state->css.methods = &agg_exec_methods;
+	state->floor_bound = -1;
+	state->floor_value = -1;
 	return (Node *) state;
+}
+
+/* The node's state, where node is a TessAgg of this module, else NULL. */
+static TessAggState *
+floor_node(PlanState *node)
+{
+	if (node == NULL || !IsA(node, CustomScanState) ||
+		((CustomScanState *) node)->methods != &agg_exec_methods)
+		return NULL;
+	return (TessAggState *) node;
+}
+
+int
+tess_agg_floor_column(PlanState *node, int column)
+{
+	TessAggState *state = floor_node(node);
+	TessPlanInfo info = TESS_STRUCT_INITIALIZER(TessPlanInfo);
+	CustomScan *cscan;
+
+	if (state == NULL || state->floor_counts == NIL)
+		return -1;
+	cscan = castNode(CustomScan, node->plan);
+	tess_plan_get_info(cscan, &info);
+	foreach_node(TargetEntry, entry, cscan->scan.plan.targetlist)
+	{
+		Var		   *var = (Var *) entry->expr;
+
+		if (entry->resjunk ||
+			tess_layout_column(&info.layout, foreach_current_index(entry)) != column)
+			continue;
+		if (IsA(var, Var) && var->varno == INDEX_VAR &&
+			list_member_int(state->floor_counts, var->varattno))
+			return var->varattno;
+		return -1;
+	}
+	return -1;
+}
+
+void
+tess_agg_set_floor_bound(PlanState *node, int attno, int64 bound, bool only_key)
+{
+	TessAggState *state = floor_node(node);
+	int			output;
+	const AggValue *value;
+
+	if (state == NULL || !list_member_int(state->floor_counts, attno))
+		elog(ERROR, "TessAgg was handed a bound of a column it does not count");
+	output = attno - 1 - state->nkeys;
+	if (output < 0 || output >= state->noutputs || state->outputs[output].state < 0)
+		elog(ERROR, "TessAgg was handed a bound of a column it does not count");
+	value = &state->values[state->outputs[output].state];
+	if (value->kind != AGG_COUNT || value->computed >= 0 || value->filter >= 0)
+		elog(ERROR, "TessAgg was handed a bound of a column it does not count");
+	state->floor_bound = bound;
+	state->floor_value = state->outputs[output].state;
+	state->floor_only_key = only_key;
 }
 
 const CustomScanMethods tess_agg_scan_methods = {

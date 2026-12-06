@@ -83,4 +83,15 @@ extern double tess_join_spill_split_room;
 extern double tess_join_spill_split_key_share;
 extern int	tess_join_shared_spill_evictions;
 
+/*
+ * A top-N by count (agg-count-floor), between TessSort and its child
+ * TessAgg, nodes of this module (agg.c): the column of the scan tuple of
+ * the node's count(*) that its output column `column` is, where a floor
+ * may bound it, else -1; and the bound of the sort above, -1 for none,
+ * with whether that count is the sort's only key, handed before the sort
+ * reads the node.
+ */
+extern int	tess_agg_floor_column(PlanState *node, int column);
+extern void tess_agg_set_floor_bound(PlanState *node, int attno, int64 bound, bool only_key);
+
 #endif							/* TESSERA_NODES_INTERNAL_H */
