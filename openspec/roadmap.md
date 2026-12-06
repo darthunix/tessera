@@ -307,6 +307,15 @@ faults, and S3R makes each race a case with a name.
 - `invariant-holders-review`: A review that names the code keeping
   each requirement
 
+From the second comparison with pg_vexec, on 2026-12-06. The maintainer
+took both: the first for when the Greengage port reads append-only
+blocks, the second to follow `agg-count-floor`.
+
+- `ao-reader-clauses-and-runs`: The reader of append-only blocks under
+  a scan's clauses and over blocks with NULLs, RLE or delta
+- `parquet-dynamic-filters`: Groups of rows of a Parquet file skipped
+  by a hash join's keys and a top-N's bound
+
 ## Entries
 
 ### regexp-class-escapes
@@ -3830,6 +3839,86 @@ of S3R on 2026-11-25.
 - **Depends on:** nothing.
 - **Capabilities:** -
 - **Size:** small.
+
+### ao-reader-clauses-and-runs
+
+The reader of append-only blocks under a scan's clauses and over blocks
+with NULLs, RLE or delta. From the comparison with pg_vexec on
+2026-12-06.
+
+- **What:** Two steps of the reader of append-only blocks that the
+  Greengage port builds (`greengage-port`, its append-only sources).
+  First, the reader reads its blocks when the scan has clauses:
+  Tessera's filter runs over the reader's batches, in place of the
+  core's scan with the clauses under TessPack. Second, a block of
+  `ao_column` with NULLs, RLE or delta encoding is decoded a batch at a
+  time, as a block of fixed-width values without them is today.
+- **Why:** On the branch `greengage-ao-reader` the reader stands aside
+  whenever the scan has a clause: `nodes/pack.c` refuses a path with
+  `baserestrictinfo` and a plan with a `qual`. A query with a `WHERE`
+  over an append-only table then reads its rows one at a time through
+  the core's scan, and TessPack copies them into batches; the probe of
+  the port in pull request 110 measured such a filter at 1.10 to 1.28
+  of the core's time. A block with NULLs, RLE or delta goes through two
+  calls of the core for each value, `datumstreamread_advance` and
+  `datumstreamread_get` (`nodes/ao_reader.c`). pg_vexec reads blocks
+  of `ao_column` of up to 16 384 rows, a fixed-width column without
+  NULLs as a slice of the decompressed buffer, and passes its scan's
+  clauses to its sources.
+- **Known:** pg_vexec's reader of `ao_column` lives in its port of
+  Cloudberry, not in the pg_vexec repository, and was not read. The
+  runs of RLE need primitives of the fork, as the port's later step
+  "RLE runs as input to kernels" says. A column of 8 bytes without
+  NULLs could be handed as a pointer into the block, as
+  `get_datum_column` already returns one; it saves a copy of 512 bytes
+  a batch, too little to come first.
+- **Depends on:** `greengage-port`, its append-only sources.
+- **Capabilities:** greengage, pack, batch-expressions
+- **Size:** medium: a pull request for each step.
+
+### parquet-dynamic-filters
+
+Groups of rows of a Parquet file skipped by a hash join's keys and a
+top-N's bound. From the comparison with pg_vexec on 2026-12-06.
+
+- **What:** Two filters a parent hands the Parquet source while the
+  query runs, which the source checks against the footer's statistics
+  of each group of rows, as it checks its clauses today, and against
+  each page's bounds once `parquet-page-index` reads them:
+  - A hash join, once its table is built, hands the scan of its outer
+    side the least and the greatest of its keys, and the keys
+    themselves where they are few. A group none of whose rows can meet
+    a key is skipped.
+  - A TessSort with a bound hands the scan below it the first key of
+    the worst row it keeps, again each time that row changes. A group
+    whose least first key is past it is skipped.
+
+  `EXPLAIN (ANALYZE)` counts the groups each filter skipped.
+- **Why:** A hash join's key filter today is a Bloom filter of `int4`
+  and `int8` keys checked row by row (capability `key-filter`), and
+  the Parquet source takes no key filter at all.
+  `top-n-bound-in-scan` brings the bound to the heap scan only; this
+  is its Parquet side, where a whole group can go unread. pg_vexec
+  hands its sources both (`set_keys` and `set_join_keys` of
+  `vexec_source.h`), and DuckDB and DataFusion call them dynamic
+  filters. The ClickBench entry's goal is Tessera no slower than
+  pg_duckdb.
+- **Known:** Nothing is measured. Whether the groups of
+  `hits.parquet` are clustered enough by `EventTime` for the queries
+  that order by it under a `LIMIT` is not known; measure on them first.
+  A join's range helps where the file is clustered by the outer key. A
+  key equal to the bound stays: later keys decide it. pg_vexec sets the
+  bound only once the sort holds 2N+1 rows, when tuplesort turns to its
+  bounded heap. The change `agg-count-floor` adds a way for TessSort's
+  bound to reach its child, handed before every read of the child,
+  after a rescan too; this entry takes that way, not a second one. A
+  key that is an expression, or whose type the footer does not order
+  as the join compares it, gets no range.
+- **Depends on:** `agg-count-floor`, for the bound's way to the child;
+  `parquet-page-index`, for the pages.
+- **Capabilities:** parquet-fdw, key-filter, join-hash, sort
+- **Size:** an OpenSpec change: behavior seen in `EXPLAIN`, the C API
+  of the key filter, and a measurement plan.
 
 ## Not placed: the maintainer decides
 
