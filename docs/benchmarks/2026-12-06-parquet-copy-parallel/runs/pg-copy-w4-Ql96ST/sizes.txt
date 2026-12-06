@@ -1,0 +1,14 @@
+     test     | mode |   bytes   
+--------------+------+-----------
+ floor_core   | on   |   5126187
+ floor_core   | off  |   5126187
+ mixed_table  | on   |  96214614
+ mixed_table  | off  |  97777829
+ narrow_table | on   | 512467350
+ narrow_table | off  | 512465564
+ urls_table   | on   |  73014637
+ urls_table   | off  |  73001328
+ wide_table   | on   | 480493592
+ wide_table   | off  | 480488433
+(10 rows)
+

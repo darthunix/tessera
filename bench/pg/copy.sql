@@ -9,7 +9,10 @@
 -- takes no utility statement under EXPLAIN, counts the call that runs it.
 -- With -v writer=duckdb, pg_duckdb writes mode on's files instead, on a
 -- server that preloads it (run.sh's EXTRA_PRELOAD), so that its counts
--- stand beside the module's. A ratio below one is the win.
+-- stand beside the module's. With workers, run.sh's measure copy N, both
+-- modes write Parquet: mode on with N workers a Gather, the copy written
+-- in parallel, and mode off by the backend alone, so that a pair shows
+-- what writing in parallel costs and gains. A ratio below one is the win.
 \set ON_ERROR_STOP on
 \if :{?repetitions}
 \else
@@ -27,13 +30,23 @@
 \else
 \set writer tessera
 \endif
+\if :{?workers}
+\else
+\set workers 0
+\endif
+SELECT :workers > 0 AS in_parallel \gset
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
 SET tessera.enable = on;
 SELECT set_config('bench.core_format', :'core_format', false);
 SELECT set_config('bench.writer', :'writer', false);
+SELECT set_config('bench.workers', :'workers', false);
 DO $$
 BEGIN
+    IF current_setting('bench.workers')::int > 0
+       AND current_setting('bench.writer') <> 'tessera' THEN
+        RAISE EXCEPTION 'a run with workers compares the module with itself: writer tessera';
+    END IF;
     IF current_setting('bench.core_format') NOT IN ('csv', 'binary') THEN
         RAISE EXCEPTION 'core_format is csv or binary, not %',
             current_setting('bench.core_format');
@@ -62,7 +75,8 @@ LOAD 'tessera_parquet';
 \endif
 
 -- The family's own table of URLs, made once, as the regexp family's
--- bench_regexp: 200 000 rows of a URL of 60 to 100 bytes, 73 on average.
+-- bench_regexp: 200 000 rows a unit of the data set's scale, a URL of 60
+-- to 100 bytes, 73 on average.
 CREATE TABLE IF NOT EXISTS bench_copy_urls AS
 SELECT left(CASE WHEN g % 3 = 0 THEN 'http://' ELSE 'https://' END ||
             CASE WHEN g % 4 = 0 THEN '' ELSE 'www.' END ||
@@ -71,7 +85,7 @@ SELECT left(CASE WHEN g % 3 = 0 THEN 'http://' ELSE 'https://' END ||
             '/' || w[1 + abs(hashint8(g::bigint * 16 + 14)) % 20] ||
             '-' || w[1 + abs(hashint8(g::bigint * 16 + 15)) % 20] ||
             '/' || md5(g::text) || '.html', 60 + g % 41) AS u
-FROM generate_series(1, 200000) AS g,
+FROM generate_series(1, 200000 * (SELECT scale FROM bench_scale)) AS g,
      LATERAL (SELECT ARRAY['news', 'search', 'catalog', 'photo', 'video', 'forum',
                            'blog', 'shop', 'cart', 'item', 'user', 'profile',
                            'mail', 'maps', 'music', 'games', 'sport', 'auto',
@@ -86,6 +100,17 @@ SELECT g % 10 AS c10, g % 1000 AS c1000, g % 100000 AS c100k,
        'code-' || g % 1000 AS s1000
 FROM generate_series(1, 1000000) AS g;
 VACUUM (ANALYZE) bench_copy_codes;
+-- The family's table at the floor of a copy in parallel, made once:
+-- eight integer columns of 280 000 rows, about 17 MB, the fewest rows by
+-- 40 000 for which the core's default costs, with the cost of a row
+-- through a Gather at 0 as a copy plans a table, choose a Gather, of one
+-- worker; 240 000 rows are scanned serially. Tessera's scan, cheaper
+-- than a Gather at this size, keeps it serial.
+CREATE TABLE IF NOT EXISTS bench_copy_floor AS
+SELECT g AS c1, g + 1 AS c2, g + 2 AS c3, g + 3 AS c4,
+       g + 4 AS c5, g + 5 AS c6, g + 6 AS c7, g + 7 AS c8
+FROM generate_series(1, 280000) AS g;
+VACUUM (ANALYZE) bench_copy_floor;
 
 \ir reading.sql
 
@@ -112,7 +137,9 @@ RETURNS text
 LANGUAGE sql
 AS $function$
 SELECT current_setting('data_directory') || '/bench_copy_' || test_name || '.' ||
-       CASE mode WHEN 'on' THEN 'parquet' ELSE current_setting('bench.core_format') END
+       CASE WHEN mode = 'on' THEN 'parquet'
+            WHEN current_setting('bench.workers')::int > 0 THEN 'alone.parquet'
+            ELSE current_setting('bench.core_format') END
 $function$;
 
 CREATE FUNCTION pg_temp.measure(test_name text, mode text, statement text,
@@ -160,6 +187,45 @@ BEGIN
 END
 $function$;
 
+-- A case of a run with workers: the rows of a table copied to Parquet
+-- with the run's workers a Gather in mode on, and by the backend alone in
+-- mode off; with Tessera off where tessera is false.
+CREATE FUNCTION pg_temp.measure_parallel(test_name text, source text, tessera boolean,
+                                         warmups integer, repetitions integer)
+RETURNS void
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF test_name !~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') THEN
+        RETURN;
+    END IF;
+    INSERT INTO cases VALUES (test_name, 'on', pg_temp.file_of(test_name, 'on'), source),
+                             (test_name, 'off', pg_temp.file_of(test_name, 'off'), source);
+    PERFORM set_config('tessera.enable', tessera::text, false);
+    PERFORM set_config('max_parallel_workers_per_gather', current_setting('bench.workers'),
+                       false);
+    PERFORM pg_temp.measure(test_name, 'on',
+        format('COPY %s TO %L (FORMAT parquet)', source, pg_temp.file_of(test_name, 'on')),
+        warmups, repetitions);
+    PERFORM set_config('max_parallel_workers_per_gather', '0', false);
+    PERFORM pg_temp.measure(test_name, 'off',
+        format('COPY %s TO %L (FORMAT parquet)', source, pg_temp.file_of(test_name, 'off')),
+        warmups, repetitions);
+    PERFORM set_config('tessera.enable', 'on', false);
+END
+$function$;
+
+\if :in_parallel
+-- The tables of the serial cases, at a scale large enough for the core
+-- to give their scans workers; and the family's table just above the
+-- floor, with Tessera off, whose scan Tessera keeps serial at that size.
+SELECT pg_temp.measure_parallel('narrow_table', 'bench_narrow', true, :warmups, :repetitions);
+SELECT pg_temp.measure_parallel('wide_table', 'bench_wide', true, :warmups, :repetitions);
+SELECT pg_temp.measure_parallel('mixed_table', 'bench_mixed', true, :warmups, :repetitions);
+SELECT pg_temp.measure_parallel('urls_table', 'bench_copy_urls', true, :warmups, :repetitions);
+SELECT pg_temp.measure_parallel('floor_core', 'bench_copy_floor', false,
+    :warmups, :repetitions);
+\else
 -- Eight integer columns of 2 M rows, with Snappy and uncompressed.
 SELECT pg_temp.measure_pair('narrow_table', 'bench_narrow', '', :warmups, :repetitions);
 SELECT pg_temp.measure_pair('narrow_query', '(SELECT * FROM bench_narrow)', '',
@@ -190,6 +256,7 @@ SELECT pg_temp.measure_pair('urls_plain_query', '(SELECT * FROM bench_copy_urls)
     ', COMPRESSION uncompressed', :warmups, :repetitions);
 -- Columns that repeat, a million rows.
 SELECT pg_temp.measure_pair('codes_table', 'bench_copy_codes', '', :warmups, :repetitions);
+\endif
 
 \copy timings TO 'timings.csv' CSV HEADER
 
@@ -211,6 +278,51 @@ FROM cases
 ORDER BY test, mode DESC;
 \o
 
+\if :in_parallel
+-- The groups of rows of each case's file in each mode, as the wrapper's
+-- plan of a table over it counts them, and the rows a group on average.
+CREATE EXTENSION IF NOT EXISTS tessera_parquet;
+CREATE SERVER IF NOT EXISTS bench_copy_files FOREIGN DATA WRAPPER tessera_parquet;
+CREATE FUNCTION pg_temp.groups(file text, source text)
+RETURNS bigint
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    columns text;
+    plan jsonb;
+BEGIN
+    SELECT string_agg(format('%I %s', attname, format_type(atttypid, atttypmod)), ', '
+                      ORDER BY attnum)
+      INTO columns
+      FROM pg_attribute
+     WHERE attrelid = source::regclass AND attnum > 0 AND NOT attisdropped;
+    EXECUTE format('CREATE FOREIGN TABLE bench_copy_read (%s) SERVER bench_copy_files '
+                   'OPTIONS (files %L)', columns, file);
+    EXECUTE 'EXPLAIN (FORMAT JSON) SELECT * FROM bench_copy_read' INTO plan;
+    DROP FOREIGN TABLE bench_copy_read;
+    RETURN (plan -> 0 -> 'Plan' ->> 'Row Groups')::bigint;
+END
+$function$;
+\o groups.txt
+SELECT test, mode, g.groups,
+       round((SELECT reltuples FROM pg_class WHERE oid = source::regclass)::numeric
+             / nullif(g.groups, 0)) AS rows_a_group
+FROM cases, LATERAL (SELECT pg_temp.groups(file, source) AS groups) AS g
+ORDER BY test, mode DESC;
+\o
+DROP SERVER bench_copy_files;
+-- The plans of the tables' queries as a copy plans them: with the run's
+-- workers, the cost of a row through a Gather at 0, Tessera's own Gather
+-- off, and Tessera off for floor_core.
+SET max_parallel_workers_per_gather = :workers;
+SET parallel_tuple_cost = 0;
+SET tessera.batch_gather = off;
+\o plans.txt
+SELECT DISTINCT format('SET tessera.enable = %s; EXPLAIN (COSTS OFF) SELECT * FROM %s',
+                      test NOT LIKE '%\_core', source)
+FROM cases \gexec
+\o
+\else
 -- The plans of the queries the cases copy, Tessera on as in both modes.
 \o plans.txt
 SELECT DISTINCT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, '
@@ -218,3 +330,4 @@ SELECT DISTINCT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMAR
 FROM cases
 WHERE source LIKE '(%' \gexec
 \o
+\endif

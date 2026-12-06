@@ -327,7 +327,20 @@ query down, and where it can, does it speed one up.
   in the data directory, each run over the last; `sizes.txt` holds their
   sizes and `plans.txt` the plans of the queries. One warm-up and five
   repetitions by default (`-v warmups=`, `REPETITIONS`), so that a run
-  of both modes stays within five minutes. A ratio below one is the win.
+  of both modes stays within five minutes. With workers, `measure copy
+  N`, both modes write Parquet: mode on with `N` workers a `Gather`, the
+  copy written in parallel, and mode off by the backend alone. The
+  cases are then the tables `bench_narrow`, `bench_wide`, `bench_mixed`
+  and `bench_copy_urls`, whose rows grow with the data set's scale, so
+  that a scale of 8 gives the core's scans of the first three four
+  workers and of the last three; and `floor_core`, with Tessera off,
+  the family's own `bench_copy_floor`, eight integer columns of 280 000
+  rows, about 17 MB, the fewest rows by 40 000 that the core's default
+  costs copy in parallel, with one worker, and that Tessera's scan
+  keeps serial. `groups.txt` holds the groups of
+  rows of each file, more in mode on when the participants wrote them,
+  and `plans.txt` the plans of the tables' queries as a copy plans them.
+  A ratio below one is the win.
   With `WRITER=duckdb`, pg_duckdb writes mode on's files instead, one
   thread and no workers, so that its counts stand beside the module's:
   the cluster is made and measured by a PostgreSQL that has pg_duckdb

@@ -1,0 +1,7 @@
+test,mode,run,reading,disk,plan
+floor_core,on,1,90767901,0,Result
+floor_core,on,2,97105303,0,Result
+floor_core,on,3,91536015,0,Result
+floor_core,off,1,84450376,0,Result
+floor_core,off,2,78353004,0,Result
+floor_core,off,3,80107479,0,Result
