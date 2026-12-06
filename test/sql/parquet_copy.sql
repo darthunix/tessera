@@ -888,13 +888,15 @@ SELECT parquet_test_mode(:'latin_text') AS latin_text;
 
 -- spec: aggregate/Keys of several kinds
 -- A top-N by count over a Parquet table (agg-count-floor): the source
--- read twice, the rows below the floor dropped, the core's rows.
+-- read twice, the rows below the floor dropped, the core's rows; under
+-- the source's clause over a text column, one pass.
 \set floor_file :dir '/floor.parquet'
 CREATE TABLE floor_rows WITH (autovacuum_enabled = off) AS
-SELECT CASE WHEN g % 20 = 0 THEN (g / 20) % 10 ELSE g END AS k, (g % 7)::smallint AS v
+SELECT CASE WHEN g % 20 = 0 THEN (g / 20) % 10 ELSE g END AS k, (g % 7)::smallint AS v,
+       g::text AS t
 FROM generate_series(1, 200000) AS g;
 COPY floor_rows TO :'floor_file' (FORMAT parquet);
-CREATE FOREIGN TABLE floor_pq (k int, v smallint) SERVER pq OPTIONS (files :'floor_file');
+CREATE FOREIGN TABLE floor_pq (k int, v smallint, t text) SERVER pq OPTIONS (files :'floor_file');
 SET work_mem = '4MB';
 SELECT regexp_replace(line, '\d+', 'N') AS line
 FROM explain_lines('ANALYZE', $$SELECT k, count(*), sum(v) FROM floor_pq
@@ -902,6 +904,9 @@ FROM explain_lines('ANALYZE', $$SELECT k, count(*), sum(v) FROM floor_pq
 SELECT differ_off_on($$(SELECT k, count(*), sum(v) FROM floor_pq
     GROUP BY k ORDER BY count(*) DESC, k LIMIT 10)$$,
     $$(SELECT k, count(*), sum(v) FROM floor_rows GROUP BY k ORDER BY count(*) DESC, k LIMIT 10)$$);
+SELECT regexp_replace(line, '\d+', 'N') AS line
+FROM explain_lines('ANALYZE', $$SELECT k, count(*) FROM floor_pq WHERE t <> ''
+    GROUP BY k ORDER BY count(*) DESC, k LIMIT 10$$, 'Count Floor|Source Exact') AS line;
 RESET work_mem;
 DROP FOREIGN TABLE floor_pq;
 DROP TABLE floor_rows;

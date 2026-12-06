@@ -375,6 +375,9 @@ typedef struct TessAggState
 	uint64		floor_shown;
 	uint64		floor_dropped;
 	uint64		floor_sampled;
+	/* The most bytes each filter took in a second pass, for EXPLAIN. */
+	Size		floor_counters_shown;
+	Size		floor_twice_shown;
 
 	/*
 	 * GROUP BY: the keys, computed columns before the arguments, and the

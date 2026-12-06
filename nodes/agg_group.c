@@ -1221,6 +1221,12 @@ floor_second(TessAggState *state)
 	{
 		state->floor_phase = AGG_FLOOR_SECOND;
 		state->floor_shown = state->floor;
+		if (state->floor_counters_used)
+			state->floor_counters_shown = Max(state->floor_counters_shown,
+											  state->floor_counter_bytes);
+		if (state->floor_twice_used)
+			state->floor_twice_shown = Max(state->floor_twice_shown,
+										   state->floor_twice_words * sizeof(uint64));
 	}
 	floor_rescan(state);
 }

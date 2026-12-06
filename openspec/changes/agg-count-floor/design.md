@@ -74,10 +74,10 @@ table, which compares keys, not hashes. Let F be the n-th greatest
 count of the sample. Then n groups have at least F rows, so the n-th
 greatest count of all groups is at least F, and every group the sort
 can return, the ties at the bound among them, has at least F rows. A
-row that the filters put below F belongs to a group of fewer than F
-rows, since neither filter understates. So no group the answer may
+row that the filter puts below F belongs to a group of fewer than F
+rows, since a filter never understates. So no group the answer may
 hold is dropped, and a group kept has every row of its own, since the
-filters answer the same for all rows of one key.
+filter answers the same for all rows of one key.
 
 The table the node built before it switched holds exact counts of the
 rows read so far, never more than a group's rows in all, so its n-th
@@ -253,9 +253,10 @@ and 1.5 per cent of their filtered rows, and still the queries took
 18.67 and 19.47 G cycles against 14.11 and 16.53 in one pass (runs
 `clickbench-29uPUx`, `clickbench-p8yqQn`); their profiles show the
 reads of `SearchPhrase` first, the filters at 5 per cent. So the node
-takes the passes only where every column the clauses read has a fixed
-length, as a key must be a word: a value of variable length, a string
-or a `numeric`, costs a pass more than the groups it drops save.
+takes the passes only where every column that the clauses below it and
+its keys read has a fixed length, a key computed from a string as well
+as a clause over one: a value of variable length, a string or a
+`numeric`, costs a pass more than the groups it drops save.
 
 ### When the passes keep the core's answer
 
@@ -331,8 +332,10 @@ and keeps the selected rows by their mask after.
 
 Under `ANALYZE`, a node that took the two passes shows `Count Floor`,
 the floor its second pass used, and `Rows Below Floor`, the rows it
-dropped; with `VERBOSE`, `Sampled Groups` and the bytes of each
-filter. A node that did not switch shows neither.
+dropped; with `VERBOSE`, `Sampled Groups` and the bytes of the one
+filter kept, under its name, `Floor Counters` or `Floor Keys Met
+Twice`, so that a test sees which it was. A node that did not switch
+shows none of them.
 
 ## Risks / Trade-offs
 
@@ -398,7 +401,9 @@ machine checked idle and the maintainer asked first.
    switch the branch took 0.990 to 1.015 of the base's cycles, its
    instructions within 0.3 per cent. The values tried are named above,
    with their runs; the factor four of the counters' load was kept
-   untried, as no floor counted lay within four times the load. The
+   untried, as no floor counted lay within four times the load, and
+   R, a count of rows for the switch, was refused before the count
+   (above), the switch taking a share of `hash_mem` in its place. The
    build kept, base and branch again in one
    session, in G cycles:
    - Q16: 11.32 against 8.39, 0.741; pg_duckdb 6.83
