@@ -1082,7 +1082,9 @@ DROP TABLE types_re_given;
 -- 3000 rows of URLs, multibyte UTF-8, NULL rows and empty strings. Then
 -- the core's errors of g of both and of z of regexp_match, over rows and
 -- over a table of no row, Tessera on and off. The flags x, n and in, and
--- flags of a column go to the core's function: the crate's count of rows
+-- flags of a column go to the core's function, x also over compressed
+-- strings of more than 1 MiB, whose copies the core leaves in the
+-- step's scratch context past its bound: the crate's count of rows
 -- stays. Last, flags given by a parameter of a generic plan, c, i and n
 -- in turns.
 EXPLAIN (COSTS OFF) SELECT id FROM types_re_mixed WHERE regexp_like(u, '^HTTPS?://(WWW\.)?SITE2', 'c');
@@ -1133,6 +1135,10 @@ SELECT types_filters_same(ARRAY[
     $$regexp_like(u, 'site 1 [0-9] # a host', 'x')$$, $$regexp_like(u, '^no url', 'n')$$,
     $$regexp_like(u, '^NO URL', 'in')$$]);
 SELECT types_same($$SELECT regexp_match(u, 'site ([0-9]+) # a host', 'x'), (regexp_match(u, '^no (url)', 'n'))[1], (regexp_match(u, 'SITE([0-9]+)', 'in'))[1], count(*) FROM types_re GROUP BY 1, 2, 3$$);
+CREATE TABLE types_re_big AS SELECT i AS id, repeat('ab', 600000) || i AS u FROM generate_series(1, 3) AS i;
+SELECT id, pg_column_compression(u) IS NOT NULL AS compressed, octet_length(u) FROM types_re_big ORDER BY id;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re_big WHERE regexp_like(u, 'B[23]$', 'ix');
+SELECT types_same($$SELECT id FROM types_re_big WHERE regexp_like(u, 'B[23]$', 'ix') ORDER BY id$$);
 SELECT types_same($$SELECT id FROM types_re WHERE regexp_like(u, 'SITE1', CASE WHEN id % 2 = 0 THEN 'c' ELSE 'i' END) OR (regexp_match(u, 'site([0-9])', CASE WHEN id % 3 = 0 THEN '' ELSE 'c' END))[1] = '7'$$);
 SELECT regexp_crate_rows() = :crate_before AS core_computed;
 SET plan_cache_mode = force_generic_plan;
@@ -1335,7 +1341,7 @@ SELECT types_budgets_same(ARRAY[
 RESET tessera.regexp_call_budget;
 DROP FUNCTION types_budgets_same(text[]);
 DROP FUNCTION types_crate_windows(text[]);
-DROP TABLE types_re_mixed;
+DROP TABLE types_re_mixed, types_re_big;
 DROP FUNCTION regexp_given_up();
 DROP FUNCTION types_match_warm(text[]);
 DROP FUNCTION regexp_crate_rows();

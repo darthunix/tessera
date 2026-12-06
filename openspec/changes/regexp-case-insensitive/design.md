@@ -1158,6 +1158,14 @@ None open: the maintainer answered every question of the plan on
   that `regexp_like(text, text, text)` runs in batches. Refused:
   `regexp_like` with flags left to the core, and `regexp_match` with
   flags alone taken.
+- 2026-12-06, on the count: the guard `guard_ci_flags` took 1.071 of
+  the base's cycles and 1.087 of its instructions, past its threshold
+  of 5 per cent: `regexp_like` with `ix`, which the core's interpreter
+  computed at the base, goes through the step's call frame, whose
+  scratch context was reset after each row. A predicate's rows reset it
+  after the rows of a word computed together, up to 64, and after a
+  row that leaves it holding more than 1 MiB, task 2.9. Refused: the
+  cost accepted as the guard's.
 
 ## Files
 
