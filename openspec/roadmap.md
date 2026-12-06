@@ -97,7 +97,12 @@ came to see palloc's chunks; it was done in CI's and the nightly runs of
 the sanitizers and of the random queries. On 2026-12-06 he took
 `unwritten-bytes` after it, once its comparison chose Valgrind's
 Memcheck; it was done as CI's job of Memcheck over the suites but the
-longest, and left `randomized-allocations`. The queue:
+longest, and left `randomized-allocations`. On 2026-12-06, after a
+reading of deltax, an extension of PostgreSQL for time series that
+keeps old partitions by columns, he took `agg-count-floor` out of turn,
+first, and placed after it, in this order, `agg-derived-keys`,
+`parquet-min-max-statistics`, `agg-limit-groups` and
+`crosscheck-limit-ties`. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -1341,6 +1346,56 @@ a value of the dictionary.
 - **Capabilities:** parquet-fdw
 - **Size:** an OpenSpec change, with a measurement plan.
 
+### agg-count-floor
+
+The groups of a top-N by count kept past a floor that a first pass
+proves. From a reading of deltax on 2026-12-06.
+
+- **What:** Under a sort by `count(*)` descending with a bound, as in
+  `GROUP BY k ORDER BY count(*) DESC LIMIT n`, TessAgg reads its input
+  twice. The first pass computes the keys alone. It adds each key's
+  hash to a filter of small counters, which can only overstate a key's
+  rows, and to a filter that marks the keys met twice, and counts
+  exactly the keys of a sample chosen by their hash, one in 128. The
+  n-th greatest count of the sample is a floor: n groups reach it, so
+  every group the sort can return reaches it too. The second pass is
+  today's grouping, except that a row the filters put below the floor
+  makes no group and enters no dictionary. `EXPLAIN (ANALYZE)` shows
+  the floor and the rows dropped.
+- **Why:** 20 of ClickBench's 43 queries sort groups by `count(*)`
+  under `LIMIT`, 15 of them over TessAgg, and in the slowest of them
+  the table of groups is the cost. Q33, grouped by `WatchID` and
+  `ClientIP`, takes 1.86 times pg_duckdb's cycles and holds 3.50 GB of
+  groups, 12.92 GB without a spill; Q34 and Q35, by `URL`, write 2.12
+  GB each and take 1.55 and 1.52; Q19 writes 1.20 GB and takes 1.48.
+  Most of their groups have a few rows, far below the tenth group's
+  count. deltax does this, and reports its Q32 (our Q33) at 4.63 s
+  before and 2.73 s after, its Q18 (our Q19) at 2.72 and 1.90, and its
+  Q16 (our Q17) at 1.33 and 0.98, on 16 threads.
+- **Known:** The answer stays the core's. A group dropped has fewer
+  rows than the floor, so fewer than the n-th group; a group at the
+  floor is kept, so ties at the bound stay. The filters and the sample
+  hash the keys' values, not a dictionary's numbers, which the first
+  pass does not make. The sample counts by the keys themselves: two
+  keys merged by their hash would raise the floor past a group of the
+  answer. Counters shared by many keys help only where the floor is
+  well above their load, so a floor of 2, as Q33's, needs the filter of
+  keys met twice. The Parquet source decodes a column only when a
+  consumer asks for it, so the first pass reads the keys alone; a key
+  of `URL` is still decoded twice, which may eat the gain, and the
+  count decides. The second pass computes neither an argument nor a
+  transition of a dropped row, so an aggregate that can fail there,
+  as a `sum` of `float8`, keeps today's single pass, as do `HAVING`, a
+  volatile function and a parallel plan. The bound and the sort's
+  first key must reach TessAgg from the TessSort above it.
+  `COUNT(DISTINCT)` under the same sort, as in Q9, Q11 and Q14, could
+  take its floor from the distinct counts of the sample, since a
+  group's rows bound its distinct values from above.
+- **Depends on:** nothing.
+- **Capabilities:** aggregate, sort, relhash
+- **Size:** an OpenSpec change of the planner, two nodes and
+  `relhash`, with a measurement plan.
+
 ### agg-derived-keys
 
 Grouping keys that are functions of other keys, computed once a group.
@@ -1353,17 +1408,92 @@ Grouping keys that are functions of other keys, computed once a group.
   it, and takes 3.0 times pg_duckdb's time; DuckDB's plan groups by
   `ClientIP` alone. The profile of 2026-11-29 puts 24 per cent in the
   table's insertion of four keys, 16 in packing and unpacking the
-  groups that spill and 9 in merging them.
+  groups that spill and 9 in merging them. deltax leaves out keys of
+  the form `column ± constant` and constant keys, and measured its Q35
+  (our Q36) at 23.1 s before and 1.4 s after (read on 2026-12-06).
 - **Known:** The function's result must be the core's for each group,
   `NULL` among them. A key that can fail, as `ClientIP - 1` of an
   `integer` can, fails for a group's value exactly where it fails for
   each of the group's rows: computed once a group, it raises the
   core's error at the end of the input rather than at the row, as the
   check of errors of folded arguments does, unless the planner proves
-  from the types that it cannot fail.
+  from the types that it cannot fail. deltax computes such a key in 64
+  bits and raises no error.
 - **Depends on:** nothing.
 - **Capabilities:** aggregate
 - **Size:** an OpenSpec change of the planner and the node.
+
+### parquet-min-max-statistics
+
+`min` and `max` of a Parquet column taken from its footers.
+
+- **What:** A plain aggregation of `min` and `max` of the columns of a
+  Parquet table, with no clause and no `GROUP BY`, takes each column's
+  extremes from the statistics of its groups of rows in the footers,
+  as `count(*)` already takes the rows the footers count, and reads no
+  data page.
+- **Why:** ClickBench's Q7, `min` and `max` of `EventDate` over 100 M
+  rows, takes 1.63 times pg_duckdb's cycles; DuckDB reads the column.
+  deltax answers such queries from metadata of its own.
+- **Known:** Only where every group of rows gives both bounds, the
+  bounds are exact, and their order is the order of the column's
+  PostgreSQL type. Integers and dates keep exact bounds; a writer may
+  cut a string's. An unsigned logical type orders by the fields
+  `min_value` and `max_value`, not by the deprecated `min` and `max`.
+  A group of `NULL`s alone gives no bound. Any other column is read as
+  today. The reader already trusts the footers' bounds to skip groups
+  (`crates/tessera-parquet/src/stats.rs`); the rule of a bound outside
+  a mark's width is in "Not placed".
+- **Depends on:** nothing.
+- **Capabilities:** parquet-fdw, aggregate, source-scan
+- **Size:** an OpenSpec change: behavior seen in `EXPLAIN`.
+
+### agg-limit-groups
+
+A grouping under `LIMIT` without `ORDER BY` that groups only the keys
+it returns.
+
+- **What:** Under a bound and no sort, as in `GROUP BY k LIMIT n`,
+  TessAgg makes groups for the first n keys it meets, then reads the
+  rest of its input for those keys alone: a row of another key makes
+  no group and enters no dictionary. Each group it returns has the
+  aggregates of the whole input.
+- **Why:** ClickBench's Q18 groups 100 M rows by `UserID` and
+  `SearchPhrase`, some 17 M groups by deltax's count, to return 10,
+  and takes 1.27 times pg_duckdb's cycles. deltax measured the same
+  query, its Q17, at 1.69 s before and 0.92 s after.
+- **Known:** Any n groups are an answer of the core, but each with its
+  aggregates whole: a group cut short is not. `HAVING` can drop a key
+  taken and leave fewer than n, so it keeps today's grouping, as do a
+  volatile function and an aggregate's argument that can fail, which
+  is no longer computed for every row. TessLimit already hands TessAgg
+  the bound, an offset included. The lookup without an insert is the
+  one the right side of `INTERSECT` makes.
+- **Depends on:** nothing; it shares the skip of a row with
+  `agg-count-floor`.
+- **Capabilities:** aggregate
+- **Size:** a change smaller than `agg-count-floor`.
+
+### crosscheck-limit-ties
+
+Random queries ordered by a part of their outputs under `LIMIT`.
+
+- **What:** The generator of `tessera-crosscheck` also draws a `LIMIT`
+  under an `ORDER BY` of some of the outputs, a grouping's count among
+  them, first and descending. The comparison accepts either mode's
+  rows at the bound where they tie in that order: the rows before the
+  last value of the order match as a multiset, and the rows of that
+  value are as many in both modes.
+- **Why:** Today a `LIMIT` comes with an order of every output column,
+  so the rows kept are one multiset in both modes, and the form people
+  write, `ORDER BY c DESC LIMIT 10`, is never drawn. `agg-count-floor`
+  and `top-n-bound-in-scan` keep rows by the sort's first key. deltax's
+  harness keeps such a comparison, `limit_ties`.
+- **Known:** Values equal but written differently tie, as the generator
+  already knows for its orders of every column.
+- **Depends on:** nothing.
+- **Capabilities:** tools
+- **Size:** one pull request.
 
 ### agg-int-sums-in-words
 
