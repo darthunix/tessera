@@ -134,6 +134,27 @@ need it. Know the limits first:
 The same wrapper reads other local Parquet files in place, of the
 codecs and types [docs/parquet.md](docs/parquet.md) lists.
 
+## How it works
+
+- **Batches of 64 rows.** A node passes a batch per call, not a row.
+  The heap scan takes from a page only the columns the query needs,
+  and kernels run over a column in tight loops, on NEON or AVX2.
+- **A hash table made for batches.** A join or a grouping looks up a
+  whole batch of keys together: the rows walk their chains in step,
+  so their waits for memory overlap. Records hold no addresses, so
+  the same bytes serve one process, the workers of a parallel join
+  over shared memory, and a file on disk
+  ([hash table](openspec/specs/hash-table/spec.md)).
+- **A Bloom filter of a join's keys.** Where most rows will find no
+  pair, a hash join by integer keys hands a Bloom filter of its keys
+  to the filter below it, which drops those rows before its costlier
+  conditions run ([key filter](openspec/specs/key-filter/spec.md)).
+- **Spilling to disk.** A hash join, a grouping or a sort that outgrows
+  its memory limit writes its memory to temporary files, in partitions
+  by the hash or in sorted runs, and reads them back a part at a time.
+  The format is checked as it is read, so a damaged file is an error
+  ([spill](docs/spill.md)).
+
 ## Three questions
 
 ### Will it crash?
