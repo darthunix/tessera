@@ -817,7 +817,9 @@ _PG_init(void)
 	for (i = 0; i < lengthof(functions); i++)
 		api->functions->add(&functions[i].function);
 	tess_register_text_functions(api->functions);
+#if TESS_PG_MAJOR >= 18
 	tess_register_regexp_functions(api->functions);
+#endif
 	tess_register_date_functions(api->functions);
 	tess_register_numeric_functions(api->functions);
 	tess_register_float_functions(api->functions);

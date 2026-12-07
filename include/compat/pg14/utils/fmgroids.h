@@ -10,8 +10,14 @@
 #define F_AVG_INT4 2101	/* avg(int4) -> numeric */
 #define F_AVG_INT8 2100	/* avg(int8) -> numeric */
 #define F_AVG_NUMERIC 2103	/* avg(numeric) -> numeric */
+#define F_BOOL_AND 2517	/* bool_and(bool) -> bool */
+#define F_BOOL_OR 2518	/* bool_or(bool) -> bool */
+#define F_BPCHARICREGEXEQ 1656	/* bpcharicregexeq(bpchar text) -> bool */
+#define F_BPCHARICREGEXNE 1657	/* bpcharicregexne(bpchar text) -> bool */
 #define F_BPCHARLIKE 1631	/* bpcharlike(bpchar text) -> bool */
 #define F_BPCHARNLIKE 1632	/* bpcharnlike(bpchar text) -> bool */
+#define F_BPCHARREGEXEQ 1658	/* bpcharregexeq(bpchar text) -> bool */
+#define F_BPCHARREGEXNE 1659	/* bpcharregexne(bpchar text) -> bool */
 #define F_BTRIM_TEXT 885	/* btrim(text) -> text */
 #define F_CHARACTER_LENGTH_TEXT 1369	/* character_length(text) -> int4 */
 #define F_CHAR_LENGTH_BPCHAR 1372	/* char_length(bpchar) -> int4 */
@@ -24,6 +30,7 @@
 #define F_DATE_TIMESTAMPTZ 1178	/* date(timestamptz) -> date */
 #define F_DATE_TRUNC_TEXT_TIMESTAMP 2020	/* date_trunc(text timestamp) -> timestamp */
 #define F_DATE_TRUNC_TEXT_TIMESTAMPTZ 1217	/* date_trunc(text timestamptz) -> timestamptz */
+#define F_EVERY 2519	/* every(bool) -> bool */
 #define F_FLOAT4_FLOAT8 312	/* float4(float8) -> float4 */
 #define F_FLOAT4_INT2 236	/* float4(int2) -> float4 */
 #define F_FLOAT4_INT4 318	/* float4(int4) -> float4 */
@@ -51,16 +58,28 @@
 #define F_LENGTH_BPCHAR 1318	/* length(bpchar) -> int4 */
 #define F_LENGTH_TEXT 1317	/* length(text) -> int4 */
 #define F_LTRIM_TEXT 881	/* ltrim(text) -> text */
+#define F_MAX_DATE 2122	/* max(date) -> date */
 #define F_MAX_FLOAT4 2119	/* max(float4) -> float4 */
 #define F_MAX_FLOAT8 2120	/* max(float8) -> float8 */
+#define F_MAX_INT2 2117	/* max(int2) -> int2 */
 #define F_MAX_INT4 2116	/* max(int4) -> int4 */
 #define F_MAX_INT8 2115	/* max(int8) -> int8 */
+#define F_MAX_MONEY 2125	/* max(money) -> money */
 #define F_MAX_NUMERIC 2130	/* max(numeric) -> numeric */
+#define F_MAX_TIME 2123	/* max(time) -> time */
+#define F_MAX_TIMESTAMP 2126	/* max(timestamp) -> timestamp */
+#define F_MAX_TIMESTAMPTZ 2127	/* max(timestamptz) -> timestamptz */
+#define F_MIN_DATE 2138	/* min(date) -> date */
 #define F_MIN_FLOAT4 2135	/* min(float4) -> float4 */
 #define F_MIN_FLOAT8 2136	/* min(float8) -> float8 */
+#define F_MIN_INT2 2133	/* min(int2) -> int2 */
 #define F_MIN_INT4 2132	/* min(int4) -> int4 */
 #define F_MIN_INT8 2131	/* min(int8) -> int8 */
+#define F_MIN_MONEY 2141	/* min(money) -> money */
 #define F_MIN_NUMERIC 2146	/* min(numeric) -> numeric */
+#define F_MIN_TIME 2139	/* min(time) -> time */
+#define F_MIN_TIMESTAMP 2142	/* min(timestamp) -> timestamp */
+#define F_MIN_TIMESTAMPTZ 2143	/* min(timestamptz) -> timestamptz */
 #undef F_NUMERIC_INT2	/* Greengage's names 1783 */
 #define F_NUMERIC_INT2 1782	/* numeric(int2) -> numeric */
 #undef F_NUMERIC_INT4	/* Greengage's names 1744 */
@@ -74,6 +93,7 @@
 #define F_STARTS_WITH 3696	/* starts_with(text text) -> bool */
 #define F_SUBSTRING_TEXT_INT4 937	/* substring(text int4) -> text */
 #define F_SUBSTRING_TEXT_INT4_INT4 936	/* substring(text int4 int4) -> text */
+#define F_SUBSTRING_TEXT_TEXT 2073	/* substring(text text) -> text */
 #define F_SUBSTR_TEXT_INT4 883	/* substr(text int4) -> text */
 #define F_SUBSTR_TEXT_INT4_INT4 877	/* substr(text int4 int4) -> text */
 #define F_SUM_FLOAT4 2110	/* sum(float4) -> float4 */
@@ -111,3 +131,14 @@
 /* F_EXTRACT_TEXT_DATE 6199 ('extract', 'text date', 'numeric') */
 /* F_EXTRACT_TEXT_TIMESTAMP 6202 ('extract', 'text timestamp', 'numeric') */
 /* F_EXTRACT_TEXT_TIMESTAMPTZ 6203 ('extract', 'text timestamptz', 'numeric') */
+/* F_HASHBYTEA 6413 ('hashbytea', 'bytea', 'int4') */
+/* F_HASHBYTEAEXTENDED 6414 ('hashbyteaextended', 'bytea int8', 'int8') */
+/* F_REGEXP_LIKE_TEXT_TEXT 6263 None */
+/* F_REGEXP_LIKE_TEXT_TEXT_TEXT 6264 None */
+/* F_REGEXP_MATCH_TEXT_TEXT 3396 None */
+/* F_REGEXP_MATCH_TEXT_TEXT_TEXT 3397 None */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT 2284 None */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4 6253 None */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4 6252 None */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT 6251 None */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT 2285 None */

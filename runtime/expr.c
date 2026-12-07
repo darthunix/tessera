@@ -315,7 +315,7 @@ call_of(Node *node, List **args, Oid *opno, Oid *inputcollid)
 			exprType((Node *) ref->refexpr) != ref->refcontainertype ||
 			!OidIsValid(ref->refelemtype) ||
 			get_element_type(ref->refcontainertype) != ref->refelemtype ||
-			ref->refrestype != ref->refelemtype)
+			exprType((Node *) ref) != ref->refelemtype)
 			return NULL;
 		function = call_of((Node *) ref->refexpr, args, opno, inputcollid);
 		if (function == NULL || function->kind != TESS_FUNCTION_VALUE ||
