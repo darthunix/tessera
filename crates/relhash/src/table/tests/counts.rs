@@ -245,7 +245,7 @@ fn a_probe_below_a_floor() -> Result<()> {
         for row in (0..nrows).filter(|&row| selected(row)) {
             if truth[row] >= u32::from(most) {
                 assert!(
-                    expect.contains(&row),
+                    expect.binary_search(&row).is_ok(),
                     "counters keep row {row}, floor {floor}"
                 );
             }
@@ -267,7 +267,7 @@ fn a_probe_below_a_floor() -> Result<()> {
         for row in (0..nrows).filter(|&row| selected(row)) {
             if truth[row] >= u32::from(least) {
                 assert!(
-                    expect.contains(&row),
+                    expect.binary_search(&row).is_ok(),
                     "twice keeps row {row}, floor {floor}"
                 );
             }
