@@ -102,7 +102,8 @@ reading of deltax, an extension of PostgreSQL for time series that
 keeps old partitions by columns, he took `agg-count-floor` (done) out
 of turn, first, and placed after it, in this order, `agg-derived-keys`,
 `parquet-min-max-statistics`, `agg-limit-groups` and
-`crosscheck-limit-ties`. The queue:
+`crosscheck-limit-ties`. On 2026-12-07 he placed
+`parquet-dynamic-filters` after them. The queue:
 
 1. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
@@ -324,7 +325,7 @@ faults, and S3R makes each race a case with a name.
 
 From the second comparison with pg_vexec, on 2026-12-06. The maintainer
 took both: the first for when the Greengage port reads append-only
-blocks, the second to follow `agg-count-floor`.
+blocks, the second after `crosscheck-limit-ties`.
 
 - `ao-reader-clauses-and-runs`: The reader of append-only blocks under
   a scan's clauses and over blocks with NULLs, RLE or delta
