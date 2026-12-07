@@ -221,10 +221,10 @@ fn at_the_limits() -> Vec<(String, Vec<String>)> {
         ),
         // The largest count.
         ("(a{255})(a*)".into(), vec![a(254), a(255), a(300)]),
-        // Many automata near the bound of memory.
+        // Many automata near the bound of their building.
         (
-            vec!["(.+)"; 24].join("/"),
-            vec![segments(23), segments(24), segments(30)],
+            vec!["(.+.)"; 21].join("/"),
+            vec![segments(20), segments(21), segments(30)],
         ),
     ]
 }

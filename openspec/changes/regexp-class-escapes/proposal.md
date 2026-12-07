@@ -40,17 +40,22 @@ bound refused, each of the thirty patterns tried within 59 ms on a quiet
 machine, but refuses `\w{1,20}` in 133 ms, past the tenth of a second
 the crate promises for a compiling or a refusal. Shrinking only an
 automaton that stays small unshrunk, with a refusal before any automaton
-of a pattern whose size, each class counted as its ranges, passes 5 000,
-keeps every case of the quiet runs within the tenth, the slowest at 88
-and 92 ms; it leaves to the core the bounded repetitions of a class of
-letters past a few, four fields of `\w+` and the e-mail with its groups.
+of a pattern whose measure, its size with each class weighed by the
+automaton it makes, passes a limit, keeps every case of the quiet runs
+within the tenth, the slowest at 88 and 92 ms; it leaves to the core
+the bounded repetitions of a class of letters past a few, four fields
+of `\w+` and the e-mail with its groups.
 A third quiet run of the shapes, fields, middle classes and negated
 brackets the first two did not hold found none past the tenth either,
 the slowest a refusal of 91 ms and a build of 62. The margins are thin,
 the classes stand-ins and the machine one, so the measure's weights,
 its limit and the bound are calibrated by the gate on PostgreSQL's own
 classes, to 90 ms. The maintainer chose this way on 2026-12-06; the
-design gives the patterns, the ways weighed and the times.
+design gives the patterns, the ways weighed and the times. The gate's
+timed run set the measure's weights on 2026-12-07 and kept its limit,
+5 000, and the bound, 192 KiB, as `Regex::new` documents the measure;
+its slowest case, a negated class refused in 89.5 ms, is a residual
+risk.
 
 The change takes up the roadmap's entry `regexp-class-escapes`, the
 first of the eight entries the maintainer asked for on 2026-12-03 for
@@ -82,9 +87,9 @@ speed, so it comes with a measurement plan.
   of automata take; as the maintainer chose, its backward automata are
   then built with `shrink` where they stay small unshrunk, and a second
   new limit refuses, before any automaton, a pattern that names a class
-  and whose size, each class counted as its ranges, passes 5 000, the
-  starting point; the limit, the specs' pins and the documentation
-  follow the values the gate calibrates.
+  and whose measure, its size with each class weighed by the automaton
+  it makes, passes a limit, as the gate calibrated it and `Regex::new`
+  documents it.
 - The rule "PostgreSQL's answer or a refusal" of the contract of
   pg-regex promises PostgreSQL's answers under every deterministic
   collation, and, for a pattern read without regard to case, under the
@@ -164,8 +169,8 @@ None.
   pattern's ranges, their documentation and the crate's page, the
   tests, the fuzz target, the corpus, and the snapshot
   `openspec/specs/pg-regex/public-api.txt`; by (b4), the
-  building of its backward automata and the limit of a pattern's size
-  in ranges;
+  building of its backward automata and the limit of the measure of a
+  pattern that names a class;
   `openspec/specs/pg-regex/contract.md`: the rule's words, in a pull
   request of their own; `tools/pg-regex-check`: the recognizer, the
   worlds of classes, the list written by hand, the live comparison and

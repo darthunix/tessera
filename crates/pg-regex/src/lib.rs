@@ -346,12 +346,37 @@ impl Regex {
     ///   other ranges is refused. A bracket expression is checked after
     ///   each class, its members joined, with the ranges before it; so
     ///   `[\d\D]`, which joins into one range, is taken where `digit` has
-    ///   fewer ranges than the limit;
+    ///   fewer ranges than the limit. Each range weighs one sequence of
+    ///   UTF-8 at least in the measure below, so a pattern that names a
+    ///   class reaches this limit only where its classes weigh nothing or
+    ///   join, under `{0}` or as `[\d\D]`, and is refused by the measure
+    ///   long before it otherwise; the limit bounds the parser's work and
+    ///   the memory of the parsed pattern whatever the measure;
     /// - a size above 10 000, where a character, a `.`, a bracket
     ///   expression and a class escape are of size one, a group, a
     ///   concatenation and a `|` of the sum of their parts, and a
     ///   quantified part of its size times its upper count, or times one
     ///   more than its lower count when it has no upper count;
+    /// - where it names a class, by an escape or a name, a measure above
+    ///   5 000. The measure is the size above, but a bracket expression
+    ///   and a class escape weigh the sequences of UTF-8 bytes their
+    ///   characters compile to, those of every other character where they
+    ///   have `^` or are `\D`, `\S` or `\W` alone, one at least; and a part
+    ///   quantified with no upper count, by `+`, `*` or `{n,}`, counts its
+    ///   lower count of copies, one at least, as its automata hold them,
+    ///   where the size counts one more. The automata of a class of
+    ///   Unicode's size grow, and take longer to build or to refuse, with
+    ///   the copies of it a pattern writes out, so such a pattern is
+    ///   refused before any automaton is built. The weights and the limit
+    ///   were set so that the patterns timed by the classes PostgreSQL
+    ///   gives under its builtin collations and ICU compile or are
+    ///   refused within 90 ms: by a class of words of some 900 sequences,
+    ///   `\w{1,5}$` is taken and `\w{1,6}$` refused. A class of a caller's
+    ///   whose characters scatter over sequences of four bytes makes more
+    ///   states a sequence, up to some four against some 1.7 for `\w`, so
+    ///   a pattern of it may take longer to compile within the same bounds
+    ///   of memory. A pattern that names no class keeps the limit of size
+    ///   alone;
     /// - automata past 4 MiB of memory, all of the pattern's together:
     ///   the automaton of the whole pattern, with a bit for each of its
     ///   states that tells whether every rest matches from it, one to
@@ -366,17 +391,18 @@ impl Regex {
     ///   whose alphabet has more than four classes of bytes, characters its
     ///   expression never tells apart, gets a share divided by a quarter of
     ///   their number, as its building takes time with the classes. This
-    ///   bounds the time of compiling to about a tenth of a second. A
+    ///   bounds the time of compiling to about a tenth of a second for the
+    ///   patterns the crate's tests time. A
     ///   pattern whose automata are small may need much memory to build
     ///   them: unanchored, `(?:a{100}){100}` is refused, as the automaton
     ///   that finds its leftmost start keeps, while it is built, sets of
     ///   states that grow as the square of the count, and
     ///   `^(?:a{100}){100}` is taken; a pattern of many groups has many
-    ///   automata, each with a small share, so 25 groups of `(.+)` joined
-    ///   by `/` are refused, and 24 taken. Each concatenation also gets,
-    ///   where it fits in what the others left and within the share it
-    ///   would have among them all, a third automaton that spares walks,
-    ///   and goes without it where it does not, as the root of
+    ///   automata, each with a small share, so 22 groups of `(.+.)`
+    ///   joined by `/` are refused, and 21 taken. Each concatenation also
+    ///   gets, where it fits in what the others left and within the share
+    ///   it would have among them all, a third automaton that spares
+    ///   walks, and goes without it where it does not, as the root of
     ///   `^x(.*)(y[a-z]{30})$`, whose right side forward keeps where each
     ///   `y` of the last 31 bytes was; so the memory their buildings may
     ///   use grows by a third at most, to some 21 MiB in all, and the third
@@ -397,17 +423,18 @@ impl Regex {
     /// taken, PostgreSQL's errors of syntax among them, and
     /// [`RefusalKind::Limit`] for one past a limit. Of several reasons the
     /// refusal gives the first met reading the pattern from its start, the
-    /// limits of size and of memory last. Its [`place`](Refusal::place) is
-    /// the byte where the reason was met, from 0 to the pattern's length:
-    /// where the form not taken was read, such as the quantifier of a group
-    /// that captures, the first end of a range the forms leave out, a `-`
-    /// that is neither a member nor makes a range, the `(` or `[` of a
-    /// group or a bracket expression not closed, or the pattern's length
-    /// after an empty last branch; where a limit of a count is passed, the
-    /// first character past 1 000, the parenthesis past 16 deep, the group
-    /// past 32, the `\` or the `[` of the class, or the `[` of the bracket
-    /// expression, whose ranges pass 16 384; and 0 for the limits of size
-    /// and of memory, which measure the whole pattern.
+    /// limits of size, of the measure and of memory last. Its
+    /// [`place`](Refusal::place) is the byte where the reason was met, from
+    /// 0 to the pattern's length: where the form not taken was read, such
+    /// as the quantifier of a group that captures, the first end of a range
+    /// the forms leave out, a `-` that is neither a member nor makes a
+    /// range, the `(` or `[` of a group or a bracket expression not closed,
+    /// or the pattern's length after an empty last branch; where a limit of
+    /// a count is passed, the first character past 1 000, the parenthesis
+    /// past 16 deep, the group past 32, the `\` or the `[` of the class, or
+    /// the `[` of the bracket expression, whose ranges pass 16 384; and 0
+    /// for the limits of size, of the measure and of memory, which measure
+    /// the whole pattern.
     ///
     /// PostgreSQL also rejects some patterns it finds too complex for its
     /// own automata, "regular expression is too complex"; the crate does
@@ -455,7 +482,7 @@ impl Regex {
     /// pattern without groups has no concatenation of PostgreSQL's tree,
     /// so it needs two automata at most: the one of the whole pattern, and
     /// the one that finds the leftmost start. So a pattern that `new`
-    /// refuses for their memory may be taken, as 25 groups of `(.+)`
+    /// refuses for their memory may be taken, as 22 groups of `(.+.)`
     /// joined by `/`. The reverse is rare, near the bound of memory: with
     /// both anchors, `new` may check a match by the sides of its tree's
     /// first concatenation, where this way needs the automaton of the
@@ -599,19 +626,20 @@ impl Regex {
     /// a pattern refused at the same place for the same reason: a character
     /// read so is one part of size one, as it is written. Only the memory
     /// of the automata may differ, as a pattern read so has other automata,
-    /// and, with classes, the limit of ranges, as a member folded adds the
-    /// cases of its characters: near their bounds, a pattern may be taken
-    /// one way and refused the other. The literals a match begins with are
-    /// those of every case, within the same bound of 64 literals of up to
-    /// 16 bytes: a match of `google` begins with one of 64, from `google`
-    /// to `GOOGLE`, and a longer word is cut shorter. A literal every
-    /// match holds is a run of characters that are their own cases alone,
-    /// as `://`. With classes, the forms above besides, each class escape a
-    /// part of size one, as a bracket expression is, and the ranges of
-    /// their classes counted in the limit of ranges `new` names; a class of
-    /// many ranges makes large automata, so a pattern of the classes of
-    /// Unicode may pass the limits of their memory, as an unanchored `\w+`
-    /// does.
+    /// and, with classes, the limit of ranges and the measure, as a member
+    /// folded adds the cases of its characters: near their bounds, a
+    /// pattern may be taken one way and refused the other. The literals a
+    /// match begins with are those of every case, within the same bound of
+    /// 64 literals of up to 16 bytes: a match of `google` begins with one
+    /// of 64, from `google` to `GOOGLE`, and a longer word is cut shorter.
+    /// A literal every match holds is a run of characters that are their
+    /// own cases alone, as `://`. With classes, the forms above besides,
+    /// each class escape a part of size one, as a bracket expression is,
+    /// and their classes counted in the limit of ranges and weighed in
+    /// the measure `new` names; a class of many ranges makes large
+    /// automata, so a pattern of the classes of Unicode may pass the limits
+    /// of their memory, as `\w{1,5}` does by the classes of words
+    /// PostgreSQL gives, or of the measure, as `\w{1,6}$` does.
     ///
     /// # The answers
     ///

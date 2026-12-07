@@ -154,7 +154,7 @@
       `.github/scripts/check-specs.sh`; the mutants of the diff,
       `mutants.toml`'s exclusions by line moved where the diff shifts
       them
-- [ ] 2.4 (b4) behind a measure of the whole pattern, the maintainer's
+- [x] 2.4 (b4) behind a measure of the whole pattern, the maintainer's
       decision 1, and the measure's
       calibration, once task 2.3 is merged. First the diagnosis the
       roadmap's entry `pg-regex-boundary` asks of a departure, the

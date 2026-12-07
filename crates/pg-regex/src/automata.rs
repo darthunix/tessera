@@ -28,6 +28,26 @@ pub(crate) const MEMORY: usize = 4 << 20;
 /// automata of the concatenations may use a third more.
 pub(crate) const BUILDING: usize = 16 << 20;
 
+/// The bound within which the nondeterministic automaton of a walk
+/// backward, built first without `shrink`, is built again with it.
+/// Read backward, a class of Unicode's size makes many states, which
+/// `shrink` joins, so that the automaton of one class of letters fits
+/// its share of building: its nondeterministic automaton is some 32 to
+/// 111 KiB unshrunk. A bounded repetition of such a class is larger,
+/// and shrinking a large one costs more than the refusal by its share
+/// it mostly ends in, so past the bound it is built as before.
+/// `regex-automata` counts the bound while it builds, above what the
+/// automaton reports once built: by the classes PostgreSQL gives, 192
+/// KiB shrinks those that report up to 147 KiB and leaves unshrunk those
+/// from 149 KiB, so `\w{1,4}` is shrunk by a class of words of 763
+/// ranges, 143 KiB, and not by one of 808, 149 KiB. Lower, below the
+/// slow refusals of `[^[:alpha:]]{1,4}` and its kin, 130 to 140 KiB, it
+/// would lose `\w{1,4}`, `[^[:upper:]]{1,6}` and `[^[:punct:]]{1,8}`;
+/// higher, to shrink `[^[:lower:]]{1,7}`, 170 KiB, it would shrink
+/// `\W{1,5}` and `[^[:alnum:]]{1,5}` too, 168 to 175 KiB, refused slowly
+/// once shrunk. No bound parts them.
+pub(crate) const SHRINK_WITHIN: usize = 192 << 10;
+
 /// The expression of a parsed part: its language, without groups, which
 /// the tree holds.
 pub(crate) fn hir(node: &Node) -> Hir {
@@ -82,6 +102,56 @@ fn too_large() -> Refusal {
     )
 }
 
+/// The refusal of an automaton walked by `way` past a bound; in the
+/// tests, noted with the bound `why` names.
+fn past(_way: Way, _why: impl FnOnce() -> &'static str) -> Refusal {
+    #[cfg(test)]
+    note(_way, &format!("refused by {}", _why()));
+    too_large()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// While the gate of the classes of Unicode collects them, a note of
+    /// each automaton its thread builds shrunk and of the bound that
+    /// refused one; none collected elsewhere.
+    pub(crate) static NOTES: core::cell::RefCell<Option<Vec<String>>> =
+        const { core::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn note(way: Way, what: &str) {
+    NOTES.with_borrow_mut(|notes| {
+        if let Some(notes) = notes {
+            notes.push(format!("{way:?}: {what}"));
+        }
+    });
+}
+
+/// Whether the nondeterministic automaton of `expression`, walked by
+/// `way`, is built shrunk: backward, where built without `shrink` it
+/// stays within [`SHRINK_WITHIN`]. `regex-automata` shrinks only an
+/// automaton read backward.
+pub(crate) fn shrunk(expression: &Hir, way: Way) -> bool {
+    way == Way::Backward && nfa(expression, way, false, SHRINK_WITHIN).is_some()
+}
+
+/// The nondeterministic automaton of `expression`, walked by `way`,
+/// without groups, shrunk where `shrink` says; none past `limit` bytes
+/// as `regex-automata` counts them while it builds.
+pub(crate) fn nfa(expression: &Hir, way: Way, shrink: bool, limit: usize) -> Option<thompson::NFA> {
+    thompson::Compiler::new()
+        .configure(
+            thompson::Config::new()
+                .which_captures(WhichCaptures::None)
+                .reverse(way == Way::Backward)
+                .shrink(shrink)
+                .nfa_size_limit(Some(limit)),
+        )
+        .build_from_hir(expression)
+        .ok()
+}
+
 /// How a walker walks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Way {
@@ -120,7 +190,8 @@ impl Walker {
     /// classes of bytes and a share of it for more: each state's set is
     /// walked once a class, so the time grows as the memory times the
     /// classes. The nondeterministic automaton it is built from, which
-    /// neither counts, is bounded alone by the pattern's whole memory.
+    /// neither counts, is bounded alone by the pattern's whole memory, and
+    /// is shrunk where [`shrunk`] says.
     /// Not `new`, as cargo-mutants mutates no function of that name.
     pub(crate) fn build(
         expression: &Hir,
@@ -128,17 +199,15 @@ impl Walker {
         budget: &mut usize,
         building: usize,
     ) -> Result<Walker, Refusal> {
-        let nfa = thompson::Compiler::new()
-            .configure(
-                thompson::Config::new()
-                    .which_captures(WhichCaptures::None)
-                    .reverse(way == Way::Backward)
-                    // Not taken from the budget: each may be as large as
-                    // the pattern's whole memory.
-                    .nfa_size_limit(Some(MEMORY)),
-            )
-            .build_from_hir(expression)
-            .map_err(|_| too_large())?;
+        let shrink = shrunk(expression, way);
+        #[cfg(test)]
+        if shrink {
+            note(way, "shrunk");
+        }
+        // Not taken from the budget: each may be as large as the pattern's
+        // whole memory.
+        let nfa = nfa(expression, way, shrink, MEMORY)
+            .ok_or_else(|| past(way, || "its nondeterministic automaton"))?;
         let dfa = dense::Builder::new()
             .configure(
                 dense::Config::new()
@@ -152,12 +221,21 @@ impl Walker {
                     )),
             )
             .build_from_nfa(&nfa)
-            .map_err(|_| too_large())?;
+            .map_err(|error| {
+                past(way, || {
+                    // Only its message tells the share from the memory.
+                    if error.to_string().contains("determinization") {
+                        "its share of building"
+                    } else {
+                        "the memory of the automata"
+                    }
+                })
+            })?;
         // The expressions look at no neighbour, so one start state serves
         // every position.
         let start = dfa
             .start_state(&start::Config::new().anchored(Anchored::Yes))
-            .map_err(|_| too_large())?;
+            .map_err(|_| past(way, || "its start"))?;
         let settled = if way == Way::ToTheEnd {
             settled(&dfa, start)
         } else {
@@ -166,7 +244,7 @@ impl Walker {
         // Taken together, so that a walker refused takes nothing.
         *budget = budget
             .checked_sub(dfa.memory_usage() + size_of_val(&*settled))
-            .ok_or_else(too_large)?;
+            .ok_or_else(|| past(way, || "the memory of the automata"))?;
         Ok(Walker {
             dfa,
             start,

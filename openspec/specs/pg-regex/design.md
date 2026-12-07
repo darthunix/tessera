@@ -293,8 +293,9 @@ A pattern of the forms is still refused past the limits that
 [`Regex::new`](../../../crates/pg-regex/src/lib.rs) lists: of its
 characters, of the depth of its parentheses, of its groups, of the
 ranges of its bracket expressions and classes, of its size once its
-counts are written out, of the memory of its automata and of their
-building, and of the nondeterministic automata they are built from.
+counts are written out, of the measure of a pattern that names a
+class, of the memory of its automata and of their building, and of
+the nondeterministic automata they are built from.
 A refusal for a limit is an error of its own kind, apart from a
 form not taken, so that the tests can tell the two.
 
@@ -310,7 +311,13 @@ The limits keep compiling small, fast and shallow:
   the memory of compiling an expression, which neither the bound of the
   automata kept nor that of their building counts. Its price:
   `(?:.{100}){100}$` is refused, as the nondeterministic automaton read
-  backward passes it.
+  backward passes it. Read backward, a class of Unicode's size, `.`
+  among them, makes many states, which `regex-automata`'s option
+  `shrink` joins: a nondeterministic automaton read backward that stays
+  small built as it is is built again shrunk, so that it fits its share
+  of building, and a larger one, which shrinking would only slow on its
+  way to a refusal, is kept as it is (`SHRINK_WITHIN` in
+  `crates/pg-regex/src/automata.rs` holds the bound and its reasons).
 - **Building.** The building of an automaton can take far more memory
   than the automaton keeps, as it keeps for each state a set of
   positions of the pattern. A second bound shares that memory out among
@@ -318,8 +325,8 @@ The limits keep compiling small, fast and shallow:
   of bytes, as its building walks every state's set once a class.
   Measured in a build that optimizes, the costliest patterns tried
   compile or are refused in about a tenth of a second. The price: a
-  pattern of many groups whose parts are costly to build, as 25 groups
-  of `(.+)` joined by `/`, is refused, and PostgreSQL runs it.
+  pattern of many groups whose parts are costly to build, as 22 groups
+  of `(.+.)` joined by `/`, is refused, and PostgreSQL runs it.
 - **Depth.** The parser recurses once a level of parentheses. The tree
   (see "PostgreSQL's tree") grows by two concatenations and a capture
   node at most for each group that captures, and deeper for groups
@@ -379,8 +386,8 @@ refuses:
 
 - Without groups, a pattern needs two automata at most, the one of the
   whole pattern and the one that finds the leftmost start, where
-  `Regex::new` builds two or three more for each concatenation. So 25
-  groups of `(.+)` joined by `/`, which `Regex::new` refuses, are
+  `Regex::new` builds two or three more for each concatenation. So 22
+  groups of `(.+.)` joined by `/`, which `Regex::new` refuses, are
   taken.
 - With both anchors, `Regex::new` may check a match by the sides of
   its tree's first concatenation, where the second way needs the
