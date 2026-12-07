@@ -123,6 +123,7 @@
 #include "fmgr.h"
 #include "lib/ilist.h"
 #include "mb/pg_wchar.h"
+#include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -732,6 +733,18 @@ regex_compile(RegexEntry *entry, MemoryContext context, TessStatus *status)
 	Size		memory;
 	TessStatusCode code;
 
+	/*
+	 * The crate's compiling recurses over the pattern. The core's check
+	 * raises its own error where the stack is already past
+	 * max_stack_depth, as its next check would; below it, PostgreSQL keeps
+	 * 512 KiB to the system's limit where it knows that limit. A release
+	 * build relies on the bound of the stack the crate documents at
+	 * Regex::new, the entry points' frames within it, which leaves most of
+	 * the 512 KiB to the frames below this check; debug kernels, built by
+	 * the workspace's dev profile, on the bound the stack test of
+	 * tessera-capi holds for that profile, 384 KiB, which leaves 128 KiB.
+	 */
+	check_stack_depth();
 	if (entry->key.icase)
 	{
 		if (!regex_cases(entry->key.collation, entry->key.pattern, entry->key.pattern_len, context,

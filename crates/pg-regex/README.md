@@ -69,6 +69,10 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   gives. A match's steps grow with the bytes and the strings, times a
   constant of the pattern; a replacement's with the bytes it writes and
   the strings, times a constant of the replacement.
+- **A bounded stack.** Compiling and each call take no more of the
+  caller's stack than [`Regex::new`] documents, so that a caller whose
+  process cannot catch an overflow, as a database's backend, can bound
+  what it leaves below its own check of the stack.
 - **Calls within a budget.** Every call over strings takes a budget of
   steps, which it lessens, and stops before a unit of work once it is
   spent: it does at most its budget and one unit, and says which strings

@@ -63,6 +63,11 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_bound'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_stack()
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_stack'
+LANGUAGE C STRICT;
+
 CREATE FUNCTION tessera_test_kernels_module_regexp_array_size()
 RETURNS text
 AS :'module_test', 'tessera_test_kernels_module_regexp_array_size'
@@ -137,6 +142,14 @@ SELECT tessera_test_kernels_module_regexp_match() AS regexp_match_rows \gset
 SET tessera.regexp_compile_rows = 1;
 SELECT tessera_test_kernels_module_regexp_bound() AS regexp_bound \gset
 \echo :regexp_bound
+-- The check of the stack before the crate compiles an entry: a filter's
+-- call that would compile a new entry while the stack looks deeper than
+-- max_stack_depth, its base put far above the current frame, raises the
+-- core's error, 54001, and leaves the entry without a value and the
+-- cache's counts as they were; with the base restored, the same call
+-- compiles it, its rows the crate's, equal to the core's function's.
+SELECT tessera_test_kernels_module_regexp_stack() AS regexp_stack \gset
+\echo :regexp_stack
 -- With the limit of an array's size lowered for the test, regexp_match
 -- over two strings of x one byte past 1 MiB with three pieces, each
 -- aligned: one byte below the sum of the elements the core's error of
@@ -262,6 +275,7 @@ DROP FUNCTION tessera_test_kernels_module_regexp_case();
 DROP FUNCTION tessera_test_kernels_module_regexp_forms();
 DROP FUNCTION tessera_test_kernels_module_regexp_budget();
 DROP FUNCTION tessera_test_kernels_module_regexp_array_size();
+DROP FUNCTION tessera_test_kernels_module_regexp_stack();
 DROP FUNCTION tessera_test_kernels_module_regexp_bound();
 DROP FUNCTION tessera_test_kernels_module_regexp_match();
 DROP FUNCTION tessera_test_kernels_module_regexp_filter();

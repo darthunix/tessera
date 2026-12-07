@@ -333,7 +333,19 @@ The limits keep compiling small, fast and shallow:
   inside groups. The compiler of `regex-automata` recurses once a level
   of its expression. The limits of parentheses and of groups bound all
   three, and the tests check them with groups side by side as well as
-  nested.
+  nested. The stack they take has a bound of its own, which
+  [`Regex::new`](../../../crates/pg-regex/src/lib.rs) documents, with
+  the shapes a search found to take the most and what they took, and a
+  test holds with those shapes, each on a thread under it: the tree's
+  recursion, some 80 levels at most, and at its bottom the compiler's
+  walk of a part nested 16 deep. So the engine keeps the automata of
+  each concatenation of the tree in boxes, built in a function of their
+  own: the recursion that builds the tree then holds pointers at each
+  level. Held in its frames, the automata took some 18 KB of the stack
+  a level in a release build, and 32 groups 16 deep, compiled and
+  called through Tessera's entry points in a release build, took some
+  1.5 MiB, past the daylight a database keeps below its own check of
+  the stack.
 
 PostgreSQL bounds a pattern otherwise. It refuses one whose automaton
 needs more room than `REG_MAX_COMPILE_SPACE` in `regguts.h` allows:
