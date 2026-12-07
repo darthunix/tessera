@@ -686,6 +686,21 @@ PostgreSQL. Above a plain heap table `TessHeapScan` takes its place; the
 pack remains for any other child: a sort, an aggregate, a scan the heap
 scan refuses.
 
+Batch nodes are `CustomScan` nodes. Where a batch node's input is a node
+of PostgreSQL's, `TessPack` gathers its rows into batches; where a
+PostgreSQL node reads a batch node, the batch node serves it rows, one per
+call, from its batches:
+
+```
+PostgreSQL node             reads rows
+    ↑ rows
+batch node → batch node     pass batches, 64 rows each
+    ↑ batches
+TessPack                    packs rows into batches
+    ↑ rows
+PostgreSQL node
+```
+
 ### Planning
 
 A parent never creates the pack path directly. It asks
