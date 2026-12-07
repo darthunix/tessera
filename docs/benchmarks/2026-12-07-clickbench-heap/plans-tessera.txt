@@ -1,0 +1,699 @@
+@@ Q0 tessera
+                             QUERY PLAN                              
+---------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessGather)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Parallel Custom Scan (TessHeapScan) on hits
+(8 rows)
+
+@@ Q1 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessGather)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Parallel Custom Scan (TessFilter) on hits
+                           Batch Filter: (advengineid <> 0)
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(10 rows)
+
+@@ Q2 tessera
+                             QUERY PLAN                              
+---------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessGather)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Parallel Custom Scan (TessHeapScan) on hits
+(8 rows)
+
+@@ Q3 tessera
+                             QUERY PLAN                              
+---------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessGather)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Parallel Custom Scan (TessHeapScan) on hits
+(8 rows)
+
+@@ Q4 tessera
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Aggregate
+   ->  Gather Merge
+         Workers Planned: 7
+         ->  Sort
+               Sort Key: userid
+               ->  Parallel Custom Scan (TessHeapScan) on hits
+(6 rows)
+
+@@ Q5 tessera
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Aggregate
+   ->  Gather Merge
+         Workers Planned: 7
+         ->  Sort
+               Sort Key: searchphrase
+               ->  Parallel Custom Scan (TessHeapScan) on hits
+(6 rows)
+
+@@ Q6 tessera
+                             QUERY PLAN                              
+---------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessGather)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Parallel Custom Scan (TessHeapScan) on hits
+(8 rows)
+
+@@ Q7 tessera
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Custom Scan (TessSort)
+   Sort Key: (count(*)) DESC
+   ->  Custom Scan (TessPack)
+         ->  Finalize GroupAggregate
+               Group Key: advengineid
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Partial GroupAggregate
+                           Group Key: advengineid
+                           ->  Sort
+                                 Sort Key: advengineid
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: (advengineid <> 0)
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(14 rows)
+
+@@ Q8 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  Custom Scan (TessPack)
+               ->  GroupAggregate
+                     Group Key: regionid
+                     ->  Gather Merge
+                           Workers Planned: 7
+                           ->  Sort
+                                 Sort Key: regionid, userid
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(11 rows)
+
+@@ Q9 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: regionid
+               ->  Custom Scan (TessPack)
+                     ->  Gather Merge
+                           Workers Planned: 7
+                           ->  Sort
+                                 Sort Key: regionid, userid
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(11 rows)
+
+@@ Q10 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: mobilephonemodel
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessFilter) on hits
+                                 Batch Filter: (mobilephonemodel <> ''::text)
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(11 rows)
+
+@@ Q11 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: mobilephone, mobilephonemodel
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessFilter) on hits
+                                 Batch Filter: (mobilephonemodel <> ''::text)
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(11 rows)
+
+@@ Q12 tessera
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: searchphrase
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: searchphrase
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: (searchphrase <> ''::text)
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(15 rows)
+
+@@ Q13 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: searchphrase
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessFilter) on hits
+                                 Batch Filter: (searchphrase <> ''::text)
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(11 rows)
+
+@@ Q14 tessera
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: searchengineid, searchphrase
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: searchengineid, searchphrase
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: (searchphrase <> ''::text)
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(15 rows)
+
+@@ Q15 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: userid
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: userid
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q16 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: userid, searchphrase
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: userid, searchphrase
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q17 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Limit
+   ->  Finalize GroupAggregate
+         Group Key: userid, searchphrase
+         ->  Gather Merge
+               Workers Planned: 7
+               ->  Sort
+                     Sort Key: userid, searchphrase
+                     ->  Partial HashAggregate
+                           Group Key: userid, searchphrase
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(10 rows)
+
+@@ Q18 tessera
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: userid, EXTRACT(minute FROM eventtime), searchphrase
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: userid, EXTRACT(minute FROM eventtime), searchphrase
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q19 tessera
+                             QUERY PLAN                              
+---------------------------------------------------------------------
+ Custom Scan (TessGather)
+   Workers Planned: 7
+   ->  Parallel Custom Scan (TessSend)
+         ->  Parallel Custom Scan (TessFilter) on hits
+               Batch Filter: (userid = '435090932899640449'::bigint)
+               ->  Parallel Custom Scan (TessHeapScan) on hits
+(6 rows)
+
+@@ Q20 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessGather)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Parallel Custom Scan (TessFilter) on hits
+                           Batch Filter: (url ~~ '%google%'::text)
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(10 rows)
+
+@@ Q21 tessera
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessPack)
+               ->  GroupAggregate
+                     Group Key: searchphrase
+                     ->  Sort
+                           Sort Key: searchphrase
+                           ->  Custom Scan (TessGather)
+                                 Workers Planned: 7
+                                 ->  Parallel Custom Scan (TessSend)
+                                       ->  Parallel Custom Scan (TessFilter) on hits
+                                             Batch Filter: ((url ~~ '%google%'::text) AND (searchphrase <> ''::text))
+                                             ->  Parallel Custom Scan (TessHeapScan) on hits
+(14 rows)
+
+@@ Q22 tessera
+                                                                    QUERY PLAN                                                                     
+---------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessPack)
+               ->  GroupAggregate
+                     Group Key: searchphrase
+                     ->  Gather Merge
+                           Workers Planned: 7
+                           ->  Sort
+                                 Sort Key: searchphrase, userid
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q23 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessGatherMerge)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessSort)
+                     Sort Key: eventtime
+                     ->  Parallel Custom Scan (TessFilter) on hits
+                           Batch Filter: (url ~~ '%google%'::text)
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(9 rows)
+
+@@ Q24 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessGatherMerge)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessSort)
+                     Sort Key: eventtime
+                     ->  Parallel Custom Scan (TessFilter) on hits
+                           Batch Filter: (searchphrase <> ''::text)
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(9 rows)
+
+@@ Q25 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessGatherMerge)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessSort)
+                     Sort Key: searchphrase
+                     ->  Parallel Custom Scan (TessFilter) on hits
+                           Batch Filter: (searchphrase <> ''::text)
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(9 rows)
+
+@@ Q26 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessGatherMerge)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessSort)
+                     Sort Key: eventtime, searchphrase
+                     ->  Parallel Custom Scan (TessFilter) on hits
+                           Batch Filter: (searchphrase <> ''::text)
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(9 rows)
+
+@@ Q27 tessera
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (avg(length(url))) DESC
+         ->  Custom Scan (TessAgg)
+               Filter: ((count(*)) > 100000)
+               Group Key: counterid
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: counterid
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: (url <> ''::text)
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(16 rows)
+
+@@ Q28 tessera
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (avg(length(referer))) DESC
+         ->  Custom Scan (TessPack)
+               ->  Finalize HashAggregate
+                     Group Key: (regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text))
+                     Filter: (count(*) > 100000)
+                     ->  Gather
+                           Workers Planned: 7
+                           ->  Partial HashAggregate
+                                 Group Key: regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text)
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: (referer <> ''::text)
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(14 rows)
+
+@@ Q29 tessera
+                             QUERY PLAN                              
+---------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessGather)
+         Workers Planned: 7
+         ->  Parallel Custom Scan (TessSend)
+               ->  Parallel Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Parallel Custom Scan (TessHeapScan) on hits
+(8 rows)
+
+@@ Q30 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: searchengineid, clientip
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessFilter) on hits
+                                 Batch Filter: (searchphrase <> ''::text)
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(11 rows)
+
+@@ Q31 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: watchid, clientip
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessFilter) on hits
+                                 Batch Filter: (searchphrase <> ''::text)
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(11 rows)
+
+@@ Q32 tessera
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: watchid, clientip
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(9 rows)
+
+@@ Q33 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: url
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: url
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q34 tessera
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: url
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: url
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q35 tessera
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q36 tessera
+                                                                                                      QUERY PLAN                                                                                                      
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: url
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: url
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (url <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(15 rows)
+
+@@ Q37 tessera
+                                                                                                       QUERY PLAN                                                                                                       
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: title
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: title
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (title <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(15 rows)
+
+@@ Q38 tessera
+                                                                                                  QUERY PLAN                                                                                                   
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessPack)
+               ->  GroupAggregate
+                     Group Key: url
+                     ->  Gather Merge
+                           Workers Planned: 7
+                           ->  Sort
+                                 Sort Key: url
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (islink <> 0) AND (counterid = 62) AND (isrefresh = 0) AND (isdownload = 0))
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q39 tessera
+                                                                                     QUERY PLAN                                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessAgg)
+               Group Key: traficsourceid, searchengineid, advengineid, CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END, url
+               Partial Mode: Finalize
+               ->  Custom Scan (TessGather)
+                     Workers Planned: 7
+                     ->  Parallel Custom Scan (TessSend)
+                           ->  Parallel Custom Scan (TessAgg)
+                                 Group Key: traficsourceid, searchengineid, advengineid, CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END, url
+                                 Partial Mode: Partial
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0))
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(15 rows)
+
+@@ Q40 tessera
+                                                                                                                                   QUERY PLAN                                                                                                                                    
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessPack)
+               ->  GroupAggregate
+                     Group Key: urlhash, eventdate
+                     ->  Sort
+                           Sort Key: urlhash, eventdate
+                           ->  Custom Scan (TessGather)
+                                 Workers Planned: 7
+                                 ->  Parallel Custom Scan (TessSend)
+                                       ->  Parallel Custom Scan (TessFilter) on hits
+                                             Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (traficsourceid = ANY ('{-1,6}'::integer[])) AND (counterid = 62) AND (isrefresh = 0) AND (refererhash = '3594120000172545465'::bigint))
+                                             ->  Parallel Custom Scan (TessHeapScan) on hits
+(14 rows)
+
+@@ Q41 tessera
+                                                                                                                  QUERY PLAN                                                                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessSort)
+         Sort Key: (count(*)) DESC
+         ->  Custom Scan (TessPack)
+               ->  GroupAggregate
+                     Group Key: windowclientwidth, windowclientheight
+                     ->  Gather Merge
+                           Workers Planned: 7
+                           ->  Sort
+                                 Sort Key: windowclientwidth, windowclientheight
+                                 ->  Parallel Custom Scan (TessFilter) on hits
+                                       Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0) AND (urlhash = '2868770270353813622'::bigint))
+                                       ->  Parallel Custom Scan (TessHeapScan) on hits
+(13 rows)
+
+@@ Q42 tessera
+                                                                                     QUERY PLAN                                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  GroupAggregate
+         Group Key: (date_trunc('minute'::text, eventtime))
+         ->  Gather Merge
+               Workers Planned: 7
+               ->  Sort
+                     Sort Key: (date_trunc('minute'::text, eventtime))
+                     ->  Parallel Custom Scan (TessFilter) on hits
+                           Batch Filter: ((eventdate >= '2013-07-14'::date) AND (eventdate <= '2013-07-15'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0))
+                           ->  Parallel Custom Scan (TessHeapScan) on hits
+(10 rows)
+

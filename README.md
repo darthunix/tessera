@@ -192,6 +192,11 @@ server.
   30 s are all faster, 1.1 to 3 times, 1.7 by the geometric mean; two
   run out of time in both modes
   ([run](docs/benchmarks/2026-10-02-tpch/README.md)).
+- **ClickBench over a heap table**: all 43 queries over 10 M rows in
+  memory, with the parallel plans of ClickBench's settings. 1.5 times
+  faster by the geometric mean, half the total time; 2 to 6 times on
+  the 7 queries that group into many groups; faster on 40 of 43
+  ([run](docs/benchmarks/2026-12-07-clickbench-heap/README.md)).
 - **ClickBench over Parquet**: its 17 queries that read no strings,
   over 10 M rows, run 1.2 to 30 times faster than PostgreSQL reading
   the same files row by row, 8 by the geometric mean, serially; with
@@ -202,7 +207,8 @@ server.
   14 queries
   ([run](docs/benchmarks/2026-12-03-clickbench-equal-memory/README.md)).
 - **Slower:** a sort that feeds a window function, about 1.2 times;
-  planning, a few hundredths of a millisecond more.
+  one ClickBench query over the heap, 1.08 times; planning, a few
+  hundredths of a millisecond more.
 
 [docs/benchmarks](docs/benchmarks/README.md) lists every run, newest
 first, with its commit, machine and method.

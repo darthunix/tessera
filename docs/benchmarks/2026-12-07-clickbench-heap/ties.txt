@@ -1,0 +1,6 @@
+q21: core 10 rows, tessera 10, full answer 48; same keys | tessera rows in full answer: 10 of 10 | distinct: True
+q31: core 10 rows, tessera 10, full answer 1203199; same keys | tessera rows in full answer: 10 of 10 | distinct: True
+q32: core 10 rows, tessera 10, full answer 10000000; same keys | tessera rows in full answer: 10 of 10 | distinct: True
+q38: core 10 rows, tessera 10, full answer 7385; same keys | tessera rows in full answer: 10 of 10 | distinct: True
+q39: core 10 rows, tessera 10, full answer 242387; same keys | tessera rows in full answer: 10 of 10 | distinct: True
+q40: core 10 rows, tessera 10, full answer 23599; same keys | tessera rows in full answer: 10 of 10 | distinct: True
