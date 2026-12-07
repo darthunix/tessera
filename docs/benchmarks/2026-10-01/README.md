@@ -2,8 +2,8 @@
 
 Every family of [`bench/pg`](../../../bench/pg/README.md) that compares
 Tessera with PostgreSQL's own executor, in full, on one machine, one after
-another on a freshly created cluster. The [README](../../../README.md)'s
-table cites some of these cases.
+another on a freshly created cluster. The [README](../../../README.md)
+cites some of these cases.
 
 - **Tessera** at 0e27e8e (its code is that of 9dc681f; the commit adds
   plan text), release build.
