@@ -11,6 +11,7 @@
 #include "fmgr.h"
 #include "lib/qunique.h"
 #include "mb/pg_wchar.h"
+#include "miscadmin.h"
 #include "nodes/value.h"
 #include "utils/array.h"
 #include "lib/stringinfo.h"
@@ -41,6 +42,7 @@ PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_filter);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_match);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_bound);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_stack);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_array_size);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_budget);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_forms);
@@ -1873,6 +1875,69 @@ tessera_test_kernels_module_regexp_bound(PG_FUNCTION_ARGS)
 		elog(ERROR, "regexp test: a match at a bound of a byte, %lld compiled, "
 			 "%lld rows by the crate",
 			 (long long) (after[REGEXP_COMPILED] - before[REGEXP_COMPILED]),
+			 (long long) (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS]));
+	PG_RETURN_BOOL(true);
+}
+
+/*
+ * The check of the stack before the crate compiles an entry, at a setting
+ * of tessera.regexp_compile_rows of 1: a filter's first call makes a new
+ * entry and the core computes its rows; at the second, which compiles it,
+ * the stack's base is put far above the current frame, so that the stack
+ * looks deeper than max_stack_depth, and the call raises the core's error,
+ * 54001, the entry kept without a value and the cache's counts as before;
+ * the base restored, the same call compiles it, its rows the crate's
+ * against the core's function. The old base is restored in every way out.
+ */
+Datum
+tessera_test_kernels_module_regexp_stack(PG_FUNCTION_ARGS)
+{
+	const TessFunction *filter = regexp_filter_function(F_TEXTREGEXEQ);
+	const char *pattern = "^https?://(?:www\\.)?stack[0-9]*\\.ru/";
+	RegexpColumn c;
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+	MemoryContext old = CurrentMemoryContext;
+	ErrorData  *error = NULL;
+	char		here;
+	pg_stack_base_t base;
+
+	init_regexp_column(&c);
+	regexp_call(filter, &c, false, pattern, NULL);
+	regexp_counts(before);
+	base = set_stack_base();
+	PG_TRY();
+	{
+		restore_stack_base(&here + (Size) (max_stack_depth + 1024) * 1024);
+		regexp_call(filter, &c, false, pattern, NULL);
+	}
+	PG_CATCH();
+	{
+		restore_stack_base(base);
+		MemoryContextSwitchTo(old);
+		error = CopyErrorData();
+		FlushErrorState();
+	}
+	PG_END_TRY();
+	restore_stack_base(base);
+	regexp_counts(after);
+	if (error == NULL || error->sqlerrcode != ERRCODE_STATEMENT_TOO_COMPLEX)
+		elog(ERROR, "regexp test: no error of the stack's depth before compiling: %s",
+			 error == NULL ? "none" : error->message);
+	if (memcmp(after, before, sizeof(before)) != 0)
+		elog(ERROR, "regexp test: the counts moved at the stack's error, %lld compiled, "
+			 "%lld entries",
+			 (long long) (after[REGEXP_COMPILED] - before[REGEXP_COMPILED]),
+			 (long long) (after[REGEXP_ENTRIES] - before[REGEXP_ENTRIES]));
+	regexp_call(filter, &c, false, pattern, NULL);
+	regexp_counts(after);
+	if (after[REGEXP_COMPILED] != before[REGEXP_COMPILED] + 1 ||
+		after[REGEXP_ENTRIES] != before[REGEXP_ENTRIES] ||
+		after[REGEXP_CRATE_ROWS] != before[REGEXP_CRATE_ROWS] + REGEXP_COMPUTED)
+		elog(ERROR, "regexp test: with the base restored, %lld compiled, %lld entries, "
+			 "%lld rows by the crate",
+			 (long long) (after[REGEXP_COMPILED] - before[REGEXP_COMPILED]),
+			 (long long) (after[REGEXP_ENTRIES] - before[REGEXP_ENTRIES]),
 			 (long long) (after[REGEXP_CRATE_ROWS] - before[REGEXP_CRATE_ROWS]));
 	PG_RETURN_BOOL(true);
 }

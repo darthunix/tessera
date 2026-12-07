@@ -54,6 +54,15 @@ without the abort of Rust's allocator when memory runs out.
   `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
   `.github/workflows/ci.yml::-p pg-regex --test alloc`
 
+### No more of the caller's stack than documented
+Compiling a pattern and each call over strings take no more of the
+caller's stack than
+[`Regex::new`](../../../crates/pg-regex/src/lib.rs) documents, so that
+a caller in a process that cannot catch an overflow, as a database's
+backend, can bound what it leaves below its own check of the stack.
+- **Checked by:**
+  `crates/pg-regex/tests/stack.rs::the_deepest_shapes_found_within_the_bound_of_the_stack`
+
 ### A reference apart from the engine
 The model the property tests compare the crate with shares no code
 with the crate's tree, automata or division, only the parsed pattern,

@@ -1032,6 +1032,12 @@ impl Drop for Compiled {
     }
 }
 
+/// The bytes a compiled value holds beside the crate's pattern and
+/// replacement: the value and its room of 64 answers, on the heap.
+fn value_size() -> usize {
+    size_of::<TessRegex>() + 64 * size_of::<Captures>()
+}
+
 /// `tess_regex_compile` of a pattern and a replacement: the value and the
 /// memory it reports, both handed unset, as C's variables are.
 fn compile(pattern: &[u8], replacement: &[u8]) -> (Compiled, usize) {
@@ -1544,7 +1550,7 @@ fn a_word_of_regexp_replace_found_and_written() {
     let replacement = Replacement::new(replacement);
     assert_eq!(
         memory,
-        regex.memory_usage() + replacement.memory_usage() + size_of::<TessRegex>()
+        regex.memory_usage() + replacement.memory_usage() + value_size()
     );
     found_and_written(&urls, &compiled, &regex, &replacement);
 }
@@ -1946,7 +1952,7 @@ fn answer_of<'a>(
 #[test]
 fn a_word_filtered_and_matched() {
     let urls = Urls::new();
-    let empty = Replacement::new("").memory_usage() + size_of::<TessRegex>();
+    let empty = Replacement::new("").memory_usage() + value_size();
     for pattern in [q29(), r"^https?://(www\.)?[a-z]+"] {
         let (compiled, memory) = compile_filter(pattern.as_bytes());
         assert!(!compiled.0.is_null(), "{pattern}");
@@ -2201,7 +2207,7 @@ fn a_word_without_regard_to_case() {
     let urls = Urls::of(&CASES);
     let q29 = q29().to_ascii_uppercase();
     let replacement = Replacement::new(r"\1");
-    let empty = Replacement::new("").memory_usage() + size_of::<TessRegex>();
+    let empty = Replacement::new("").memory_usage() + value_size();
     // The samples each filter keeps, by the table of `C` and the Turkish:
     // the crate's answers, as Miri takes half a minute to compile some.
     let kept: [(&str, [&[usize]; 2]); 3] = [
@@ -2236,7 +2242,7 @@ fn a_word_without_regard_to_case() {
         assert!(replaced(&regex, &replacement, CASES[5]).starts_with(b"web.ru"));
         let (compiled, memory) = compile_as(q29.as_bytes(), Some(br"\1"), flag, &collation);
         assert!(!compiled.0.is_null());
-        let held = regex.memory_usage() + size_of::<TessRegex>();
+        let held = regex.memory_usage() + value_size();
         assert_eq!(memory, held + replacement.memory_usage());
         found_and_written(&urls, &compiled, &regex, &replacement);
         let (compiled, memory) = compile_as(q29.as_bytes(), Some(b""), flag, &collation);

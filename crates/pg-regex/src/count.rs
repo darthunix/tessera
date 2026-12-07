@@ -1201,22 +1201,10 @@ mod tests {
             ("(x)".into(), x(1000), 1000),
             ("[0-9]+".into(), "12ab345cd6e".repeat(100), 300),
         ];
-        // Built without optimizations, the 64 concatenations of the 32
-        // groups `y?(y?)` nest the compiling past the 2 MiB of a test's
-        // thread: a thread of 8 MiB.
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(8 << 20)
-                .spawn_scoped(scope, || {
-                    for (pattern, hay, matches) in &kept {
-                        let (found, error, _) = every(pattern, hay.as_bytes(), 0);
-                        assert_eq!((found.len(), error), (*matches, None), "{pattern:?}");
-                    }
-                })
-                .expect("a thread")
-                .join()
-                .expect("every string kept");
-        });
+        for (pattern, hay, matches) in &kept {
+            let (found, error, _) = every(pattern, hay.as_bytes(), 0);
+            assert_eq!((found.len(), error), (*matches, None), "{pattern:?}");
+        }
         let (_, _, abc) = every(".{10}|.", b"abcdefghi", 0);
         // The walk back and the word of the marks besides the walks.
         assert_eq!(

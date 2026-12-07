@@ -231,12 +231,12 @@ enum Node {
         left: Box<Node>,
         right: Box<Node>,
         /// The left side, from the piece's start.
-        left_forward: Walker,
+        left_forward: Box<Walker>,
         /// The right side, back from the piece's end.
-        right_backward: Walker,
+        right_backward: Box<Walker>,
         /// The right side, from a candidate, where the memory the other
         /// automata left allowed it.
-        right_forward: Option<Walker>,
+        right_forward: Option<Box<Walker>>,
     },
 }
 
@@ -249,6 +249,21 @@ fn tree_hir(tree: &Tree) -> Hir {
     }
 }
 
+/// The walker of `tree` by `way`, built as [`Walker::build`] builds it,
+/// in a box. Out of line, so that the recursion over the tree holds a
+/// pointer at each level, not the automata it builds: an automaton held
+/// in the frame of [`node`] took some 18 KB of the stack a level, and the
+/// tree is some 80 levels deep at most.
+#[inline(never)]
+fn boxed(
+    tree: &Tree,
+    way: Way,
+    budget: &mut usize,
+    building: usize,
+) -> Result<Box<Walker>, Refusal> {
+    Walker::build(&tree_hir(tree), way, budget, building).map(Box::new)
+}
+
 fn node(tree: &Tree, budget: &mut usize, building: usize) -> Result<Node, Refusal> {
     Ok(match tree {
         Tree::Plain(_) => Node::Plain,
@@ -256,8 +271,8 @@ fn node(tree: &Tree, budget: &mut usize, building: usize) -> Result<Node, Refusa
             Node::Capture(*group, Box::new(node(tree, budget, building)?))
         }
         Tree::Concat(left, right) => Node::Concat {
-            left_forward: Walker::build(&tree_hir(left), Way::Forward, budget, building)?,
-            right_backward: Walker::build(&tree_hir(right), Way::Backward, budget, building)?,
+            left_forward: boxed(left, Way::Forward, budget, building)?,
+            right_backward: boxed(right, Way::Backward, budget, building)?,
             right_forward: None,
             left: Box::new(node(left, budget, building)?),
             right: Box::new(node(right, budget, building)?),
@@ -282,8 +297,7 @@ fn add_forwards(node: &mut Node, tree: &Tree, budget: &mut usize, building: usiz
             },
             Tree::Concat(left_tree, right_tree),
         ) => {
-            *right_forward =
-                Walker::build(&tree_hir(right_tree), Way::ToTheEnd, budget, building).ok();
+            *right_forward = boxed(right_tree, Way::ToTheEnd, budget, building).ok();
             add_forwards(left, left_tree, budget, building);
             add_forwards(right, right_tree, budget, building);
         }
@@ -367,14 +381,20 @@ pub(crate) struct Engine {
 }
 
 impl Node {
-    /// The bytes of the boxes of the node's children; their automata are
-    /// counted in what the building charged.
+    /// The bytes of the boxes of the node's children and walkers; their
+    /// automata are counted in what the building charged.
     fn boxes(&self) -> usize {
         match self {
             Node::Plain => 0,
             Node::Capture(_, node) => size_of::<Node>() + node.boxes(),
-            Node::Concat { left, right, .. } => {
-                2 * size_of::<Node>() + left.boxes() + right.boxes()
+            Node::Concat {
+                left,
+                right,
+                right_forward,
+                ..
+            } => {
+                let walkers = 2 + usize::from(right_forward.is_some());
+                2 * size_of::<Node>() + walkers * size_of::<Walker>() + left.boxes() + right.boxes()
             }
         }
     }
@@ -1221,8 +1241,8 @@ fn divide(
             budget.check()?;
             words.fill(0);
             budget.charge_words(words.len());
-            let sides = (left_forward, right_backward);
-            let place = match right_forward {
+            let sides = (&**left_forward, &**right_backward);
+            let place = match right_forward.as_deref() {
                 Some(right_forward) => {
                     in_order(sides, right_forward, hay, begin, end, bits, budget)?
                 }
@@ -1429,7 +1449,7 @@ mod tests {
                         + walkers(right)
                         + left_forward.memory_usage()
                         + right_backward.memory_usage()
-                        + right_forward.as_ref().map_or(0, Walker::memory_usage)
+                        + right_forward.as_deref().map_or(0, Walker::memory_usage)
                 }
             }
         }
@@ -1454,15 +1474,22 @@ mod tests {
                 "{pattern}"
             );
         }
-        // A concatenation of two groups: its two boxes and one a group.
+        // A concatenation of two groups: its two boxes, one a group's, and
+        // a box for each of its three walkers.
         let parsed = parse("^(a)(b)$").unwrap();
         let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();
-        assert_eq!(engine.root.boxes(), 4 * size_of::<Node>());
+        assert_eq!(
+            engine.root.boxes(),
+            4 * size_of::<Node>() + 3 * size_of::<Walker>()
+        );
         // Groups over concatenations: the two concatenations' four boxes
-        // and a box for each of the two groups.
+        // and six of their walkers, and a box for each of the two groups.
         let parsed = parse("^a(b(c))$").unwrap();
         let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();
-        assert_eq!(engine.root.boxes(), 6 * size_of::<Node>());
+        assert_eq!(
+            engine.root.boxes(),
+            6 * size_of::<Node>() + 6 * size_of::<Walker>()
+        );
         // A prefix kept, so that the engine's sum counts it.
         let parsed = parse("^abc(x+)y").unwrap();
         let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();

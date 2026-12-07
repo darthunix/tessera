@@ -120,6 +120,28 @@ caller gave, on the terms the call states.
   measure past the limit `Regex::new` defines
 - **Verified by:** pending
 
+### Requirement: A bound of the stack
+Compiling a pattern, by any constructor, and each call over strings of
+a compiled pattern or of a replacement SHALL take no more of the
+caller's stack than
+[`Regex::new`](../../../crates/pg-regex/src/lib.rs) documents for a
+build that optimizes the crate and its dependencies, so that a caller
+whose process cannot catch an overflow can bound what it leaves below
+its own check of the stack.
+
+#### Scenario: The deepest patterns a search found within the bound
+- **WHEN** the deepest patterns a search found, as 32 groups side by
+  side before a part nested 16 deep, 15 levels not capturing around 32
+  groups, 32 groups 16 deep and 32 groups `y?(y?)` before an `x`, one
+  of them refused by a limit deep in its tree, and patterns of the
+  classes of Unicode, are compiled in a release build with their groups
+  and without them, with regard to case and without it, and called over
+  strings they match, each on a thread under the bound
+- **THEN** each is compiled, or refused, and each call answers, the
+  replacement's among them, within that stack
+- **Verified by:**
+  `crates/pg-regex/tests/stack.rs::the_deepest_shapes_found_within_the_bound_of_the_stack`
+
 ## MODIFIED Requirements
 
 ### Requirement: The forms of a pattern it takes

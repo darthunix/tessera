@@ -172,6 +172,24 @@ a class given with no row holds no character
   and no field after `ncases` is read
 - **Verified by:** pending
 
+### Requirement: The stack before compiling
+Before the crate compiles a pattern, the step SHALL check the depth of
+the stack as the core checks it, and, where the stack is past
+`max_stack_depth`, SHALL raise the core's error, SQLSTATE `54001`, with
+the pattern left uncompiled and the cache's counts unchanged, so that a
+later call with room compiles it.
+
+#### Scenario: A stack past max_stack_depth at compiling
+- **WHEN** a filter's call that would compile a new entry is made while
+  the stack looks deeper than `max_stack_depth`, its base put far above
+  the current frame, and then again with the base restored
+- **THEN** the first raises the core's error, `54001`, the entry left
+  without a compiled value and the cache's counts as they were, and the
+  second compiles it, its rows the crate's and equal to the core's
+  function's
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_stack()`
+
 ## MODIFIED Requirements
 
 ### Requirement: Compiling without regard to case

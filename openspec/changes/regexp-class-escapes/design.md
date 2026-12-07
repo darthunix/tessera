@@ -1149,6 +1149,126 @@ threshold is the second stage's of decision 2. The classes of
 at every turn" of bounded-calls gets its report of the new loop in the
 pull request of the task of the step.
 
+### The stack the crate takes
+
+A compiling and every call of the crate run on the backend's own stack,
+below the frames of the executor and of Tessera's nodes, and an
+overflow there is a crash of the backend, after which the postmaster
+restarts every backend. Two recursions of the crate stack. Its
+compiling walks PostgreSQL's tree of the pattern, two levels for each
+group side by side and three for each group nested, some 80 levels at
+most; and, at the bottom of that tree, the compiler of the automata
+walks the expression of a part nested up to 16 deep, which groups side
+by side leave free. A call that divides a match walks the same tree.
+Each level of the tree held the automata of its concatenation in its
+frame, some 18 KB in a build that optimizes and 41 KB in one that does
+not, so 32 groups 16 deep, compiled and called through the entry
+points, took some 1.5 MiB of the stack in a release build and 3.3 MiB
+in a build that optimizes nothing; and the entry point built its
+compiled value's 64 answers, 34 KB, on the stack before boxing them.
+
+PostgreSQL bounds its own depth by `max_stack_depth`, 2 MB by default,
+checked where it calls `check_stack_depth()`, as at each executor
+node's first call, and keeps `max_stack_depth` at least 512 KiB
+(`STACK_DEPTH_SLOP`) below the system's limit where it knows that limit
+(`check_max_stack_depth` and `InitializeGUCOptions`): the daylight the
+calls below its last check count on. Where it does not know the limit,
+the stack has no limit to pass.
+
+So, as the maintainer chose, the frames are cut and the rest is a bound
+and the core's check:
+
+- the engine keeps the walkers of each concatenation in boxes, built in
+  a function of their own, so that the recursion holds pointers;
+  `tessera-capi` keeps a compiled value's answers on the heap. No
+  outcome changes: the gate keeps its pins;
+- the crate documents at
+  [`Regex::new`](../../../crates/pg-regex/src/lib.rs) the bound of the
+  stack that compiling and each call take in a build that optimizes the
+  crate and its dependencies, as a release build does, and promises
+  none for a build that optimizes nothing. Its test runs the deepest
+  shapes a search found, one of them refused by a limit, with their
+  groups and as filters, with regard to case and without it, and
+  patterns of PostgreSQL's classes of Unicode, each on a thread of its
+  own named after the shape. In a release build the thread is 32 KiB
+  below that bound, as a platform gives a thread more than it asks.
+  Where `cfg(debug_assertions)` is on, the crate tested alone builds its
+  dependencies unoptimized, so the thread is 1 MiB, at least one and a
+  half times the most the shapes took with nothing optimized, and the
+  test checks that they compile and are called, not a bound. A test of
+  `tessera-capi` runs the same shapes through the entry points, as the
+  kernels call them, with the flag of case and without it, 32 KiB below
+  a bound: the crate's in a release build; where `cfg(debug_assertions)`
+  is on, standing for the workspace's dev profile, which builds
+  Tessera's debug kernels with the automata crates optimized, 384 KiB,
+  the smaller of 320 and 384 KiB that is at least one and a half times
+  the most measured there through the entry points. The rule "No more
+  of the caller's stack than documented" of pg-regex's contract keeps
+  the crate's;
+- `kernels/regexp.c` calls `check_stack_depth()` before it compiles an
+  entry. A stack already past `max_stack_depth` raises the core's own
+  error, "stack depth limit exceeded", as the core's next check would,
+  the entry left without a value for a later call. Below it a release
+  build relies on the crate's bound, which leaves most of the 512 KiB
+  of daylight to the frames below the check, and debug kernels on the
+  bound of the test of `tessera-capi` for their profile, 384 KiB, which
+  leaves 128 KiB. The calls over a word are not checked: the executor's
+  checks stand above them, and the bounds cover them.
+
+The shapes in the tests are the deepest a search found, not the deepest
+the limits allow: the search is evidence, not a proof. It painted the
+stack and read how deep compiling and the calls went, through the crate
+and through the entry points, in a release build, in the workspace's dev
+profile and with nothing optimized, over some thousand patterns: groups
+nested against groups side by side; a part nested 16 deep by `?`, `*`,
+`+` and counts such as `{2}`, `{1,2}` and `{2,}`, mixed by level, with
+an alternation and without one; its leaf a letter, a class such as
+`[^a]` or `.`, or a repeated one such as `.*`; outer groups that capture
+and that do not; the part inside a group or after the groups; with
+regard to case and without it, with groups and as filters; and patterns
+refused by a limit deep in the tree. The deepest it found put 32 groups
+`x(a)` side by side, between an `x` and a `y`, before a part nested 16
+deep, or inside 15 levels `(?:x…y)` that do not capture. Measured on one
+machine, the most they took, and the shape that took it:
+
+- in a release build, to compile: 5 levels `(?:x…|b){2}` inside 11 of
+  `(?:x…|b)?` after the 32 groups, without regard to case, some 102 KiB
+  through the crate and 107 KiB through the entry points; in a call:
+  the 15 levels not capturing around the 32 groups, some 33 KiB through
+  the crate and 32 KiB through the entry points;
+- in the workspace's dev profile, to compile: a part nested 16 deep as
+  `(?:x…|b)*` over `.*` after the 32 groups, some 202 KiB through the
+  crate and 213 KiB through the entry points; in a call: the 15 levels
+  not capturing, some 84 KiB both ways;
+- with every crate unoptimized, to compile: the same part over `.*`,
+  some 560 KiB through the crate and 572 KiB through the entry points.
+
+The depth a usual plan reaches at the step, measured at a call of a
+function in plans of the core and inside Tessera's nodes, a scan, a
+filter, joins, and a filter under an aggregate, a sort and a limit, is
+some 6 to 8 KB, and some 10 to 12 KB at the crate's entry by the frames
+of the kernels' path; a Gather's leader adds the 36.7 KB frame of its
+node.
+
+Refused:
+
+- **A bound alone, the frames kept**: 32 groups 16 deep took some 1.5
+  MiB through the entry points in a release build, past the 512 KiB of
+  daylight, so the crate could pass the system's limit within
+  `max_stack_depth`.
+- **The room left under `max_stack_depth`, read before each compiling,
+  with the rows given to the core where it is short**: it needs a
+  constant of the bound in the crate's public API and an entry point
+  that gives it to C, and makes a new kind of rows left to the core, a
+  change of the words of the rule "The crate computes a taken pattern"
+  of regexp-functions, for a room the core itself is near its own limit
+  at.
+- **The room under the system's limit** (`get_stack_depth_rlimit`): it
+  ignores a `max_stack_depth` a session lowers, and no test can lower
+  the system's limit of a running backend.
+- **A check before each call over a word**: the executor's checks stand
+  above the calls, and the bounds cover them.
+
 ### The forecasts and the rules of the contracts
 
 `pg-regex`'s forecast names, for "Flags such as `n` or `x`, and more
@@ -1602,6 +1722,17 @@ capability's design.
   calibration, at the gate"). The three negated classes refused once
   shrunk in 87 to 89.5 ms are left as a residual risk, short of a limit
   near 3 200 that would refuse 257 fast cases.
+- 2026-12-07, on the stack the crate takes: Tessera checks the stack
+  before it calls the crate, by way 1 of the plan put to him: the
+  frames cut, the walkers of the engine's tree and a compiled value's
+  answers boxed; a bound of the stack that compiling and each call take
+  documented by the crate for a build that optimizes it, held by tests
+  of the crate and of the entry points, the latter holding a bound of
+  its own for the workspace's dev profile of debug kernels, and by a
+  rule of pg-regex's contract; and the core's `check_stack_depth()`
+  before compiling. Refused: the room under `max_stack_depth` with a
+  fallback to the core, a public constant, an entry point, and a change
+  of the rule of regexp-functions (see "The stack the crate takes").
 
 ## Files
 
@@ -1612,6 +1743,11 @@ capability's design.
   release build; and the unit tests of the classes.
 - `crates/pg-regex/src/automata.rs`: the backward automata built with
   `shrink` within the bound of (b4).
+- `crates/pg-regex/src/search.rs`: the walkers of the engine's tree in
+  boxes, built in a function of their own.
+- `crates/pg-regex/tests/stack.rs`,
+  `crates/tessera-capi/tests/regexp_stack.rs`: the bound of the stack,
+  in the crate and through the entry points.
 - `crates/pg-regex/src/parse.rs`: the classes, their reading without
   regard to case, the first member of a bracket expression told by its
   place, the limit of ranges, and the measure of a pattern that names
@@ -1630,7 +1766,7 @@ capability's design.
 - `openspec/specs/pg-regex/public-api.txt`,
   `openspec/specs/pg-regex/contract.md`,
   `openspec/specs/regexp-functions/contract.md`: the snapshot; the
-  rules' words, by task 1.2.
+  rules' words, by task 1.2; the rule of the stack of pg-regex.
 - `tools/pg-regex-check/src/forms.rs`,
   `tools/pg-regex-check/src/corpus.rs`,
   `tools/pg-regex-check/src/hand.rs`,
@@ -1644,10 +1780,10 @@ capability's design.
   `crates/tessera-capi/tests/text.rs`,
   `crates/tessera-capi/tests/regexp_alloc.rs`,
   `test/installed/layouts.c`: the bit and the later fields of
-  `TessRegexCollation`.
+  `TessRegexCollation`; a compiled value's answers on the heap.
 - `kernels/regexp.c`: the builder of the sets by release, the scan of a
   pattern's classes, the function that gives the builder to the test
-  module.
+  module; the check of the stack before compiling.
 - `test/tessera_kernels_module_test.c`, `test/sql/kernels_module.sql`,
   `test/sql/types.sql`, `test/sql/source_scan.sql`,
   `test/sql/parquet.sql`: the tests.
@@ -1678,13 +1814,20 @@ capability's design.
   order and overlapping, of the places of refusals, of the limit of
   ranges and of the measure, its shapes among them; the test of
   allocations and the fuzz target with classes; the
-  snapshot of the public API.
+  snapshot of the public API; `tests/stack.rs`, the deepest shapes a
+  search found, each on a thread of the bound of the stack.
 - `crates/tessera-capi/tests/text.rs`: the scenarios "A word with
   classes", "Classes refused" and "Without the bit", under Miri too with
   small tables, a description allocated to 24 and to 44 bytes, a table
   not aligned and classes of 9, 32 and `UINT32_MAX`;
   `crates/tessera-capi/tests/regexp_alloc.rs`: no allocation in the
-  calls over a word.
+  calls over a word; `crates/tessera-capi/tests/regexp_stack.rs`: the
+  same shapes through the entry points, with the flag of case and
+  without it, within the bound of the stack.
+- `test/tessera_kernels_module_test.c` and
+  `test/sql/kernels_module.sql`:
+  `tessera_test_kernels_module_regexp_stack()`, the check of the stack
+  before compiling, with the stack's base put past `max_stack_depth`.
 - `test/tessera_kernels_module_test.c` and
   `test/sql/kernels_module.sql`:
   `tessera_test_kernels_module_regexp_classes()`, the steps with classes

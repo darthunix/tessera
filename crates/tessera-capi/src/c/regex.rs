@@ -179,7 +179,9 @@ fn options(without_groups: bool, rows: Option<&[(char, char, char)]>) -> Result<
 pub struct TessRegex {
     regex: Regex,
     replacement: Replacement,
-    answers: [Captures; WORD],
+    /// The answers of a word's rows, on the heap: some 34 KB, which the
+    /// building of the value would otherwise hold in its stack frame.
+    answers: Box<[Captures]>,
 }
 
 impl TessRegex {
@@ -195,14 +197,17 @@ impl TessRegex {
         Some(Box::new(TessRegex {
             regex: Regex::with_options(pattern, options).ok()?,
             replacement: Replacement::new(replacement),
-            answers: [Captures::default(); WORD],
+            answers: vec![Captures::default(); WORD].into_boxed_slice(),
         }))
     }
 
     /// The bytes the value holds: the crate's compiled pattern and
     /// replacement, and the value itself, its room of answers among them.
     fn memory(&self) -> usize {
-        self.regex.memory_usage() + self.replacement.memory_usage() + size_of::<TessRegex>()
+        self.regex.memory_usage()
+            + self.replacement.memory_usage()
+            + size_of::<TessRegex>()
+            + size_of_val(&*self.answers)
     }
 }
 

@@ -621,7 +621,21 @@ The step checks for interrupts before each
 call of the crate, a write among them (the loop "regexp word"), before
 each row it gives to the core's function ("regexp core row"), before it
 unpacks each compressed or external value ("regexp unpack"), and before
-it makes each row's result ("regexp results"). The scratch area is sized
+it makes each row's result ("regexp results"). Before the crate
+compiles an entry, the step calls the core's `check_stack_depth()`: a
+stack already past `max_stack_depth` raises the core's own error, "stack
+depth limit exceeded", as the core's next check would. Below it,
+PostgreSQL keeps 512 KiB between `max_stack_depth` and the system's
+limit where it knows that limit; where it does not, the stack has no
+limit to pass. A release build relies on the bound of the stack the
+crate documents at [`Regex::new`](../crates/pg-regex/src/lib.rs), which
+compiling and each call keep, the entry points' frames with them, well
+within that daylight. A build of debug kernels, by the workspace's dev
+profile, relies on the bound that the stack test of `tessera-capi`
+holds for that profile, 384 KiB, which leaves 128 KiB of the 512 KiB
+for the frames below the check. The calls over a word are not
+checked: the executor checks the stack at each node's first call, and
+the same daylight holds them. The scratch area is sized
 by the word's longest string in place and freed after the word, and, for
 `regexp_replace`, each find is followed by its write, of the rows it
 answered, into a buffer of the length found, zeroed and freed after the

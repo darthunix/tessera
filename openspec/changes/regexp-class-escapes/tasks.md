@@ -383,6 +383,69 @@
       this task; its README says so and which patterns Tessera computes.
       Check: `cargo test --locked -p tessera-crosscheck`; `make
       crosscheck SEED=1 QUERIES=2000`
+- [x] 2.10 The stack the crate takes, the maintainer's decision of
+      2026-12-07, way 1. First the frames: the walkers of each
+      concatenation of the engine's tree held in boxes and built in a
+      function of their own, out of line, counted in
+      `Engine::memory_usage`, so that the recursion that builds the tree
+      holds pointers at each level; and in `tessera-capi` the answers of
+      a compiled value on the heap. No outcome changes: the gate keeps
+      its pins. Then the bound: the crate's documentation at
+      [`Regex::new`](../../../crates/pg-regex/src/lib.rs) says the stack
+      compiling and each call take in a build that optimizes it and its
+      dependencies, and that it promises none for a build that optimizes
+      nothing; the README links it; a requirement of its own in the
+      delta spec of pg-regex and a new rule of pg-regex's contract, "No
+      more of the caller's stack than documented", keep it. Then the
+      step: `kernels/regexp.c` calls the core's `check_stack_depth()`
+      before it compiles an entry, and nothing else changes: no room
+      read, no rows left to the core for it, nothing cached otherwise.
+      Tests: `crates/pg-regex/tests/stack.rs`, the deepest shapes a
+      search found, not the deepest the limits allow: 32 groups side by
+      side before a part nested 16 deep by `?`, by `*`, by `?` over
+      `[^a]` and by `*` over `.*`, before 5 levels by `{2}` inside 11 by
+      `?`, and before 10 levels by `{2}` over `[^a]` inside 6 by `?`,
+      which a limit refuses once the tree is built; 15 groups nested
+      around 17 and a starred part; 15 levels not capturing around 32
+      groups, alone and before a starred part; 32 groups 16 deep,
+      `y?(y?)` 32 times before an `x`, 32 groups of `(.+)` joined by `/`
+      and of `(a+)` joined by `-`, 16 groups nested, a pattern of 1 000
+      characters; with their groups and as filters, with regard to case
+      and without it, and patterns of the classes of Unicode of the
+      gate's files, compiled and called, or refused, each on a thread of
+      its own named after the shape, 32 KiB below the documented bound
+      in a release build, or, where `cfg(debug_assertions)` is on, as in
+      the crate tested alone with its dependencies unoptimized, on
+      1 MiB, at least one and a half times the most the shapes took with
+      nothing optimized, which checks no bound;
+      `crates/tessera-capi/tests/regexp_stack.rs`, the same shapes
+      through the entry points, with the flag of case and a table of the
+      cases of ASCII and without it, 32 KiB below the crate's bound in a
+      release build and below 384 KiB where `cfg(debug_assertions)`
+      stands for the workspace's dev profile of debug kernels, the
+      smaller of 320 and 384 KiB that is at least one and a half times
+      the most measured there through the entry points, left out under
+      Miri; `tessera_test_kernels_module_regexp_stack()`, a compiling
+      with the stack's base put past `max_stack_depth`: the core's
+      error, 54001, the entry kept without a value, and with the base
+      restored the same call compiling it, with its scenario in the
+      delta spec of regexp-functions; the test of the counts back on a
+      test's thread. Documents: the crate's rustdoc and README; the
+      design of pg-regex, on the boxed walkers; `docs/kernels.md`, the
+      check before compiling and the bound each build relies on; the
+      roadmap's "Not placed" entry on a debug build that overflowed
+      compiling 32 groups `y?(y?)` removed, and the frames of
+      `gather_exec` and `merge_rows` added to the entry on Gather's
+      frame. Check: `make rust-check`, which runs the bounds in both
+      profiles; `cargo test -p pg-regex --test stack` with the
+      workspace's optimization of the automata crates taken away by
+      `--config`, which passes; `cargo public-api -p pg-regex -sss`,
+      unchanged; the tests of allocations of the crate and of
+      `tessera-capi`; Miri over `tessera-capi`; `make installcheck` on
+      PostgreSQL master with assertions, and the kernels' suite with the
+      check deleted, which fails; the release gate;
+      `tools/binary-stack-usage` over `tessera_kernels`; the fuzz
+      target; the mutants of the diff; `.github/scripts/check-specs.sh`
 
 ## 3. The count
 

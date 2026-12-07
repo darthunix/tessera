@@ -417,6 +417,30 @@ impl Regex {
     /// every match holds. Their memory comes from what the automata left
     /// of the 4 MiB; a search past it is given up, never the pattern.
     ///
+    /// # Stack
+    ///
+    /// Compiling a pattern within these limits, by any constructor, and
+    /// each call over strings of a compiled pattern or a replacement take
+    /// at most 256 KiB of the caller's stack in a build that optimizes the
+    /// crate and its dependencies, as a release build does, so that a
+    /// caller whose process cannot catch an overflow, as a database's
+    /// backend, can bound what it leaves below its own check of the stack.
+    /// Two recursions stack: compiling walks PostgreSQL's tree of the
+    /// pattern, two levels for each group side by side and three for each
+    /// group nested, and, at the bottom of that tree, the compiler of the
+    /// automata walks the expression of a part nested up to 16 deep; a
+    /// call that divides a match walks the same tree. A search for the
+    /// patterns that take the most found these, measured on one machine
+    /// in a release build: 32 groups `x(a)` side by side before 5 levels
+    /// `(?:x…|b){2}` inside 11 of `(?:x…|b)?`, read without regard to
+    /// case, took some 102 KiB to compile; 15 levels `(?:x…y)` not
+    /// capturing around the 32 groups took some 33 KiB in a call. The
+    /// search is no proof, so the bound keeps a margin for shapes it did
+    /// not try and for other targets. A build that does not optimize
+    /// takes more, and the crate promises no bound for it: with its
+    /// dependencies unoptimized too, the 32 groups before a part nested 16
+    /// deep as `(?:x…|b)*` over `.*` took some 560 KiB to compile.
+    ///
     /// # Errors
     ///
     /// A [`Refusal`]: [`RefusalKind::Form`] for a pattern with a form not

@@ -4320,13 +4320,6 @@ becomes an entry, joins one, or is dropped.
   profile of a search from a place over those strings, the setup of
   each search, the division of each match and the check of the budget a
   unit, before a way is chosen.
-- **A debug build overflows the stack compiling 32 groups `y?(y?)`**
-  (`regexp-replace-forms`). Compiled without optimizations, 32 groups
-  `y?(y?)` before an `x` nest the crate's compiling past the 2 MiB stack
-  of a test's thread, some 3 MiB; the test runs on a thread of 8 MiB,
-  and a release build is within it. Suggested: bound the depth of that
-  compiling by the stack it takes, or make it iterate, if a debug build
-  must compile every pattern the crate takes on 2 MiB.
 - **Miri over the text tests of `tessera-capi` takes some 345 s**
   (`regexp-replace-forms`). `crates/tessera-capi/tests/text.rs` took
   some 147 s under Miri before the find from a start and its write, and
@@ -4879,8 +4872,15 @@ becomes an entry, joins one, or is dropped.
   calls `___chkstk_darwin` and checks the stack guard: about 33
   instructions around the work, some of which would stay without the
   arrays. Not timed, and not read on Linux x86-64, where the probe may
-  be absent. Suggested: `pg_noinline` on `merge_next`, judged by an A/B
-  of a plain Gather with row output.
+  be absent. A second reading, of a build of main of 2026-12-06 for
+  `regexp-class-escapes`, finds `gather_exec`'s frame at 36 656 bytes
+  and `merge_rows`'s at 36 672: the stack under a Gather whose leader
+  runs the plan, and under a Gather Merge, holds some 37 KB more than
+  its row path needs, of the 512 KiB of daylight that the calls below
+  the executor's last check of the stack, such as a regexp step's
+  compiling of a pattern, count on. Suggested: `pg_noinline` on
+  `merge_next`, judged by an A/B of a plain Gather with row output, and
+  the arrays of a Gather Merge on the heap or in its state.
 - **8 KB zeroed for each batch of sort keys** (the same reading).
   `lanes_as` and `candidates_as` in
   `crates/tessera-kernels/src/sort.rs`, behind `sort_key_lanes` and
