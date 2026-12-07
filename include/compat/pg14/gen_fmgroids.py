@@ -37,7 +37,8 @@ def macros(path):
 def catalog(src):
     text = (pathlib.Path(src) / "src/include/catalog/pg_proc.dat").read_text()
     result = {}
-    for entry in re.finditer(r"\{[^{}]*\}", text):
+    # An entry's quoted values may hold braces, as proargnames does.
+    for entry in re.finditer(r"\{(?:[^{}']|'[^']*')*\}", text):
         body = entry.group(0)
         fields = dict(re.findall(r"(\w+) => '([^']*)'", body))
         if "oid" in fields:

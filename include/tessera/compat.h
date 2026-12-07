@@ -120,6 +120,7 @@ pg_nextpower2_64(uint64 num)
 }
 
 #define TYPALIGN_DOUBLE 'd'
+#define TYPALIGN_INT 'i'
 /* No incremental sort: no path has this tag. */
 #define T_IncrementalSortPath T_Invalid
 
@@ -329,6 +330,13 @@ repalloc0(void *pointer, Size oldsize, Size size)
 
 /* ---------------------------------------------- what PostgreSQL 17 added */
 #if TESS_PG_MAJOR < 17
+
+/* a and b compared as unsigned integers: -1, 0 or 1 (PostgreSQL 17). */
+static inline int
+pg_cmp_u32(uint32 a, uint32 b)
+{
+	return (a > b) - (a < b);
+}
 
 #include "port/atomics.h"
 

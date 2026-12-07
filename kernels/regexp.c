@@ -127,7 +127,7 @@
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
 #include "common/int.h"
-#if PG_VERSION_NUM < 190000
+#if PG_VERSION_NUM < 190000 && TESS_PG_MAJOR >= 18
 #include "common/unicode_case.h"
 #include "common/unicode_category.h"
 #endif
@@ -338,9 +338,12 @@ static TessStatusCode regexp_filter_evaluate(TessFunctionCall *call);
 static const TessFunction regexp_replace_functions[] = {
 	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT),
 	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT),
+#if TESS_PG_MAJOR >= 15
+	/* A start, a count and flags came with PostgreSQL 15. */
 	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4),
 	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4),
 	REGEXP_REPLACE(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT),
+#endif
 };
 
 /*
@@ -388,8 +391,11 @@ static const TessFunction regexp_filter_functions[] = {
 	REGEXP_FILTER(F_TEXTICREGEXNE),
 	REGEXP_FILTER(F_BPCHARICREGEXEQ),
 	REGEXP_FILTER(F_BPCHARICREGEXNE),
+#if TESS_PG_MAJOR >= 15
+	/* regexp_like came with PostgreSQL 15. */
 	REGEXP_FILTER(F_REGEXP_LIKE_TEXT_TEXT),
 	REGEXP_FILTER(F_REGEXP_LIKE_TEXT_TEXT_TEXT),
+#endif
 };
 
 /*
@@ -459,13 +465,27 @@ typedef enum CaseStrategy
 } CaseStrategy;
 
 static CaseStrategy
-case_strategy(pg_locale_t locale)
+case_strategy(Oid collation, pg_locale_t *locale)
 {
-	if (locale->ctype_is_c)
+#if TESS_PG_MAJOR >= 18
+	*locale = pg_newlocale_from_collation(collation);
+	if ((*locale)->ctype_is_c)
 		return CASES_C;
-	if (locale->provider == COLLPROVIDER_BUILTIN)
+	if ((*locale)->provider == COLLPROVIDER_BUILTIN)
 		return CASES_BUILTIN;
-	if (locale->provider == COLLPROVIDER_ICU)
+#else
+	/*
+	 * PostgreSQL 12's pg_set_regex_collation, for a server in UTF-8: the
+	 * database's default collation has no pg_locale_t there, and its
+	 * strategy is the process's wide functions.
+	 */
+	*locale = 0;
+	if (lc_ctype_is_c(collation))
+		return CASES_C;
+	if (collation != DEFAULT_COLLATION_OID)
+		*locale = pg_newlocale_from_collation(collation);
+#endif
+	if (*locale != 0 && (*locale)->provider == COLLPROVIDER_ICU)
 		return CASES_ICU;
 	return CASES_LIBC;
 }
@@ -484,10 +504,22 @@ case_of(pg_wchar c, pg_locale_t locale, CaseStrategy strategy, bool upper)
 		case CASES_C:
 			break;
 		case CASES_BUILTIN:
+#if TESS_PG_MAJOR >= 18
 			return upper ? unicode_uppercase_simple(c) : unicode_lowercase_simple(c);
+#else
+			pg_unreachable();
+#endif
 		case CASES_LIBC:
+#if TESS_PG_MAJOR >= 18
 			if (locale->is_default && c <= (pg_wchar) 127)
 				break;
+#else
+			/* 12 keeps the rules of C up to 127 for the default collation only. */
+			if (locale == 0 && c <= (pg_wchar) 127)
+				break;
+			if (locale == 0 && (sizeof(wchar_t) >= 4 || c <= (pg_wchar) 0xFFFF))
+				return upper ? towupper((wint_t) c) : towlower((wint_t) c);
+#endif
 			if (sizeof(wchar_t) >= 4 || c <= (pg_wchar) 0xFFFF)
 				return upper ? towupper_l((wint_t) c, locale->info.lt) :
 					towlower_l((wint_t) c, locale->info.lt);
@@ -512,7 +544,9 @@ regex_cases_given(Oid collation)
 #if PG_VERSION_NUM >= 190000
 	return true;
 #else
-	return case_strategy(pg_newlocale_from_collation(collation)) != CASES_ICU;
+	pg_locale_t locale;
+
+	return case_strategy(collation, &locale) != CASES_ICU;
 #endif
 }
 
@@ -549,16 +583,18 @@ static bool
 regex_cases(Oid collation, const char *pattern, int pattern_len, MemoryContext context,
 			RegexCase **rows, Size *nrows)
 {
-	pg_locale_t locale = pg_newlocale_from_collation(collation);
+	pg_locale_t locale;
 	RegexCase  *table;
 	Size		n = 0;
 	Size		kept = 0;
 
 #if PG_VERSION_NUM < 190000
-	CaseStrategy strategy = case_strategy(locale);
+	CaseStrategy strategy = case_strategy(collation, &locale);
 
 	if (strategy == CASES_ICU)
 		return false;
+#else
+	locale = pg_newlocale_from_collation(collation);
 #endif
 	table = MemoryContextAlloc(context, (128 + pattern_len) * sizeof(RegexCase));
 	for (pg_wchar c = 0; c < 128; c++)
@@ -650,8 +686,13 @@ static const RegexClass ascii_classes[] = {
  * wchar_t is narrower, fall through for c past U+FFFF to its one-byte
  * functions, and these take no character past 255.
  */
+#if PG_VERSION_NUM >= 190000
 static bool
 class_test(int class, pg_wchar c, pg_locale_t locale)
+#else
+static bool
+class_test(int class, pg_wchar c, pg_locale_t locale, CaseStrategy strategy)
+#endif
 {
 #if PG_VERSION_NUM >= 190000
 	switch (class)
@@ -676,9 +717,11 @@ class_test(int class, pg_wchar c, pg_locale_t locale)
 			return pg_iswupper(c, locale);
 	}
 #else
+#if TESS_PG_MAJOR >= 18
 	bool		posix;
+#endif
 
-	switch (case_strategy(locale))
+	switch (strategy)
 	{
 		case CASES_C:
 			for (int i = 0; i < lengthof(ascii_classes); i++)
@@ -687,6 +730,7 @@ class_test(int class, pg_wchar c, pg_locale_t locale)
 					return true;
 			return false;
 		case CASES_BUILTIN:
+#if TESS_PG_MAJOR >= 18
 			posix = !locale->info.builtin.casemap_full;
 			switch (class)
 			{
@@ -710,9 +754,37 @@ class_test(int class, pg_wchar c, pg_locale_t locale)
 					return pg_u_isupper(c);
 			}
 			break;
+#else
+			pg_unreachable();
+#endif
 		case CASES_LIBC:
 			if (sizeof(wchar_t) < 4 && c > (pg_wchar) 0xFFFF)
 				return false;
+#if TESS_PG_MAJOR < 18
+			/* 12 tests the default collation by the process's wide functions. */
+			if (locale == 0)
+				switch (class)
+				{
+					case TESS_REGEX_CLASS_ALNUM:
+						return iswalnum((wint_t) c);
+					case TESS_REGEX_CLASS_ALPHA:
+						return iswalpha((wint_t) c);
+					case TESS_REGEX_CLASS_DIGIT:
+						return iswdigit((wint_t) c);
+					case TESS_REGEX_CLASS_GRAPH:
+						return iswgraph((wint_t) c);
+					case TESS_REGEX_CLASS_LOWER:
+						return iswlower((wint_t) c);
+					case TESS_REGEX_CLASS_PRINT:
+						return iswprint((wint_t) c);
+					case TESS_REGEX_CLASS_PUNCT:
+						return iswpunct((wint_t) c);
+					case TESS_REGEX_CLASS_SPACE:
+						return iswspace((wint_t) c);
+					case TESS_REGEX_CLASS_UPPER:
+						return iswupper((wint_t) c);
+				}
+#endif
 			switch (class)
 			{
 				case TESS_REGEX_CLASS_ALNUM:
@@ -826,14 +898,20 @@ static bool
 regex_classes(Oid collation, uint32 named, Size ranges, MemoryContext context, RegexClass **rows,
 			  Size *nrows, uint32 *given)
 {
-	pg_locale_t locale = pg_newlocale_from_collation(collation);
-	pg_wchar	last = locale->ctype_is_c ? 0x7F : 0x10FFFF;
+	pg_locale_t locale;
+	pg_wchar	last;
 	RegexClass *table;
 	Size		n = 0;
 
 #if PG_VERSION_NUM < 190000
-	if (case_strategy(locale) == CASES_ICU)
+	CaseStrategy strategy = case_strategy(collation, &locale);
+
+	if (strategy == CASES_ICU)
 		return false;
+	last = strategy == CASES_C ? 0x7F : 0x10FFFF;
+#else
+	locale = pg_newlocale_from_collation(collation);
+	last = locale->ctype_is_c ? 0x7F : 0x10FFFF;
 #endif
 	Assert(ranges >= 1 && ranges <= REGEXP_CLASS_RANGES);
 	table = MemoryContextAlloc(context, pg_popcount32(named) * ranges * sizeof(RegexClass));
@@ -852,7 +930,11 @@ regex_classes(Oid collation, uint32 named, Size ranges, MemoryContext context, R
 			tess_loop_turn("regexp class");
 			for (pg_wchar c = Max(block, 1); c <= end; c++)
 			{
+#if PG_VERSION_NUM >= 190000
 				if (!unicode_scalar(c) || !class_test(class, c, locale))
+#else
+				if (!unicode_scalar(c) || !class_test(class, c, locale, strategy))
+#endif
 					continue;
 				if (n > first && table[n - 1][2] == c - 1)
 					table[n - 1][2] = c;
@@ -1143,8 +1225,13 @@ regex_call_budget(void)
 {
 	if (call_budget == NULL)
 	{
+#if TESS_PG_MAJOR >= 14
 		struct config_generic *option = find_option("tessera.regexp_call_budget", false, true,
 													ERROR);
+#else
+		/* Before 14 an unknown name is NULL without the flag skip_errors. */
+		struct config_generic *option = find_option("tessera.regexp_call_budget", false, ERROR);
+#endif
 
 		if (option == NULL || option->vartype != PGC_INT)
 			return (Size) REGEXP_CALL_BUDGET * 1000;
@@ -1799,12 +1886,16 @@ replace_nargs(Oid funcid)
 		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT:
 			return 3;
 		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT:
+#if TESS_PG_MAJOR >= 15
 		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4:
+#endif
 			return 4;
+#if TESS_PG_MAJOR >= 15
 		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4:
 			return 5;
 		case F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT:
 			return 6;
+#endif
 	}
 	return 0;
 }
@@ -1868,8 +1959,11 @@ replace_form(const TessFunctionCall *call, Size *start, Size *n, bool *icase)
 	}
 	if (first < 1 || count < 0)
 		return false;
-	if (funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT ||
-		funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT)
+	if (funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT
+#if TESS_PG_MAJOR >= 15
+		|| funcid == F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT
+#endif
+		)
 	{
 		bool		every = false;
 
@@ -2206,7 +2300,11 @@ regexp_filter_evaluate(TessFunctionCall *call)
 	TessStatusCode code;
 
 	if (call == NULL || call->struct_size < TESS_FUNCTION_CALL_MIN_SIZE ||
+#if TESS_PG_MAJOR >= 15
 		call->nargs != (call->function->funcid == F_REGEXP_LIKE_TEXT_TEXT_TEXT ? 3 : 2) ||
+#else
+		call->nargs != 2 ||
+#endif
 		call->args == NULL || call->rows == NULL || call->context == NULL)
 		return tess_call_invalid(call, "a filter by a regular expression takes a column and a "
 								 "pattern, regexp_like its flags too");

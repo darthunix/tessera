@@ -88,6 +88,10 @@
 #define F_NUMERIC_INT8 1781	/* numeric(int8) -> numeric */
 #define F_OCTET_LENGTH_BPCHAR 1375	/* octet_length(bpchar) -> int4 */
 #define F_OCTET_LENGTH_TEXT 1374	/* octet_length(text) -> int4 */
+#define F_REGEXP_MATCH_TEXT_TEXT 3396	/* regexp_match(text text) -> _text */
+#define F_REGEXP_MATCH_TEXT_TEXT_TEXT 3397	/* regexp_match(text text text) -> _text */
+#define F_REGEXP_REPLACE_TEXT_TEXT_TEXT 2284	/* regexp_replace(text text text) -> text */
+#define F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT 2285	/* regexp_replace(text text text text) -> text */
 #define F_RIGHT 3061	/* right(text int4) -> text */
 #define F_RTRIM_TEXT 882	/* rtrim(text) -> text */
 #define F_STARTS_WITH 3696	/* starts_with(text text) -> bool */
@@ -133,12 +137,8 @@
 /* F_EXTRACT_TEXT_TIMESTAMPTZ 6203 ('extract', 'text timestamptz', 'numeric') */
 /* F_HASHBYTEA 6413 ('hashbytea', 'bytea', 'int4') */
 /* F_HASHBYTEAEXTENDED 6414 ('hashbyteaextended', 'bytea int8', 'int8') */
-/* F_REGEXP_LIKE_TEXT_TEXT 6263 None */
-/* F_REGEXP_LIKE_TEXT_TEXT_TEXT 6264 None */
-/* F_REGEXP_MATCH_TEXT_TEXT 3396 None */
-/* F_REGEXP_MATCH_TEXT_TEXT_TEXT 3397 None */
-/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT 2284 None */
-/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4 6253 None */
-/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4 6252 None */
-/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT 6251 None */
-/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT 2285 None */
+/* F_REGEXP_LIKE_TEXT_TEXT 6263 ('regexp_like', 'text text', 'bool') */
+/* F_REGEXP_LIKE_TEXT_TEXT_TEXT 6264 ('regexp_like', 'text text text', 'bool') */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4 6253 ('regexp_replace', 'text text text int4', 'text') */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4 6252 ('regexp_replace', 'text text text int4 int4', 'text') */
+/* F_REGEXP_REPLACE_TEXT_TEXT_TEXT_INT4_INT4_TEXT 6251 ('regexp_replace', 'text text text int4 int4 text', 'text') */
