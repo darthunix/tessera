@@ -1,125 +1,70 @@
 # Tessera
 
-Batch execution for PostgreSQL, built as extensions: analytical queries run
-over ordinary heap tables in batches of 64 rows, without patching
-PostgreSQL or copying the data anywhere.
+[![CI](https://github.com/darthunix/tessera/actions/workflows/ci.yml/badge.svg)](https://github.com/darthunix/tessera/actions/workflows/ci.yml)
 
-- **No fork.** Three modules loaded into a stock PostgreSQL server.
-- **No data migration.** The batch nodes read the heap pages and indexes
-  PostgreSQL already has, under the query's snapshot, and Parquet files
-  where they lie, through a foreign data wrapper of the repository.
-- **Mixed plans.** Batch nodes take the parts of a plan they support;
-  PostgreSQL's own nodes run the rest, in the same plan.
-- **Composable.** Other extensions add their own batch nodes, sources and
-  functions through Tessera's bridge, a C API.
+Tessera is a batch executor for PostgreSQL, built as extensions. It
+runs analytical queries over your heap tables and Parquet files in
+batches of 64 rows, inside a stock server.
 
-## How much faster
+**Status:** under active development, not ready for production.
+PostgreSQL 18, 19 and master, on Linux x86-64 and macOS arm64.
 
-Same PostgreSQL, same heap tables, same data, same machine: every case
-runs with `tessera.enable` on and off in one session, and the ratio of
-the two medians is the speedup. The exact numbers live with each run,
-since they change with every series; roughly, on an Apple M5 Pro with
-PostgreSQL master and the data in shared buffers:
+- **Faster, without a fork.** Filters, aggregates and hash joins over
+  heap tables run 1.5 to 5 times faster than PostgreSQL's own
+  executor, 3 times typically. No patch and no copy of the data: four
+  modules load into an unmodified server. Vector kernels, which work
+  on several values in one instruction, use NEON on ARM, and AVX2 on
+  x86-64 where the processor has it.
+- **Partitions pruned as the query runs.** Like PostgreSQL, by the
+  query's parameters and subqueries; unlike it, also by the keys a
+  hash join has built, so the join reads only the partitions those
+  keys can match
+  ([partition pruning](openspec/specs/partition-pruning/spec.md)).
+- **Cold data in Parquet.** `COPY ... TO ... (FORMAT parquet)` writes a
+  table or an old partition to a Parquet file, in parallel. A foreign
+  table, PostgreSQL's way to read data kept outside its tables, reads
+  the file back in batches, beside the heap, in one plan.
+- **A base to build on.** A small module, the bridge, keeps registries
+  of plan nodes, batch functions and data sources. Tessera's own nodes
+  and its Parquet support are modules over its public C API, and yours
+  can be too.
+- **Beyond PostgreSQL.** A port to Greengage is in progress: an MPP
+  fork of PostgreSQL, where a cluster of servers runs one query
+  together.
 
-- **Filters and aggregates over large tables** (a count or a sum under a
-  condition, `GROUP BY` into a few or many groups): 1.5 to 5 times
-  faster, 3 in the middle; less over a wide row, where deforming it is
-  the work of both modes.
-- **Hash joins by integer keys**, inner, outer, semi and anti: 3 to 5
-  times; spilling to disk 2 to 8; a join that prunes the partitions of
-  its outer side by the keys it built, up to 15.
-- **Sorting, top-N and `DISTINCT`**: 2 to 4 times by integers and dates,
-  up to 7 for `DISTINCT` over many values, barely faster by text under
-  a collation, whose comparisons are the core's.
-- **Set operations** (`UNION`, `INTERSECT`, `EXCEPT`): 2 to 7 times.
-- **Reads through indexes** (bitmap, index, index-only, BRIN): 1 to 3.5
-  times, since the index does most of the work in both modes.
-- **The queries derived from TPC-H** at scale factor 1: every query
-  faster, from 1.1 to 3 times, 1.7 times on the geometric mean; two of
-  the 22 run past the time limit in both modes without indexes on the
-  foreign keys.
-- **Parquet files read in place** ([docs/parquet.md](docs/parquet.md)):
-  ClickBench's 17 queries that read no string column, over 10 M rows in
-  the page cache with PostgreSQL 19, against PostgreSQL reading the
-  same wrapper's rows: every query faster serially, from 1.2 to 30
-  times, 8 on the geometric mean; about 4 with eight workers, where one
-  grouping is slower. pg_duckdb over the same files is 2 to 3 times
-  faster by the mean, and slower on the queries that a clause on the
-  file's values decides. The queries over strings are not measured
-  against PostgreSQL yet.
-- **Where Tessera is slower**: a sort feeding a window function (about
-  1.2 times the core's time: PostgreSQL's window node stores every row
-  the batch sort serves it), planning (a few hundredths of a millisecond
-  more per query), `LIMIT 1` (microseconds); with parallel workers the
-  batch plans gain less than the core's, so the speedup with two workers
-  is about two thirds of the serial one.
+## See it
 
-The runs: the [full run of the benchmark families](docs/benchmarks/2026-10-01/README.md)
-(190 cases, medians of 31 runs) and the [run of the queries derived from
-TPC-H](docs/benchmarks/2026-10-02-tpch/README.md) (SF 1, 11 pairs in
-alternating order), and the runs of ClickBench over its Parquet files
-([stage 1](docs/benchmarks/2026-11-22-clickbench-stage1/README.md),
-[stage 2](docs/benchmarks/2026-11-22-clickbench-stage2/README.md));
-[`docs/benchmarks`](docs/benchmarks/README.md) lists them, newest
-first.
-
-## Why trust the results
-
-[How Tessera is tested](docs/testing.md) lists the checks that run on
-every push and every night, and how to run the tests by hand.
-
-## What runs in batches
-
-| | in batches | stays with PostgreSQL |
-|---|---|---|
-| scans | heap tables: sequential, bitmap, index, index-only, BRIN; Parquet files through the wrapper `tessera_parquet` ([docs/parquet.md](docs/parquet.md)); foreign tables another registered source reads ([docs/source.md](docs/source.md)) | other access methods, other foreign tables, `TABLESAMPLE` |
-| conditions | comparisons, arithmetic, `IN`, `BETWEEN`, `LIKE`, `CASE` over integers, numeric, dates and text; other functions row by row inside the batch filter | — |
-| aggregation | `count`, `sum`, `avg`, `min`, `max` by kernels, other aggregates of PostgreSQL's own functions; `GROUP BY` up to 16 keys; `DISTINCT`; spilling | grouping sets, ordered-set aggregates, `ORDER BY` inside an aggregate, aggregates of other extensions in C |
-| joins | hash joins: inner, left, right, full, semi, anti, right anti; spilling; one shared table in parallel plans; partitions pruned by the join's keys | nested loop, merge join, right semi joins |
-| sorting | `ORDER BY`, top-N, external sort | sorts inside a plan (under a merge join or a window function), `WITH TIES`, incremental sort |
-| set operations | `UNION ALL`, `UNION`, `INTERSECT`, `EXCEPT` | — |
-| parallel query | Tessera's own `Gather` and `Gather Merge` | — |
-| window functions | — | all |
-| statements | `SELECT` | the scans of `INSERT`, `UPDATE`, `DELETE` and `FOR UPDATE` |
-
-[What stays with the core](docs/limitations.md) gives the details, each
-with the regression case that shows it.
-
-## How it fits in a plan
-
-A hash join of 2 M rows with 100 k, counted, as `EXPLAIN ANALYZE` shows
-it (counters omitted):
+A hash join of 2 M rows with 100 k, counted. With Tessera every node of
+the plan works in batches; without it, PostgreSQL's own plan runs:
 
 ```
-Custom Scan (TessAgg) (actual rows=1.00 loops=1)
-  ->  Custom Scan (TessHashJoin) (actual rows=1846154.00 loops=1)
+-- tessera.enable = on: 22.6 ms
+Custom Scan (TessAgg)
+  ->  Custom Scan (TessHashJoin)
         Hash Cond: (f.fk = d.id)
-        ->  Custom Scan (TessHeapScan) on public.bench_fact f (actual rows=2000000.00 loops=1)
-        ->  Custom Scan (TessHeapScan) on public.bench_dim d (actual rows=100000.00 loops=1)
+        ->  Custom Scan (TessHeapScan) on bench_fact f
+        ->  Custom Scan (TessHeapScan) on bench_dim d
+
+-- tessera.enable = off: 114.4 ms
+Aggregate
+  ->  Hash Join
+        Hash Cond: (f.fk = d.id)
+        ->  Seq Scan on bench_fact f
+        ->  Hash
+              ->  Seq Scan on bench_dim d
 ```
 
-## Reliability
-
-- **Read-only.** Batch nodes run in `SELECT` queries, and in subqueries a
-  writing statement plans on its own; the scans of statements that write
-  or lock rows stay PostgreSQL's.
-- **PostgreSQL decides visibility.** The batch scan reads the pages the
-  heap access method reads, under the query's snapshot.
-- **What is not supported stays with PostgreSQL**, per node and per
-  expression, rather than failing.
-- **Cancellation**, by a cancel request or `statement_timeout`, reaches
-  the batch nodes' own loops: they check for interrupts as PostgreSQL's
-  nodes do.
-- **Memory** follows `work_mem` and `hash_mem_multiplier`: hash tables and
-  sorts spill to temporary files under `temp_file_limit`, and a damaged
-  temporary file is an error (`XX001`), not a wrong result.
-- **Errors** of the kernels are PostgreSQL's own: the same overflow and
-  division errors with the same codes.
+The times are medians of 31 runs on an Apple M5 Pro
+([the run](docs/benchmarks/2026-10-01/README.md), with its
+[plans](docs/benchmarks/2026-10-01/cited-plans.md)). Batch nodes are
+`CustomScan` nodes. Where Tessera has no node for a part of a plan,
+PostgreSQL's node runs it, and `TessPack` turns its rows into batches
+for the batch nodes above, so one plan mixes both.
 
 ## Quick start
 
-Tessera builds against PostgreSQL 18, 19 or master with server headers,
-PGXS and `pg_config`; it needs a C compiler, `make` and
+Tessera builds from source against PostgreSQL 18, 19 or master. It
+needs the server's headers and `pg_config`, a C compiler, `make`, and
 [rustup](https://rustup.rs/), which installs the Rust toolchain the
 repository selects.
 
@@ -129,82 +74,224 @@ make
 make install       # make clean first when switching installations
 ```
 
-Preload the modules, bridge first, and restart the server (the
-[bridge guide](docs/bridge.md) shows `session_preload_libraries` instead);
-`tessera_parquet` is there for `COPY ... TO ... (FORMAT parquet)`
-([docs/parquet.md](docs/parquet.md)):
+Preload the modules, the bridge first, and restart the server. Leave
+out `tessera_parquet` if you need no Parquet files:
 
 ```
 shared_preload_libraries = 'tessera, tessera_nodes, tessera_kernels, tessera_parquet'
 ```
 
-Then compare a plan with PostgreSQL's own:
+Then run a query with Tessera and without it:
 
 ```sql
 CREATE EXTENSION tessera;
-EXPLAIN ANALYZE SELECT count(*), sum(x) FROM t WHERE x > 1000;
+CREATE TABLE demo AS
+  SELECT g AS id, g % 1000 AS x FROM generate_series(1, 5000000) AS g;
+VACUUM ANALYZE demo;
+
+EXPLAIN ANALYZE SELECT x, count(*), sum(id) FROM demo GROUP BY x;
 SET tessera.enable = off;   -- the same query, PostgreSQL's plan
-EXPLAIN ANALYZE SELECT count(*), sum(x) FROM t WHERE x > 1000;
+EXPLAIN ANALYZE SELECT x, count(*), sum(id) FROM demo GROUP BY x;
+RESET tessera.enable;
 ```
 
-`bench/pg/run.sh setup` creates a temporary cluster on port 5433 with the
-modules preloaded and the benchmark tables; `bench/pg/run.sh stop` removes
-it.
+Queries need no change. The planner takes a batch path where Tessera
+has one and its cost model finds it cheaper.
 
-## Benchmarks
+## Keep cold partitions in Parquet
 
-[`bench/pg`](bench/pg/README.md) holds the PostgreSQL-level benchmarks:
-families of queries, each run with Tessera on and off in one backend over
-the same data, each statement prepared once per mode, with warm-up runs,
-medians of 31 runs and the plans of both modes recorded.
-[`bench/tpch`](bench/tpch/README.md) runs the 22 queries derived from TPC-H
-on a cluster of its own with one command, `cargo tpch`: it checks every
-answer against the published one and Tessera on against off, records which
-Tessera nodes each plan has, and times both modes in alternating pairs.
-[`docs/benchmarks`](docs/benchmarks/README.md) keeps the summaries of full
-runs with their commit and machine, and the plans of the cases cited here.
-Two families, `scancost` and `joincost`, calibrate the planner's cost
-models rather than compare ([docs/costs.md](docs/costs.md)). The kernels' micro-benchmarks
-count instructions, cycles and branches on macOS
-([`crates/tessera-capi/benches`](crates/tessera-capi/benches/README.md)).
+An old partition becomes a Parquet file in one transaction, and the
+partitioned table goes on reading it:
 
-## Status
+```sql
+CREATE EXTENSION tessera_parquet;
+CREATE SERVER parquet FOREIGN DATA WRAPPER tessera_parquet;
 
-Tessera is under active development and is not ready for production use.
-It builds against PostgreSQL 18, 19 and master.
+BEGIN;
+LOCK TABLE events_2024_01 IN SHARE MODE;
+COPY events_2024_01 TO '/cold/events_2024_01.parquet' (FORMAT parquet);
+ALTER TABLE events DETACH PARTITION events_2024_01;
+CREATE FOREIGN TABLE events_2024_01_pq (LIKE events) SERVER parquet
+  OPTIONS (files '/cold/events_2024_01.parquet');
+ALTER TABLE events ATTACH PARTITION events_2024_01_pq
+  FOR VALUES FROM ('2024-01-01') TO ('2024-02-01');
+DROP TABLE events_2024_01;
+COMMIT;
+```
 
-## For extension developers
+A query over `events` then reads the heap partitions and the file in
+one batch plan, and pruning skips the file when the query does not
+need it. Know the limits first:
 
-- [Bridge](docs/bridge.md): the public C API, ownership rules, how a
-  server preloads the bridge and the modules, and an example of
-  independent producer and consumer modules.
-- [Node contract](docs/node.md): the node registry and what every batch
-  node must do; [writing a node](docs/writing-a-node.md) walks through one.
-- [Functions](docs/function.md) and [expressions](docs/expr.md): batch
-  implementations of PostgreSQL functions and how nodes evaluate
-  expressions through them.
-- [Runtime](docs/runtime.md): the static library a node links to build,
-  pass and serve batches.
-- [Nodes](docs/nodes.md): Tessera's own nodes, serial and parallel;
-  [table](docs/table.md) and [spill](docs/spill.md): the hash table of
-  joins and grouping, and how it goes to temporary files.
-- [Planning costs](docs/costs.md): how the planner prices Tessera's
-  paths against the core's, the models of each node's time, their
-  parameters and the families that calibrate them on a machine.
+- The cold partition is read-only: a write that reaches it fails, and
+  the parent can have no unique index.
+- The file lives outside the cluster: WAL, replicas and
+  `pg_basebackup` do not carry it. If the transaction rolls back, the
+  file stays and the partition is as it was.
+- Local files only, compressed with Snappy or not at all. Columns of
+  `numeric`, `uuid`, `jsonb` and arrays cannot be written yet.
 
-[How Tessera is tested](docs/testing.md) shows how to run the tests.
+The same wrapper reads other local Parquet files in place, of the
+codecs and types [docs/parquet.md](docs/parquet.md) lists.
+
+## Three questions
+
+### Will it crash?
+
+- **It behaves like a PostgreSQL node.** Memory follows `work_mem`,
+  with hash tables and sorts spilling to temporary files; cancel and
+  `statement_timeout` reach its loops; errors carry PostgreSQL's
+  codes, and a damaged temporary file raises one.
+- **The kernels are Rust.** Four of Tessera's crates forbid `unsafe`
+  code; the others keep it in a few modules: SIMD, the hash table, the
+  Snappy decoder, shared memory and the C boundary. Miri, which finds
+  undefined behavior as tests run, runs the tests of the hash table,
+  the decoder and the C boundary. A panic becomes a PostgreSQL error.
+- **Checked in CI:** over a hundred Kani proofs, each of a property for
+  every input up to a bound; a loom model, every order of the threads'
+  steps, of the shared hash table; property tests; and the SQL suites
+  under AddressSanitizer, with PostgreSQL patched so that ASan sees
+  every `palloc`'d chunk, and under Valgrind.
+
+### Are the answers right?
+
+- **Your data stays PostgreSQL's.** Tessera never writes to your
+  tables: writes and `FOR UPDATE` run in PostgreSQL's nodes. It reads
+  the same pages under the same snapshot, and PostgreSQL decides
+  which rows are visible, so a query sees what PostgreSQL's plan
+  would.
+- **Compared with PostgreSQL.** The regression suites run about a
+  thousand queries with Tessera on and off and require the same rows.
+  The runs under the sanitizers measure how much of the C and Rust
+  code the tests reach.
+- **Random queries.** Every push runs 3,000 generated queries with
+  Tessera on and off, and every night 20,000 more with a new seed.
+- **Fuzzing**, random inputs, of the regular-expression engine, the
+  hash table, the spill format and the Snappy decoder, every night.
+- **TPC-H answers** are checked against the published ones.
+
+The same rows do not always print the same: the last digits of a
+`double precision` sum depend on the order of its rows, in
+PostgreSQL's own parallel plans too. [How Tessera is
+tested](docs/testing.md) lists every check.
+
+### How fast is it?
+
+Each figure compares one server, one machine and the same data with
+`tessera.enable` on and off, unless it says otherwise. All were taken
+on an Apple M5 Pro, with the data in memory; none yet on an x86-64
+server.
+
+- **Heap tables**, 190 cases: filters and aggregates 1.5 to 5 times
+  faster, 3 typically; hash joins by integer keys 3 to 5, and 15 to
+  18 where the join prunes partitions by its keys; sorts by integers 2
+  to 4, by text 1.2 to 1.9; reads through indexes 1 to 3.5.
+  With two workers the gain is about two thirds of the serial one
+  ([run](docs/benchmarks/2026-10-01/README.md)).
+- **TPC-H-derived queries**, scale factor 1: the 20 that finish within
+  30 s are all faster, 1.1 to 3 times, 1.7 by the geometric mean; two
+  run out of time in both modes
+  ([run](docs/benchmarks/2026-10-02-tpch/README.md)).
+- **ClickBench over Parquet**: its 17 queries that read no strings,
+  over 10 M rows, run 1.2 to 30 times faster than PostgreSQL reading
+  the same files row by row, 8 by the geometric mean, serially; with
+  eight workers about 4, and one query slower
+  ([run](docs/benchmarks/2026-11-22-clickbench-stage2/README.md)).
+  Against pg_duckdb over all 43 queries and 100 M rows, one process
+  each: 1.19 times DuckDB's CPU cycles by the geometric mean, fewer on
+  14 queries
+  ([run](docs/benchmarks/2026-12-03-clickbench-equal-memory/README.md)).
+- **Slower:** a sort that feeds a window function, about 1.2 times;
+  planning, a few hundredths of a millisecond more.
+
+[docs/benchmarks](docs/benchmarks/README.md) lists every run, newest
+first, with its commit, machine and method.
+
+## What runs in batches
+
+What Tessera lacks, it leaves to PostgreSQL: a part of a plan to
+PostgreSQL's node, an expression to a call a row at a time inside the
+batch node. Only a Parquet column of a codec or a type the reader
+lacks fails the query that reads it.
+
+**batch**: a batch node computes it over 64 rows at once. **row**:
+PostgreSQL's own function computes it a row at a time, inside a batch
+node, so the plan stays in batches. **core**: PostgreSQL's own node.
+
+| What                                   | How   | Node                     |
+|----------------------------------------|-------|--------------------------|
+| Heap scans, by index and bitmap too    | batch | `TessHeapScan`           |
+| Parquet files                          | batch | `TessParquetScan`        |
+| Comparisons, arithmetic, `IN`, `CASE`  | batch | `TessFilter`             |
+| `LIKE`, `~`, `SIMILAR TO`              | batch | `TessFilter`             |
+| `regexp_like`, `_match`, `_replace`    | batch | `TessFilter`             |
+| `ILIKE`, `upper`, other functions      | row   | `TessFilter`             |
+| `count`, `sum`, `avg`, `min`, `max`    | batch | `TessAgg`                |
+| Other built-in aggregates              | row   | `TessAgg`                |
+| `GROUP BY`, `DISTINCT`                 | batch | `TessAgg`                |
+| Hash joins: inner, outer, semi, anti   | batch | `TessHashJoin`           |
+| `ORDER BY`, top-N                      | batch | `TessSort`               |
+| `LIMIT`                                | batch | `TessLimit`              |
+| Partitions, `UNION ALL`                | batch | `TessAppend`             |
+| Partitions pruned as the query runs    | batch | `TessAppend`             |
+| Partitions pruned by a join's keys     | batch | `TessHashJoin`           |
+| `UNION`, `INTERSECT`, `EXCEPT`         | batch | `TessAgg`                |
+| Parallel query                         | batch | `TessGather`, `TessSend` |
+| Parallel `ORDER BY`                    | batch | `TessGatherMerge`        |
+| Window functions, grouping sets        | core  |                          |
+| Ordered aggregates, `WITHIN GROUP`     | core  |                          |
+| Nested loop, merge and right semi join | core  |                          |
+| Top-N by a floating-point first key    | core  |                          |
+| `INSERT`, `UPDATE`, `DELETE`           | core  |                          |
+
+Types in batches: `smallint`, `integer`, `bigint`, `boolean`, `real`,
+`double precision`, `numeric`, `text`, `varchar`, `char(n)`, `date`,
+`timestamp` and `timestamptz`. [What stays with the
+core](docs/limitations.md) gives the details, and the suite
+`test/sql/coverage.sql` prints how each form runs.
+
+## Build on Tessera
+
+```
+  your extension    tessera_parquet    tessera_nodes    tessera_kernels
+        |                  |                 |                 |
+        +------------------+--------+--------+-----------------+
+                                    |
+                tessera, the bridge: one C API, registries
+                of nodes, batch functions and sources
+                                    |
+                        PostgreSQL, unpatched
+```
+
+`tessera_nodes` holds the base plan nodes, `tessera_kernels` the batch
+functions and their vector kernels in Rust, and `tessera_parquet`, an
+optional extension of its own, a source and nodes. Each reaches Tessera
+only through the bridge's C API, declared in `include/tessera/`, and
+`runtime/`, a static library that builds, passes and serves batches.
+
+To write your own, start with the [bridge](docs/bridge.md) and
+[writing a node](docs/writing-a-node.md); then the
+[node contract](docs/node.md), [functions](docs/function.md),
+[expressions](docs/expr.md), [sources](docs/source.md) and the
+[runtime](docs/runtime.md). How Tessera's own parts work:
+[nodes](docs/nodes.md), [hash table](docs/table.md),
+[spill](docs/spill.md), [costs](docs/costs.md).
+
+**Greengage.** Greengage 7 is an MPP fork of PostgreSQL 12. The custom
+scan support that Tessera's nodes need is merged into Greengage
+([#691](https://github.com/GreengageDB/greengage/pull/691)); its
+append-optimized tables wait for public scan methods
+([#695](https://github.com/GreengageDB/greengage/pull/695)). The port
+is not in this repository yet.
 
 ## Contributing
 
-Changes to Tessera beyond a small fix go through
+Changes beyond a small fix go through
 [OpenSpec](https://github.com/Fission-AI/OpenSpec): `openspec/specs/`
-says what each part promises and how it is built, and a piece of work
-starts as a change under `openspec/changes/`.
-[CONTRIBUTING.md](CONTRIBUTING.md) holds the setup and the rules of
-work, for people and coding agents alike.
+says what each part promises and how it is built.
+[CONTRIBUTING.md](CONTRIBUTING.md) holds the setup, the checks to run
+and the rules of work, for people and coding agents alike.
 
-## The name
+## License
 
-A tessera is one of the small tiles of an ancient mosaic: small,
-independently tested modules that together make a batch executor for
-PostgreSQL, in the spirit of DataFusion's composable engine.
+The PostgreSQL License: see [LICENSE](LICENSE).
