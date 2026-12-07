@@ -1,0 +1,602 @@
+@@ Q0 core
+                 QUERY PLAN                  
+---------------------------------------------
+ Finalize Aggregate
+   ->  Gather
+         Workers Planned: 7
+         ->  Partial Aggregate
+               ->  Parallel Seq Scan on hits
+(5 rows)
+
+@@ Q1 core
+                   QUERY PLAN                   
+------------------------------------------------
+ Finalize Aggregate
+   ->  Gather
+         Workers Planned: 7
+         ->  Partial Aggregate
+               ->  Parallel Seq Scan on hits
+                     Filter: (advengineid <> 0)
+(6 rows)
+
+@@ Q2 core
+                 QUERY PLAN                  
+---------------------------------------------
+ Finalize Aggregate
+   ->  Gather
+         Workers Planned: 7
+         ->  Partial Aggregate
+               ->  Parallel Seq Scan on hits
+(5 rows)
+
+@@ Q3 core
+                 QUERY PLAN                  
+---------------------------------------------
+ Finalize Aggregate
+   ->  Gather
+         Workers Planned: 7
+         ->  Partial Aggregate
+               ->  Parallel Seq Scan on hits
+(5 rows)
+
+@@ Q4 core
+                 QUERY PLAN                  
+---------------------------------------------
+ Aggregate
+   ->  Gather Merge
+         Workers Planned: 7
+         ->  Sort
+               Sort Key: userid
+               ->  Parallel Seq Scan on hits
+(6 rows)
+
+@@ Q5 core
+                 QUERY PLAN                  
+---------------------------------------------
+ Aggregate
+   ->  Gather Merge
+         Workers Planned: 7
+         ->  Sort
+               Sort Key: searchphrase
+               ->  Parallel Seq Scan on hits
+(6 rows)
+
+@@ Q6 core
+                 QUERY PLAN                  
+---------------------------------------------
+ Finalize Aggregate
+   ->  Gather
+         Workers Planned: 7
+         ->  Partial Aggregate
+               ->  Parallel Seq Scan on hits
+(5 rows)
+
+@@ Q7 core
+                         QUERY PLAN                         
+------------------------------------------------------------
+ Sort
+   Sort Key: (count(*)) DESC
+   ->  Finalize GroupAggregate
+         Group Key: advengineid
+         ->  Gather Merge
+               Workers Planned: 7
+               ->  Partial GroupAggregate
+                     Group Key: advengineid
+                     ->  Sort
+                           Sort Key: advengineid
+                           ->  Parallel Seq Scan on hits
+                                 Filter: (advengineid <> 0)
+(12 rows)
+
+@@ Q8 core
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  GroupAggregate
+               Group Key: regionid
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: regionid, userid
+                           ->  Parallel Seq Scan on hits
+(10 rows)
+
+@@ Q9 core
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  GroupAggregate
+               Group Key: regionid
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: regionid, userid
+                           ->  Parallel Seq Scan on hits
+(10 rows)
+
+@@ Q10 core
+                               QUERY PLAN                               
+------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  GroupAggregate
+               Group Key: mobilephonemodel
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: mobilephonemodel, userid
+                           ->  Parallel Seq Scan on hits
+                                 Filter: (mobilephonemodel <> ''::text)
+(11 rows)
+
+@@ Q11 core
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  GroupAggregate
+               Group Key: mobilephone, mobilephonemodel
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: mobilephone, mobilephonemodel, userid
+                           ->  Parallel Seq Scan on hits
+                                 Filter: (mobilephonemodel <> ''::text)
+(11 rows)
+
+@@ Q12 core
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize GroupAggregate
+               Group Key: searchphrase
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: searchphrase
+                           ->  Partial HashAggregate
+                                 Group Key: searchphrase
+                                 ->  Parallel Seq Scan on hits
+                                       Filter: (searchphrase <> ''::text)
+(13 rows)
+
+@@ Q13 core
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(DISTINCT userid)) DESC
+         ->  GroupAggregate
+               Group Key: searchphrase
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: searchphrase, userid
+                           ->  Parallel Seq Scan on hits
+                                 Filter: (searchphrase <> ''::text)
+(11 rows)
+
+@@ Q14 core
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize HashAggregate
+               Group Key: searchengineid, searchphrase
+               ->  Gather
+                     Workers Planned: 7
+                     ->  Partial HashAggregate
+                           Group Key: searchengineid, searchphrase
+                           ->  Parallel Seq Scan on hits
+                                 Filter: (searchphrase <> ''::text)
+(11 rows)
+
+@@ Q15 core
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize HashAggregate
+               Group Key: userid
+               ->  Gather
+                     Workers Planned: 7
+                     ->  Partial HashAggregate
+                           Group Key: userid
+                           ->  Parallel Seq Scan on hits
+(10 rows)
+
+@@ Q16 core
+                  QUERY PLAN                   
+-----------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  HashAggregate
+               Group Key: userid, searchphrase
+               ->  Seq Scan on hits
+(6 rows)
+
+@@ Q17 core
+                        QUERY PLAN                         
+-----------------------------------------------------------
+ Limit
+   ->  Finalize GroupAggregate
+         Group Key: userid, searchphrase
+         ->  Gather Merge
+               Workers Planned: 7
+               ->  Sort
+                     Sort Key: userid, searchphrase
+                     ->  Partial HashAggregate
+                           Group Key: userid, searchphrase
+                           ->  Parallel Seq Scan on hits
+(10 rows)
+
+@@ Q18 core
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  HashAggregate
+               Group Key: userid, EXTRACT(minute FROM eventtime), searchphrase
+               ->  Seq Scan on hits
+(6 rows)
+
+@@ Q19 core
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Gather
+   Workers Planned: 7
+   ->  Parallel Seq Scan on hits
+         Filter: (userid = '435090932899640449'::bigint)
+(4 rows)
+
+@@ Q20 core
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather
+         Workers Planned: 7
+         ->  Partial Aggregate
+               ->  Parallel Seq Scan on hits
+                     Filter: (url ~~ '%google%'::text)
+(6 rows)
+
+@@ Q21 core
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize GroupAggregate
+               Group Key: searchphrase
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Partial GroupAggregate
+                           Group Key: searchphrase
+                           ->  Sort
+                                 Sort Key: searchphrase
+                                 ->  Parallel Seq Scan on hits
+                                       Filter: ((url ~~ '%google%'::text) AND (searchphrase <> ''::text))
+(13 rows)
+
+@@ Q22 core
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  GroupAggregate
+               Group Key: searchphrase
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: searchphrase, userid
+                           ->  Parallel Seq Scan on hits
+                                 Filter: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+(11 rows)
+
+@@ Q23 core
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: eventtime
+         ->  Gather
+               Workers Planned: 7
+               ->  Parallel Seq Scan on hits
+                     Filter: (url ~~ '%google%'::text)
+(7 rows)
+
+@@ Q24 core
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Limit
+   ->  Gather Merge
+         Workers Planned: 7
+         ->  Sort
+               Sort Key: eventtime
+               ->  Parallel Seq Scan on hits
+                     Filter: (searchphrase <> ''::text)
+(7 rows)
+
+@@ Q25 core
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Limit
+   ->  Gather Merge
+         Workers Planned: 7
+         ->  Sort
+               Sort Key: searchphrase
+               ->  Parallel Seq Scan on hits
+                     Filter: (searchphrase <> ''::text)
+(7 rows)
+
+@@ Q26 core
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Limit
+   ->  Gather Merge
+         Workers Planned: 7
+         ->  Sort
+               Sort Key: eventtime, searchphrase
+               ->  Parallel Seq Scan on hits
+                     Filter: (searchphrase <> ''::text)
+(7 rows)
+
+@@ Q27 core
+                           QUERY PLAN                            
+-----------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (avg(length(url))) DESC
+         ->  Finalize GroupAggregate
+               Group Key: counterid
+               Filter: (count(*) > 100000)
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: counterid
+                           ->  Partial HashAggregate
+                                 Group Key: counterid
+                                 ->  Parallel Seq Scan on hits
+                                       Filter: (url <> ''::text)
+(14 rows)
+
+@@ Q28 core
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (avg(length(referer))) DESC
+         ->  Finalize GroupAggregate
+               Group Key: (regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text))
+               Filter: (count(*) > 100000)
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: (regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text))
+                           ->  Partial HashAggregate
+                                 Group Key: regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text)
+                                 ->  Parallel Seq Scan on hits
+                                       Filter: (referer <> ''::text)
+(14 rows)
+
+@@ Q29 core
+                 QUERY PLAN                  
+---------------------------------------------
+ Finalize Aggregate
+   ->  Gather
+         Workers Planned: 7
+         ->  Partial Aggregate
+               ->  Parallel Seq Scan on hits
+(5 rows)
+
+@@ Q30 core
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  HashAggregate
+               Group Key: searchengineid, clientip
+               ->  Seq Scan on hits
+                     Filter: (searchphrase <> ''::text)
+(7 rows)
+
+@@ Q31 core
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  GroupAggregate
+               Group Key: watchid, clientip
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: watchid, clientip
+                           ->  Parallel Seq Scan on hits
+                                 Filter: (searchphrase <> ''::text)
+(11 rows)
+
+@@ Q32 core
+                 QUERY PLAN                 
+--------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  HashAggregate
+               Group Key: watchid, clientip
+               ->  Seq Scan on hits
+(6 rows)
+
+@@ Q33 core
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize HashAggregate
+               Group Key: url
+               ->  Gather
+                     Workers Planned: 7
+                     ->  Partial HashAggregate
+                           Group Key: url
+                           ->  Parallel Seq Scan on hits
+(10 rows)
+
+@@ Q34 core
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize HashAggregate
+               Group Key: url
+               ->  Gather
+                     Workers Planned: 7
+                     ->  Partial HashAggregate
+                           Group Key: url
+                           ->  Parallel Seq Scan on hits
+(10 rows)
+
+@@ Q35 core
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize HashAggregate
+               Group Key: clientip, ((clientip - 1)), ((clientip - 2)), ((clientip - 3))
+               ->  Gather
+                     Workers Planned: 7
+                     ->  Partial HashAggregate
+                           Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+                           ->  Parallel Seq Scan on hits
+(10 rows)
+
+@@ Q36 core
+                                                                                                   QUERY PLAN                                                                                                   
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize GroupAggregate
+               Group Key: url
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Partial GroupAggregate
+                           Group Key: url
+                           ->  Sort
+                                 Sort Key: url
+                                 ->  Parallel Seq Scan on hits
+                                       Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (url <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+(13 rows)
+
+@@ Q37 core
+                                                                                                    QUERY PLAN                                                                                                    
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize GroupAggregate
+               Group Key: title
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Partial GroupAggregate
+                           Group Key: title
+                           ->  Sort
+                                 Sort Key: title
+                                 ->  Parallel Seq Scan on hits
+                                       Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (title <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+(13 rows)
+
+@@ Q38 core
+                                                                                            QUERY PLAN                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  GroupAggregate
+               Group Key: url
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: url
+                           ->  Parallel Seq Scan on hits
+                                 Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (islink <> 0) AND (counterid = 62) AND (isrefresh = 0) AND (isdownload = 0))
+(11 rows)
+
+@@ Q39 core
+                                                                             QUERY PLAN                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  HashAggregate
+               Group Key: traficsourceid, searchengineid, advengineid, (CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END), url
+               ->  Gather
+                     Workers Planned: 7
+                     ->  Parallel Seq Scan on hits
+                           Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0))
+(9 rows)
+
+@@ Q40 core
+                                                                                                                             QUERY PLAN                                                                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  Finalize GroupAggregate
+               Group Key: urlhash, eventdate
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Partial GroupAggregate
+                           Group Key: urlhash, eventdate
+                           ->  Sort
+                                 Sort Key: urlhash, eventdate
+                                 ->  Parallel Seq Scan on hits
+                                       Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (traficsourceid = ANY ('{-1,6}'::integer[])) AND (counterid = 62) AND (isrefresh = 0) AND (refererhash = '3594120000172545465'::bigint))
+(13 rows)
+
+@@ Q41 core
+                                                                                                            QUERY PLAN                                                                                                            
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: (count(*)) DESC
+         ->  GroupAggregate
+               Group Key: windowclientwidth, windowclientheight
+               ->  Gather Merge
+                     Workers Planned: 7
+                     ->  Sort
+                           Sort Key: windowclientwidth, windowclientheight
+                           ->  Parallel Seq Scan on hits
+                                 Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0) AND (urlhash = '2868770270353813622'::bigint))
+(11 rows)
+
+@@ Q42 core
+                                                                                  QUERY PLAN                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  GroupAggregate
+         Group Key: (date_trunc('minute'::text, eventtime))
+         ->  Gather Merge
+               Workers Planned: 7
+               ->  Sort
+                     Sort Key: (date_trunc('minute'::text, eventtime))
+                     ->  Parallel Seq Scan on hits
+                           Filter: ((eventdate >= '2013-07-14'::date) AND (eventdate <= '2013-07-15'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0))
+(9 rows)
+

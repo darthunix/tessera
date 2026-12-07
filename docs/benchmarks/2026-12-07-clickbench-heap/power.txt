@@ -1,0 +1,42 @@
+== 11:25:26 try 1, core
+Now drawing from 'AC Power'
+ %CPU COMM
+ 16.0 claude bg-spare
+ 11.3 claude
+  8.3 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+  3.6 /opt/homebrew/bin/qemu-system-x86_64
+== 11:26:09 try 1, tessera
+Now drawing from 'AC Power'
+ %CPU COMM
+ 50.8 postgres: io worker 0
+ 49.4 claude
+ 42.1 postgres: io worker 1
+ 35.4 postgres: io worker 2
+== 11:26:32 tries 2..6, queries 0..15
+Now drawing from 'AC Power'
+ %CPU COMM
+ 46.6 postgres: io worker 0
+ 41.2 postgres: io worker 1
+ 36.8 postgres: io worker 2
+ 33.7 postgres: io worker 3
+== 11:28:10 tries 2..6, queries 16..31
+Now drawing from 'AC Power'
+ %CPU COMM
+ 16.2 postgres: io worker 0
+ 14.1 postgres: io worker 1
+ 12.7 postgres: io worker 2
+ 11.5 postgres: io worker 3
+== 11:30:16 tries 2..6, queries 32..42
+Now drawing from 'AC Power'
+ %CPU COMM
+  7.2 /opt/homebrew/bin/qemu-system-x86_64
+  2.9 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd
+  2.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+  2.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 11:32:05 end
+Now drawing from 'AC Power'
+ %CPU COMM
+  4.9 /opt/homebrew/bin/qemu-system-x86_64
+  4.6 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+  3.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  3.1 claude

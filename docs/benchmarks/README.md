@@ -7,6 +7,13 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-07, ClickBench over a heap table against the
+  core](2026-12-07-clickbench-heap/README.md): the 43 queries over 10 M
+  rows of `hits` in a heap in memory, ClickBench's parallel settings
+  for PostgreSQL, `tessera.enable` on against off, the medians of five
+  readings; 0.668 of the core's time by the geometric mean, 21.1 s
+  against 42.8 s in all, faster on 40 queries, 2.1 to 6.3 times on
+  seven, Q10 1.08 slower; Apple M5 Pro, PostgreSQL 19rc2.
 - [2026-12-06, `COPY ... TO` a Parquet file in parallel,
   `parquet-copy-parallel`](2026-12-06-parquet-copy-parallel/README.md):
   the family `copy` with workers, four tables of 285 to 920 MB and one
