@@ -835,7 +835,7 @@ numeric_constant(Node *node, Datum *value)
 
 /* The digits before the point, at least one, and after it of a finite numeric. */
 static void
-numeric_digits(Datum value, int *before, int *after)
+numeric_digit_counts(Datum value, int *before, int *after)
 {
 	const char *text = DatumGetCString(DirectFunctionCall1(numeric_out, value));
 	const char *point;
@@ -970,7 +970,7 @@ fold_form(PlannerInfo *root, Node *node, FoldForm *form)
 		int			after = 0;
 
 		if (step != FOLD_NEGATE)
-			numeric_digits(decimal, &before, &after);
+			numeric_digit_counts(decimal, &before, &after);
 		/*
 		 * The bounds first: a and b have no more digits than the step's
 		 * values, and an arithmetic past the format would raise an error
@@ -1092,7 +1092,7 @@ fold_constant_form(Node *node, FoldForm *form)
 		return false;
 	form->numeric = true;
 	form->a_numeric = NumericGetDatum(int64_to_numeric(0));
-	numeric_digits(form->b_numeric, &form->digits, &form->scale);
+	numeric_digit_counts(form->b_numeric, &form->digits, &form->scale);
 	return true;
 }
 
@@ -1120,8 +1120,8 @@ fold_sum_bounded(const FoldForm *form)
 
 	if (!form->numeric)
 		return true;
-	numeric_digits(form->a_numeric, &a_before, &a_after);
-	numeric_digits(form->b_numeric, &b_before, &b_after);
+	numeric_digit_counts(form->a_numeric, &a_before, &a_after);
+	numeric_digit_counts(form->b_numeric, &b_before, &b_after);
 	return a_before + form->e_digits + FOLD_COUNT_DIGITS + 1 <= FOLD_NUMERIC_DIGITS &&
 		b_before + FOLD_COUNT_DIGITS + 1 <= FOLD_NUMERIC_DIGITS &&
 		a_after + form->e_scale <= FOLD_NUMERIC_SCALE && b_after <= FOLD_NUMERIC_SCALE;
@@ -1240,8 +1240,10 @@ fold_state(Oid aggfnoid, Node *argument, Expr *filter, bool distinct)
 		agg->aggfilter = copyObject(filter);
 		agg->aggkind = AGGKIND_NORMAL;
 		agg->aggsplit = AGGSPLIT_SIMPLE;
+#if TESS_PG_MAJOR >= 14
 		agg->aggno = -1;
 		agg->aggtransno = -1;
+#endif
 		agg->location = -1;
 		return agg;
 	}
@@ -1267,8 +1269,10 @@ fold_state(Oid aggfnoid, Node *argument, Expr *filter, bool distinct)
 	agg->aggfilter = copyObject(filter);
 	agg->aggkind = AGGKIND_NORMAL;
 	agg->aggsplit = AGGSPLIT_SIMPLE;
+#if TESS_PG_MAJOR >= 14
 	agg->aggno = -1;
 	agg->aggtransno = -1;
+#endif
 	agg->location = -1;
 	return agg;
 }
@@ -2766,7 +2770,7 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 				list_length(keys) > TESS_TABLE_MAX_KEYS ||
 				!collect_aggregates((Node *) top->path.pathtarget->exprs, keys, &tlist) ||
 				list_length(tlist) == list_length(keys) ||
-				list_length(tlist) - list_length(keys) > AGG_MAX_GROUPED)
+				!states_fit(tlist, list_length(keys), false))
 				continue;
 			below = tess_dedup_stages(root, top->subpath);
 			if (below == NULL || below == top->subpath)
@@ -2793,7 +2797,7 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 			if (partial->aggsplit != (AGGSPLIT_INITIAL_SERIAL | AGGSPLITOP_DEDUPLICATED) ||
 				(!IsA(partial->subpath, AggPath) && !IsA(partial->subpath, CdbMotionPath)) ||
 				!collect_aggregates((Node *) top->path.pathtarget->exprs, NIL, &tlist) ||
-				tlist == NIL || list_length(tlist) > AGG_MAX_GROUPED)
+				tlist == NIL || !states_fit(tlist, 0, false))
 				continue;
 			below = tess_dedup_stages(root, partial->subpath);
 			if (below == NULL || below == partial->subpath)
@@ -3022,8 +3026,10 @@ setop_count(bool side)
 	agg->aggkind = AGGKIND_NORMAL;
 	agg->aggsplit = AGGSPLIT_SIMPLE;
 #if TESS_PG_MAJOR >= 14
+#if TESS_PG_MAJOR >= 14
 	agg->aggno = -1;
 	agg->aggtransno = -1;
+#endif
 #endif
 	agg->location = -1;
 	if (side)

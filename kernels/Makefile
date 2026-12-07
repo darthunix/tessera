@@ -4,6 +4,11 @@ PG_CPPFLAGS = -I$(srcdir)/../include $(TESS_HOST_CPPFLAGS)
 
 PG_CONFIG ?= pg_config
 include ../host.mk
+ifeq ($(shell test $(TESS_PG_MAJOR) -lt 18 && echo 1),1)
+# The regular expressions take their cases from PostgreSQL 18's
+# common/unicode_case.h: an older core computes them itself.
+OBJS := $(filter-out regexp.o,$(OBJS))
+endif
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
 
