@@ -1045,10 +1045,58 @@ forecast of its contract.
   a forecast a change shows wrong, on the evidence above: the item's
   words now say that a compiled value keeps the ranges of the classes
   its pattern names as its meaning, and nothing of them as facts of a
-  collation. The maintainer confirms the correction with the third
-  sign. The same change departs from the forecast later, in how the
-  crate builds its backward automata, which its own task diagnoses
-  here.
+  collation. The maintainer read the third sign as the pattern's
+  meaning, not as a fact of a collation kept, so that the boundary has
+  not worn by it, and confirmed the correction, on 2026-12-06. The same
+  change departs from the forecast later, in how the crate builds its
+  backward automata: the fifth departure, which calls for the diagnosis,
+  as said above; its task of the measure made it first. The boundary has
+  not worn. The nondeterministic automaton of each walk backward is
+  built first without `shrink`, and built again with it where it stays
+  within a bound of 192 KiB, so that a class of Unicode's size read
+  backward fits its share of building, where a larger one is built as
+  before, as shrinking it costs more than the refusal it mostly ends in;
+  and a pattern that names a class is refused as past a limit, at 0,
+  before any automaton is built, where its measure, its size with each
+  class weighed by the automaton it makes, passes the limit `Regex::new`
+  documents, which the gate of the change set on PostgreSQL's classes.
+  The parser keeps the measure, as it keeps the size. The item of flags
+  names the building of the automata only where a flag changes what a
+  form matches, so the building is a departure; the measure, in the
+  parser, is not. No public item is added or changed: the refusal is a
+  `RefusalKind::Limit` at 0, as those of size and of memory are, and the
+  limit joins those `Regex::new` lists. Neither names a caller's use:
+  the bound and the limit are the crate's own, set by its own bound of
+  time, about a tenth of a second for a compiling or a refusal, which
+  `Regex::new` documents, over the classes PostgreSQL gives, which any
+  caller that wants PostgreSQL's answers gives too; they name no word of
+  64 rows, cache, use of a pattern or shape of the C API. Their bounds
+  of memory hold for any caller's ranges; the time was set on
+  PostgreSQL's three sets of classes alone, and a caller's class of
+  characters of four bytes scattered apart makes up to some four states
+  a sequence of UTF-8, against some 1.7 for `\w`, so it may compile
+  slower within the same bounds, as `Regex::new` says. The measure
+  weighs the characters a pattern's classes hold, whatever gave them,
+  and applies to every pattern that names a class, the four fixed ones
+  among them. None of the three signs shows: no function of a caller is
+  called while compiling; no bound of a caller's is in the crate's
+  types, as the bound and the limit are private constants and `Classes`
+  still takes a class of any number of ranges; and a compiled pattern
+  keeps what it kept, its parsed pattern and automata of the same
+  language, smaller where shrunk, and nothing of `Classes`. The forecast
+  missed as its item of facts of a collation took the forms those facts
+  make to leave the automata as they are, as the folded `[aA]` of the
+  cases did. The classes make the same form, a bracket expression, but
+  of hundreds of ranges of Unicode, and the crate's bounds of building,
+  which keep a compiling within its tenth of a second, bite on that
+  size, not on the form. So the change in the building answers the size
+  of what a caller gives, inside the crate and within its own bounds,
+  and crosses nothing between the crate and its callers. At the close
+  the item of facts of a collation names the building of the automata
+  backward and the measure of a pattern, where the classes a caller
+  gives make its bracket expressions large. A sixth departure, or a
+  bound or a limit of the building set by a caller's use rather than by
+  the crate's tenth of a second, calls for the diagnosis again.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
 - **Size:** small.

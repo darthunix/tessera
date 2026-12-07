@@ -5,8 +5,13 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
+use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
+use regex_syntax::utf8::Utf8Sequences;
+
+use crate::automata::{MEMORY, NOTES, Way, hir, nfa, shrunk};
 use crate::parse::{
-    MAX_CHARS, MAX_RANGES, MAX_SIZE, Node, Parsed, parse, parse_with, parse_without_groups,
+    MAX_CHARS, MAX_MEASURE, MAX_RANGES, MAX_SIZE, Node, PAST_MEASURE, Parsed, parse,
+    parse_unmeasured, parse_with, parse_without_groups,
 };
 use crate::properties::{ascii, c_classes, given, rows, simple, turkish};
 use crate::tree::{Tree, tree};
@@ -14,6 +19,13 @@ use crate::{Cases, Class, Classes, Options, Refusal, RefusalKind, Regex, Replace
 
 fn refused(pattern: &str) -> Refusal {
     match Regex::new(pattern) {
+        Ok(_) => panic!("{pattern:?} was taken"),
+        Err(refusal) => refusal,
+    }
+}
+
+fn refused_with(pattern: &str, options: Options<'_>) -> Refusal {
+    match Regex::with_options(pattern, options) {
         Ok(_) => panic!("{pattern:?} was taken"),
         Err(refusal) => refusal,
     }
@@ -464,11 +476,13 @@ fn limits() {
         (RefusalKind::Limit, 0, PAST_MEMORY)
     );
     assert!(Regex::new("^(?:(?:a|b?){30}){30}").is_ok());
-    // Many groups, many automata, each with a small share: 24 groups of
-    // `(.+)` joined by `/` are taken, 25 refused.
-    let joined = |count| vec!["(.+)"; count].join("/");
-    assert!(Regex::new(&joined(24)).is_ok());
-    let refusal = refused(&joined(25));
+    // Many groups, many automata, each with a small share: 21 groups of
+    // `(.+.)` joined by `/` are taken, 22 refused. Groups of `(.+)`, whose
+    // automata backward are built shrunk, are taken up to the limit of
+    // groups.
+    let joined = |count| vec!["(.+.)"; count].join("/");
+    assert!(Regex::new(&joined(21)).is_ok());
+    let refusal = refused(&joined(22));
     assert_eq!(
         (refusal.kind(), refusal.place(), refusal.reason()),
         (RefusalKind::Limit, 0, PAST_MEMORY)
@@ -567,9 +581,9 @@ fn limits_without_groups() {
     }
     assert!(Regex::new_without_groups("(a|b)*a(a|b){10}").is_ok());
     // Two automata at most, each with a larger share of the building:
-    // 25 groups of `(.+)` joined by `/`, which `Regex::new` refuses, are
+    // 22 groups of `(.+.)` joined by `/`, which `Regex::new` refuses, are
     // taken.
-    let joined = vec!["(.+)"; 25].join("/");
+    let joined = vec!["(.+.)"; 22].join("/");
     assert_eq!(verdict(refused(&joined)).2, PAST_MEMORY);
     assert!(Regex::new_without_groups(&joined).is_ok());
     // With both anchors, the automaton of the whole pattern checks the
@@ -1645,7 +1659,12 @@ fn spaced(from: u32, count: u32) -> Vec<(char, char)> {
 /// limit is taken, and one past it refused as past a limit, at the class
 /// whose ranges pass it, alone or joined with those before them, or at
 /// the bracket expression whose other members do; ranges that a bracket
-/// expression joins count once.
+/// expression joins count once. Each range weighs one sequence of UTF-8
+/// at least, so a pattern that names a class reaches the limit within
+/// the measure only where the ranges weigh nothing or join: under `{0}`,
+/// or a class and its complement in one bracket expression; read so, it
+/// is taken within the memory `Regex::memory_usage` documents. Read once,
+/// it is refused by the measure.
 #[test]
 fn the_limit_of_ranges() {
     let limit = |place| (RefusalKind::Limit, place, "ranges past 16 384");
@@ -1682,40 +1701,44 @@ fn the_limit_of_ranges() {
                     .expect_err("refused"),
             )
         };
-        let regex = taken(r"^\d$", classes(&at_most, &[]));
-        assert_eq!(found_in(&regex, "\u{17ffe}").0, Some(0..4));
+        let regex = taken(r"^x\d{0}$", classes(&at_most, &[]));
+        assert_eq!(found_in(&regex, "x").0, Some(0..1));
         assert!(regex.memory_usage() <= 5 << 20, "{}", regex.memory_usage());
+        assert_eq!(
+            refused(r"^\d$", classes(&at_most, &[])),
+            (RefusalKind::Limit, 0, PAST_MEASURE)
+        );
         assert_eq!(refused(r"^\d$", classes(&past, &[])), limit(1));
         assert_eq!(refused(r"x[\d]", classes(&past, &[])), limit(2));
         assert_eq!(refused("x[a[:digit:]]", classes(&past, &[])), limit(3));
         // A complement holds one range more at most.
-        taken(r"^\D$", classes(&less, &[]));
+        taken(r"^x\D{0}$", classes(&less, &[]));
         assert_eq!(refused(r"\D", classes(&at_most, &[])), limit(0));
         assert_eq!(refused(r"x[a\D]", classes(&at_most, &[])), limit(3));
         // `word` counts `_` beside `alnum`, before they are read, even
         // where `alnum` holds it and the join would hold the limit.
-        taken(r"^\w$", alnum(&less));
+        taken(r"^x\w{0}$", alnum(&less));
         assert_eq!(refused(r"^\w$", alnum(&at_most)), limit(1));
         assert_eq!(refused(r"^\w$", alnum(&with_underscore)), limit(1));
         assert_eq!(refused("^[[:word:]]$", alnum(&with_underscore)), limit(2));
-        taken("^[[:alnum:]]$", alnum(&with_underscore));
+        taken("^x[[:alnum:]]{0}$", alnum(&with_underscore));
         // Two classes: apart, and in a bracket expression joined after
         // each, refused at the one that passes the limit.
-        taken(r"^\d\s$", classes(&half, &other_half));
+        taken(r"^x\d{0}\s{0}$", classes(&half, &other_half));
         assert_eq!(refused(r"^\d\s$", classes(&half, &half_past)), limit(3));
-        taken(r"^[\d\s]$", classes(&half, &other_half));
+        taken(r"^x[\d\s]{0}$", classes(&half, &other_half));
         assert_eq!(refused(r"^[\d\s]$", classes(&half, &half_past)), limit(4));
         // The same class twice in a bracket expression counts once, and
         // twice apart.
-        taken(r"^[\d\d]$", classes(&at_most, &[]));
+        taken(r"^x[\d\d]{0}$", classes(&at_most, &[]));
         assert_eq!(refused(r"\d|\d", classes(&half_past, &[])), limit(3));
         // A class and its complement join into one range.
         taken(r"^[\d\D]$", classes(&less, &[]));
         // The other members of a bracket expression, at its end.
-        taken(r"^\s[a]$", classes(&[], &less));
+        taken(r"^x\s{0}[a]$", classes(&[], &less));
         assert_eq!(refused(r"^\s[a]$", classes(&[], &at_most)), limit(3));
         // Folded, `a` is `a` and `A`: one range past the limit.
-        taken(r"^[a\d]$", classes(&with_a, &[]));
+        taken(r"^x[a\d]{0}$", classes(&with_a, &[]));
         let folded = classes(&with_a, &[]).case_insensitive(cases);
         assert_eq!(refused(r"^[a\d]$", folded), limit(3));
         // Today's patterns, of 1 000 characters, come nowhere near.
@@ -1870,19 +1893,282 @@ fn captured(node: &Node) -> u32 {
     }
 }
 
-/// The measure of a pattern the design of the classes defines: its size
-/// as the limit of size counts it, but a class or a bracket expression
-/// counts its ranges, one where it has none.
-fn measure(node: &Node) -> u64 {
+/// The measure of a pattern that names a class, by classes of Unicode's
+/// size, those PostgreSQL gives: its size with each class weighing the
+/// sequences of UTF-8 bytes it compiles to and `+`, `*` and `{n,}` the
+/// copies their automaton holds, its copies counted wherever they stand,
+/// and refused past its limit at 0, once the whole pattern is read and
+/// before any automaton; at the limit, taken.
+#[test]
+fn the_measure_of_classes() {
+    let past = (RefusalKind::Limit, 0, PAST_MEASURE);
+    for collation in ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"] {
+        let classes = classes_of(collation);
+        let given = Classes::new()
+            .with(Class::Alnum, &classes["alnum"])
+            .and_then(|given| given.with(Class::Digit, &classes["digit"]))
+            .expect("ascending and apart");
+        let options = Options::new().classes(given);
+        let measure = |pattern: &str| {
+            let (parsed, named) = parse_unmeasured(pattern, options).expect("read");
+            assert!(named, "{pattern:?}");
+            parsed.node.measure()
+        };
+        let word = joined(&classes["alnum"], &[('_', '_')]);
+        let (w, d) = (measure(r"\w"), measure(r"\d"));
+        // Some 900 sequences of UTF-8 for some 750 ranges.
+        assert!(w > word.len() as u64, "{collation}");
+        // Eight copies of `\w`, however written, and twelve.
+        for pattern in [
+            r"\w{1,8}$",
+            r"\w{1,4}\w{0,4}$",
+            r"\w\w?\w?\w?\w?\w?\w?\w?$",
+            r"\w\w\w\w\w\w\w\w$",
+            r"\w{1,8}",
+        ] {
+            assert_eq!(measure(pattern), 8 * w, "{collation} {pattern:?}");
+            assert_eq!(verdict(refused_with(pattern, options)), past, "{pattern:?}");
+        }
+        assert_eq!(measure(r"\w{1,6}\w{1,6}$"), 12 * w);
+        // `+`, `*` and `{2,}` count the copies their automaton holds; the
+        // branches of `|` add up, an overlap twice.
+        assert_eq!(measure(r"\w+"), w);
+        assert_eq!(measure(r"\w*"), w);
+        assert_eq!(measure(r"\w{2,}"), 2 * w);
+        assert_eq!(measure(r"(?:\w|\d)"), w + d);
+        // Five copies are within the limit, and read; six past it.
+        assert!(5 * w <= MAX_MEASURE && 6 * w > MAX_MEASURE, "{collation}");
+        assert!(parse_with(r"\w{1,5}$", options).is_ok(), "{collation}");
+        assert_eq!(verdict(refused_with(r"\w{1,6}$", options)), past);
+        // The class of words cut in seven branches, as `regex-syntax` joins
+        // them back, measures what the class measures.
+        let cut = Node::Group {
+            capture: None,
+            node: Box::new(Node::Alt(
+                word.chunks(word.len().div_ceil(7))
+                    .map(|ranges| Node::Class {
+                        ranges: ranges.to_vec(),
+                        negated: false,
+                    })
+                    .collect(),
+            )),
+        };
+        assert_eq!(repeat(cut, 1, Some(8)).measure(), 8 * w);
+    }
+    // The classes of `C` are of ASCII: `\w` of 4 sequences.
+    let c = c_classes();
+    let options = Options::new().classes(given(&c));
+    let (parsed, _) = parse_unmeasured(r"\w{1,20}$", options).expect("read");
+    assert_eq!(parsed.node.measure(), 80);
+    assert!(parse_with(r"\w{1,20}$", options).is_ok());
+    // At the limit, `\d` of one sequence 5 000 times, taken; one more,
+    // refused.
+    let at_the_limit = r"^(?:\d{250}){20}";
+    let (parsed, _) = parse_unmeasured(at_the_limit, options).expect("read");
+    assert_eq!(parsed.node.measure(), MAX_MEASURE);
+    assert!(Regex::with_options(at_the_limit, options).is_ok());
+    let one_more = format!(r"{at_the_limit}\d");
+    assert_eq!(verdict(refused_with(&one_more, options)), past);
+}
+
+/// The measure is met last: a pattern that names a class past both the
+/// size and the measure is refused for its size, and one past the measure
+/// with a form not taken after it for the form, where it is.
+#[test]
+fn the_measure_is_met_last() {
+    let c = c_classes();
+    let options = Options::new().classes(given(&c));
+    assert_eq!(
+        verdict(refused_with(r"(?:\d{100}){101}", options)),
+        (RefusalKind::Limit, 0, "a size past 10 000")
+    );
+    assert_eq!(
+        verdict(refused_with(r"(?:\d{250}){21}", options)),
+        (RefusalKind::Limit, 0, PAST_MEASURE)
+    );
+    let refusal = refused_with(r"(?:\d{250}){21}a**", options);
+    assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 17));
+}
+
+/// A pattern that names no class keeps the limit of size alone, whatever
+/// its measure: one of size 10 000 whose bracket expressions hold two
+/// ranges is taken, and so is one whose letters, read without regard to
+/// case, are classes of two ranges; the same pattern naming one of the
+/// fixed classes, which `Regex::new` takes, is refused by the measure.
+#[test]
+fn the_measure_of_a_pattern_naming_no_class() {
+    let two = "^(?:[ac]{100}){100}";
+    let (parsed, named) = parse_unmeasured(two, Options::new()).expect("read");
+    assert!(!named);
+    assert_eq!(
+        (parsed.node.size(), parsed.node.measure()),
+        (MAX_SIZE, 2 * MAX_SIZE)
+    );
+    assert!(Regex::new(two).is_ok());
+    let rows = rows("", ascii);
+    let cases = Cases::new(&rows).expect("ascending");
+    let folded = Options::new().case_insensitive(cases);
+    let (parsed, named) = parse_unmeasured("^(?:a{100}){100}", folded).expect("read");
+    assert!(!named);
+    assert_eq!(parsed.node.measure(), 2 * MAX_SIZE);
+    assert!(parse_with("^(?:a{100}){100}", folded).is_ok());
+    for named in ["^(?:[[:xdigit:]]{100}){100}", "^(?:[a[:blank:]]{100}){100}"] {
+        assert_eq!(
+            verdict(refused(named)),
+            (RefusalKind::Limit, 0, PAST_MEASURE),
+            "{named:?}"
+        );
+    }
+}
+
+/// The weighings of the measure: a class by its ranges or by the
+/// sequences of UTF-8 bytes it compiles to, its complement's where it is
+/// negated, and `+`, `*` and `{n,}` as the size counts them or as the
+/// copies their automaton holds; the crate's measure is the second of
+/// each, which the weighing apart from it gives.
+#[test]
+fn the_candidate_weights() {
+    let [ranges, utf8, loops, both] = CANDIDATES.map(|(_, by)| by);
+    // `a-z` is one sequence, `\u{80}-\u{7ff}` one of two bytes, and
+    // `\u{800}-\u{ffff}` four of three, as its first bytes and the
+    // surrogates part them.
+    let class = |ranges: &[(char, char)], negated| Node::Class {
+        ranges: ranges.to_vec(),
+        negated,
+    };
+    let wide = [('a', 'z'), ('\u{80}', '\u{7ff}'), ('\u{800}', '\u{ffff}')];
+    assert_eq!(weighed(&class(&wide, false), utf8), 6);
+    assert_eq!(weighed(&class(&wide, false), ranges), 3);
+    // Negated, every other character: below `a`, `{` to `\u{7f}`, and
+    // the planes past `\u{ffff}`, three sequences of four bytes.
+    assert_eq!(weighed(&class(&wide, true), utf8), 5);
+    assert_eq!(weighed(&class(&wide, true), ranges), 3);
+    // A class of no character weighs one, also by its sequences.
+    assert_eq!(weighed(&class(&[], false), utf8), 1);
+    let a = || Node::Char('a');
+    for (node, size, by_loops) in [
+        (plus(a()), 2, 1),
+        (star(a()), 1, 1),
+        (repeat(a(), 3, None), 4, 3),
+        (repeat(a(), 3, Some(5)), 5, 5),
+        (repeat(class(&wide, true), 0, Some(0)), 0, 0),
+    ] {
+        assert_eq!(weighed(&node, ranges), size, "{node:?}");
+        assert_eq!(weighed(&node, utf8), size, "{node:?}");
+        assert_eq!(weighed(&node, loops), by_loops, "{node:?}");
+        assert_eq!(weighed(&node, both), by_loops, "{node:?}");
+    }
+    for node in [
+        class(&wide, false),
+        class(&wide, true),
+        plus(class(&wide, true)),
+    ] {
+        assert_eq!(node.measure(), weighed(&node, both), "{node:?}");
+    }
+}
+
+/// (b4): the nondeterministic automaton of a walk backward is built
+/// shrunk where, built first without it, it stays within its bound, as
+/// that of `\w+` by PostgreSQL's classes; that of `\w{1,8}` passes it
+/// and is built unshrunk, as is every automaton walked forward.
+#[test]
+fn backward_automata_shrunk_within_a_bound() {
+    let word = Node::Class {
+        ranges: joined(&classes_of("pg_c_utf8")["alnum"], &[('_', '_')]),
+        negated: false,
+    };
+    for (node, within) in [
+        (plus(word.clone()), true),
+        (repeat(word, 1, Some(8)), false),
+    ] {
+        let expression = hir(&node);
+        assert_eq!(shrunk(&expression, Way::Backward), within, "{node:?}");
+        assert!(!shrunk(&expression, Way::Forward));
+        assert!(!shrunk(&expression, Way::ToTheEnd));
+        let states = |shrink| {
+            nfa(&expression, Way::Backward, shrink, MEMORY)
+                .expect("within the memory")
+                .states()
+                .len()
+        };
+        assert!(states(true) < states(false), "{node:?}");
+    }
+}
+
+/// A weighing of the measure, which the gate prints for a calibration:
+/// a class by the sequences of UTF-8 bytes it compiles to or by its
+/// ranges, and `+`, `*` and `{n,}` as the copies their automaton holds
+/// or as the size counts them.
+#[derive(Clone, Copy, Debug)]
+struct Weighing {
+    utf8: bool,
+    loops: bool,
+}
+
+/// The design's candidate weighings, the crate's measure last.
+const CANDIDATES: [(&str, Weighing); 4] = [
+    (
+        "size in ranges",
+        Weighing {
+            utf8: false,
+            loops: false,
+        },
+    ),
+    (
+        "utf-8",
+        Weighing {
+            utf8: true,
+            loops: false,
+        },
+    ),
+    (
+        "loops",
+        Weighing {
+            utf8: false,
+            loops: true,
+        },
+    ),
+    (
+        "utf-8 and loops",
+        Weighing {
+            utf8: true,
+            loops: true,
+        },
+    ),
+];
+
+/// The measure of `node` by `by`, saturating, made apart from the
+/// crate's: the complement and the sequences by `regex-syntax`.
+fn weighed(node: &Node, by: Weighing) -> u64 {
     match node {
         Node::Char(_) | Node::Any => 1,
+        Node::Class { ranges, negated } if by.utf8 => {
+            let mut class = ClassUnicode::new(
+                ranges
+                    .iter()
+                    .map(|&(first, last)| ClassUnicodeRange::new(first, last)),
+            );
+            if *negated {
+                class.negate();
+            }
+            let sequences = class
+                .ranges()
+                .iter()
+                .map(|range| Utf8Sequences::new(range.start(), range.end()).count() as u64);
+            sequences.sum::<u64>().max(1)
+        }
         Node::Class { ranges, .. } => (ranges.len() as u64).max(1),
         Node::Concat(nodes) | Node::Alt(nodes) => nodes
             .iter()
-            .fold(0, |sum, node| sum.saturating_add(measure(node))),
-        Node::Group { node, .. } => measure(node),
+            .fold(0, |sum, node| sum.saturating_add(weighed(node, by))),
+        Node::Group { node, .. } => weighed(node, by),
         Node::Repeat { node, min, max } => {
-            measure(node).saturating_mul(max.map_or(u64::from(*min) + 1, u64::from))
+            let times = match max {
+                Some(max) => u64::from(*max),
+                None if by.loops => u64::from(*min).max(1),
+                None => u64::from(*min) + 1,
+            };
+            weighed(node, by).saturating_mul(times)
         }
     }
 }
@@ -1941,11 +2227,20 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
         parts.push(group(2, plus(w())));
         Node::Concat(parts)
     };
-    let fields = |count: u32| {
-        let mut parts = vec![group(1, plus(w()))];
+    // Fields of `\w` quantified by `+`, `*` or `?`, apart by `\s+`.
+    let fields = |count: u32, quantifier: char| {
+        let field = |number| {
+            let node = match quantifier {
+                '+' => plus(w()),
+                '*' => star(w()),
+                _ => repeat(w(), 0, Some(1)),
+            };
+            group(number, node)
+        };
+        let mut parts = vec![field(1)];
         for number in 2..=count {
             parts.push(plus(class("space")));
-            parts.push(group(number, plus(w())));
+            parts.push(field(number));
         }
         Node::Concat(parts)
     };
@@ -2032,7 +2327,6 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
             r"^\W*(\w+)".into(),
             Node::Concat(vec![star(not("word")), group(1, plus(w()))]),
         ),
-        (r"^(\w+)\s+(\w+)\s+(\w+)".into(), fields(3)),
         (r"\w{1,20}$".into(), repeat(w(), 1, Some(20))),
         (r"^(\w+)://(?:www\.)?[^/]+/(\w+)".into(), url(false)),
         (r"^(\w+)://(?:www\.)?[^/]+/(\w+) with i".into(), url(true)),
@@ -2115,17 +2409,7 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
             "[^[:alpha:]]{1,6}$".into(),
             repeat(not("alpha"), 1, Some(6)),
         ),
-        ("[^[:punct:]]{1,4}".into(), repeat(not("punct"), 1, Some(4))),
-        (
-            "[^[:punct:]]{1,6}$".into(),
-            repeat(not("punct"), 1, Some(6)),
-        ),
         ("[^[:upper:]]+".into(), plus(not("upper"))),
-        (
-            "[^[:lower:]]{1,6}$".into(),
-            repeat(not("lower"), 1, Some(6)),
-        ),
-        (r"\W{1,6}$".into(), repeat(not("word"), 1, Some(6))),
         (
             r"[^\w.-]+".into(),
             plus(Node::Class {
@@ -2133,8 +2417,105 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
                 negated: true,
             }),
         ),
-        (r"^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)".into(), fields(4)),
-        (r"(\w+)\s+(\w+)\s+(\w+)\s+(\w+)".into(), fields(4)),
+    ]);
+    // The shapes the runs left untimed, which the calibration times: the
+    // negated classes of middle size in series, with `$` and without.
+    for (written, name) in [
+        ("[^[:punct:]]", "punct"),
+        ("[^[:upper:]]", "upper"),
+        ("[^[:lower:]]", "lower"),
+        (r"\W", "word"),
+    ] {
+        for n in 2..=8 {
+            let node = || repeat(not(name), 1, Some(n));
+            gate.push((format!("{written}{{1,{n}}}"), node()));
+            gate.push((format!("{written}{{1,{n}}}$"), node()));
+        }
+    }
+    // Fields of `\w` with `+`, `*` and `?`, three to six, with `^` and
+    // without.
+    for quantifier in ['+', '*', '?'] {
+        for count in 3..=6 {
+            let written = vec![format!(r"(\w{quantifier})"); count as usize].join(r"\s+");
+            gate.push((format!("^{written}"), fields(count, quantifier)));
+            gate.push((written, fields(count, quantifier)));
+        }
+    }
+    // The copies of `\w` written out seven times.
+    let mut seven = vec![w()];
+    seven.extend((0..6).map(|_| repeat(w(), 0, Some(1))));
+    gate.extend([
+        (r"\w{7}$".into(), repeat(w(), 7, Some(7))),
+        (r"\w\w?\w?\w?\w?\w?\w?$".into(), Node::Concat(seven)),
+        (
+            r"\w{1,4}\w{0,3}$".into(),
+            Node::Concat(vec![repeat(w(), 1, Some(4)), repeat(w(), 0, Some(3))]),
+        ),
+    ]);
+    // Evidence only: patterns of `.`, which name no class and which the
+    // measure leaves out; sixteen `.` and a space, an input of the fuzz
+    // target, among them.
+    gate.push((
+        format!("{} ", ".".repeat(16)),
+        Node::Concat(
+            (0..16)
+                .map(|_| Node::Any)
+                .chain([Node::Char(' ')])
+                .collect(),
+        ),
+    ));
+    for n in [4, 8, 16, 32] {
+        gate.push((format!(".{{1,{n}}}"), repeat(Node::Any, 1, Some(n))));
+    }
+    // Evidence too: patterns that name no class at the edges of the tests
+    // of limits, where the walks backward of `.` are built shrunk, many
+    // groups among them, written as `part ×count by separator`.
+    let copies = |part: &dyn Fn() -> Node, count: u32, separator: Option<char>| {
+        let mut parts = Vec::new();
+        for number in 1..=count {
+            if number > 1 {
+                parts.extend(separator.map(Node::Char));
+            }
+            parts.push(group(number, part()));
+        }
+        Node::Concat(parts)
+    };
+    let dots = || plus(Node::Any);
+    let dots_and_one = || Node::Concat(vec![plus(Node::Any), Node::Any]);
+    for count in [24, 28, 32] {
+        gate.push((
+            format!("(.+) ×{count} by /"),
+            copies(&dots, count, Some('/')),
+        ));
+    }
+    for count in [20, 21, 22] {
+        gate.push((
+            format!("(.+.) ×{count} by /"),
+            copies(&dots_and_one, count, Some('/')),
+        ));
+    }
+    gate.extend([
+        ("(a) ×32".into(), copies(&|| Node::Char('a'), 32, None)),
+        (
+            "(a+) ×32 by -".into(),
+            copies(&|| plus(Node::Char('a')), 32, Some('-')),
+        ),
+        (
+            "(?:.{100}){20}$".into(),
+            repeat(uncaptured(repeat(Node::Any, 100, Some(100))), 20, Some(20)),
+        ),
+        (
+            "^(.*)a(?:a|b){20}$".into(),
+            Node::Concat(vec![
+                group(1, star(Node::Any)),
+                Node::Char('a'),
+                repeat(
+                    uncaptured(Node::Alt(vec![Node::Char('a'), Node::Char('b')])),
+                    20,
+                    Some(20),
+                ),
+            ]),
+        ),
     ]);
     gate.into_iter()
         .map(|(name, node)| {
@@ -2149,155 +2530,331 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
         .collect()
 }
 
-/// What the crate of today does with each pattern of the gate, under
-/// `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu` in turn, with its
-/// groups then as a filter: `T` taken, `R` refused as past a limit.
-const THE_GATE_TODAY: &[(&str, &str)] = &[
-    (r"\w", "RR RR RR"),
-    (r"\w+", "RR RR RR"),
-    (r"\W+", "RR RR RR"),
+/// The pattern a name of the gate stands for: `part ×count by separator`
+/// is `count` copies of `part` joined by `separator`, or by nothing
+/// without `by`; any other name is the pattern as written.
+fn spelled(name: &str) -> String {
+    let Some((part, rest)) = name.split_once(" ×") else {
+        return name.to_string();
+    };
+    let (count, separator) = rest.split_once(" by ").unwrap_or((rest, ""));
+    let count = count.parse().expect("a count");
+    vec![part; count].join(separator)
+}
+
+/// What the crate does with each pattern of the gate, under `pg_c_utf8`,
+/// `pg_unicode_fast` and `und-x-icu` in turn, with its groups then as a
+/// filter: `T` taken, `M` refused by the measure before any automaton,
+/// `R` refused by the bounds of the automata. The patterns that name no
+/// class, the last, answer alike under the three.
+const THE_GATE: &[(&str, &str)] = &[
+    (r"\w", "TT TT TT"),
+    (r"\w+", "TT TT TT"),
+    (r"\W+", "TT TT TT"),
     (r"\s+", "TT TT TT"),
     (r"\S+", "TT TT TT"),
     (r"\d+", "TT TT TT"),
     (r"\D+", "TT TT TT"),
-    ("[[:alpha:]]+", "RR RR RR"),
-    ("[^[:alpha:]]+", "RR RR RR"),
+    ("[[:alpha:]]+", "TT TT TT"),
+    ("[^[:alpha:]]+", "TT TT TT"),
     ("[[:upper:]]+", "TT TT TT"),
     ("[[:lower:]]+", "TT TT TT"),
-    ("[[:alnum:]]+", "RR RR RR"),
-    ("[^[:alnum:]]+", "RR RR RR"),
+    ("[[:alnum:]]+", "TT TT TT"),
+    ("[^[:alnum:]]+", "TT TT TT"),
     ("[[:punct:]]+", "TT TT TT"),
-    ("[[:print:]]+", "RR RR RR"),
-    ("[[:graph:]]+", "RR RR RR"),
-    (r"x\w+", "RR RR RR"),
-    (r"[\w.-]+@[\w.-]+", "RR RR RR"),
-    (r"\w{1,20}", "RR RR RR"),
-    (r"(\w+)@(\w+)\.(\w+)", "RR RR RR"),
+    ("[[:print:]]+", "TT TT TT"),
+    ("[[:graph:]]+", "TT TT TT"),
+    (r"x\w+", "TT TT TT"),
+    (r"[\w.-]+@[\w.-]+", "TT TT TT"),
+    (r"\w{1,20}", "MM MM MM"),
+    (r"(\w+)@(\w+)\.(\w+)", "RT RT RT"),
     (r"^\w+$", "TT TT TT"),
     ("^[[:alpha:]]+", "TT TT TT"),
     ("^[^[:alpha:]]*([[:upper:]][[:lower:]]+)", "TT TT TT"),
-    (r"^\s*(\d+)\s+(\w+)", "TT RT TT"),
+    (r"^\s*(\d+)\s+(\w+)", "TT TT TT"),
     (r"\w+$", "TT TT TT"),
     (r"^\W*(\w+)", "TT TT TT"),
-    (r"^(\w+)\s+(\w+)\s+(\w+)", "RT RT RT"),
-    (r"\w{1,20}$", "RR RR RR"),
+    (r"\w{1,20}$", "MM MM MM"),
     (r"^(\w+)://(?:www\.)?[^/]+/(\w+)", "TT TT TT"),
     (r"^(\w+)://(?:www\.)?[^/]+/(\w+) with i", "TT TT TT"),
-    ("[[:upper:]]+ with i", "RR RR RR"),
-    ("[[:lower:]]+ with i", "RR RR RR"),
-    (r"\w{1,4}", "RR RR RR"),
+    ("[[:upper:]]+ with i", "TT TT TT"),
+    ("[[:lower:]]+ with i", "TT TT TT"),
+    (r"\w{1,4}", "TT RR TT"),
     (r"\w{1,5}", "RR RR RR"),
-    (r"\w{1,6}", "RR RR RR"),
-    (r"\w{1,7}", "RR RR RR"),
+    (r"\w{1,6}", "MM MM MM"),
+    (r"\w{1,7}", "MM MM MM"),
     (r"\w{5}", "RR RR RR"),
-    ("[^[:alnum:]]{1,3}", "RR RR RR"),
+    ("[^[:alnum:]]{1,3}", "TT TT TT"),
     ("[^[:alnum:]]{1,4}", "RR RR RR"),
-    (r"\w{1,6}$", "TT TT TT"),
-    (r"\w{1,7}$", "TT TT TT"),
-    (r"\w{1,8}$", "TT TT TT"),
-    (r"\w{1,9}$", "TT TT TT"),
-    (r"\w{1,10}$", "TT TT TT"),
-    (r"\w{1,11}$", "TT RR TT"),
-    (r"\w{1,12}$", "RR RR RR"),
+    (r"\w{1,6}$", "MM MM MM"),
+    (r"\w{1,7}$", "MM MM MM"),
+    (r"\w{1,8}$", "MM MM MM"),
+    (r"\w{1,9}$", "MM MM MM"),
+    (r"\w{1,10}$", "MM MM MM"),
+    (r"\w{1,11}$", "MM MM MM"),
+    (r"\w{1,12}$", "MM MM MM"),
     (r"\D{1,5}", "TT TT TT"),
-    (r"\D{1,6}", "TT RR RR"),
-    (r"\D{1,7}", "TT RR RR"),
-    (r"\D{1,8}", "TT RR RR"),
-    (r"\D{1,9}", "TT RR RR"),
-    (r"\D{1,10}", "TT RR RR"),
-    (r"\D{1,11}", "TT RR RR"),
-    (r"\D{1,12}", "TT RR RR"),
-    (r"\D{1,13}", "TT RR RR"),
-    (r"\D{1,14}", "TT RR RR"),
-    (r"\D{1,15}", "TT RR RR"),
+    (r"\D{1,6}", "TT TT TT"),
+    (r"\D{1,7}", "TT TT TT"),
+    (r"\D{1,8}", "TT TT TT"),
+    (r"\D{1,9}", "TT TT TT"),
+    (r"\D{1,10}", "TT TT TT"),
+    (r"\D{1,11}", "TT TT TT"),
+    (r"\D{1,12}", "TT TT TT"),
+    (r"\D{1,13}", "TT TT TT"),
+    (r"\D{1,14}", "TT TT TT"),
+    (r"\D{1,15}", "TT TT TT"),
     (r"\D{1,16}", "TT RR RR"),
-    (r"\w{2,}", "RR RR RR"),
-    (r"\w{1,6}\w{1,6}$", "RR RR RR"),
-    (r"\w{1,4}\w{0,4}$", "RR RR RR"),
-    (r"\w{1,4}\w{0,4}", "RR RR RR"),
-    (r"\w\w?\w?\w?\w?\w?\w?\w?$", "RR RR RR"),
-    (r"\w\w\w\w\w\w\w\w$", "TT TT TT"),
-    (r"\w{1,6}[[:alpha:]]{1,6}$", "RR RR RR"),
-    (r"(?:\w cut in 7){1,8}$", "TT TT TT"),
-    (r"(?:\w cut in 7)+", "RR RR RR"),
+    (r"\w{2,}", "TT TT TT"),
+    (r"\w{1,6}\w{1,6}$", "MM MM MM"),
+    (r"\w{1,4}\w{0,4}$", "MM MM MM"),
+    (r"\w{1,4}\w{0,4}", "MM MM MM"),
+    (r"\w\w?\w?\w?\w?\w?\w?\w?$", "MM MM MM"),
+    (r"\w\w\w\w\w\w\w\w$", "MM MM MM"),
+    (r"\w{1,6}[[:alpha:]]{1,6}$", "MM MM MM"),
+    (r"(?:\w cut in 7){1,8}$", "MM MM MM"),
+    (r"(?:\w cut in 7)+", "TT TT TT"),
     (r"^(?:\w+\s+){3}", "TT TT TT"),
-    (r"(?:\w+\s+){3}", "RR RR RR"),
-    ("[[:punct:]]{1,4}", "RR TT TT"),
+    (r"(?:\w+\s+){3}", "TT TT TT"),
+    ("[[:punct:]]{1,4}", "TT TT TT"),
     ("[[:punct:]]{1,4}$", "TT TT TT"),
-    ("[[:punct:]]{1,5}", "RR TT TT"),
+    ("[[:punct:]]{1,5}", "TT TT TT"),
     ("[[:punct:]]{1,5}$", "TT TT TT"),
-    ("[[:punct:]]{1,6}", "RR RR RR"),
+    ("[[:punct:]]{1,6}", "TT TT TT"),
     ("[[:punct:]]{1,6}$", "TT TT TT"),
-    ("[[:punct:]]{1,7}", "RR RR RR"),
+    ("[[:punct:]]{1,7}", "TT TT TT"),
     ("[[:punct:]]{1,7}$", "TT TT TT"),
-    ("[[:punct:]]{1,8}", "RR RR RR"),
+    ("[[:punct:]]{1,8}", "TT TT TT"),
     ("[[:punct:]]{1,8}$", "TT TT TT"),
-    ("[[:upper:]]{1,4}", "RR RR RR"),
+    ("[[:upper:]]{1,4}", "TT TT TT"),
     ("[[:upper:]]{1,4}$", "TT TT TT"),
-    ("[[:upper:]]{1,5}", "RR RR RR"),
+    ("[[:upper:]]{1,5}", "TT TT TT"),
     ("[[:upper:]]{1,5}$", "TT TT TT"),
-    ("[[:upper:]]{1,6}", "RR RR RR"),
+    ("[[:upper:]]{1,6}", "TT TT TT"),
     ("[[:upper:]]{1,6}$", "TT TT TT"),
-    ("[[:upper:]]{1,7}", "RR RR RR"),
+    ("[[:upper:]]{1,7}", "TT TT TT"),
     ("[[:upper:]]{1,7}$", "TT TT TT"),
-    ("[[:upper:]]{1,8}", "RR RR RR"),
-    ("[[:upper:]]{1,8}$", "TT TT TT"),
-    ("[[:lower:]]{1,4}", "RR RR RR"),
+    ("[[:upper:]]{1,8}", "MM MM MM"),
+    ("[[:upper:]]{1,8}$", "MM MM MM"),
+    ("[[:lower:]]{1,4}", "TT TT TT"),
     ("[[:lower:]]{1,4}$", "TT TT TT"),
-    ("[[:lower:]]{1,5}", "RR RR RR"),
+    ("[[:lower:]]{1,5}", "TT TT TT"),
     ("[[:lower:]]{1,5}$", "TT TT TT"),
-    ("[[:lower:]]{1,6}", "RR RR RR"),
+    ("[[:lower:]]{1,6}", "TT TT TT"),
     ("[[:lower:]]{1,6}$", "TT TT TT"),
-    ("[[:lower:]]{1,7}", "RR RR RR"),
+    ("[[:lower:]]{1,7}", "RR RR TT"),
     ("[[:lower:]]{1,7}$", "TT TT TT"),
-    ("[[:lower:]]{1,8}", "RR RR RR"),
-    ("[[:lower:]]{1,8}$", "TT TT TT"),
+    ("[[:lower:]]{1,8}", "MM MM MM"),
+    ("[[:lower:]]{1,8}$", "MM MM MM"),
     ("[[:punct:]]{1,12}$", "TT TT TT"),
-    ("[[:punct:]]{1,16}$", "TT TT TT"),
+    ("[[:punct:]]{1,16}$", "MM TT TT"),
     (r"\D{1,8}$", "TT TT TT"),
     (r"\D{1,16}$", "TT TT TT"),
-    (r"\D{1,32}$", "TT TT TT"),
-    (r"\D{1,64}$", "TT TT TT"),
-    (r"\w{7}", "RR RR RR"),
+    (r"\D{1,32}$", "TT MM MM"),
+    (r"\D{1,64}$", "TT MM MM"),
+    (r"\w{7}", "MM MM MM"),
     ("[^[:alpha:]]{1,4}", "RR RR RR"),
-    ("[^[:alpha:]]{1,6}$", "TT TT TT"),
-    ("[^[:punct:]]{1,4}", "RR RR RR"),
+    ("[^[:alpha:]]{1,6}$", "MM MM MM"),
+    ("[^[:upper:]]+", "TT TT TT"),
+    (r"[^\w.-]+", "TT TT TT"),
+    ("[^[:punct:]]{1,2}", "TT TT TT"),
+    ("[^[:punct:]]{1,2}$", "TT TT TT"),
+    ("[^[:punct:]]{1,3}", "TT TT TT"),
+    ("[^[:punct:]]{1,3}$", "TT TT TT"),
+    ("[^[:punct:]]{1,4}", "TT TT TT"),
+    ("[^[:punct:]]{1,4}$", "TT TT TT"),
+    ("[^[:punct:]]{1,5}", "TT TT TT"),
+    ("[^[:punct:]]{1,5}$", "TT TT TT"),
+    ("[^[:punct:]]{1,6}", "RR TT TT"),
     ("[^[:punct:]]{1,6}$", "TT TT TT"),
-    ("[^[:upper:]]+", "RR RR RR"),
+    ("[^[:punct:]]{1,7}", "RR TT TT"),
+    ("[^[:punct:]]{1,7}$", "TT TT TT"),
+    ("[^[:punct:]]{1,8}", "RR TT TT"),
+    ("[^[:punct:]]{1,8}$", "TT TT TT"),
+    ("[^[:upper:]]{1,2}", "TT TT TT"),
+    ("[^[:upper:]]{1,2}$", "TT TT TT"),
+    ("[^[:upper:]]{1,3}", "TT TT TT"),
+    ("[^[:upper:]]{1,3}$", "TT TT TT"),
+    ("[^[:upper:]]{1,4}", "TT TT TT"),
+    ("[^[:upper:]]{1,4}$", "TT TT TT"),
+    ("[^[:upper:]]{1,5}", "TT TT TT"),
+    ("[^[:upper:]]{1,5}$", "TT TT TT"),
+    ("[^[:upper:]]{1,6}", "TT TT TT"),
+    ("[^[:upper:]]{1,6}$", "TT TT TT"),
+    ("[^[:upper:]]{1,7}", "MM MM MM"),
+    ("[^[:upper:]]{1,7}$", "MM MM MM"),
+    ("[^[:upper:]]{1,8}", "MM MM MM"),
+    ("[^[:upper:]]{1,8}$", "MM MM MM"),
+    ("[^[:lower:]]{1,2}", "TT TT TT"),
+    ("[^[:lower:]]{1,2}$", "TT TT TT"),
+    ("[^[:lower:]]{1,3}", "TT TT TT"),
+    ("[^[:lower:]]{1,3}$", "TT TT TT"),
+    ("[^[:lower:]]{1,4}", "TT TT TT"),
+    ("[^[:lower:]]{1,4}$", "TT TT TT"),
+    ("[^[:lower:]]{1,5}", "TT TT TT"),
+    ("[^[:lower:]]{1,5}$", "TT TT TT"),
+    ("[^[:lower:]]{1,6}", "TT TT TT"),
     ("[^[:lower:]]{1,6}$", "TT TT TT"),
-    (r"\W{1,6}$", "TT TT TT"),
-    (r"[^\w.-]+", "RR RR RR"),
+    ("[^[:lower:]]{1,7}", "MM MM MM"),
+    ("[^[:lower:]]{1,7}$", "MM MM MM"),
+    ("[^[:lower:]]{1,8}", "MM MM MM"),
+    ("[^[:lower:]]{1,8}$", "MM MM MM"),
+    (r"\W{1,2}", "TT TT TT"),
+    (r"\W{1,2}$", "TT TT TT"),
+    (r"\W{1,3}", "TT TT TT"),
+    (r"\W{1,3}$", "TT TT TT"),
+    (r"\W{1,4}", "RR RR RR"),
+    (r"\W{1,4}$", "TT TT TT"),
+    (r"\W{1,5}", "RR RR RR"),
+    (r"\W{1,5}$", "TT TT TT"),
+    (r"\W{1,6}", "MM MM MM"),
+    (r"\W{1,6}$", "MM MM MM"),
+    (r"\W{1,7}", "MM MM MM"),
+    (r"\W{1,7}$", "MM MM MM"),
+    (r"\W{1,8}", "MM MM MM"),
+    (r"\W{1,8}$", "MM MM MM"),
+    (r"^(\w+)\s+(\w+)\s+(\w+)", "TT TT TT"),
+    (r"(\w+)\s+(\w+)\s+(\w+)", "RT RT RT"),
     (r"^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "RT RT RT"),
-    (r"(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "RR RR RR"),
+    (r"(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "RT RR RT"),
+    (r"^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "RT RT RT"),
+    (r"(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "RR RR RR"),
+    (
+        r"^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)",
+        "MM MM MM",
+    ),
+    (r"(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)", "MM MM MM"),
+    (r"^(\w*)\s+(\w*)\s+(\w*)", "TT TT TT"),
+    (r"(\w*)\s+(\w*)\s+(\w*)", "RT RT RT"),
+    (r"^(\w*)\s+(\w*)\s+(\w*)\s+(\w*)", "RT RT RT"),
+    (r"(\w*)\s+(\w*)\s+(\w*)\s+(\w*)", "RT RR RT"),
+    (r"^(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)", "RT RT RT"),
+    (r"(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)", "RR RR RR"),
+    (
+        r"^(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)",
+        "MM MM MM",
+    ),
+    (r"(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)", "MM MM MM"),
+    (r"^(\w?)\s+(\w?)\s+(\w?)", "TT TT TT"),
+    (r"(\w?)\s+(\w?)\s+(\w?)", "RT RT RT"),
+    (r"^(\w?)\s+(\w?)\s+(\w?)\s+(\w?)", "RT RT RT"),
+    (r"(\w?)\s+(\w?)\s+(\w?)\s+(\w?)", "RT RR RT"),
+    (r"^(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)", "RT RT RT"),
+    (r"(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)", "RR RR RR"),
+    (
+        r"^(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)",
+        "MM MM MM",
+    ),
+    (r"(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)", "MM MM MM"),
+    (r"\w{7}$", "MM MM MM"),
+    (r"\w\w?\w?\w?\w?\w?\w?$", "MM MM MM"),
+    (r"\w{1,4}\w{0,3}$", "MM MM MM"),
+    ("................ ", "RR RR RR"),
+    (".{1,4}", "TT TT TT"),
+    (".{1,8}", "TT TT TT"),
+    (".{1,16}", "TT TT TT"),
+    (".{1,32}", "TT TT TT"),
+    ("(.+) ×24 by /", "TT TT TT"),
+    ("(.+) ×28 by /", "TT TT TT"),
+    ("(.+) ×32 by /", "TT TT TT"),
+    ("(.+.) ×20 by /", "TT TT TT"),
+    ("(.+.) ×21 by /", "TT TT TT"),
+    ("(.+.) ×22 by /", "RT RT RT"),
+    ("(a) ×32", "TT TT TT"),
+    ("(a+) ×32 by -", "TT TT TT"),
+    ("(?:.{100}){20}$", "TT TT TT"),
+    ("^(.*)a(?:a|b){20}$", "TR TR TR"),
 ];
 
-/// The gate of the classes of Unicode: each pattern of the design's runs,
-/// parsed by hand with the classes PostgreSQL master gives under
-/// `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, is read by the parser
-/// as parsed by hand, given those classes as [`Classes`], and compiled by
-/// `Regex::with_options` with them, or, the class of words cut in seven,
-/// which no pattern writes, by the engine from the pattern parsed by
-/// hand; each is taken within the memory `Regex::memory_usage` documents,
-/// or refused by the bounds of the automata, as [`THE_GATE_TODAY`] pins.
-/// With `--nocapture` it prints for each its measure, its outcome and the
-/// time of compiling or refusing it: of one try, or, with the variable
-/// `PG_REGEX_GATE_TIMES=1` set, the median of nine, the times to read in
-/// a build that optimizes on a quiet machine. Its 696 compilings take
-/// some 25 seconds: the build that optimizes runs it, and the tests'
-/// builds, the mutants' among them, leave it out.
+/// The gate of the classes of Unicode: each pattern of the design's runs
+/// and of its calibration, parsed by hand with the classes PostgreSQL
+/// master gives under `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, is
+/// read by the parser as parsed by hand, given those classes as
+/// [`Classes`], and compiled by `Regex::with_options` with them, or, the
+/// class of words cut in seven, which no pattern writes, by the engine
+/// from the pattern parsed by hand, behind the measure as the parser
+/// would apply it to the class it cuts; each is taken within the memory
+/// `Regex::memory_usage` documents, refused by the measure or refused by
+/// the bounds of the automata, as [`THE_GATE`] pins. A pattern the
+/// measure refuses is also compiled past it, for the calibration.
+/// With `--nocapture` it prints for each its measure under each of the
+/// design's candidate weights, its outcome, the bound that refused it,
+/// the automata built shrunk, and the time of compiling or refusing it,
+/// and of compiling it past the measure: of one try, or, with the
+/// variable `PG_REGEX_GATE_TIMES=1` set, the median of nine, the times
+/// to read in a build that optimizes on a quiet machine. With
+/// `PG_REGEX_GATE_COLLATION` set to one of the three, it runs that
+/// collation alone and checks its pins alone, so that nine tries of each
+/// case keep a run within some two minutes. The build that optimizes
+/// runs it, and the tests' builds, the mutants' among them, leave it
+/// out.
 #[test]
 #[cfg_attr(
     debug_assertions,
-    ignore = "696 compilings, run in a build that optimizes"
+    ignore = "1 242 cases, run in a build that optimizes"
 )]
 fn the_classes_of_unicode() {
     // One try a case, so that the checks pay one compiling of each.
     let timed = std::env::var("PG_REGEX_GATE_TIMES").is_ok_and(|value| value == "1");
     let tries = if timed { 9 } else { 1 };
+    // One collation alone where `PG_REGEX_GATE_COLLATION` names it, so
+    // that a timed run is cut into runs of under five minutes.
+    let only = std::env::var("PG_REGEX_GATE_COLLATION").ok();
+    let collations = ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"];
+    assert!(
+        only.as_ref()
+            .is_none_or(|only| collations.contains(&only.as_str())),
+        "{only:?}"
+    );
+    println!("the times: the median of {tries} tries, in ms");
+    // Each compiling tried, its median time, its outcome and the notes
+    // of the automata of its last try.
+    let run = |compile: &dyn Fn() -> Result<Regex, Refusal>| {
+        let mut times = Vec::with_capacity(tries);
+        let mut last = None;
+        for _ in 0..tries {
+            NOTES.set(Some(Vec::new()));
+            let started = Instant::now();
+            let regex = compile();
+            times.push(started.elapsed());
+            last = Some((regex, NOTES.take().unwrap_or_default()));
+        }
+        times.sort_unstable();
+        let (regex, notes) = last.expect("one try at least");
+        (regex, notes, times[tries / 2].as_secs_f64() * 1e3)
+    };
+    let described = |regex: &Result<Regex, Refusal>, notes: &[String]| {
+        let outcome = match regex {
+            Ok(regex) => format!("taken, {} KiB", regex.memory_usage() / 1024),
+            Err(refusal) => format!("refused: {}", refusal.reason()),
+        };
+        if notes.is_empty() {
+            return outcome;
+        }
+        // A run of the same note once, with its count.
+        let mut runs: Vec<(&String, usize)> = Vec::new();
+        for note in notes {
+            match runs.last_mut() {
+                Some((last, count)) if *last == note => *count += 1,
+                _ => runs.push((note, 1)),
+            }
+        }
+        let runs: Vec<String> = runs
+            .into_iter()
+            .map(|(note, count)| match count {
+                1 => note.clone(),
+                count => format!("{note} ×{count}"),
+            })
+            .collect();
+        format!("{outcome} ({})", runs.join(", "))
+    };
     let mut found: BTreeMap<String, Vec<char>> = BTreeMap::new();
     let rows = rows("", ascii);
     let cases = Cases::new(&rows).expect("ascending");
-    for collation in ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"] {
+    for (column, collation) in collations.into_iter().enumerate() {
+        if only.as_ref().is_some_and(|only| only != collation) {
+            continue;
+        }
         let classes = classes_of(collation);
         let sizes: Vec<String> = classes
             .iter()
@@ -2326,34 +2883,53 @@ fn the_classes_of_unicode() {
                 assert!(parsed.node.size() <= MAX_SIZE, "{name}");
                 // The pattern as written, read by the classes given, and
                 // without regard to case by the rows of ASCII.
+                let spelled = spelled(&name);
                 let written = (!name.contains(" cut in 7")).then(|| {
                     let options = Options::new().without_groups(!groups).classes(given);
-                    match name.strip_suffix(" with i") {
+                    match spelled.strip_suffix(" with i") {
                         Some(pattern) => (pattern, options.case_insensitive(cases)),
-                        None => (name.as_str(), options),
+                        None => (spelled.as_str(), options),
                     }
                 });
+                // Read as parsed by hand; the patterns of the evidence,
+                // which name no class, are left out by the measure.
                 if let Some((pattern, options)) = written {
-                    assert_eq!(parse_with(pattern, options).as_ref(), Ok(&parsed), "{name}");
+                    let names = name.contains('\\') || name.contains("[:");
+                    assert_eq!(
+                        parse_unmeasured(pattern, options),
+                        Ok((parsed.clone(), names)),
+                        "{name}"
+                    );
                 }
-                let mut times = Vec::with_capacity(tries);
-                let mut compiled = None;
-                for _ in 0..tries {
-                    let parsed = parsed.clone();
-                    let started = Instant::now();
-                    let regex = match written {
-                        Some((pattern, options)) => Regex::with_options(pattern, options),
-                        None => Regex::compile(parsed),
-                    };
-                    times.push(started.elapsed());
-                    compiled = Some(regex);
-                }
-                times.sort_unstable();
-                let (code, outcome) = match compiled.expect("one try at least") {
+                let (compiled, notes, time) = run(&|| match written {
+                    Some((pattern, options)) => Regex::with_options(pattern, options),
+                    None if parsed.node.measure() > MAX_MEASURE => {
+                        Err(Refusal::new(RefusalKind::Limit, 0, PAST_MEASURE))
+                    }
+                    None => Regex::compile(parsed.clone()),
+                });
+                let mut line = format!("{} | {time:.2} ms", described(&compiled, &notes));
+                let code = match compiled {
                     Ok(regex) => {
                         let memory = regex.memory_usage();
                         assert!(memory <= 5 << 20, "{collation} {mode} {name}: {memory}");
-                        ('T', format!("taken, {} KiB", memory / 1024))
+                        'T'
+                    }
+                    Err(refusal) if refusal.reason() == PAST_MEASURE => {
+                        assert_eq!(
+                            verdict(refusal),
+                            (RefusalKind::Limit, 0, PAST_MEASURE),
+                            "{collation} {mode} {name}"
+                        );
+                        let (past, notes, past_time) = run(&|| Regex::compile(parsed.clone()));
+                        if let Ok(regex) = &past {
+                            assert!(regex.memory_usage() <= 5 << 20, "{name}");
+                        }
+                        line = format!(
+                            "{line} | past the measure: {} | {past_time:.2} ms",
+                            described(&past, &notes)
+                        );
+                        'M'
                     }
                     Err(refusal) => {
                         assert_eq!(
@@ -2361,15 +2937,24 @@ fn the_classes_of_unicode() {
                             (RefusalKind::Limit, 0, PAST_MEMORY),
                             "{collation} {mode} {name}"
                         );
-                        ('R', "refused".to_string())
+                        'R'
                     }
                 };
-                println!(
-                    "{collation} | {mode} | {name} | measure {} | {outcome} | {:.2} ms, the median of {tries}",
-                    measure(&parsed.node),
-                    times[tries / 2].as_secs_f64() * 1e3
+                assert_eq!(
+                    parsed.node.measure(),
+                    weighed(&parsed.node, CANDIDATES[3].1),
+                    "{name}"
                 );
-                found.entry(name).or_default().push(code);
+                let measures: Vec<String> = CANDIDATES
+                    .iter()
+                    .map(|&(label, by)| format!("{label} {}", weighed(&parsed.node, by)))
+                    .collect();
+                println!(
+                    "{collation} | {mode} | {name} | {} | {line}",
+                    measures.join(", ")
+                );
+                found.entry(name).or_insert_with(|| vec!['-'; 6])
+                    [2 * column + usize::from(!groups)] = code;
             }
         }
     }
@@ -2380,9 +2965,19 @@ fn the_classes_of_unicode() {
             (name, codes.join(" "))
         })
         .collect();
-    let mut pinned: Vec<(String, String)> = THE_GATE_TODAY
+    // The pins of the collations run, the others' left out.
+    let mut pinned: Vec<(String, String)> = THE_GATE
         .iter()
-        .map(|&(name, codes)| (name.into(), codes.into()))
+        .map(|&(name, codes)| {
+            let codes = codes
+                .split(' ')
+                .zip(collations)
+                .map(|(codes, collation)| match &only {
+                    Some(only) if only != collation => "--",
+                    _ => codes,
+                });
+            (name.into(), codes.collect::<Vec<_>>().join(" "))
+        })
         .collect();
     pinned.sort_unstable();
     let differ: Vec<String> = found

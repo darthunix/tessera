@@ -73,22 +73,25 @@ caller gave, on the terms the call states.
   `[[:alpha:]]`, `[[:xdigit:]]` and `[[:blank:]]`; `[[:upper:]]`,
   `[\d]x]`, `[[:upper:]-a]` and `[\d-a]` are compiled with `upper` and
   `digit` given with no character; patterns whose classes hold the most
-  ranges of their limit and one more are compiled, and patterns that
-  name a class whose size, each class counted as its ranges, is 5 000
-  and 5 001, and a pattern that names none of a size of 10 000; patterns
-  with classes match and replace batches of strings in a build that
-  counts allocations; and a fuzz target compiles arbitrary strings with
-  classes given, both ways, and matches the ones taken against arbitrary
-  bytes
+  ranges of their limit, under `{0}` or joined, and one more are
+  compiled, and one that names such a class once; patterns that name a
+  class whose measure, as
+  [`Regex::new`](../../../crates/pg-regex/src/lib.rs) defines it, is
+  at its limit and one past it, and a pattern that names none of a
+  size of 10 000; patterns with classes match and replace batches of
+  strings in a build that counts allocations; and a fuzz target
+  compiles arbitrary strings with classes given, both ways, and
+  matches the ones taken against arbitrary bytes
 - **THEN** the ranges are refused, and the pattern; `Regex::new` and
   `Regex::new_without_groups` refuse the first two and take the last
   two; `[[:upper:]]` is taken and matches no string, `[\d]x]` is refused
   at its last `]`, as PostgreSQL ends a bracket expression at the `]`
   after a class, given empty or not, and `[[:upper:]-a]` and `[\d-a]`
   are refused, PostgreSQL's error of a range; the patterns at a limit
-  are taken and the ones past it refused as past a limit, and the
-  pattern of 10 000 that names no class taken; no call
-  allocates, none panics, and every bound lies within the string
+  are taken and the ones past it refused as past a limit, the one that
+  names a class of the most ranges once refused by the measure, and the
+  pattern of 10 000 that names no class taken; no call allocates, none
+  panics, and every bound lies within the string
 - **Verified by:** pending
 
 #### Scenario: Classes of Unicode within the crate's bounds
@@ -101,18 +104,20 @@ caller gave, on the terms the call states.
   `[\w.-]+@[\w.-]+`, `^\w+$`, `^[[:alpha:]]+`, `^\W*(\w+)`, `\w+$`,
   `^[^[:alpha:]]*([[:upper:]][[:lower:]]+)`, `^\s*(\d+)\s+(\w+)`,
   `^(\w+)://(?:www\.)?[^/]+/(\w+)`, with its letters folded and not,
-  `^(\w+)\s+(\w+)\s+(\w+)`, `(?:\w+\s+){3}`, `\w{1,4}`, `\w{1,6}$`,
-  `\D{1,12}` and `\D{1,64}$`; `(\w+)@(\w+)\.(\w+)`, taken as a filter
-  alone; `\D{1,16}`, taken under `pg_c_utf8` alone; and `\w{1,5}`,
-  `[^[:alnum:]]{1,4}`, `[^[:alpha:]]{1,4}`,
-  `^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)`, `\w{1,7}`, `\w{1,8}$`,
-  `\w{1,4}\w{0,4}$`, `\w\w\w\w\w\w\w\w$`, `\w{1,20}` and `\w{1,20}$`
+  `^(\w+)\s+(\w+)\s+(\w+)`, `(?:\w+\s+){3}` and `\D{1,12}`;
+  `(\w+)@(\w+)\.(\w+)` and `^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)`, taken
+  as filters alone; `\w{1,4}`, taken under `pg_c_utf8` and `und-x-icu`;
+  `\D{1,16}` and `\D{1,64}$`, taken under `pg_c_utf8` alone; and
+  `\w{1,5}`, `[^[:alnum:]]{1,4}`, `[^[:alpha:]]{1,4}`, `\w{1,6}$`,
+  `\w{1,7}`, `\w{1,8}$`, `\w{1,4}\w{0,4}$`, `\w\w\w\w\w\w\w\w$`,
+  `\w{1,20}` and `\w{1,20}$`
 - **THEN** each of the first is taken within the memory
-  `Regex::memory_usage` documents, the e-mail as a filter and refused
-  with its groups, `\D{1,16}` under `pg_c_utf8` and refused under the
-  two others, and each of the last is refused as past a limit: the
-  last seven before any automaton is built, their size, each class
-  counted as its ranges, past 5 000
+  `Regex::memory_usage` documents; the two filters are refused with
+  their groups, `\w{1,4}` under `pg_unicode_fast`, `\D{1,16}` and
+  `\D{1,64}$` under the two others, as past a limit, `\D{1,64}$`
+  before any automaton is built; and each of the last is refused as
+  past a limit: the last seven before any automaton is built, their
+  measure past the limit `Regex::new` defines
 - **Verified by:** pending
 
 ## MODIFIED Requirements

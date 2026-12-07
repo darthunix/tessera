@@ -2,9 +2,11 @@
 //! advanced syntax strictly: anything it is not sure of is refused, so
 //! that its caller leaves the pattern to PostgreSQL, which answers it or
 //! raises its own error. Reasons are met in reading order; the limit of
-//! size is checked once the whole pattern is read.
+//! size, then the measure of a pattern that names a class, are checked
+//! once the whole pattern is read.
 
 use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
+use regex_syntax::utf8::Utf8Sequences;
 
 use crate::error::{Refusal, RefusalKind};
 use crate::{Class, Classes, Options};
@@ -24,6 +26,24 @@ pub(crate) const MAX_COUNT: u32 = 255;
 pub(crate) const MAX_RANGES: usize = 16_384;
 /// The reason of a refusal past [`MAX_RANGES`].
 const PAST_RANGES: &str = "ranges past 16 384";
+/// The largest measure of a pattern that names a class, which
+/// [`Regex::new`](crate::Regex::new) defines with its limits. The
+/// automata of a class of Unicode's size grow, and take longer to build
+/// or to refuse, with the copies of it the pattern writes out, so the
+/// crate refuses such a pattern before it builds any automaton, so that
+/// no compiling and no refusal passes some 90 ms, a tenth short of the
+/// tenth of a second the limits keep. The weights and this limit were
+/// set by the gate of the classes of Unicode, timed over the classes
+/// PostgreSQL gives under three collations: of the weights it timed,
+/// these refuse the fewest patterns built within 90 ms at a limit that
+/// leaves none past it, as by its ranges a class of letters weighs too
+/// little beside a negated class of middle size, and the size counts
+/// `+` twice where the automaton holds it once; the least measure of a
+/// case past 90 ms by them is 5 061, `[^[:upper:]]{1,7}` by ICU's
+/// classes.
+pub(crate) const MAX_MEASURE: u64 = 5_000;
+/// The reason of a refusal past [`MAX_MEASURE`].
+pub(crate) const PAST_MEASURE: &str = "a measure past 5 000";
 
 /// A class PostgreSQL knows by name: the letter of its escape, if any,
 /// the class given whose characters it holds, if any, and the characters
@@ -161,6 +181,38 @@ impl Node {
             }
         }
     }
+
+    /// The measure of the part, saturating, as
+    /// [`Regex::new`](crate::Regex::new) defines it with its limits.
+    pub(crate) fn measure(&self) -> u64 {
+        match self {
+            Node::Char(_) | Node::Any => 1,
+            Node::Class { ranges, negated } => {
+                let sequences = if *negated {
+                    sequences(&complement(ranges))
+                } else {
+                    sequences(ranges)
+                };
+                sequences.max(1)
+            }
+            Node::Concat(nodes) | Node::Alt(nodes) => nodes
+                .iter()
+                .fold(0, |sum, node| sum.saturating_add(node.measure())),
+            Node::Group { node, .. } => node.measure(),
+            Node::Repeat { node, min, max } => {
+                let times = max.map_or(u64::from(*min).max(1), u64::from);
+                node.measure().saturating_mul(times)
+            }
+        }
+    }
+}
+
+/// The sequences of UTF-8 bytes the characters of `ranges` compile to.
+pub(crate) fn sequences(ranges: &[(char, char)]) -> u64 {
+    ranges
+        .iter()
+        .map(|&(first, last)| Utf8Sequences::new(first, last).count() as u64)
+        .sum()
 }
 
 /// A parsed pattern.
@@ -211,6 +263,8 @@ struct Parser<'a> {
     /// The ranges the bracket expressions and the class escapes read so
     /// far hold.
     ranges: usize,
+    /// Whether a class was named, by an escape or a name.
+    named: bool,
 }
 
 fn form(place: usize, reason: &'static str) -> Refusal {
@@ -237,8 +291,22 @@ pub(crate) fn parse_without_groups(pattern: &str) -> Result<Parsed, Refusal> {
 /// [`parse_without_groups`] reads it, without regard to case folded by
 /// the cases they give, as PostgreSQL's `allcases` and `range` fold a
 /// pattern compiled with `REG_ICASE`, and its classes by the characters
-/// they give. Refuses it with the first reason met.
+/// they give. Refuses it with the first reason met, the measure of a
+/// pattern that names a class last.
 pub(crate) fn parse_with(pattern: &str, options: Options<'_>) -> Result<Parsed, Refusal> {
+    let (parsed, named) = parse_unmeasured(pattern, options)?;
+    if named && parsed.node.measure() > MAX_MEASURE {
+        return Err(limit(0, PAST_MEASURE));
+    }
+    Ok(parsed)
+}
+
+/// Parses `pattern` as [`parse_with`] does but for the measure, and
+/// tells whether it names a class, which the measure needs.
+pub(crate) fn parse_unmeasured(
+    pattern: &str,
+    options: Options<'_>,
+) -> Result<(Parsed, bool), Refusal> {
     if pattern.is_empty() {
         return Err(form(0, "the empty pattern"));
     }
@@ -255,6 +323,7 @@ pub(crate) fn parse_with(pattern: &str, options: Options<'_>) -> Result<Parsed, 
         cases: options.cases,
         classes: options.classes,
         ranges: 0,
+        named: false,
     };
     if parser.peek()? == Some('^') {
         parser.at += 1;
@@ -271,12 +340,13 @@ pub(crate) fn parse_with(pattern: &str, options: Options<'_>) -> Result<Parsed, 
     if node.size() > MAX_SIZE {
         return Err(limit(0, "a size past 10 000"));
     }
-    Ok(Parsed {
+    let parsed = Parsed {
         node,
         start: parser.start,
         end,
         groups: parser.groups,
-    })
+    };
+    Ok((parsed, parser.named))
 }
 
 impl Parser<'_> {
@@ -565,12 +635,13 @@ impl Parser<'_> {
     /// before any range is read, where its ranges, with one more where it
     /// is `complemented`, pass [`MAX_RANGES`] alone.
     fn class(
-        &self,
+        &mut self,
         place: usize,
         named: &Named,
         complemented: bool,
         ranges: &mut Vec<(char, char)>,
     ) -> Result<(), Refusal> {
+        self.named = true;
         let given = match named.given {
             None => &[][..],
             Some(Class::Upper | Class::Lower) if self.cases.is_some() => {
@@ -730,7 +801,7 @@ impl Parser<'_> {
     /// since, unjoined and, without regard to case, folded, which the
     /// limit of characters keeps near it; and the class.
     fn member(
-        &self,
+        &mut self,
         place: usize,
         named: &Named,
         complemented: bool,

@@ -466,11 +466,12 @@ ranges, folded.
 
 **A second new limit**, the cheap refusal of (b4), decision 1: a
 pattern that names a class is refused as past a limit, at place 0, as
-the size is, where its size passes 5 000 with each class or bracket
-expression counted as its ranges, before any automaton is built (see
-"The automata of a class of many ranges: a first measure"). The
-measure and its limit are a starting point the gate calibrates. Both
-limits are documented with the others at `Regex::new`.
+the size is, where its measure passes a limit, before any automaton is
+built. The measure is the size with each class weighed by what its
+automaton holds, the sequences of UTF-8 bytes it compiles to, and each
+loop by the copies its automaton holds, as the gate set it (see "The
+automata of a class of many ranges: a first measure"); `Regex::new`
+documents its rule and its limit, with the other limits.
 
 Refused:
 
@@ -677,10 +678,10 @@ groups, 6 × 803 + 40 like `pg_unicode_fast`, in 64 ms; the e-mail as a
 filter, 4 820; `\w{1,6}$`, 4 818, in 88 ms. The least measure past the
 tenth is 5 832, `\w{1,8}$` like ICU, built in 106 ms. A limit between
 them refuses every case the logs show past the tenth and nothing they
-show taken within it. It is set at 5 000, near the side taken, as a
-starting point: a unit of the measure costs from some 18 µs in
-`\w{1,n}$` to some 50 in `[^[:punct:]]{1,4}`, so one weight a range
-does not fit every shape, and the gate calibrates it (see "The
+show taken within it. It was set at 5 000, near the side taken, as
+the starting point of the gate: a unit of the measure costs from some
+18 µs in `\w{1,n}$` to some 50 in `[^[:punct:]]{1,4}`, so one weight a
+range does not fit every shape, and the gate calibrated it (see "The
 measure's calibration, at the gate" below).
 
 By those logs it refuses `\w{1,20}` and `\w{1,20}$` of the thirty, which
@@ -757,35 +758,82 @@ each. PostgreSQL's own classes hold other counts of ranges, and the
 target, Linux on x86-64, may build slower; either can move a case
 across the tenth or a measure across the limit.
 
-**The measure's calibration, at the gate.** The measure as defined
-above is a starting point. Its final form is set by the gate of task
-2.4, once the parser takes classes: through `Regex::with_options`, on a
-quiet machine, with the classes PostgreSQL gives under `pg_c_utf8`,
-`pg_unicode_fast` and `und-x-icu`, with groups and as a filter, it
-times the patterns of the runs and the shapes they left untimed: the
-negated classes of middle size in series, `[^[:punct:]]{1,n}` with
-`$` and without, `[^[:upper:]]{1,n}`, `[^[:lower:]]{1,n}` and
-`\W{1,n}`; fields of `\w` with `+`, `*` and `?`, three to six; the
-copies of `\w` written out seven and eight times, as `\w{7}$`,
-`\w\w?\w?\w?\w?\w?\w?$` and `\w{1,4}\w{0,3}$`; and every new shape
-with its groups. On that evidence the weights may change. Two
-candidates:
+**The measure's calibration, at the gate.** The measure above was the
+starting point. The gate of task 2.4 set its final form: through
+`Regex::with_options`, on a quiet machine, with the classes PostgreSQL
+gives under `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, with
+groups and as a filter, it timed by (b4) the patterns of the runs and
+the shapes they left untimed: the negated classes of middle size in
+series, `[^[:punct:]]{1,n}`, `[^[:upper:]]{1,n}`, `[^[:lower:]]{1,n}`
+and `\W{1,n}` for n of 2 to 8, with `$` and without; fields of `\w`
+with `+`, `*` and `?`, three to six, anchored and not; the copies of
+`\w` written out seven times, as `\w{7}$`, `\w\w?\w?\w?\w?\w?\w?$` and
+`\w{1,4}\w{0,3}$`; and, as evidence only, patterns of `.`, which name
+no class. 1 182 cases, each the median of nine, a pattern refused by
+the measure also timed past it. It printed each case's measure under
+four weights: a class by its ranges or by the sequences of UTF-8 bytes
+it compiles to, and `+`, `*` and `{n,}` as the size counts them or as
+the copies their automaton holds. A case is a pattern under one
+collation in one mode.
 
-- a class weighted by the sequences of UTF-8 bytes it compiles to,
-  not by its ranges, as the automaton's states follow them;
-- `+`, `*` and `{n,}` counted as one copy with a loop, as the
-  automaton holds them, not as the size counts them.
+- **The starting setting failed.** By ranges at 5 000, twelve cases
+  passed 90 ms: `[^[:upper:]]{1,7}` and `[^[:lower:]]{1,7}` without
+  `$`, under the three collations and both modes, refused by their
+  share of building, unshrunk, in 108 to 118 ms, at measures of 4 585
+  to 4 739. A class of letters weighs too little by its ranges beside
+  a negated class of middle size.
+- **Each weight at the highest limit that leaves nothing past 90 ms**,
+  counting the fast cases that (b4) takes and the measure refuses, a
+  loop counted by the copies its automaton holds where named so: by
+  ranges at 4 584, 114, among them `^(\w+)\s+(\w+)\s+(\w+)` under two
+  collations; by sequences of UTF-8 at 5 060, 121; by ranges with
+  loops so at 4 584, 90; by sequences of UTF-8 with loops so at 5 060,
+  89, and at 5 000, 91; the starting setting refused 55, with its
+  twelve slow ones. The least slow measure by sequences of UTF-8 with
+  loops so is 5 061, `[^[:upper:]]{1,7}` by ICU's classes.
+- **The setting, the maintainer's of 2026-12-07:** the last of the
+  four, a class by its sequences of UTF-8 and a loop by the copies its
+  automaton holds, with the limit kept at 5 000, below the least slow
+  measure; `Regex::new` documents the rule. (b4)'s bound stays 192
+  KiB.
+- **What it costs against the start.** It refuses `\w{1,6}$`,
+  `\W{1,6}$`, `[^[:alpha:]]{1,6}$`, `[^[:upper:]]{1,7}$`,
+  `[^[:lower:]]{1,7}$`, `\D{1,32}$` and `\D{1,64}$` under the readings
+  of Unicode, and six fields of `\w*` and of `\w?` as filters. It
+  keeps what the start refused: four fields of `\w+`, anchored and
+  not, and five anchored, as filters.
+- **The slowest case left is 89.5 ms.** `[^[:alpha:]]{1,4}`,
+  `[^[:alnum:]]{1,4}` and `\W{1,4}` are refused once shrunk in 87 to
+  89.5 ms under every setting, unless the limit falls near 3 200,
+  which refuses 257 fast cases. The earlier runs saw them at 91 to 92
+  ms, and a run moves some 6 %. This is a residual risk: on another
+  run, or on Linux x86-64, they may pass 90 ms, though not A4's tenth
+  of a second.
+- **The patterns that name no class stay fast.** A later run under
+  `pg_c_utf8` alone, with the setting above, timed the patterns at the
+  edges of the tests of limits, which (b4) now takes: 24 to 32 groups
+  of `(.+)` joined by `/` in 17 to 31 ms with their groups, 20 and 21
+  of `(.+.)` in 26 and 29 ms, and the others within 8 ms, but
+  `^(.*)a(?:a|b){20}$` refused as a filter in 17 ms. That run was some
+  4 % slower than the calibration's, and the three slow refusals took
+  89.9 to 92.0 ms in it, as the risk above says.
+- **The bound stays.** By the classes PostgreSQL gives, 192 KiB
+  shrinks the backward automata that report up to 147 KiB unshrunk
+  once built, and leaves unshrunk those from 149 KiB. Lowered below the
+  three slow refusals, 130 to 140 KiB, it would lose `\w{1,4}`, 137 to
+  143 KiB, `[^[:upper:]]{1,6}`, 138 to 141, and `[^[:punct:]]{1,8}`,
+  138. Raised to shrink `[^[:lower:]]{1,7}`, 170 KiB, it would also
+  shrink `\W{1,5}`, 169 to 175, and `[^[:alnum:]]{1,5}`, 168 to 173,
+  which are refused slowly once shrunk. No bound parts them.
 
-Then the limit, and (b4)'s bound, are set so that nothing taken or
-refused passes 90 ms, a tenth short of A4's tenth of a second, and the
-measure refuses nothing the gate shows within that without need. The
-runs already show the setting of today short of that margin:
-`[^[:alnum:]]{1,4}` and `[^[:alpha:]]{1,4}` are refused once shrunk in
-91 to 92 ms, below the measure's limit. If no setting keeps every case
-within 90 ms, the gate stops, and the maintainer chooses another way,
-as decision 1 says. The limit the specs pin, their scenarios' lists of taken
-and refused patterns, the proposal and the crate's documentation
-follow the values and the outcomes the gate sets.
+The gate's test keeps this setting's pins, and for each pattern
+whether the measure fires. The limit the specs pin, their scenarios'
+lists of taken and refused patterns, the proposal and the crate's
+documentation follow the values and the outcomes the gate set. A
+pattern PostgreSQL's classes move from the runs above is written down
+there: `\w{1,4}` by `pg_unicode_fast`'s class of words, of 808 ranges,
+is past the bound unshrunk, 149 KiB, and refused by its share, where
+the stand-ins of the runs, of 803, built it.
 
 Refused for this refusal:
 
@@ -801,6 +849,9 @@ Refused for this refusal:
   built in milliseconds, not microseconds, and does not part
   `[^[:alnum:]]{1,5}`, 168 to 173 KiB, refused slowly once shrunk, from
   `\w{1,5}`, 178 to 184.
+- **A bound of (b4) moved by the gate**, lower or higher than 192 KiB:
+  no bound parts the slow refusals once shrunk from the cases it must
+  shrink, as the calibration above shows.
 - **(b1) behind the measure**: to keep (b1)'s refusals within the tenth
   the limit must be under 3 790, where (b1) refuses `[^[:alnum:]]{1,5}`
   in 102 ms, and so refuse the three fields, with groups and as a
@@ -1164,13 +1215,13 @@ crate gains a dependency, and no module links a library of collations.
   `Classes`.
 - **The crate's API.** Was: `Options` with `without_groups` and
   `case_insensitive`. Will be: also `classes`, with `Class` and
-  `Classes`; a limit of 16 384 ranges a pattern, and a limit of a
-  pattern that names a class and whose size, each class counted as its
-  ranges, passes 5 000, as the gate calibrates it.
+  `Classes`; a limit of 16 384 ranges a pattern, and a limit of the
+  measure of a pattern that names a class, as the gate set it and
+  `Regex::new` documents it.
 - **The crate's automata.** Was: each backward automaton built from its
   nondeterministic automaton as it is. Will be, by (b4), decision 1:
-  built from it shrunk where, built first unshrunk, it stays within the
-  bound the gate's counts set.
+  built from it shrunk where, built first unshrunk, it stays within
+  192 KiB, the bound the gate kept.
 - **The builder of a collation's facts.** Was: the table of cases.
   Will be: also the characters of each class a pattern names, by the
   core's test, over every scalar value.
@@ -1535,6 +1586,22 @@ capability's design.
   The gate's pins hold for the classes they were set with: a server of
   another version of Unicode may move a pattern near a bound, which
   task 2.6's `compare` reports without failing.
+- 2026-12-06, after task 2.3, on the diagnosis of `pg-regex-boundary`:
+  the ranges of the classes a pattern names, which a compiled pattern
+  keeps in its parsed pattern and its automata, are the meaning of the
+  pattern, as a folded `[aA]` is, not a fact of a collation the crate
+  keeps. So the third sign does not show, and the boundary has not
+  worn by it. He confirms the correction of the forecast of pg-regex's
+  contract that task 2.3 made: a compiled value keeps the ranges of
+  the classes its pattern names, as its meaning, and nothing of them
+  as facts of a collation.
+- 2026-12-07, on the gate's timed run of task 2.4: the measure weighs a
+  class by the sequences of UTF-8 bytes it compiles to and counts `+`,
+  `*` and `{n,}` as the copies their automaton holds, its limit stays
+  5 000, and (b4)'s bound stays 192 KiB (see "The measure's
+  calibration, at the gate"). The three negated classes refused once
+  shrunk in 87 to 89.5 ms are left as a residual risk, short of a limit
+  near 3 200 that would refuse 257 fast cases.
 
 ## Files
 
@@ -1547,8 +1614,8 @@ capability's design.
   `shrink` within the bound of (b4).
 - `crates/pg-regex/src/parse.rs`: the classes, their reading without
   regard to case, the first member of a bracket expression told by its
-  place, the limit of ranges, and the measure of a pattern's size in
-  ranges with its limit.
+  place, the limit of ranges, and the measure of a pattern that names
+  a class with its weights and its limit.
 - `crates/pg-regex/src/lib.rs`, `crates/pg-regex/README.md`: `Class`,
   `Classes`, `Options::classes`, their documentation and an example.
 - `crates/pg-regex/src/properties.rs`, `crates/pg-regex/src/tests.rs`,
