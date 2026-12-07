@@ -266,6 +266,9 @@ list_copy_head(const List *list, int n)
 	return result;
 }
 
+/* A sort that checks for interrupts (PostgreSQL 15): an older core's does not. */
+#define qsort_interruptible(base, n, size, cmp, arg) qsort_arg(base, n, size, cmp, arg)
+
 /* The extension's prefix: an older core warns of placeholders only. */
 #define MarkGUCPrefixReserved(prefix) EmitWarningsOnPlaceholders(prefix)
 
@@ -281,6 +284,19 @@ list_copy_head(const List *list, int n)
 
 /* ---------------------------------------------- what PostgreSQL 16 added */
 #if TESS_PG_MAJOR < 16
+
+/*
+ * Memory of a context at an address aligned to alignto, a power of two
+ * (PostgreSQL 16). shortcut: the address is not the chunk pfree takes, so
+ * the memory goes only with its context, as every caller lets it; a
+ * caller that frees it alone needs the core's aligned chunks.
+ */
+static inline void *
+MemoryContextAllocAligned(MemoryContext context, Size size, Size alignto, int flags)
+{
+	return (void *) TYPEALIGN(alignto, MemoryContextAllocExtended(context, add_size(size, alignto),
+																			  flags));
+}
 
 /* No right anti join (PostgreSQL 16): no join has this kind. */
 #define JOIN_RIGHT_ANTI ((JoinType) -1)
