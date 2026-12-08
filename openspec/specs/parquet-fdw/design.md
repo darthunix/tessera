@@ -967,6 +967,8 @@ place in the code where a test module can act.
   ports
 - `crates/tessera-parquet/src/c.rs`: the C entry points, their statuses
   and their caught panics
+- `crates/tessera-parquet/src/c/group.rs`: the C entry points of the
+  reading of a group of rows
 - `crates/tessera-parquet/src/values.rs`: a window's values made as
   words, as text with its headers and in the bytes form, and what a
   column keeps of them between asks

@@ -32,7 +32,7 @@ contract or a spec names keeps its file and its name.
       give the rows asked, against a read row by row; a forward read
       under a sample holding the sampled rows alone; the allocations
       of a call that reads no window. Check: `make rust-check`
-- [ ] 2.3 The C entries of the group and their structures in
+- [x] 2.3 The C entries of the group and their structures in
       `parquet/tessera_parquet_reader.h`: the object, its start with a
       selection, the values, the text, the bytes form and the forgetting
       for the suites; the states, the failure's rules and the text

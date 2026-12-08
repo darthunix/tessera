@@ -9,7 +9,7 @@ use crate::values::*;
 use crate::write::MAX_COLUMNS;
 use arrow_array::Array;
 
-fn status() -> Status {
+pub(super) fn status() -> Status {
     Status {
         sqlstate: [0; 6],
         row: -1,
@@ -17,7 +17,7 @@ fn status() -> Status {
     }
 }
 
-fn text(chars: &[c_char]) -> String {
+pub(super) fn text(chars: &[c_char]) -> String {
     chars
         .iter()
         .take_while(|&&c| c != 0)
@@ -25,7 +25,7 @@ fn text(chars: &[c_char]) -> String {
         .collect()
 }
 
-fn open(path: &std::path::Path) -> *mut FileHandle {
+pub(super) fn open(path: &std::path::Path) -> *mut FileHandle {
     let bytes = path.as_os_str().as_encoded_bytes();
     let mut out = ptr::null_mut();
     let mut st = status();
@@ -41,7 +41,7 @@ fn open(path: &std::path::Path) -> *mut FileHandle {
     out
 }
 
-fn column(
+pub(super) fn column(
     file: *const FileHandle,
     name: &str,
     type_oid: u32,
