@@ -473,22 +473,36 @@ time:
   caller, and the bytes it holds into `*memory`; a NULL `*regex` when
   either is longer than 4 000 bytes or is not UTF-8, or the crate
   refuses the pattern. It allocates, as "Ownership and aliasing" says.
-  `flags` is 0, or `TESS_REGEX_CASE_INSENSITIVE` to read the pattern
+  `flags` holds `TESS_REGEX_CASE_INSENSITIVE` to read the pattern
   without regard to case by the table of cases of `collation`, a
-  `TessRegexCollation`, read only while compiling: rows of a
-  character, its lower case and its upper case, at most
-  `TESS_REGEX_CASES_MAX`, ascending strictly by the character, and a
-  pattern that needs a character the rows lack refused. Without the
-  bit, `collation` is not read and may be NULL. Another bit, and with
-  the bit a `collation` that is NULL, not aligned or smaller than
-  `TESS_REGEX_COLLATION_MIN_SIZE`, a count past the most, a table NULL
-  or not aligned for a count above 0, a value that is not a Unicode
-  scalar value or rows out of order fail the call, in this order, which
-  keeps nothing; the count is checked before any row is read.
-  `kernels/regexp.c` passes the bit for a pattern read without regard
-  to case, with a table it builds for that compiling alone, the
-  pattern's characters and the 128 of ASCII with their cases under the
-  call's collation, and 0 otherwise.
+  `TessRegexCollation`: rows of a character, its lower case and its
+  upper case, at most `TESS_REGEX_CASES_MAX`, ascending strictly by the
+  character, and a pattern that needs a character the rows lack
+  refused. It holds `TESS_REGEX_CLASSES` to read the pattern's classes,
+  as `\d` and `[:alpha:]`, by the table of classes of `collation`:
+  rows of a class, `TESS_REGEX_CLASS_ALNUM` to `TESS_REGEX_CLASS_UPPER`,
+  and the first and the last character of a range of it, at most
+  `TESS_REGEX_CLASS_ROWS_MAX`, ascending by the class and then by the
+  first character, the ranges of a class apart, and the word `given`, a
+  bit for each class the rows give; a pattern that names a class
+  `given` lacks is refused. Each table is read only while compiling.
+  Without `TESS_REGEX_CLASSES` no field after `ncases` is read, and a
+  pattern that names a class whose characters depend on the collation
+  is refused; without a bit, `collation` is not read and may be NULL.
+  Another bit; with a bit a `collation` that is NULL, not aligned or
+  smaller than `TESS_REGEX_COLLATION_MIN_SIZE`, or with
+  `TESS_REGEX_CLASSES` than `TESS_REGEX_COLLATION_CLASSES_SIZE`, 44; a
+  bit of `given` past the nine classes; a count past its most; a table
+  NULL or not aligned for a count above 0; a value that is not a
+  Unicode scalar value, a row of a class `given` does not hold or a
+  range whose first character is after its last;
+  and rows out of order or ranges of a class that overlap fail the
+  call, in the order `tessera/text.h` gives, which keeps nothing; a
+  count is checked before any row is read. `kernels/regexp.c` passes
+  `TESS_REGEX_CASE_INSENSITIVE` for a pattern read without regard to
+  case, with a table it builds for that compiling alone, the pattern's
+  characters and the 128 of ASCII with their cases under the call's
+  collation, and no bit otherwise.
 - `tess_regex_compile_filter(pattern, pattern_len, flags, collation,
   regex, memory, status)`: the pattern compiled for a filter, its
   groups read as groups that do not capture, as the core compiles the

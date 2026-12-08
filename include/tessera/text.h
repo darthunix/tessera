@@ -163,11 +163,34 @@ extern TessStatusCode tess_text_sort_words(const TessTextArg *column,
 typedef struct TessRegex TessRegex;
 
 /*
- * The bit of the flags of tess_regex_compile and tess_regex_compile_filter
- * that compiles a pattern without regard to case, by the table of cases of
- * a TessRegexCollation. A flags word with any other bit fails the call.
+ * The bits of the flags of tess_regex_compile and tess_regex_compile_filter:
+ * TESS_REGEX_CASE_INSENSITIVE compiles a pattern without regard to case, by
+ * the table of cases of a TessRegexCollation, and TESS_REGEX_CLASSES by the
+ * characters of the classes its table of classes gives. They combine; a
+ * flags word with any other bit fails the call.
  */
 #define TESS_REGEX_CASE_INSENSITIVE 0x1
+#define TESS_REGEX_CLASSES 0x2
+
+/*
+ * The classes of a row of a table of classes, whose characters PostgreSQL
+ * takes from the collation; the class c is the bit 1 << c of given.
+ */
+#define TESS_REGEX_CLASS_ALNUM 0
+#define TESS_REGEX_CLASS_ALPHA 1
+#define TESS_REGEX_CLASS_DIGIT 2
+#define TESS_REGEX_CLASS_GRAPH 3
+#define TESS_REGEX_CLASS_LOWER 4
+#define TESS_REGEX_CLASS_PRINT 5
+#define TESS_REGEX_CLASS_PUNCT 6
+#define TESS_REGEX_CLASS_SPACE 7
+#define TESS_REGEX_CLASS_UPPER 8
+
+/*
+ * The most rows of a table of classes, of all its classes together: nine
+ * times 4 096, the most ranges of a class that Tessera gives the crate.
+ */
+#define TESS_REGEX_CLASS_ROWS_MAX 36864
 
 /*
  * The most rows of a table of cases: the characters of a pattern of 4 000
@@ -176,25 +199,40 @@ typedef struct TessRegex TessRegex;
 #define TESS_REGEX_CASES_MAX 4128
 
 /*
- * The facts of the collation a pattern is compiled by without regard to
- * case, borrowed for the call alone, as the spec of regexp-functions draws
- * it. cases points to ncases rows of three uint32, at most
+ * The facts of the collation a pattern is compiled by, borrowed for the
+ * call alone, as the spec of regexp-functions draws it. Without regard to
+ * case, cases points to ncases rows of three uint32, at most
  * TESS_REGEX_CASES_MAX: a character, its lower case and its upper case
  * under the collation, each a Unicode scalar value, the rows ascending
  * strictly by the character; NULL only for no rows. A pattern that needs a
- * character the rows lack is refused. Fields after these may come in later
- * versions: struct_size, at least TESS_REGEX_COLLATION_MIN_SIZE, says
- * which the caller fills.
+ * character the rows lack is refused. With TESS_REGEX_CLASSES, classes
+ * points to nclasses rows of three uint32, at most
+ * TESS_REGEX_CLASS_ROWS_MAX: a class given holds, the first and the last
+ * character of a range of it, Unicode scalar values, the first not after
+ * the last, the rows ascending by the class and then by the first
+ * character, the ranges of a class apart; NULL only for no rows. given
+ * holds the bit 1 << c of each class c the rows give, a class given with
+ * no row holding no character; a pattern that names a class given lacks is
+ * refused. Fields after these may come in later versions: struct_size, at
+ * least TESS_REGEX_COLLATION_MIN_SIZE, and with TESS_REGEX_CLASSES at least
+ * TESS_REGEX_COLLATION_CLASSES_SIZE, says which the caller fills.
  */
 typedef struct TessRegexCollation
 {
 	Size		struct_size;
 	const uint32 (*cases)[3];
 	Size		ncases;
+	const uint32 (*classes)[3];
+	Size		nclasses;
+	uint32		given;
 } TessRegexCollation;
 
 #define TESS_REGEX_COLLATION_MIN_SIZE \
 	TESS_ABI_SIZE_INCLUDING_FIELD(TessRegexCollation, ncases)
+
+/* The size through given, 44, which a caller may allocate exactly. */
+#define TESS_REGEX_COLLATION_CLASSES_SIZE \
+	TESS_ABI_SIZE_INCLUDING_FIELD(TessRegexCollation, given)
 
 /*
  * Compile pattern_len bytes of pattern and replacement_len bytes of
@@ -203,16 +241,26 @@ typedef struct TessRegexCollation
  * and a *memory of 0 when either is longer than 4 000 bytes or is not
  * UTF-8, or the crate refuses the pattern. With TESS_REGEX_CASE_INSENSITIVE
  * in flags, the pattern is read without regard to case by the table of
- * collation, read only while compiling; with no bit, collation is not read
- * and may be NULL. Another bit, and with the bit a collation that is NULL,
- * not aligned or smaller than TESS_REGEX_COLLATION_MIN_SIZE, a count past
- * TESS_REGEX_CASES_MAX, a table NULL or not aligned for a count above 0, a
- * value that is not a Unicode scalar value or rows out of order, fail the
- * call in this order, which then writes and keeps nothing; the count is
- * checked before any row is read.
+ * cases of collation, and with TESS_REGEX_CLASSES by its classes, each read
+ * only while compiling; without TESS_REGEX_CLASSES no field after ncases is
+ * read, and a pattern that names a class whose characters depend on the
+ * collation is refused; with no bit, collation is not read and may be
+ * NULL. Another bit; with a bit a collation that is NULL, not aligned or
+ * smaller than TESS_REGEX_COLLATION_MIN_SIZE, or with TESS_REGEX_CLASSES
+ * than TESS_REGEX_COLLATION_CLASSES_SIZE; with TESS_REGEX_CASE_INSENSITIVE
+ * a count past TESS_REGEX_CASES_MAX, a table NULL or not aligned for a
+ * count above 0 or a value that is not a Unicode scalar value; with
+ * TESS_REGEX_CLASSES a bit of given past the nine classes, a count past
+ * TESS_REGEX_CLASS_ROWS_MAX, a table NULL or not aligned for a count above
+ * 0, a row of a class given does not hold or a row that is not a range of
+ * Unicode scalar values; and rows of cases out of order, and rows of
+ * classes out of order or ranges of a class that overlap, fail the call in
+ * this order, which then writes and keeps nothing. A count is checked
+ * before any row is read, and a row's class against the nine before it is
+ * used.
  * The one call of these that allocates, once a pattern: Rust's allocator
  * aborts the process when memory runs out, and the bound of 4 000 bytes,
- * that of the rows and the crate's limits bound what compiling asks.
+ * those of the rows and the crate's limits bound what compiling asks.
  */
 extern TessStatusCode tess_regex_compile(const char *pattern,
 										 Size pattern_len,

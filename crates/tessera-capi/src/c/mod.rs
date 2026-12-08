@@ -62,10 +62,10 @@ pub use int::{
 };
 pub use mask::Mask;
 pub use regex::{
-    REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX, RegexCollation, TessRegex, tess_regex_compile,
-    tess_regex_compile_filter, tess_regex_free, tess_text_regexp_filter, tess_text_regexp_find,
-    tess_text_regexp_find_from, tess_text_regexp_match, tess_text_regexp_write,
-    tess_text_regexp_write_from,
+    REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX, REGEX_CLASS_ROWS_MAX, REGEX_CLASSES, RegexCollation,
+    TessRegex, tess_regex_compile, tess_regex_compile_filter, tess_regex_free,
+    tess_text_regexp_filter, tess_text_regexp_find, tess_text_regexp_find_from,
+    tess_text_regexp_match, tess_text_regexp_write, tess_text_regexp_write_from,
 };
 pub use set::{tess_int4_in_set, tess_int8_in_set};
 pub use shared_spill::{

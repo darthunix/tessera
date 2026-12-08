@@ -148,7 +148,10 @@ a class given with no row holds no character
 - **THEN** each selected string that is not `NULL` gets the crate's
   answer by the classes given, the compressed one is in `rest`, and no
   call but compiling allocates
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::a_word_with_classes`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_found_and_written_without_memory`;
+  `crates/tessera-capi/tests/regexp_alloc.rs::a_word_is_filtered_and_matched_without_memory`
 
 #### Scenario: Classes refused
 - **WHEN** a test compiles a pattern, also for a filter, with the bit
@@ -162,7 +165,8 @@ a class given with no row holds no character
   class the pattern names
 - **THEN** each of the first fails with a status, the last is reported
   refused, and nothing stays allocated
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::classes_refused`
 
 #### Scenario: Without the bit
 - **WHEN** a test compiles `\d`, `[[:alpha:]]` and `[[:xdigit:]]`
@@ -170,7 +174,8 @@ a class given with no row holds no character
   size before the classes and `TESS_REGEX_CASE_INSENSITIVE`
 - **THEN** the first two are reported refused, the third is compiled,
   and no field after `ncases` is read
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::without_the_bit`
 
 ### Requirement: The stack before compiling
 Before the crate compiles a pattern, the step SHALL check the depth of
