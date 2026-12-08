@@ -793,9 +793,9 @@ pub struct BytesOut {
     pub len: usize,
     /// The window's count of dictionary values, 0 for a plain window.
     pub nvalues: u32,
-    /// The group's number of the window's array of dictionary values, 1
-    /// first in each group and anew for each other array; 0 for a plain
-    /// window.
+    /// The column's number of the window's array of dictionary values, 1
+    /// first in each group and anew for each other array of the column; 0
+    /// for a plain window. Two columns may give one number for two arrays.
     pub number: u64,
 }
 
