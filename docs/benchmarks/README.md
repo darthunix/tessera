@@ -7,6 +7,17 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-08, classes of characters in batches,
+  `regexp-class-escapes`](2026-12-08-regexp-class-escapes/README.md):
+  the family `regexp`'s twelve cases of `\d`, `\s`, `\w` and named
+  classes under `"C"`, `pg_c_utf8` and `"und-x-icu"`, their twins
+  without a class, the controls and the guards against their base,
+  cycles and instructions, and one timed run; the machine code of the
+  kernels; the probe of the classes by the core's test and the first
+  execution of a query in a new session; and `pg-regex-check count` of
+  the crate alone, in steps at the default budget and in cycles; 0.065
+  to 0.503 of the base's cycles, 0.630 to 1.013 of a twin's; Apple M5
+  Pro, PostgreSQL 19rc2.
 - [2026-12-07, ClickBench over a heap table against the
   core](2026-12-07-clickbench-heap/README.md): the 43 queries over 10 M
   rows of `hits` in a heap in memory, ClickBench's parallel settings

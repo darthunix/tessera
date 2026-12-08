@@ -75,19 +75,23 @@ so that a fault of the tree or the division cannot hide in both.
 ## Forecast
 
 - **Flags such as `n` or `x`, and more facts of a collation a caller
-  gives.** The parser, which reads the pattern by the flag, and folds
-  it for `i` by the cases its caller gives, so that a range beyond
-  ASCII asks the cases of each of its characters; the automata it
-  builds where a flag changes what a form matches, as `n` changes `.`,
-  `[^...]`, `^` and `$`, not where the parser folds the pattern into
-  forms they take; and the public API, whose `Options` carries the flag
-  and, beside `Cases`, the facts of the call's collation, as the
-  characters of each class, borrowed while compiling. A compiled value
-  keeps nothing of them as facts of a collation: it keeps, in its
-  parsed pattern and its automata, the ranges of the classes the
-  pattern names, as the meaning of the pattern, as it keeps `[aA]` for
-  a folded `a`. Not the tree, the division, or the search from a place
-  and the replacement of every match, which `g` reads.
+  gives, as the cases of the characters of a range beyond ASCII.** The
+  parser, which reads the pattern by the flag, folds it for `i` by the
+  cases its caller gives, so that a range beyond ASCII asks the cases
+  of each of its characters, and reads its classes by the characters
+  its caller gives; the automata it builds where a flag changes what a
+  form matches, as `n` changes `.`, `[^...]`, `^` and `$`, not where
+  the parser folds the pattern into forms they take; the building of
+  the automata read backward and the measure of a pattern, where the
+  facts a caller gives make its bracket expressions large, as the
+  classes of Unicode make them; and the public API, whose `Options`
+  carries the flag and, beside `Cases` and `Classes`, the facts of the
+  call's collation, borrowed while compiling. A compiled value keeps
+  nothing of them as facts of a collation: it keeps, in its parsed
+  pattern and its automata, the ranges of the classes the pattern
+  names, as the meaning of the pattern, as it keeps `[aA]` for a folded
+  `a`. Not the tree, the division, or the search from a place and the
+  replacement of every match, which `g` reads.
 - **A bound of the work of a new kind of call, or of a string's.** The
   units of the budget of a call for each new walk or pass, checked
   before it or once where the budget covers the work, and a budget of a

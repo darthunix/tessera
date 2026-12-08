@@ -1,0 +1,20 @@
+# The classes of a collation, each the core's whole class, as ranges.
+# Written by tools/pg-regex-check (cargo pg-regex-check classes).
+# PostgreSQL 19rc2, Unicode 17.0, ICU's Unicode 17.0
+collation	C
+alnum	0030	0039
+alnum	0041	005A
+alnum	0061	007A
+alpha	0041	005A
+alpha	0061	007A
+digit	0030	0039
+graph	0021	007E
+lower	0061	007A
+print	0020	007E
+punct	0021	002F
+punct	003A	0040
+punct	005B	0060
+punct	007B	007E
+space	0009	000D
+space	0020	0020
+upper	0041	005A

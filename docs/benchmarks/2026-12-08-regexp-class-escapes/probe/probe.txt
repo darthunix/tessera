@@ -1,0 +1,333 @@
+Tue Dec  8 16:27:38 +07 2026
+16:27  up 12 days, 16:46, 3 users, load averages: 0.76 1.71 3.02
+Now drawing from 'AC Power'
+== "C"
+-- alnum
+                     QUERY PLAN                      
+-----------------------------------------------------
+ Result (actual time=0.035..0.036 rows=1.00 loops=1)
+ Planning Time: 0.046 ms
+ Planning PMU: instructions=212305 cycles=148557
+ Execution PMU: instructions=3478613 cycles=1412659
+ Execution Time: 0.415 ms
+(5 rows)
+
+-- alnum
+                     QUERY PLAN                      
+-----------------------------------------------------
+ Result (actual time=0.001..0.001 rows=1.00 loops=1)
+ Planning Time: 0.005 ms
+ Planning PMU: instructions=17524 cycles=15528
+ Execution PMU: instructions=19833 cycles=11239
+ Execution Time: 0.004 ms
+(5 rows)
+
+-- alnum
+                     QUERY PLAN                      
+-----------------------------------------------------
+ Result (actual time=0.001..0.001 rows=1.00 loops=1)
+ Planning Time: 0.003 ms
+ Planning PMU: instructions=17524 cycles=8492
+ Execution PMU: instructions=19833 cycles=7379
+ Execution Time: 0.003 ms
+(5 rows)
+
+-- all
+                     QUERY PLAN                      
+-----------------------------------------------------
+ Result (actual time=0.004..0.004 rows=1.00 loops=1)
+ Planning Time: 0.003 ms
+ Planning PMU: instructions=17524 cycles=7143
+ Execution PMU: instructions=53783 cycles=16871
+ Execution Time: 0.006 ms
+(5 rows)
+
+-- all
+                     QUERY PLAN                      
+-----------------------------------------------------
+ Result (actual time=0.005..0.005 rows=1.00 loops=1)
+ Planning Time: 0.006 ms
+ Planning PMU: instructions=17524 cycles=17907
+ Execution PMU: instructions=53783 cycles=25074
+ Execution Time: 0.009 ms
+(5 rows)
+
+-- all
+                     QUERY PLAN                      
+-----------------------------------------------------
+ Result (actual time=0.004..0.004 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=9919
+ Execution PMU: instructions=53783 cycles=18116
+ Execution Time: 0.006 ms
+(5 rows)
+
+ alnum | nine 
+-------+------
+     3 |   16
+(1 row)
+
+== pg_c_utf8
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=7.380..7.381 rows=1.00 loops=1)
+ Planning Time: 0.035 ms
+ Planning PMU: instructions=212305 cycles=112637
+ Execution PMU: instructions=171125982 cycles=28215423
+ Execution Time: 7.691 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=7.235..7.235 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=9415
+ Execution PMU: instructions=167648583 cycles=28419845
+ Execution Time: 7.238 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=6.566..6.566 rows=1.00 loops=1)
+ Planning Time: 0.003 ms
+ Planning PMU: instructions=17524 cycles=7087
+ Execution PMU: instructions=167648479 cycles=27881803
+ Execution Time: 6.571 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=69.433..69.433 rows=1.00 loops=1)
+ Planning Time: 0.002 ms
+ Planning PMU: instructions=17524 cycles=6606
+ Execution PMU: instructions=1714740918 cycles=314407719
+ Execution Time: 69.439 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=68.180..68.180 rows=1.00 loops=1)
+ Planning Time: 0.006 ms
+ Planning PMU: instructions=17524 cycles=24799
+ Execution PMU: instructions=1714517654 cycles=310605414
+ Execution Time: 68.184 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=69.048..69.048 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=13184
+ Execution PMU: instructions=1714504740 cycles=313466802
+ Execution Time: 69.053 ms
+(5 rows)
+
+ alnum | nine 
+-------+------
+   762 | 4707
+(1 row)
+
+== pg_unicode_fast
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=12.488..12.492 rows=1.00 loops=1)
+ Planning Time: 0.030 ms
+ Planning PMU: instructions=212305 cycles=129946
+ Execution PMU: instructions=297735077 cycles=58116895
+ Execution Time: 12.799 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=12.609..12.609 rows=1.00 loops=1)
+ Planning Time: 0.007 ms
+ Planning PMU: instructions=17524 cycles=21737
+ Execution PMU: instructions=294233488 cycles=57702228
+ Execution Time: 12.616 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=13.301..13.301 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=11195
+ Execution PMU: instructions=294228196 cycles=60532071
+ Execution Time: 13.307 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=84.497..84.497 rows=1.00 loops=1)
+ Planning Time: 0.005 ms
+ Planning PMU: instructions=17524 cycles=17509
+ Execution PMU: instructions=1881704172 cycles=384262436
+ Execution Time: 84.502 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=78.179..78.179 rows=1.00 loops=1)
+ Planning Time: 0.006 ms
+ Planning PMU: instructions=17524 cycles=19646
+ Execution PMU: instructions=1881661901 cycles=355244800
+ Execution Time: 78.184 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=76.501..76.501 rows=1.00 loops=1)
+ Planning Time: 0.005 ms
+ Planning PMU: instructions=17524 cycles=15731
+ Execution PMU: instructions=1881659171 cycles=347731797
+ Execution Time: 76.505 ms
+(5 rows)
+
+ alnum | nine 
+-------+------
+   807 | 4664
+(1 row)
+
+== "und-x-icu"
+-- alnum
+                      QUERY PLAN                      
+------------------------------------------------------
+ Result (actual time=2.761..2.762 rows=1.00 loops=1)
+ Planning Time: 0.033 ms
+ Planning PMU: instructions=212305 cycles=146547
+ Execution PMU: instructions=70727561 cycles=14014444
+ Execution Time: 3.111 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                      
+------------------------------------------------------
+ Result (actual time=2.269..2.269 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=12723
+ Execution PMU: instructions=65819202 cycles=10412705
+ Execution Time: 2.275 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                      
+------------------------------------------------------
+ Result (actual time=2.278..2.278 rows=1.00 loops=1)
+ Planning Time: 0.003 ms
+ Planning PMU: instructions=17524 cycles=7744
+ Execution PMU: instructions=65819202 cycles=10454477
+ Execution Time: 2.280 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Result (actual time=29.817..29.817 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=12714
+ Execution PMU: instructions=595944434 cycles=135696073
+ Execution Time: 29.820 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Result (actual time=24.540..24.540 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=11335
+ Execution PMU: instructions=595925723 cycles=111361714
+ Execution Time: 24.543 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Result (actual time=30.470..30.470 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=10265
+ Execution PMU: instructions=595941745 cycles=138081286
+ Execution Time: 30.476 ms
+(5 rows)
+
+ alnum | nine 
+-------+------
+   736 | 4503
+(1 row)
+
+== default
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=18.154..18.156 rows=1.00 loops=1)
+ Planning Time: 0.031 ms
+ Planning PMU: instructions=212315 cycles=138430
+ Execution PMU: instructions=253075766 cycles=83912775
+ Execution Time: 18.464 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=18.743..18.743 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=10344
+ Execution PMU: instructions=249638693 cycles=84609605
+ Execution Time: 18.747 ms
+(5 rows)
+
+-- alnum
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Result (actual time=18.030..18.030 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=13653
+ Execution PMU: instructions=249641717 cycles=82501221
+ Execution Time: 18.036 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=161.008..161.008 rows=1.00 loops=1)
+ Planning Time: 0.004 ms
+ Planning PMU: instructions=17524 cycles=11777
+ Execution PMU: instructions=2254532201 cycles=732268631
+ Execution Time: 161.014 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=161.273..161.273 rows=1.00 loops=1)
+ Planning Time: 0.009 ms
+ Planning PMU: instructions=17524 cycles=36549
+ Execution PMU: instructions=2254493486 cycles=734789460
+ Execution Time: 161.278 ms
+(5 rows)
+
+-- all
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Result (actual time=158.882..158.882 rows=1.00 loops=1)
+ Planning Time: 0.007 ms
+ Planning PMU: instructions=17524 cycles=23999
+ Execution PMU: instructions=2254404729 cycles=724087633
+ Execution Time: 158.887 ms
+(5 rows)
+
+ alnum | nine 
+-------+------
+   705 | 4353
+(1 row)
+

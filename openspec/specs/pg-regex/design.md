@@ -107,6 +107,19 @@ the group `b` in PostgreSQL and `bb` in Perl (see "PostgreSQL's tree").
   PostgreSQL folds it by its collation's. The cost: a caller builds the
   cases of each pattern's characters from its collation, and the
   crate's answers are as right as those cases.
+- **PostgreSQL's answers with classes under any collation.** The crate
+  reads a class of the collation, as `\w`, by the characters its caller
+  gives for it, as PostgreSQL reads it by its collation's test of one
+  character. The cost: a caller builds each class it gives by a test of
+  every character of Unicode, and the crate's answers are as right as
+  those classes; and a class of Unicode's size makes large automata, so
+  the crate shrinks some of them and refuses the patterns that would
+  take too long to build, by a measure, before any automaton.
+- **A bound of the stack.** Compiling and every call take no more of
+  the caller's stack than the crate documents, so that a caller whose
+  process cannot catch an overflow can bound what it leaves below its
+  own check. The cost: the automata of the engine's tree kept in boxes,
+  a pointer away, and a test that holds the bound.
 
 ## The whole
 
@@ -171,8 +184,9 @@ since the rest, `ex.com/a`, matches. The lower one gives the group the
 longest piece after which `/.*` matches the rest: `ex.com`. The
 replacement `\1` writes `ex.com`.
 
-The modules follow the picture: `parse.rs` reads the forms, and folds
-a pattern read without regard to case by its caller's cases, `tree.rs`
+The modules follow the picture: `parse.rs` reads the forms, folds a
+pattern read without regard to case by its caller's cases, reads its
+classes by its caller's ranges and measures it, `tree.rs`
 builds PostgreSQL's tree, `literals.rs` and `automata.rs` build what a
 call searches with, `search.rs` finds the match and divides it,
 `replace.rs` writes the replacement, and `lib.rs` is the API over them.
@@ -317,7 +331,12 @@ The limits keep compiling small, fast and shallow:
   small built as it is is built again shrunk, so that it fits its share
   of building, and a larger one, which shrinking would only slow on its
   way to a refusal, is kept as it is (`SHRINK_WITHIN` in
-  `crates/pg-regex/src/automata.rs` holds the bound and its reasons).
+  `crates/pg-regex/src/automata.rs` holds the bound and its reasons;
+  see "The automata of a class of Unicode's size").
+- **The measure of a pattern that names a class.** Many copies of a
+  class of Unicode's size take long to build or to refuse, so such a
+  pattern is refused before any automaton where its measure passes a
+  limit (see "The automata of a class of Unicode's size").
 - **Building.** The building of an automaton can take far more memory
   than the automaton keeps, as it keeps for each state a set of
   positions of the pattern. A second bound shares that memory out among
@@ -885,39 +904,95 @@ The test differs from one collation to another:
 So one pattern with a class has other answers under other collations:
 `\w` matches `é` under `pg_c_utf8` and not under `C`. A class of
 letters under such a collation holds hundreds of ranges of Unicode.
-Read without regard to case, PostgreSQL reads some classes by others
-and folds no class's characters, as `Regex::with_options` states.
+PostgreSQL asks the test of every character up to U+07FF once a
+collation in a backend, and of a character above it at match time, so a
+class holds exactly the characters its test accepts, over all of
+Unicode. Read without regard to case, PostgreSQL reads some classes by
+others and folds no class's characters, as `Regex::with_options`
+states.
 
-It was: the crate refused every class, so the collation changed no
-answer of a pattern read with regard to case, and the rule "PostgreSQL's
-answer or a refusal" promised such a pattern PostgreSQL's answers under
-every deterministic collation.
+The crate cannot know a collation's classes by itself. It depends on no
+code of PostgreSQL and on no library of collations, by the contract's
+rule "Free of Tessera and of PostgreSQL", and a locale's tests are the
+system's. A caller inside a database can ask the collation's own test
+for every character, as PostgreSQL itself does. So the crate compiles a
+pattern with a class by the characters its caller gives for each of the
+nine classes the pattern reads, as ranges, read only while it compiles,
+and builds the four fixed classes and `word` itself.
 
-It will be: the crate compiles a pattern with a class by the
-characters its caller gives for each of the nine classes the pattern
-names, as ranges, read only while it compiles, and builds the four
-fixed classes and `word` itself. It refuses a pattern that names a
-class of the nine its caller does not give, so that its caller leaves
-the pattern to PostgreSQL. The rule names the facts of a collation a
-caller gives, the cases of the characters a pattern folds and the
-characters of each class of the collation the pattern reads, and
-promises PostgreSQL's answers under a deterministic collation whose
-facts are those the caller gives. A pattern **reads** a class of the
-collation where its meaning takes that class's characters, as
-`Regex::with_options` states for each form; the four fixed classes are
-no fact of a collation, the same under all of them. For a pattern that
-reads no class of the collation its words promise what they did.
+**`Class`, `Classes` and `Options`.** `Class` names the nine classes.
+`Classes` is a view of the caller's ranges of each class given, checked
+ascending and apart when they are added, so that a class given empty
+and a class not given read apart; it owns no memory. `Options::classes`
+gives them beside `Cases`. `Regex::new` and `Regex::new_without_groups`
+give no class: they take the four fixed classes, which hold the same
+characters under every collation, and refuse `\d` and `[[:alpha:]]`.
+The documentation of `Regex::with_options`, of `Class` and of `Classes`
+holds the rules of the reading, its forms and limits, the refusal of a
+class not given, and the collation under which its answers are
+PostgreSQL's; this section gives the idea.
 
-Why the words change: no one set of answers of a pattern with a class
+**The reading.** The parser reads a class into the ranges it holds, a
+bracket expression of the ranges of its members. `\d`, `\s` and `\w`
+alone are a bracket expression of their class's ranges, `\w` with `_`,
+and `\D`, `\S` and `\W` the same complemented. Inside a bracket
+expression a class adds its ranges to the members, a complemented one
+the ranges between those of its class, and `^` complements the whole
+after, as PostgreSQL does, so `[a\D]` is `a` and every character that
+is not a digit. Whether a `]` or a `-` is the first member, and so a
+member, is told by its place after `[` or `[^`, not by the ranges read
+so far: a class given with no character adds none, and the `]` after
+`[[:upper:]` must still close the bracket expression, as the `-` of
+`[[:upper:]-a]` must still be refused, PostgreSQL's error of a range. A
+class of the nine that its caller does not give refuses the pattern as
+a form, at the `\` of its escape or the `[` of its name, so that the
+caller leaves the pattern to PostgreSQL. No code of the caller runs
+while the crate compiles.
+
+A pattern so read is an ordinary parsed pattern: the tree, the
+literals, the automata and the division take it as they take any
+bracket expression, with no change of their code, as they take a folded
+one. A class counts one in the size, as a bracket expression does. The
+model, the reference of the property tests, reads the parsed pattern as
+it reads any other, so it checks the tree, the automata and the division
+over classes; the reading itself, in the parser the model shares, is
+checked by PostgreSQL's answers under several collations (see "Tests
+against PostgreSQL"). Only the size of the bracket expressions differs,
+hundreds of ranges of Unicode in place of a few, which two limits bound:
+one of ranges, below, and one of the automata they make (see "The
+automata of a class of Unicode's size").
+
+**A limit of ranges.** A compiled pattern keeps its parsed form, and its
+tree copies the plain parts. So a class of some 760 ranges written 333
+times, as `(?:\w|\w|...)` in 1 000 characters, whose automaton
+`regex-syntax` keeps small by joining the classes, would hold some 4 MB,
+past the few hundred kilobytes a parsed pattern takes of the memory
+`Regex::memory_usage` documents. So the bracket expressions and classes
+of a pattern hold a bounded number of ranges in all, as the parser keeps
+them, which `Regex::new` lists with its other limits. A pattern without
+a class comes nowhere near it: one of 1 000 characters holds some 2 000
+ranges at most, folded.
+
+**The rule "PostgreSQL's answer or a refusal".** It was: the crate
+refused every class, so the collation changed no answer of a pattern
+read with regard to case, and the rule promised such a pattern
+PostgreSQL's answers under every deterministic collation. It is: the
+rule names the facts of a collation a caller gives, the cases of the
+characters a pattern folds and the characters of each class of the
+collation the pattern reads, and promises PostgreSQL's answers under a
+deterministic collation whose facts are those the caller gives. A
+pattern **reads** a class of the collation where its meaning takes that
+class's characters, as `Regex::with_options` states for each form; the
+four fixed classes are no fact of a collation, the same under all of
+them. For a pattern that reads no class of the collation its words
+promise what they did.
+
+Why the words changed: no one set of answers of a pattern with a class
 of the nine holds under every deterministic collation, as `\w` shows,
-so the words of before cannot hold once the crate takes such a
-pattern. And the crate cannot know a collation's classes by itself. It
-depends on no code of PostgreSQL and on no library of collations, by
-the contract's rule "Free of Tessera and of PostgreSQL", and a locale's
-tests are the system's. A caller inside a database can ask the
-collation's own test for every character, as PostgreSQL itself does.
-So the promise names the classes the caller gives, as it names the
-cases: a caller that gives each pattern its collation's facts gives
+so the words of before could not hold once the crate took such a
+pattern; and the crate cannot know a collation's classes, as above. So
+the promise names the classes the caller gives, as it names the cases:
+a caller that gives each pattern its collation's facts gives
 PostgreSQL's answers everywhere.
 
 What it costs: the answers of such a pattern are as right as the
@@ -930,8 +1005,14 @@ PostgreSQL, not under every collation. And a caller builds each class
 it gives by a test of every character of Unicode.
 
 What is kept: the rule's purpose, PostgreSQL's answer or a refusal, and
-its checks, which keep their items and gain the tests of the answers
-with classes when those tests come.
+its checks, which gained the test of the worlds of classes.
+
+A compiled pattern keeps, in its bracket expressions and its automata,
+the ranges of the classes its pattern names, joined with its other
+members: the meaning of the pattern under the collation, as a pattern
+folded by `Cases` keeps `[aA]` for `a`. It keeps nothing of `Classes`:
+not a class the pattern does not name, nor which class a range came
+from, so no fact of a collation outlives the compiling.
 
 Refused:
 
@@ -941,14 +1022,151 @@ Refused:
   of every deterministic collation.
 - **Unicode's tables of `regex-syntax`.** They are not a locale's of
   libc nor ICU's, nor the builtin provider's digits under `pg_c_utf8`,
-  and they follow the crate's version of Unicode, not the server's.
+  and they follow the crate's version of Unicode, not the server's; the
+  crate builds `regex-syntax` without them.
 - **A function of the caller that tests a character, called while the
-  crate compiles**: its panic would break the crate's promise that no
-  call panics, as for the cases. The crate takes ranges, checked in
-  order when they are made.
+  crate compiles**: called a million times a class, its panic would
+  break the crate's promise that no call panics, as for the cases. The
+  crate takes ranges, checked in order when they are made.
 - **The classes of `C` for a class the caller does not give.** They
   would give other answers than PostgreSQL's under every other
   collation, against the rule.
+- **One table of rows of a class and a range**, as `Cases` holds rows:
+  shorter, but a class given with no character and a class not given
+  would read alike without a second argument.
+- **Nine slices by position**, a slice for each class in a fixed order:
+  a slice put in the wrong place compiles.
+- **The four fixed classes given by the caller too**: they are
+  PostgreSQL's rules, as the folding by `allcases` is, and every caller
+  would write them alike for every collation.
+- **The parsed classes shared among their uses** by a count of
+  references: less memory for a pattern that repeats a class, more
+  code, where the limit of ranges keeps the documented bound.
+
+## The automata of a class of Unicode's size
+
+A class beyond ASCII becomes, in `regex-automata`, an automaton over the
+bytes of UTF-8: a range of characters is a few sequences of ranges of
+bytes, so a class of hundreds of ranges makes hundreds of states, and
+its ranges of bytes split the alphabet into a hundred classes of bytes
+and more. Two bounds of "Limits" bite on that size: the memory of all
+the automata of a pattern, and the share of building each automaton
+gets, which falls as its classes of bytes grow.
+
+A first measure built thirty patterns of classes, with their groups and
+as filters, by stand-in classes from Unicode's tables for three
+readings of a provider, by four ways. The automata as they were, (a),
+take every pattern under `C`, and under Unicode's classes `\s+`, `\d+`,
+their complements, `[[:upper:]]+`, `[[:lower:]]+`, `[[:punct:]]+` and
+the patterns tied by an anchor that were tried, as `^\W*(\w+)`. They
+refuse the everyday `\w+`, `[[:alpha:]]+`, `[\w.-]+@[\w.-]+` and the
+e-mail `(\w+)@(\w+)\.(\w+)`, by the share of building of the automaton
+that finds the leftmost start, read backward. `regex-automata`'s option
+`shrink`, which it documents for a large class of Unicode read
+backward, takes most of them: applied to every backward automaton, (b1);
+to the one that finds the leftmost start alone, (b2); or as a second
+try of a backward automaton its share refused, (b3). (b1) built each of
+the thirty it took within 59 ms on a quiet machine. But shrinking a
+large backward automaton costs more than the refusal it mostly ends in:
+(b1) and (b2) refused `\w{1,20}` in 133 ms and (b3) in 138, past the
+tenth of a second "Limits" keeps for a compiling or a refusal.
+
+**Shrunk where small.** So the crate builds the nondeterministic
+automaton of each walk backward first as it is, and builds it again
+shrunk only where it stays within a bound of 192 KiB; `SHRINK_WITHIN`
+in `crates/pg-regex/src/automata.rs` holds the bound and why no other
+bound parts the cases better. One class of letters makes 32 to 111 KiB
+there, and a bounded repetition of one 134 to 738 KiB, refused by its
+share as fast as before. Over the bounded repetitions `{1,n}`, `{n}`
+and `{1,n}$` of large classes, for n up to 20, this way, (b4), passed
+the tenth 9 times, where (a) passed it 13 times and (b1) 68: each of
+the 9 a `\w{1,n}$` of 8 to 12 copies, built or refused unshrunk.
+
+**A measure before any automaton.** What (b4) left past the tenth is
+many copies of a large class written out. So the crate measures a
+pattern that names a class before it builds any automaton, and refuses
+it as past a limit, at place 0, where the measure passes the limit
+[`Regex::new`](../../../crates/pg-regex/src/lib.rs) states with the
+other limits. The measure is the size, its counts written out, with
+each class weighed by what its automaton holds. It counts the copies
+wherever they stand, so `\w{1,4}\w{0,4}$`, `\w\w?\w?\w?\w?\w?\w?\w?$`
+and `\w\w\w\w\w\w\w\w$` measure eight copies of `\w`, as `\w{1,8}$`
+does; and branches of `|` add up, so a large class cut into small
+ones joined by `|`, which `regex-syntax` joins back, measures at least
+what the class measures. A pattern that names no class keeps the limit
+of size alone, so the measure refuses nothing the crate took before
+it. The measure is a walk of the parsed pattern, some microseconds.
+
+**The calibration.** The weights and the limit were set on the classes
+PostgreSQL gives under `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`,
+by a timed run of the gate (see "Tests against PostgreSQL") over 1 182
+cases, a case a pattern under a collation with its groups or as a
+filter, each the median of nine on a quiet machine, so that no
+compiling and no refusal passes 90 ms, a tenth short of the tenth of a
+second. A class weighed by its ranges, the starting setting, left
+twelve cases past 90 ms: `[^[:upper:]]{1,7}` and `[^[:lower:]]{1,7}`,
+refused by their share in 108 to 118 ms at measures of 4 585 to 4 739,
+as a class of letters weighs too little by its ranges beside a negated
+class of middle size. Four weights were set each at the highest limit
+that leaves no case past 90 ms: a class by its ranges or by the
+sequences of UTF-8 bytes it compiles to, and `+`, `*` and `{n,}` as the
+size counts them or as the copies their automaton holds. The last of
+the four refuses the fewest cases that (b4) builds fast, 89 at a limit
+of 5 060 and 91 at 5 000, against 114 by ranges alone; its least
+measure of a case past 90 ms is 5 061, `[^[:upper:]]{1,7}` by ICU's
+classes. Chosen: that weight, the limit kept at 5 000, below it, and
+(b4)'s bound kept at 192 KiB. Against the starting setting it refuses
+more, as `\w{1,6}$`, `\W{1,6}$`, `[^[:alpha:]]{1,6}$` and six fields of
+`\w*` as filters, and no longer refuses, as filters, four fields of
+`\w+`, anchored and not, and five anchored, which the automata then
+build or refuse. Under `C` it refuses nothing the forms take:
+`\w{1,20}$` measures 80.
+
+The slowest case left is a refusal once shrunk: `[^[:alpha:]]{1,4}`,
+`[^[:alnum:]]{1,4}` and `\W{1,4}` take 87 to 89.5 ms under every
+setting but a limit near 3 200, which refuses 257 fast cases; a later
+run, some 4 per cent slower, took 89.9 to 92.0 ms for them. They are
+accepted as a risk: on another run or machine they may pass 90 ms,
+though not the tenth of a second. So the crate leaves to PostgreSQL,
+under Unicode's classes, the e-mail with its groups, four fields of
+`\w+` with their groups, and bounded repetitions of a class of letters
+past a few, as `\w{1,5}` and `\w{1,6}$`; it takes `\w+`,
+`[\w.-]+@[\w.-]+`, the e-mail as a filter and the three fields of
+`^(\w+)\s+(\w+)\s+(\w+)` with their groups. The pins of the gate say
+for each pattern what the crate does. The times are of one machine,
+Apple's M5 Pro; the target, Linux on x86-64, may build slower.
+
+Refused:
+
+- **(a), the automata as they were**: the everyday `\w+` and `[\w.-]+`
+  left to PostgreSQL under every collation but those of the C character
+  type, and 13 bounded repetitions past the tenth.
+- **(b1), (b2) and (b3)**: (b1) passes the tenth 68 times; (b2) refuses
+  `^(\w+)\s+(\w+)\s+(\w+)` with its groups; (b3) keeps (a)'s slow
+  builds, as `[[:punct:]]+` in 91 ms, and builds those three fields in
+  121.
+- **A larger share of building**: every pattern's building would run
+  longer, and with no bound the backward automaton of `\w+` alone took
+  0.8 to 2.5 s.
+- **The classes under the C character type alone**: `\s` and `\d`
+  under `pg_c_utf8` and libc would go to PostgreSQL too.
+- **No class of more than 128 ranges given**: the classes of letters
+  under Unicode's collations, and the patterns of `\w` there, would go
+  to PostgreSQL too.
+- **A count by class**, the product of the counts over one class of
+  more than 128 ranges: it misses the copies written apart and the
+  branches joined. **Joining the branches as `regex-syntax` joins them**
+  first: an exact count where a bound serves, for patterns no log held.
+- **The measure over every pattern**: it would refuse patterns taken
+  before, whose size is between 5 000 and 10 000, and some read without
+  regard to case, whose letters count two.
+- **A bound of the unshrunk nondeterministic automaton alone**, or
+  (b4)'s bound moved lower or higher: the first is built in
+  milliseconds, not microseconds, and no bound parts the slow refusals
+  once shrunk from the cases that must be shrunk.
+- **(b1) behind the measure**: its refusals stay within the tenth only
+  under a limit of 3 790, which refuses `^(\w+)\s+(\w+)\s+(\w+)`,
+  with its groups and as a filter, and the e-mail as a filter.
 
 ## The replacement
 
@@ -1335,7 +1553,7 @@ enumeration is not exhaustive, so a later error is no break of the API.
 
 ## Tests against PostgreSQL
 
-The answers are checked against PostgreSQL in four ways. The first two
+The answers are checked against PostgreSQL in five ways. The first two
 take PostgreSQL itself as the **oracle**, the side whose answers are
 right by definition.
 
@@ -1352,7 +1570,11 @@ right by definition.
      groups and read with every group not capturing. PostgreSQL drops
      the groups after it parses, so its verdict holds for both readings.
      Each way to compile must refuse each one rejected, take each one
-     of the forms by its reading, and take no other;
+     of the forms by its reading, and take no other. The tokens hold
+     the class escape `\d` and the class name `[[:alpha:]]` too, and
+     each pattern of both worlds is compiled twice, with no class given
+     and with the classes of `C`, the recognizer told which reading it
+     judges;
    - the world of answers. A generator of the tool makes it, written
      beside the recognizer and apart from the crate's parser. Its base
      is every pattern of one to three parts with every shape of up to
@@ -1412,7 +1634,14 @@ right by definition.
      `ǅ`, `σ`, `ς` and `Σ`, and `wikipedia`, whose literals of every
      case pass the crate's 64; and `[ǅ-ǅ]`, a written range beyond the
      crate's ranges, which it refuses, with PostgreSQL's answer kept for
-     the day such ranges are taken;
+     the day such ranges are taken. Under each collation of the worlds
+     of classes it holds lines with classes, as `\s+` replaced at every
+     match, `\d+` over digits of several scripts, `[\w.-]+@[\w.-]+`,
+     `[[:upper:]]` and `[[:lower:]]` without regard to case, and the
+     edges of a bracket expression with a class, as `[^\d]`, `[]\d]`,
+     `[-\w]`, `[\s-]` and `[^[:alpha:]-]`; and patterns with classes it
+     refuses, as `[[:foo:]]`, `[[:<:]]`, `[[.a.]]`, `[[=a=]]`, `[\w-z]`
+     and `[a-\d]`;
    - three **worlds of case**, under three collations whose cases do
      not depend on the machine: `C`, `pg_c_utf8` and ICU's `und-x-icu`,
      a file each. Each world's patterns are of the atoms `a`, `A`, `é`,
@@ -1432,7 +1661,33 @@ right by definition.
      groups, and the string `regexp_replace` returns with `gi` and
      `[\&]`. It begins with the rows of the cases the crate's tests
      give the crate, derived from the core (see below): 861 lines and
-     about 170 KB a file.
+     about 170 KB a file;
+   - four **worlds of classes**, under four collations whose classes do
+     not depend on the machine: `C`, `pg_c_utf8`, `pg_unicode_fast` and
+     ICU's `und-x-icu`, a file each. The atoms are `\d`, `\D`, `\s`,
+     `\S`, `\w`, `\W`, `[[:alpha:]]`, `[[:upper:]]`, `[[:lower:]]`,
+     `[[:punct:]]`, `[[:print:]]`, `[^[:alnum:]]`, `[\w.-]`,
+     `[[:space:][:digit:]]`, `[^\D]` and `[[:xdigit:]]`: each alone,
+     with `+`, `*` or none, inside a group that captures or not, with
+     both anchors and without; and two atoms of `\d`, `\w` and
+     `[[:upper:]]`, each with `+` or none. Each pattern is compiled with
+     its groups and without them, with regard to case and without it.
+     The strings are the empty one; each of twenty characters that the
+     classes and the providers tell apart, as `ǅ`, a letter of title
+     case, neither upper nor lower, `ª`, lower by the builtin
+     provider's property and not by ICU's category, `٣`, a digit but
+     not among `pg_c_utf8`'s POSIX digits, `Ⅷ`, alpha and upper by the
+     builtin provider's properties and not by ICU's categories,
+     `U+00A0`, a space under the builtin provider and ICU, and `中`,
+     `U+3000` and `𝟘`, of three and four bytes, past U+07FF, where the
+     core tests a character at match time; and every pair of `a`, `5`,
+     a space, `é`, `٣` and `中`. For each pattern and string the file
+     holds the bounds of the match and of its groups, asked of
+     `regexp_instr`, and the strings `regexp_replace` returns with `g`
+     and `[\&]`, with `i` too for the reading without regard to case:
+     about 400 KB a file. ICU's classes follow its version of Unicode,
+     so every character of the worlds is an old one, which every ICU of
+     Unicode 10 or later classes alike.
 
    The tool has no function of PostgreSQL's mapping of one character to
    call, so it derives a character's cases from the core by a **probe**:
@@ -1449,11 +1704,20 @@ right by definition.
    than two fail the run. A case outside the characters asked about
    changes no answer, as no string holds it.
 
+   It derives the classes of a world of classes by a probe too: does
+   the one character `d` match `[[:name:]]` under the collation,
+   `regexp_like(d COLLATE x, '[[:name:]]')`, so that a match is `d` in
+   the core's class. It asks among the characters of the strings it
+   compares and those of ASCII but U+0000, and writes each class as
+   ranges at the head of the file, which the crate's tests give the
+   crate as `Classes`. A character outside them changes no answer, as
+   no string holds it.
+
    The bounds come from `regexp_instr`, converted from characters to
    bytes. The answers are written into files of the crate's tests,
-   some eight and a half megabytes, the world of every match one and a
-   half of them and the worlds of case half a megabyte, which Rust
-   tests read with no server. So they
+   some eleven megabytes, the world of every match one and a half of
+   them, the worlds of case half a megabyte and the worlds of classes
+   one and a half, which Rust tests read with no server. So they
    also judge the crate's **mutants**, copies of the code with one
    change each, which the tests must catch. A job of CI makes the files
    again on PostgreSQL 18, 19 and master and fails when they differ
@@ -1470,13 +1734,27 @@ right by definition.
    string is counted. It compiles half its drawn patterns without
    regard to case, both ways, its strings with capitals and the letters
    of the worlds of case, by cases derived by the probe among the
-   characters it compares. It runs in CI on PostgreSQL 18, 19 and
-   master, under the C locale. Every night it runs on that night's
-   master with larger bounds, then with CI's bounds in databases of
-   collations other than `C`: ICU's `en-US` and, by `--libc-locale`,
-   libc's `en_US.UTF-8` and `tr_TR.UTF-8`, which the night's job makes.
-   There the answers with regard to case must not change, and those
-   without it follow each collation's cases; the data of these
+   characters it compares. It draws classes among the atoms of half its
+   patterns, by classes derived by the probe among the characters it
+   compares. Before its draws it writes the complete classes of `C`,
+   `pg_c_utf8` and `pg_unicode_fast`, of `und-x-icu` where the server
+   has ICU, and of a collation of libc it is given (see "The tool"),
+   and checks those of the corpus's four collations, among the
+   characters of the worlds of classes, against the classes the corpus
+   derives. It compiles the patterns of the gate (see 5. below) by the
+   classes of each collation but `C`: under the three the gate pins, it
+   fails where a pattern is taken or refused otherwise than pinned while
+   the server's classes are those of the gate's files, and where the
+   classes differ from the files' under the files' version of Unicode;
+   under another version it reports, as it reports the outcome under a
+   collation of libc, and a run of CI shows each report as a warning.
+   It runs in CI on PostgreSQL 18, 19 and master, under the C locale.
+   Every night it runs on that night's master with larger bounds, then
+   with CI's bounds in databases of collations other than `C`: ICU's
+   `en-US` and, by `--libc-locale`, libc's `en_US.UTF-8` and
+   `tr_TR.UTF-8`, which the night's job makes. There a pattern that
+   reads neither cases nor classes answers as under `C`, and the others
+   follow each collation's cases and classes; the data of these
    collations differ between machines, so they are not kept in the
    corpus. Where `GITHUB_ACTIONS` is set, a locale missing fails the
    run rather than skip it. A drawn pattern that
@@ -1501,23 +1779,41 @@ right by definition.
    without regard to case, both ways, for the first match and every
    match, by tables drawn from those of `C`, of Unicode's simple
    mappings over the letters of the worlds of case and of a Turkish
-   `i`, over strings with capitals. It is compiled for
+   `i`, over strings with capitals; and patterns with classes, both
+   ways, with regard to case and without it, by the classes of `C` and
+   by classes drawn as ranges over the characters of the drawn strings.
+   It is compiled for
    the unit tests and under the feature `model`, off by default and
    outside the public API, which the fuzz target turns on. The mutants
    leave it out, as an oracle is not the code under test.
-4. **Fuzzing.** A fuzz target compiles any text as a pattern, four
-   ways, with its groups and without them, with regard to case and
-   without it by the table of `C` and by a drawn one, builds `Cases` of
-   drawn rows, which it refuses out of order, and walks the patterns
-   taken over any bytes, so that nothing may panic. It searches every
+4. **Fuzzing.** A fuzz target compiles any text as a pattern, with
+   its groups and without them, each of four readings: with no class
+   given and with regard to case, by the classes of `C`, by them and the
+   table of `C` without regard to case, and by classes and a table
+   drawn; it builds `Cases` and `Classes` of drawn rows and ranges,
+   which it refuses out of order, and walks the patterns taken over any
+   bytes, so that nothing may panic. It searches every
    match from a drawn start and replaces every match in the two calls a
    caller makes, checks the first match from the start against the
    first of every match, and compares them with the model over short
    strings of valid UTF-8.
+5. **The gate.** A test of the crate, `the_classes_of_unicode` of
+   `crates/pg-regex/src/tests.rs`, compiles in a build that optimizes,
+   with their groups and as filters, the patterns of "The automata of a
+   class of Unicode's size" by the classes PostgreSQL master gives under
+   `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, kept as files that
+   `pg-regex-check classes` wrote (`crates/pg-regex/tests/data/`): each
+   is taken within the memory `Regex::memory_usage` documents, or
+   refused as its pin in `crates/pg-regex/tests/support/gate.rs` says,
+   with whether the measure refused it. Timed, the median of nine
+   compilings a case, it is the calibration of the measure. The pins
+   hold for the classes they were set with: under another version of
+   Unicode a pattern near a bound may move, which the live comparison
+   reports without failing.
 
 ## The tool
 
-`tools/pg-regex-check`, not published, has four commands. `corpus`
+`tools/pg-regex-check`, not published, has five commands. `corpus`
 writes the files of answers. `compare` compares the crate with a running
 server. `cases` writes to a file the cases of the characters of given
 patterns and of ASCII under a named collation, by the probe of the
@@ -1527,7 +1823,19 @@ call, over the strings of a column of a Parquet file or of a file of
 lines. It reads the processor's counters with the crate `pmu`. With
 `--filter` it compiles the patterns without their groups and counts the
 match alone. With `--cases` and such a file it compiles them without
-regard to case by `Regex::with_options`, in each of its modes.
+regard to case by `Regex::with_options`, in each of its modes, and with
+`--classes` and a file of `classes` by the classes it holds.
+
+`classes` writes to a file the nine classes of a named collation, for
+a count no server sees. A class must be complete, not complete among
+some strings, so each is the core's **whole class**: one call of the
+core's `regexp_replace` with `g`, over a string of every Unicode scalar
+value but U+0000 and the surrogates, in order, some 4.4 MB, by
+`[^[:name:]]+` replaced by nothing, keeps the characters of the class
+under the collation of the call, as the core's engine tests them, its
+test at match time among them: a class in a fraction of a second, where
+a probe a character takes a million calls. The gate's files are made
+so, from PostgreSQL master.
 
 The table `cases` writes must be complete, not complete among some
 strings: a pattern `é` under `pg_c_utf8` needs `É` though no string of
@@ -1555,7 +1863,9 @@ save. Built with its feature `steps`, the tool's `count --steps` gives
 the crate's own count of steps instead, which needs no counters, of a
 filter's match alone too. That build refuses to count cycles, as
 counting steps costs time. `--compile` counts the compiling of each
-pattern, with its groups or, with `--filter`, without them. `--every`
+pattern, with its groups or, with `--filter`, without them, taken or
+refused, with the memory a pattern taken holds; with `--classes`, a
+caller's first try with no class given before it. `--every`
 counts every match of each string from `--start`, by the two passes of
 `replace_every`, one that sizes each result and one that writes it, and
 `--start` alone the first match from a start by `find_batch_from`;
@@ -1607,6 +1917,24 @@ twin with regard to case, the replacement of every match 1.004 and the
 piece 1.009. Compiling took 1.1 to 3.2 times the cycles of the same
 pattern with regard to case, at most some 0.7 million cycles.
 
+With classes the same tool counted, over 200 000 strings of each of
+four columns, URLs, short strings, words between runs of white space
+and words of many scripts, by the classes PostgreSQL gives under `C`,
+`pg_c_utf8` and `und-x-icu`, the same steps a byte for each pattern of
+classes as for its twin of ASCII, or fewer: `\d+` as `[0-9]+`,
+`[^[:alpha:]]+` as `[^a-z]+`, and the piece
+`^(\w+)://(?:www\.)?[^/]+/(\w+)` 2.493 against 2.510; no string given
+up, and one call a batch of 64 at a budget of 125 506 000 steps. A
+step costs no more where the tables are Unicode's: at most 13.36 cycles,
+every match of `[^[:alpha:]]+` under `pg_c_utf8`, against 13.44 for its
+twin, and 1.61 for `^\W*(\w+)` over the words of many scripts, under
+the 17.17 of the costliest steps above. Compiling under Unicode's
+classes, with a caller's first try with no class before it, took at
+most 106.7 million cycles by the median, 111.3 at its most reading,
+some 25 ms at 4.5 GHz, the piece under `und-x-icu`, and the piece
+under `pg_unicode_fast` held the most memory, 1 517 743 bytes; under
+`C` at most 0.60 million cycles.
+
 ## What we decided not to do
 
 - **Flags other than `i`, quantifiers that prefer the shortest, back
@@ -1614,6 +1942,14 @@ pattern with regard to case, at most some 0.7 million cycles.
   form comes with its corpus of answers. A range beyond ASCII without
   regard to case needs the cases of each of its characters, given as
   the cases of the pattern's characters are.
+- **Collating elements and equivalence classes**, `[[.a.]]` and
+  `[[=a=]]`, a `[` as a plain member of a bracket expression, and the
+  escapes inside one other than the class escapes. Left to PostgreSQL:
+  rare in queries, and each a rule of its own.
+- **The bounds of a word**, `\y`, `\m`, `\M`, `\Y`, `[[:<:]]` and
+  `[[:>:]]`. They look at the characters beside a place, which the
+  walks over a piece inside a string do not see; their characters of a
+  word would be the class `alnum` and `_` that `Classes` gives.
 - **Other functions of PostgreSQL**, such as `regexp_count`,
   `regexp_matches` and `regexp_split_to_table`. The crate gives the
   first match, the matches one after another from a start, their
@@ -1646,20 +1982,22 @@ pattern with regard to case, at most some 0.7 million cycles.
   feature model, and alloc-count for the tests under its cfg.
 - **`crates/pg-regex/README.md`**: the crate's page.
 - **`crates/pg-regex/src/lib.rs`**: the public API, Regex, Matches,
-  Cases and Options, and the crate's documentation.
+  Cases, Class, Classes and Options, and the crate's documentation.
 - **`crates/pg-regex/src/parse.rs`**: the parser of the forms, its
-  reading without groups, its folding by the caller's cases, and the
-  limits of counts and of size.
+  reading without groups, its folding by the caller's cases, its
+  classes by the caller's ranges, the limits of counts, of size and of
+  ranges, and the measure of a pattern that names a class.
 - **`crates/pg-regex/src/tree.rs`**: PostgreSQL's tree.
 - **`crates/pg-regex/src/literals.rs`**: the literals and their
   searches.
 - **`crates/pg-regex/src/automata.rs`**: the building of the automata
-  within the bounds of memory and of building, the settled states, and
-  the walks with their charges of the budget.
+  within the bounds of memory and of building, the walks backward
+  shrunk within their bound, the settled states, and the walks with
+  their charges of the budget.
 - **`crates/pg-regex/src/search.rs`**: the match, the division, the
   search from a place and its marks, the budgets of a call and of a
-  string's walks, the covered and the checked searches, Captures and
-  CallError.
+  string's walks, the covered and the checked searches, the walkers of
+  the tree in boxes, Captures and CallError.
 - **`crates/pg-regex/src/replace.rs`**: Replacement, the replacement of
   every match and its budget.
 - **`crates/pg-regex/src/error.rs`**: Refusal.
@@ -1669,18 +2007,24 @@ pattern with regard to case, at most some 0.7 million cycles.
   bound, the bound of every match and the budgets.
 - **`crates/pg-regex/src/properties.rs`**: the property tests.
 - **`crates/pg-regex/src/tests.rs`**: the unit tests of the parser, the
-  tree and the limits.
+  tree, the classes and the limits, and the gate.
+- **`crates/pg-regex/tests/data/`** and
+  **`crates/pg-regex/tests/support/gate.rs`**: the classes PostgreSQL
+  master gives under three collations, and the gate's pins, which the
+  live comparison reads too.
 - **`crates/pg-regex/tests/corpus.rs`** and
   **`crates/pg-regex/tests/corpus/`**: PostgreSQL's answers, the worlds
-  of case among them, and the tests that read them.
+  of case and of classes among them, and the tests that read them.
 - **`crates/pg-regex/tests/support/corpus.rs`**: the reader of the files
   of answers, shared by the model's tests and the tests of the corpus.
 - **`crates/pg-regex/tests/alloc.rs`**: the test of allocations.
+- **`crates/pg-regex/tests/stack.rs`**: the bound of the stack.
 - **`crates/pg-regex/fuzz/`**: the fuzz target.
 - **`tools/pg-regex-check/`**: the tool of the corpus, the comparison,
-  the cases and the count, with the recognizer of the forms, the
-  generator of the worlds, the world of every match, the worlds of case
-  and their derived cases, and the list written by hand.
+  the cases, the classes and the count, with the recognizer of the
+  forms, the generator of the worlds, the world of every match, the
+  worlds of case and of classes with their derived cases and classes,
+  and the list written by hand.
 - **`.github/workflows/ci.yml`**, **`.github/workflows/fuzz.yml`** and
   **`.github/workflows/nightly.yml`**: the jobs of the crate alone, of
   each PostgreSQL version, of fuzzing and of the nights, the last with
@@ -1707,7 +2051,12 @@ pattern with regard to case, at most some 0.7 million cycles.
   compiling each pattern both ways by the file's cases, for the match
   and the groups, the match alone and the strings replaced; the list
   written by hand reads its lines without regard to case the same way,
-  and the refusal of `[ǅ-ǅ]`.
+  and the refusal of `[ǅ-ǅ]`. `the_worlds_of_classes` reads the four
+  files of classes, compiling each pattern both ways, with regard to
+  case and without it, by the file's classes; the list written by hand
+  reads its lines with classes under the same collations, and its
+  patterns of classes refused; and the worlds of refusals compile each
+  pattern with no class given and with the classes of `C`.
 - **`crates/pg-regex/src/model.rs`**: the model against the files of
   answers, of replacements and of the list written by hand, of a match
   and of a test.
@@ -1716,7 +2065,10 @@ pattern with regard to case, at most some 0.7 million cycles.
   from drawn starts, of the string with every match replaced and of the
   first match of a batch from a start; the reading without regard to
   case, `case_as_the_model_with_groups` and
-  `case_as_the_model_without_groups`, by drawn tables; a batch against
+  `case_as_the_model_without_groups`, by drawn tables; the classes,
+  `classes_as_the_model_with_groups` and
+  `classes_as_the_model_without_groups`, by the classes of `C` and drawn
+  ones; a batch against
   each string
   alone within the bound of work, and within budgets from none up to its
   whole work, each string answered as alone and the rest not finished;
@@ -1745,7 +2097,15 @@ pattern with regard to case, at most some 0.7 million cycles.
   character the rows lack, `a_character_the_rows_lack`; the refusals
   and the limits the same as with case, both ways, and a pattern of `σ`
   and `ς` past the bound of memory only without regard to case; and
-  the 64 literals of `google`.
+  the 64 literals of `google`. With classes: each escape alone, negated
+  and in a bracket expression, `class_escapes`; each name,
+  `class_names`; the four fixed classes, `the_fixed_classes`; `upper`
+  and `lower` without regard to case; a class given empty,
+  `classes_given_empty`; `Classes::with` over ranges out of order and
+  overlapping; the places of refusals; the limit of ranges and a huge
+  class; and the measure, its shapes, its limit and its order among the
+  limits. The gate, `the_classes_of_unicode`, in a build that
+  optimizes, as "Tests against PostgreSQL" says.
 - The tests beside the modules: in `automata.rs`, the time of finding
   the settled states, in the release build, and a walker refused for
   its memory; in `literals.rs`, the literals taken; in `search.rs`, the
@@ -1758,18 +2118,27 @@ pattern with regard to case, at most some 0.7 million cycles.
   length not its sizing's, and a write past its buffer.
 - **`crates/pg-regex/tests/alloc.rs`**: no allocation in a call, under
   `--cfg count_allocations`, with a pattern compiled any of the four
-  ways, for every match and every replacement too, a string given up
-  and calls stopped by their budget among them.
+  ways, with classes among them, for every match and every replacement
+  too, a string given up and calls stopped by their budget among them;
+  and a huge class refused with no copy of it,
+  `a_huge_class_is_not_copied`.
+- **`crates/pg-regex/tests/stack.rs`**: the deepest shapes a search
+  found, compiled and called each on a thread of the documented bound
+  of the stack in a build that optimizes, and on a larger one where
+  `cfg(debug_assertions)` is on, which checks no bound.
 - **`crates/pg-regex/fuzz/`**: any text and any bytes, every match from
-  any start, the four ways to compile and drawn rows of cases, in the
-  fuzz workflow.
+  any start, the four readings and drawn rows of cases and ranges of
+  classes, in the fuzz workflow.
 - **`tools/pg-regex-check/`**: the tool's own tests, which
   `make rust-check` runs, with its feature `steps` too. One of them
   checks the list written by hand: every pattern to take is of the
   forms, and no pattern to refuse is. Others read a file of cases back
   and refuse it out of order, and count a filter's steps without regard
-  to case. `compare` checks the table of `cases` before its draws on
-  each release CI runs, as "The tool" says.
+  to case. Others read a file of classes back and refuse it, derive
+  whole classes among characters, recognize the forms with classes,
+  draw classes, and count a pattern by classes after a first try with
+  none. `compare` checks the table of `cases` and the classes before
+  its draws on each release CI runs, as "The tool" says.
 - CI's job of the crate alone: its tests, the allocations, Clippy over
   the crate with its feature `model`, its documentation with every
   warning an error and its examples, its direct dependencies, a dry run

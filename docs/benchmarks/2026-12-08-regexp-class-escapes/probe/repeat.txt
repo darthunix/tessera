@@ -1,0 +1,743 @@
+Tue Dec  8 17:07:32 +07 2026
+17:07  up 12 days, 17:26, 3 users, load averages: 2.69 2.25 2.39
+Now drawing from 'AC Power'
+== 1 alpha new session
+SET
+-- first
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.614..16.615 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.611..16.613 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.610..16.611 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.005..1.324 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.232 ms
+ Planning PMU: instructions=1787680 cycles=1058869
+ Execution PMU: instructions=311664770 cycles=72859634
+ Execution Time: 16.705 ms
+(31 rows)
+
+-- second
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13.539..13.540 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=13.537..13.538 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=13.537..13.537 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.003..0.804 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.062 ms
+ Planning PMU: instructions=329485 cycles=281589
+ Execution PMU: instructions=271625127 cycles=60080891
+ Execution Time: 13.568 ms
+(31 rows)
+
+== 1 alph new session
+SET
+-- first
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.433..16.434 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.430..16.432 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.429..16.430 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.200 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.211 ms
+ Planning PMU: instructions=1682752 cycles=932651
+ Execution PMU: instructions=311705335 cycles=73285784
+ Execution Time: 16.514 ms
+(31 rows)
+
+-- second
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13.796..13.797 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=13.794..13.795 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=13.793..13.794 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.003..0.813 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.057 ms
+ Planning PMU: instructions=290357 cycles=247185
+ Execution PMU: instructions=271668830 cycles=60148283
+ Execution Time: 13.823 ms
+(31 rows)
+
+== 2 alpha new session
+SET
+-- first
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.880..16.881 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.878..16.879 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.877..16.878 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.310 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.197 ms
+ Planning PMU: instructions=1682828 cycles=897136
+ Execution PMU: instructions=311686224 cycles=75895234
+ Execution Time: 16.958 ms
+(31 rows)
+
+-- second
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=14.085..14.086 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=14.084..14.084 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=14.083..14.084 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.002..0.945 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.051 ms
+ Planning PMU: instructions=290525 cycles=214883
+ Execution PMU: instructions=271653519 cycles=61699684
+ Execution Time: 14.115 ms
+(31 rows)
+
+== 2 alph new session
+SET
+-- first
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.646..16.647 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.644..16.645 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.643..16.644 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.368 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.208 ms
+ Planning PMU: instructions=1686459 cycles=879577
+ Execution PMU: instructions=311723923 cycles=74223959
+ Execution Time: 16.713 ms
+(31 rows)
+
+-- second
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=14.028..14.028 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=14.027..14.027 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=14.026..14.026 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.002..1.043 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.046 ms
+ Planning PMU: instructions=290509 cycles=200297
+ Execution PMU: instructions=271662384 cycles=61605696
+ Execution Time: 14.054 ms
+(31 rows)
+
+== 3 alpha new session
+SET
+-- first
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.635..16.636 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.633..16.633 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.632..16.633 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.295 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.218 ms
+ Planning PMU: instructions=1682778 cycles=993739
+ Execution PMU: instructions=311641499 cycles=74163264
+ Execution Time: 16.710 ms
+(31 rows)
+
+-- second
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.092..16.093 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.088..16.090 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.087..16.088 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.254 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.060 ms
+ Planning PMU: instructions=290552 cycles=243632
+ Execution PMU: instructions=272541253 cycles=63254926
+ Execution Time: 16.128 ms
+(31 rows)
+
+== 3 alph new session
+SET
+-- first
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=17.403..17.405 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=17.399..17.401 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=17.398..17.399 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.009..1.359 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.274 ms
+ Planning PMU: instructions=1682669 cycles=1147299
+ Execution PMU: instructions=311807642 cycles=74000223
+ Execution Time: 17.495 ms
+(31 rows)
+
+-- second
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13.672..13.673 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=13.669..13.670 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=13.669..13.669 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.027 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.067 ms
+ Planning PMU: instructions=290428 cycles=269430
+ Execution PMU: instructions=271643792 cycles=59235434
+ Execution Time: 13.708 ms
+(31 rows)
+
+== 4 alpha new session
+SET
+-- first
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.658..16.659 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.655..16.656 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.654..16.655 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.005..1.346 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.208 ms
+ Planning PMU: instructions=1682768 cycles=950909
+ Execution PMU: instructions=311673503 cycles=73000970
+ Execution Time: 16.736 ms
+(31 rows)
+
+-- second
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13.652..13.652 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=13.650..13.650 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=13.649..13.650 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..0.936 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.067 ms
+ Planning PMU: instructions=290356 cycles=270569
+ Execution PMU: instructions=271685902 cycles=59996646
+ Execution Time: 13.686 ms
+(31 rows)
+
+== 4 alph new session
+SET
+-- first
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=17.012..17.012 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=17.009..17.010 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=17.009..17.009 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.295 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.191 ms
+ Planning PMU: instructions=1677555 cycles=840053
+ Execution PMU: instructions=311667358 cycles=74973629
+ Execution Time: 17.089 ms
+(31 rows)
+
+-- second
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13.925..13.926 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=13.924..13.925 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=13.923..13.924 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.003..0.963 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.056 ms
+ Planning PMU: instructions=290573 cycles=250302
+ Execution PMU: instructions=271635754 cycles=60815305
+ Execution Time: 13.954 ms
+(31 rows)
+
+== 5 alpha new session
+SET
+-- first
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.491..16.492 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.489..16.489 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.488..16.489 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.187 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.195 ms
+ Planning PMU: instructions=1682863 cycles=821786
+ Execution PMU: instructions=311677376 cycles=73573384
+ Execution Time: 16.561 ms
+(31 rows)
+
+-- second
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13.506..13.506 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=13.505..13.505 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=13.504..13.505 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.002..0.834 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alpha:]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.043 ms
+ Planning PMU: instructions=290659 cycles=182087
+ Execution PMU: instructions=271640944 cycles=59156637
+ Execution Time: 13.528 ms
+(31 rows)
+
+== 5 alph new session
+SET
+-- first
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=16.597..16.598 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=16.595..16.596 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=16.594..16.595 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.004..1.321 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.188 ms
+ Planning PMU: instructions=1685984 cycles=853988
+ Execution PMU: instructions=311705887 cycles=73718012
+ Execution Time: 16.672 ms
+(31 rows)
+
+-- second
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=13.641..13.642 rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 1
+   Input Rows: 4
+   Kernel Calls: 1
+   ->  Custom Scan (TessPack) (actual time=13.639..13.640 rows=4.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 1
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=13.639..13.639 rows=4.00 loops=1)
+                     Output: ((regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]), NULL::bigint
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     Input Batches: 5859
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 4
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual time=0.003..0.910 rows=200000.00 loops=1)
+                           Output: (regexp_match((bench_regexp.u)::text, '^(https?)://(?:www\.)?[^/]+/([:alph]+)'::text))[2]
+                           Batch Size: 64
+                           Batches: 5859
+                           Pages: 2930
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+ Planning Time: 0.062 ms
+ Planning PMU: instructions=290330 cycles=235778
+ Execution PMU: instructions=271647641 cycles=59854564
+ Execution Time: 13.672 ms
+(31 rows)
+

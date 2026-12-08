@@ -1,0 +1,79 @@
+SET
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((w)::text, '\s+'::text, ' '::text, 'g'::text)))
+   Input Batches: 5561
+   Input Rows: 200000
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp_spaces (actual rows=200000.00 loops=1)
+         Output: w
+         Batch Size: 64
+         Batches: 5561
+         Pages: 2781
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(13 rows)
+
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((w)::text, '[     
+ \x0B\x0C\r]+'::text, ' '::text, 'g'::text)))
+   Input Batches: 5561
+   Input Rows: 200000
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp_spaces (actual rows=200000.00 loops=1)
+         Output: w
+         Batch Size: 64
+         Batches: 5561
+         Pages: 2781
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(14 rows)
+
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((w)::text, '\s+'::text, ' '::text, 'g'::text)))
+   Input Batches: 5561
+   Input Rows: 200000
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp_spaces (actual rows=200000.00 loops=1)
+         Output: w
+         Batch Size: 64
+         Batches: 5561
+         Pages: 2781
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(13 rows)
+
+SET
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((w)::text, '\s+'::text, ' '::text, 'g'::text))
+   ->  Seq Scan on public.bench_regexp_spaces (actual rows=200000.00 loops=1)
+         Output: w
+(4 rows)
+
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((w)::text, '[      
+ \x0B\x0C\r]+'::text, ' '::text, 'g'::text))
+   ->  Seq Scan on public.bench_regexp_spaces (actual rows=200000.00 loops=1)
+         Output: w
+(5 rows)
+
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((w)::text, '\s+'::text, ' '::text, 'g'::text))
+   ->  Seq Scan on public.bench_regexp_spaces (actual rows=200000.00 loops=1)
+         Output: w
+(4 rows)
+

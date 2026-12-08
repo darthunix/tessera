@@ -1,0 +1,20 @@
+            test             | mode | runs |   min   | median  |   p10   |   p90   
+-----------------------------+------+------+---------+---------+---------+---------
+ regexp_class_alpha_g        | on   |    5 | 576.316 | 578.882 | 576.316 | 579.966
+ regexp_class_alpha_g        | off  |    5 | 553.647 | 555.597 | 553.647 | 565.128
+ regexp_class_space_g        | on   |    5 | 241.377 | 241.747 | 241.377 | 244.275
+ regexp_class_space_g        | off  |    5 | 227.077 | 228.937 | 227.077 | 233.465
+ regexp_class_space_utf8_g   | on   |    5 | 242.919 | 244.758 | 242.919 | 246.623
+ regexp_class_space_utf8_g   | off  |    5 | 230.105 | 233.024 | 230.105 | 233.764
+ regexp_class_word_icu       | on   |    5 | 427.127 | 432.086 | 427.127 | 432.469
+ regexp_class_word_icu       | off  |    5 | 428.115 | 432.222 | 428.115 | 517.978
+ regexp_class_word_piece     | on   |    5 | 415.399 | 415.533 | 415.399 | 420.911
+ regexp_class_word_piece     | off  |    5 | 427.589 | 429.668 | 427.589 | 434.837
+ regexp_class_word_scripts   | on   |    5 | 125.824 | 126.236 | 125.824 | 127.756
+ regexp_class_word_scripts   | off  |    5 | 126.065 | 126.731 | 126.065 | 128.252
+ regexp_class_word_scripts_c | on   |    5 | 126.804 | 131.596 | 126.804 | 138.595
+ regexp_class_word_scripts_c | off  |    5 | 128.466 | 130.688 | 128.466 | 133.437
+ regexp_class_word_utf8      | on   |    5 | 425.082 | 425.449 | 425.082 | 428.044
+ regexp_class_word_utf8      | off  |    5 | 429.284 | 432.622 | 429.284 | 436.317
+(16 rows)
+
