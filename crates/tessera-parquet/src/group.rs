@@ -65,14 +65,6 @@ impl Places<'_> {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-
-    fn at(&self, i: usize) -> usize {
-        match self {
-            // Past any window where it would overflow, and so refused.
-            Places::Run { first, .. } => first.saturating_add(i),
-            Places::Each(places) => usize::from(places[i]),
-        }
-    }
 }
 
 /// The bytes form of the rows asked: of each row, in the order asked,
@@ -161,6 +153,8 @@ struct Held {
 struct Work {
     values: Vec<u64>,
     nulls: Vec<u64>,
+    /// The rows needed, a mask over the window's rows.
+    wanted: Vec<u64>,
     /// The rows asked, a mask over the rows held.
     asked: Vec<u64>,
     /// Of each row asked, its place among the rows held, or [`SKIP`].
@@ -340,13 +334,16 @@ impl GroupReader {
             .map_err(|e| among_asked(e, &work.order))?;
         if let Some(first) = work.dense {
             // The dense case: rows that follow each other, all asked.
-            values[..n].copy_from_slice(&work.values[first..first + n]);
-            for (i, (value, null)) in values[..n].iter_mut().zip(&mut isnull[..n]).enumerate() {
+            let made = &work.values[first..first + n];
+            for (i, ((value, null), &made)) in values[..n]
+                .iter_mut()
+                .zip(&mut isnull[..n])
+                .zip(made)
+                .enumerate()
+            {
                 let p = first + i;
                 *null = work.nulls[p / 64] >> (p % 64) & 1 == 1;
-                if *null {
-                    *value = 0;
-                }
+                *value = if *null { 0 } else { made };
             }
             return Ok(read);
         }
@@ -656,14 +653,26 @@ impl GroupReader {
                 "a window past the reader's or the group's, or a short mask of rows",
             ));
         }
-        let mut wanted = [0u64; MAX_WINDOW / 64];
         let window_words = mask_words(rows.len);
-        if window_words > wanted.len() {
+        if window_words > MAX_WINDOW / 64 {
             return Err(broken("a window past the reader's"));
         }
-        let wanted = &mut wanted[..window_words];
+        let window_rows = self.window_rows;
+        let work = slot.work.get_or_insert_with(|| Work {
+            values: vec![0; window_rows],
+            nulls: vec![0; mask_words(window_rows)],
+            wanted: vec![0; mask_words(window_rows)],
+            asked: vec![0; mask_words(window_rows)],
+            order: Vec::with_capacity(window_rows),
+            dense: None,
+        });
+        work.order.clear();
+        work.dense = None;
+        let wanted = &mut work.wanted[..window_words];
+        wanted.fill(0);
         // A run of rows all needed, a dense batch's, is set by words; other
-        // rows a row at a time.
+        // rows a row at a time, their places in the window kept in the order
+        // for the places among the rows held.
         let run = match rows.places {
             Places::Run { first, n } if all_set(rows.need, n) => Some(first),
             _ => None,
@@ -677,23 +686,20 @@ impl GroupReader {
             }
             set_bits(wanted, first, first + n);
         } else {
-            let mut any = false;
-            for i in 0..n {
-                if rows.need[i / 64] >> (i % 64) & 1 == 0 {
-                    continue;
+            let any = match rows.places {
+                // Past any window where it would overflow, and so refused.
+                Places::Run { first, .. } => {
+                    mark(rows, |i| first.saturating_add(i), wanted, &mut work.order)?
                 }
-                let at = rows.places.at(i);
-                if at >= rows.len {
-                    return Err(broken("a row asked past its window"));
+                Places::Each(places) => {
+                    mark(rows, |i| usize::from(places[i]), wanted, &mut work.order)?
                 }
-                wanted[at / 64] |= 1 << (at % 64);
-                any = true;
-            }
+            };
             if !any {
                 return Ok(None);
             }
         }
-        let wanted = &*wanted;
+        let wanted = &work.wanted[..window_words];
         let held = slot.held.as_ref().is_some_and(|held| {
             held.start == rows.window
                 && held.window.rows.len() >= window_words
@@ -704,7 +710,10 @@ impl GroupReader {
         });
         let read = !held;
         if read {
-            slot.held = None;
+            // The counts before each word of the window given up are kept
+            // for the next, as an allocation.
+            let mut before = slot.held.take().map_or_else(Vec::new, |held| held.before);
+            before.clear();
             slot.making.window_read();
             let reader = match &mut slot.reader {
                 Some(reader) => reader,
@@ -739,7 +748,6 @@ impl GroupReader {
             {
                 return Err(broken("a row asked that the selection does not hold"));
             }
-            let mut before = Vec::with_capacity(window.rows.len());
             let mut sum = 0u32;
             for word in &window.rows {
                 before.push(sum);
@@ -751,21 +759,14 @@ impl GroupReader {
                 before,
             });
         }
-        let window_rows = self.window_rows;
-        let work = slot.work.get_or_insert_with(|| Work {
-            values: vec![0; window_rows],
-            nulls: vec![0; mask_words(window_rows)],
-            asked: vec![0; mask_words(window_rows)],
-            order: Vec::with_capacity(window_rows),
-            dense: None,
-        });
+        let Some(work) = &mut slot.work else {
+            return Err(broken("a column without its work"));
+        };
         let Some(held) = &slot.held else {
             return Err(broken("a column without its window"));
         };
         let (_, words) = held_size(held);
         work.asked[..words].fill(0);
-        work.order.clear();
-        work.dense = None;
         let place = |at: usize| {
             held.before[at / 64] as usize
                 + (held.window.rows[at / 64] & ((1u64 << (at % 64)) - 1)).count_ones() as usize
@@ -779,23 +780,19 @@ impl GroupReader {
             work.dense = Some(first);
             return Ok(Some(read));
         }
-        for i in 0..n {
-            if rows.need[i / 64] >> (i % 64) & 1 == 0 {
-                work.order.push(SKIP);
+        // The order holds each row's place in the window: its place among
+        // the rows held now.
+        for at in &mut work.order {
+            if *at == SKIP {
                 continue;
             }
-            let p = place(rows.places.at(i));
+            let p = place(*at as usize);
             work.asked[p / 64] |= 1 << (p % 64);
-            work.order.push(p as u32);
+            *at = p as u32;
         }
-        let first = work.order[0] as usize;
-        if work
-            .order
-            .iter()
-            .enumerate()
-            .all(|(i, &p)| p as usize == first + i)
-        {
-            work.dense = Some(first);
+        let first = work.order[0];
+        if first != SKIP && work.order.windows(2).all(|w| w[1] == w[0] + 1) {
+            work.dense = Some(first as usize);
         }
         Ok(Some(read))
     }
@@ -837,6 +834,37 @@ fn among_asked(error: Error, order: &[u32]) -> Error {
 
 /// The rows a window holds and the words of a mask over them, one at
 /// least.
+/// Marks in `wanted` the rows `rows` asks whose bit `need` sets, the place
+/// in the window of the row `i` asked being `at(i)`, and pushes into
+/// `order` each row's place, or [`SKIP`] for a row not needed: one loop
+/// for each kind of places. Gives whether any row is needed.
+///
+/// # Errors
+///
+/// `XX000` for a row past its window.
+fn mark(
+    rows: &Rows<'_>,
+    at: impl Fn(usize) -> usize,
+    wanted: &mut [u64],
+    order: &mut Vec<u32>,
+) -> Result<bool> {
+    let mut any = false;
+    for i in 0..rows.places.len() {
+        if rows.need[i / 64] >> (i % 64) & 1 == 0 {
+            order.push(SKIP);
+            continue;
+        }
+        let at = at(i);
+        if at >= rows.len {
+            return Err(broken("a row asked past its window"));
+        }
+        wanted[at / 64] |= 1 << (at % 64);
+        order.push(at as u32);
+        any = true;
+    }
+    Ok(any)
+}
+
 /// Whether the first `n` bits of `mask`, of at least as many words as
 /// they take, are all set.
 fn all_set(mask: &[u64], n: usize) -> bool {

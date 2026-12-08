@@ -529,6 +529,19 @@ against a read row by row, keeps the reading right whoever changes it.
     following it; the rows asked are checked held by words after a
     read. Expected: Q3, Q4 and Q7 within 2 per cent of their base's
     cycles, the queries whose places are not a run as before.
+  - Way A3, written after A2's two pairs: Q4, Q7, Q13, Q26, Q27, Q37,
+    Q38, Q40 and Q43 still 2 to 9 per cent over their base's cycles in
+    both, and Q11, Q12 and Q43 9 to 12 per cent over in instructions.
+    Profiles of Q4, Q12 and Q43 on both sides put the ask's loops over
+    rows not a run at some 200 samples of Q43's 1842, where the node's
+    loop of the base took 85, and Q4's excess in a copy by memmove, an
+    allocation a window read and a mask of 512 bytes zeroed a call. The
+    cause named: the ask costs more a call and a row than the C it
+    replaced. The way: one loop a kind of places, a row's place in the
+    window found once; a mask of the window's own words zeroed; the
+    dense rows copied in one loop; the counts before each word kept
+    from window to window. Expected: no query of the set over 2 per
+    cent of its base's cycles in both pairs.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 
