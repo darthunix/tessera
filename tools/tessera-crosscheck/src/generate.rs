@@ -51,16 +51,21 @@ const DETERMINISTIC: [&str; 3] = ["C", "pg_c_utf8", "lc"];
 const REGEXP_COLLATIONS: [&str; 5] = ["C", "pg_c_utf8", "lc", "und-x-icu", "tr"];
 
 /// The patterns of `regexp_replace`, of the forms the crate pg-regex
-/// compiles but `\d+`, which it refuses, so that the core's function
-/// computes it: over the drawn strings they match at the start, inside,
-/// at the end, empty and not at all, with groups, characters of two and
-/// three bytes, and anchors around a group and a tail, as ClickBench's
-/// query 29 has; and patterns in capitals, as one of ASCII letters, and
-/// of one letter of the worlds of case, whose cases a call without regard
-/// to case takes from the collation: `i`, `I`, `ı` and `İ`, which Turkish
-/// pairs otherwise than other languages, and `ſ`, whose cases are `ſ` and
-/// `S` but not `s`.
-const REGEXP_PATTERNS: [&str; 22] = [
+/// compiles but `***:\d+`, whose director `***:` it refuses, so that the
+/// core's function computes it: over the drawn strings they match at the
+/// start, inside, at the end, empty and not at all, with groups,
+/// characters of two and three bytes, and anchors around a group and a
+/// tail, as ClickBench's query 29 has; patterns in capitals, as one of
+/// ASCII letters, and of one letter of the worlds of case, whose cases a
+/// call without regard to case takes from the collation: `i`, `I`, `ı`
+/// and `İ`, which Turkish pairs otherwise than other languages, and `ſ`,
+/// whose cases are `ſ` and `S` but not `s`; and classes, escapes and
+/// names, alone, negated and in a bracket expression. The crate takes a
+/// class's characters from the collation: of ASCII alone under C, and
+/// beyond it under the others, whose classes differ over the edges of
+/// text, spaces, digits and a numeral beyond ASCII. Where case does not
+/// matter, `[[:upper:]]` is `[[:alpha:]]`.
+const REGEXP_PATTERNS: [&str; 29] = [
     "a",
     "x*",
     "qq",
@@ -74,7 +79,7 @@ const REGEXP_PATTERNS: [&str; 22] = [
     "^(.)(.*)$",
     "^([^%_ ]+)[%_ ].*$",
     "^(?:a|A)?([^%]+)%.*$",
-    r"\d+",
+    r"***:\d+",
     "APPLE",
     "CAF\u{c9}",
     "[A-F]+",
@@ -83,6 +88,13 @@ const REGEXP_PATTERNS: [&str; 22] = [
     "\u{131}",
     "\u{130}",
     "\u{17f}",
+    r"\s+",
+    r"\w+",
+    r"\D",
+    "[[:alpha:]]+",
+    "[^[:alnum:]]",
+    r"[\w.-]+",
+    "[[:upper:]]",
 ];
 /// The replacements of `regexp_replace`: plain text, a group, the match,
 /// two groups, and a backslash.
@@ -114,8 +126,8 @@ const FILTER_PATTERNS: [&str; 4] = [
 /// The patterns of `SIMILAR TO` and of `substring` by one, each with its
 /// escape: `\`, which `SIMILAR TO` writes as no ESCAPE clause, or `#` for
 /// the form of the standard, whose escaped double quotes mark the piece
-/// `substring` returns, and which the crate leaves to the core, as it
-/// leaves `\d`.
+/// `substring` returns, and which the crate leaves to the core. `\d`
+/// is a class, which the crate takes.
 const SIMILAR_PATTERNS: [(&str, &str); 12] = [
     ("%a%", "\\"),
     ("(a|A)pple", "\\"),
@@ -1489,17 +1501,68 @@ mod tests {
         assert!(seen > 0, "no ordered sum was drawn");
     }
 
-    /// `regexp_replace` is drawn, with the pattern the crate refuses and a
-    /// reference to a group among the others.
+    /// Each call of a regular expression in the outputs, the conditions
+    /// and the partitions of `queries`, as a filter, a match or a
+    /// replacement: its kind, its argument and its pattern.
+    fn regexp_calls(queries: &[Query]) -> Vec<(&'static str, &Expr, &Expr)> {
+        fn calls<'e>(expr: &'e Expr, out: &mut Vec<(&'static str, &'e Expr, &'e Expr)>) {
+            let call = match expr {
+                Expr::Call {
+                    name: "regexp_replace",
+                    args,
+                } => Some(("replace", &args[0], &args[1])),
+                Expr::Call {
+                    name: "regexp_match",
+                    args,
+                } => Some(("match", &args[0], &args[1])),
+                Expr::Call {
+                    name: "substring",
+                    args,
+                } if args.len() == 2 => Some(("match", &args[0], &args[1])),
+                Expr::Call {
+                    name: "regexp_like",
+                    args,
+                } => Some(("filter", &args[0], &args[1])),
+                Expr::Binary { op, left, right } if op.contains('~') => {
+                    Some(("filter", &**left, &**right))
+                }
+                _ => None,
+            };
+            out.extend(call);
+            for child in expr.children() {
+                calls(child, out);
+            }
+        }
+        let mut drawn = Vec::new();
+        for query in queries {
+            for select in std::iter::once(&query.select).chain(query.set.iter().map(|(_, s)| s)) {
+                select.items.iter().for_each(|item| calls(item, &mut drawn));
+                select
+                    .filter
+                    .iter()
+                    .for_each(|filter| calls(filter, &mut drawn));
+            }
+            query.partition.iter().for_each(|p| calls(p, &mut drawn));
+        }
+        drawn
+    }
+
+    /// `regexp_replace` is drawn, with the pattern the crate refuses as its
+    /// own pattern and a reference to a group among the others.
     #[test]
     fn regexp_replace_is_drawn() {
         let mut runner = runner(11);
-        let queries: Vec<String> = (0..500)
-            .map(|_| query().new_tree(&mut runner).unwrap().current().sql())
+        let queries: Vec<Query> = (0..500)
+            .map(|_| query().new_tree(&mut runner).unwrap().current())
             .collect();
-        for wanted in ["regexp_replace(", r"'\d+'", r"'\1'"] {
-            assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
-        }
+        let refused = Expr::literal(quote(r"***:\d+"));
+        assert!(
+            regexp_calls(&queries)
+                .iter()
+                .any(|(kind, _, pattern)| *kind == "replace" && **pattern == refused),
+            "regexp_replace of the pattern the crate refuses"
+        );
+        assert!(queries.iter().any(|query| query.sql().contains(r"'\1'")));
     }
 
     /// Every single SELECT whose rows split gets a partition, a semi or
@@ -1644,6 +1707,47 @@ mod tests {
             "') IS NULL)",
         ] {
             assert!(queries.iter().any(|sql| sql.contains(wanted)), "{wanted}");
+        }
+    }
+
+    /// Each pattern of classes is drawn in `regexp_replace`, in a match and
+    /// in a filter, and each of the three takes a pattern of classes under
+    /// each collation of the regular expressions. The pattern and the
+    /// collation are drawn apart, so their pairs are not asserted. The
+    /// patterns and the collations are written here, not read from the
+    /// lists they guard.
+    #[test]
+    fn class_patterns_are_drawn() {
+        let classes = [
+            r"\s+",
+            r"\w+",
+            r"\D",
+            "[[:alpha:]]+",
+            "[^[:alnum:]]",
+            r"[\w.-]+",
+            "[[:upper:]]",
+        ]
+        .map(|pattern| Expr::literal(quote(pattern)));
+        let mut runner = runner(23);
+        let queries: Vec<Query> = (0..2000)
+            .map(|_| query().new_tree(&mut runner).unwrap().current())
+            .collect();
+        let drawn = regexp_calls(&queries);
+        for kind in ["replace", "match", "filter"] {
+            let of_kind = || drawn.iter().filter(|(k, ..)| *k == kind);
+            for class in &classes {
+                assert!(
+                    of_kind().any(|(_, _, pattern)| *pattern == class),
+                    "{class:?} in a {kind}"
+                );
+            }
+            for collation in ["C", "pg_c_utf8", "lc", "und-x-icu", "tr"] {
+                assert!(
+                    of_kind().any(|(_, arg, pattern)| classes.contains(pattern)
+                        && matches!(arg, Expr::Collate { collation: c, .. } if *c == collation)),
+                    "a class in a {kind} under {collation}"
+                );
+            }
         }
     }
 

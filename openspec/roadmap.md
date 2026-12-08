@@ -4236,6 +4236,27 @@ becomes an entry, joins one, or is dropped.
   a fifth of Q33's time. Suggested: count the probe with both lines
   asked, or the filter aligned to 128, on the Intel Mac and the M5 Pro.
 
+- **The crosscheck compares few calls of classes with the crate's**
+  (`regexp-class-escapes`). Of the calls of classes the crosscheck
+  draws, about one in eight reaches the crate in the comparison: a
+  count of the crate's rows a call, over two seeds of 2000 queries,
+  found 2 and 4 filters, 12 and 12 matches and 12 and 13 replacements
+  compared, and most pairs of a use and a collation none. The others
+  go to the core. The planner folds some as constants or refuses them;
+  some are arguments of the core's nodes, as an aggregate's; some are
+  in a node of Tessera but not the crate's: over `tiny`, whose few
+  rows the core's function computes before the crate compiles, under a
+  parent that is no batch function, as `(t0.t || 'a%b') ~ '\D'`, over
+  no rows, or with the flags `gx`. And a query compared without its
+  order runs as `SELECT array_agg(q::text ORDER BY q::text) FROM
+  (query) q`, whose subquery the planner pulls up, so that every match
+  and replacement of its select list is part of `q::text`, the core's;
+  `OFFSET 0` in the subquery raised the crate's calls a little. The
+  report of what ran counts the nodes of the query without the
+  wrapper, so it does not show what the comparison ran. Suggested: a
+  count of the crate's rows a run compared, in the tool's report, and
+  a wrapper that keeps the select list in Tessera's step, weighed
+  against what it changes in every drawn plan.
 - **Matching without regard to case under ICU on PostgreSQL 18 left to
   the core** (`regexp-case-insensitive`). PostgreSQL 18 keeps its
   mapping of one character static in `regc_pg_locale.c`. Tessera
