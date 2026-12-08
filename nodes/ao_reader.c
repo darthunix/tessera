@@ -256,13 +256,6 @@ ao_item_offset(VarBlockReader *reader, int index)
 }
 
 /*
- * The kinds of a block, AoExecutorBlockKind_VarBlock and
- * AoExecutorBlockKind_SingleRow, which only appendonlyam.c names.
- */
-#define AO_VARBLOCK_KIND 1
-#define AO_SINGLE_ROW_KIND 2
-
-/*
  * The next tuple of the block with its row number and length, or false at
  * the block's end, as AppendOnlyExecutorReadBlock_ScanNextTuple walks it.
  * It moves the same state: the varblock reader's next item or the single
@@ -273,7 +266,7 @@ static inline bool
 ao_next_tuple(AppendOnlyExecutorReadBlock *block, MemTuple *tuple, int64 *rownum,
 			  int32 *len)
 {
-	if (block->executorBlockKind == AO_VARBLOCK_KIND)
+	if (block->executorBlockKind == AoExecutorBlockKind_VarBlock)
 	{
 		VarBlockReader *reader = &block->varBlockReader;
 		int			count = VarBlockGet_itemCount(reader->header);
@@ -310,7 +303,7 @@ ao_next_tuple(AppendOnlyExecutorReadBlock *block, MemTuple *tuple, int64 *rownum
 		}
 	}
 	/* A block that holds one large row. */
-	Assert(block->executorBlockKind == AO_SINGLE_ROW_KIND);
+	Assert(block->executorBlockKind == AoExecutorBlockKind_SingleRow);
 	if (block->singleRow == NULL)
 	{
 		block->blockFirstRowNum += block->rowCount;
