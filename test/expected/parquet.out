@@ -434,6 +434,19 @@ SELECT count(*) FROM t_empty;
      3
 (1 row)
 
+SELECT a, s FROM t_empty WHERE a > 0 AND s <> 'x';
+ a | s 
+---+---
+ 2 | y
+ 3 | z
+(2 rows)
+
+SELECT count(*) FROM t_empty WHERE a > 0;
+ count 
+-------
+     3
+(1 row)
+
 RESET tessera.enable;
 SELECT differ('TABLE t_windows', 'TABLE h_windows') AS three_windows;
  three_windows 
@@ -450,6 +463,21 @@ SELECT a, s FROM t_empty;
 (3 rows)
 
 SELECT count(*) FROM t_empty;
+ count 
+-------
+     3
+(1 row)
+
+-- The group of no rows under clauses: its values, and a count that
+-- makes none.
+SELECT a, s FROM t_empty WHERE a > 0 AND s <> 'x';
+ a | s 
+---+---
+ 2 | y
+ 3 | z
+(2 rows)
+
+SELECT count(*) FROM t_empty WHERE a > 0;
  count 
 -------
      3

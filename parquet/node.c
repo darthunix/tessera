@@ -57,7 +57,6 @@ PGDLLEXPORT void _PG_init(void);
 #define DATA_VERSION 1
 #define BATCH_ROWS 64
 #define WINDOW_WORDS (PARQUET_WINDOW_ROWS / 64)
-#define NO_WINDOW PG_UINT64_MAX
 
 typedef struct ParquetNode ParquetNode;
 
@@ -107,7 +106,6 @@ typedef struct ParquetBatch
 	TessBatch	batch;
 	ParquetNode *node;
 	uint64		window;			/* its window's first row in the group */
-	int			first;			/* its first row's rank among the window's selected */
 	uint16		positions[BATCH_ROWS];	/* of each row, its place in the window */
 	bool		contiguous;		/* its rows follow each other from positions[0],
 								 * the only place then written */
@@ -121,25 +119,13 @@ typedef struct ParquetBatch
 	BatchBytes *bytes;			/* of each column, in the bytes form */
 } ParquetBatch;
 
-/* What the node keeps of a column it reads: the window its reader holds. */
+/*
+ * What the node keeps of a column it reads: the reader's number of the
+ * dictionary the bytes form named last and the identity the node took for
+ * it, both 0 at each new group, whose dictionaries are numbered anew.
+ */
 typedef struct NodeColumn
 {
-	uint64		window;			/* the window's first row, or NO_WINDOW */
-	uint64		forward_end;	/* where the forward reads ended, or NO_WINDOW */
-	uint64		held[WINDOW_WORDS]; /* the window's rows the read holds */
-	size_t		held_count;		/* how many */
-	bool		held_selected;	/* held is the window's selection, read forward */
-	uint64		values[PARQUET_WINDOW_ROWS];	/* of the rows held, in order */
-	uint64		nulls[WINDOW_WORDS];
-	/*
-	 * The bytes form of the rows held, as the reader gave it last; the
-	 * reader's number of the dictionary it named and the identity the node
-	 * took for it, both 0 at each new group, whose readers number anew.
-	 */
-	const uint8_t *bytes_data[PARQUET_WINDOW_ROWS];
-	uint32		bytes_lengths[PARQUET_WINDOW_ROWS];
-	int32		bytes_indexes[PARQUET_WINDOW_ROWS];
-	uint64		bytes_nulls[WINDOW_WORDS];
 	uint64		number;
 	uint64		identity;
 } NodeColumn;
@@ -631,208 +617,74 @@ node_begin(CustomScanState *css, EState *estate, int eflags)
 									attnums);
 }
 
-/* The rank of the window's row r among the rows held: its place in values. */
-static int
-rank_of(const uint64 *held, int r)
-{
-	int			rank = 0;
-
-	for (int w = 0; w < r / 64; w++)
-		rank += pg_popcount64(held[w]);
-	if (r % 64 != 0)
-		rank += pg_popcount64(held[r / 64] & ((UINT64CONST(1) << (r % 64)) - 1));
-	return rank;
-}
-
-/* Whether every row of rows is held. */
-static bool
-all_held(const uint64 *rows, const uint64 *held)
-{
-	for (int w = 0; w < WINDOW_WORDS; w++)
-	{
-		if ((rows[w] & ~held[w]) != 0)
-			return false;
-	}
-	return true;
-}
-
-/* Row i's place in the window. */
-static inline int
-position_of(const ParquetBatch *b, int i)
-{
-	return b->contiguous ? b->positions[0] + i : b->positions[i];
-}
-
-/* The selected rows of the window from its row r on, as a scan's selection says. */
-static int
-selected_before(const ParquetScan *scan, uint64 window, int r)
-{
-	if (scan->selection == NULL)
-		return r;
-	return rank_of(scan->selection + window / 64, r);
-}
+StaticAssertDecl(sizeof(Datum) == sizeof(uint64_t),
+				 "the reader writes a batch's values as 64-bit words");
 
 /*
- * The batch's window held by the reader of the scan's column `c` for the
- * rows `need` of the batch: read where the reader does not hold those rows,
- * forward where the window starts at the last forward one's end or after
- * it, or is the first, and for those rows alone behind it. Writes into
- * `asked` the mask of those rows among the rows held and gives the words
- * of a mask over the rows held.
+ * The rows `need` of the batch, of the scan's column `c`, as the group
+ * takes them: the batch's places in its window, or the run they make, and
+ * the rows to make. A test's way to have each ask read the window again,
+ * behind the reader, which then replaces the arrays an earlier ask's bytes
+ * point into: only their references keep those bytes.
  */
-static pg_always_inline int
-window_asked(ParquetNode *node, ParquetBatch *b, int c, uint64 need, uint64 *asked)
+static TessParquetGroup *
+column_rows(ParquetNode *node, ParquetBatch *b, int c, const uint64 *need,
+			TessParquetRows *rows)
 {
 	ParquetScan *scan = node->scan;
-	NodeColumn *col = &node->columns[c];
-	uint64		window = b->window;
-	size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS,
-								   parquet_scan_group_rows(scan) - window);
-	uint64		rows[WINDOW_WORDS] = {0};
-	TessParquetReader *reader = parquet_scan_reader(scan, c);
+	TessParquetGroup *reading = parquet_scan_group(scan);
 	TessParquetStatus status;
-	size_t		count;
-	int			base = b->first;
 	bool		again = false;
 
-	/*
-	 * A test's way to have each ask read the window again, behind the
-	 * reader, which then replaces the arrays an earlier ask's bytes point
-	 * into: only their references keep those bytes.
-	 */
 	INJECTION_POINT("tessera-parquet-again", &again);
-	if (again)
-		col->window = NO_WINDOW;
-	if (b->contiguous)
-	{
-		int			from = b->positions[0];
-
-		rows[from / 64] |= need << (from % 64);
-		if (from % 64 != 0 && from / 64 + 1 < WINDOW_WORDS)
-			rows[from / 64 + 1] |= need >> (64 - from % 64);
-	}
-	else
-	{
-		for (uint64 bits = need; bits != 0; bits &= bits - 1)
-		{
-			int			p = b->positions[pg_rightmost_one_pos64(bits)];
-
-			rows[p / 64] |= UINT64CONST(1) << (p % 64);
-		}
-	}
-	if (col->window != window || !all_held(rows, col->held))
-	{
-		/* As the reader decides: a window after a gap is read forward. */
-		bool		forward = col->forward_end == NO_WINDOW || col->forward_end <= window;
-
-		memset(col->held, 0, sizeof(col->held));
-		if (!tess_parquet_read(reader, window, len, rows, (len + 63) / 64, col->held,
-							   (len + 63) / 64, &count, &status))
-			parquet_raise(&status);
-		col->window = window;
-		col->held_count = count;
-		col->held_selected = forward;
-		if (forward)
-		{
-			col->forward_end = window + len;
-			/* A forward read holds every selected row of the window. */
-			if (count != (size_t) selected_before(scan, window, (int) len))
-				ereport(ERROR,
-						(errcode(ERRCODE_DATA_CORRUPTED),
-						 errmsg("Parquet column holds fewer rows than its group")));
-		}
-		INJECTION_POINT("tessera-parquet-window", NULL);
-	}
-	count = col->held_count;
-
-	/*
-	 * A row's place among the rows held: where the read holds the window's
-	 * selection, as a forward read does, the batch's rows are consecutive
-	 * among them from the batch's first rank; otherwise, behind, its rank
-	 * among the rows held.
-	 */
-	if (col->held_selected)
-	{
-		asked[base / 64] |= need << (base % 64);
-		if (base % 64 != 0 && base / 64 + 1 < WINDOW_WORDS)
-			asked[base / 64 + 1] |= need >> (64 - base % 64);
-	}
-	else
-	{
-		for (uint64 bits = need; bits != 0; bits &= bits - 1)
-		{
-			int			p = rank_of(col->held, position_of(b, pg_rightmost_one_pos64(bits)));
-
-			asked[p / 64] |= UINT64CONST(1) << (p % 64);
-		}
-	}
-	return (int) Max((count + 63) / 64, 1);
-}
-
-/* The place among the rows held of the batch's row `i`. */
-static inline int
-held_place(const ParquetBatch *b, const NodeColumn *col, int i)
-{
-	return col->held_selected ? b->first + i : rank_of(col->held, position_of(b, i));
+	if (again && !tess_parquet_group_test_forget(reading, c, &status))
+		parquet_raise(&status);
+	rows->window = b->window;
+	rows->len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS,
+							 parquet_scan_group_rows(scan) - b->window);
+	rows->places = b->contiguous ? NULL : b->positions;
+	rows->first = b->positions[0];
+	rows->n = b->nrows;
+	rows->need = need;
+	rows->need_words = 1;
+	return reading;
 }
 
 /*
  * Makes the values of the rows `need` of the batch, of the scan's column
- * `c`, from its window held.
+ * `c`, in their places of the batch's arrays.
  */
 static void
 make_values(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
 {
 	ParquetScan *scan = node->scan;
-	NodeColumn *col = &node->columns[c];
-	uint64		asked[WINDOW_WORDS] = {0};
-	int			held_words = window_asked(node, b, c, need, asked);
-	TessParquetReader *reader = parquet_scan_reader(scan, c);
+	TessParquetRows rows;
+	TessParquetGroup *reading = column_rows(node, b, c, &need, &rows);
 	TessParquetStatus status;
-	size_t		count = col->held_count;
-	int			base = b->first;
+	bool		read = false;
 
 	if (scan->info[c].gives_datums)
 	{
-		if (!tess_parquet_values(reader, asked, held_words, col->values, Max(count, 1),
-								 col->nulls, held_words, &status))
+		if (!tess_parquet_group_values(reading, c, &rows, (uint64_t *) b->values[c], b->isnull[c],
+									   BATCH_ROWS, &read, &status))
 			parquet_raise(&status);
+		if (read)
+			INJECTION_POINT("tessera-parquet-window", NULL);
 	}
 	else
 	{
 		size_t		bytes = 0;
 		uint8	   *arena;
 
-		if (!tess_parquet_text_size(reader, asked, held_words, col->nulls, held_words, &bytes,
-									&status))
+		if (!tess_parquet_group_text_size(reading, c, &rows, b->isnull[c], BATCH_ROWS, &bytes,
+										  &read, &status))
 			parquet_raise(&status);
+		if (read)
+			INJECTION_POINT("tessera-parquet-window", NULL);
 		arena = MemoryContextAlloc(node->batch_cxt, Max(bytes, 1));
-		if (!tess_parquet_text(reader, arena, bytes, col->values, Max(count, 1), &status))
+		if (!tess_parquet_group_text(reading, c, arena, bytes, (uint64_t *) b->values[c],
+									 BATCH_ROWS, &status))
 			parquet_raise(&status);
-	}
-	if (col->held_selected && need == b->all)
-	{
-		/* Every row of the batch, in its places: a loop without a mask. */
-		for (int i = 0; i < b->nrows; i++)
-		{
-			bool		null = (col->nulls[(base + i) / 64] >> ((base + i) % 64)) & 1;
-
-			b->isnull[c][i] = null;
-			b->values[c][i] = null ? (Datum) 0 : (Datum) col->values[base + i];
-		}
-	}
-	else
-	{
-		for (uint64 bits = need; bits != 0; bits &= bits - 1)
-		{
-			int			i = pg_rightmost_one_pos64(bits);
-			int			p = col->held_selected ? base + i :
-				rank_of(col->held, position_of(b, i));
-			bool		null = (col->nulls[p / 64] >> (p % 64)) & 1;
-
-			b->isnull[c][i] = null;
-			b->values[c][i] = null ? (Datum) 0 : (Datum) col->values[p];
-		}
 	}
 	b->made[c] |= need;
 	scan->own[PARQUET_VALUES_DECODED] += pg_popcount64(need);
@@ -927,24 +779,24 @@ next_hold(ParquetNode *node)
 static void
 make_bytes(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
 {
-	ParquetScan *scan = node->scan;
 	NodeColumn *col = &node->columns[c];
 	BatchBytes *view = &b->bytes[c];
-	uint64		asked[WINDOW_WORDS] = {0};
-	int			held_words = window_asked(node, b, c, need, asked);
-	TessParquetReader *reader = parquet_scan_reader(scan, c);
+	TessParquetRows rows;
+	TessParquetGroup *reading = column_rows(node, b, c, &need, &rows);
 	TessParquetBytes out = {0};
 	TessParquetHold **hold = next_hold(node);
 	TessParquetStatus status;
 	uint64		identity = 0;
+	bool		read = false;
 
-	out.data = col->bytes_data;
-	out.lengths = col->bytes_lengths;
-	out.indexes = col->bytes_indexes;
-	out.len = PARQUET_WINDOW_ROWS;
-	if (!tess_parquet_bytes(reader, asked, held_words, col->bytes_nulls, held_words, &out, hold,
-							&status))
+	out.data = (const uint8_t **) view->data;
+	out.lengths = view->lengths;
+	out.indexes = view->indexes;
+	out.len = BATCH_ROWS;
+	if (!tess_parquet_group_bytes(reading, c, &rows, view->isnull, &out, hold, &read, &status))
 		parquet_raise(&status);
+	if (read)
+		INJECTION_POINT("tessera-parquet-window", NULL);
 	/* A test's error, with the reference taken and the batch not released. */
 	INJECTION_POINT("tessera-parquet-bytes", NULL);
 	if (out.number != 0)
@@ -966,64 +818,42 @@ make_bytes(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
 		view->dictionary = 0;
 		view->nvalues = 0;
 	}
-	for (uint64 bits = need; bits != 0; bits &= bits - 1)
-	{
-		int			i = pg_rightmost_one_pos64(bits);
-		int			p = held_place(b, col, i);
-		bool		null = (col->bytes_nulls[p / 64] >> (p % 64)) & 1;
-
-		view->isnull[i] = null;
-		if (null)
-		{
-			/* As the arrays' zeroing gave a NULL row asked. */
-			view->data[i] = NULL;
-			view->lengths[i] = 0;
-			view->indexes[i] = 0;
-			continue;
-		}
-		view->data[i] = (const char *) col->bytes_data[p];
-		view->lengths[i] = col->bytes_lengths[p];
-		view->indexes[i] = out.number != 0 ? col->bytes_indexes[p] : 0;
-	}
 	view->made |= need;
 #ifdef USE_ASSERT_CHECKING
 	{
 		/*
-		 * Each row given is the value the plan makes of it, read again row
-		 * by row in a scratch arena: its NULL flag and its bytes, in the
+		 * Each row given is the value the plan makes of it, made again as
+		 * text in a scratch arena: its NULL flag and its bytes, in the
 		 * batch's place. Values Decoded counts none of them. The arena of
 		 * all of them may pass the limit of one value.
 		 */
-		uint64		nulls[WINDOW_WORDS] = {0};
-		uint64	   *values = MemoryContextAllocZero(node->batch_cxt,
-													sizeof(uint64) * Max(col->held_count, 1));
+		bool		isnull[BATCH_ROWS] = {0};
+		uint64		values[BATCH_ROWS] = {0};
 		size_t		bytes = 0;
 		uint8	   *arena;
 
-		if (!tess_parquet_text_size(reader, asked, held_words, nulls, held_words, &bytes, &status))
+		if (!tess_parquet_group_text_size(reading, c, &rows, isnull, BATCH_ROWS, &bytes, &read,
+										  &status))
 			elog(ERROR, "the bytes form of a window passed a row its plan fails: %s",
 				 status.message);
 		arena = MemoryContextAllocExtended(node->batch_cxt, Max(bytes, 1), MCXT_ALLOC_HUGE);
-		if (!tess_parquet_text(reader, arena, bytes, values, Max(col->held_count, 1), &status))
+		if (!tess_parquet_group_text(reading, c, arena, bytes, values, BATCH_ROWS, &status))
 			parquet_raise(&status);
 		for (uint64 bits = need; bits != 0; bits &= bits - 1)
 		{
 			int			i = pg_rightmost_one_pos64(bits);
-			int			p = held_place(b, col, i);
-			bool		null = (nulls[p / 64] >> (p % 64)) & 1;
 			struct varlena *value;
 
-			if (view->isnull[i] != null)
+			if (view->isnull[i] != isnull[i])
 				elog(ERROR, "the bytes form of the batch's row %d differs from its value", i);
-			if (null)
+			if (isnull[i])
 				continue;
-			value = (struct varlena *) DatumGetPointer((Datum) values[p]);
+			value = (struct varlena *) DatumGetPointer((Datum) values[i]);
 			if (VARSIZE_ANY_EXHDR(value) != view->lengths[i] ||
 				memcmp(VARDATA_ANY(value), view->data[i], view->lengths[i]) != 0)
 				elog(ERROR, "the bytes form of the batch's row %d differs from its value", i);
 		}
 		pfree(arena);
-		pfree(values);
 	}
 #endif
 }
@@ -1533,8 +1363,6 @@ next_batch(ParquetNode *node)
 			node->next_row = 0;
 			for (int c = 0; c < scan->ncolumns; c++)
 			{
-				node->columns[c].window = NO_WINDOW;
-				node->columns[c].forward_end = NO_WINDOW;
 				node->columns[c].number = 0;
 				node->columns[c].identity = 0;
 			}
@@ -1589,7 +1417,6 @@ next_batch(ParquetNode *node)
 	node->holds = NULL;
 	clear_batch(b);
 	b->window = window;
-	b->first = selected_before(scan, window, b->positions[0]);
 	b->contiguous = scan->selection == NULL ||
 		b->positions[n - 1] - b->positions[0] == n - 1;
 	b->nrows = n;
