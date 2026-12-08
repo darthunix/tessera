@@ -154,7 +154,6 @@ open_file(ParquetScan *scan, int f)
 								   &scan->identities[scan->file_index]);
 	scan->mapped = palloc_array(TessParquetColumn *, scan->ncolumns);
 	scan->info = palloc_array(TessParquetColumnInfo, scan->ncolumns);
-	scan->readers = palloc0_array(TessParquetReader *, scan->ncolumns);
 	for (int c = 0; c < scan->ncolumns; c++)
 	{
 		TessParquetStatus status;
@@ -247,7 +246,7 @@ parquet_scan_group_rows(const ParquetScan *scan)
 	return scan->group_rows[scan->file_index][scan->group];
 }
 
-/* Starts the current group, its readers made when first asked for. */
+/* Starts the current group, the file's group aimed at it when first asked. */
 static void
 start_group(ParquetScan *scan)
 {
@@ -260,8 +259,6 @@ start_group(ParquetScan *scan)
 	scan->selection = NULL;
 	scan->aimed = false;
 	scan->own[PARQUET_GROUPS_READ]++;
-	if (scan->readers != NULL)
-		memset(scan->readers, 0, sizeof(TessParquetReader *) * scan->ncolumns);
 }
 
 /*
@@ -341,19 +338,6 @@ parquet_scan_group(ParquetScan *scan)
 }
 
 /*
- * The reader of the scan's column `c` over the group read, the rows of
- * `selection` selected, or every row, made at its first ask and owned by
- * the group's context, which the next group resets.
- */
-TessParquetReader *
-parquet_scan_reader(ParquetScan *scan, int c)
-{
-	if (scan->readers[c] == NULL)
-		scan->readers[c] = make_reader(scan, c, scan->group_cxt, scan->selection);
-	return scan->readers[c];
-}
-
-/*
  * A reader of column c of the group read, for the rows of selection, a
  * bit a row of the group, which it copies, or for every row where it is
  * NULL, freed with cxt: the reader of a column of the pass over the
@@ -367,7 +351,7 @@ parquet_scan_pass_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *se
 
 /*
  * The group's selection, a bit a row, palloc'd in the group's context: the
- * readers made from now on read its rows alone.
+ * file's group, aimed at the first ask after it, reads its rows alone.
  */
 void
 parquet_scan_select(ParquetScan *scan, uint64 *selection)
@@ -405,39 +389,43 @@ make_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *chosen)
 	return reader;
 }
 
-/* Reads the next window of the current group into the window's arrays. */
+/*
+ * Reads the next window of the current group into the window's arrays:
+ * every row of it, of each column, asked of the group in their order.
+ */
 static void
 read_window(ParquetScan *scan)
 {
 	uint64		rows = parquet_scan_group_rows(scan);
 	size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS, rows - scan->window_start);
-	size_t		words = words_of(len);
+	TessParquetGroup *reading = parquet_scan_group(scan);
+	uint64		need[PARQUET_WINDOW_ROWS / 64];
+	TessParquetRows asked = {0};
 	MemoryContext outer;
 
+	memset(need, 0xFF, sizeof(need));
+	asked.window = scan->window_start;
+	asked.len = len;
+	asked.places = NULL;
+	asked.first = 0;
+	asked.n = len;
+	asked.need = need;
+	asked.need_words = words_of(len);
 	MemoryContextReset(scan->window_cxt);
 	outer = MemoryContextSwitchTo(scan->window_cxt);
 	scan->values = palloc_array(uint64 *, Max(scan->ncolumns, 1));
-	scan->nulls = palloc_array(uint64 *, Max(scan->ncolumns, 1));
+	scan->isnull = palloc_array(bool *, Max(scan->ncolumns, 1));
 	for (int c = 0; c < scan->ncolumns; c++)
 	{
-		uint64	   *asked = every_row(len);
-		uint64	   *held = palloc0_array(uint64, Max(words, 1));
-		size_t		count = 0;
 		TessParquetStatus status;
+		bool		read = false;
 
 		scan->values[c] = palloc0_array(uint64, Max(len, 1));
-		scan->nulls[c] = palloc0_array(uint64, Max(words, 1));
-		if (!tess_parquet_read(parquet_scan_reader(scan, c), scan->window_start, len, asked, words, held,
-							   words, &count, &status))
-			parquet_raise(&status);
-		if (count != len)
-			ereport(ERROR,
-					(errcode(ERRCODE_DATA_CORRUPTED),
-					 errmsg("Parquet column holds fewer rows than its group")));
+		scan->isnull[c] = palloc0_array(bool, Max(len, 1));
 		if (scan->info[c].gives_datums)
 		{
-			if (!tess_parquet_values(scan->readers[c], asked, words, scan->values[c], len,
-									 scan->nulls[c], words, &status))
+			if (!tess_parquet_group_values(reading, c, &asked, scan->values[c], scan->isnull[c],
+										   len, &read, &status))
 				parquet_raise(&status);
 		}
 		else
@@ -445,12 +433,12 @@ read_window(ParquetScan *scan)
 			size_t		bytes = 0;
 			uint8	   *arena;
 
-			if (!tess_parquet_text_size(scan->readers[c], asked, words, scan->nulls[c], words,
-										&bytes, &status))
+			if (!tess_parquet_group_text_size(reading, c, &asked, scan->isnull[c], len, &bytes,
+											  &read, &status))
 				parquet_raise(&status);
 			arena = palloc(Max(bytes, 1));
-			if (!tess_parquet_text(scan->readers[c], arena, bytes, scan->values[c], len,
-								   &status))
+			if (!tess_parquet_group_text(reading, c, arena, bytes, scan->values[c], len,
+										 &status))
 				parquet_raise(&status);
 		}
 	}
@@ -503,7 +491,7 @@ parquet_scan_next(ParquetScan *scan, TupleTableSlot *slot)
 		int			a = scan->columns[c].attnum - 1;
 		size_t		r = scan->row;
 
-		slot->tts_isnull[a] = (scan->nulls[c][r / 64] >> (r % 64)) & 1;
+		slot->tts_isnull[a] = scan->isnull[c][r];
 		slot->tts_values[a] = slot->tts_isnull[a] ? (Datum) 0 : (Datum) scan->values[c][r];
 	}
 	scan->row++;

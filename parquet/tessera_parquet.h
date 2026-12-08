@@ -77,12 +77,11 @@ typedef struct ParquetScan
 	ParquetColumn *columns;
 	int			file_index;		/* the file read, -1 before the first */
 	MemoryContext file_cxt;		/* the file open and its columns mapped */
-	MemoryContext group_cxt;	/* the readers of the group read */
+	MemoryContext group_cxt;	/* the pass over the group read */
 	MemoryContext window_cxt;	/* the values of the window read */
 	ParquetFileEntry *file;
 	TessParquetColumn **mapped;
 	TessParquetColumnInfo *info;
-	TessParquetReader **readers;
 	TessParquetGroup *reading;	/* the groups of the file read, or NULL */
 	bool		aimed;			/* reading aimed at the group read */
 	size_t		group;			/* the group read */
@@ -99,7 +98,7 @@ typedef struct ParquetScan
 	size_t		window_len;
 	size_t		row;			/* the next row of the window */
 	uint64	  **values;			/* of each column, the window's values */
-	uint64	  **nulls;			/* of each column, the window's NULL rows */
+	bool	  **isnull;			/* of each column, the window's NULL rows */
 } ParquetScan;
 
 /* options.c */
@@ -149,7 +148,6 @@ extern void parquet_scan_rescan(ParquetScan *scan);
 extern void parquet_scan_end(ParquetScan *scan);
 extern bool parquet_scan_next_group(ParquetScan *scan);
 extern uint64 parquet_scan_group_rows(const ParquetScan *scan);
-extern TessParquetReader *parquet_scan_reader(ParquetScan *scan, int c);
 extern TessParquetGroup *parquet_scan_group(ParquetScan *scan);
 extern TessParquetReader *parquet_scan_pass_reader(ParquetScan *scan, int c,
 												   MemoryContext cxt,
