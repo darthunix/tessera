@@ -502,7 +502,10 @@ time:
   `TESS_REGEX_CASE_INSENSITIVE` for a pattern read without regard to
   case, with a table it builds for that compiling alone, the pattern's
   characters and the 128 of ASCII with their cases under the call's
-  collation, and no bit otherwise.
+  collation; and `TESS_REGEX_CLASSES`, at a second try, for a pattern
+  that names a class whose characters depend on the collation, with a
+  table of the classes it names built for that compiling alone, as the
+  paragraphs after this list say.
 - `tess_regex_compile_filter(pattern, pattern_len, flags, collation,
   regex, memory, status)`: the pattern compiled for a filter, its
   groups read as groups that do not capture, as the core compiles the
@@ -634,8 +637,9 @@ string it gives up past its own budget of work.
 The step checks for interrupts before each
 call of the crate, a write among them (the loop "regexp word"), before
 each row it gives to the core's function ("regexp core row"), before it
-unpacks each compressed or external value ("regexp unpack"), and before
-it makes each row's result ("regexp results"). Before the crate
+unpacks each compressed or external value ("regexp unpack"), before it
+makes each row's result ("regexp results"), and before each 65 536
+characters of a class it builds ("regexp class"). Before the crate
 compiles an entry, the step calls the core's `check_stack_depth()`: a
 stack already past `max_stack_depth` raises the core's own error, "stack
 depth limit exceeded", as the core's next check would. Below it,
@@ -649,7 +653,36 @@ profile, relies on the bound that the stack test of `tessera-capi`
 holds for that profile, 384 KiB, which leaves 128 KiB of the 512 KiB
 for the frames below the check. The calls over a word are not
 checked: the executor checks the stack at each node's first call, and
-the same daylight holds them. The scratch area is sized
+the same daylight holds them.
+
+The crate reads the classes `\d`, `\s`, `\w` and their complements,
+alone and inside a bracket expression, and `[:name:]` inside one.
+`ascii`, `blank`, `cntrl` and `xdigit` are fixed, and the crate builds
+them itself. Nine take their characters from the collation: `alnum`,
+`alpha`, `digit`, `graph`, `lower`, `print`, `punct`, `space` and
+`upper`; `word` is `alnum` and `_`. A pattern that names one of these,
+as a scan of its bytes finds, is compiled in up to two tries, the
+second only when the first is refused. The first gives no class: it
+takes a pattern that only seems to name one, as `[:alpha:]x`, a bracket
+expression of five characters, and refuses at once one that does. The
+second gives the characters of the classes the pattern names under the
+call's collation, `upper` and `lower` read as `alpha` without regard to
+case. The step builds them for that compiling alone, in the call's
+memory, by the core's test of one character: `pg_iswalnum` and its
+siblings on PostgreSQL 19 and later, and on 18, which does not export
+them, a copy of its strategies for the C character type, the builtin
+provider and libc. It tests every Unicode scalar value but U+0000, or
+U+0001 to U+007F under the C character type, and keeps the runs of
+characters the test holds as ranges. It gives no class on PostgreSQL 18
+under ICU, whose test would need ICU linked, nor a class of more than
+4 096 ranges: the crate then refuses a pattern that names it, as it
+refuses one whose classes take its automata past their bounds, and the
+core's function computes the rows. The step checks for interrupts
+after the classes are built, before the second try, and the entry gains
+its value only at the last try, so a cancel while the classes are
+built, at their last turn too, leaves it as it was.
+
+The scratch area is sized
 by the word's longest string in place and freed after the word, and, for
 `regexp_replace`, each find is followed by its write, of the rows it
 answered, into a buffer of the length found, zeroed and freed after the

@@ -34,7 +34,12 @@ the requirement "regexp_replace in batches" states.
   with `^`, and with groups, under the collations `"C"`, `"POSIX"`,
   `ucs_basic`, `pg_c_utf8`, `pg_unicode_fast` and `"und-x-icu"`
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Filters, matches and
+  replacements with classes`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Filters, matches
+  and replacements with classes`;
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_classes(:'kernels_module')`
 
 #### Scenario: Classes without regard to case
 - **WHEN** queries filter by `~*`, `!~*` and `regexp_like` with `i`,
@@ -43,7 +48,11 @@ the requirement "regexp_replace in batches" states.
   `\w` beside letters, under `"C"`, `pg_c_utf8` and `"und-x-icu"`, over
   letters of both cases and a letter of title case
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Classes without regard
+  to case`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Classes without
+  regard to case`
 
 #### Scenario: Classes under the default and libc
 - **WHEN** queries filter by `~` and compute `regexp_replace` with `g`
@@ -51,7 +60,11 @@ the requirement "regexp_replace in batches" states.
   collation and a collation of libc for a language that the suite makes
   where the machine has one
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Classes under the
+  default and libc`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Classes under the
+  default and libc`
 
 #### Scenario: The rows the crate computes with classes
 - **WHEN** the kernels' test module calls, over its column of 200 rows

@@ -227,7 +227,10 @@ count that are not columns, all four in a clause as in an output, are
 computed in batches over the column's bytes, without regard to case by
 the cases of the call's collation, as [function.md](function.md) says,
 which also says what PostgreSQL 18 leaves to the core; the others row by
-row.
+row. Their classes, as `\d`, `\w` and `[[:alpha:]]`, are read by the
+characters of the call's collation, as [kernels.md](kernels.md) says;
+[limitations.md](limitations.md) says which patterns of classes the
+crate's bounds and PostgreSQL 18 under ICU leave to the core.
 
 ## Groups of rows skipped
 

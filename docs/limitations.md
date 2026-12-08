@@ -66,7 +66,20 @@ row at a time, and so do, without regard to case, a collation of ICU
 on PostgreSQL 18, whose mapping of a character's case Tessera does not
 build there, and a mapping that gives a case that is not a Unicode
 scalar value; a slice of `regexp_match`'s array and a subscript that
-is not a constant run row by row.
+is not a constant run row by row. The crate takes the classes `\d`,
+`\s`, `\w` and their complements, alone and inside a bracket
+expression, and `[:name:]` inside one, by the characters the core's
+test gives each under the call's collation
+([kernels.md](kernels.md), "Text"). Under a collation of Unicode's
+classes, such as `pg_c_utf8`, `pg_unicode_fast` or one of ICU, a class
+is large, and the crate's bounds of automata leave some patterns to
+the core's function: a class repeated by a count, as `\w{5}` or
+`\w{1,6}`, and some patterns of several groups of large classes, as
+`(\w+)@(\w+)\.(\w+)` with its groups. So does a pattern that names a
+class of more than 4 096 ranges under the collation, and, on
+PostgreSQL 18, a pattern that names a class whose characters depend on
+the collation, all but `ascii`, `blank`, `cntrl` and `xdigit`, under a
+collation of ICU, whose test of a class Tessera does not build there.
 
 ## Aggregation
 
