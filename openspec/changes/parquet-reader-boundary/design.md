@@ -554,6 +554,19 @@ against a read row by row, keeps the reading right whoever changes it.
     Q37, Q40 and Q43 within 2 per cent of their base's cycles in both
     pairs. Q3 and Q7 read whole columns, which the way does not touch:
     their cause is looked for apart, by a profile of Q7.
+  - Way A5, written after A4's two pairs: Q37, Q40 and Q43 within 2
+    per cent in both, the set's sum 1 per cent over and then even; Q3,
+    Q4 and Q7 still 4 to 10 per cent over in cycles at 2 per cent more
+    instructions. A profile of Q7 on both sides found the copy of a
+    batch cheaper than the base's and the excess in what the ask does
+    for each batch: the check of the rows held over every word of the
+    window, two masks of the window zeroed, bits set through a call
+    not inlined, and an order of 64 places filled that the dense copy
+    does not read. The way: an ask zeroes and checks only the words
+    the last ask and this one set, sets its bits inline, and leaves
+    the order of dense rows to the paths of text, of the bytes form
+    and of errors that read it. Expected: Q3, Q4 and Q7 within 2 per
+    cent of their base's cycles in both pairs, no other query worse.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 
