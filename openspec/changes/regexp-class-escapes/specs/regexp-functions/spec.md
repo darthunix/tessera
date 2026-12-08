@@ -54,10 +54,11 @@ the requirement "regexp_replace in batches" states.
 - **Verified by:** pending
 
 #### Scenario: The rows the crate computes with classes
-- **WHEN** the kernels' test module calls the step of each function
-  over its column of 200 rows built in C, by `\d+`, by `\s+`, by
-  `^[^[:alpha:]]*([[:upper:]][[:lower:]]+)` and by `\w+`, under `"C"`,
-  `pg_c_utf8`, `pg_unicode_fast`, `"und-x-icu"` and a collation of libc
+- **WHEN** the kernels' test module calls, over its column of 200 rows
+  built in C, by `\d+`, by `\s+`, by
+  `^[^[:alpha:]]*([[:upper:]][[:lower:]]+)` and by `\w+`, the step of
+  each function under `"C"` and `pg_c_utf8`, and the step of each
+  filter under `pg_unicode_fast`, `"und-x-icu"` and a collation of libc
   for a language that the suite makes
 - **THEN** every row equals the core's; the crate computes the rows of
   the four under `"C"`, `pg_c_utf8`, `pg_unicode_fast` and
@@ -65,7 +66,8 @@ the requirement "regexp_replace in batches" states.
   core's function computes them; under the collation of libc, whose
   classes differ between C libraries, the crate or the core computes
   each pattern's rows as the crate's bounds decide
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_classes(:'kernels_module')`
 
 #### Scenario: Each class holds the core's characters
 - **WHEN** the kernels' test module takes the characters of each of the
@@ -73,10 +75,15 @@ the requirement "regexp_replace in batches" states.
   `pg_unicode_fast`, `"und-x-icu"` and a collation of libc for a
   language, and the core's whole class under the same collation, the
   characters one call of the core's `regexp_replace` keeps of a string
-  of every scalar value but U+0000 and the surrogates
+  of every scalar value but U+0000 and the surrogates; and the classes
+  of `"C"` built with a most of two ranges a class in place of 4 096
 - **THEN** the two hold the same characters, on PostgreSQL 19 and later
-  and on 18, and on 18 under `"und-x-icu"` the crate reads no class
-- **Verified by:** pending
+  and on 18, and on 18 under `"und-x-icu"` the crate reads no class;
+  with the most of two, `alnum` and `punct`, of more ranges, are not
+  given and have no row, and the other classes, `alpha` among them, are
+  as without it
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_classes(:'kernels_module')`
 
 ### Requirement: Compiling with the classes of a collation
 The entry points `tess_regex_compile` and `tess_regex_compile_filter` of
