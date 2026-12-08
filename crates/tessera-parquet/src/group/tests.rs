@@ -206,6 +206,21 @@ proptest! {
                 }
                 let mut isnull = vec![true; n];
                 let (bytes, _) = group.text_size(1, &asked, &mut isnull).unwrap();
+                // The arena holds the text of the rows made and of no other,
+                // in their order in the window: no row an earlier ask left
+                // asked.
+                let mut sized: Vec<usize> = places
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, _)| made(i))
+                    .map(|(_, &p)| first + start + usize::from(p))
+                    .collect();
+                sized.sort_unstable();
+                let texts: Vec<Option<(*const u8, usize)>> = sized
+                    .iter()
+                    .map(|&row| string(row).map(|text| (std::ptr::null(), text.len())))
+                    .collect();
+                prop_assert_eq!(bytes, crate::values::arena_bytes(&texts));
                 let mut space = arena(bytes);
                 let mut values = vec![7u64; n];
                 // SAFETY: an arena of the size asked, apart from the values.
@@ -364,6 +379,49 @@ fn dictionaries_are_numbered_anew_in_each_group() {
             .unwrap();
         assert_eq!(given.number, 1, "group {g}");
         assert!(given.read);
+    }
+}
+
+/// Rows asked across a word of the rows held, as places that rise and as
+/// a run, then one row of the next window: the text sized is that row's
+/// alone, as an ask leaves no row asked for the next.
+#[test]
+fn an_ask_leaves_no_row_asked_for_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 300, 300, 100, false);
+    let need = [u64::MAX; 2];
+    let rising: Vec<u16> = (60..130).collect();
+    let one = [0u16];
+    for as_run in [false, true] {
+        let mut group = reader(&file, 150);
+        group.start(0, None).unwrap();
+        let rows = if as_run {
+            run(0, 150, 60, 70, &need)
+        } else {
+            Rows {
+                window: 0,
+                len: 150,
+                places: Places::Each(&rising),
+                need: &need,
+            }
+        };
+        let mut isnull = vec![true; 70];
+        group.text_size(1, &rows, &mut isnull).unwrap();
+        let next = Rows {
+            window: 150,
+            len: 150,
+            places: Places::Each(&one),
+            need: &need,
+        };
+        let mut isnull = [true];
+        let (bytes, read) = group.text_size(1, &next, &mut isnull).unwrap();
+        assert!(read);
+        let text = [string(150).map(|text| (std::ptr::null(), text.len()))];
+        assert_eq!(
+            bytes,
+            crate::values::arena_bytes(&text),
+            "as a run: {as_run}"
+        );
     }
 }
 
