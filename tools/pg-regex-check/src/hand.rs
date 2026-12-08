@@ -303,6 +303,153 @@ pub fn case_insensitive() -> Vec<(&'static str, Vec<String>)> {
 /// kept for the change that takes such ranges.
 pub const CASE_REFUSED: (&str, &[&str]) = ("[ǅ-ǅ]", &["ǅ", "ǆ", "Ǆ", "a"]);
 
+/// The letters each of `[[:upper:]]` and `[[:lower:]]` is matched against
+/// without regard to case, which reads both as `[[:alpha:]]`: letters of
+/// each case and of title case, letters of no case, a letter by the
+/// builtin provider's properties alone, and characters that are none.
+const CLASSED_LETTERS: &[&str] = &[
+    "a", "A", "é", "É", "ǅ", "ª", "Ⅷ", "ß", "Σ", "σ", "中", "5", "_", " ",
+];
+
+/// The characters each of `\W`, `[^\w]` and `[^\W]` is matched against.
+const WORDS: &[&str] = &[
+    "a_b", "-", "é", "中", " ", "٣", "ǅ", "!", "x\ny", "Ⅷ²", "𝟘", "",
+];
+
+/// The patterns matched with the classes of each collation of the worlds
+/// of classes, each with its strings and whether it is matched without
+/// regard to case: `\s+` over spaces of several kinds, `\d+` over digits
+/// of several scripts, a pattern of addresses of mail, a complemented
+/// class, `upper` and `lower` without regard to case, `\W` beside `[^\w]`
+/// and `[^\W]`, a complemented escape among the members of a bracket
+/// expression, a `-` after a class, `graph`, and the names of the classes
+/// PostgreSQL fixes and of `word`; and the edges of a bracket expression
+/// with a class: with `^`, after a `]` or a `-` first, and before a `-`
+/// last.
+pub fn with_classes() -> Vec<(&'static str, Vec<String>, bool)> {
+    vec![
+        (
+            r"\s+",
+            strings(&[
+                "a b",
+                "a\tb\nc",
+                "a\u{A0}b",
+                "a\u{3000}b",
+                "a\u{2003}\u{2003}b",
+                "\u{85}x",
+                "\u{B}\u{C}\r",
+                "  lead and trail  ",
+                "x\u{200B}y",
+                "none",
+                "",
+            ]),
+            false,
+        ),
+        (
+            r"\d+",
+            strings(&[
+                "abc123",
+                "٣٤٥",
+                "१२३",
+                "１２３",
+                "𝟘𝟙",
+                "x²y",
+                "Ⅷ",
+                "12٣4",
+                "١٢-3",
+                "",
+            ]),
+            false,
+        ),
+        (
+            r"[\w.-]+@[\w.-]+",
+            strings(&[
+                "john.doe@example.com",
+                "josé-p@exämple.org",
+                "a_b@c",
+                "@x",
+                "x@",
+                "名前@例え.jp",
+                "a b@c d",
+                "ǅ@Ⅷ",
+            ]),
+            false,
+        ),
+        (
+            "[^[:alnum:]]",
+            strings(&["a-b", "é!", "٣.", "中、", "__", "ab12", "Ⅷ ", "²"]),
+            false,
+        ),
+        ("[[:upper:]]", strings(CLASSED_LETTERS), true),
+        ("[[:lower:]]", strings(CLASSED_LETTERS), true),
+        (r"\W", strings(WORDS), false),
+        (r"[^\w]", strings(WORDS), false),
+        (r"[^\W]", strings(WORDS), false),
+        (r"[a\D]", strings(&["5", "a", "b", "٣", "-", "5a"]), false),
+        (
+            "[[:alpha:]-]",
+            strings(&["-", "a", "é", "5", "ǅ", "Ⅷ", "ª", "_"]),
+            false,
+        ),
+        (
+            "[[:xdigit:]]+",
+            strings(&["deadBEEF", "0x1F", "ｆ", "٣", "g", "Ａ"]),
+            false,
+        ),
+        (
+            "[[:cntrl:]]",
+            strings(&["\t", "\u{85}", "\u{7f}", "a", "\u{9f}", "\u{a0}", "\u{1}"]),
+            false,
+        ),
+        (
+            "[[:word:]]",
+            strings(&["_", "a", "é", "٣", "-", "中", "Ⅷ"]),
+            false,
+        ),
+        (
+            "[[:graph:]]+",
+            strings(&[
+                "a b", "é€", " \t", "中 文", "\u{A0}x", "Ⅷ²", "\u{3000}", "!?", "\u{85}", "",
+            ]),
+            false,
+        ),
+        (r"[^\d]", strings(&["5", "٣", "a", "𝟘", "-", "55a"]), false),
+        (r"[]\d]", strings(&["]", "5", "٣", "a", "x]5"]), false),
+        (
+            r"[-\w]",
+            strings(&["-", "a", "é", "_", "٣", " ", "!"]),
+            false,
+        ),
+        (
+            r"[\s-]",
+            strings(&["-", " ", "\t", "\u{A0}", "\u{3000}", "a", "x-y"]),
+            false,
+        ),
+        (
+            "[^[:alpha:]-]",
+            strings(&["-", "a", "é", "Ⅷ", "5", " ", "a-5"]),
+            false,
+        ),
+    ]
+}
+
+/// The patterns that must be refused with the classes of a collation
+/// given: a name PostgreSQL does not know, the bounds of a word, a
+/// collating element, an equivalence class, and a class at an end of a
+/// range, PostgreSQL's error.
+pub const CLASSES_REFUSED: &[&str] = &[
+    "[[:foo:]]",
+    "[[:<:]]",
+    "[[.a.]]",
+    "[[=a=]]",
+    r"[\w-z]",
+    r"[a-\d]",
+];
+
+/// The replacements of every match of the patterns with classes: a space,
+/// as `\s+` makes one of a run of spaces, and the match in brackets.
+pub const CLASS_REPLACEMENTS: &[&str] = &[" ", r"[\&]"];
+
 /// The replacements of the spec, each written to every string the world
 /// of replacements and the list give.
 pub const REPLACEMENTS: &[&str] = &[
@@ -374,20 +521,32 @@ mod tests {
             .map(|(pattern, _)| pattern)
             .chain(searched)
         {
-            assert!(recognize(pattern).is_some(), "{pattern:?}");
+            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
         }
         let tested = tested();
         for (pattern, _) in &tested {
-            assert!(recognize_without_groups(pattern), "{pattern:?}");
+            assert!(recognize_without_groups(pattern, false), "{pattern:?}");
         }
         for pattern in REFUSED {
-            assert!(recognize(pattern).is_none(), "{pattern:?}");
+            assert!(recognize(pattern, false).is_none(), "{pattern:?}");
             let is_tested = tested.iter().any(|(tested, _)| tested == pattern);
-            assert_eq!(recognize_without_groups(pattern), is_tested, "{pattern:?}");
+            assert_eq!(
+                recognize_without_groups(pattern, false),
+                is_tested,
+                "{pattern:?}"
+            );
         }
         for (pattern, _) in case_insensitive() {
-            assert!(recognize(pattern).is_some(), "{pattern:?}");
+            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
         }
-        assert!(!recognize_without_groups(CASE_REFUSED.0));
+        assert!(!recognize_without_groups(CASE_REFUSED.0, false));
+        for (pattern, strings, _) in with_classes() {
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
+            assert!(strings.iter().all(|s| !s.contains('\0')), "{pattern:?}");
+        }
+        for pattern in CLASSES_REFUSED {
+            assert!(recognize(pattern, true).is_none(), "{pattern:?}");
+            assert!(!recognize_without_groups(pattern, true), "{pattern:?}");
+        }
     }
 }

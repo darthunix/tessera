@@ -1065,9 +1065,12 @@ guards.
   the forms told which reading it judges, so that each pattern taken
   with classes is one it calls a form and each PostgreSQL rejects is
   refused. The world of tokens grows from some 590 KB to some 1.2 MB.
-- **The list written by hand** gains, under `C`, `pg_c_utf8` and
-  `und-x-icu`, the lines the spec's scenario "Classes written by hand,
-  and past the corpus" names, and the patterns it refuses.
+- **The list written by hand** gains, under `C`, `pg_c_utf8`,
+  `pg_unicode_fast` and `und-x-icu`, the lines the spec's scenario
+  "Classes written by hand, and past the corpus" names, and the
+  patterns it refuses; with them a few edges of a bracket expression
+  with a class, `[^\d]`, `[]\d]`, `[-\w]`, `[\s-]` and `[^[:alpha:]-]`,
+  which the worlds of classes do not reach.
 - **The live comparison** draws classes among the atoms of half its
   patterns, with the classes derived among the characters it compares,
   under the C locale, and every night under ICU's `en-US` and libc's

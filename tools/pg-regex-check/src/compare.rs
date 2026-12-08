@@ -12,8 +12,13 @@
 //! measure. Half the patterns drawn, and the list written by hand without
 //! regard to case, are compiled without regard to case, with the cases
 //! of the characters compared derived from the server as the corpus
-//! derives them, and asked of it with the flag `i`; every pattern is
-//! compiled without its groups too, its match compared.
+//! derives them, and asked of it with the flag `i`. Half the patterns
+//! drawn draw classes of the collation among their atoms, and characters
+//! the classes tell apart among those of their strings; they and the list
+//! written by hand with classes are compiled with the classes derived
+//! from the server among the characters compared, as the corpus derives
+//! them. Every pattern is compiled without its groups too, its match
+//! compared.
 
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
@@ -23,11 +28,12 @@ use pg_regex::{CallError, Captures, Cases, Options, RefusalKind, Regex, Replacem
 use postgres::Client;
 use tessera_pgtool::run::splitmix;
 
+use crate::classes;
 use crate::corpus::{
     Asked, Verdict, answers, derived_cases, every_answers, replaced_every, verdicts,
     verdicts_function,
 };
-use crate::forms::recognize;
+use crate::forms::{CLASS_ATOMS, recognize};
 use crate::hand::{self, EVERY, REPLACEMENTS};
 
 /// The bounds of what is drawn.
@@ -98,17 +104,46 @@ const CHARACTERS: &[&str] = &[
     "a", "a", "b", "b", "c", "é", "€", "😀", "/", ".", "\n", "A", "B", "É", "s", "S", "ſ", "k",
     "\u{212A}", "ǅ", "ǆ", "Ǆ", "σ", "ς", "Σ", "i", "I", "ı", "İ",
 ];
+/// The characters the strings of a pattern with classes draw beside those
+/// of [`CHARACTERS`], as often: of the classes of digits, of spaces, of
+/// words and of punctuation, and those the classes and the providers
+/// tell apart, as the worlds of classes hold them.
+const CLASS_CHARACTERS: &[&str] = &[
+    "5", "_", " ", "\t", "-", "!", "Z", "ª", "٣", "²", "Ⅷ", "\u{A0}", "\u{85}", "中", "\u{3000}",
+    "𝟘",
+];
 /// The differences shown, at most.
 const SHOWN: usize = 20;
 
 /// A draw of SplitMix64.
-struct Draw(u64);
+struct Draw {
+    state: u64,
+    /// Whether the atoms of a pattern and the characters of its strings
+    /// draw from those of classes too, half the time each.
+    classes: bool,
+}
 
 impl Draw {
+    fn new(seed: u64) -> Draw {
+        Draw {
+            state: seed,
+            classes: false,
+        }
+    }
+
     fn below(&mut self, count: usize) -> usize {
         // A count of a few thousand at most: the bias of the modulus is
         // nothing to a draw of test cases.
-        usize::try_from(splitmix(&mut self.0) % count as u64).unwrap_or(0)
+        usize::try_from(splitmix(&mut self.state) % count as u64).unwrap_or(0)
+    }
+
+    /// `items`, or, while the draw is of classes, half the time `classed`.
+    fn pick_classed<'a>(&mut self, items: &[&'a str], classed: &[&'a str]) -> &'a str {
+        if self.classes && self.below(2) == 0 {
+            self.pick(classed)
+        } else {
+            self.pick(items)
+        }
     }
 
     fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
@@ -170,7 +205,7 @@ impl Draw {
                     text.push_str(self.pick(QUANTIFIERS));
                 }
                 _ => {
-                    text.push_str(self.pick(ATOMS));
+                    text.push_str(self.pick_classed(ATOMS, CLASS_ATOMS));
                     text.push_str(self.pick(QUANTIFIERS));
                 }
             }
@@ -191,7 +226,7 @@ impl Draw {
     /// A string of up to `length` characters.
     fn string(&mut self, length: usize) -> String {
         (0..self.below(length + 1))
-            .map(|_| self.pick(CHARACTERS))
+            .map(|_| self.pick_classed(CHARACTERS, CLASS_CHARACTERS))
             .collect()
     }
 }
@@ -234,6 +269,10 @@ fn at_the_limits() -> Vec<(String, Vec<String>)> {
 struct Report {
     patterns: usize,
     case_insensitive: usize,
+    /// Patterns drawn with classes among their atoms.
+    drawn_with_classes: usize,
+    /// Patterns that name a class of the collation.
+    naming_a_class: usize,
     refused: usize,
     too_complex: Vec<String>,
     strings: usize,
@@ -495,39 +534,50 @@ fn compare_every(
 pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -> Result<()> {
     verdicts_function(client, collation)?;
     // The fixed patterns, which the crate must take and PostgreSQL
-    // compile, then those drawn, half of them without regard to case.
-    let mut cases: Vec<(String, Vec<String>, bool)> = at_the_limits()
+    // compile, then those drawn, half of them without regard to case and
+    // half of them with classes: each a pattern, its strings, whether
+    // without regard to case, and whether with classes.
+    let mut cases: Vec<(String, Vec<String>, bool, bool)> = at_the_limits()
         .into_iter()
-        .map(|(pattern, strings)| (pattern, strings, false))
+        .map(|(pattern, strings)| (pattern, strings, false, false))
         .collect();
     cases.extend(
         hand::taken()
             .into_iter()
-            .map(|(pattern, strings)| (pattern.to_string(), strings, false)),
+            .map(|(pattern, strings)| (pattern.to_string(), strings, false, false)),
     );
     cases.extend(
         hand::case_insensitive()
             .into_iter()
-            .map(|(pattern, strings)| (pattern.to_string(), strings, true)),
+            .map(|(pattern, strings)| (pattern.to_string(), strings, true, false)),
+    );
+    cases.extend(
+        hand::with_classes()
+            .into_iter()
+            .map(|(pattern, strings, insensitive)| {
+                (pattern.to_string(), strings, insensitive, true)
+            }),
     );
     let fixed = cases.len();
-    let mut draw = Draw(bounds.seed);
+    let mut draw = Draw::new(bounds.seed);
     let mut seen = HashSet::new();
     for _ in 0..bounds.patterns {
+        draw.classes = draw.below(2) == 0;
         let pattern = draw.pattern(bounds);
         let strings = (0..bounds.strings)
             .map(|_| draw.string(bounds.length))
             .collect();
         let insensitive = draw.below(2) == 0;
         if seen.insert(pattern.clone()) {
-            cases.push((pattern, strings, insensitive));
+            cases.push((pattern, strings, insensitive, draw.classes));
         }
     }
-    // The cases of every character of the patterns and strings compared,
-    // and of ASCII, under the collation, as the corpus derives them.
+    // The cases and the classes of every character of the patterns and
+    // strings compared, and of ASCII, under the collation, as the corpus
+    // derives them.
     let characters: BTreeSet<char> = cases
         .iter()
-        .flat_map(|(pattern, strings, _)| {
+        .flat_map(|(pattern, strings, ..)| {
             pattern
                 .chars()
                 .chain(strings.iter().flat_map(|string| string.chars()))
@@ -537,16 +587,21 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
     let Some(table) = Cases::new(&rows) else {
         bail!("the cases derived under {collation} out of order");
     };
+    let derived = classes::derived(client, collation, &characters)?;
+    let given = classes::given(&derived)?;
 
     let mut report = Report::default();
     let mut taken = Vec::new();
-    for (index, (pattern, strings, insensitive)) in cases.iter().enumerate() {
+    for (index, (pattern, strings, insensitive, with_classes)) in cases.iter().enumerate() {
         let is_fixed = index < fixed;
-        let options = if *insensitive {
+        let mut options = if *insensitive {
             Options::new().case_insensitive(table)
         } else {
             Options::new()
         };
+        if *with_classes {
+            options = options.classes(given);
+        }
         let asked = Asked {
             collation,
             case_insensitive: *insensitive,
@@ -555,11 +610,15 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
         // apart from the crate's parser: the crate may refuse a drawn one
         // for a limit alone, and must count its groups as the recognizer
         // does.
-        let Some(groups) = recognize(pattern) else {
+        let Some(groups) = recognize(pattern, *with_classes) else {
             bail!("{pattern:?} is not of the forms: a fault of the draw");
         };
         match Regex::with_options(pattern, options) {
             Ok(regex) if regex.groups() == groups => {
+                report.drawn_with_classes += usize::from(*with_classes && !is_fixed);
+                // Of the forms with classes only, as the four classes
+                // PostgreSQL fixes are of them with none.
+                report.naming_a_class += usize::from(recognize(pattern, false).is_none());
                 taken.push((pattern.clone(), strings, regex, is_fixed, options, asked));
             }
             Ok(regex) => bail!(
@@ -606,7 +665,7 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
     // from its own starts.
     for (pattern, cases) in hand::every() {
         let regex = match Regex::new(pattern) {
-            Ok(regex) if Some(regex.groups()) == recognize(pattern) => regex,
+            Ok(regex) if Some(regex.groups()) == recognize(pattern, false) => regex,
             Ok(_) => bail!("the crate counts the groups of {pattern:?} apart from the forms"),
             Err(refusal) => bail!("the crate refuses {pattern:?}: {refusal}"),
         };
@@ -619,11 +678,13 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
     }
 
     println!(
-        "seed {} under {label}: {} patterns, {} refused by the crate; {} taken, of which {} too complex for PostgreSQL and {} compared without regard to case; {} strings compared, {} searches of every match given up by the crate, {} differences",
+        "seed {} under {label}: {} patterns, {} refused by the crate; {} taken, of which {} drawn with classes among their atoms, {} naming a class of the collation, {} too complex for PostgreSQL and {} compared without regard to case; {} strings compared, {} searches of every match given up by the crate, {} differences",
         bounds.seed,
         cases.len(),
         report.refused,
         report.patterns,
+        report.drawn_with_classes,
+        report.naming_a_class,
         report.too_complex.len(),
         report.case_insensitive,
         report.strings,
@@ -662,12 +723,12 @@ mod tests {
             depth: 3,
             parts: 3,
         };
-        let mut draw = Draw(bounds.seed);
+        let mut draw = Draw::new(bounds.seed);
         let mut taken = 0;
         let mut deep = 0;
         for _ in 0..bounds.patterns {
             let pattern = draw.pattern(&bounds);
-            assert!(recognize(&pattern).is_some(), "{pattern:?}");
+            assert!(recognize(&pattern, false).is_some(), "{pattern:?}");
             match Regex::new(&pattern) {
                 Ok(regex) => {
                     taken += 1;
@@ -680,6 +741,54 @@ mod tests {
         assert!(deep > 50, "{deep} of three groups");
         let text: String = (0..100).map(|_| draw.string(12)).collect();
         assert!(text.contains('😀') && text.contains('€') && text.contains('é'));
+        assert!(!text.contains('٣'), "a character of classes without them");
+    }
+
+    /// A draw of classes makes patterns of the forms with classes, most
+    /// of them taken with classes given and many naming one, and strings
+    /// with the characters the classes tell apart.
+    #[test]
+    fn the_draw_of_classes() {
+        let bounds = Bounds {
+            seed: 2,
+            patterns: 1000,
+            strings: 30,
+            length: 12,
+            groups: 3,
+            depth: 3,
+            parts: 3,
+        };
+        let digits = [('0', '9')];
+        let alnum = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+        let named = [
+            ("alnum", alnum.to_vec()),
+            ("alpha", vec![('A', 'Z'), ('a', 'z')]),
+            ("digit", digits.to_vec()),
+            ("graph", vec![('!', '~')]),
+            ("lower", vec![('a', 'z')]),
+            ("print", vec![(' ', '~')]),
+            ("punct", vec![('!', '/')]),
+            ("space", vec![(' ', ' ')]),
+            ("upper", vec![('A', 'Z')]),
+        ];
+        let options = Options::new().classes(classes::given(&named).unwrap());
+        let mut draw = Draw::new(bounds.seed);
+        draw.classes = true;
+        let (mut taken, mut classed) = (0, 0);
+        for _ in 0..bounds.patterns {
+            let pattern = draw.pattern(&bounds);
+            assert!(recognize(&pattern, true).is_some(), "{pattern:?}");
+            let names = recognize(&pattern, false).is_none();
+            classed += usize::from(names);
+            match Regex::with_options(&pattern, options) {
+                Ok(_) => taken += 1,
+                Err(refusal) => assert_eq!(refusal.kind(), RefusalKind::Limit, "{pattern:?}"),
+            }
+        }
+        assert!(taken > 900, "{taken} taken");
+        assert!(classed > 400, "{classed} naming a class");
+        let text: String = (0..100).map(|_| draw.string(12)).collect();
+        assert!(text.contains('٣') && text.contains('𝟘') && text.contains('a'));
     }
 
     /// The patterns at the limits are of the forms and taken, so that
@@ -687,7 +796,7 @@ mod tests {
     #[test]
     fn the_crate_takes_the_patterns_at_its_limits() {
         for (pattern, _) in at_the_limits() {
-            let groups = recognize(&pattern).expect("of the forms");
+            let groups = recognize(&pattern, false).expect("of the forms");
             assert_eq!(
                 Regex::new(&pattern).expect("taken").groups(),
                 groups,

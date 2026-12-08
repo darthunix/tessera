@@ -12,7 +12,20 @@
 //! derived from the server by the quoted probe `regexp_like(d COLLATE x,
 //! c, 'iq')` among their characters and those of ASCII but U+0000; a
 //! character found with no case among them is given U+E000 of the
-//! Private Use Area twice, which no string holds.
+//! Private Use Area twice, which no string holds. The worlds of classes
+//! and the list with classes are asked under `C`, `pg_c_utf8`,
+//! `pg_unicode_fast` and `und-x-icu`, the worlds with the flag `i` and
+//! without it; their files hold the classes the crate's tests give the
+//! crate, derived from the server by the probe
+//! `regexp_like(d COLLATE x, '[[:name:]]')` among their characters and
+//! those of ASCII but U+0000, as ranges of code points that follow one
+//! another among them. The worlds of refusals judge each pattern twice, by
+//! the recognizer of the forms with no class given and with the classes of
+//! the collation given, which the crate's tests compile by `Regex::new`
+//! and by `Regex::with_options` with the classes of `C` from the world of
+//! classes under `C`. Each file of a world of classes stays under 1.5 MB,
+//! which `cargo publish --dry-run -p pg-regex` shows among the package's
+//! files.
 //!
 //! `cargo pg-regex-check compare` starts the same cluster and compares the
 //! crate with it, with no file, over patterns and strings drawn past the
@@ -20,8 +33,17 @@
 //! drawn start too, and over patterns at the crate's limits; half the
 //! patterns drawn, and the list written by hand without regard to case,
 //! are compiled without regard to case by the cases derived as the
-//! corpus derives them, among the characters compared. `--icu-locale`
-//! asks in a database whose collation is that locale's; `--libc-locale`
+//! corpus derives them, among the characters compared. Half the patterns
+//! drawn draw classes among their atoms and characters the classes tell
+//! apart among those of their strings, and they and the list written by
+//! hand with classes are compiled with the classes derived as the corpus
+//! derives them, among the characters compared, under the run's
+//! collation. The run's line counts, among the patterns taken, those
+//! drawn with classes among their atoms, whether a class came among them
+//! or not, and apart those that name a class of the collation, by an
+//! escape or a name other than the four PostgreSQL fixes, the list with
+//! classes among them. `--icu-locale` asks in a database whose collation
+//! is that locale's; `--libc-locale`
 //! asks under a collation of libc made for that locale, as `tr_TR.UTF-8`,
 //! whose data differ between machines, and skips the run where the
 //! machine lacks the locale, but fails where `GITHUB_ACTIONS` is set, so

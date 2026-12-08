@@ -10,8 +10,10 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use postgres::Client;
 
+use crate::classes;
 use crate::forms::{
-    answers_world, case_world, recognize, recognize_without_groups, replacement_world, tests_world,
+    answers_world, case_world, class_world, recognize, recognize_without_groups, replacement_world,
+    tests_world,
 };
 use crate::hand;
 
@@ -24,9 +26,25 @@ pub const CHARACTERS: &[&str] = &[
 pub const CHARACTERS_LENGTH: usize = 4;
 /// The second world of refusals: every pattern of up to five of these
 /// tokens, which make the longer forms whole: groups that do not
-/// capture, bounds with a comma, ranges, and the misuses of each.
+/// capture, bounds with a comma, ranges, a class escape and a name of a
+/// class of the collation, and the misuses of each.
 pub const TOKENS: &[&str] = &[
-    "a", "(", "(?:", ")", "|", "*", "?", "{1,}", "{1,2}", "{2,1}", "[a-b]", "[b-a]", "^", "$",
+    "a",
+    "(",
+    "(?:",
+    ")",
+    "|",
+    "*",
+    "?",
+    "{1,}",
+    "{1,2}",
+    "{2,1}",
+    "[a-b]",
+    "[b-a]",
+    "^",
+    "$",
+    r"\d",
+    "[[:alpha:]]",
 ];
 pub const TOKENS_LENGTH: usize = 5;
 /// The characters of the strings of the world of answers.
@@ -50,6 +68,29 @@ pub const CASE_LETTERS: &[&str] = &[
 ];
 /// The characters of its strings of two, every pair of them.
 pub const CASE_PAIRED: &[&str] = &["a", "A", "ſ", "S", "ǅ", "ǆ"];
+/// The characters of the strings of a world of classes of one
+/// character, which the classes and the providers tell apart: a letter of
+/// each case, a digit, `_`, a space, a tab, punctuation, a letter of
+/// Latin-1, `ǅ` of title case, `ª` lower by the builtin provider's
+/// property alone, `٣` a digit but not a POSIX one, `²`, `Ⅷ` a letter by
+/// the builtin provider's properties alone, two spaces of Latin-1 and of
+/// a control, `€`, and `中`, `U+3000` and `𝟘`, of three and four bytes.
+pub const CLASS_CHARACTERS: &[&str] = &[
+    "a", "Z", "5", "_", " ", "\t", ".", "-", "é", "ǅ", "ª", "٣", "²", "Ⅷ", "\u{A0}", "€", "\u{85}",
+    "中", "\u{3000}", "𝟘",
+];
+/// The characters of its strings of two, every pair of them.
+pub const CLASS_PAIRED: &[&str] = &["a", "5", " ", "é", "٣", "中"];
+/// The collations the worlds of classes are asked under, whose classes
+/// do not depend on the machine, each with the name of its file.
+pub const CLASS_COLLATIONS: [(&str, &str); 4] = [
+    ("C", "classes-c.txt"),
+    ("pg_c_utf8", "classes-pg_c_utf8.txt"),
+    ("pg_unicode_fast", "classes-pg_unicode_fast.txt"),
+    ("und-x-icu", "classes-und-x-icu.txt"),
+];
+/// The replacement of every match of the worlds of classes.
+const CLASS_REPLACEMENT: &str = r"[\&]";
 /// The case given to a character the probe finds no case of among the
 /// characters it asks about, in both places: a character of the Private
 /// Use Area that no string compared holds, so that the character's class
@@ -410,37 +451,50 @@ pub fn write(client: &mut Client, out: &Path) -> Result<()> {
             case_file(client, hand::COLLATIONS[2])?,
         ),
     ];
+    let mut classed = Vec::with_capacity(CLASS_COLLATIONS.len());
+    for (collation, name) in CLASS_COLLATIONS {
+        classed.push((name, class_file(client, collation)?));
+    }
     fs::create_dir_all(out)?;
-    for (name, text) in files {
+    for (name, text) in files.into_iter().chain(classed) {
         fs::write(out.join(name), text).context(name)?;
     }
     Ok(())
 }
 
 /// A file of a world of refusals: a letter for each pattern, in the order
-/// of [`strings`]: `T`, PostgreSQL compiles it and it is of the forms;
-/// `W`, PostgreSQL compiles it and it is of the forms only with its
-/// groups read as groups that do not capture; `O`, PostgreSQL compiles
-/// it and it is of neither; `S`, PostgreSQL rejects it for its syntax.
-/// PostgreSQL reads a pattern's syntax before it drops the groups of a
-/// caller that asks for none, so its verdict is one for both readings.
+/// of [`strings`], of its forms read with no class given and with the
+/// classes of the collation `C`, the database's: `T`, PostgreSQL compiles
+/// it and it is of the forms; `W`, PostgreSQL compiles it and it is of
+/// the forms only with its groups read as groups that do not capture;
+/// `O`, PostgreSQL compiles it and it is of neither; `t` and `w`, as `T`
+/// and `W` with the classes given and as `O` with none; `S`, PostgreSQL
+/// rejects it for its syntax. PostgreSQL reads a pattern's syntax before
+/// it drops the groups of a caller that asks for none, and knows its
+/// classes whatever they hold, so its verdict is one for every reading.
 fn refusals(client: &mut Client, tokens: &[&str], length: usize) -> Result<String> {
     let patterns = strings(tokens, length);
     let verdicts = verdicts(client, &patterns, &vec![""; patterns.len()])?;
     let mut letters = String::with_capacity(patterns.len());
     for (pattern, verdict) in patterns.iter().zip(&verdicts) {
-        let taken = recognize(pattern).is_some();
-        let tested = recognize_without_groups(pattern);
-        letters.push(match (verdict, taken, tested) {
-            (Verdict::Compiles, true, true) => 'T',
-            (Verdict::Compiles, false, true) => 'W',
-            (Verdict::Compiles, false, false) => 'O',
-            (Verdict::Compiles, true, false) => {
-                bail!("{pattern:?} is of the forms with its groups and not without them")
-            }
-            (Verdict::Syntax, false, false) => 'S',
+        let forms = |classes| {
+            (
+                recognize(pattern, classes).is_some(),
+                recognize_without_groups(pattern, classes),
+            )
+        };
+        letters.push(match (verdict, forms(false), forms(true)) {
+            (Verdict::Compiles, (true, true), (true, true)) => 'T',
+            (Verdict::Compiles, (false, true), (false, true)) => 'W',
+            (Verdict::Compiles, (false, false), (false, false)) => 'O',
+            (Verdict::Compiles, (false, false), (true, true)) => 't',
+            (Verdict::Compiles, (false, false), (false, true)) => 'w',
+            (Verdict::Compiles, without, with) => bail!(
+                "{pattern:?}: of the forms {without:?} with no class and {with:?} with classes, with its groups and without them"
+            ),
+            (Verdict::Syntax, (false, false), (false, false)) => 'S',
             (Verdict::Syntax, ..) => {
-                bail!("{pattern:?} is of the forms, with or without its groups, and PostgreSQL rejects it")
+                bail!("{pattern:?} is of the forms, in some reading, and PostgreSQL rejects it")
             }
             // Short patterns never reach PostgreSQL's measure; one that
             // did would need a letter of its own, the crate not following
@@ -467,7 +521,7 @@ fn answers_file(client: &mut Client) -> Result<String> {
         client,
         "the match and the groups of every pattern of the world of answers on every string",
         answers_world(),
-        recognize,
+        |pattern| recognize(pattern, false),
     )
 }
 
@@ -480,7 +534,10 @@ fn tests_file(client: &mut Client) -> Result<String> {
         client,
         "the match of every pattern of the world of tests, compiled without its groups, on every string",
         tests_world(),
-        |pattern| (recognize(pattern).is_none() && recognize_without_groups(pattern)).then_some(0),
+        |pattern| {
+            (recognize(pattern, false).is_none() && recognize_without_groups(pattern, false))
+                .then_some(0)
+        },
     )
 }
 
@@ -562,7 +619,7 @@ fn every_file(client: &mut Client) -> Result<String> {
         &world(REPLACEMENT_ALPHABET, EVERY_LENGTH),
     );
     for pattern in replacement_world() {
-        let Some(groups) = recognize(&pattern) else {
+        let Some(groups) = recognize(&pattern, false) else {
             bail!("{pattern:?} of the world is not of its forms");
         };
         text.push_str("match\t");
@@ -613,13 +670,24 @@ fn every_file(client: &mut Client) -> Result<String> {
 /// and the string with every match replaced, as with the flags `gi`; and
 /// a line `refuse-i`, then the collation, the pattern the crate refuses,
 /// a string and PostgreSQL's answer, kept for the change that takes it.
+/// Then, under each collation of [`CLASS_COLLATIONS`], with its classes:
+/// a line `cases-c` for each row of the cases, and a line `classes` for
+/// each range of the nine classes, derived among the characters of the
+/// list with classes and of ASCII, the collation and the row or the range
+/// as [`case_rows`] and [`classes::rows`] write them; a line `match-c`,
+/// then the collation, a pattern, a string and the answer, or `match-ci`
+/// for one asked with the flag `i`, compiled without regard to case by
+/// the rows of `cases-c`; a line `replace-c` or `replace-ci`, then
+/// the collation, a pattern, a string, a replacement and the string with
+/// every match replaced, as with the flag `g`; and a line `refuse-c`,
+/// then the collation and a pattern the crate refuses with its classes.
 fn hand_file(client: &mut Client) -> Result<String> {
     let mut text = header("the list written by hand", &[]);
     for pattern in hand::REFUSED {
         writeln!(text, "refuse\t{}", escape(pattern))?;
     }
     for (pattern, strings) in hand::taken() {
-        let Some(groups) = recognize(pattern) else {
+        let Some(groups) = recognize(pattern, false) else {
             bail!("{pattern:?} of the list is not of the forms");
         };
         let answers = answers(client, pattern, groups, &strings, Asked::PLAIN)?;
@@ -646,7 +714,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
         }
     }
     for (pattern, strings) in hand::tested() {
-        if !recognize_without_groups(&pattern) {
+        if !recognize_without_groups(&pattern, false) {
             bail!("{pattern:?} of the list is not of the forms of a test");
         }
         let answers = answers(client, &pattern, 0, &strings, Asked::PLAIN)?;
@@ -660,7 +728,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
         }
     }
     for (pattern, cases) in hand::every() {
-        let Some(groups) = recognize(pattern) else {
+        let Some(groups) = recognize(pattern, false) else {
             bail!("{pattern:?} of the list is not of the forms");
         };
         let answers = every_answers(client, pattern, groups, &cases, Asked::PLAIN)?;
@@ -709,7 +777,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
             case_insensitive: true,
         };
         for (pattern, strings) in &list {
-            let Some(groups) = recognize(pattern) else {
+            let Some(groups) = recognize(pattern, false) else {
                 bail!("{pattern:?} of the list is not of the forms");
             };
             let answers = answers(client, pattern, groups, strings, asked)?;
@@ -744,6 +812,59 @@ fn hand_file(client: &mut Client) -> Result<String> {
                 escape(refused),
                 escape(string)
             )?;
+        }
+    }
+    let list = hand::with_classes();
+    let characters: BTreeSet<char> = list
+        .iter()
+        .flat_map(|(pattern, strings, _)| {
+            pattern
+                .chars()
+                .chain(strings.iter().flat_map(|s| s.chars()))
+        })
+        .collect();
+    for (collation, _) in CLASS_COLLATIONS {
+        for row in case_rows(&derived_cases(client, collation, &characters)?) {
+            writeln!(text, "cases-c\t{collation}\t{row}")?;
+        }
+        for row in classes::rows(&classes::derived(client, collation, &characters)?) {
+            writeln!(text, "classes\t{collation}\t{row}")?;
+        }
+        for (pattern, strings, case_insensitive) in &list {
+            let Some(groups) = recognize(pattern, true) else {
+                bail!("{pattern:?} of the list is not of the forms with classes");
+            };
+            let asked = Asked {
+                collation,
+                case_insensitive: *case_insensitive,
+            };
+            let kind = if *case_insensitive { "ci" } else { "c" };
+            let answers = answers(client, pattern, groups, strings, asked)?;
+            for (string, answer) in strings.iter().zip(&answers) {
+                writeln!(
+                    text,
+                    "match-{kind}\t{collation}\t{}\t{}\t{answer}",
+                    escape(pattern),
+                    escape(string)
+                )?;
+            }
+            let from: Vec<(String, i32)> = strings.iter().map(|s| (s.clone(), 1)).collect();
+            for replacement in hand::CLASS_REPLACEMENTS {
+                let replaced = replaced_every(client, pattern, replacement, &from, asked)?;
+                for (string, result) in strings.iter().zip(&replaced) {
+                    writeln!(
+                        text,
+                        "replace-{kind}\t{collation}\t{}\t{}\t{}\t{}",
+                        escape(pattern),
+                        escape(string),
+                        escape(replacement),
+                        escape(result)
+                    )?;
+                }
+            }
+        }
+        for pattern in hand::CLASSES_REFUSED {
+            writeln!(text, "refuse-c\t{collation}\t{}", escape(pattern))?;
         }
     }
     Ok(text)
@@ -879,7 +1000,7 @@ fn case_file(client: &mut Client, collation: &str) -> Result<String> {
     };
     let from: Vec<(String, i32)> = strings.iter().map(|s| (s.clone(), 1)).collect();
     for pattern in patterns {
-        let Some(groups) = recognize(&pattern) else {
+        let Some(groups) = recognize(&pattern, false) else {
             bail!("{pattern:?} of the world is not of its forms");
         };
         text.push_str("match\t");
@@ -899,9 +1020,104 @@ fn case_file(client: &mut Client, collation: &str) -> Result<String> {
     Ok(text)
 }
 
+/// The strings of a world of classes: the empty string, each of
+/// [`CLASS_CHARACTERS`], and every pair of [`CLASS_PAIRED`].
+pub fn class_strings() -> Vec<String> {
+    let mut all = vec![String::new()];
+    all.extend(CLASS_CHARACTERS.iter().map(|&c| c.to_string()));
+    for first in CLASS_PAIRED {
+        all.extend(CLASS_PAIRED.iter().map(|second| format!("{first}{second}")));
+    }
+    all
+}
+
+/// The characters of the patterns and the strings of a world of classes.
+pub fn class_characters() -> BTreeSet<char> {
+    class_world()
+        .iter()
+        .chain(&class_strings())
+        .flat_map(|text| text.chars())
+        .collect()
+}
+
+/// A file of a world of classes under `collation`: a line `collation`; a
+/// line `strings`, the strings of the world joined by tabs; a line
+/// `cases` for each row of the cases derived among the characters of the
+/// world and of ASCII, as [`case_rows`] writes it; a line `class` for each
+/// range of the nine classes derived among them, as [`classes::rows`]
+/// writes it; then, for each pattern of the world, a line `match`, the
+/// pattern and the answer on each string, and a line `replace`, the
+/// pattern and the string `regexp_replace` returns for each with the flag
+/// `g` and the replacement `[\&]`; and the two again as `match-i` and
+/// `replace-i`, with the flag `i` too.
+fn class_file(client: &mut Client, collation: &str) -> Result<String> {
+    let strings = class_strings();
+    let characters = class_characters();
+    let rows = derived_cases(client, collation, &characters)?;
+    let classes = classes::derived(client, collation, &characters)?;
+    let mut text = header(
+        &format!("the world of classes under the collation {collation}"),
+        &[
+            format!("collation\t{collation}"),
+            format!(
+                "strings\t{}",
+                strings
+                    .iter()
+                    .map(|s| escape(s))
+                    .collect::<Vec<_>>()
+                    .join("\t")
+            ),
+        ],
+    );
+    for row in case_rows(&rows) {
+        writeln!(text, "cases\t{row}")?;
+    }
+    for row in classes::rows(&classes) {
+        writeln!(text, "class\t{row}")?;
+    }
+    let from: Vec<(String, i32)> = strings.iter().map(|s| (s.clone(), 1)).collect();
+    for pattern in class_world() {
+        let Some(groups) = recognize(&pattern, true) else {
+            bail!("{pattern:?} of the world is not of its forms");
+        };
+        for (suffix, case_insensitive) in [("", false), ("-i", true)] {
+            let asked = Asked {
+                collation,
+                case_insensitive,
+            };
+            write!(text, "match{suffix}\t{}", escape(&pattern))?;
+            for answer in answers(client, &pattern, groups, &strings, asked)? {
+                text.push('\t');
+                text.push_str(&answer);
+            }
+            write!(text, "\nreplace{suffix}\t{}", escape(&pattern))?;
+            for string in replaced_every(client, &pattern, CLASS_REPLACEMENT, &from, asked)? {
+                text.push('\t');
+                text.push_str(&escape(&string));
+            }
+            text.push('\n');
+        }
+    }
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The strings of a world of classes hold no U+0000, which the crate's
+    /// answers leave out, and no character of no case.
+    #[test]
+    fn the_strings_of_a_world_of_classes() {
+        let strings = class_strings();
+        assert_eq!(strings.len(), 1 + 20 + 36);
+        assert!(
+            strings
+                .iter()
+                .all(|s| !s.contains('\0') && !s.contains(NO_CASE))
+        );
+        assert!(strings.contains(&"\u{85}".to_string()) && strings.contains(&"٣中".to_string()));
+    }
 
     #[test]
     fn a_row_from_the_cases_found() {

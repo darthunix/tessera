@@ -36,7 +36,9 @@ caller gave, on the terms the call states.
 - **THEN** the match, the bounds of every group and the strings
   replaced are those PostgreSQL gives under that collation, read from
   its corpus of answers
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_worlds_of_classes`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Classes written by hand, and past the corpus
 - **WHEN** a list written by hand is matched by the classes of those
@@ -44,14 +46,20 @@ caller gave, on the terms the call states.
   digits of several scripts, `[\w.-]+@[\w.-]+`, `[^[:alnum:]]`,
   `[[:upper:]]` and `[[:lower:]]` without regard to case, `\W` beside
   `[^\w]`, `[^\W]`, `[a\D]`, `[[:alpha:]-]`, `[[:xdigit:]]+`,
-  `[[:cntrl:]]` and `[[:word:]]`; the patterns `[[:foo:]]`, `[[:<:]]`,
-  `[[.a.]]`, `[[=a=]]`, `[\w-z]` and `[a-\d]` are compiled; and patterns
-  with classes drawn past the corpus are matched by the crate and by a
-  running PostgreSQL of each supported release, under `C` and, where the
-  machine has them, ICU's and libc's collations for a language
+  `[[:graph:]]+`, `[[:cntrl:]]` and `[[:word:]]`; the patterns
+  `[[:foo:]]`, `[[:<:]]`, `[[.a.]]`, `[[=a=]]`, `[\w-z]` and `[a-\d]`
+  are compiled; and patterns with classes drawn past the corpus are
+  matched by the crate and by a running PostgreSQL of each supported
+  release, under `C` and, where the machine has them, ICU's and libc's
+  collations for a language
 - **THEN** the answers are PostgreSQL's under each collation, and each
   pattern of the second list is refused
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`;
+  `.github/workflows/nightly.yml::--icu-locale en-US`;
+  `.github/workflows/nightly.yml::--libc-locale tr_TR.UTF-8`
 
 #### Scenario: Classes as the model
 - **WHEN** patterns of the forms with classes, drawn at random past the
