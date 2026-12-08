@@ -101,11 +101,12 @@ fn bit(mask: &[u64], row: usize) -> bool {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(40))]
 
-    /// Any rows of a window, asked in any order, some of them made and
-    /// some not, a window forgotten now and then so that it is read again
-    /// behind its reader: each call writes the values of the rows it
-    /// makes in the order asked, as numbers, as text and in the bytes
-    /// form, and leaves the others as they were.
+    /// Any rows of a window, asked in any order or as a run of selected
+    /// rows, some of them made and some not or all made, a window
+    /// forgotten now and then so that it is read again behind its reader:
+    /// each call writes the values of the rows it makes in the order
+    /// asked, as numbers, as text and in the bytes form, and leaves the
+    /// others as they were.
     #[test]
     fn asks_in_any_order_give_the_rows_asked(
         rows in 1usize..600,
@@ -139,13 +140,36 @@ proptest! {
             while start < len {
                 let wlen = window.min(len - start);
                 let mut places: Vec<u16> = (0..wlen).filter(|&r| chosen(start + r)).map(|r| r as u16).collect();
-                // Shuffled, and cut to some of them.
-                for i in (1..places.len()).rev() {
-                    places.swap(i, next() as usize % (i + 1));
+                // A run of selected rows from one of them, as a batch asks;
+                // or the rows shuffled and cut to some of them.
+                let as_run = !places.is_empty() && next() % 3 == 0;
+                if as_run {
+                    let from = usize::from(places[next() as usize % places.len()]);
+                    let most = 1 + next() as usize % wlen;
+                    places = (from..wlen)
+                        .take_while(|&r| chosen(start + r))
+                        .take(most)
+                        .map(|r| r as u16)
+                        .collect();
+                } else {
+                    for i in (1..places.len()).rev() {
+                        places.swap(i, next() as usize % (i + 1));
+                    }
+                    places.truncate(next() as usize % (places.len() + 1));
                 }
-                places.truncate(next() as usize % (places.len() + 1));
-                let need: Vec<u64> = (0..mask_words(places.len()).max(1)).map(|_| next()).collect();
-                let asked = Rows { window: start, len: wlen, places: Places::Each(&places), need: &need };
+                let need: Vec<u64> = (0..mask_words(places.len()).max(1))
+                    .map(|_| if next() % 2 == 0 { u64::MAX } else { next() })
+                    .collect();
+                let asked = Rows {
+                    window: start,
+                    len: wlen,
+                    places: if as_run {
+                        Places::Run { first: usize::from(places[0]), n: places.len() }
+                    } else {
+                        Places::Each(&places)
+                    },
+                    need: &need,
+                };
                 let made = |i: usize| bit(&need, i);
                 if next() % 4 == 0 {
                     group.forget(0).unwrap();
