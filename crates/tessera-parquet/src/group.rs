@@ -579,19 +579,49 @@ impl GroupReader {
             return Err(broken("a column without its window"));
         };
         let (count, words) = held_size(held);
-        work.fill_order(n);
-        let (nvalues, number) = slot
-            .making
-            .bytes(
-                reader,
-                &held.window,
-                &work.asked[..words],
-                &mut work.nulls[..words],
-                &mut bytes.data[..count],
-                &mut bytes.lengths[..count],
-                Some(&mut bytes.indexes[..count]),
-            )
-            .map_err(|e| among_asked(e, &work.order))?;
+        let made = slot.making.bytes(
+            reader,
+            &held.window,
+            &work.asked[..words],
+            &mut work.nulls[..words],
+            &mut bytes.data[..count],
+            &mut bytes.lengths[..count],
+            Some(&mut bytes.indexes[..count]),
+        );
+        let (nvalues, number) = match made {
+            Ok(made) => made,
+            Err(error) => {
+                work.fill_order(n);
+                return Err(among_asked(error, &work.order));
+            }
+        };
+        if let Some(first) = work.dense {
+            // Dense rows: their entries copied whole, every one made, then
+            // a NULL row's cleared.
+            let end = first + n;
+            out.data[..n].copy_from_slice(&bytes.data[first..end]);
+            out.lengths[..n].copy_from_slice(&bytes.lengths[first..end]);
+            if number != 0 {
+                out.indexes[..n].copy_from_slice(&bytes.indexes[first..end]);
+            } else {
+                out.indexes[..n].fill(0);
+            }
+            for (i, isnull) in out.isnull[..n].iter_mut().enumerate() {
+                let p = first + i;
+                *isnull = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+                if *isnull {
+                    out.data[i] = std::ptr::null();
+                    out.lengths[i] = 0;
+                    out.indexes[i] = 0;
+                }
+            }
+            return Ok(BytesGiven {
+                nvalues,
+                number,
+                array: Some(Arc::clone(&held.window.array)),
+                read,
+            });
+        }
         for (i, &place) in work.order.iter().enumerate() {
             if place == SKIP {
                 continue;

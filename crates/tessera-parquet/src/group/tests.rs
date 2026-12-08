@@ -260,6 +260,13 @@ proptest! {
                             continue;
                         }
                         prop_assert_eq!(isnull[i], string(row).is_none());
+                        // A NULL row's entries are cleared, and a plain
+                        // window's indexes are 0.
+                        if isnull[i] {
+                            prop_assert!(data[i].is_null() && lengths[i] == 0 && indexes[i] == 0);
+                        } else if given.number == 0 {
+                            prop_assert_eq!(indexes[i], 0);
+                        }
                         if let Some(expected) = string(row) {
                             // SAFETY: the bytes of the window's array, which
                             // `given` keeps.
@@ -693,6 +700,59 @@ fn asks_of_a_window_held_take_no_memory() {
 /// A reader of the one column `s` of the file at `path`, read as
 /// `request` says, windows of `window` rows, aimed at the file's first
 /// group.
+/// A column read through its dictionary in one group and plain in the
+/// next, whose writer fell back to plain pages: a dense batch of the
+/// plain window gives indexes of 0, though the dictionary window's batch
+/// at the same places gave its own.
+#[test]
+fn a_plain_window_after_a_dictionary_gives_indexes_of_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fallback.parquet");
+    let strings = (0..200).map(|row| {
+        Some(match row < 100 {
+            true => format!("{}", row % 2).into_bytes(),
+            false => format!("value {row:04}").into_bytes(),
+        })
+    });
+    let s =
+        Column::new("s", testing::Values::Bytes(strings.collect())).logical(LogicalType::String);
+    let options = Options {
+        page_rows: Some(50),
+        dictionary_bytes: Some(64),
+        ..Options::new(100, true)
+    };
+    testing::write_with(&path, &[s], options).unwrap();
+    let mut group = one_column(&path, &request("s", oid::TEXT), 50);
+    let need = [u64::MAX];
+    let mut numbers = Vec::new();
+    for g in 0..2 {
+        group.start(g, None).unwrap();
+        let mut isnull = [true; 50];
+        let mut data = [std::ptr::null(); 50];
+        let mut lengths = [9u32; 50];
+        let mut indexes = [-1i32; 50];
+        let given = group
+            .bytes(
+                0,
+                &run(0, 50, 0, 50, &need),
+                BytesRows {
+                    isnull: &mut isnull,
+                    data: &mut data,
+                    lengths: &mut lengths,
+                    indexes: &mut indexes,
+                },
+            )
+            .unwrap();
+        if given.number == 0 {
+            assert!(indexes.iter().all(|&i| i == 0), "group {g}");
+        } else {
+            assert!(indexes.iter().any(|&i| i != 0), "group {g}");
+        }
+        numbers.push(given.number);
+    }
+    assert!(numbers[0] != 0 && numbers[1] == 0, "{numbers:?}");
+}
+
 fn one_column(path: &Path, request: &ColumnRequest<'_>, window: usize) -> GroupReader {
     let file = ParquetFile::open(path).unwrap();
     let columns = [map_column(&file, request).unwrap()];

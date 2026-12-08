@@ -567,6 +567,20 @@ against a read row by row, keeps the reading right whoever changes it.
     the order of dense rows to the paths of text, of the bytes form
     and of errors that read it. Expected: Q3, Q4 and Q7 within 2 per
     cent of their base's cycles in both pairs, no other query worse.
+  - Way A6, written after A5's two pairs: Q3, Q4 and Q7 within 2 per
+    cent; the set's sum 1 per cent over; Q43 2 and 3 per cent over
+    within the spread of its readings; Q6 6 and 2.4 per cent over
+    beyond it, at 6 per cent more instructions since A2. A profile of
+    Q6 put the excess in the bytes form of a row: the value of a row
+    taken through a call, twice a row, where the base's loops over the
+    rows took it inline, and the entries of dense rows copied a row at
+    a time. The machine code showed the cause of the call: the loops
+    over the rows, apart in the base, inlined into their caller, whose
+    size left the value apart. The way: the loops kept apart, which
+    inlines the value into them as in the base, and the entries of
+    dense rows copied whole, a NULL row's cleared after. Expected: Q6
+    and Q34 within 2 per cent of their base's cycles in both pairs, no
+    other query worse.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 

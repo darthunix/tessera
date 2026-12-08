@@ -515,6 +515,9 @@ impl From<FillError> for Error {
 /// a row whose bytes `value` does not give, or a value of more bytes than
 /// a `u32` counts.
 #[allow(clippy::too_many_arguments)]
+// Apart from its caller, so that the value it is given is inlined into its
+// loops over the rows.
+#[inline(never)]
 pub(crate) fn fill_rows<'v>(
     rows: usize,
     value: impl Fn(usize) -> Option<&'v [u8]>,
