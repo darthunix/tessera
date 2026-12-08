@@ -380,15 +380,16 @@ Refused:
 A [`GroupReader`](../../../crates/tessera-parquet/src/group.rs) reads
 the groups of rows of one file, one group at a time, for every column
 the scan reads. The scan makes it at its first ask in a file, in the
-file's memory, and frees it with that memory: every path that leaves a
-file resets or deletes it, so the reader of groups is gone before the
-file's descriptor is given back. The scan aims it at a group at the
+file's memory, and frees it with that memory, whose reset or deletion
+also closes the file: the reader of groups is freed first, so it never
+outlives the file's descriptor. The scan aims it at a group at the
 group's first ask, with the group's selection, or with none for every
 row. Aiming drops the readers and the windows of the group before. A
 group the footer or the clauses rule out is never aimed. The scan
 refuses a group of more rows than one allocation of PostgreSQL holds a
-bit for before it aims it, with the file's path; the reader of groups
-refuses such a group too, where it makes a mask of every row itself.
+bit for, with the file's path, before it allocates a mask of the group
+or aims the reader of groups; that reader refuses such a group too,
+where it makes a mask of every row itself.
 
 The node's batches, the wrapper's rows and `ANALYZE` ask it for rows of
 one column in one window: the window's first row and length, the rows'
@@ -426,9 +427,10 @@ A place costs one count of bits: for the window held, the count of
 rows held before each word is made once a read. Rows that follow each
 other among the rows held, all needed, as a batch of a window whose
 rows all pass, are copied by a straight loop. A column's arrays of a
-window are made at its first ask and kept for every window and group
-of the file, so an ask of a window held allocates nothing but the
-reference of the bytes form.
+window, for each form, are made at its first ask in that form and kept
+for every window and group of the file, so a later ask of a window
+held allocates nothing but the reference of the bytes form. A build
+with debug assertions allocates to check the bytes form.
 
 A call that fails leaves the reader of groups aimed at no group: every
 call but an aim fails until it is aimed again, so no call reads with a

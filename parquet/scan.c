@@ -222,8 +222,8 @@ static TessParquetReader *make_reader(ParquetScan *scan, int c, MemoryContext cx
  * with huge allocations here and a fallible copy in the reader if such
  * groups are met.
  */
-static void
-check_group_rows(const ParquetScan *scan, uint64 rows)
+void
+parquet_scan_check_rows(const ParquetScan *scan, uint64 rows)
 {
 	if (words_of(rows) > MaxAllocSize / sizeof(uint64))
 		ereport(ERROR,
@@ -328,7 +328,7 @@ parquet_scan_group(ParquetScan *scan)
 	{
 		uint64		rows = parquet_scan_group_rows(scan);
 
-		check_group_rows(scan, rows);
+		parquet_scan_check_rows(scan, rows);
 		if (!tess_parquet_group_start(scan->reading, scan->group, scan->selection,
 									  scan->selection != NULL ? words_of(rows) : 0, &status))
 			parquet_raise(&status);
@@ -373,7 +373,7 @@ make_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *chosen)
 	TessParquetStatus status;
 	TessParquetReader *reader;
 
-	check_group_rows(scan, rows);
+	parquet_scan_check_rows(scan, rows);
 	outer = MemoryContextSwitchTo(cxt);
 	selection = chosen != NULL ? chosen : every_row(rows);
 	callback = palloc0_object(MemoryContextCallback);
