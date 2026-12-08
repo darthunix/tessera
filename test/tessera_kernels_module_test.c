@@ -29,6 +29,10 @@
 #include "tessera/kernel_ops.h"
 #include "tessera/runtime_loop.h"
 
+#ifdef USE_INJECTION_POINTS
+#include "injection_library.h"
+#endif
+
 PG_MODULE_MAGIC;
 
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_registry);
@@ -50,6 +54,8 @@ PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_crate_rows);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_given_up);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_case);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_turkish);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_classes);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_class_ranges);
 
 static const TessFunctionRegistryOps *
 registry(void)
@@ -2815,8 +2821,8 @@ regexp_case_collation(const char *name, const char *locale)
 }
 
 /*
- * One call of a step without regard to case over the column of the test,
- * as Datum values or, bytes, in the bytes form, under collation, its
+ * One call of a step over the column of the test, as Datum values or,
+ * bytes, in the bytes form, under collation, its
  * scalars after the column, nargs arguments in all, with the subscript n
  * where subscript is given, against the call's core function at every
  * row, under the same collation, with every argument but the subscript:
@@ -3056,4 +3062,525 @@ tessera_test_kernels_module_regexp_turkish(PG_FUNCTION_ARGS)
 	}
 #endif
 	PG_RETURN_BOOL(true);
+}
+
+/*
+ * The table of classes kernels/regexp.c builds for the classes named under
+ * a collation (regex_classes), the bits 1 << c of the classes c, each of at
+ * most `ranges` ranges, from the library of tessera_kernels, which gives it
+ * to this module alone: false where Tessera does not give the crate the
+ * collation's classes.
+ */
+static bool
+regexp_classes(Oid collation, uint32 named, Size ranges, uint32 (**rows)[3], Size *nrows,
+			   uint32 *given)
+{
+	static bool (*classes_of) (Oid, uint32, Size, uint32 (**)[3], Size *, uint32 *) = NULL;
+
+	if (classes_of == NULL)
+		classes_of = (bool (*) (Oid, uint32, Size, uint32 (**)[3], Size *, uint32 *))
+			load_external_function("$libdir/tessera_kernels", "tess_regexp_test_classes", true,
+								   NULL);
+	return classes_of(collation, named, ranges, rows, nrows, given);
+}
+
+/*
+ * The nine classes whose characters depend on the collation, by the codes
+ * of tessera/text.h, TESS_REGEX_CLASS_ALNUM to TESS_REGEX_CLASS_UPPER.
+ */
+static const char *const regexp_class_names[] = {"alnum", "alpha", "digit", "graph", "lower",
+"print", "punct", "space", "upper"};
+
+#define REGEXP_CLASSES_ALL (((uint32) 1 << lengthof(regexp_class_names)) - 1)
+
+/* The most ranges of a class the step gives the crate. */
+#define REGEXP_CLASS_RANGES 4096
+
+/* A text of every Unicode scalar value but U+0000, in order: some 4.4 MB. */
+static Datum
+regexp_every_character(void)
+{
+	StringInfoData every;
+
+	initStringInfo(&every);
+	appendStringInfoSpaces(&every, VARHDRSZ);
+	for (pg_wchar c = 1; c <= 0x10FFFF; c++)
+	{
+		unsigned char bytes[4];
+
+		if (c >= 0xD800 && c <= 0xDFFF)
+			continue;
+		unicode_to_utf8(c, bytes);
+		appendBinaryStringInfo(&every, (char *) bytes, unicode_utf8len(c));
+	}
+	SET_VARSIZE(every.data, every.len);
+	return PointerGetDatum(every.data);
+}
+
+/*
+ * The scenario "Each class holds the core's characters": the table of the
+ * nine classes kernels/regexp.c builds under collation against the core's
+ * whole class of each, the characters that the core's regexp_replace,
+ * called directly under the collation, keeps of every, a text of every
+ * scalar value but U+0000, by [^[:name:]]+ replaced by nothing with g, as
+ * ranges: the table holds each range of the core's class and no other, and
+ * a class it does not give has more than REGEXP_CLASS_RANGES ranges. Of a
+ * collation whose classes Tessera does not give the crate, on PostgreSQL
+ * 18 under ICU, no table.
+ */
+static void
+regexp_class_sets(Oid collation, const char *name, bool given, Datum every)
+{
+	uint32		(*rows)[3];
+	Size		nrows;
+	uint32		classes;
+	Size		at = 0;
+
+	if (regexp_classes(collation, REGEXP_CLASSES_ALL, REGEXP_CLASS_RANGES, &rows, &nrows,
+					   &classes) != given)
+		elog(ERROR, "regexp test: under %s the table of classes %s", name,
+			 given ? "is not built" : "is built");
+	if (!given)
+		return;
+	for (int class = 0; class < lengthof(regexp_class_names); class++)
+	{
+		bool		in_table = (classes >> class & 1) != 0;
+		text	   *kept = DatumGetTextPP(DirectFunctionCall4Coll(textregexreplace, collation, every,
+																  CStringGetTextDatum(psprintf("[^[:%s:]]+", regexp_class_names[class])),
+																  CStringGetTextDatum(""),
+																  CStringGetTextDatum("g")));
+		const unsigned char *p = (const unsigned char *) VARDATA_ANY(kept);
+		const unsigned char *end = p + VARSIZE_ANY_EXHDR(kept);
+		Size		ranges = 0;
+
+		while (p < end)
+		{
+			pg_wchar	first = utf8_to_unicode(p);
+			pg_wchar	last = first;
+
+			for (p += pg_utf_mblen(p); p < end && utf8_to_unicode(p) == last + 1;
+				 p += pg_utf_mblen(p))
+				last++;
+			ranges++;
+			if (!in_table)
+				continue;
+			if (at == nrows || rows[at][0] != (uint32) class || rows[at][1] != first ||
+				rows[at][2] != last)
+				elog(ERROR, "regexp test: under %s the core's class %s holds U+%04X to U+%04X, "
+					 "and the table has %s", name, regexp_class_names[class], first, last,
+					 at == nrows ? "no row more" :
+					 psprintf("the class %u from U+%04X to U+%04X", rows[at][0], rows[at][1],
+							  rows[at][2]));
+			at++;
+		}
+		if (in_table && at < nrows && rows[at][0] == (uint32) class)
+			elog(ERROR, "regexp test: under %s the table's class %s holds U+%04X to U+%04X, past "
+				 "the core's", name, regexp_class_names[class], rows[at][1], rows[at][2]);
+		if (!in_table && ranges <= REGEXP_CLASS_RANGES)
+			elog(ERROR, "regexp test: under %s the class %s of %zu ranges is not given", name,
+				 regexp_class_names[class], ranges);
+		pfree(kept);
+	}
+	if (at != nrows)
+		elog(ERROR, "regexp test: under %s the table of classes has %zu rows past the classes",
+			 name, nrows - at);
+	pfree(rows);
+}
+
+/*
+ * A class past the most ranges the builder gives, under "C": its classes
+ * built with a limit of two ranges a class are those built with the step's
+ * limit, REGEXP_CLASS_RANGES, but for each class of more than two, alnum
+ * and punct, which is not given and has none of its rows; alpha, of two
+ * ranges, is given, and the classes after alnum are kept.
+ */
+static void
+regexp_class_limit(void)
+{
+	uint32		(*rows)[3];
+	uint32		(*limited)[3];
+	Size		nrows;
+	Size		nlimited;
+	uint32		given;
+	uint32		limited_given;
+	uint32		expected = 0;
+	Size		at = 0;
+	Size		first = 0;
+
+	regexp_classes(C_COLLATION_OID, REGEXP_CLASSES_ALL, REGEXP_CLASS_RANGES, &rows, &nrows, &given);
+	regexp_classes(C_COLLATION_OID, REGEXP_CLASSES_ALL, 2, &limited, &nlimited, &limited_given);
+	if (given != REGEXP_CLASSES_ALL)
+		elog(ERROR, "regexp test: under \"C\" the classes given %#x", given);
+	for (Size i = 1; i <= nrows; i++)
+	{
+		if (i < nrows && rows[i][0] == rows[first][0])
+			continue;
+		/* The rows first to i - 1 are a class's. */
+		if (i - first <= 2)
+		{
+			expected |= (uint32) 1 << rows[first][0];
+			for (Size k = first; k < i; k++, at++)
+				if (at == nlimited || memcmp(limited[at], rows[k], sizeof(rows[k])) != 0)
+					elog(ERROR, "regexp test: with a limit of two ranges, the class %u lacks its "
+						 "range from U+%04X to U+%04X", rows[k][0], rows[k][1], rows[k][2]);
+		}
+		first = i;
+	}
+	if (limited_given != expected || at != nlimited ||
+		(expected & (uint32) 1 << TESS_REGEX_CLASS_ALPHA) == 0 ||
+		(expected & (uint32) 1 << TESS_REGEX_CLASS_ALNUM) != 0)
+		elog(ERROR, "regexp test: with a limit of two ranges, the classes given %#x, not %#x, in %zu "
+			 "rows, not %zu", limited_given, expected, nlimited, at);
+	pfree(rows);
+	pfree(limited);
+}
+
+#ifdef USE_INJECTION_POINTS
+/*
+ * The turns of the loop "regexp class" in this backend since the watch
+ * was set, and the turn at which its callback marks a cancel pending, 0
+ * for none.
+ */
+static int32 class_turns = 0;
+static int32 class_cancel_at = 0;
+
+PGDLLEXPORT void tessera_test_kernels_module_class_turn(const char *name,
+														const void *private_data, void *arg);
+
+/*
+ * The callback of "tessera-loop", given the loop's name, in the backend
+ * whose pid is its private data: it counts the turns of the loop "regexp
+ * class" and, at the turn class_cancel_at, does what the SIGINT handler
+ * does, so that the loop's next turn raises the cancel.
+ */
+void
+tessera_test_kernels_module_class_turn(const char *name, const void *private_data, void *arg)
+{
+	if (*(const int *) private_data != MyProcPid || strcmp(arg, "regexp class") != 0)
+		return;
+	if (++class_turns == class_cancel_at)
+	{
+		QueryCancelPending = true;
+		InterruptPending = true;
+	}
+}
+
+/*
+ * The turns of the loop "regexp class" in the probe of one class under a
+ * collation that is not of the C character type: a turn before each block
+ * of 65 536 characters up to U+10FFFF.
+ */
+#define REGEXP_CLASS_TURNS ((0x10FFFF >> 16) + 1)
+
+/*
+ * Two calls of the filter of pattern under collation, the first making its
+ * entry, whose rows the core computes, the second compiling it: the crate
+ * takes it, or with taken false refuses it, after `turns` turns of the loop
+ * "regexp class", 0 where the first try settles it with no probe. The
+ * counts' moves into moved.
+ */
+static void
+regexp_class_compiled(const TessFunction *filter, const RegexpColumn *c, Oid collation,
+					  const char *pattern, bool taken, int32 turns, int64 *moved)
+{
+	Datum		scalars[2] = {0, CStringGetTextDatum(pattern)};
+	int64		before[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+	int64		rows;
+
+	regexp_counts(before);
+	class_turns = 0;
+	regexp_case_call(filter, c, false, collation, scalars, 2, NULL);
+	rows = regexp_case_call(filter, c, false, collation, scalars, 2, NULL);
+	regexp_counts(after);
+	for (int k = 0; k < REGEXP_COUNTS; k++)
+		moved[k] = after[k] - before[k];
+	if (moved[REGEXP_COMPILED] != (taken ? 1 : 0) || moved[REGEXP_REFUSED] != (taken ? 0 : 1) ||
+		rows != (taken ? REGEXP_COMPUTED : 0) || class_turns != turns)
+		elog(ERROR, "regexp test: %s compiled %lld, refused %lld, %lld rows by the crate, %d turns "
+			 "of a probe, not %d", pattern, (long long) moved[REGEXP_COMPILED],
+			 (long long) moved[REGEXP_REFUSED], (long long) rows, class_turns, turns);
+}
+
+/*
+ * The call of the filter of pattern under collation that would compile its
+ * new entry, made by a call before it, cancelled at the turn `at` of its
+ * probe, the last turn too: the core's error, 57014, the entry and the
+ * counts as they were. Then the same call compiles it, its rows the
+ * crate's, in a context of its own that keeps the bytes of blocks a later
+ * call keeps, which compiles nothing, so the table of classes was freed.
+ * The counts' moves over the calls into moved.
+ */
+static void
+regexp_class_cancel(const TessFunction *filter, const RegexpColumn *c, Oid collation,
+					const char *pattern, int32 at, int64 *moved)
+{
+	Datum		scalars[2] = {0, CStringGetTextDatum(pattern)};
+	int64		before[REGEXP_COUNTS];
+	int64		first[REGEXP_COUNTS];
+	int64		after[REGEXP_COUNTS];
+	Size		allocated[2];
+	MemoryContext old = CurrentMemoryContext;
+	ErrorData  *error = NULL;
+
+	regexp_counts(before);
+	regexp_case_call(filter, c, false, collation, scalars, 2, NULL);
+	regexp_counts(first);
+	class_turns = 0;
+	class_cancel_at = at;
+	PG_TRY();
+	{
+		regexp_case_call(filter, c, false, collation, scalars, 2, NULL);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(old);
+		error = CopyErrorData();
+		FlushErrorState();
+	}
+	PG_END_TRY();
+	class_cancel_at = 0;
+	regexp_counts(after);
+	if (error == NULL || error->sqlerrcode != ERRCODE_QUERY_CANCELED || class_turns != at)
+		elog(ERROR, "regexp test: the probe of %s not cancelled after its turn %d: %s, %d turns",
+			 pattern, at, error == NULL ? "no error" : error->message, class_turns);
+	if (memcmp(after, first, sizeof(after)) != 0)
+		elog(ERROR, "regexp test: the counts moved at a cancel at the turn %d of the probe of %s, "
+			 "%lld compiled, %lld refused", at, pattern,
+			 (long long) (after[REGEXP_COMPILED] - first[REGEXP_COMPILED]),
+			 (long long) (after[REGEXP_REFUSED] - first[REGEXP_REFUSED]));
+	for (int k = 0; k < 2; k++)
+	{
+		MemoryContext context = AllocSetContextCreate(old, "regexp test call",
+													  ALLOCSET_DEFAULT_SIZES);
+		int64		rows;
+
+		MemoryContextSwitchTo(context);
+		rows = regexp_case_call(filter, c, false, collation, scalars, 2, NULL);
+		allocated[k] = MemoryContextMemAllocated(context, true);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(context);
+		if (rows != REGEXP_COMPUTED)
+			elog(ERROR, "regexp test: after a cancel, %s: %lld rows by the crate", pattern,
+				 (long long) rows);
+	}
+	if (allocated[0] != allocated[1])
+		elog(ERROR, "regexp test: the call that compiled %s keeps %zu bytes of blocks, and the "
+			 "next %zu", pattern, allocated[0], allocated[1]);
+	regexp_counts(after);
+	for (int k = 0; k < REGEXP_COUNTS; k++)
+		moved[k] = after[k] - before[k];
+}
+
+/*
+ * The tries of an entry, with the setting at 1, the turns of the loop
+ * "regexp class" watched by the callback of "tessera-loop" loaded from
+ * module, this module's file without its suffix. Under pg_c_utf8:
+ * [:alpha:]x, which names no class outside a bracket expression, is
+ * compiled at the first try with no probe; [0-9]\d*, which names one
+ * class, after a probe of REGEXP_CLASS_TURNS turns, and \d+\s, which names
+ * two, after twice as many; a back reference, which the crate refuses
+ * whatever the classes, before \\\d, an escape after an odd run of
+ * backslashes, after the probe of digit, and before \\d, after an even
+ * run, with no probe. Then [0-9]\d*, its entry pushed out, is cancelled at
+ * the first turn of its probe and compiled at the next call, the counts of
+ * entries, memory, compiled and refused patterns those of its first
+ * compiling; [1-9]\d* is cancelled at the last turn, and so is [0-9]\d*
+ * under "C", whose probe has one turn, each compiled at the next call
+ * (regexp_class_cancel).
+ */
+static void
+regexp_class_tries(const char *module, const RegexpColumn *c)
+{
+	static const RegexpCount kept[] = {REGEXP_ENTRIES, REGEXP_MEMORY, REGEXP_COMPILED,
+	REGEXP_REFUSED};
+	const TessFunction *filter = regexp_filter_function(F_TEXTREGEXEQ);
+	Oid			utf8 = regexp_case_collation("pg_c_utf8", NULL);
+	int			pid = MyProcPid;
+	int64		one[REGEXP_COUNTS];
+	int64		moved[REGEXP_COUNTS];
+
+	if (!OidIsValid(utf8))
+		elog(ERROR, "regexp test: no collation pg_c_utf8");
+	InjectionPointDetach("tessera-loop");
+	InjectionPointAttach("tessera-loop", module_from_pkglib(module),
+						 "tessera_test_kernels_module_class_turn", &pid, sizeof(pid));
+	regexp_class_compiled(filter, c, utf8, "[:alpha:]x", true, 0, moved);
+	regexp_class_compiled(filter, c, utf8, "[0-9]\\d*", true, REGEXP_CLASS_TURNS, one);
+	regexp_class_compiled(filter, c, utf8, "\\d+\\s", true, 2 * REGEXP_CLASS_TURNS, moved);
+	regexp_class_compiled(filter, c, utf8, "([a-z])\\1\\\\\\d", false, REGEXP_CLASS_TURNS, moved);
+	regexp_class_compiled(filter, c, utf8, "([a-z])\\1\\\\d", false, 0, moved);
+	/* [0-9]\d*'s entry pushed out by another's at a bound of a byte. */
+	regexp_bound(1);
+	regexp_call(filter, c, false, "regexp classes: pushed out", NULL);
+	regexp_bound(0);
+	regexp_class_cancel(filter, c, utf8, "[0-9]\\d*", 1, moved);
+	for (int k = 0; k < lengthof(kept); k++)
+		if (moved[kept[k]] != one[kept[k]])
+			elog(ERROR, "regexp test: after a cancel and a compiling, the count %d moved by %lld, "
+				 "and by %lld in one compiling", kept[k], (long long) moved[kept[k]],
+				 (long long) one[kept[k]]);
+	regexp_class_cancel(filter, c, utf8, "[1-9]\\d*", REGEXP_CLASS_TURNS, moved);
+	if (moved[REGEXP_COMPILED] != 1 || moved[REGEXP_REFUSED] != 0 || moved[REGEXP_ENTRIES] != 1)
+		elog(ERROR, "regexp test: a cancel at the probe's last turn, then %lld compiled",
+			 (long long) moved[REGEXP_COMPILED]);
+	regexp_class_cancel(filter, c, C_COLLATION_OID, "[0-9]\\d*", 1, moved);
+	if (moved[REGEXP_COMPILED] != 1 || moved[REGEXP_REFUSED] != 0 || moved[REGEXP_ENTRIES] != 1)
+		elog(ERROR, "regexp test: a cancel at the only turn under \"C\", then %lld compiled",
+			 (long long) moved[REGEXP_COMPILED]);
+	InjectionPointDetach("tessera-loop");
+}
+#endif
+
+/*
+ * The scenarios "The rows the crate computes with classes" and "Each class
+ * holds the core's characters" of regexp-functions, and the classes in the
+ * contract's rule "The crate computes a taken pattern". Over the column of
+ * the test whose rows 8, 18, ... hold words between runs of white space,
+ * digits, signs and the characters that the classes and the providers
+ * tell apart, past U+07FF and of four bytes among them, and with the
+ * setting at 1: under "C" and pg_c_utf8 the step of each filter, of
+ * regexp_match, its subscript and substring, and of regexp_replace, and
+ * under pg_unicode_fast, "und-x-icu" and kernels_lc, the collation of libc
+ * for a language that the suite makes, the step of each filter, with \d+,
+ * \s+, ^[^[:alpha:]]*([[:upper:]][[:lower:]]+) and \w+, is called once
+ * over the Datum values, whose rows the core computes first, then in the
+ * bytes form and as Datum values, every row against the core's function
+ * under the collation: the crate computes every row of the four, but on
+ * PostgreSQL 18 under ICU, where Tessera gives no class and the core
+ * computes them; under kernels_lc, whose classes differ between C
+ * libraries, the crate's bounds decide. The matches and the replacements
+ * are left out under the last three, whose classes they would probe again
+ * for each use, as types.sql computes them. Then the table of the nine
+ * classes under each collation against the core's whole class
+ * (regexp_class_sets), and under "C" with a lower limit of ranges
+ * (regexp_class_limit). First, in a build with injection points, the
+ * tries of an entry and cancels of its probe (regexp_class_tries), the
+ * callback loaded from module, this module's file without its suffix. A
+ * collation missing is left out, but in CI (regexp_case_collation).
+ */
+Datum
+tessera_test_kernels_module_regexp_classes(PG_FUNCTION_ARGS)
+{
+	/*
+	 * Ǆa ǅb ǆc ª Ⅷ º; ٣ ² 𝟘 12_ab; a, U+00A0, b, U+3000, c, U+0085, d, a
+	 * tab and e; Привет, Мир! 中文 €5; and Été — x.y-z_w between spaces.
+	 */
+	static const char *const words[] = {
+		"\xc7\x84" "a \xc7\x85" "b \xc7\x86" "c \xc2\xaa \xe2\x85\xa7 \xc2\xba",
+		"\xd9\xa3 \xc2\xb2 \xf0\x9d\x9f\x98 12_ab",
+		"a\xc2\xa0" "b\xe3\x80\x80" "c\xc2\x85" "d\te",
+		"\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82, \xd0\x9c\xd0\xb8\xd1\x80! "
+		"\xe4\xb8\xad\xe6\x96\x87 \xe2\x82\xac" "5",
+		"  \xc3\x89t\xc3\xa9  \xe2\x80\x94 x.y-z_w  ",
+	};
+	static const struct
+	{
+		const char *name;
+		const char *locale;
+		bool		icu;
+		bool		libc;
+		/* The matches and the replacements too, beside the filters. */
+		bool		every_use;
+	}			collations[] = {
+		{"C", NULL, false, false, true},
+		{"pg_c_utf8", NULL, false, false, true},
+		{"pg_unicode_fast", NULL, false, false, false},
+		{"und-x-icu", NULL, true, false, false},
+		{"kernels_lc", "en_US.UTF-8", false, true, false},
+	};
+	static const char *const patterns[] = {"\\d+", "\\s+",
+	"^[^[:alpha:]]*([[:upper:]][[:lower:]]+)", "\\w+"};
+	static const Oid filters[] = {F_TEXTREGEXEQ, F_TEXTREGEXNE, F_BPCHARREGEXEQ,
+	F_BPCHARREGEXNE, F_REGEXP_LIKE_TEXT_TEXT};
+	const TessFunction *match = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT);
+	const TessFunction *substring = regexp_match_function(F_SUBSTRING_TEXT_TEXT);
+	const TessFunction *replace = regexp_function();
+	Datum		every = regexp_every_character();
+	int			one = 1;
+	RegexpColumn c;
+
+	init_regexp_column(&c);
+	for (int row = 8, k = 0; row < REGEXP_ROWS; row += 10, k++)
+	{
+		text	   *value = cstring_to_text(words[k % lengthof(words)]);
+
+		c.values[row] = PointerGetDatum(value);
+		c.data[row] = VARDATA(value);
+		c.lengths[row] = VARSIZE(value) - VARHDRSZ;
+	}
+#ifdef USE_INJECTION_POINTS
+	regexp_class_tries(text_to_cstring(PG_GETARG_TEXT_PP(0)), &c);
+#endif
+	regexp_class_limit();
+	for (int k = 0; k < lengthof(collations); k++)
+	{
+		Oid			collation = regexp_case_collation(collations[k].name, collations[k].locale);
+		bool		given = !(collations[k].icu && PG_VERSION_NUM < 190000);
+
+		if (!OidIsValid(collation))
+			continue;
+		for (int p = 0; p < lengthof(patterns); p++)
+		{
+			Datum		scalars[3] = {0, CStringGetTextDatum(patterns[p]),
+			CStringGetTextDatum("<\\&>")};
+			int64		rows = 0;
+			int			calls = 0;
+
+			/* The core's first rows of each entry, then the crate's. */
+			regexp_case_call(regexp_filter_function(F_TEXTREGEXEQ), &c, false, collation, scalars,
+							 2, NULL);
+			if (collations[k].every_use)
+			{
+				regexp_case_call(match, &c, false, collation, scalars, 2, NULL);
+				regexp_case_call(replace, &c, false, collation, scalars, 3, NULL);
+			}
+			for (int bytes = 0; bytes < 2; bytes++)
+			{
+				for (int f = 0; f < lengthof(filters); f++)
+					rows += regexp_case_call(regexp_filter_function(filters[f]), &c, bytes,
+											 collation, scalars, 2, NULL);
+				calls += lengthof(filters);
+				if (!collations[k].every_use)
+					continue;
+				rows += regexp_case_call(match, &c, bytes, collation, scalars, 2, NULL);
+				rows += regexp_case_call(match, &c, bytes, collation, scalars, 3, &one);
+				rows += regexp_case_call(substring, &c, bytes, collation, scalars, 2, NULL);
+				rows += regexp_case_call(replace, &c, bytes, collation, scalars, 3, NULL);
+				calls += 4;
+			}
+			if (!collations[k].libc && rows != (given ? calls * REGEXP_COMPUTED : 0))
+				elog(ERROR, "regexp test: under %s, %s: %lld rows by the crate of %d calls",
+					 collations[k].name, patterns[p], (long long) rows, calls);
+		}
+		regexp_class_sets(collation, collations[k].name, given, every);
+	}
+	PG_RETURN_BOOL(true);
+}
+
+/*
+ * tessera_test_kernels_module_regexp_class_ranges(collation, class): the
+ * builder of kernels/regexp.c alone (regex_classes), as the measurement
+ * plan counts it under pg_pmu: the ranges of the class named under the
+ * collation, or of the nine for 'all', NULL where Tessera gives the crate
+ * no class of the collation.
+ */
+Datum
+tessera_test_kernels_module_regexp_class_ranges(PG_FUNCTION_ARGS)
+{
+	char	   *name = text_to_cstring(PG_GETARG_TEXT_PP(1));
+	uint32		named = strcmp(name, "all") == 0 ? REGEXP_CLASSES_ALL : 0;
+	uint32		(*rows)[3];
+	Size		nrows;
+	uint32		given;
+
+	for (int class = 0; class < lengthof(regexp_class_names); class++)
+		if (strcmp(name, regexp_class_names[class]) == 0)
+			named = (uint32) 1 << class;
+	if (named == 0)
+		elog(ERROR, "no class \"%s\"", name);
+	if (!regexp_classes(PG_GETARG_OID(0), named, REGEXP_CLASS_RANGES, &rows, &nrows, &given))
+		PG_RETURN_NULL();
+	pfree(rows);
+	PG_RETURN_INT64(nrows);
 }

@@ -29,7 +29,15 @@
  * pattern without regard to case is compiled by its table of cases, the
  * lower and upper case of its characters and of ASCII under the call's
  * collation, built once a compiling (regex_cases), on PostgreSQL 18 by a
- * copy of its strategies. Then, for each word of 64
+ * copy of its strategies. A pattern that names a class whose characters
+ * depend on the collation, \d, \s, \w, their complements or [:name:] of
+ * one of the nine, as a scan of its bytes finds (regex_classes_named), is
+ * compiled first with no class, and, where the crate refuses it so, again
+ * by the characters of the classes it names under the call's collation,
+ * built once a compiling by the core's test of one character over every
+ * character (regex_classes), on PostgreSQL 18 by a copy of its strategies,
+ * and given neither on 18 under ICU nor past REGEXP_CLASS_RANGES ranges,
+ * where the crate refuses the pattern. Then, for each word of 64
  * rows, regexp_replace finds into the compiled value and writes the results
  * into a buffer, copied here into text values of the call's context: the
  * first match from the string's start by the find of today, any other
@@ -53,7 +61,9 @@
  * crate, a write among them ("regexp word"), before each row it gives the
  * core's function ("regexp core row"), before it unpacks each compressed or
  * external value ("regexp unpack"), and before it makes each row's result
- * ("regexp results"), so that a cancel waits for one of these at most. The
+ * ("regexp results"), and before each REGEXP_CLASS_BLOCK characters of a
+ * class it builds ("regexp class"), so that a cancel waits for one of
+ * these at most. The
  * compiled values are
  * kept for the process in a cache of entries found by the collation, the
  * use of the pattern (the calls it serves, which says how the crate
@@ -119,6 +129,7 @@
 #include "common/int.h"
 #if PG_VERSION_NUM < 190000
 #include "common/unicode_case.h"
+#include "common/unicode_category.h"
 #endif
 #include "fmgr.h"
 #include "lib/ilist.h"
@@ -396,6 +407,8 @@ PGDLLEXPORT void tess_regexp_test_array_limit(Size limit);
 PGDLLEXPORT void tess_regexp_test_results_limit(Size limit);
 PGDLLEXPORT bool tess_regexp_test_cases(Oid collation, const char *pattern, int pattern_len,
 										uint32 (**rows)[3], Size *nrows);
+PGDLLEXPORT bool tess_regexp_test_classes(Oid collation, uint32 named, Size ranges,
+										  uint32 (**rows)[3], Size *nrows, uint32 *given);
 
 void
 tess_regexp_test_counts(int64 *counts)
@@ -426,14 +439,16 @@ typedef uint32 RegexCase[3];
 
 #if PG_VERSION_NUM < 190000
 /*
- * PostgreSQL 18 keeps its mapping of one character static in
- * regc_pg_locale.c: pg_set_regex_collation chooses a strategy by the
- * collation's ctype_is_c and provider, and pg_wc_tolower and pg_wc_toupper
- * map by it. This is a copy of those strategies a server in UTF-8 reaches,
- * over 18's exports and the fields of its pg_locale_t. ICU's, u_tolower
- * and u_toupper, would need ICU linked into this module, which the rule
- * "No collation library of Tessera's own" of string-bytes forbids: its
- * patterns stay with the core (regex_cases_given).
+ * PostgreSQL 18 keeps its mapping of one character and its test of a
+ * character's class static in regc_pg_locale.c: pg_set_regex_collation
+ * chooses a strategy by the collation's ctype_is_c and provider, and
+ * pg_wc_tolower, pg_wc_toupper, pg_wc_isalnum and its siblings map and
+ * test by it. This is a copy of those strategies a server in UTF-8
+ * reaches, over 18's exports and the fields of its pg_locale_t. ICU's,
+ * u_tolower, u_isalnum and their siblings, would need ICU linked into this
+ * module, which the rule "No collation library of Tessera's own" of
+ * string-bytes forbids: its patterns stay with the core
+ * (regex_cases_given, regex_classes).
  */
 typedef enum CaseStrategy
 {
@@ -594,6 +609,289 @@ tess_regexp_test_cases(Oid collation, const char *pattern, int pattern_len, uint
 	return regex_cases(collation, pattern, pattern_len, CurrentMemoryContext, rows, nrows);
 }
 
+/* A row of a table of classes: a class, the first and the last character of a range of it. */
+typedef uint32 RegexClass[3];
+
+/* The most ranges of a class the step gives the crate: a class of more is not given. */
+#define REGEXP_CLASS_RANGES (TESS_REGEX_CLASS_ROWS_MAX / (TESS_REGEX_CLASS_UPPER + 1))
+
+/* The characters of a class tested between two turns of the loop "regexp class". */
+#define REGEXP_CLASS_BLOCK 65536
+
+#if PG_VERSION_NUM < 190000
+/*
+ * The nine classes of 18's static table of ASCII, pg_char_properties, as
+ * ranges, ascending by class: the classes of the C character type, which
+ * hold no character past U+007F.
+ */
+static const RegexClass ascii_classes[] = {
+	{TESS_REGEX_CLASS_ALNUM, '0', '9'}, {TESS_REGEX_CLASS_ALNUM, 'A', 'Z'},
+	{TESS_REGEX_CLASS_ALNUM, 'a', 'z'},
+	{TESS_REGEX_CLASS_ALPHA, 'A', 'Z'}, {TESS_REGEX_CLASS_ALPHA, 'a', 'z'},
+	{TESS_REGEX_CLASS_DIGIT, '0', '9'},
+	{TESS_REGEX_CLASS_GRAPH, '!', '~'},
+	{TESS_REGEX_CLASS_LOWER, 'a', 'z'},
+	{TESS_REGEX_CLASS_PRINT, ' ', '~'},
+	{TESS_REGEX_CLASS_PUNCT, '!', '/'}, {TESS_REGEX_CLASS_PUNCT, ':', '@'},
+	{TESS_REGEX_CLASS_PUNCT, '[', '`'}, {TESS_REGEX_CLASS_PUNCT, '{', '~'},
+	{TESS_REGEX_CLASS_SPACE, '\t', '\r'}, {TESS_REGEX_CLASS_SPACE, ' ', ' '},
+	{TESS_REGEX_CLASS_UPPER, 'A', 'Z'},
+};
+#endif
+
+/*
+ * Whether the class `class` holds the scalar value c under locale, as the
+ * core's engine tests one character: by pg_iswalnum and its siblings on
+ * PostgreSQL 19 and later; on 18 by the copy of its pg_wc_isalnum and
+ * siblings under the collation's strategy (case_strategy), but ICU's, of
+ * which Tessera gives no class (regex_classes): the table of ASCII, the
+ * builtin provider's properties of Unicode, in POSIX's form where
+ * casemap_full is not set, and libc's wide functions, which, where
+ * wchar_t is narrower, fall through for c past U+FFFF to its one-byte
+ * functions, and these take no character past 255.
+ */
+static bool
+class_test(int class, pg_wchar c, pg_locale_t locale)
+{
+#if PG_VERSION_NUM >= 190000
+	switch (class)
+	{
+		case TESS_REGEX_CLASS_ALNUM:
+			return pg_iswalnum(c, locale);
+		case TESS_REGEX_CLASS_ALPHA:
+			return pg_iswalpha(c, locale);
+		case TESS_REGEX_CLASS_DIGIT:
+			return pg_iswdigit(c, locale);
+		case TESS_REGEX_CLASS_GRAPH:
+			return pg_iswgraph(c, locale);
+		case TESS_REGEX_CLASS_LOWER:
+			return pg_iswlower(c, locale);
+		case TESS_REGEX_CLASS_PRINT:
+			return pg_iswprint(c, locale);
+		case TESS_REGEX_CLASS_PUNCT:
+			return pg_iswpunct(c, locale);
+		case TESS_REGEX_CLASS_SPACE:
+			return pg_iswspace(c, locale);
+		case TESS_REGEX_CLASS_UPPER:
+			return pg_iswupper(c, locale);
+	}
+#else
+	bool		posix;
+
+	switch (case_strategy(locale))
+	{
+		case CASES_C:
+			for (int i = 0; i < lengthof(ascii_classes); i++)
+				if (ascii_classes[i][0] == (uint32) class && c >= ascii_classes[i][1] &&
+					c <= ascii_classes[i][2])
+					return true;
+			return false;
+		case CASES_BUILTIN:
+			posix = !locale->info.builtin.casemap_full;
+			switch (class)
+			{
+				case TESS_REGEX_CLASS_ALNUM:
+					return pg_u_isalnum(c, posix);
+				case TESS_REGEX_CLASS_ALPHA:
+					return pg_u_isalpha(c);
+				case TESS_REGEX_CLASS_DIGIT:
+					return pg_u_isdigit(c, posix);
+				case TESS_REGEX_CLASS_GRAPH:
+					return pg_u_isgraph(c);
+				case TESS_REGEX_CLASS_LOWER:
+					return pg_u_islower(c);
+				case TESS_REGEX_CLASS_PRINT:
+					return pg_u_isprint(c);
+				case TESS_REGEX_CLASS_PUNCT:
+					return pg_u_ispunct(c, posix);
+				case TESS_REGEX_CLASS_SPACE:
+					return pg_u_isspace(c);
+				case TESS_REGEX_CLASS_UPPER:
+					return pg_u_isupper(c);
+			}
+			break;
+		case CASES_LIBC:
+			if (sizeof(wchar_t) < 4 && c > (pg_wchar) 0xFFFF)
+				return false;
+			switch (class)
+			{
+				case TESS_REGEX_CLASS_ALNUM:
+					return iswalnum_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_ALPHA:
+					return iswalpha_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_DIGIT:
+					return iswdigit_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_GRAPH:
+					return iswgraph_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_LOWER:
+					return iswlower_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_PRINT:
+					return iswprint_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_PUNCT:
+					return iswpunct_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_SPACE:
+					return iswspace_l((wint_t) c, locale->info.lt);
+				case TESS_REGEX_CLASS_UPPER:
+					return iswupper_l((wint_t) c, locale->info.lt);
+			}
+			break;
+		case CASES_ICU:
+			break;
+	}
+#endif
+	pg_unreachable();
+}
+
+/*
+ * The classes whose characters depend on the collation that a pattern
+ * names, as the bits 1 << c of the classes c, by a scan of its bytes that
+ * does not parse it: \d and \D name digit, \s and \S space, and \w and \W
+ * alnum, each an escape after an odd run of backslashes, so that \\d names
+ * none; [:name:] names the class of each of the nine names, and [:word:]
+ * alnum, which word is with _; read without regard to case, icase, upper
+ * and lower name alpha alone, as the crate reads them so. A name outside a
+ * bracket expression, as in [:alpha:]x, names its class too: the first
+ * try, with no class, takes such a pattern (regex_compile). No class the
+ * pattern names is missed, each being written out in its bytes.
+ */
+static uint32
+regex_classes_named(const char *pattern, int pattern_len, bool icase)
+{
+	static const struct
+	{
+		const char *name;
+		int			class;
+	}			names[] = {
+		{"alnum", TESS_REGEX_CLASS_ALNUM}, {"alpha", TESS_REGEX_CLASS_ALPHA},
+		{"digit", TESS_REGEX_CLASS_DIGIT}, {"graph", TESS_REGEX_CLASS_GRAPH},
+		{"lower", TESS_REGEX_CLASS_LOWER}, {"print", TESS_REGEX_CLASS_PRINT},
+		{"punct", TESS_REGEX_CLASS_PUNCT}, {"space", TESS_REGEX_CLASS_SPACE},
+		{"upper", TESS_REGEX_CLASS_UPPER}, {"word", TESS_REGEX_CLASS_ALNUM},
+	};
+	const uint32 cased = 1 << TESS_REGEX_CLASS_UPPER | 1 << TESS_REGEX_CLASS_LOWER;
+	uint32		named = 0;
+	bool		escaped = false;
+
+	for (int at = 0; at < pattern_len; at++)
+	{
+		if (escaped)
+		{
+			escaped = false;
+			if (pattern[at] == 'd' || pattern[at] == 'D')
+				named |= 1 << TESS_REGEX_CLASS_DIGIT;
+			else if (pattern[at] == 's' || pattern[at] == 'S')
+				named |= 1 << TESS_REGEX_CLASS_SPACE;
+			else if (pattern[at] == 'w' || pattern[at] == 'W')
+				named |= 1 << TESS_REGEX_CLASS_ALNUM;
+		}
+		else if (pattern[at] == '\\')
+			escaped = true;
+		else if (pattern[at] == '[' && at + 1 < pattern_len && pattern[at + 1] == ':')
+			for (int k = 0; k < lengthof(names); k++)
+			{
+				int			len = strlen(names[k].name);
+
+				if (pattern_len - at - 2 >= len + 2 &&
+					memcmp(pattern + at + 2, names[k].name, len) == 0 &&
+					memcmp(pattern + at + 2 + len, ":]", 2) == 0)
+					named |= 1 << names[k].class;
+			}
+	}
+	if (icase && (named & cased) != 0)
+		named = (named & ~cased) | 1 << TESS_REGEX_CLASS_ALPHA;
+	return named;
+}
+
+/*
+ * The table of classes of the classes named, bits 1 << c of the classes
+ * c, the other place beside regex_cases that reaches a collation's rules
+ * of characters: the characters of each class under collation, by the
+ * core's test of one character (class_test), over every Unicode scalar
+ * value but U+0000, which no text holds, or over U+0001 to U+007F under the
+ * C character type, where the core's own probe stops and its test holds
+ * nothing past; as the ranges of the characters the test holds, made in
+ * one pass that closes a range where the test says no or the surrogates
+ * come, the rows ascending by the class and then by the first character,
+ * as TessRegexCollation takes them. A turn of the loop "regexp class"
+ * comes before each REGEXP_CLASS_BLOCK characters of a class, so that a
+ * cancel waits for one block. A class of more than `ranges` ranges, which
+ * the step gives as REGEXP_CLASS_RANGES and a test lower, is not given,
+ * nor are its rows, so that the crate refuses a pattern that names it.
+ * The rows are made in context, *nrows of them,
+ * and *given the classes they give; the caller frees them once the
+ * pattern is compiled. False, with no rows, where Tessera gives the crate
+ * no class of the collation: on PostgreSQL 18 under ICU (class_test).
+ */
+static bool
+regex_classes(Oid collation, uint32 named, Size ranges, MemoryContext context, RegexClass **rows,
+			  Size *nrows, uint32 *given)
+{
+	pg_locale_t locale = pg_newlocale_from_collation(collation);
+	pg_wchar	last = locale->ctype_is_c ? 0x7F : 0x10FFFF;
+	RegexClass *table;
+	Size		n = 0;
+
+#if PG_VERSION_NUM < 190000
+	if (case_strategy(locale) == CASES_ICU)
+		return false;
+#endif
+	Assert(ranges >= 1 && ranges <= REGEXP_CLASS_RANGES);
+	table = MemoryContextAlloc(context, pg_popcount32(named) * ranges * sizeof(RegexClass));
+	*given = 0;
+	for (int class = TESS_REGEX_CLASS_ALNUM; class <= TESS_REGEX_CLASS_UPPER; class++)
+	{
+		Size		first = n;
+		bool		past = false;
+
+		if ((named >> class & 1) == 0)
+			continue;
+		for (pg_wchar block = 0; block <= last && !past; block += REGEXP_CLASS_BLOCK)
+		{
+			pg_wchar	end = Min(last, block + REGEXP_CLASS_BLOCK - 1);
+
+			tess_loop_turn("regexp class");
+			for (pg_wchar c = Max(block, 1); c <= end; c++)
+			{
+				if (!unicode_scalar(c) || !class_test(class, c, locale))
+					continue;
+				if (n > first && table[n - 1][2] == c - 1)
+					table[n - 1][2] = c;
+				else if (n - first == ranges)
+				{
+					past = true;
+					break;
+				}
+				else
+				{
+					table[n][0] = class;
+					table[n][1] = c;
+					table[n][2] = c;
+					n++;
+				}
+			}
+		}
+		if (past)
+			n = first;
+		else
+			*given |= 1 << class;
+	}
+	*rows = table;
+	*nrows = n;
+	return true;
+}
+
+/*
+ * For the kernels' test module: the table of classes of the classes
+ * named under collation, each of at most `ranges` ranges (regex_classes),
+ * in the current context, or false.
+ */
+bool
+tess_regexp_test_classes(Oid collation, uint32 named, Size ranges, uint32 (**rows)[3],
+						 Size *nrows, uint32 *given)
+{
+	return regex_classes(collation, named, ranges, CurrentMemoryContext, rows, nrows, given);
+}
+
 static uint32
 regex_key_hash(const void *key, Size keysize)
 {
@@ -713,21 +1011,48 @@ regex_entry(Oid collation, RegexUse use, bool icase, const char *pattern, int pa
 }
 
 /*
- * The entry's compiled value, as its use compiles it, a match's with its
- * empty replacement, or its mark that the crate refused the pattern.
- * Without regard to case, the pattern is compiled by its table of cases
- * under the entry's collation (regex_cases), made in context and freed
- * once compiled, so the compiled value keeps nothing of it; where the
+ * One try at compiling the entry's pattern as its use compiles it, a
+ * match's with its empty replacement, by flags and collation.
+ */
+static TessStatusCode
+regex_try(const RegexEntry *entry, uint32 flags, const TessRegexCollation *collation,
+		  TessRegex **regex, Size *memory, TessStatus *status)
+{
+	if (entry->key.use == REGEX_USE_FILTER)
+		return tess_regex_compile_filter(entry->key.pattern, entry->key.pattern_len, flags,
+										 collation, regex, memory, status);
+	return tess_regex_compile(entry->key.pattern, entry->key.pattern_len,
+							  entry->key.replacement, entry->key.replacement_len, flags,
+							  collation, regex, memory, status);
+}
+
+/*
+ * The entry's compiled value (regex_try), or its mark that the crate
+ * refused the pattern. Without regard to case, the pattern is compiled by
+ * its table of cases under the entry's collation (regex_cases); where the
  * table has a case that is not a Unicode scalar value, the entry is marked
- * left to the core's function with no value compiled. The value is
- * compiled first and stored after, with no call between that can fail, so
- * a failure leaks nothing.
+ * left to the core's function with no value compiled. A pattern that names
+ * a class whose characters depend on the collation (regex_classes_named)
+ * is compiled in up to two tries: first with no class, which takes a
+ * pattern that only seems to name one, as [:alpha:]x, and refuses at once
+ * one that does; then, only where that is refused and Tessera gives the
+ * collation's classes, by the table of the classes it names under the
+ * entry's collation (regex_classes), whose probe runs with the entry
+ * still without a value. Only the last try's outcome is stored and
+ * counted. The tables are made in context and freed once compiled, so the
+ * compiled value keeps nothing of them, and a cancel or an error of the
+ * probe, at its last turn too, leaves the entry and the counts as they
+ * were, for a later call to compile it. The value is compiled first and stored after, with no call
+ * between that can fail, so a failure leaks nothing.
  */
 static TessStatusCode
 regex_compile(RegexEntry *entry, MemoryContext context, TessStatus *status)
 {
 	TessRegexCollation collation = {.struct_size = sizeof(TessRegexCollation)};
 	RegexCase  *cases = NULL;
+	RegexClass *classes = NULL;
+	uint32		named = regex_classes_named(entry->key.pattern, entry->key.pattern_len,
+											entry->key.icase);
 	uint32		flags = 0;
 	TessRegex  *regex;
 	Size		memory;
@@ -756,13 +1081,17 @@ regex_compile(RegexEntry *entry, MemoryContext context, TessStatus *status)
 		collation.cases = (const uint32 (*)[3]) cases;
 		flags = TESS_REGEX_CASE_INSENSITIVE;
 	}
-	if (entry->key.use == REGEX_USE_FILTER)
-		code = tess_regex_compile_filter(entry->key.pattern, entry->key.pattern_len, flags,
-										 &collation, &regex, &memory, status);
-	else
-		code = tess_regex_compile(entry->key.pattern, entry->key.pattern_len,
-								  entry->key.replacement, entry->key.replacement_len, flags,
-								  &collation, &regex, &memory, status);
+	code = regex_try(entry, flags, &collation, &regex, &memory, status);
+	if (code == TESS_OK && regex == NULL && named != 0 &&
+		regex_classes(entry->key.collation, named, REGEXP_CLASS_RANGES, context, &classes,
+					  &collation.nclasses, &collation.given))
+	{
+		/* A cancel marked at the probe's last turn, before the try it would keep. */
+		CHECK_FOR_INTERRUPTS();
+		collation.classes = (const uint32 (*)[3]) classes;
+		code = regex_try(entry, flags | TESS_REGEX_CLASSES, &collation, &regex, &memory, status);
+		pfree(classes);
+	}
 	if (cases != NULL)
 		pfree(cases);
 	if (code != TESS_OK)

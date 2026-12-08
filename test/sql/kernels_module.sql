@@ -88,6 +88,16 @@ RETURNS boolean
 AS :'module_test', 'tessera_test_kernels_module_regexp_case'
 LANGUAGE C STRICT;
 
+CREATE FUNCTION tessera_test_kernels_module_regexp_classes(text)
+RETURNS boolean
+AS :'module_test', 'tessera_test_kernels_module_regexp_classes'
+LANGUAGE C STRICT;
+
+CREATE FUNCTION tessera_test_kernels_module_regexp_class_ranges(regcollation, text)
+RETURNS int8
+AS :'module_test', 'tessera_test_kernels_module_regexp_class_ranges'
+LANGUAGE C STRICT;
+
 SELECT tessera_test_kernels_module_registry() AS registry \gset
 \echo :registry
 SELECT tessera_test_kernels_module_arithmetic() AS arithmetic \gset
@@ -200,6 +210,37 @@ EXCEPTION WHEN OTHERS THEN NULL;
 END $$;
 SELECT tessera_test_kernels_module_regexp_case() AS regexp_case \gset
 \echo :regexp_case
+-- With classes, over the same column, whose strings hold words between
+-- runs of white space, digits, signs and characters that the classes and
+-- the providers tell apart, against the core's function under the
+-- collation at every row: the step of each function under "C" and
+-- pg_c_utf8, and of each filter under pg_unicode_fast, "und-x-icu" and
+-- the collation of libc for a language, the crate computing every row of
+-- \d+, \s+, \w+ and of a pattern of [[:alpha:]], [[:upper:]] and
+-- [[:lower:]], but on PostgreSQL 18 under ICU, which the core computes,
+-- and under libc as the crate's bounds decide; the nine classes Tessera
+-- builds under each of them against the core's whole class, the
+-- characters its regexp_replace keeps of a string of every character, but
+-- on 18 under ICU, where it builds none; and the classes of "C" built with
+-- a most of two ranges a class, of which alnum and punct, of more, are not
+-- given. Where the build has injection points, the turns of the loop
+-- "regexp class" counted through the injection point "tessera-loop":
+-- [:alpha:]x, which names no class outside a bracket expression, compiled
+-- at the first try with no probe of a class; a pattern of one class and
+-- one of two compiled after the turns of one and two probes; \\\d and
+-- \\d after a back reference, which the crate refuses, probing digit
+-- after an odd run of backslashes and nothing after an even run; and a
+-- cancel at the first turn of a probe and at its last, then the same call
+-- again: the entry compiles, its rows the core's, the cache's counts those
+-- of one compiling, and the table of classes freed. The callback is
+-- loaded from this module's file.
+\set kernels_module :libdir '/tessera_kernels_module_test'
+SELECT tessera_test_kernels_module_regexp_classes(:'kernels_module') AS regexp_classes \gset
+\echo :regexp_classes
+-- The builder alone, as the measurement plan counts it under pg_pmu: the
+-- ranges of alnum, and of the nine, under "C".
+SELECT tessera_test_kernels_module_regexp_class_ranges('"C"', 'alnum') AS alnum,
+       tessera_test_kernels_module_regexp_class_ranges('"C"', 'all') AS nine;
 RESET tessera.regexp_compile_rows;
 -- spec: regexp-functions/A Turkish default and a Turkish collation
 -- In a database whose locale is libc's tr_TR.UTF-8, made where the
@@ -271,6 +312,8 @@ DROP COLLATION kernels_tr;
 \endif
 DROP COLLATION kernels_lc;
 
+DROP FUNCTION tessera_test_kernels_module_regexp_class_ranges(regcollation, text);
+DROP FUNCTION tessera_test_kernels_module_regexp_classes(text);
 DROP FUNCTION tessera_test_kernels_module_regexp_case();
 DROP FUNCTION tessera_test_kernels_module_regexp_forms();
 DROP FUNCTION tessera_test_kernels_module_regexp_budget();
