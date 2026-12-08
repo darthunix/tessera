@@ -73,7 +73,14 @@ suites recreate the database `contrib_regression`, create the extension
 - `ao_reader`: append-optimized tables, by row and by column, read by
   Tessera's reader of AO blocks and by the core's scan, with the same
   rows;
-- `orca`: the default of `tessera.enable` and the refusal of GPORCA.
+- `orca`: the default of `tessera.enable` and the refusal of GPORCA;
+- `settings`: every one of Tessera's settings at the coordinator's
+  value on the segments, in the processes of a query's further slices
+  too, which start with the synchronized settings alone; `SET LOCAL`
+  and its end; `tessera.enable` deciding the plan.
+
+They expect a cluster of three primaries, as a demo cluster has: plans
+name the segments. Their helpers are in `test/greengage/sql/include`.
 
 ## In CI
 
