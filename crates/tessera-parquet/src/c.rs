@@ -1057,6 +1057,7 @@ pub extern "C" fn tess_parquet_test_holds() -> u64 {
     HOLDS.with(std::cell::Cell::get)
 }
 
+mod group;
 mod write;
 pub use write::*;
 

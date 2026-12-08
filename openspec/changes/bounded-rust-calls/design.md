@@ -218,9 +218,12 @@ whole as the code changes.
   one source's dictionary (`nodes/agg_keydict.c`); the selection of one
   row group and its mask (`crates/tessera-parquet/src/reader.rs`,
   `parquet/scan.c`); the decoding of the pages of one row group's
-  column chunk inside one `tess_parquet_read`, in Tessera's code and in
-  the `parquet` crate's; the copy of one file's counts of rows of its
-  row groups into a parallel scan's list and back (`parquet/scan.c`),
+  column chunk inside one `tess_parquet_read`, or inside the ask of a
+  group that reads a window (`tess_parquet_group_values`,
+  `tess_parquet_group_text_size`, `tess_parquet_group_bytes`), in
+  Tessera's code and in the `parquet` crate's; the copy of one file's
+  counts of rows of its row groups into a parallel scan's list and
+  back (`parquet/scan.c`),
   a word a row group, far less than the parse of the footer that names
   them. A file written by `COPY`, whose writer is Tessera's
   (`tess_parquet_writer_append`, `tess_parquet_writer_finish`,
@@ -301,7 +304,8 @@ whole as the code changes.
   no test can be sure to reach.
 - **A6. Debug builds only.** `Chunks::check_all`, the check of a key
   set's order, `sort_check_bytes_refs`, the second reading of a
-  Parquet window's bytes (`tess_parquet_bytes`), and the check of a
+  Parquet window's bytes (`tess_parquet_bytes`,
+  `tess_parquet_group_bytes`), and the check of a
   grouping table's bytes in a build with assertions
   (`nodes/agg_group.c`).
 - **A7. Test entry points.** Those of `tessera-parquet-testing`, which

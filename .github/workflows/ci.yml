@@ -834,9 +834,10 @@ jobs:
           cargo miri test --locked -p relhash
           cargo miri test --locked -p relspill --test records
           # The entry points of the reader of Parquet files, over files its
-          # tests write: outputs the caller has not initialized among them.
+          # tests write: outputs the caller has not initialized among them;
+          # and the reading of a group, whose text and bytes are pointers.
           MIRIFLAGS="$MIRIFLAGS -Zmiri-recursive-validation" \
-            cargo miri test --locked -p tessera-parquet --lib c::tests
+            cargo miri test --locked -p tessera-parquet --lib -- c::tests group::
           # The reader's decoder of Snappy, against snap's.
           cargo miri test --locked -p tessera-parquet --lib snappy
 

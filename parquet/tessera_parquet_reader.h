@@ -20,7 +20,8 @@
  * status, may be memory the caller has not initialized; an array the
  * caller gives, a mask or values, must be initialized, and no two
  * arrays of a call may overlap. The row of a status is the position of
- * the value among the window's rows held, not the group's row.
+ * the value among the window's rows held, not the group's row; for the
+ * entries of a group, its place among the rows asked.
  */
 #ifndef TESSERA_PARQUET_READER_H
 #define TESSERA_PARQUET_READER_H
@@ -52,6 +53,7 @@ typedef struct TessParquetIdentity
 typedef struct TessParquetFile TessParquetFile;
 typedef struct TessParquetColumn TessParquetColumn;
 typedef struct TessParquetReader TessParquetReader;
+typedef struct TessParquetGroup TessParquetGroup;
 
 /* The values of the option unit, and of the option utf8. */
 #define TESS_PARQUET_UNIT_NONE			(-1)
@@ -305,6 +307,116 @@ extern bool tess_parquet_bytes(TessParquetReader *reader,
 							   TessParquetBytes *bytes, TessParquetHold **hold,
 							   TessParquetStatus *status);
 extern void tess_parquet_hold_free(TessParquetHold *hold);
+
+/*
+ * The reading of the groups of rows of a file, a group at a time, for the
+ * ncolumns mapped columns columns, which the calls name by their places
+ * in the array; a window holds at most window_rows rows, 4096 at most.
+ * The group keeps its own references to the file and the columns, which
+ * the caller may free after the call. Each column gets its reader at its
+ * first ask in a group, and keeps the arrays of a window across groups.
+ */
+extern bool tess_parquet_group(const TessParquetFile *file,
+							   const TessParquetColumn *const *columns,
+							   size_t ncolumns, size_t window_rows,
+							   TessParquetGroup **out,
+							   TessParquetStatus *status);
+extern void tess_parquet_group_free(TessParquetGroup *group);
+
+/*
+ * Aims the group at the file's group number, to read the rows a selection
+ * of selection_words words over the group sets, copied, or every row
+ * where selection is NULL. What it read of the group before is dropped.
+ * Any call of the group that fails leaves it aimed at no group: every
+ * call but this one and the free fails then, XX000. A group read with no
+ * selection, past the rows whose mask one allocation of PostgreSQL's
+ * holds, fails at the first ask of a column, 54000.
+ */
+extern bool tess_parquet_group_start(TessParquetGroup *group, size_t number,
+									 const uint64_t *selection,
+									 size_t selection_words,
+									 TessParquetStatus *status);
+
+/*
+ * The rows a call asks of a window: the window's first row in the group
+ * and its rows, at most the group's window; n rows, at the places places
+ * of the window, or, where places is NULL, at the n places that follow
+ * from first; and need, a mask of need_words words over the n rows, set
+ * for the rows whose values to make. The outputs of a row not needed stay
+ * as they were. A row needed must be one the group's selection sets.
+ */
+typedef struct TessParquetRows
+{
+	uint64_t	window;
+	size_t		len;
+	const uint16_t *places;
+	size_t		first;
+	size_t		n;
+	const uint64_t *need;
+	size_t		need_words;
+} TessParquetRows;
+
+/*
+ * Makes the rows asked of column, for a type passed by value, into Datum
+ * words: of each row needed, in the order asked, its word into values and
+ * whether it is NULL into isnull, a word of 0 for a NULL row; arrays of
+ * at least n entries, of len. Reads the window where the column's reader
+ * does not hold those rows, and sets *read then.
+ */
+extern bool tess_parquet_group_values(TessParquetGroup *group, size_t column,
+									  const TessParquetRows *rows,
+									  uint64_t *values, bool *isnull,
+									  size_t len, bool *read,
+									  TessParquetStatus *status);
+
+/*
+ * Checks the text of the rows asked of column (22021, 22001, 54000 at the
+ * first row that fails), writes of each row needed whether it is NULL
+ * into isnull, and the bytes of the arena their values need into bytes;
+ * reads as tess_parquet_group_values does. Then tess_parquet_group_text
+ * writes each value with its header into the arena, aligned to 4 bytes,
+ * and of each row needed, in the order asked, its Datum, the value's
+ * address, 0 for a NULL row, into values. Any other call on the column,
+ * or a failure, drops the text sized: tess_parquet_group_text then fails.
+ */
+extern bool tess_parquet_group_text_size(TessParquetGroup *group,
+										 size_t column,
+										 const TessParquetRows *rows,
+										 bool *isnull, size_t len,
+										 size_t *bytes, bool *read,
+										 TessParquetStatus *status);
+extern bool tess_parquet_group_text(TessParquetGroup *group, size_t column,
+									uint8_t *arena, size_t arena_len,
+									uint64_t *values, size_t len,
+									TessParquetStatus *status);
+
+/*
+ * Gives the rows asked of column in the bytes form, checked as
+ * tess_parquet_group_text_size checks them: of each row needed, in the
+ * order asked, whether it is NULL into isnull, and into the arrays of
+ * bytes, of len entries at least n, indexes among them, the place of its
+ * bytes in the window's buffers, never NULL, their count and, through a
+ * dictionary, its index; a NULL row gets NULL, 0 and 0. Writes nvalues
+ * and number as tess_parquet_bytes does, and into hold a reference that
+ * keeps those bytes where they are until tess_parquet_hold_free frees
+ * it, or NULL where no row is needed; reads as tess_parquet_group_values
+ * does. On a failure no output is written and no hold made. Every hold is the caller's to free, as
+ * tess_parquet_bytes says.
+ */
+extern bool tess_parquet_group_bytes(TessParquetGroup *group, size_t column,
+									 const TessParquetRows *rows,
+									 bool *isnull, TessParquetBytes *bytes,
+									 TessParquetHold **hold, bool *read,
+									 TessParquetStatus *status);
+
+/*
+ * Forgets the window column holds, so that its next ask reads it again,
+ * behind the reader where it went past it: for the suites, which so
+ * replace the arrays an earlier ask's bytes point into.
+ */
+extern bool tess_parquet_group_test_forget(TessParquetGroup *group,
+										   size_t column,
+										   TessParquetStatus *status);
 
 /*
  * The references of tess_parquet_bytes the calling thread, a backend, made

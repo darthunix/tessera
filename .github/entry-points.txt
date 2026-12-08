@@ -102,8 +102,16 @@ tess_parquet_fragments_append            batch     A2 A4
 tess_parquet_fragments_finish            accepted  A2
 tess_parquet_fragments_free              accepted  A2
 tess_parquet_fragments_new               constant
+tess_parquet_group                       accepted  A2
+tess_parquet_group_bytes                 accepted  A2 A4 A5 A6
+tess_parquet_group_free                  accepted  A2 A5
 tess_parquet_group_rows                  constant
 tess_parquet_group_ruled_out             accepted  A2 A4 A5
+tess_parquet_group_start                 accepted  A2
+tess_parquet_group_test_forget           constant
+tess_parquet_group_text                  batch     A4
+tess_parquet_group_text_size             accepted  A2 A4 A5
+tess_parquet_group_values                accepted  A2 A5
 tess_parquet_hold_free                   accepted  A2
 tess_parquet_like_checked                constant  A4
 tess_parquet_merger_finish               accepted  A2

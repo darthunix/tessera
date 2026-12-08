@@ -262,6 +262,12 @@ impl GroupReader {
         Ok(())
     }
 
+    /// Leaves the reader aimed at no group, as a call that failed does:
+    /// for the C entries, after a panic they caught.
+    pub(crate) fn fail(&mut self) {
+        self.aimed = None;
+    }
+
     /// Leaves the reader aimed at no group where `result` failed.
     fn failed<T>(&mut self, result: Result<T>) -> Result<T> {
         if result.is_err() {
