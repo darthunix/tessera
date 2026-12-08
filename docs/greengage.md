@@ -74,3 +74,14 @@ suites recreate the database `contrib_regression`, create the extension
   Tessera's reader of AO blocks and by the core's scan, with the same
   rows;
 - `orca`: the default of `tessera.enable` and the refusal of GPORCA.
+
+## In CI
+
+The job `greengage` runs these suites at the commit of 7.x that
+`.github/greengage.env` names, in the public image of Greengage's CI
+for that commit, whose core has assertions. In a container of it the
+modules are built with warnings as errors, once with the release
+kernels and once with the debug ones, and the suites run on a demo
+cluster of three primaries without mirrors, in the locale
+`en_US.UTF-8`, with Tessera preloaded. A failed run keeps the
+differences and the servers' logs as an artifact.

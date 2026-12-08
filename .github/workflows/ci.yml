@@ -3,7 +3,9 @@
 # NEON kernels), each required to run its vector set, and the PostgreSQL modules
 # with every regression suite against the revisions in postgres.env, with the
 # release kernels library and, on Linux, also with the debug one, whose
-# overflow checks and debug assertions the suites then exercise.
+# overflow checks and debug assertions the suites then exercise. The
+# modules on Greengage 7, at the commit in greengage.env, run its own
+# suites on a demo cluster in the image of Greengage's CI.
 # The loom model of the hash table runs as a job of its own, and so does
 # the check of openspec/ against the repository.
 # Performance is measured locally (crates/tessera-capi/benches, bench/pg).
@@ -1078,3 +1080,84 @@ jobs:
           # A failed assertion or a signal, with the trace that follows it.
           grep -n -A30 -E 'TRAP:|terminated by signal' test/log/postmaster.log 2>/dev/null | head -300 || true
           tail -n 50 test/log/postmaster.log 2>/dev/null || true
+
+  # Tessera on Greengage 7 (docs/greengage.md), in the image of
+  # Greengage's CI for the commit greengage.env names: the modules built
+  # against its core, which has assertions, with the release kernels and
+  # with the debug ones, a demo cluster of three primaries without
+  # mirrors with Tessera preloaded, and the suites of test/greengage. The
+  # image's Ubuntu is the runner's, so the workspace, the Rust cache and
+  # the toolchain serve inside it at the runner's paths.
+  greengage:
+    name: Greengage 7 (ubuntu-24.04, ${{ matrix.rust_profile }} kernels)
+    strategy:
+      fail-fast: false
+      matrix:
+        rust_profile: [release, debug]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # A command as gpadmin, in its login shell (greengage-container.sh).
+      GPADMIN: docker exec greengage sudo -i -u gpadmin
+      MAKE_FLAGS: COPT=-Werror RUST_PROFILE=${{ matrix.rust_profile }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      # A cache a profile: the profile reaches make on its command line,
+      # which the cache's key does not see.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust_profile }}
+      # The semaphores gpstart needs, as Greengage's own CI gives them.
+      - name: A container of Greengage's image
+        run: |
+          . .github/greengage.env
+          image=ghcr.io/greengagedb/greengage/ggdb7_ubuntu24.04:$GREENGAGE_7
+          docker pull -q "$image"
+          docker run -d --name greengage \
+            --sysctl 'kernel.sem=500 1024000 200 4096' \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            -v "$HOME/.cargo:$HOME/.cargo" \
+            -v "$HOME/.rustup:$HOME/.rustup" \
+            "$image" sleep infinity
+          docker exec -u root \
+            -e DEV_UID="$(id -u)" -e DEV_GID="$(id -g)" \
+            -e CARGO_HOME="$HOME/.cargo" -e RUSTUP_HOME="$HOME/.rustup" \
+            -e WORKSPACE="$GITHUB_WORKSPACE" \
+            greengage "$GITHUB_WORKSPACE/.github/scripts/greengage-container.sh"
+          df -h /
+      - name: Build and install Tessera
+        run: |
+          $GPADMIN pg_config --configure
+          $GPADMIN make $MAKE_FLAGS
+          $GPADMIN make install $MAKE_FLAGS
+      - name: A demo cluster with Tessera preloaded
+        run: |
+          $GPADMIN make -C /home/gpadmin/gpdb_src/gpAux/gpdemo create-demo-cluster WITH_MIRRORS=false
+          $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+          $GPADMIN gpstop -ar
+          $GPADMIN gpconfig -s shared_preload_libraries
+      - name: Suites of test/greengage
+        run: $GPADMIN make installcheck $MAKE_FLAGS
+      - name: Differences and the servers' logs
+        if: failure()
+        run: |
+          cat test/greengage/regression.diffs 2>/dev/null || true
+          # A failed assertion, which Greengage reports as an unexpected
+          # internal error, a PANIC or a signal, on the coordinator or on a
+          # segment, with the trace that follows it.
+          docker exec greengage bash -c 'grep -n -A30 -E "Unexpected internal error|FailedAssertion|TRAP:|PANIC|terminated by signal" /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/*/*/log/* | head -300' || true
+          # The servers' logs, and the logs of the cluster's tools: those
+          # of gpinitsystem are in datadirs/gpAdminLogs.
+          docker exec greengage bash -c 'cd /home/gpadmin && tar -czf - gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/*/*/log' > greengage-logs.tar.gz || true
+      - name: The suites' results and the servers' logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: greengage-${{ matrix.rust_profile }}
+          path: |
+            test/greengage/regression.diffs
+            test/greengage/results
+            greengage-logs.tar.gz
+          if-no-files-found: ignore

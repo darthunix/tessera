@@ -88,7 +88,9 @@ damages through them what a node reads back from its files, and on a
 build without them it passes having checked nothing. CI runs the suites
 on PostgreSQL 19 and 18 as well, at the revisions `.github/postgres.env`
 names: a change that reads an interface of the core runs them on 19 and
-18 before pushing.
+18 before pushing. On Greengage 7, at the commit `.github/greengage.env`
+names, CI runs the suites of `test/greengage`
+([docs/greengage.md](docs/greengage.md#in-ci)).
 
 ```sh
 make rust-check                  # format, Clippy, debug and release tests
