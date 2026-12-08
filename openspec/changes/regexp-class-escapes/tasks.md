@@ -450,7 +450,7 @@
 
 ## 3. The count
 
-- [ ] 3.1 The design's measurement plan on an idle machine, after the
+- [x] 3.1 The design's measurement plan on an idle machine, after the
       maintainer's word, on PostgreSQL 19rc2 built for release with ICU
       and pg_pmu: the stand's `datlocprovider`, `datcollate` and
       `datctype` written into the record; `tessera-bench --base <the
