@@ -996,8 +996,7 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- a row, with values made from the bytes. The scans make no value of s,
 -- for a FILTER alone too: the values decoded are those of i.
 -- regexp_replace among the pieces: query 29's key, a pattern of letters
--- and digits, and \d, which the crate pg-regex refuses and the core's
--- function computes, and its forms with g, with a start, with a start and
+-- and digits, and \d, and its forms with g, with a start, with a start and
 -- a count and with flags too, a count of 0 replacing every match, over
 -- the entries of the cache they share with regexp_replace(text, text,
 -- text); the filters ~, !~ and regexp_like among the
@@ -1010,7 +1009,10 @@ SELECT explain_lines('ANALYZE', 'SELECT count(DISTINCT v), sum(i) FROM t_bytes_p
 -- constant, of each group of a pattern; without regard to case, under
 -- the database's collation, ~*, !~*, regexp_like and regexp_match with i,
 -- the latter's subscript, and regexp_replace with i and gi, of patterns
--- in capitals with É; with tessera.regexp_compile_rows
+-- in capitals with É; the classes \d, \w, \s, \W, [[:alpha:]],
+-- [[:digit:]] and [[:upper:]] in a piece of regexp_replace, of substring
+-- and of a subscript, in the predicates, also without regard to case, and
+-- in an array of regexp_match; with tessera.regexp_compile_rows
 -- at 1 and each pattern computed first over a table of one row, so that
 -- the crate computes the file's rows, the filters', the matches' and the
 -- pieces' among them.
@@ -1035,6 +1037,12 @@ FROM regexp_warm;
 SELECT count(*) FROM (SELECT regexp_match(u, '^([SÉ])([0-9]+)$', 'i'), regexp_replace(u, '[A-ZÉ]', '_', 'gi'),
                              regexp_replace(u, '(S|É)([0-9]+)', '\2-\1', 'i'), count(*)
                       FROM regexp_warm GROUP BY 1, 2, 3) AS q;
+SELECT count(*) FROM (SELECT regexp_replace(u, '[[:alpha:]]+', '<\&>'), substring(u FROM '\d+'),
+                             regexp_match(u, '^(\w)(\d+)$'), count(*)
+                      FROM regexp_warm GROUP BY 1, 2, 3) AS q;
+SELECT count(*) FILTER (WHERE u ~ '^[[:alpha:]]\d$'), count(*) FILTER (WHERE u !~ '\s|\W'),
+       count(*) FILTER (WHERE regexp_like(u, '^[^[:digit:]]')), count(*) FILTER (WHERE u ~* '^[[:upper:]]1')
+FROM regexp_warm;
 -- The crate computed rows of the files: its count of rows grew, for a
 -- filter alone, for regexp_match alone, for substring alone and for the
 -- subscript alone too.
@@ -1090,6 +1098,8 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('piece', 'regexp_replace(s, ''[A-ZÉ]'', ''_'', ''gi'')'),
              ('piece', 'regexp_replace(s, ''(S|É)([0-9]+)'', ''\2-\1'', ''i'')'),
              ('piece', '(regexp_match(s, ''^([SÉ])([0-9]+)$'', ''i''))[2]'),
+             ('piece', 'regexp_replace(s, ''[[:alpha:]]+'', ''<\&>'')'), ('piece', 'substring(s FROM ''\d+'')'),
+             ('piece', '(regexp_match(s, ''^(\w)(\d+)$''))[2]'),
              ('predicate', 's LIKE ''s1%'''), ('predicate', 's NOT LIKE ''%é%'''),
              ('predicate', 'starts_with(s, ''s1'')'), ('predicate', 's = ''s3'''),
              ('predicate', 's <> ''s3'''), ('predicate', 's IN (''s1'', ''é2'', '''')'),
@@ -1099,6 +1109,9 @@ FROM (VALUES ('t_bytes_plain'), ('t_bytes_dict')) t(tbl),
              ('predicate', 'regexp_like(s, ''^s(1)?[0-9]$'')'),
              ('predicate', 's ~* ''(S|É)1|É4'''), ('predicate', 's !~* ''É[0-4]$'''),
              ('predicate', 'regexp_like(s, ''^S(1)?[0-9]$'', ''i'')'),
+             ('predicate', 's ~ ''^[[:alpha:]]\d$'''), ('predicate', 's !~ ''\s|\W'''),
+             ('predicate', 'regexp_like(s, ''^[^[:digit:]]'')'), ('predicate', 's ~* ''^[[:upper:]]1'''),
+             ('array', 'regexp_match(s, ''^(\w)(\d+)$'')'),
              ('array', 'regexp_match(s, ''^([SÉ])([0-9]+)$'', ''i'')'),
              ('array', 'regexp_match(s, ''^([sé])([0-9]+)$'')'),
              ('array', 'regexp_match(s, ''é([0-4])'')'), ('array', 'regexp_match(s, ''[0-9]'')')) x(kind, e)

@@ -2988,6 +2988,141 @@ SELECT types_ci_same(ARRAY['"default"', 'types_lc', 'types_tr'], ARRAY[
  types_tr: same
 (3 rows)
 
+-- spec: regexp-functions/Filters, matches and replacements with classes
+-- spec: regexp-functions/Classes without regard to case
+-- spec: regexp-functions/Classes under the default and libc
+-- Classes of characters in batches over Datum values, Tessera on against
+-- off, over the 3000 rows with URLs, whose rows of no URL hold instead
+-- words between runs of white space, digits, signs and the characters
+-- that the classes and the providers tell apart: Ǆ, ǅ, ǆ, ª, º, ², Ⅷ, ٣,
+-- 𝟘, é, É, U+00A0, U+0085, U+3000, €, — and 中, past U+07FF and of four
+-- bytes among them; NULL rows, empty strings and the long compressed
+-- value. Each query is computed first over the same rows, so that the
+-- crate computes the rows of its second run, which a build with
+-- assertions compares with the core's function under the call's
+-- collation a row at a time. The filters ~, !~ and regexp_like,
+-- regexp_match and its subscript, substring, and regexp_replace without
+-- flags and with g, a start and a count, of each class escape and its
+-- complement, named classes, bracket expressions of classes and
+-- characters, with ^ too, and groups, under "C", "POSIX", ucs_basic,
+-- pg_c_utf8, pg_unicode_fast and "und-x-icu"; ~*, !~*, regexp_like with
+-- i, regexp_match with i and regexp_replace with i and gi, of
+-- [[:upper:]], [[:lower:]], [^[:upper:]], [[:upper:]x] and \w beside
+-- letters, over letters of both cases and ǅ, of title case, under "C",
+-- pg_c_utf8 and "und-x-icu"; and ~ and regexp_replace with g of \s+, \w+
+-- and [[:punct:]] under the database's default collation and types_lc,
+-- the collation of libc for a language. The crate's count of rows grows
+-- over each query under "C" and pg_c_utf8, the same on every machine
+-- and release.
+CREATE TABLE types_re_classes AS
+SELECT id, CASE WHEN id % 11 = 3
+                THEN (ARRAY[' Ǆa  ǅb ǆc ', 'ª Ⅷ º²', '٣ 𝟘 12_ab', E'a\u00A0b\u3000c\u0085d\te',
+                            'Привет,  Мир! 中文', '€5,00 — x.y-z_w', '  Été  ÉTÉ'])[id % 7 + 1] || ' ' || id
+                ELSE u END AS u
+FROM types_re;
+ANALYZE types_re_classes;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re_classes WHERE u COLLATE pg_c_utf8 ~ '^\w+://' AND regexp_like(u COLLATE pg_c_utf8, '\s\S+\s');
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
+ Custom Scan (TessFilter) on types_re_classes
+   Batch Filter: (((u)::text ~ '^\w+://'::text) AND regexp_like((u)::text, '\s\S+\s'::text))
+   ->  Custom Scan (TessHeapScan) on types_re_classes
+(3 rows)
+
+EXPLAIN (COSTS OFF) SELECT regexp_match(u COLLATE pg_c_utf8, '(\d+)\D*$') AS k, regexp_replace(u COLLATE pg_c_utf8, '\s+', ' ') AS r, count(*) FROM types_re_classes GROUP BY 1, 2;
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Group Key: regexp_match((u)::text, '(\d+)\D*$'::text), regexp_replace((u)::text, '\s+'::text, ' '::text)
+   ->  Custom Scan (TessHeapScan) on types_re_classes
+(3 rows)
+
+CREATE FUNCTION types_class_queries() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '^\w+://'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s !~ '\d'$q$,
+    $q$SELECT id FROM types_re_classes WHERE regexp_like(u COLLATE %1$s, '\s\S+\s')$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '^\D+$'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '[[:upper:]][[:lower:]]+'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s !~ '[^[:alnum:]][[:digit:]]+$'$q$,
+    $q$SELECT id FROM types_re_classes WHERE regexp_like(u COLLATE %1$s, '[[:space:][:punct:]]\W')$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '^[^\s]+$'$q$,
+    $q$SELECT regexp_match(u COLLATE %1$s, '^(\w+)://(?:www\.)?[^/]+/(\w+)') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT (regexp_match(u COLLATE %1$s, '(\d+)\D*$'))[1] AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT substring(u COLLATE %1$s FROM '[[:alpha:]]+') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_match(u COLLATE %1$s, '^[^[:alpha:]]*([[:upper:]][[:lower:]]+)') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\s+', ' ') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\d+', '#', 'g') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '[^\w]', '_', 'g') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\W+', '-', 3, 2) AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '[\w.-]+', '<\&>', 'g') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '[[:punct:][:space:]]+', '', 1, 0) AS k, count(*) FROM types_re_classes GROUP BY 1$q$] $f$;
+SELECT types_ci_same(ARRAY['"C"', 'pg_c_utf8'], types_class_queries(), true);
+         types_ci_same         
+-------------------------------
+ "C": same, by the crate
+ pg_c_utf8: same, by the crate
+(2 rows)
+
+SELECT types_ci_same(ARRAY['"POSIX"', 'ucs_basic', 'pg_unicode_fast', '"und-x-icu"'], types_class_queries(), false);
+     types_ci_same     
+-----------------------
+ "POSIX": same
+ ucs_basic: same
+ pg_unicode_fast: same
+ "und-x-icu": same
+(4 rows)
+
+-- \S, [[:graph:]], [[:print:]] and [[:word:]] each alone in a query, so
+-- that the crate's count of rows shows the step finds each in the pattern.
+SELECT types_ci_same(ARRAY['"C"', 'pg_c_utf8'], ARRAY[
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '^\S+$'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '^[[:graph:]]+$'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s !~ '^[[:print:]]+$'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '[[:word:]]+://'$q$], true);
+         types_ci_same         
+-------------------------------
+ "C": same, by the crate
+ pg_c_utf8: same, by the crate
+(2 rows)
+
+SELECT types_ci_same(ARRAY['"C"', 'pg_c_utf8'], ARRAY[
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~* '[[:upper:]] [[:upper:]]'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s !~* '[[:lower:]]'$q$,
+    $q$SELECT id FROM types_re_classes WHERE regexp_like(u COLLATE %1$s, '^[^[:upper:]]+$', 'i')$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~* '[[:upper:]x]B'$q$,
+    $q$SELECT regexp_match(u COLLATE %1$s, '^(\w+)://WWW\.(\w+)', 'i') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '[[:upper:]]+', '#', 'gi') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, 'ǅ\w|[[:lower:]]É', '<\&>', 'i') AS k, count(*) FROM types_re_classes GROUP BY 1$q$], true);
+         types_ci_same         
+-------------------------------
+ "C": same, by the crate
+ pg_c_utf8: same, by the crate
+(2 rows)
+
+SELECT types_ci_same(ARRAY['"und-x-icu"'], ARRAY[
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~* '[[:upper:]] [[:upper:]]'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s !~* '[[:lower:]]'$q$,
+    $q$SELECT id FROM types_re_classes WHERE regexp_like(u COLLATE %1$s, '^[^[:upper:]]+$', 'i')$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '[[:upper:]]+', '#', 'gi') AS k, count(*) FROM types_re_classes GROUP BY 1$q$], false);
+   types_ci_same   
+-------------------
+ "und-x-icu": same
+(1 row)
+
+SELECT types_ci_same(ARRAY['"default"', 'types_lc'], ARRAY[
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '\s+'$q$,
+    $q$SELECT id FROM types_re_classes WHERE u COLLATE %1$s ~ '[[:punct:]]'$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\w+', '<\&>', 'g') AS k, count(*) FROM types_re_classes GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\s+|[[:punct:]]', '', 'g') AS k, count(*) FROM types_re_classes GROUP BY 1$q$], false);
+  types_ci_same  
+-----------------
+ "default": same
+ types_lc: same
+(2 rows)
+
+DROP FUNCTION types_class_queries();
+DROP TABLE types_re_classes;
 DROP FUNCTION types_ci_same(text[], text[], bool);
 DROP FUNCTION types_ci_filters();
 DROP COLLATION types_lc;

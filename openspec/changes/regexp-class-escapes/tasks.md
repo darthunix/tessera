@@ -302,7 +302,7 @@
       EXTRA_REGRESS_OPTS="--temp-instance=$PWD/test/tmp_check"` on
       PostgreSQL master with assertions, the suites unchanged;
       `.github/scripts/check-specs.sh`; the mutants of the diff
-- [ ] 2.8 The classes in `kernels/regexp.c`: the builder of the
+- [x] 2.8 The classes in `kernels/regexp.c`: the builder of the
       characters of a class under the entry's collation, beside the
       table of cases, the one place that reaches a collation's rules:
       every scalar value but U+0000 and the surrogates, or U+0001 to
