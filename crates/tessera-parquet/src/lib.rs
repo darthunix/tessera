@@ -31,6 +31,7 @@ mod pages;
 mod reader;
 pub mod snappy;
 mod stats;
+mod values;
 pub mod write;
 
 #[cfg(any(test, feature = "test-files"))]
