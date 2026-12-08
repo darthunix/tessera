@@ -2,6 +2,10 @@
 
 #include "fmgr.h"
 #include "utils/guc.h"
+#if TESS_MPP
+#include "cdb/cdbvars.h"
+#include "optimizer/planner.h"
+#endif
 
 #include "tessera/runtime.h"
 
@@ -11,6 +15,35 @@
 PG_MODULE_MAGIC_EXT(.name = "tessera_nodes", .version = TESS_VERSION);
 
 PGDLLEXPORT void _PG_init(void);
+
+#if TESS_MPP
+static planner_hook_type previous_planner_hook = NULL;
+
+/*
+ * With optimizer on, the family's coordinator gives a query to GPORCA,
+ * which calls none of the path hooks that add Tessera's paths: the two
+ * settings together are refused, not left to do nothing. The test is the
+ * one standard_planner makes before it calls GPORCA, so a query the core
+ * keeps from GPORCA, such as a parallel retrieve cursor's, is planned. A
+ * query GPORCA hands back to the PostgreSQL planner is refused all the
+ * same: which ones it does is GPORCA's to decide.
+ */
+static PlannedStmt *
+refuse_orca_planner(Query *parse, int cursorOptions, ParamListInfo boundParams)
+{
+	if (tess_enabled() && optimizer && Gp_role == GP_ROLE_DISPATCH && IS_QUERY_DISPATCHER() &&
+		(cursorOptions & CURSOR_OPT_SKIP_FOREIGN_PARTITIONS) == 0 &&
+		(cursorOptions & CURSOR_OPT_PARALLEL_RETRIEVE) == 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("tessera.enable conflicts with optimizer"),
+				 errdetail("Tessera adds its nodes to the plans of the PostgreSQL planner only."),
+				 errhint("Set optimizer to off to run Tessera, or tessera.enable to off to plan with GPORCA.")));
+	return previous_planner_hook != NULL ?
+		previous_planner_hook(parse, cursorOptions, boundParams) :
+		standard_planner(parse, cursorOptions, boundParams);
+}
+#endif
 
 double		tess_scan_cost_factor = 0.9;
 double		tess_agg_key_share = 0.25;
@@ -131,6 +164,10 @@ _PG_init(void)
 	 */
 	api->nodes->add(&tess_limit_node);
 	tess_limit_planner_init();
+#if TESS_MPP
+	previous_planner_hook = planner_hook;
+	planner_hook = refuse_orca_planner;
+#endif
 	DefineCustomRealVariable("tessera.join_bloom_ratio",
 							 "Share of probe rows with a pair below which a hash join builds a Bloom filter.",
 							 "After its first probe rows a join builds a Bloom filter of its keys when "

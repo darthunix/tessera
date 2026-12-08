@@ -11,7 +11,11 @@ PG_MODULE_MAGIC_EXT(.name = "tessera", .version = TESS_VERSION);
 
 PGDLLEXPORT void _PG_init(void);
 
-static bool tess_enable = true;
+/*
+ * Off by default in the Greenplum family, whose default planner is GPORCA:
+ * tessera_nodes refuses the two together.
+ */
+static bool tess_enable = !TESS_MPP;
 
 static const TessSettings tess_settings = {
 	TESS_ABI_INITIALIZER(TESS_SETTINGS_ABI_VERSION, TessSettings),
@@ -55,7 +59,7 @@ _PG_init(void)
 	 */
 	DefineCustomBoolVariable("tessera.enable",
 							 "Adds Tessera batch paths to query plans.",
-							 NULL, &tess_enable, true, PGC_USERSET, GUC_EXPLAIN | TESS_GUC_SYNC,
+							 NULL, &tess_enable, !TESS_MPP, PGC_USERSET, GUC_EXPLAIN | TESS_GUC_SYNC,
 							 NULL, NULL, NULL);
 	rendezvous = find_rendezvous_variable(TESS_API_RENDEZVOUS);
 	if (*rendezvous != NULL && *rendezvous != &tess_api)
