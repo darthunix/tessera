@@ -53,6 +53,26 @@
 //! the corpus's collations the table for the characters of the worlds of
 //! case is the cases the corpus derives; and a collation of ICU but the
 //! root is refused, the default of a database of ICU's `lt` among them.
+//! Then it keeps the gate of the crate's classes of Unicode, its test
+//! `the_classes_of_unicode`. It writes to `target/pg-regex-check/`, as
+//! `classes` does, the classes of `C`, `pg_c_utf8`, `pg_unicode_fast`, of
+//! `und-x-icu` where the server has ICU, and of the collation of libc it
+//! is given, each file of the collation asked; under the first four, the
+//! corpus's, those classes among the characters of the worlds of classes
+//! must be the classes the corpus derives among them. It compiles the
+//! test's patterns by the classes of each but `C`, with their groups and
+//! as filters, but the class of words cut in seven, which no pattern
+//! writes. Under `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, against
+//! the test's file of the collation in `crates/pg-regex/tests/data/`: a
+//! pattern taken or refused otherwise than the test pins fails the run
+//! where the server's classes are the file's; classes other than the
+//! file's fail it where the server's version of Unicode is the file's,
+//! the builtin provider's for its two and ICU's for `und-x-icu`; and
+//! where the versions differ the run only reports the patterns taken or
+//! refused otherwise than pinned. Under the collation of libc it only
+//! reports those taken or refused otherwise than under the builtin
+//! provider. Where it only reports and `GITHUB_ACTIONS` is set, it also
+//! prints its line as a warning of CI, `::warning::`, a line a collation.
 //!
 //! `cargo pg-regex-check cases <file> --collation <name>` starts the same
 //! cluster and writes to the file the lower and the upper case of the
@@ -104,6 +124,16 @@
 //! patterns without regard to case by `Regex::with_options` and the table
 //! a run of `cases` wrote to the file, which is read before any count;
 //! a pattern with a character the table lacks is refused.
+//!
+//! `count --classes <file>`, beside each mode of `count` and beside
+//! `--cases`, compiles the patterns by `Regex::with_options` and the
+//! classes of a collation that a run of `classes` wrote to the file,
+//! which is read before any count. A file in any form but the one
+//! `classes` writes, its nine classes in their order, each ascending and
+//! apart, is refused, and so are `--cases` and `--classes` of two
+//! collations. `cargo pg-regex-check classes k.txt --collation
+//! pg_unicode_fast`, then `sudo -n target/release/pg-regex-check count
+//! --lines --classes k.txt --pattern '\w+' u.txt`.
 //!
 //! `count --lines <file>` reads the strings from a file, one a line,
 //! instead of a Parquet column. A line is its bytes up to `\n`, as they
@@ -162,8 +192,13 @@
 //! `--filter` the pattern alone without its groups, the medians of 21
 //! compilings after one, with no file: the default set, with the pattern
 //! of the family `regexp` of `bench/pg` whose forms take turns, or the
-//! patterns of `--pattern`. Run it as the count of calls, `sudo -n
-//! target/release/pg-regex-check count --compile`.
+//! patterns of `--pattern`. Each says what compiling gives: the memory
+//! the compiled pattern holds, by `Regex::memory_usage`, or the crate's
+//! refusal, whose compiling is counted too. With `--classes`, each
+//! pattern's lines come after those of the step's first try before it,
+//! with no class given, which takes a pattern that names no class of the
+//! collation and refuses at once one that does. Run it as the count of
+//! calls, `sudo -n target/release/pg-regex-check count --compile`.
 //!
 //! `count --copy <bytes>` counts the cycles and instructions of zeroing a
 //! buffer of that many bytes allocated anew, as Tessera zeroes the buffer
@@ -178,6 +213,9 @@ mod compare;
 mod corpus;
 mod count;
 mod forms;
+// The gate's pins, which the crate's test keeps.
+#[path = "../../../crates/pg-regex/tests/support/gate.rs"]
+mod gate;
 mod hand;
 
 use std::num::NonZeroUsize;
@@ -282,6 +320,10 @@ enum Command {
         /// cases in this file, which `cases` wrote.
         #[arg(long, value_name = "FILE", conflicts_with = "copy")]
         cases: Option<PathBuf>,
+        /// Compile the patterns by the classes of a collation in this
+        /// file, which `classes` wrote.
+        #[arg(long, value_name = "FILE", conflicts_with = "copy")]
+        classes: Option<PathBuf>,
         /// The crate's own count of steps instead of the counters, in a
         /// build with `--features steps`.
         #[arg(long)]
@@ -423,11 +465,14 @@ fn main() -> Result<()> {
                 let label = icu_locale
                     .as_ref()
                     .map_or("C".into(), |icu| format!("ICU {icu}"));
+                compare::gate(&mut client, None, &label)?;
                 return compare::run(&mut client, &bounds, "default", &label);
             };
+            let label = format!("libc {locale}");
             match libc_collation(&mut client, locale) {
                 Ok(collation) => {
-                    compare::run(&mut client, &bounds, collation, &format!("libc {locale}"))
+                    compare::gate(&mut client, Some(collation), &label)?;
+                    compare::run(&mut client, &bounds, collation, &label)
                 }
                 Err(error)
                     if missing_locale(&error) && std::env::var_os("GITHUB_ACTIONS").is_none() =>
@@ -462,6 +507,7 @@ fn main() -> Result<()> {
             replacement,
             filter,
             cases,
+            classes,
             steps,
             compile,
             every,
@@ -475,6 +521,16 @@ fn main() -> Result<()> {
                 Some((collation, rows)) => Some((collation.as_str(), cases::cases(rows)?)),
                 None => None,
             };
+            let named = classes.as_deref().map(classes::read).transpose()?;
+            let classes = match &named {
+                Some(file) => Some((file.collation.as_str(), classes::given(&file.classes)?)),
+                None => None,
+            };
+            if let (Some((cased, _)), Some((classed, _))) = (cases, classes)
+                && cased != classed
+            {
+                bail!("the cases are of the collation {cased}, the classes of {classed}");
+            }
             if patterns.is_empty() {
                 patterns = count::PATTERNS
                     .iter()
@@ -489,6 +545,7 @@ fn main() -> Result<()> {
                 every,
                 budget,
                 cases,
+                classes,
             };
             // The file is there unless `--compile` or `--copy` is, which
             // take none.
@@ -502,9 +559,7 @@ fn main() -> Result<()> {
                     steps,
                 ),
                 (None, Some(size)) => count::copy(size.get()),
-                (None, None) => {
-                    count::compile(&patterns, (!filter).then_some(replacement.as_str()), cases)
-                }
+                (None, None) => count::compile(&patterns, &calls),
             }
         }
     }
@@ -640,6 +695,94 @@ mod tests {
             &["classes", "c.txt"][..],
             &["classes", "--collation", "C"],
             &["classes", "c.txt", "--collation", "C", "--pattern", "a"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    /// `--classes` parses beside each mode of `count`, the calls, `--lines`,
+    /// `--filter`, `--every`, `--start`, `--steps` and `--compile`, and
+    /// beside `--cases`, into the file it names; not with `--copy`, nor
+    /// without its file.
+    #[test]
+    fn the_combinations_of_classes() {
+        for args in [
+            &["count", "--classes", "k.txt", "u.parquet"][..],
+            &["count", "--classes", "k.txt", "--lines", "u.txt"],
+            &[
+                "count",
+                "--classes",
+                "k.txt",
+                "--filter",
+                "--lines",
+                "u.txt",
+            ],
+            &[
+                "count",
+                "--classes",
+                "k.txt",
+                "--every",
+                "--start",
+                "3",
+                "u.parquet",
+            ],
+            &[
+                "count",
+                "--classes",
+                "k.txt",
+                "--start",
+                "3",
+                "--lines",
+                "u.txt",
+            ],
+            &[
+                "count",
+                "--classes",
+                "k.txt",
+                "--steps",
+                "--budget",
+                "125506000",
+                "--lines",
+                "u.txt",
+            ],
+            &["count", "--classes", "k.txt", "--compile"],
+            &["count", "--classes", "k.txt", "--filter", "--compile"],
+        ] {
+            assert!(parse(args).is_ok(), "{args:?}");
+        }
+        let Command::Count {
+            classes,
+            cases,
+            compile,
+            filter,
+            ..
+        } = parse(&[
+            "count",
+            "--classes",
+            "k.txt",
+            "--cases",
+            "c.txt",
+            "--filter",
+            "--compile",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("not count");
+        };
+        assert_eq!(
+            (classes, cases, compile, filter),
+            (
+                Some(PathBuf::from("k.txt")),
+                Some(PathBuf::from("c.txt")),
+                true,
+                true
+            )
+        );
+        for args in [
+            &["count", "--classes", "k.txt", "--copy", "10"][..],
+            &["count", "--classes"],
+            &["count", "--compile", "--classes"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }

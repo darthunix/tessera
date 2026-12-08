@@ -1074,14 +1074,22 @@ guards.
 - **The live comparison** draws classes among the atoms of half its
   patterns, with the classes derived among the characters it compares,
   under the C locale, and every night under ICU's `en-US` and libc's
-  `en_US.UTF-8` and `tr_TR.UTF-8`. Before its draws it compiles the
-  patterns of the gate by the complete classes of `pg_c_utf8` and
-  `pg_unicode_fast`, of `und-x-icu` where the server has ICU, and of
-  the libc collation it is given, the classes of each release where the
-  gate's test keeps those of master, and fails where one is taken or
-  refused otherwise than the gate's test pins, a libc collation's
-  outcome reported beside: the gate kept as a check on each release and
-  every night.
+  `en_US.UTF-8` and `tr_TR.UTF-8`. Before its draws it writes the
+  complete classes of `C`, `pg_c_utf8` and `pg_unicode_fast`, of
+  `und-x-icu` where the server has ICU, and of the libc collation it is
+  given, the classes of each release where the gate's test keeps those
+  of master. Those of the corpus's four collations, among the
+  characters of the worlds of classes, must be the classes the corpus
+  derives. It compiles the patterns of the gate by the classes of each
+  but `C`. Under the three collations the test pins, it fails where one
+  is taken or refused otherwise than pinned and the server's classes
+  are those of the test's files, and where the classes differ from the
+  files' under the files' version of Unicode, the builtin provider's or
+  ICU's. So the pins are enforced where the core's Unicode, or ICU's,
+  equals the files'; elsewhere it reports, as under another version of
+  Unicode. A libc collation's outcome is reported beside the builtin
+  provider's. A run of CI shows each report as a warning: the gate kept
+  as a check on each release and every night.
 - **The model and the property tests** draw patterns with classes,
   with the classes of `C` and with classes drawn as ranges over the
   characters of the drawn strings, with regard to case and without it.

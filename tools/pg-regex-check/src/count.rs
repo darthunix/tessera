@@ -12,7 +12,8 @@
 //! `steps`, it gives the crate's own count of steps instead, which needs
 //! no counters, of a filter's match alone too. With `--cases`, the
 //! patterns are compiled without regard to case by a file of cases that
-//! `cases` wrote. With `--every`, every match of each string from a start
+//! `cases` wrote, and with `--classes` by a file of classes that
+//! `classes` wrote. With `--every`, every match of each string from a start
 //! is counted instead of the first, by the two passes of
 //! `Replacement::replace_every`, one that sizes and one that writes. With
 //! `--budget`, each call over a batch takes a budget of the crate's
@@ -21,7 +22,9 @@
 //! a batch took. With `--compile`, the cycles and instructions of
 //! compiling each pattern and the replacement as Tessera compiles them,
 //! or with `--filter` the pattern alone without its groups, which needs
-//! no file; with `--copy`, those of zeroing a buffer and of
+//! no file, with the memory the compiled pattern holds or the crate's
+//! refusal, and with `--classes` the step's first try before it, with no
+//! class given; with `--copy`, those of zeroing a buffer and of
 //! copying one, which needs none either.
 
 use std::fs::File;
@@ -35,7 +38,7 @@ use arrow_array::Array;
 use arrow_array::cast::AsArray;
 use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::{ArrowReaderOptions, ParquetRecordBatchReaderBuilder};
-use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Classes, Options, Regex, Replacement};
 use pmu::{Counters, Reading};
 
 /// The patterns counted by default: Q29's; its start alone; a class
@@ -196,21 +199,29 @@ fn lines(path: &Path, rows: usize, started: Instant) -> Result<Strings> {
 }
 
 /// How Tessera compiles a pattern for `regexp_replace`, with its groups,
-/// or with `filter` for a filter, `~` or `regexp_like`, without them; and
-/// with `cases` without regard to case by them.
-fn options(filter: bool, cases: Option<Cases<'_>>) -> Options<'_> {
+/// or with `filter` for a filter, `~` or `regexp_like`, without them;
+/// with `cases` without regard to case by them; and with `classes` by
+/// the classes of a collation.
+fn options<'a>(
+    filter: bool,
+    cases: Option<Cases<'a>>,
+    classes: Option<Classes<'a>>,
+) -> Options<'a> {
     let options = Options::new().without_groups(filter);
-    match cases {
+    let options = match cases {
         Some(cases) => options.case_insensitive(cases),
+        None => options,
+    };
+    match classes {
+        Some(classes) => options.classes(classes),
         None => options,
     }
 }
 
-/// `pattern` compiled as [`options`] say. A pattern the crate refuses so
+/// `pattern` compiled as `options` say. A pattern the crate refuses so
 /// is an error.
-fn regex(pattern: &str, filter: bool, cases: Option<Cases<'_>>) -> Result<Regex> {
-    Regex::with_options(pattern, options(filter, cases))
-        .with_context(|| format!("the crate refuses {pattern:?}"))
+fn regex(pattern: &str, options: Options<'_>) -> Result<Regex> {
+    Regex::with_options(pattern, options).with_context(|| format!("the crate refuses {pattern:?}"))
 }
 
 /// The strings of a part of the split.
@@ -284,6 +295,9 @@ pub struct Calls<'a> {
     /// Without regard to case: the collation and its cases, by which the
     /// patterns are compiled; with regard to case without them.
     pub cases: Option<(&'a str, Cases<'a>)>,
+    /// The collation and its classes, by which the patterns are compiled;
+    /// with no class given without them.
+    pub classes: Option<(&'a str, Classes<'a>)>,
 }
 
 impl Calls<'_> {
@@ -297,15 +311,46 @@ impl Calls<'_> {
         let budget = self.budget.map_or(", no budget".into(), |budget| {
             format!(", a call's budget of {budget} steps")
         });
+        format!("{every}{budget}{}", self.reading())
+    }
+
+    /// The words that say how the patterns are read: without regard to
+    /// case, and by the classes of a collation.
+    fn reading(&self) -> String {
         let case = self.cases.map_or(String::new(), |(collation, _)| {
             format!(", without regard to case under {collation}")
         });
-        format!("{every}{budget}{case}")
+        let classes = self.classes.map_or(String::new(), |(collation, _)| {
+            format!(", by the classes of {collation}")
+        });
+        format!("{case}{classes}")
     }
 
     /// The cases the patterns are compiled by, none with regard to case.
     fn cases(&self) -> Option<Cases<'_>> {
         self.cases.map(|(_, cases)| cases)
+    }
+
+    /// How the patterns are compiled: as a filter's where no replacement
+    /// is, by the cases and the classes given.
+    fn options(&self) -> Options<'_> {
+        options(
+            self.replacement.is_none(),
+            self.cases(),
+            self.classes.map(|(_, classes)| classes),
+        )
+    }
+
+    /// The tries of a pattern's compiling as the step makes them, each
+    /// with the words that name it: with classes, its first try with no
+    /// class given, then the try with them; without, the one try.
+    fn tries(&self) -> Vec<(Options<'_>, &'static str)> {
+        let mut tries = vec![(self.options(), "")];
+        if self.classes.is_some() {
+            let first = options(self.replacement.is_none(), self.cases(), None);
+            tries.insert(0, (first, ", the step's first try, with no class given"));
+        }
+        tries
     }
 }
 
@@ -868,7 +913,7 @@ pub fn run(
             );
             let replacing = replacement.map(Replacement::new);
             for pattern in patterns {
-                let regex = regex(pattern, replacement.is_none(), calls.cases())?;
+                let regex = regex(pattern, calls.options())?;
                 let form = Form {
                     regex: &regex,
                     replacing: replacing.as_ref(),
@@ -917,7 +962,7 @@ pub fn run(
     let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
     let replacing = replacement.map(Replacement::new);
     for pattern in patterns {
-        let regex = regex(pattern, replacement.is_none(), calls.cases())?;
+        let regex = regex(pattern, calls.options())?;
         let form = Form {
             regex: &regex,
             replacing: replacing.as_ref(),
@@ -1077,7 +1122,8 @@ type Compiling = (Reading, Option<usize>);
 
 /// One compiling of `pattern` read as `options` say, by
 /// `Regex::with_options`, and of `replacement`, none for a filter, by
-/// `Replacement::new`, as Tessera compiles them, read until its block of
+/// `Replacement::new` where the pattern is taken, as Tessera compiles
+/// them, read until its block of
 /// counts reads something, and the core it began on; `retries` counts the
 /// tries that read zero.
 fn compiling(
@@ -1090,10 +1136,13 @@ fn compiling(
     for _ in 0..TRIES {
         let core = pmu::cpu_number();
         let start = counters.read()?;
-        let compiled = black_box((
-            Regex::with_options(black_box(pattern), options),
-            replacement.map(|replacement| Replacement::new(black_box(replacement))),
-        ));
+        let compiled = black_box(
+            Regex::with_options(black_box(pattern), options).map(|regex| {
+                let replacing =
+                    replacement.map(|replacement| Replacement::new(black_box(replacement)));
+                (regex, replacing)
+            }),
+        );
         let end = counters.read()?;
         // Freed past the block: the count is of compiling alone.
         drop(compiled);
@@ -1106,6 +1155,15 @@ fn compiling(
     bail!("the counters read zero {TRIES} times running")
 }
 
+/// What compiling `pattern`, read as `options` say, gives: the memory
+/// the compiled pattern holds, or the crate's refusal.
+fn outcome(pattern: &str, options: Options<'_>) -> String {
+    match Regex::with_options(pattern, options) {
+        Ok(regex) => format!("taken, holding {} bytes", regex.memory_usage()),
+        Err(refusal) => format!("refused: {refusal}"),
+    }
+}
+
 /// The compiling of `pattern`, read as `options` say, and `replacement`
 /// that warms up, the compilings after it, each with the core it began
 /// on, and the tries that read zero.
@@ -1116,8 +1174,6 @@ fn compilings(
     replacement: Option<&str>,
     started: Instant,
 ) -> Result<(Compiling, Vec<Compiling>, usize)> {
-    Regex::with_options(pattern, options)
-        .with_context(|| format!("the crate refuses {pattern:?}"))?;
     let mut retries = 0;
     let mut all = Vec::with_capacity(COMPILINGS + 1);
     for _ in 0..=COMPILINGS {
@@ -1136,14 +1192,14 @@ fn compilings(
     Ok((first, all, retries))
 }
 
-/// The lines of a pattern's compilings, `readings` not empty: the medians
-/// of a compiling's cycles and instructions, the least and the most
-/// cycles, and each reading's cycles with the core it began on, after
-/// those of the `first`, which warmed up; a pattern without a
-/// replacement is a filter's.
+/// The lines of a pattern's compilings, `readings` not empty, after
+/// `what` they were and gave: the medians of a compiling's cycles and
+/// instructions, the least and the most cycles, and each reading's cycles
+/// with the core it began on, after those of the `first`, which warmed
+/// up.
 fn compiled(
     pattern: &str,
-    replacement: Option<&str>,
+    what: &str,
     first: &Compiling,
     readings: &[Compiling],
     retries: usize,
@@ -1155,9 +1211,6 @@ fn compiled(
         .iter()
         .map(|(reading, core)| format!("{} (core {core:?})", reading.cycles))
         .collect();
-    let what = replacement.map_or("as a filter".into(), |replacement| {
-        format!("by {replacement:?}")
-    });
     format!(
         "{pattern:?} {what}:\n  \
          compiling    {} cycles and {} instructions, the medians; cycles from {} to {}\n  \
@@ -1172,40 +1225,41 @@ fn compiled(
     )
 }
 
-/// Counts the cycles and instructions of compiling each pattern with
-/// `replacement` as Tessera compiles them, or without one as a filter's,
-/// without its groups, and with `cases` without regard to case under
-/// that collation, with no file.
-pub fn compile(
-    patterns: &[String],
-    replacement: Option<&str>,
-    cases: Option<(&str, Cases<'_>)>,
-) -> Result<()> {
+/// Counts the cycles and instructions of compiling each pattern with the
+/// replacement of `calls` as Tessera compiles them, or without one as a
+/// filter's, without its groups, by the cases and the classes of `calls`,
+/// with no file; each says the memory the compiled pattern holds or the
+/// crate's refusal. With classes, the step's first try comes first, with
+/// no class given, which takes a pattern that names none of the
+/// collation's classes and refuses one that does.
+pub fn compile(patterns: &[String], calls: &Calls) -> Result<()> {
     let started = Instant::now();
     // The crate's count of steps rides in this build's code.
     if cfg!(feature = "steps") {
         bail!("this build counts steps: build without --features steps to count cycles");
     }
     let counters = Counters::open()?;
-    let options = options(replacement.is_none(), cases.map(|(_, cases)| cases));
-    let what = if replacement.is_some() {
+    let replacement = calls.replacement;
+    let how = if replacement.is_some() {
         "Regex::with_options with the groups and Replacement::new"
     } else {
         "Regex::with_options without the groups"
     };
-    let case = cases.map_or(String::new(), |(collation, _)| {
-        format!(", without regard to case under {collation}")
-    });
     println!(
-        "{what} as Tessera compiles them{case}; the medians of {COMPILINGS} readings after one"
+        "{how} as Tessera compiles them{}; the medians of {COMPILINGS} readings after one",
+        calls.reading()
     );
+    let by = replacement.map_or("as a filter".into(), |replacement| {
+        format!("by {replacement:?}")
+    });
+    let tries = calls.tries();
     for pattern in patterns {
-        let (first, readings, retries) =
-            compilings(&counters, pattern, options, replacement, started)?;
-        println!(
-            "{}",
-            compiled(pattern, replacement, &first, &readings, retries)
-        );
+        for &(options, which) in &tries {
+            let (first, readings, retries) =
+                compilings(&counters, pattern, options, replacement, started)?;
+            let what = format!("{by}{which}, {}", outcome(pattern, options));
+            println!("{}", compiled(pattern, &what, &first, &readings, retries));
+        }
     }
     Ok(())
 }
@@ -1326,13 +1380,13 @@ mod tests {
             r"^https?://(?:www\.)?([^/]+)/.*$",
         ] {
             assert_eq!(
-                regex(pattern, true, None).unwrap().groups(),
+                regex(pattern, options(true, None, None)).unwrap().groups(),
                 0,
                 "{pattern:?}"
             );
         }
-        assert!(regex(capture, false, None).is_err());
-        assert!(regex(r"(a)\1", true, None).is_err());
+        assert!(regex(capture, options(false, None, None)).is_err());
+        assert!(regex(r"(a)\1", options(true, None, None)).is_err());
     }
 
     /// The parts are the strings with a match and the others, each in the
@@ -1350,8 +1404,12 @@ mod tests {
             })
             .collect();
         let haystacks: Vec<&[u8]> = values.iter().map(String::as_bytes).collect();
-        let (matching, others) =
-            split(&regex("a", true, None).unwrap(), &haystacks, Instant::now()).unwrap();
+        let (matching, others) = split(
+            &regex("a", options(true, None, None)).unwrap(),
+            &haystacks,
+            Instant::now(),
+        )
+        .unwrap();
         let with = |a: bool| -> Vec<&[u8]> {
             haystacks
                 .iter()
@@ -1453,7 +1511,7 @@ mod tests {
         let c = Cases::new(&rows).unwrap();
         let mut matched = Vec::new();
         for (pattern, cases) in [("/(?:photo|video)/", None), ("/(?:PHOTO|VIDEO)/", Some(c))] {
-            let regex = regex(pattern, true, cases).unwrap();
+            let regex = regex(pattern, options(true, cases, None)).unwrap();
             let form = Form {
                 regex: &regex,
                 replacing: None,
@@ -1649,9 +1707,10 @@ mod tests {
         assert_eq!(median(vec![5, 1, 4, 2, 3]), 3);
     }
 
-    /// The lines of a pattern's compilings: the medians of the readings
-    /// after the first, the least and the most cycles, and each reading
-    /// with its core.
+    /// The lines of a pattern's compilings: what a real compiling gave,
+    /// the memory a taken pattern holds or the crate's refusal; the
+    /// medians of the readings after the first, the least and the most
+    /// cycles, and each reading with its core.
     #[test]
     fn the_lines_of_compiling() {
         let reading = |cycles, instructions, core| {
@@ -1667,12 +1726,87 @@ mod tests {
             reading(100, 90, Some(5)),
             reading(200, 80, None),
         ];
+        let memory = Regex::new("a+").unwrap().memory_usage();
+        assert!(memory > 0);
+        let what = format!(
+            "by {:?}, {}",
+            r"\1",
+            outcome("a+", options(false, None, None))
+        );
         assert_eq!(
-            compiled("a+", Some(r"\1"), &reading(900, 99, Some(1)), &readings, 2),
-            r#""a+" by "\\1":
+            compiled("a+", &what, &reading(900, 99, Some(1)), &readings, 2),
+            format!(
+                r#""a+" by "\\1", taken, holding {memory} bytes:
   compiling    200 cycles and 80 instructions, the medians; cycles from 100 to 300
   the readings, cycles: 900 (core Some(1)) to warm up, then 300 (core Some(4)), 100 (core Some(5)), 200 (core None); 2 blocks run again"#
+            )
         );
+        assert_eq!(
+            outcome(r"a\w", options(true, None, None)),
+            "refused: a class whose characters are not given at byte 1 of the pattern"
+        );
+    }
+
+    /// The classes of `pg_c_utf8`, read from the gate's file as `count
+    /// --classes` reads them.
+    fn classes_of_pg_c_utf8() -> crate::classes::ClassFile {
+        let path = crate::root().join(crate::classes::kept("pg_c_utf8"));
+        crate::classes::read(&path).unwrap()
+    }
+
+    /// How a count's calls are made, by `classes` and no case.
+    fn by_classes<'a>(filter: bool, classes: Option<Classes<'a>>) -> Calls<'a> {
+        Calls {
+            replacement: (!filter).then_some(r"\1"),
+            start: 0,
+            every: false,
+            budget: None,
+            cases: None,
+            classes: classes.map(|classes| ("pg_c_utf8", classes)),
+        }
+    }
+
+    /// The classes given reach the compiling of a count, of its calls and
+    /// of its steps, with the groups and as a filter: `\w` matches `é` by
+    /// those of `pg_c_utf8`, and is refused with no class given.
+    #[test]
+    fn the_classes_reach_the_compiling() {
+        let file = classes_of_pg_c_utf8();
+        let given = crate::classes::given(&file.classes).unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(8)];
+        for filter in [false, true] {
+            let word = regex(r"\w", by_classes(filter, Some(given)).options()).unwrap();
+            let found = word.find("é".as_bytes(), &mut scratch, &mut { u64::MAX });
+            assert_eq!(found.unwrap().get(0), Some(0..2), "{filter}");
+            assert!(regex(r"\w", by_classes(filter, None).options()).is_err());
+        }
+    }
+
+    /// The tries of `--compile`: by classes, the step's first try with no
+    /// class given, which refuses `\w`, then the try with them, which
+    /// takes it; with no class, the one try.
+    #[test]
+    fn the_first_try_then_the_classes() {
+        let file = classes_of_pg_c_utf8();
+        let given = crate::classes::given(&file.classes).unwrap();
+        let with = by_classes(false, Some(given));
+        let tries = with.tries();
+        let taken: Vec<(bool, &str)> = tries
+            .iter()
+            .map(|&(options, which)| (Regex::with_options(r"\w", options).is_ok(), which))
+            .collect();
+        assert_eq!(
+            taken,
+            [
+                (false, ", the step's first try, with no class given"),
+                (true, "")
+            ]
+        );
+        let without = by_classes(false, None);
+        let tries = without.tries();
+        assert_eq!(tries.len(), 1);
+        assert!(Regex::with_options("a+", tries[0].0).is_ok());
+        assert_eq!(tries[0].1, "");
     }
 
     #[test]
