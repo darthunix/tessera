@@ -1743,7 +1743,9 @@ capability's design.
   gate, the patterns of classes of Unicode taken or refused by the
   classes PostgreSQL master gives under `pg_c_utf8`, `pg_unicode_fast`
   and `und-x-icu`, kept as files, their memory, and their times in a
-  release build; and the unit tests of the classes.
+  release build; and the unit tests of the classes. Its pins, in
+  `crates/pg-regex/tests/support/gate.rs`, which the live comparison
+  reads too.
 - `crates/pg-regex/src/automata.rs`: the backward automata built with
   `shrink` within the bound of (b4).
 - `crates/pg-regex/src/search.rs`: the walkers of the engine's tree in
