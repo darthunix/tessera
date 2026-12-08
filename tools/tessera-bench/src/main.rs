@@ -59,7 +59,7 @@ const LONG: [&str; 3] = ["sort", "table_passes", "count_filters"];
 #[derive(Parser, Debug)]
 #[command(
     about = "Compare compatible Rust revisions by PMU counters (before/after per case, repeated).",
-    after_help = "REF is a Git revision or WORKTREE. Defaults to every benchmark but sort and table_passes,\nwhich run only when --bench names them.\nFilters are substrings of operation ids; any match keeps an operation, and every\nselected case must keep its reference and a library path.\nEach case runs before/after --repeats times, interleaved; instructions come from any\nprocess, cycles from the minimum over all of them.\nBenchmark processes run through `sudo -n`: run `sudo -v` first, or allow the\nbenchmark executables without a password in sudoers (see benches/README.md).\nExit: 0 PASS, 1 regression (instructions, or cycles on long single-mode operations),\n2 UNSTABLE or invalid/incomplete run.\n--disasm measures nothing and needs no root: it compares the machine code of Tessera's\nfunctions in the benchmark programs, both sides built with one codegen unit, or with\n--module that of a C module; --function adds a function's place in a 64-byte line;\n--target builds the programs for another target, such as aarch64-apple-darwin;\nexit 0 the same, 1 different, 2 invalid run."
+    after_help = "REF is a Git revision or WORKTREE. Defaults to every benchmark but sort and table_passes,\nwhich run only when --bench names them.\nFilters are substrings of operation ids; any match keeps an operation, and every\nselected case must keep its reference and a library path.\nEach case runs before/after --repeats times, interleaved; instructions come from any\nprocess, cycles from the minimum over all of them.\nBenchmark processes run through `sudo -n`: run `sudo -v` first, or allow the\nbenchmark executables without a password in sudoers (see benches/README.md).\nExit: 0 PASS, 1 regression (instructions, or cycles on long single-mode operations),\n2 UNSTABLE (a side off the fastest cores of a Mac with several kinds among them)\nor invalid/incomplete run.\n--disasm measures nothing and needs no root: it compares the machine code of Tessera's\nfunctions in the benchmark programs, both sides built with one codegen unit, or with\n--module that of a C module; --function adds a function's place in a 64-byte line;\n--target builds the programs for another target, such as aarch64-apple-darwin;\nexit 0 the same, 1 different, 2 invalid run."
 )]
 struct Options {
     #[arg(long, value_name = "REF")]
@@ -176,6 +176,36 @@ fn environment(root: &Path) -> Result<Environment> {
         )?,
         cargo: text(Command::new("cargo").current_dir(root).arg("-V"))?,
     })
+}
+
+/// The CPUs of the fastest kind of core, on a Mac whose cores are of several
+/// performance levels (`hw.nperflevels`); `None` on a Mac of one level, and
+/// on Linux, whose hybrid processors this does not read. macOS numbers the
+/// cores of the slower levels first, so the fastest, level 0, are the last
+/// `hw.perflevel0.logicalcpu` of `hw.logicalcpu`: on an M5 Pro its six
+/// cores of 12 to 17.
+fn fastest_cpus() -> Result<Option<BTreeSet<usize>>> {
+    if !cfg!(target_os = "macos") {
+        return Ok(None);
+    }
+    let read = |name: &str| -> Result<usize> {
+        text(Command::new("sysctl").args(["-n", name]))?
+            .parse()
+            .with_context(|| format!("sysctl {name}"))
+    };
+    // A macOS before the levels has one kind of core.
+    if read("hw.nperflevels").unwrap_or(1) < 2 {
+        return Ok(None);
+    }
+    Ok(fastest(
+        read("hw.logicalcpu")?,
+        read("hw.perflevel0.logicalcpu")?,
+    ))
+}
+
+/// The last `fastest` of `logical` CPU numbers, when they are fewer.
+fn fastest(logical: usize, fastest: usize) -> Option<BTreeSet<usize>> {
+    (fastest > 0 && fastest < logical).then(|| (logical - fastest..logical).collect())
 }
 
 fn create(path: &Path) -> Result<File> {
@@ -389,13 +419,20 @@ fn measure(
     Ok(measured)
 }
 
-/// The report of every benchmark program and the combined status.
-fn summarize(measured: &Measured) -> Result<(report::Status, String)> {
+/// The report of every benchmark program and the combined status, with the
+/// CPUs of the fastest kind of core when the machine has several kinds.
+fn summarize(
+    measured: &Measured,
+    fastest: Option<&BTreeSet<usize>>,
+) -> Result<(report::Status, String)> {
     let mut outcome = report::Status::Pass;
     let mut text = Vec::new();
     for (bench, runs) in measured {
         writeln!(text, "\n{bench}")?;
-        let sides = [report::aggregate(&runs[0])?, report::aggregate(&runs[1])?];
+        let sides = [
+            report::aggregate(&runs[0], fastest)?,
+            report::aggregate(&runs[1], fastest)?,
+        ];
         outcome = outcome.combine(report::print(&mut text, &sides)?);
     }
     Ok((outcome, String::from_utf8(text)?))
@@ -681,6 +718,7 @@ fn compare(repo: &Path, root: &Path, options: &Options, timing: &mut Timing) -> 
         binaries.insert(bench.to_owned(), [a, b]);
     }
     save(&root.join("binaries.json"), &identities)?;
+    let fastest = fastest_cpus()?;
     let mut report = create(&root.join("report.txt"))?;
     writeln!(
         report,
@@ -693,11 +731,18 @@ fn compare(repo: &Path, root: &Path, options: &Options, timing: &mut Timing) -> 
         before.revision,
         after.revision
     )?;
+    if let Some(fastest) = &fastest {
+        writeln!(
+            report,
+            "Cores of several kinds; the fastest: {}",
+            report::cores(fastest)
+        )?;
+    }
     let measurement_started = Instant::now();
     timing.measurement_started = Some(measurement_started);
     let measured = measure(&cases, &binaries, root, options.repeats.get(), true)?;
     timing.measurement_seconds = measurement_started.elapsed().as_secs_f64();
-    let (outcome, summary) = summarize(&measured)?;
+    let (outcome, summary) = summarize(&measured, fastest.as_ref())?;
     report.write_all(summary.as_bytes())?;
     print!("{summary}");
     ensure!(
@@ -1058,7 +1103,7 @@ mod tests {
         let runs = &measured["reader"];
         assert_eq!(runs[0].len(), 2);
         assert_eq!(runs[1][1]["reader/b/fold"].process.instructions, 102.);
-        let (status, text) = summarize(&measured)?;
+        let (status, text) = summarize(&measured, None)?;
         assert_eq!(status, report::Status::Fail);
         assert_eq!(status.exit_code(), 1);
         assert!(text.starts_with("\nreader\n"));
@@ -1069,7 +1114,7 @@ mod tests {
             )
         );
         assert!(text.ends_with(
-            "FAIL: 1 PASS, 1 FAIL (1 instructions, 0 cycles), 0 UNSTABLE library paths; 0 cycle warnings; 0 bistable\n"
+            "FAIL: 1 PASS, 1 FAIL (1 instructions, 0 cycles), 0 UNSTABLE library paths; 0 cycle warnings; 0 bistable; 0 off the fastest cores\n"
         ));
         Ok(())
     }
@@ -1087,7 +1132,7 @@ mod tests {
         after[0].2 = [6601; report::BLOCKS];
         after[2].2[4] = 0;
         let (cases, binaries, root) = setup(dir.path(), &before, &after)?;
-        let (status, text) = summarize(&measure(&cases, &binaries, &root, 1, false)?)?;
+        let (status, text) = summarize(&measure(&cases, &binaries, &root, 1, false)?, None)?;
         assert_eq!(status, report::Status::Fail);
         assert!(text.contains("FAIL reader/a/fold: instructions before=100.0 after=100.0 change=+0.00%; cycles min before=600.0 after=660.1 change=+10.02%"));
         assert!(text.contains(
@@ -1096,14 +1141,14 @@ mod tests {
         assert!(text.contains("UNSTABLE reader/b/fold:"));
         assert!(text.contains("  UNSTABLE after: 1 zero counter readings after 0 repeats"));
         assert!(text.ends_with(
-            "FAIL: 0 PASS, 1 FAIL (0 instructions, 1 cycles), 1 UNSTABLE library paths; 0 cycle warnings; 0 bistable\n"
+            "FAIL: 0 PASS, 1 FAIL (0 instructions, 1 cycles), 1 UNSTABLE library paths; 0 cycle warnings; 0 bistable; 0 off the fastest cores\n"
         ));
         let mut only_zero = before;
         only_zero[2].2[4] = 0;
         let second = dir.path().join("second");
         fs::create_dir(&second)?;
         let (cases, binaries, root) = setup(&second, &before, &only_zero)?;
-        let (status, _) = summarize(&measure(&cases, &binaries, &root, 1, false)?)?;
+        let (status, _) = summarize(&measure(&cases, &binaries, &root, 1, false)?, None)?;
         assert_eq!(status, report::Status::Unstable);
         assert_eq!(status.exit_code(), 2);
         Ok(())
@@ -1147,5 +1192,14 @@ mod tests {
             json!({"original":true})
         );
         Ok(())
+    }
+
+    #[test]
+    fn the_fastest_cores_are_the_last_of_their_level() {
+        assert_eq!(fastest(18, 6), Some((12..=17).collect()));
+        assert_eq!(fastest(10, 4), Some((6..=9).collect()));
+        // One level, or none read: no CPU is slower than another.
+        assert_eq!(fastest(8, 8), None);
+        assert_eq!(fastest(8, 0), None);
     }
 }

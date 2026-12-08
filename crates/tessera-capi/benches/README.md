@@ -488,6 +488,18 @@ top of [report.rs](../../../tools/tessera-bench/src/report.rs):
   between modes of a 25-cycle operation are not worth a flag.
 - `SLOWER-WITH-FEWER-INSTRUCTIONS` marks the class of changes that save
   instructions and lose cycles.
+- `CORES` on a Mac whose cores are of several kinds, such as the M5 Pro's
+  six fastest and twelve slower ones. A slower core takes more cycles for
+  the same work: on the M5 Pro a block of `add_column` over Datum took 1162
+  cycles a call at the median on a slower core and 913 on a fastest one.
+  macOS cannot keep a process on one kind: in one run there, 16 022 of
+  38 400 blocks did not start and end on the fastest cores. A block counts
+  as on the fastest cores when it started and ended on one; the report
+  header names them, the last `hw.perflevel0.logicalcpu` CPUs. A side is
+  marked when its other blocks move its median past the warning threshold
+  above, or when none ran on the fastest cores; a few such blocks, which
+  leave the median where it was, are no reason. The operation's run is
+  `UNSTABLE`, and it is measured again.
 - `PASS` otherwise.
 
 Every line also shows the median cycles, the modes ratio, branch misses per
@@ -497,8 +509,8 @@ instructions and minimum cycles by the case's row count (the first numeric
 segment of the id) and shows instructions per cycle in the best mode; for
 cases without rows only the IPC is shown. These rates are for judging the
 code, not the change. Exit status is 0 when every selected operation passes
-(warnings included), 1 for any regression, and 2 for inconsistent counting
-or an invalid/incomplete run.
+(warnings included), 1 for any regression, and 2 for inconsistent counting,
+a side off the fastest cores, or an invalid/incomplete run.
 
 Reports, raw readings, logs and source snapshots are saved in a new
 `target/bench-runs/compare-*` directory for each comparison.
