@@ -1,0 +1,37 @@
+Tue Dec  8 17:07:24 +07 2026
+SET
+ pg_backend_pid 
+----------------
+          33249
+(1 row)
+
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=64.452..64.453 rows=1.00 loops=1)
+   ->  Custom Scan (TessPack) (actual time=64.448..64.450 rows=20.00 loops=1)
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=64.447..64.448 rows=20.00 loops=1)
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(\w+)://(?:www\.)?[^/]+/(\w+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     ->  Custom Scan (TessHeapScan) on bench_regexp (actual time=0.334..2.400 rows=200000.00 loops=1)
+ Planning Time: 3.903 ms
+ Planning PMU: instructions=6891660 cycles=3909830
+ Execution PMU: instructions=1400535521 cycles=274504098
+ Execution Time: 65.107 ms
+(11 rows)
+
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual time=28.936..28.937 rows=1.00 loops=1)
+   ->  Custom Scan (TessPack) (actual time=28.934..28.936 rows=20.00 loops=1)
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual time=28.933..28.934 rows=20.00 loops=1)
+                     Group Key: (regexp_match((bench_regexp.u)::text, '^(\w+)://(?:www\.)?[^/]+/(\w+)'::text))[2]
+                     Memory Usage: 2113 kB
+                     ->  Custom Scan (TessHeapScan) on bench_regexp (actual time=0.003..1.130 rows=200000.00 loops=1)
+ Planning Time: 0.066 ms
+ Planning PMU: instructions=301559 cycles=265615
+ Execution PMU: instructions=592181057 cycles=126757723
+ Execution Time: 28.969 ms
+(11 rows)
+

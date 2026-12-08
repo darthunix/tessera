@@ -23,7 +23,11 @@ Each of them may also match **without regard to case**: `~*` and
 `regexp_match`. A letter of the pattern then stands for its lower and
 its upper case under the call's **collation**, the rules of characters
 a column's text is read by. The step gives the crate those cases, which
-it takes from the core.
+it takes from the core. And each of them takes patterns with
+**classes** of characters, as `\d`, `\w` and `[[:alpha:]]`, whose
+characters the call's collation decides: the step gives the crate the
+characters of each class a pattern names, which it builds by the
+core's own test of one character.
 
 The crate gives the core's answers for the patterns it takes, and every
 other case is left to the core's own function. Each call of the crate
@@ -164,6 +168,40 @@ PostgreSQL 19 and later export that mapping, `pg_towlower` and
 `regc_pg_locale.c`: a choice among strategies by the collation's
 provider, made when the engine sets its collation.
 
+A **class** of characters is named in a pattern by an escape, `\d`,
+`\s` and `\w`, the classes `digit`, `space` and `word`, and `\D`,
+`\S` and `\W`, their complements, alone or inside a bracket
+expression, or inside a bracket expression by `[:name:]`, for fourteen
+names (`regc_lex.c`, `regc_locale.c`); inside one a complemented class
+is added after the other members, so `[a\D]` is `a` and every
+character that is not a digit. Four classes are fixed whatever the
+collation (`cclasscvec`): `ascii`, `blank`, `cntrl` and `xdigit`. The
+nine others hold the characters for which a **test of one character**
+under the collation says yes: `alnum`, `alpha`, `digit`, `graph`,
+`lower`, `print`, `punct`, `space` and `upper`; `word` is `_` and
+`alnum`. With `REG_ICASE` `upper` and `lower` read as `alpha`, and a
+class's characters are not folded, so `\d` with `i` is `\d`. The core
+asks the test of every character up to U+07FF once a collation in a
+backend, and of a character above it at match time, so a class holds
+exactly the characters its test accepts, over all of Unicode. The test
+is the collation's (`regc_pg_locale.c`):
+
+- the C character type: a fixed table of ASCII, `pg_char_properties`,
+  which accepts no character past U+007F;
+- the builtin provider: Unicode's properties, `pg_u_isalpha` and its
+  siblings of `common/unicode_category.h`, with `digit`, `alnum` and
+  `punct` in their POSIX form under `pg_c_utf8`, whose `digit` is
+  `0-9` alone, and in Unicode's under `pg_unicode_fast`;
+- ICU: `u_isdigit`, `u_isalpha` and their siblings of its library;
+- libc in UTF-8: `iswdigit_l` and its siblings of the locale; the
+  database's default collation has no rule of its own for classes, as
+  it has for cases.
+
+PostgreSQL 19 and later export the test, `pg_iswalnum`, `pg_iswdigit`
+and their siblings of `utils/pg_locale.h`, the functions the engine
+calls. PostgreSQL 18 keeps it static: a strategy chosen by the
+collation's provider, as for the cases, over the same functions.
+
 Each of them turns the string into 4-byte characters in one allocation
 first, so a string longer than 268 435 454 bytes, some 256 MB, fails
 there; and it stops at a zero byte. The core keeps the 32 patterns it
@@ -182,7 +220,10 @@ not capture, as the core compiles a filter's pattern.
 regard to case, by `Cases`, rows of a character, its lower case and
 its upper case that its caller gives: it folds the pattern by them as
 `allcases` and `range` fold it, and refuses a pattern with a character
-the rows lack. Its call over a
+the rows lack. It reads a pattern with classes by `Classes`, the ranges
+of characters its caller gives for each of the nine classes of the
+collation, builds the four fixed ones itself, and refuses a pattern
+that names a class its caller does not give. Its call over a
 batch gives each string the match and the groups the core gives, for
 valid UTF-8 with no zero byte, and its replacement writes the strings
 `regexp_replace` returns. It also gives the matches of one string one
@@ -251,6 +292,17 @@ of what is not a letter replaced with `gi` some 13 000. The core folds
 a pattern by the call's collation, so the crate could not fold it
 alone.
 
+Patterns with classes stayed the core's too: the crate refused every
+class, so the step left every row of `\d+`, `\s+` or `[[:alpha:]]` to
+the core's function. These are the forms of everyday queries, as
+`regexp_replace(s, '\s+', ' ', 'g')` and `substring(s FROM '\d+')`.
+Over the family `regexp`, a filter by `x ~ '\d{3}'` over its short
+strings took 782.7 cycles a row, all of them the core's, where
+`x !~ '[0-9]{3}'`, which reads the same characters under `C`, took
+205.8 with the crate; and `\d+` replaced by `#` some 1 100 cycles a
+row, where `[0-9]+` took 0.445 of that. The core builds a class from
+the call's collation, so the crate could not take a class alone either.
+
 And a call of the crate over a word could not be stopped. Its walks
 have no place to check for a cancel, and a value of up to 256 MB with a
 pattern of 32 groups held one call some 50 s for its first match.
@@ -306,6 +358,16 @@ effect within seconds.
   copy of PostgreSQL 18's strategies for the release that does not
   export the mapping, ICU left to the core there, and a word of flags
   and a description of a collation in two entry points.
+- **Classes of characters under every deterministic collation**, by
+  the core's own test of one character. The cost: a probe of every
+  Unicode scalar value for each class a pattern names, at each
+  compiling of its entry; a copy of PostgreSQL 18's strategies, ICU
+  left to the core there; and a table of classes in the description of
+  a collation.
+- **A compiling within the stack the core keeps.** The crate's
+  compiling recurses on the backend's stack, below the executor's last
+  check of its depth. The cost: the core's check before each compiling,
+  and the crate's documented bound of the stack relied on below it.
 - **The everyday forms with flags**, `regexp_like(s, p, 'i')` and
   `(regexp_match(s, p, 'i'))[n]`. The cost: a filter of the compiler of
   expressions that takes a predicate of a column and scalars after it,
@@ -337,13 +399,20 @@ effect within seconds.
    │       case is not of Unicode ─────────┼─► the core's function
    │                                       │   of the call, a row at
    │     the setting's rows reached: ──────┘   a time, in a scratch
-   │       without regard to case, the table   context reset after
-   │         of cases of the collation         each row of a value,
-   │       a filter: tess_regex_compile_filter after a word's rows of
-   │       else: tess_regex_compile            a predicate; a turn of
-   │       with the flags and the table,       "regexp core row"
-   │         freed after compiling             before each row
-   ├─ the budget of a call, the setting              ▲
+   │       the stack checked                   context reset after
+   │       without regard to case, the table   each row of a value,
+   │         of cases of the collation         after a word's rows of
+   │       a filter: tess_regex_compile_filter a predicate; a turn of
+   │       else: tess_regex_compile            "regexp core row"
+   │       with the flags and the table;       before each row
+   │       a pattern that names a class of the       ▲
+   │         collation, refused so: the ranges       │
+   │         of each class it names, by the          │
+   │         core's test of every character, a       │
+   │         turn of "regexp class" every 65 536,    │
+   │         then a second try with them; the        │
+   │         tables freed after compiling            │
+   ├─ the budget of a call, the setting              │
    │   tessera.regexp_call_budget                    │
    ├─ for each word of 64 rows of the mask,          │
    │   a scratch area, and a turn of "regexp word"   │
@@ -413,15 +482,17 @@ column: the compiler takes one column a call. A collation that is not
 deterministic leaves it to the core too, which raises its error at the
 first row.
 
-With regard to case, the crate's answers do not depend on the
-collation, as long as it is deterministic. Its forms hold no class of
-characters, which a collation's rules of characters would change, and
-its ranges are of ASCII letters of one case or of digits, which a
-regular expression compares by their codes under every collation.
-Without regard to case they do depend on it, through the cases the step
-gives the crate (see "The cases of a collation"). The cache's key holds
-the collation for both: so that the core's compiling, below, has been
-done under it, and so that an entry's cases are its collation's.
+With regard to case, the crate's answers for a pattern that names no
+class of the collation do not depend on the collation, as long as it is
+deterministic: its ranges are of ASCII letters of one case or of
+digits, which a regular expression compares by their codes under every
+collation, and the four fixed classes are the same under all. Without
+regard to case they depend on it through the cases the step gives the
+crate (see "The cases of a collation"), and with a class of the
+collation through the characters of the class (see "The classes of a
+collation"). The cache's key holds the collation for all: so that the
+core's compiling, below, has been done under it, and so that an
+entry's cases and classes are its collation's.
 
 Refused, each left to the core's function:
 
@@ -629,7 +700,9 @@ pattern:
 
 Each use is compiled with regard to case, by `Regex::new` and
 `Regex::new_without_groups`, or without it, by `Regex::with_options`
-and the entry's table of cases.
+and the entry's table of cases; a pattern that names a class of the
+collation by `Regex::with_options` and the characters of its classes
+too (see "The classes of a collation").
 
 The use is in the key because the core compiles a pattern with the
 flags of the call, and the crate compiles a filter's otherwise than a
@@ -647,8 +720,10 @@ pattern without regard to case with `REG_ICASE`, so its "too complex"
 and its errors may differ, and the crate compiles it another way. The
 case is a field of the key beside the use, hashed and compared with
 it, and the uses stay three. The collation is in the key already, so
-an entry's table of cases is its collation's: it is built when the
-entry is compiled, not kept.
+an entry's table of cases and its classes are its collation's: they
+are built when the entry is compiled, not kept. The key needs no field
+for the classes: the classes a pattern reads are its pattern's and its
+collation's.
 
 Entries leave at two moments only, both at the start of a call: when
 an entry is made, and when it gains its compiled value. Then the least
@@ -765,8 +840,12 @@ rows of the core's function at 8 600 cycles a row, well under the 8.8
 million cycles of 1 024 rows: the default leaves a wide margin over the
 patterns counted. The price is the first 1 024 rows of each pattern each
 time it enters the cache, some 8.8 million cycles, a ten-thousandth of
-query 29. The suites set the setting to 1, so that the crate computes a
-pattern's rows from its second call.
+query 29. A pattern with classes of Unicode compiles dearer: the piece
+`^(\w+)://(?:www\.)?[^/]+/(\w+)` under `pg_c_utf8` took some 100
+million cycles to compile and 28 million to probe `alnum` first, where
+its first 1 024 rows cost the core's function some 9.6 million. The
+suites set the setting to 1, so that the crate computes a pattern's
+rows from its second call.
 
 Refused:
 
@@ -849,8 +928,10 @@ refused pattern. The table lives in the call's memory for the compiling
 alone: the crate's parser folds the pattern into its parsed form and
 keeps nothing of the table, so the compiled value is what it would be
 with regard to case, and the table is freed once the pattern is
-compiled. One function of `kernels/regexp.c` builds it, the one place
-that reaches a collation's rules of characters.
+compiled. One function of `kernels/regexp.c` builds it,
+`regex_cases`; it and the builder of the classes, `regex_classes`, are
+the only code of the part that reaches a collation's rules of
+characters.
 
 **The mapping**, on PostgreSQL 19 and later:
 `pg_newlocale_from_collation` of the entry's collation, then
@@ -875,17 +956,15 @@ caller, so that no code of the caller runs inside the crate's
 compiling: the crate promises that no call panics, whatever its input,
 and a function of the caller could panic there.
 
-**What the classes of characters build on.** Classes such as `\w` and
-`[[:alpha:]]` under every deterministic collation would give the crate
-sets of the characters of each class, built once for a collation by the
-core's rules. They reuse three pieces of the cases: the one place in
-`kernels/regexp.c` that reaches a collation's rules of characters, with
-its split by release; the C API's description of a collation's facts,
-`TessRegexCollation`, a struct with its size first, which gains the
-sets after the table without a new parameter; and the crate's
-`Options`, which gains a type of the sets beside `Cases`, both borrowed
-while compiling. A range beyond ASCII would widen the table to each
-character of the range, which `range` folds one by one.
+**What the classes share with the cases.** The classes of a collation
+(see "The classes of a collation") take the same three pieces: the
+builder of a collation's facts in `kernels/regexp.c`, with its split by
+release; the C API's description of a collation's facts,
+`TessRegexCollation`, a struct with its size first, whose later fields
+hold the classes, with no new parameter; and the crate's `Options`,
+which carries `Classes` beside `Cases`, both borrowed while compiling.
+A range beyond ASCII would widen the table of cases to each character
+of the range, which `range` folds one by one.
 
 Refused:
 
@@ -947,6 +1026,192 @@ Refused: **the C character type alone on 18**, which leaves the
 builtin provider and libc to the core too; and **ICU linked into the
 kernels' module**, as above.
 
+## The classes of a collation
+
+The crate takes a pattern with a class of the collation under every
+deterministic collation: the step builds the characters of each class
+the pattern names, by the core's own test of one character under the
+entry's collation, and gives them to the crate with the pattern. No
+collation is left to the core for its classes, but on PostgreSQL 18
+under ICU (see "The classes on PostgreSQL 18" below).
+
+**Which characters.** Every Unicode scalar value from U+0001 to
+U+10FFFF but the surrogates: a string of a `text` holds any of them,
+and the core's class holds exactly those its test accepts. Under the C
+character type, U+0001 to U+007F alone, as the core's own probe stops
+there and its test accepts nothing past it. U+0000 is no character of
+a `text`, and is not asked.
+
+**Their shape.** A class is the runs of consecutive characters the
+test accepts, as ranges, ascending: one pass over the code points,
+which closes a range where the test says no or the surrogates come.
+Real classes hold under a thousand ranges: `alnum` held 705 to 807
+under the builtin provider, ICU and a collation of libc for English,
+and the nine together 4 353 to 4 707. The builder stops a class past
+4 096 ranges and does not give it, so that the crate refuses a pattern
+that names it: a test of an unusual library gives no unbounded table,
+and the description's count has a fixed most, nine times 4 096, 36 864
+rows of 12 bytes, some 430 KB.
+
+**Which classes.** Only those the pattern names, as the entry reads
+them. The builder scans the pattern's bytes for `\d` or `\D` (`digit`),
+`\s` or `\S` (`space`) and `\w` or `\W` (`alnum`), each counted only
+after an odd run of backslashes, so that the escaped `\\d` asks for
+nothing; and for `[:name:]` of the nine names and of `word` (`alnum`),
+where `upper` and `lower` ask for themselves with regard to case and
+for `alpha` without it, as the entry's case says. The scan does not
+parse brackets, so `[:alpha:]` written outside a bracket expression, a
+bracket expression of the characters `:`, `a`, `l`, `p` and `h`, asks
+for `alpha` too. It can miss no class the pattern names, as each is
+written out in its bytes; were it ever to miss one, the crate would
+refuse the pattern, so a fault of the scan costs speed, never an
+answer.
+
+**A probe only where a class can be used.** Where the scan finds a
+class, the entry is compiled in two tries. First with no class given:
+a pattern taken so names no class of the collation, as `[:alpha:]`
+outside a bracket expression or an escaped `\\d`, and that value is the
+entry's; a pattern that names one is refused at once by the parser, in
+about a thousand cycles. Then, where the step can give classes, comes
+the **probe** of the classes the scan found, and the second try with
+them, whose outcome is the entry's. On PostgreSQL 18 under ICU the
+first try is the only one. A pattern refused for another form, as
+`(\w)\1` or `\d+?`, still pays its probe once in each process.
+
+**The entry while it compiles.** The probe runs with the entry still
+without a value, its classes in the call's memory. A cancel at a turn
+of its loop, or an error of the locale's lookup, leaves the entry so,
+its counts unchanged and nothing kept outside the memory contexts, and
+the next call compiles it again. The step checks for interrupts once
+more after the probe, before the second try, so that a cancel marked
+at the probe's last turn takes effect before the entry keeps a value.
+Only the last try's outcome is stored and counted, as compiled or
+refused; its value is compiled first and stored after, with no call
+between that can fail, as for any entry.
+
+**The test**, on PostgreSQL 19 and later: `pg_iswalnum`,
+`pg_iswalpha`, `pg_iswdigit`, `pg_iswgraph`, `pg_iswlower`,
+`pg_iswprint`, `pg_iswpunct`, `pg_iswspace` and `pg_iswupper` of the
+entry's `pg_locale_t`, the functions the core's engine calls, for every
+provider, so the classes are exact by construction. The kernels' test
+module still checks every character of each of the nine classes the
+builder makes against the core's **whole class**: one call of the
+core's `regexp_replace` with `g`, under the collation, over a string of
+every scalar value but U+0000 and the surrogates, by `[^[:name:]]+`
+replaced by nothing, keeps the characters of the class as the core's
+engine tests them, its test at match time among them. So a mix-up of
+classes or of the bounds of a range, however short, fails it.
+
+**Its cost.** One call of the test a code point, 1 112 063 calls for a
+class outside the C character type, 127 under it. Counted, the probe of
+`alnum` took 6.6 to 7.7 ms under `pg_c_utf8`, 12.6 to 13.3 under
+`pg_unicode_fast`, 2.3 to 3.1 under `und-x-icu` and 18.0 to 18.7 under
+a collation of libc for English, and of the nine 68.2 to 69.4, 76.5 to
+84.5, 24.5 to 30.5 and 158.9 to 161.3 ms; under `C` a few
+microseconds. The builtin provider's test is a search of Unicode's
+ranges, ICU's a lookup in a table. The loop turns the loop "regexp
+class" every 65 536 code points, so a cancel waits for one block, as
+the rule "A turn at every turn" of bounded-calls asks of a loop that
+can run past its threshold.
+
+**Kept while an entry compiles.** The classes live in the call's
+memory while the entry compiles, and are freed once it is compiled, as
+the table of cases is. The compiled value keeps the ranges of the
+classes its pattern names, as its meaning, joined with its other
+members, and nothing of the table, so the cache's bound and its rule
+are as they were. Each entry with a class pays the probe of each class
+it names once in each process that compiles it: a backend, and each
+worker of a parallel query, whose cache starts empty. In the first
+execution of a query in a new session, the family's
+`regexp_class_word_utf8`, the probe of `alnum` took 28.2 million
+cycles, 0.23 of the 124.5 million the pattern's compiling, the core's
+first rows and the warming of the executor took, past the tenth of them
+set beforehand as the mark at which classes kept for the collation
+would be weighed; no probe of one class took 20 ms, the other mark.
+Chosen: the classes built for an entry while it compiles. Classes kept
+for the collation, as entries of a second kind of the one cache, keyed
+by the collation and the class and counted in its bound, would pay a
+probe once a collation in each process; they change the words of the
+contract's rule "Kept memory within a bound", which name the compiled
+patterns alone, and touch the cache, whose entry being compiled must
+then stay while its classes are inserted and used. They are not built.
+
+The core keeps its own probe for the process too, but of 2 048
+characters, those up to U+07FF, testing the others at match time. The
+crate cannot test at match time, so the step's probe is of every
+character.
+
+Refused:
+
+- **A callback across the C boundary**, the crate asking Tessera's C
+  for each character while it compiles: an error raised there would
+  jump across Rust's frames, the entry points promise not to call
+  PostgreSQL, and a million calls cost as much as the probe.
+- **The crate's own tables of Unicode**, `regex-syntax`'s classes: not
+  the collation's under libc, and other than each provider's
+  definition, as the builtin provider's POSIX `digit` or ICU's `alpha`
+  without the letter numbers; the workspace builds `regex-syntax`
+  without them.
+- **The probe up to U+07FF alone**, as the core caches it: the core
+  tests the characters above at match time, which the crate cannot.
+- **A class as a bitmap of every code point**, 139 KB a class: the
+  crate reads ranges, and the probe finds them in the same pass.
+- **The nine classes always**, without the scan: up to nine probes for
+  a pattern that names one.
+- **A scan that tracks bracket expressions**, so that `[:alpha:]`
+  outside one asks for nothing: a second lexer of the syntax outside
+  the crate, which the first try with no class makes needless.
+- **A try with the classes given empty**, to tell a pattern refused for
+  another form before the probe: a class given empty changes the
+  pattern's automata, as `\D*0\D{20}` becomes `.*0.{20}`, whose automata
+  pass the crate's bounds where the real digits keep them small, and
+  the C API does not tell a refusal of a form from one of a limit.
+- **The crate saying why it refused**, or which classes a pattern
+  needs, so that a pattern refused for another form pays no probe: an
+  item of the crate's API for a caller's use, to spare one probe a
+  process.
+- **The classes kept for the collation from the first**: a rule
+  changed and the cache touched before a count told whether the probe
+  matters.
+- **A mark of an entry whose classes Tessera does not give**, as an
+  entry without regard to case on 18 under ICU is marked: the crate's
+  refusal of a class not given says the same, with no new path.
+
+### The classes on PostgreSQL 18
+
+PostgreSQL 18 exports no test of one character's class. Its engine
+chooses a strategy when it sets its collation
+(`pg_set_regex_collation`) and tests by it (`pg_wc_isdigit` and its
+siblings):
+
+- the C character type: the static table `pg_char_properties`, ASCII
+  alone;
+- the builtin provider: `pg_u_isdigit`, `pg_u_isalpha` and their
+  siblings, which 18 exports from `common/unicode_category.h`, POSIX's
+  form where `casemap_full` of its `pg_locale_t` is not set;
+- libc in UTF-8: `iswdigit_l` and its siblings over the locale; where
+  `wchar_t` is narrower than 4 bytes, a character past U+FFFF falls
+  through to the one-byte functions, which take only a character up to
+  255, so it is in no class;
+- ICU: `u_isdigit` and its siblings, which need ICU linked.
+
+So on 18 the step copies these strategies, as it does for the cases:
+for the C character type the table's nine classes written as ranges of
+ASCII, for the builtin provider and libc the same functions over 18's
+exports and its `pg_locale_t`, chosen by `ctype_is_c` and `provider` as
+the engine chooses; the copy says no for a character past U+FFFF where
+`wchar_t` is narrower, rather than cast it, which would read U+10041 as
+`A`. It gives no class under ICU, whose test needs ICU linked into the
+kernels' module, which the rule "No collation library of Tessera's own"
+of string-bytes' contract forbids: the crate refuses a pattern that
+names a class of the collation there, and the core computes its rows.
+The copy is checked on 18 by the kernels' test of the classes against
+the core's whole class and by the check of builds with assertions.
+
+Refused: **the C character type alone on 18**, which leaves the
+builtin provider and libc to the core too; and **ICU linked into the
+kernels' module**, as above.
+
 ## The crate's answer for a filter
 
 A filter asks only whether a string holds a match. Its call uses the
@@ -994,15 +1259,19 @@ match's bounds:
 ```c
 typedef struct TessRegex TessRegex;
 
-/* The bit of a pattern compiled without regard to case. */
+/* The bits of a pattern compiled without regard to case, by classes. */
 #define TESS_REGEX_CASE_INSENSITIVE 0x1
+#define TESS_REGEX_CLASSES 0x2
 
 /* The facts of a collation, borrowed while compiling. */
 typedef struct TessRegexCollation
 {
-    Size struct_size;          /* the bytes the caller fills */
-    const uint32 (*cases)[3];  /* a character, its lower, its upper */
+    Size struct_size;            /* the bytes the caller fills */
+    const uint32 (*cases)[3];    /* a character, its lower, its upper */
     Size ncases;
+    const uint32 (*classes)[3];  /* a class, a range's first and last */
+    Size nclasses;
+    uint32 given;                /* a bit for each class given */
 } TessRegexCollation;
 
 /* *regex is NULL, and *memory 0, when the crate refuses the pattern. */
@@ -1121,7 +1390,7 @@ among them. The cache adds them to its entries' memory, which its bound
 counts. A match compiles with `tess_regex_compile` and an empty
 replacement.
 
-Both take a word of flags, whose one bit, `TESS_REGEX_CASE_INSENSITIVE`,
+Both take a word of flags. Its first bit, `TESS_REGEX_CASE_INSENSITIVE`,
 compiles the pattern without regard to case by the table of cases of a
 `TessRegexCollation`: its size first, then a pointer to the rows and
 their count, at most `TESS_REGEX_CASES_MAX`, 4 128, the most a pattern
@@ -1140,6 +1409,29 @@ order to `Cases::new`. Without the bit the description is not read.
 The step passes the entry's case and the table it built; the values
 compiled are `TessRegex` as before, and the calls over a word read them
 as any other.
+
+The second bit, `TESS_REGEX_CLASSES`, compiles the pattern by the
+classes of the description, its fields after `ncases`: a pointer to a
+table of rows of three `uint32`, a class, the first and the last
+character of a range of it, as a row of cases is three; their count, at
+most `TESS_REGEX_CLASS_ROWS_MAX`, 36 864, nine classes of 4 096 ranges;
+and a word `given`, a bit a class given, so that a class given with no
+range and a class not given read apart. A caller may allocate the
+description to `TESS_REGEX_COLLATION_CLASSES_SIZE`, 44 bytes, its size
+through `given`, though `sizeof` gives 48 with the padding. The spec
+draws the fields, the codes of the classes and the table, with the
+rules of each and the order of the checks. `tessera-capi` reads each
+field through its own pointer, the size first, as it reads the cases,
+so a description of 44 bytes is read within its bytes; it checks the
+count before any row, so the check reads at most 36 864 rows, and a
+row's class against the nine before it shifts a bit or indexes by it,
+so that a class of 9, 32 or `UINT32_MAX` fails with a status and no
+shift or index past the nine; and it turns each class given into its
+ranges for `Classes::with`, which checks them ascending and apart.
+Without the bit no field after `ncases` is read, and a pattern that
+names a class of the collation is refused, as `Regex::new` refuses it.
+The two bits combine. The step sets the second where its entry's
+second try gives the classes its pattern names.
 
 Each call over a word reads the selected strings of the word in place,
 as the other text kernels do, gathers them in an array of 64 on its
@@ -1224,6 +1516,14 @@ Refused:
   signatures and their callers again. **Two more entry points**, as
   `tess_regex_compile_filter` came beside `tess_regex_compile`: four
   ways to compile for two readings.
+- **A parameter of its own for the classes**: both signatures changed
+  again, as the table of cases would have changed them. **The classes
+  read wherever `struct_size` covers them, with no bit**: a call reads
+  the description only for a bit, and a caller that sets none may give
+  none; a bit says what its caller filled, as the bit of the cases
+  does. **Nine pairs of a pointer and a count inside the
+  description**, 144 bytes: a second shape beside the table of cases,
+  and nine pointers to check.
 - **The whole mask in one call**, as `tess_text_like` takes it. The
   scratch area would follow the longest string of the batch, and the
   strings and answers of one word are what the call keeps on its stack
@@ -1402,7 +1702,9 @@ function under the call's collation, with every argument of the call:
   replacement is longer than 4 000 bytes; for flags the step does not
   take, a start below 1 and a count below 0, whose errors the core
   raises; while the core's function has computed fewer rows of the
-  entry than the setting says; when the crate refused the pattern; and,
+  entry than the setting says; when the crate refused the pattern, a
+  pattern that names a class whose characters the step does not give,
+  on PostgreSQL 18 under ICU or past 4 096 ranges, among them; and,
   without regard to case, on PostgreSQL 18 under ICU and where the
   mapping gives a case that is not a character of Unicode (see "The
   patterns whose cases Tessera does not give");
@@ -1439,9 +1741,10 @@ would pile up in the call's memory, and a filter's over the whole
 query.
 
 What it costs: the frame filled a row, the copy of each result, and the
-reset after each row of a value. The family's case of a
-pattern the crate refuses, `regexp_replace(x, '\d+', '#')` over strings
-of some 12 bytes, all its rows the core's, took some 42 cycles and 229
+reset after each row of a value. The family's case of a pattern the
+crate refused before it took classes, `regexp_replace(x, '\d+', '#')`
+over strings of some 12 bytes, all its rows then the core's, took some
+42 cycles and 229
 instructions a row more than a call by `DirectFunctionCall` in the
 call's memory: 3.8 per cent of its row of 1 116 cycles, and under 1 per
 cent of a row of URLs, where the core's function takes some 8 600. A
@@ -1507,6 +1810,10 @@ step keeps nothing past its call:
   memory, so a batch keeps its arrays alone.
 - **The value of a compressed or external row** is unpacked into the
   call's memory for its row and freed after it.
+- **The tables of an entry that compiles**, its cases and its classes,
+  the latter at most 36 864 rows of 12 bytes, some 430 KB, are taken
+  from the call's memory while the entry compiles and freed once it is
+  compiled.
 
 ## The check of builds with assertions
 
@@ -1528,7 +1835,10 @@ the crate computes. Without regard to case the core's function compiles
 the pattern with its own `REG_ICASE` under the call's collation, so
 under every collation the suites and the random queries name, on each
 supported release, the table the step built and the crate's folding by
-it are checked against the core's own compiling, row by row.
+it are checked against the core's own compiling, row by row. So are the
+classes: the core's function reads each class by its own test under
+the call's collation, so the classes the step built and the crate's
+reading of them are checked in every row the crate computes.
 
 ## The budget of a call: a setting
 
@@ -1666,7 +1976,7 @@ Refused:
 
 ### The checks for interrupts
 
-The step turns four loops of `tessera/runtime_loop.h`, each a check for
+The step turns five loops of `tessera/runtime_loop.h`, each a check for
 interrupts:
 
 - "regexp word" before each call of the crate over a word, a resumed
@@ -1678,23 +1988,29 @@ interrupts:
 - "regexp unpack" before each compressed or external value is
   unpacked, as PostgreSQL's decompressor checks nothing, so that the
   making of one row's result and the unpacking of the next value never
-  fall between the same two checks.
+  fall between the same two checks;
+- "regexp class" before each 65 536 code points of the probe of a
+  class, while an entry compiles (see "The classes of a collation").
 
-A turn checks before it calls its injection point, so a cancel marked
-at one turn takes effect at the next: a cancel marked at the turn
-before a find ends the query at the turn before its write. The rules of
-bounded calls ask no turn of a loop bounded by a batch; these are there
+A turn checks before it calls its injection point, so a cancel marked at
+one turn takes effect at the next: a cancel marked at the turn before a
+find ends the query at the turn before its write. The rules of bounded
+calls ask no turn of a loop bounded by a batch; the first four are there
 for the budget's promise, and the suite `interrupt_loops` reaches each
-by its name. A turn costs some tens of cycles a word against the
-thousands of its search, and the turn before each row's result some 4
-to 5 instructions a row.
+by its name. "regexp class" turns a loop over a million code points,
+which no batch bounds, as the rule "A turn at every turn" asks; the
+kernels' test module marks a cancel at the first and at the last turn of
+a probe, then makes the same call again. A turn costs some tens of
+cycles a word against the thousands of its search, and the turn before
+each row's result some 4 to 5 instructions a row.
 
 ## Bounds and interrupts
 
 Under the rules of bounded calls, `.github/entry-points.txt` gives
 `tess_regex_compile`, `tess_regex_compile_filter` and `tess_regex_free`
 the class `constant`, one pattern a call, the check of a table of cases
-reading at most 4 128 rows, and the six calls over a word the class
+reading at most 4 128 rows and that of a table of classes at most
+36 864, and the six calls over a word the class
 `batch`, one word of at most 64 strings. The work on
 each value rests on the accepted bound A4, one value of a row, which
 covers the batch functions of regular expressions with a reason of
@@ -1743,6 +2059,21 @@ scan of one literal is, its steps the bytes it passes. The default of
 the budget was set by the costliest steps, the walks over the pieces
 of the divisions of 32 groups, which the folding does not make
 costlier.
+
+Nor does a pattern with classes. It walks the same automata, a byte a
+step, and its literals as any; only its tables are larger where the
+classes are Unicode's, some hundreds of kilobytes where a pattern of
+ASCII keeps a few. Counted by the crate alone over the family's
+strings, a step under Unicode's classes cost at most 13.36 cycles,
+every match of `[^[:alpha:]]+` under `pg_c_utf8`, as its twin over
+ASCII, and 1.61 over strings of words of many scripts, under the 17
+cycles the default of the budget was set by. Compiling a pattern by
+classes of Unicode, with the step's first try before it, took at most
+some 25 ms, within the tenth of a second. The probe of the classes is
+the step's own loop, not the crate's, so A4 does not bound it: it turns
+"regexp class" every 65 536 code points, about a millisecond of tests
+of one character at most by the counts of its cost, and the step checks
+for interrupts once more after it.
 
 Refused:
 
@@ -1942,13 +2273,83 @@ Refused:
   prevent; and a case not of Unicode is found only when the rows are
   built, as the entry compiles.
 
+### The patterns whose classes Tessera does not give
+
+A pattern with a class of the collation adds no kind to the rule, and
+no mark. Where the step gives no class, on PostgreSQL 18 under ICU or
+for a class past 4 096 ranges, the crate refuses the pattern for the
+class not given; where a class's automata pass the crate's bounds or
+its measure, it refuses it as past a limit. Either way the entry is a
+refused pattern, whose rows the core's function computes as any
+refused pattern's, so no row of a taken pattern goes to the core for
+its classes. The rule's check gained the kernels' test of the classes,
+`tessera_test_kernels_module_regexp_classes(:'kernels_module')`, which
+reads the rows the crate computed under each collation it names, by
+release, so a row that reaches the core in another way fails it.
+
+## The stack before compiling
+
+A compiling and every call of the crate run on the backend's own
+stack, below the frames of the executor and of Tessera's nodes, and an
+overflow there is a crash of the backend, after which the postmaster
+restarts every backend. PostgreSQL bounds its own depth by
+`max_stack_depth`, checked where it calls `check_stack_depth()`, as at
+each executor node's first call, and keeps `max_stack_depth` at least
+512 KiB below the system's limit where it knows that limit
+(`STACK_DEPTH_SLOP`): the daylight the calls below its last check count
+on.
+
+So the step calls `check_stack_depth()` before it compiles an entry. A
+stack already past `max_stack_depth` raises the core's own error,
+"stack depth limit exceeded", SQLSTATE 54001, as the core's next check
+would, the entry left without a value for a later call. Below the
+check a release build relies on the bound of the stack the crate
+documents for a build that optimizes it, at
+[`Regex::new`](../../../crates/pg-regex/src/lib.rs), and the entry
+points' frames within it, which leaves most of the 512 KiB to the
+frames below the check. Debug kernels, built by the workspace's dev
+profile with the automata crates optimized, rely on the bound the stack
+test of `tessera-capi` holds for that profile, 384 KiB, which leaves
+128 KiB. The calls over a word are not checked: the executor's checks
+stand above them, and the bounds cover them. A compiled value's room
+of 64 answers, some 34 KB, is made on the heap, not on the stack before
+it is boxed.
+
+The depth a usual plan reaches at the step, measured at a call of a
+function in plans of the core and inside Tessera's nodes, a scan, a
+filter, joins, and a filter under an aggregate, a sort and a limit, is
+some 6 to 8 KB, and some 10 to 12 KB at the crate's entry by the frames
+of the kernels' path; a Gather's leader adds the 36.7 KB frame of its
+node.
+
+Refused:
+
+- **A bound alone, the frames of the crate kept**: before the crate
+  boxed them, 32 groups 16 deep took some 1.5 MiB through the entry
+  points in a release build, past the 512 KiB of daylight, so the crate
+  could pass the system's limit within `max_stack_depth`.
+- **The room left under `max_stack_depth`, read before each compiling,
+  with the rows given to the core where it is short**: a constant of the
+  bound in the crate's public API, an entry point that gives it to C,
+  and a new kind of rows left to the core, a change of the rule "The
+  crate computes a taken pattern", for a room the core itself is near
+  its own limit at.
+- **The room under the system's limit**, `get_stack_depth_rlimit`: it
+  ignores a `max_stack_depth` a session lowers, and no test can lower
+  the system's limit of a running backend.
+- **A check before each call over a word**: the executor's checks stand
+  above the calls, and the bounds cover them.
+
 ## Where the code lives
 
 `tessera-capi` depends on `pg-regex`; `tessera-kernels` does not. The
 Parquet reader depends on `tessera-kernels` for LIKE, so its build does
 not take the crate's automata. The C side is a file of its own,
 `kernels/regexp.c`: the registration, the reading of the flags, the
-cache, the table of cases with its builder by release, the steps of a
+cache, the table of cases with its builder by release, the classes a
+pattern names with their scan and their builder by release, the two
+tries of an entry with classes, the check of the stack before
+compiling, the steps of a
 filter, a match, a piece and a replacement, the core's function where
 the crate does not apply, and the check of builds with assertions. The
 steps share the lookup of their entry, the rows of the core, the
@@ -1958,7 +2359,7 @@ both use are shared through `kernels/internal.h`. The entry points live
 in `crates/tessera-capi/src/c/regex.rs`.
 
 The crate's own forecast named this use: entry points of Tessera's C
-API over its calls. The crate gained five things for it, each one a
+API over its calls. The crate gained six things for it, each one a
 caller of the crate other than Tessera would need too: the memory a
 compiled pattern and a replacement hold, which a cache bounded by
 memory needs and only the crate can tell; the second way to compile,
@@ -1968,15 +2369,22 @@ with the replacement of every match and the first match of a batch
 from a start, by PostgreSQL's rules of a start, of the next search and
 of `N`; the budgets of a call and of a string, the crate's own bound of
 work, which any engine inside a database needs to stay cancellable, as
-PostgreSQL's own engine checks for interrupts inside a search; and the
+PostgreSQL's own engine checks for interrupts inside a search; the
 reading without regard to case by the cases its caller gives, which
 any caller that wants PostgreSQL's answers for `~*` needs, as the
-crate links no library of collations. None names a word of 64 rows, a
-mask, a setting or a table of the C API: the setting and its
-thousands, the masks of the rows not finished and given up, the turns
-of the step's loops, the pairs of a find and its write, the description
-of a collation and the choice of the rows, the pattern's characters
-and ASCII, stay in `tessera-capi` and the kernels.
+crate links no library of collations; and the classes of a collation
+by the characters its caller gives, `Class`, `Classes` and
+`Options::classes`, which any caller that wants PostgreSQL's answers
+for `\w` under a collation needs, for the same reason. Beside them the
+crate shrinks some backward automata and measures a pattern that names
+a class, within its own bounds, and documents the stack its calls
+take, with no item of its API. None names a word of 64 rows, a mask, a
+setting or a table of the C API: the setting and its thousands, the
+masks of the rows not finished and given up, the turns of the step's
+loops, the pairs of a find and its write, the description of a
+collation and the choice of the rows, the pattern's characters and
+ASCII, the most ranges of a class and the scan of a pattern's classes,
+stay in `tessera-capi` and the kernels.
 
 The functions reach three parts outside this one. The subscript reaches
 the C API of batch functions, `tessera/function.h`, by a flag, whose
@@ -2117,9 +2525,28 @@ cycles deciding, instructions beside them; the runs are kept under
   each row, and 0.998 and 1.000 once they reset it after a word's rows.
   The paths that were batch functions before stayed within their
   spread.
+- Classes of characters over the same family, each case under a named
+  collation, against the core's function a row at a time, at the
+  default budget of a call: `\d+` replaced by `#` under `"C"` 0.411 of
+  the cycles; the filter `!~ '[[:digit:]]{3}'` 0.272; every run of white
+  space replaced by `\s+` with `g`, 0.469 under `"C"` and 0.473 under
+  `pg_c_utf8`, whose `\s` holds Unicode's white space; the piece of
+  `^(\w+)://(?:www\.)?[^/]+/(\w+)` as a grouping's key 0.065 under
+  `"C"`, `pg_c_utf8` and `"und-x-icu"`; every run of `[^[:alpha:]]+`
+  replaced 0.503 under `"C"`, 0.470 by the least counts, and 0.488
+  under `pg_c_utf8`; the first word of strings of many scripts by
+  `substring` with `^\W*(\w+)` 0.163 under `pg_c_utf8` and 0.250 under
+  `"C"`. Against the same calls without a class at the end, their
+  twins, the cases under `"C"` took 0.964 to 1.013 of the cycles, and
+  those under `pg_c_utf8` or `"und-x-icu"` 0.975 to 1.009 of the same
+  case under `"C"`; `^\W*(\w+)` under `pg_c_utf8` 0.630 of it under
+  `"C"`, whose `\w` of ASCII walks past the words of other scripts. The
+  patterns the crate refuses, all their rows the core's, took 1.001 and
+  1.002 of their cycles, and a timed run gave 0.064 to 0.488 of the
+  time by the median.
 - The crate alone, at the default, over the family's strings: no
   string given up, and one call a word of 64 strings, with regard to
-  case and without it.
+  case and without it, and with classes.
 
 ## What we decided not to do
 
@@ -2131,8 +2558,15 @@ cycles deciding, instructions beside them; the runs are kept under
   answers or forms the crate does not give yet, and its own corpus of
   the core's answers. The functions that read the matches after the
   first can read them as the forms of `regexp_replace` do.
-- **Matching without regard to case under ICU on PostgreSQL 18**, as
-  above: its mapping needs ICU linked into the kernels' module.
+- **Matching without regard to case, and the classes of a collation,
+  under ICU on PostgreSQL 18**, as above: its mapping and its test of a
+  class need ICU linked into the kernels' module.
+- **The classes kept for the collation in the cache**, as "The classes
+  of a collation" says.
+- **Collating elements and equivalence classes**, `[[.a.]]` and
+  `[[=a=]]`, a `[` as a plain member of a bracket expression, and the
+  bounds of a word, as `\y` and `[[:<:]]`: the crate refuses them, and
+  the core's function computes their rows.
 - **`ILIKE`**, a pattern of LIKE, not of a regular expression.
 - **A replacement that names no group compiled without its groups**,
   as the core compiles it. It would take `(ab)+` in
@@ -2156,7 +2590,10 @@ cycles deciding, instructions beside them; the runs are kept under
 
 - `kernels/regexp.c`: the batch functions, their cache and its key's
   case, the reading of the flags, the table of cases and its builder by
-  release, the steps of a filter, a match, a piece and a replacement,
+  release, the scan of a pattern's classes and their builder by
+  release, the two tries of an entry with classes, the check of the
+  stack before compiling, the steps of a filter, a match, a piece and a
+  replacement,
   the forms of regexp_replace and their reading of the start and N, the
   reading of the budget, the calls of a word, the turns of the loops of
   interrupts, the check of an array's size, the rows of the core in a
@@ -2166,7 +2603,8 @@ cycles deciding, instructions beside them; the runs are kept under
 - `kernels/int.c`, `kernels/Makefile`: the functions registered at the
   module's start, and the file built.
 - `include/tessera/text.h`: the declarations of the entry points, the
-  word of flags and the description of a collation.
+  word of flags and the description of a collation with its table of
+  classes.
 - `include/tessera/runtime_loop.h`: the turn of a loop that checks for
   interrupts.
 - `include/tessera/function.h`, `runtime/expr.c`,
@@ -2175,8 +2613,9 @@ cycles deciding, instructions beside them; the runs are kept under
   flagged function's call, the count of a call's arguments, and the
   filter of a predicate of a column and scalars.
 - `crates/tessera-capi/src/c/regex.rs`,
-  `crates/tessera-capi/Cargo.toml`: the entry points and the dependency
-  on the crate.
+  `crates/tessera-capi/Cargo.toml`: the entry points, the check of the
+  tables of cases and of classes, a compiled value's answers on the
+  heap, and the dependency on the crate.
 - `nodes/module.c`: the settings of the rows before a pattern is
   compiled and of the budget of a call.
 - `.github/entry-points.txt`: the classes of the entry points and the
@@ -2190,13 +2629,15 @@ cycles deciding, instructions beside them; the runs are kept under
   that name the functions, the forms and the flags, the entry points,
   the flag of a subscript, the calls and the predicates the compiler
   takes, the exception of memory, the settings, how the crate follows a
-  collation's cases and what PostgreSQL 18 leaves to the core.
+  collation's cases and classes, the check of the stack before
+  compiling, and what PostgreSQL 18 leaves to the core.
 - `tools/pg-regex-check/src/count.rs`,
   `tools/pg-regex-check/src/main.rs`: the count of compiling, the count
   of a filter's match split by the strings that match, and the count of
   every match, of the first match from a start, of a budget of a call
   and of a copy, over the strings of a file, with regard to case and
-  without it by a file of cases that its command of cases writes.
+  without it by a file of cases that its command of cases writes, and
+  by a file of classes that its command of classes writes.
 - `tools/tessera-crosscheck/src/generate.rs`,
   `tools/tessera-crosscheck/src/ast.rs`,
   `tools/tessera-crosscheck/src/schema.rs`,
@@ -2205,7 +2646,8 @@ cycles deciding, instructions beside them; the runs are kept under
   expressions and the Turkish one the setup makes, and the budget of a
   call in a session's settings.
 - `bench/pg/regexp.sql`, `bench/pg/README.md`: the family of the
-  counts.
+  counts, with its tables of runs of white space and of words of many
+  scripts for the classes.
 - `docs/benchmarks/README.md`: the list of the kept counts, those of
   this part among them.
 - `openspec/specs/regexp-functions/contract.md`: the rules of the
@@ -2235,13 +2677,25 @@ cycles deciding, instructions beside them; the runs are kept under
   defined, a description missing, too short or of a size alone, a
   count past the most, a table missing, out of order or holding a
   surrogate, each alone and two at a time, and a pattern refused for a
-  character the table lacks. Under Miri too, with small patterns, as CI
-  runs every test of the crate under Miri.
+  character the table lacks. With classes, `a_word_with_classes`,
+  `classes_refused` and `without_the_bit`: descriptions allocated to 24
+  and to 44 bytes, the classes of `C` and classes that hold `é`, `٣` and
+  U+00A0, a table not aligned, rows of the classes 9, 32 and
+  `UINT32_MAX`, and each check of the table alone. Under Miri too, with
+  small patterns, as CI runs every test of the crate under Miri.
 - `crates/tessera-capi/tests/regexp_alloc.rs`: no allocation in a find
   and a write, in a find from a start and its write, for every match,
   the second and the first, nor in a filter and a match, with regard to
-  case and without it, under `--cfg count_allocations`, as the crate's
-  own test.
+  case and without it and with classes, under `--cfg count_allocations`,
+  as the crate's own test.
+- `crates/tessera-capi/tests/regexp_stack.rs`: the deepest shapes a
+  search found, compiled and called through the entry points, with the
+  flag of case and without it, each on a thread 32 KiB below the
+  crate's bound of the stack in a release build, and below 384 KiB
+  where `cfg(debug_assertions)` stands for the workspace's dev profile.
+- `test/installed/layouts.c`: the offsets and the size of
+  `TessRegexCollation`'s fields and the codes of the classes, as the
+  spec draws them.
 - `test/tessera_kernels_module_test.c` and
   `test/sql/kernels_module.sql`: the steps over a column of 200 rows,
   four words, until each pattern passes the setting's rows, against the
@@ -2287,33 +2741,48 @@ cycles deciding, instructions beside them; the runs are kept under
   `load_external_function`, as no module of Tessera links another. So a
   fault that leaves rows to the core's function fails a test, which a
   comparison of results alone would not show.
+  `tessera_test_kernels_module_regexp_classes()`: each step with
+  classes under `"C"`, `pg_c_utf8`, `pg_unicode_fast`, `"und-x-icu"` and
+  a collation of libc, the rows of `\d+`, `\s+`,
+  `^[^[:alpha:]]*([[:upper:]][[:lower:]]+)` and `\w+` against the
+  core's function and the
+  rows the crate computed by release; every character of each of the
+  nine classes the builder makes against the core's whole class; the
+  tries of an entry, `[:alpha:]x` taken at the first try with no probe;
+  and a cancel at the first and at the last turn of a probe, then the
+  same call, the counts of the cache as after one compiling.
+  `tessera_test_kernels_module_regexp_stack()`: a compiling with the
+  stack's base put past `max_stack_depth` raises 54001, the entry kept
+  without a value, and compiles once the base is restored.
 - `test/sql/types.sql`, over a table's `Datum` values, and
   `test/sql/source_scan.sql`, over the test source's bytes form: the
   spec's scenarios, Tessera on against off; many patterns in turns in a
   session; a pattern given by a parameter that changes between
   executions, and flags given by one, `g` then `i`; a long compressed
-  value; `char(n)`, `SIMILAR TO`, `~ ANY`, and filters under `NOT`,
-  `OR` and `CASE`; subscripts left to the core; the forms' starts and
-  counts, the core's errors of the forms, and strings past the crate's
-  budget of work; the setting of a call's budget, its values, and every
-  function at 1, at a value that takes several calls a word and at the
-  default. The forms with flags of `regexp_like` and `regexp_match`,
-  flags that keep case, the core's errors of `g` and `z`, and flags left
-  to the core. Matching without regard to case under `"C"`, `"POSIX"`,
+  value; `char(n)`, `SIMILAR TO`, `~ ANY`, and filters under `NOT`, `OR`
+  and `CASE`; subscripts left to the core; the forms' starts and counts,
+  the core's errors of the forms, and strings past the crate's budget of
+  work; the setting of a call's budget, its values, and every function
+  at 1, at a value that takes several calls a word and at the default.
+  The forms with flags of `regexp_like` and `regexp_match`, flags that
+  keep case, the core's errors of `g` and `z`, and flags left to the
+  core. Matching without regard to case under `"C"`, `"POSIX"`,
   `ucs_basic`, the database's default collation, `pg_c_utf8`,
   `"und-x-icu"` and the collations of libc for a language and Turkish
   that the suite makes, or `C.UTF-8` where a machine lacks one: each
   query's output says only that both modes agree, so the expected files
   do not depend on which was made, and the counts of the crate's rows
-  are read under `"C"` and `pg_c_utf8` alone, the same on every
-  machine. A filter left to the core over compressed strings of more
-  than 1 MiB, which resets the scratch context of a predicate at the
-  row. The suites set the setting of the rows before compiling to 1 and
-  compute each pattern over a first batch before the rows under test,
-  so that the crate computes those rows and the check of builds with
-  assertions compares them, and they show that the crate computed rows;
-  some cases keep the default and show the core's function computing
-  the first rows.
+  are read under `"C"` and `pg_c_utf8` alone, the same on every machine.
+  The classes under the same collations and `pg_unicode_fast`, the
+  counts of the crate's rows read under `"C"` and `pg_c_utf8` alone. A
+  filter left to the core over compressed strings of more than 1 MiB,
+  which resets the scratch context of a predicate at the row. The suites
+  set the setting of the rows before compiling to 1 and compute each
+  pattern over a first batch before the rows under test, so that the
+  crate computes those rows and the check of builds with assertions
+  compares them, and they show that the crate computed rows; some cases
+  keep the default and show the core's function computing the first
+  rows.
 - `test/sql/interrupt_loops.sql`: the turns of the four loops counted
   for a replacement, a filter and a match, and for a value unpacked as
   a column of one row; a cancel marked at the turn before a word's
@@ -2322,11 +2791,11 @@ cycles deciding, instructions beside them; the runs are kept under
   compressed value is unpacked; and at the turn before a row of the
   core of `regexp_replace(s, 'x', '-', 2147483647)`, whose function
   checks nothing, which ends it before the next row of the core.
-- `test/sql/parquet.sql`: the functions and the forms among those of a
-  Parquet column; `test/sql/coverage.sql`: `t ~ '^name 1'`, `~*`, a
-  subscript, `substring`, a call with `g`, a call of six arguments,
-  `regexp_like` with flags and `(regexp_match(t, p, 'i'))[1]` in
-  batches, and a slice and a subscript of an array that no batch
+- `test/sql/parquet.sql`: the functions, the forms and the classes among
+  those of a Parquet column; `test/sql/coverage.sql`: `t ~ '^name 1'`,
+  `~*`, a subscript, `substring`, a call with `g`, a call of six
+  arguments, `regexp_like` with flags and `(regexp_match(t, p, 'i'))[1]`
+  in batches, and a slice and a subscript of an array that no batch
   function makes by the core.
 - `test/tessera_expr_test.c`, through `test/sql/expr.sql`: the filter
   of a predicate of three arguments, alone, with a `NULL` scalar, under
@@ -2344,12 +2813,17 @@ cycles deciding, instructions beside them; the runs are kept under
   and `g`, and `regexp_replace` with `i`, `gi`, `ig`, `c` and `gx`,
   with patterns in capitals and with `i`, `I`, `ı`, `İ` and `ſ`, under
   `C`, `pg_c_utf8`, a collation of libc for a language, `und-x-icu` and
-  a Turkish collation of libc; half of its sessions set the budget of a
+  a Turkish collation of libc; patterns with classes, `\s+`, `\w+`,
+  `\D`, `[[:alpha:]]+`, `[^[:alnum:]]`, `[\w.-]+` and `[[:upper:]]`, in
+  its replacements, matches and filters, `***:\d+` as the pattern left
+  to the core, and the characters U+00A0, `٣`, `Ⅷ`, U+3000 and `𝟘`
+  among its strings; half of its sessions set the budget of a
   call to 1 or 2, so that strings given up and words in several calls
   meet the core's results, in the random queries of CI and of the
   nights.
 - `tools/pg-regex-check`: its own tests of the count over the strings
   of a file, of the count split by the match, of the counts of every
-  match and of the first match from a start within a budget, and of a
-  filter's steps without regard to case by a file of cases.
+  match and of the first match from a start within a budget, of a
+  filter's steps without regard to case by a file of cases, and of a
+  compiling by a file of classes after a first try with none.
 - The check of every row in builds with assertions, over all of these.

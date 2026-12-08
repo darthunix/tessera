@@ -11,7 +11,12 @@ matters, and a newline is an ordinary character. It also reads a
 pattern **without regard to case**, as PostgreSQL reads it with the
 flag `i`: each character the pattern folds stands for its lower and its
 upper case, which PostgreSQL takes from its collation's mapping of one
-character and the crate from a table its caller gives. A **group** is a
+character and the crate from a table its caller gives. It reads the
+**classes** of characters a pattern names, as `\d`, `\w` and
+`[[:alpha:]]`: four PostgreSQL fixes whatever the collation, and nine
+hold the characters that its collation's test of one character
+accepts, which the crate takes from ranges its caller gives for each
+class. A **group** is a
 part of a pattern in parentheses that **captures**: the piece of the
 match it covers is reported, and a replacement can copy it. Where a
 pattern could match a string in several ways, PostgreSQL's rules choose
@@ -19,9 +24,10 @@ one, and the crate gives that one, as a server whose encoding is UTF-8
 gives it under a deterministic collation, for every string a `text` of
 such a server can hold: valid UTF-8 without the character U+0000.
 PostgreSQL refuses regular expressions under a collation that is not
-deterministic, so a caller leaves those to it; the forms the crate
-takes do not depend on the collation, and a pattern read without
-regard to case depends on it only through the cases its caller gives.
+deterministic, so a caller leaves those to it; a pattern depends on the
+collation only through the facts its caller gives, the cases of the
+characters it folds and the characters of the classes it reads, and
+the crate refuses a pattern whose facts its caller does not give.
 It takes only the patterns whose answers it gives as PostgreSQL does, a
 set of **forms** its documentation lists, and refuses every other
 pattern, so that its caller can leave that pattern to PostgreSQL. Once
@@ -32,8 +38,9 @@ match and its groups, the replacement, the calls over a batch, the
 errors, the memory a compiled pattern holds, a pattern compiled for a
 test of a match, the matches of a string one after another from a
 start, the first match of a batch from a start, the budget of a call,
-and a pattern compiled without regard to case by its caller's cases;
-the crate's documentation holds their rules and limits, and
+a pattern compiled without regard to case by its caller's cases, a
+pattern compiled with the classes its caller gives, and the bound of
+the stack; the crate's documentation holds their rules and limits, and
 [design.md](design.md) explains the whole and the reasons.
 
 ## Requirements
@@ -68,20 +75,25 @@ that a caller who reads only it can use the crate.
 ### Requirement: The forms of a pattern it takes
 The crate SHALL compile a pattern only when the whole of it is made of
 the forms [`Regex::new`](../../../crates/pg-regex/src/lib.rs) lists,
-within the limits it names, and SHALL refuse every other pattern,
-every pattern PostgreSQL rejects for its syntax among them. PostgreSQL
+within the limits it names, a class of the collation among them only
+where its caller gives its characters (requirement "Patterns compiled
+with the classes of a collation"), and SHALL refuse every other
+pattern, every pattern PostgreSQL rejects for its syntax among them.
+PostgreSQL
 also rejects a pattern whose automaton it finds too large by a measure
 of its own; the crate does not follow that measure.
 
 #### Scenario: Every pattern of a small world
 - **WHEN** every string of up to a bound of tokens of the forms'
   grammar and beyond it (characters, `.`, brackets, parentheses, `(?:`,
-  `|`, each quantifier, `^`, `$`, `\`, and their misuses) is compiled
+  `|`, each quantifier, `^`, `$`, `\`, the class escape `\d` and the
+  class name `[[:alpha:]]`, and their misuses) is compiled with no
+  class given, and with the classes of `C`
 - **THEN** each one PostgreSQL rejects for its syntax is refused,
   apart from those it finds too complex, each one that a recognizer of
-  the forms, written apart from the crate's parser, calls a form is
-  taken, unless it passes a limit and is refused as such, and each one
-  taken is one it calls a form
+  the forms, written apart from the crate's parser, calls a form for
+  that reading is taken, unless it passes a limit and is refused as
+  such, and each one taken is one it calls a form
 - **Verified by:**
   `crates/pg-regex/tests/corpus.rs::the_world_of_refusals_by_characters`;
   `crates/pg-regex/tests/corpus.rs::the_world_of_refusals_by_tokens`;
@@ -89,8 +101,9 @@ of its own; the crate does not follow that measure.
 
 #### Scenario: Forms left to PostgreSQL
 - **WHEN** patterns with a back reference, a quantifier followed by
-  `?`, a class escape such as `\d` or `\w`, a class name such as
-  `[[:alpha:]]`, a constraint such as `\y` or a lookahead, embedded
+  `?`, compiled with no class given a class escape such as `\d` or `\w`
+  and a name of a class of the collation such as `[[:alpha:]]`, a
+  constraint such as `\y` or a lookahead, embedded
   options, a director such as `***=`, `^` or `$` inside, `^a|b` and
   `a|b$`, a quantified group that captures, a `|` over a group that
   captures, and the empty pattern are compiled
@@ -106,7 +119,8 @@ of its own; the crate does not follow that measure.
   `(?:a|b)*a(?:a|b){20}`
 - **THEN** each one at a limit or within it is taken, and each one past
   a limit is refused as past a limit
-- **Verified by:** `crates/pg-regex/src/tests.rs::limits`
+- **Verified by:** `crates/pg-regex/src/tests.rs::limits`;
+  `crates/pg-regex/src/tests.rs::the_limit_of_ranges`
 
 ### Requirement: The match and its groups
 For a pattern it takes and a string of valid UTF-8 without U+0000, the
@@ -115,7 +129,9 @@ the string, that PostgreSQL's engine finds for `regexp_replace`
 without flags, or, for a pattern compiled without regard to case, with
 the flag `i` under the collation whose cases of its characters the
 caller gives (requirement "Patterns compiled without regard to case"),
-by the rules
+and, for a pattern compiled with classes, under the collation whose
+classes hold the characters the caller gives (requirement "Patterns
+compiled with the classes of a collation"), by the rules
 [`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs) states:
 the leftmost start, the longest match there, divided by PostgreSQL's
 tree of the pattern. For other bytes it SHALL not panic and SHALL give
@@ -176,8 +192,9 @@ bounds within the string.
 The crate SHALL write, for a string, a compiled pattern and a
 replacement, the string PostgreSQL's `regexp_replace` without flags
 returns, or, for a pattern compiled without regard to case, with the
-flag `i` under the collation whose cases the caller gives, reading the
-replacement as
+flag `i` under the collation whose cases the caller gives, and, for a
+pattern compiled with classes, under the collation whose classes hold
+the characters the caller gives, reading the replacement as
 [`Replacement`](../../../crates/pg-regex/src/replace.rs) states. For a
 batch it SHALL give first the length of all its replaced strings, then
 write them one after another into one buffer of the caller, with the
@@ -185,8 +202,9 @@ end of each. For one string and a start it SHALL also give, by
 `Replacement::replace_every`, whose documentation holds its rules and
 its budgets, the string `regexp_replace` returns with every match from
 that start replaced, with the flag `i` too for a pattern compiled
-without regard to case, a piece at a time to the caller, or the error of
-a string given up.
+without regard to case, under the collation of its classes for a
+pattern compiled with classes, a piece at a time to the caller, or the
+error of a string given up.
 
 #### Scenario: PostgreSQL's strings over a small world
 - **WHEN** the patterns of a world of replacements, one or two pieces
@@ -432,7 +450,9 @@ and a start counted in characters, the crate SHALL give the matches
 PostgreSQL finds one after another, as its `regexp_replace` with the
 flag `g` finds them, or, for a pattern compiled without regard to case,
 with the flags `gi` under the collation whose cases the caller gives,
-each with the bounds of its groups, by
+and, for a pattern compiled with classes, under the collation whose
+classes hold the characters the caller gives, each with the bounds of
+its groups, by
 `Regex::matches`, whose documentation holds the rules, the budgets of
 work and the bound. Past the string's own budget it SHALL give the
 string up with a [`CallError`](../../../crates/pg-regex/src/search.rs)
@@ -722,3 +742,166 @@ with `i`.
   `crates/pg-regex/tests/alloc.rs::every_match_takes_no_memory`;
   `.github/workflows/ci.yml::-p pg-regex --test alloc`;
   `crates/pg-regex/fuzz/fuzz_targets/pattern.rs::fuzz_target!`
+
+### Requirement: Patterns compiled with the classes of a collation
+The crate SHALL compile a pattern with the class escapes `\d`, `\s`,
+`\w`, `\D`, `\S` and `\W`, alone or inside a bracket expression, and
+with the named classes of a bracket expression, `[:name:]`. It SHALL
+read the characters of each
+[`Class`](../../../crates/pg-regex/src/lib.rs) of the collation from
+[`Classes`](../../../crates/pg-regex/src/lib.rs), which its caller
+gives through `Regex::with_options`. The documentation of
+[`Regex::with_options`](../../../crates/pg-regex/src/lib.rs) holds the
+classes, the rules of the reading, its forms and its limits. The
+reading SHALL work with the pattern's groups and without them, with
+regard to case and without it. A pattern that reads a class whose
+characters the caller does not give SHALL be refused; without regard
+to case, `upper` and `lower` read `alpha`. No code of the caller SHALL
+run while the crate compiles. The classes PostgreSQL fixes
+whatever the collation SHALL be taken by every reading, `Regex::new`
+among them. Every call over strings of a pattern so compiled SHALL give
+PostgreSQL's answers, with the flags the call's requirement names,
+under a deterministic collation whose classes hold the characters the
+caller gave, on the terms the call states.
+
+#### Scenario: Classes over small worlds
+- **WHEN** every pattern of a world of classes, of one piece of a class
+  escape, its negation, a named class, a bracket expression of a class
+  and characters, a bracket expression with `^` of a class, and the
+  classes `upper` and `lower`, and of two such pieces, with a group
+  that captures or none, with both anchors and without, is compiled by
+  the classes the core gives under each of the collations `C`,
+  `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, with its groups and
+  without them, with regard to case and without it, and matched against
+  the empty string, each of a list of characters that the classes and
+  the providers tell apart, some past `U+07FF` and one of four bytes
+  among them, and pairs of some of them, also for every match replaced
+  by `[\&]`
+- **THEN** the match, the bounds of every group and the strings
+  replaced are those PostgreSQL gives under that collation, read from
+  its corpus of answers
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_worlds_of_classes`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
+
+#### Scenario: Classes written by hand, and past the corpus
+- **WHEN** a list written by hand is matched by the classes of those
+  collations: `\s+` replaced by a space at every match, `\d+` over
+  digits of several scripts, `[\w.-]+@[\w.-]+`, `[^[:alnum:]]`,
+  `[[:upper:]]` and `[[:lower:]]` without regard to case, `\W` beside
+  `[^\w]`, `[^\W]`, `[a\D]`, `[[:alpha:]-]`, `[[:xdigit:]]+`,
+  `[[:graph:]]+`, `[[:cntrl:]]` and `[[:word:]]`; the patterns
+  `[[:foo:]]`, `[[:<:]]`, `[[.a.]]`, `[[=a=]]`, `[\w-z]` and `[a-\d]`
+  are compiled; and patterns with classes drawn past the corpus are
+  matched by the crate and by a running PostgreSQL of each supported
+  release, under `C` and, where the machine has them, ICU's and libc's
+  collations for a language
+- **THEN** the answers are PostgreSQL's under each collation, and each
+  pattern of the second list is refused
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`;
+  `.github/workflows/nightly.yml::--icu-locale en-US`;
+  `.github/workflows/nightly.yml::--libc-locale tr_TR.UTF-8`
+
+#### Scenario: Classes as the model
+- **WHEN** patterns of the forms with classes, drawn at random past the
+  small world, are compiled both ways, with regard to case and without
+  it, by the classes of `C` and by classes drawn as ranges over the
+  characters of the drawn strings, and matched, for the first match and
+  for every match, against strings drawn at random, ASCII and multibyte
+  UTF-8
+- **THEN** the answers are what the reference apart from the engine
+  says for the same patterns
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::classes_as_the_model_with_groups`;
+  `crates/pg-regex/src/properties.rs::classes_as_the_model_without_groups`
+
+#### Scenario: Classes not given, at the limits, no memory, no panic
+- **WHEN** `Classes` is given ranges out of order and ranges that
+  overlap; a pattern names a class whose characters are not given, and
+  `Regex::new` and `Regex::new_without_groups` compile `\d`,
+  `[[:alpha:]]`, `[[:xdigit:]]` and `[[:blank:]]`; `[[:upper:]]`,
+  `[\d]x]`, `[[:upper:]-a]` and `[\d-a]` are compiled with `upper` and
+  `digit` given with no character; patterns whose classes hold the most
+  ranges of their limit, under `{0}` or joined, and one more are
+  compiled, and one that names such a class once; patterns that name a
+  class whose measure, as
+  [`Regex::new`](../../../crates/pg-regex/src/lib.rs) defines it, is
+  at its limit and one past it, and a pattern that names none of a
+  size of 10 000; patterns with classes match and replace batches of
+  strings in a build that counts allocations; and a fuzz target
+  compiles arbitrary strings with classes given, both ways, and
+  matches the ones taken against arbitrary bytes
+- **THEN** the ranges are refused, and the pattern; `Regex::new` and
+  `Regex::new_without_groups` refuse the first two and take the last
+  two; `[[:upper:]]` is taken and matches no string, `[\d]x]` is refused
+  at its last `]`, as PostgreSQL ends a bracket expression at the `]`
+  after a class, given empty or not, and `[[:upper:]-a]` and `[\d-a]`
+  are refused, PostgreSQL's error of a range; the patterns at a limit
+  are taken and the ones past it refused as past a limit, the one that
+  names a class of the most ranges once refused by the measure, and the
+  pattern of 10 000 that names no class taken; no call allocates, none
+  panics, and every bound lies within the string
+- **Verified by:**
+  `crates/pg-regex/src/tests.rs::classes_ascending_and_apart`;
+  `crates/pg-regex/src/tests.rs::refusals_with_classes`;
+  `crates/pg-regex/src/tests.rs::the_fixed_classes`;
+  `crates/pg-regex/src/tests.rs::classes_given_empty`;
+  `crates/pg-regex/src/tests.rs::the_limit_of_ranges`;
+  `crates/pg-regex/src/tests.rs::the_measure_of_classes`;
+  `crates/pg-regex/src/tests.rs::the_measure_of_a_pattern_naming_no_class`;
+  `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
+  `crates/pg-regex/tests/alloc.rs::every_match_takes_no_memory`;
+  `.github/workflows/ci.yml::-p pg-regex --test alloc`;
+  `crates/pg-regex/fuzz/fuzz_targets/pattern.rs::fuzz_target!`
+
+#### Scenario: Classes of Unicode within the crate's bounds
+- **WHEN** patterns are compiled, with their groups and as a filter, by
+  the classes PostgreSQL gives under `pg_c_utf8`, `pg_unicode_fast`
+  and `und-x-icu`: `\s+`, `\S+`, `\d+`, `\D+`, `\w`, `\w+`, `\W+`,
+  `[[:alpha:]]+`, `[^[:alpha:]]+`, `[[:alnum:]]+`, `[^[:alnum:]]+`,
+  `[[:punct:]]+`, `[[:print:]]+`, `[[:graph:]]+`, `[[:upper:]]+` and
+  `[[:lower:]]+` with regard to case and without it, `x\w+`,
+  `[\w.-]+@[\w.-]+`, `^\w+$`, `^[[:alpha:]]+`, `^\W*(\w+)`, `\w+$`,
+  `^[^[:alpha:]]*([[:upper:]][[:lower:]]+)`, `^\s*(\d+)\s+(\w+)`,
+  `^(\w+)://(?:www\.)?[^/]+/(\w+)`, with its letters folded and not,
+  `^(\w+)\s+(\w+)\s+(\w+)`, `(?:\w+\s+){3}` and `\D{1,12}`;
+  `(\w+)@(\w+)\.(\w+)` and `^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)`, taken
+  as filters alone; `\w{1,4}`, taken under `pg_c_utf8` and `und-x-icu`;
+  `\D{1,16}` and `\D{1,64}$`, taken under `pg_c_utf8` alone; and
+  `\w{1,5}`, `[^[:alnum:]]{1,4}`, `[^[:alpha:]]{1,4}`, `\w{1,6}$`,
+  `\w{1,7}`, `\w{1,8}$`, `\w{1,4}\w{0,4}$`, `\w\w\w\w\w\w\w\w$`,
+  `\w{1,20}` and `\w{1,20}$`
+- **THEN** each of the first is taken within the memory
+  `Regex::memory_usage` documents; the two filters are refused with
+  their groups, `\w{1,4}` under `pg_unicode_fast`, `\D{1,16}` and
+  `\D{1,64}$` under the two others, as past a limit, `\D{1,64}$`
+  before any automaton is built; and each of the last is refused as
+  past a limit: the last seven before any automaton is built, their
+  measure past the limit `Regex::new` defines
+- **Verified by:**
+  `crates/pg-regex/src/tests.rs::the_classes_of_unicode`
+
+### Requirement: A bound of the stack
+Compiling a pattern, by any constructor, and each call over strings of
+a compiled pattern or of a replacement SHALL take no more of the
+caller's stack than
+[`Regex::new`](../../../crates/pg-regex/src/lib.rs) documents for a
+build that optimizes the crate and its dependencies, so that a caller
+whose process cannot catch an overflow can bound what it leaves below
+its own check of the stack.
+
+#### Scenario: The deepest patterns a search found within the bound
+- **WHEN** the deepest patterns a search found, as 32 groups side by
+  side before a part nested 16 deep, 15 levels not capturing around 32
+  groups, 32 groups 16 deep and 32 groups `y?(y?)` before an `x`, one
+  of them refused by a limit deep in its tree, and patterns of the
+  classes of Unicode, are compiled in a release build with their groups
+  and without them, with regard to case and without it, and called over
+  strings they match, each on a thread under the bound
+- **THEN** each is compiled, or refused, and each call answers, the
+  replacement's among them, within that stack
+- **Verified by:**
+  `crates/pg-regex/tests/stack.rs::the_deepest_shapes_found_within_the_bound_of_the_stack`

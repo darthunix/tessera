@@ -96,18 +96,20 @@ crates share do not take the crate's automata and their dependencies.
   computes; not the setting of a call's budget, its reading or the
   turns of the step's loops, which every new call shares, nor the bound
   of the cache's memory.
-- **More facts of a collation**, as the characters of each class of
-  `\w` or `[[:alpha:]]` under the call's collation, or the cases of the
-  characters of a range beyond ASCII: the one builder of a collation's
-  facts in the step, with its split between PostgreSQL 18 and later
-  releases; `TessRegexCollation`, which gains fields after its size, a
-  change of the C API; the marks of an entry whose facts Tessera does
-  not give, and the rows of the core they send; the crate's `Options`;
-  not the cache's bound, the calls over a word or the compiler.
-- **A supported release of PostgreSQL dropped**, as 18: the copy of its
-  strategies of case in the builder, the mark of ICU on it, and the
-  part of a kind of the rule "The crate computes a taken pattern" that
-  names it; not the steps, the cache or the entry points.
+- **More facts of a collation**, as the cases of the characters of a
+  range beyond ASCII: the builders of a collation's facts in the step,
+  of its cases and of its classes, with their split between PostgreSQL
+  18 and later releases; `TessRegexCollation`, which gains fields after
+  its size, and a bit of the word of flags that says it holds them, a
+  change of the C API; the crate's `Options`; the marks of an entry
+  whose facts Tessera does not give, and the rows of the core they
+  send, where the crate cannot refuse such a pattern itself; not the
+  cache's bound, the calls over a word or the compiler.
+- **A supported release of PostgreSQL dropped**, as 18: the copies of
+  its strategies of case and of class in the builders, the mark of ICU
+  on it, and the part of a kind of the rule "The crate computes a taken
+  pattern" that names it; not the steps, the cache or the entry
+  points.
 - **Strings given up by the calls of the first match**, as the crate
   would give up a string of back references past its own budget: the
   entry points of the find, the filter and the match, with a mask of

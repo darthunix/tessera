@@ -1,0 +1,88 @@
+SET
+                                                    QUERY PLAN                                                     
+-------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 116
+   Input Rows: 7395
+   Kernel Calls: 116
+   ->  Custom Scan (TessPack) (actual rows=7395.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 116
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual rows=7395.00 loops=1)
+                     Output: ("substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)), NULL::bigint
+                     Group Key: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+                     Memory Usage: 3137 kB
+                     Input Batches: 5575
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 7395
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp_scripts (actual rows=200000.00 loops=1)
+                           Output: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+                           Batch Size: 64
+                           Batches: 5575
+                           Pages: 2788
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+(27 rows)
+
+                                                    QUERY PLAN                                                     
+-------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 351
+   Input Rows: 22414
+   Kernel Calls: 351
+   ->  Custom Scan (TessPack) (actual rows=22414.00 loops=1)
+         Rows Kept As: forwarded batches
+         Batches: 351
+         ->  Subquery Scan on g (never executed)
+               ->  Custom Scan (TessAgg) (actual rows=22414.00 loops=1)
+                     Output: ("substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)), NULL::bigint
+                     Group Key: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+                     Memory Usage: 3137 kB
+                     Input Batches: 5575
+                     Input Rows: 200000
+                     Kernel Calls: 0
+                     Computed Datums: 200000
+                     Groups: 22414
+                     Table Grows: 0
+                     ->  Custom Scan (TessHeapScan) on public.bench_regexp_scripts (actual rows=200000.00 loops=1)
+                           Output: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+                           Batch Size: 64
+                           Batches: 5575
+                           Pages: 2788
+                           Deformed Datums: 200000
+                           Restarted Datums: 0
+                           Computed Datums: 200000
+(27 rows)
+
+SET
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  HashAggregate (actual rows=7395.00 loops=1)
+         Output: ("substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)), NULL::bigint
+         Group Key: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+         Batches: 1  Memory Usage: 2329kB
+         ->  Seq Scan on public.bench_regexp_scripts (actual rows=200000.00 loops=1)
+               Output: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+(8 rows)
+
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  HashAggregate (actual rows=22414.00 loops=1)
+         Output: ("substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)), NULL::bigint
+         Group Key: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+         Batches: 1  Memory Usage: 2841kB
+         ->  Seq Scan on public.bench_regexp_scripts (actual rows=200000.00 loops=1)
+               Output: "substring"((bench_regexp_scripts.s)::text, '^\W*(\w+)'::text)
+(8 rows)
+

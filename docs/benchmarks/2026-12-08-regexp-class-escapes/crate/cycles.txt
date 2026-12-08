@@ -1,0 +1,525 @@
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern \d+ --replacement # /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, no budget, by the classes of C; the medians of 5 readings after one
+"\\d+" by "#":
+  match         22.09 cycles and  47.35 instructions a byte,   265.1 cycles and   568.2 instructions a string
+  replacement    5.31 cycles and  16.57 instructions a byte,    63.7 cycles and   198.9 instructions a string
+  the call      27.35 cycles and  63.93 instructions a byte,   328.2 cycles and   767.1 instructions a string
+  the reads      0.51 cycles and   0.51 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 199977 strings of 2399792 bytes match, 23 of 203 do not
+  matching      21.51 cycles and  47.35 instructions a byte,   258.2 cycles and   568.2 instructions a string
+  bound         21.51 cycles and  47.35 instructions a byte,   258.1 cycles and   568.2 instructions a string
+  not matching   6.05 cycles and  37.45 instructions a byte,    53.4 cycles and   330.5 instructions a string
+  the call's readings, cycles a byte: 27.00 (cores Some(16) to Some(16)), 27.98 (cores Some(16) to Some(15)), 27.46 (cores Some(15) to Some(13)), 27.35 (cores Some(13) to Some(17)), 27.29 (cores Some(17) to Some(16)); 1 blocks run again
+exit 0
+== --lines --pattern [0-9]+ --replacement # /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, no budget; the medians of 5 readings after one
+"[0-9]+" by "#":
+  match         21.90 cycles and  47.35 instructions a byte,   262.8 cycles and   568.2 instructions a string
+  replacement    5.28 cycles and  16.57 instructions a byte,    63.4 cycles and   198.9 instructions a string
+  the call      27.21 cycles and  63.93 instructions a byte,   326.5 cycles and   767.1 instructions a string
+  the reads      0.52 cycles and   0.51 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 199977 strings of 2399792 bytes match, 23 of 203 do not
+  matching      21.61 cycles and  47.35 instructions a byte,   259.4 cycles and   568.2 instructions a string
+  bound         21.61 cycles and  47.35 instructions a byte,   259.3 cycles and   568.2 instructions a string
+  not matching   6.10 cycles and  37.45 instructions a byte,    53.8 cycles and   330.5 instructions a string
+  the call's readings, cycles a byte: 27.78 (cores Some(16) to Some(17)), 27.17 (cores Some(17) to Some(15)), 27.46 (cores Some(15) to Some(14)), 26.91 (cores Some(14) to Some(15)), 27.21 (cores Some(15) to Some(14)); 0 blocks run again
+exit 0
+== --lines --filter --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern [[:digit:]]{3} /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, no budget, by the classes of C; the medians of 5 readings after one
+"[[:digit:]]{3}" as a filter:
+  match         13.20 cycles and  41.06 instructions a byte,   158.4 cycles and   492.7 instructions a string
+  the reads      0.25 cycles and   0.25 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 159610 strings of 1958134 bytes match, 40390 of 441861 do not
+  matching      14.79 cycles and  43.20 instructions a byte,   181.5 cycles and   530.0 instructions a string
+  bound         12.07 cycles and  35.25 instructions a byte,   144.8 cycles and   422.9 instructions a string
+  not matching   6.19 cycles and  31.56 instructions a byte,    67.7 cycles and   345.3 instructions a string
+  the call's readings, cycles a byte: 13.49 (cores Some(17) to Some(17)), 13.36 (cores Some(17) to Some(15)), 13.19 (cores Some(15) to Some(15)), 13.20 (cores Some(15) to Some(12)), 13.17 (cores Some(12) to Some(12)); 0 blocks run again
+exit 0
+== --lines --filter --pattern [0-9]{3} /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, no budget; the medians of 5 readings after one
+"[0-9]{3}" as a filter:
+  match         13.34 cycles and  41.06 instructions a byte,   160.1 cycles and   492.7 instructions a string
+  the reads      0.25 cycles and   0.25 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 159610 strings of 1958134 bytes match, 40390 of 441861 do not
+  matching      14.74 cycles and  43.20 instructions a byte,   180.9 cycles and   530.0 instructions a string
+  bound         12.03 cycles and  35.25 instructions a byte,   144.3 cycles and   422.9 instructions a string
+  not matching   6.11 cycles and  31.56 instructions a byte,    66.8 cycles and   345.3 instructions a string
+  the call's readings, cycles a byte: 13.34 (cores Some(14) to Some(14)), 13.12 (cores Some(14) to Some(14)), 13.27 (cores Some(14) to Some(14)), 13.38 (cores Some(14) to Some(17)), 13.34 (cores Some(17) to Some(16)); 0 blocks run again
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern \s+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/w.txt
+200000 strings of 16070412 bytes, 80.4 on average, in batches of 64, every match from the character 1, no budget, by the classes of C; the medians of 5 readings after one
+"\\s+" by " ":
+  sizing        14.05 cycles and  66.11 instructions a byte,  1129.3 cycles and  5312.1 instructions a string
+  write         15.36 cycles and  71.90 instructions a byte,  1233.8 cycles and  5777.2 instructions a string
+  the call      29.41 cycles and 138.01 instructions a byte,  2363.0 cycles and 11089.3 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.3 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 29.51 (cores Some(13) to Some(13)), 29.47 (cores Some(13) to Some(13)), 29.41 (cores Some(13) to Some(17)), 29.31 (cores Some(17) to Some(17)), 29.38 (cores Some(17) to Some(13)); 0 blocks run again
+exit 0
+== --lines --every --pattern [ 	
+]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/w.txt
+200000 strings of 16070412 bytes, 80.4 on average, in batches of 64, every match from the character 1, no budget; the medians of 5 readings after one
+"[ \t\n\u{b}\u{c}\r]+" by " ":
+  sizing        14.50 cycles and  67.30 instructions a byte,  1164.8 cycles and  5408.1 instructions a string
+  write         16.15 cycles and  73.09 instructions a byte,  1297.8 cycles and  5873.2 instructions a string
+  the call      30.65 cycles and 140.40 instructions a byte,  2462.6 cycles and 11281.3 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.4 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 30.15 (cores Some(13) to Some(17)), 30.55 (cores Some(17) to Some(12)), 30.65 (cores Some(12) to Some(12)), 30.69 (cores Some(12) to Some(15)), 30.75 (cores Some(15) to Some(15)); 0 blocks run again
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern \s+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/w.txt
+200000 strings of 16070412 bytes, 80.4 on average, in batches of 64, every match from the character 1, no budget, by the classes of pg_c_utf8; the medians of 5 readings after one
+"\\s+" by " ":
+  sizing        14.27 cycles and  67.30 instructions a byte,  1146.3 cycles and  5408.1 instructions a string
+  write         15.73 cycles and  73.09 instructions a byte,  1263.8 cycles and  5873.2 instructions a string
+  the call      29.99 cycles and 140.40 instructions a byte,  2410.2 cycles and 11281.3 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 30.03 (cores Some(12) to Some(16)), 29.99 (cores Some(16) to Some(13)), 30.12 (cores Some(13) to Some(12)), 29.99 (cores Some(12) to Some(14)), 29.91 (cores Some(14) to Some(17)); 0 blocks run again
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget, by the classes of C; the medians of 5 readings after one
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "":
+  match          5.56 cycles and  27.51 instructions a byte,   407.7 cycles and  2017.6 instructions a string
+  replacement    0.66 cycles and   1.80 instructions a byte,    48.2 cycles and   132.0 instructions a string
+  the call       6.22 cycles and  29.30 instructions a byte,   456.2 cycles and  2149.6 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.3 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       5.54 cycles and  27.51 instructions a byte,   406.5 cycles and  2017.6 instructions a string
+  bound          5.54 cycles and  27.51 instructions a byte,   406.5 cycles and  2017.6 instructions a string
+  the call's readings, cycles a byte: 6.22 (cores Some(17) to Some(14)), 6.23 (cores Some(14) to Some(17)), 6.20 (cores Some(17) to Some(15)), 6.20 (cores Some(15) to Some(14)), 6.23 (cores Some(14) to Some(12)); 0 blocks run again
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget, by the classes of pg_c_utf8; the medians of 5 readings after one
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "":
+  match          5.63 cycles and  27.51 instructions a byte,   413.1 cycles and  2017.6 instructions a string
+  replacement    0.65 cycles and   1.80 instructions a byte,    47.9 cycles and   132.0 instructions a string
+  the call       6.28 cycles and  29.30 instructions a byte,   460.7 cycles and  2149.6 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       5.62 cycles and  27.51 instructions a byte,   412.0 cycles and  2017.6 instructions a string
+  bound          5.62 cycles and  27.51 instructions a byte,   412.0 cycles and  2017.6 instructions a string
+  the call's readings, cycles a byte: 6.32 (cores Some(16) to Some(14)), 6.29 (cores Some(14) to Some(12)), 6.28 (cores Some(12) to Some(15)), 6.28 (cores Some(15) to Some(17)), 6.26 (cores Some(17) to Some(16)); 0 blocks run again
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget, by the classes of und-x-icu; the medians of 5 readings after one
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "":
+  match          5.65 cycles and  27.51 instructions a byte,   414.3 cycles and  2017.6 instructions a string
+  replacement    0.64 cycles and   1.80 instructions a byte,    47.2 cycles and   132.0 instructions a string
+  the call       6.29 cycles and  29.30 instructions a byte,   461.6 cycles and  2149.6 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       5.62 cycles and  27.51 instructions a byte,   412.0 cycles and  2017.6 instructions a string
+  bound          5.62 cycles and  27.51 instructions a byte,   412.0 cycles and  2017.6 instructions a string
+  the call's readings, cycles a byte: 6.33 (cores Some(14) to Some(17)), 6.33 (cores Some(17) to Some(12)), 6.29 (cores Some(12) to Some(16)), 6.28 (cores Some(16) to Some(17)), 6.27 (cores Some(17) to Some(16)); 0 blocks run again
+exit 0
+== --lines --pattern ^(https?)://(?:www\.)?[^/]+/([a-z]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget; the medians of 5 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([a-z]+)" by "":
+  match          5.63 cycles and  27.04 instructions a byte,   413.0 cycles and  1983.1 instructions a string
+  replacement    0.65 cycles and   1.80 instructions a byte,    48.0 cycles and   132.0 instructions a string
+  the call       6.28 cycles and  28.83 instructions a byte,   460.5 cycles and  2115.1 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.0 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not
+  matching       5.74 cycles and  27.04 instructions a byte,   420.7 cycles and  1983.1 instructions a string
+  bound          5.74 cycles and  27.04 instructions a byte,   420.7 cycles and  1983.1 instructions a string
+  the call's readings, cycles a byte: 6.34 (cores Some(15) to Some(17)), 6.26 (cores Some(17) to Some(17)), 6.25 (cores Some(17) to Some(17)), 6.28 (cores Some(17) to Some(14)), 6.34 (cores Some(14) to Some(15)); 0 blocks run again
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern [^[:alpha:]]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, no budget, by the classes of C; the medians of 5 readings after one
+"[^[:alpha:]]+" by " ":
+  sizing        39.65 cycles and 166.50 instructions a byte,  2908.1 cycles and 12213.5 instructions a string
+  write         40.50 cycles and 180.05 instructions a byte,  2971.0 cycles and 13207.3 instructions a string
+  the call      80.22 cycles and 346.56 instructions a byte,  5884.0 cycles and 25420.8 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.6 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 80.34 (cores Some(13) to Some(13)), 80.22 (cores Some(13) to Some(15)), 79.98 (cores Some(15) to Some(13)), 80.15 (cores Some(13) to Some(17)), 80.45 (cores Some(17) to Some(16)); 0 blocks run again
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern [^[:alpha:]]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, no budget, by the classes of pg_c_utf8; the medians of 5 readings after one
+"[^[:alpha:]]+" by " ":
+  sizing        39.50 cycles and 164.05 instructions a byte,  2897.0 cycles and 12033.2 instructions a string
+  write         40.13 cycles and 177.60 instructions a byte,  2943.4 cycles and 13027.1 instructions a string
+  the call      79.66 cycles and 341.64 instructions a byte,  5843.5 cycles and 25060.3 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.3 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 79.39 (cores Some(17) to Some(14)), 79.70 (cores Some(14) to Some(17)), 79.36 (cores Some(17) to Some(16)), 79.70 (cores Some(16) to Some(15)), 79.66 (cores Some(15) to Some(13)); 0 blocks run again
+exit 0
+== --lines --every --pattern [^a-z]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, no budget; the medians of 5 readings after one
+"[^a-z]+" by " ":
+  sizing        39.78 cycles and 166.50 instructions a byte,  2917.6 cycles and 12213.5 instructions a string
+  write         40.34 cycles and 180.05 instructions a byte,  2959.2 cycles and 13207.3 instructions a string
+  the call      80.12 cycles and 346.56 instructions a byte,  5876.8 cycles and 25420.8 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.6 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 80.37 (cores Some(17) to Some(13)), 80.14 (cores Some(13) to Some(15)), 80.04 (cores Some(15) to Some(17)), 80.08 (cores Some(17) to Some(12)), 80.12 (cores Some(12) to Some(12)); 0 blocks run again
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^\W*(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, no budget, by the classes of pg_c_utf8; the medians of 5 readings after one
+"^\\W*(\\w+)" by "":
+  match          2.83 cycles and  11.77 instructions a byte,   228.2 cycles and   947.5 instructions a string
+  replacement    0.55 cycles and   1.59 instructions a byte,    44.2 cycles and   127.8 instructions a string
+  the call       3.38 cycles and  13.35 instructions a byte,   272.5 cycles and  1075.3 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 199998 strings of 16105992 bytes match, 2 of 166 do not
+  matching       2.81 cycles and  11.77 instructions a byte,   226.0 cycles and   947.5 instructions a string
+  bound          2.81 cycles and  11.77 instructions a byte,   226.0 cycles and   947.5 instructions a string
+  not matching   5.78 cycles and  16.26 instructions a byte,   479.5 cycles and  1349.5 instructions a string
+  the call's readings, cycles a byte: 3.39 (cores Some(16) to Some(16)), 3.39 (cores Some(16) to Some(15)), 3.38 (cores Some(15) to Some(17)), 3.35 (cores Some(17) to Some(15)), 3.36 (cores Some(15) to Some(17)); 0 blocks run again
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern ^\W*(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, no budget, by the classes of C; the medians of 5 readings after one
+"^\\W*(\\w+)" by "":
+  match          6.26 cycles and  17.66 instructions a byte,   504.3 cycles and  1422.3 instructions a string
+  replacement    0.74 cycles and   1.48 instructions a byte,    59.5 cycles and   119.2 instructions a string
+  the call       7.00 cycles and  19.14 instructions a byte,   563.9 cycles and  1541.5 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 152240 strings of 12095777 bytes match, 47760 of 4010381 do not
+  matching       7.02 cycles and  18.73 instructions a byte,   557.8 cycles and  1487.8 instructions a string
+  bound          5.27 cycles and  14.06 instructions a byte,   424.6 cycles and  1132.5 instructions a string
+  not matching   3.97 cycles and  14.45 instructions a byte,   333.8 cycles and  1213.6 instructions a string
+  the call's readings, cycles a byte: 7.06 (cores Some(17) to Some(15)), 7.00 (cores Some(15) to Some(15)), 7.00 (cores Some(15) to Some(15)), 7.01 (cores Some(15) to Some(15)), 7.00 (cores Some(15) to Some(15)); 0 blocks run again
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^(https?)://(?:www\.)?[^/]+/([:alpha:]+) --pattern ^(https?)://(?:www\.)?[^/]+/([:alph]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, no budget, by the classes of pg_c_utf8; the medians of 5 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "":
+  match          2.05 cycles and   9.16 instructions a byte,   150.2 cycles and   671.6 instructions a string
+  replacement    0.41 cycles and   1.36 instructions a byte,    30.4 cycles and    99.9 instructions a string
+  the call       2.46 cycles and  10.52 instructions a byte,   180.6 cycles and   771.5 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 29977 strings of 2205407 bytes match, 170023 of 12465005 do not
+  matching       4.66 cycles and  23.05 instructions a byte,   343.0 cycles and  1695.9 instructions a string
+  bound          0.70 cycles and   3.47 instructions a byte,    51.4 cycles and   254.2 instructions a string
+  not matching   1.60 cycles and   6.70 instructions a byte,   117.1 cycles and   491.0 instructions a string
+  the call's readings, cycles a byte: 2.47 (cores Some(14) to Some(14)), 2.46 (cores Some(14) to Some(14)), 2.46 (cores Some(14) to Some(14)), 2.45 (cores Some(14) to Some(16)), 2.50 (cores Some(16) to Some(17)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "":
+  match          2.04 cycles and   9.16 instructions a byte,   149.5 cycles and   671.6 instructions a string
+  replacement    0.42 cycles and   1.36 instructions a byte,    31.1 cycles and    99.9 instructions a string
+  the call       2.46 cycles and  10.52 instructions a byte,   180.2 cycles and   771.5 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 29977 strings of 2205407 bytes match, 170023 of 12465005 do not
+  matching       4.65 cycles and  23.05 instructions a byte,   341.9 cycles and  1695.9 instructions a string
+  bound          0.70 cycles and   3.47 instructions a byte,    51.3 cycles and   254.2 instructions a string
+  not matching   1.57 cycles and   6.70 instructions a byte,   115.3 cycles and   491.0 instructions a string
+  the call's readings, cycles a byte: 2.45 (cores Some(16) to Some(13)), 2.45 (cores Some(13) to Some(12)), 2.48 (cores Some(12) to Some(14)), 2.46 (cores Some(14) to Some(12)), 2.46 (cores Some(12) to Some(13)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern \d+ --replacement #
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"\\d+" by "#", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    550 cycles and 2441 instructions, the medians; cycles from 538 to 920
+  the readings, cycles: 8828 (core Some(14)) to warm up, then 920 (core Some(14)), 631 (core Some(14)), 607 (core Some(14)), 578 (core Some(14)), 575 (core Some(14)), 539 (core Some(14)), 550 (core Some(14)), 552 (core Some(14)), 558 (core Some(14)), 549 (core Some(14)), 612 (core Some(14)), 549 (core Some(14)), 561 (core Some(14)), 542 (core Some(14)), 552 (core Some(14)), 550 (core Some(14)), 548 (core Some(14)), 538 (core Some(14)), 550 (core Some(14)), 546 (core Some(14)), 541 (core Some(14)); 1 blocks run again
+"\\d+" by "#", taken, holding 420 bytes:
+  compiling    101467 cycles and 466642 instructions, the medians; cycles from 96229 to 134352
+  the readings, cycles: 145232 (core Some(14)) to warm up, then 134352 (core Some(14)), 114867 (core Some(14)), 112548 (core Some(14)), 112912 (core Some(14)), 105179 (core Some(14)), 104267 (core Some(14)), 104084 (core Some(14)), 102603 (core Some(14)), 102962 (core Some(14)), 102595 (core Some(14)), 101467 (core Some(14)), 98942 (core Some(14)), 98828 (core Some(14)), 97655 (core Some(14)), 97911 (core Some(14)), 96919 (core Some(14)), 96229 (core Some(14)), 97180 (core Some(14)), 99244 (core Some(14)), 100427 (core Some(14)), 97859 (core Some(14)); 1 blocks run again
+exit 0
+== --compile --filter --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern [[:digit:]]{3}
+Regex::with_options without the groups as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"[[:digit:]]{3}" as a filter, the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    1182 cycles and 5184 instructions, the medians; cycles from 1000 to 4187
+  the readings, cycles: 10177 (core Some(17)) to warm up, then 1828 (core Some(17)), 1437 (core Some(17)), 1194 (core Some(17)), 1220 (core Some(17)), 1077 (core Some(17)), 1034 (core Some(17)), 1031 (core Some(17)), 4187 (core Some(17)), 1955 (core Some(17)), 1721 (core Some(17)), 1210 (core Some(17)), 1056 (core Some(17)), 1093 (core Some(17)), 1050 (core Some(17)), 1043 (core Some(17)), 2146 (core Some(17)), 1358 (core Some(17)), 1182 (core Some(17)), 1041 (core Some(17)), 1124 (core Some(17)), 1000 (core Some(17)); 0 blocks run again
+"[[:digit:]]{3}" as a filter, taken, holding 456 bytes:
+  compiling    110388 cycles and 492983 instructions, the medians; cycles from 103469 to 150559
+  the readings, cycles: 290898 (core Some(17)) to warm up, then 150559 (core Some(17)), 128924 (core Some(17)), 116246 (core Some(17)), 115700 (core Some(17)), 119678 (core Some(17)), 114636 (core Some(17)), 115642 (core Some(17)), 111779 (core Some(17)), 110681 (core Some(17)), 111291 (core Some(17)), 110388 (core Some(17)), 107626 (core Some(17)), 107091 (core Some(17)), 106156 (core Some(17)), 107996 (core Some(17)), 105228 (core Some(17)), 106642 (core Some(17)), 105055 (core Some(17)), 106542 (core Some(17)), 103469 (core Some(17)), 105492 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern \s+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"\\s+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    611 cycles and 2430 instructions, the medians; cycles from 551 to 1090
+  the readings, cycles: 8554 (core Some(14)) to warm up, then 1090 (core Some(14)), 811 (core Some(14)), 646 (core Some(14)), 676 (core Some(14)), 698 (core Some(14)), 737 (core Some(14)), 615 (core Some(14)), 611 (core Some(14)), 607 (core Some(14)), 608 (core Some(14)), 612 (core Some(14)), 830 (core Some(14)), 678 (core Some(14)), 551 (core Some(14)), 607 (core Some(14)), 573 (core Some(14)), 587 (core Some(14)), 588 (core Some(14)), 553 (core Some(14)), 567 (core Some(14)), 579 (core Some(14)); 0 blocks run again
+"\\s+" by " ", taken, holding 636 bytes:
+  compiling    93143 cycles and 435973 instructions, the medians; cycles from 87821 to 142470
+  the readings, cycles: 276798 (core Some(14)) to warm up, then 142470 (core Some(14)), 115081 (core Some(14)), 107263 (core Some(14)), 100624 (core Some(14)), 99475 (core Some(14)), 100105 (core Some(14)), 99220 (core Some(14)), 94361 (core Some(14)), 93437 (core Some(14)), 93221 (core Some(14)), 91579 (core Some(14)), 90969 (core Some(14)), 93143 (core Some(14)), 91428 (core Some(14)), 91545 (core Some(14)), 91463 (core Some(14)), 87821 (core Some(14)), 91775 (core Some(14)), 90016 (core Some(14)), 90928 (core Some(14)), 90472 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    1218 cycles and 5764 instructions, the medians; cycles from 1083 to 2633
+  the readings, cycles: 10083 (core Some(14)) to warm up, then 2062 (core Some(14)), 1737 (core Some(14)), 1403 (core Some(14)), 1320 (core Some(14)), 2606 (core Some(14)), 1579 (core Some(14)), 1391 (core Some(14)), 1218 (core Some(14)), 2633 (core Some(14)), 1513 (core Some(14)), 1272 (core Some(14)), 1192 (core Some(14)), 1214 (core Some(14)), 1161 (core Some(14)), 1097 (core Some(14)), 1103 (core Some(14)), 1151 (core Some(14)), 1083 (core Some(14)), 1126 (core Some(14)), 1126 (core Some(14)), 1136 (core Some(14)); 0 blocks run again
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", taken, holding 18271 bytes:
+  compiling    598554 cycles and 3028071 instructions, the medians; cycles from 586242 to 667640
+  the readings, cycles: 893496 (core Some(14)) to warm up, then 667640 (core Some(14)), 630749 (core Some(14)), 613435 (core Some(14)), 608346 (core Some(14)), 601382 (core Some(14)), 599933 (core Some(14)), 603846 (core Some(14)), 600059 (core Some(14)), 595923 (core Some(14)), 596765 (core Some(14)), 595337 (core Some(14)), 598554 (core Some(14)), 593189 (core Some(14)), 594983 (core Some(14)), 621959 (core Some(14)), 607874 (core Some(14)), 598037 (core Some(14)), 592609 (core Some(14)), 591708 (core Some(14)), 591335 (core Some(14)), 586242 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern [^[:alpha:]]+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"[^[:alpha:]]+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    1201 cycles and 4852 instructions, the medians; cycles from 1015 to 3807
+  the readings, cycles: 10328 (core Some(16)) to warm up, then 2068 (core Some(16)), 3807 (core Some(16)), 1490 (core Some(16)), 1291 (core Some(16)), 1996 (core Some(16)), 1495 (core Some(16)), 1201 (core Some(16)), 1150 (core Some(16)), 1287 (core Some(16)), 1168 (core Some(16)), 1135 (core Some(16)), 1997 (core Some(16)), 1401 (core Some(16)), 1699 (core Some(16)), 1142 (core Some(16)), 1015 (core Some(16)), 1043 (core Some(16)), 1042 (core Some(16)), 1026 (core Some(16)), 1109 (core Some(16)), 1064 (core Some(16)); 0 blocks run again
+"[^[:alpha:]]+" by " ", taken, holding 4668 bytes:
+  compiling    231517 cycles and 1086215 instructions, the medians; cycles from 223107 to 290050
+  the readings, cycles: 439058 (core Some(16)) to warm up, then 290050 (core Some(16)), 263367 (core Some(16)), 246789 (core Some(16)), 240335 (core Some(16)), 241086 (core Some(16)), 240190 (core Some(16)), 236019 (core Some(16)), 231517 (core Some(16)), 232835 (core Some(16)), 234081 (core Some(16)), 231605 (core Some(16)), 227967 (core Some(16)), 228430 (core Some(16)), 227136 (core Some(16)), 225496 (core Some(16)), 226074 (core Some(16)), 224081 (core Some(16)), 224344 (core Some(16)), 224143 (core Some(16)), 223107 (core Some(16)), 225879 (core Some(16)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern ^\W*(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"^\\W*(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    1054 cycles and 4434 instructions, the medians; cycles from 891 to 2741
+  the readings, cycles: 9155 (core Some(17)) to warm up, then 1464 (core Some(17)), 1277 (core Some(17)), 1152 (core Some(17)), 2741 (core Some(17)), 2396 (core Some(17)), 1533 (core Some(17)), 1084 (core Some(17)), 1054 (core Some(17)), 1009 (core Some(17)), 941 (core Some(17)), 1025 (core Some(17)), 1845 (core Some(17)), 1283 (core Some(17)), 1074 (core Some(17)), 1014 (core Some(17)), 927 (core Some(17)), 916 (core Some(17)), 919 (core Some(17)), 900 (core Some(17)), 935 (core Some(17)), 891 (core Some(17)); 0 blocks run again
+"^\\W*(\\w+)" by "", taken, holding 7492 bytes:
+  compiling    230267 cycles and 1137605 instructions, the medians; cycles from 228552 to 281355
+  the readings, cycles: 423063 (core Some(17)) to warm up, then 281355 (core Some(17)), 258391 (core Some(17)), 246111 (core Some(17)), 240357 (core Some(17)), 236148 (core Some(17)), 230157 (core Some(17)), 234110 (core Some(17)), 232211 (core Some(17)), 230267 (core Some(17)), 229925 (core Some(17)), 228932 (core Some(17)), 228552 (core Some(17)), 229079 (core Some(17)), 232849 (core Some(17)), 231186 (core Some(17)), 228728 (core Some(17)), 229673 (core Some(17)), 229792 (core Some(17)), 230270 (core Some(17)), 228731 (core Some(17)), 229759 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern ^(https?)://(?:www\.)?[^/]+/([:alpha:]+) --pattern ^(https?)://(?:www\.)?[^/]+/([:alph]+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    651176 cycles and 3306099 instructions, the medians; cycles from 642743 to 738866
+  the readings, cycles: 1002693 (core Some(12)) to warm up, then 738866 (core Some(12)), 693473 (core Some(12)), 668527 (core Some(12)), 660009 (core Some(12)), 658024 (core Some(12)), 655191 (core Some(12)), 651176 (core Some(12)), 650647 (core Some(12)), 652168 (core Some(12)), 651540 (core Some(12)), 648087 (core Some(12)), 644181 (core Some(12)), 648611 (core Some(12)), 664889 (core Some(12)), 651170 (core Some(12)), 647621 (core Some(12)), 652079 (core Some(12)), 643102 (core Some(12)), 642743 (core Some(12)), 646704 (core Some(12)), 643811 (core Some(12)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", taken, holding 22571 bytes:
+  compiling    644656 cycles and 3304976 instructions, the medians; cycles from 640843 to 648144
+  the readings, cycles: 650987 (core Some(12)) to warm up, then 648144 (core Some(12)), 644850 (core Some(12)), 644963 (core Some(12)), 646188 (core Some(12)), 644680 (core Some(12)), 642770 (core Some(12)), 644476 (core Some(12)), 646436 (core Some(12)), 643236 (core Some(12)), 640936 (core Some(12)), 647403 (core Some(12)), 646606 (core Some(12)), 644224 (core Some(12)), 641702 (core Some(12)), 642320 (core Some(12)), 647309 (core Some(12)), 644656 (core Some(12)), 642976 (core Some(12)), 642853 (core Some(12)), 644674 (core Some(12)), 640843 (core Some(12)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    644712 cycles and 3304392 instructions, the medians; cycles from 635283 to 656944
+  the readings, cycles: 647174 (core Some(12)) to warm up, then 641153 (core Some(12)), 644712 (core Some(12)), 647166 (core Some(12)), 651250 (core Some(12)), 646003 (core Some(12)), 645408 (core Some(12)), 643373 (core Some(12)), 639691 (core Some(12)), 646750 (core Some(12)), 651032 (core Some(12)), 648720 (core Some(12)), 654315 (core Some(12)), 656944 (core Some(12)), 647905 (core Some(12)), 642833 (core Some(12)), 642649 (core Some(12)), 639164 (core Some(12)), 635283 (core Some(12)), 639078 (core Some(12)), 636496 (core Some(12)), 637617 (core Some(12)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", taken, holding 22571 bytes:
+  compiling    635625 cycles and 3271361 instructions, the medians; cycles from 633219 to 640885
+  the readings, cycles: 639691 (core Some(12)) to warm up, then 635446 (core Some(12)), 640885 (core Some(12)), 635503 (core Some(12)), 636178 (core Some(12)), 637391 (core Some(12)), 635433 (core Some(12)), 637943 (core Some(12)), 637111 (core Some(12)), 634935 (core Some(12)), 633219 (core Some(12)), 635625 (core Some(12)), 636928 (core Some(12)), 633877 (core Some(12)), 638125 (core Some(12)), 634600 (core Some(12)), 638248 (core Some(12)), 637358 (core Some(12)), 635885 (core Some(12)), 634593 (core Some(12)), 634029 (core Some(12)), 634376 (core Some(12)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern \d+ --replacement #
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_c_utf8; the medians of 21 readings after one
+"\\d+" by "#", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    548 cycles and 2145 instructions, the medians; cycles from 509 to 872
+  the readings, cycles: 8280 (core Some(12)) to warm up, then 872 (core Some(12)), 722 (core Some(12)), 632 (core Some(12)), 640 (core Some(12)), 622 (core Some(12)), 603 (core Some(12)), 595 (core Some(12)), 564 (core Some(12)), 511 (core Some(12)), 557 (core Some(12)), 509 (core Some(12)), 512 (core Some(12)), 511 (core Some(12)), 517 (core Some(12)), 519 (core Some(12)), 552 (core Some(12)), 511 (core Some(12)), 516 (core Some(12)), 548 (core Some(12)), 519 (core Some(12)), 519 (core Some(12)); 0 blocks run again
+"\\d+" by "#", taken, holding 420 bytes:
+  compiling    100595 cycles and 466543 instructions, the medians; cycles from 94414 to 147999
+  the readings, cycles: 272103 (core Some(12)) to warm up, then 147999 (core Some(12)), 125194 (core Some(12)), 116916 (core Some(12)), 107669 (core Some(12)), 110191 (core Some(12)), 105023 (core Some(12)), 102774 (core Some(12)), 100730 (core Some(12)), 108791 (core Some(12)), 101628 (core Some(12)), 98127 (core Some(12)), 98809 (core Some(12)), 99373 (core Some(12)), 100595 (core Some(12)), 97403 (core Some(12)), 100270 (core Some(12)), 94414 (core Some(12)), 96145 (core Some(12)), 98792 (core Some(12)), 99513 (core Some(12)), 97804 (core Some(12)); 0 blocks run again
+exit 0
+== --compile --filter --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern [[:digit:]]{3}
+Regex::with_options without the groups as Tessera compiles them, by the classes of pg_c_utf8; the medians of 21 readings after one
+"[[:digit:]]{3}" as a filter, the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    1100 cycles and 5373 instructions, the medians; cycles from 954 to 2745
+  the readings, cycles: 9713 (core Some(17)) to warm up, then 1785 (core Some(17)), 1411 (core Some(17)), 1126 (core Some(17)), 1053 (core Some(17)), 992 (core Some(17)), 977 (core Some(17)), 1067 (core Some(17)), 2745 (core Some(17)), 2450 (core Some(17)), 1513 (core Some(17)), 1124 (core Some(17)), 978 (core Some(17)), 980 (core Some(17)), 1100 (core Some(17)), 958 (core Some(17)), 1009 (core Some(17)), 2060 (core Some(17)), 1201 (core Some(17)), 1103 (core Some(17)), 954 (core Some(17)), 965 (core Some(17)); 0 blocks run again
+"[[:digit:]]{3}" as a filter, taken, holding 456 bytes:
+  compiling    106407 cycles and 492998 instructions, the medians; cycles from 97345 to 148690
+  the readings, cycles: 279273 (core Some(17)) to warm up, then 148690 (core Some(17)), 121654 (core Some(17)), 111865 (core Some(17)), 110146 (core Some(17)), 112809 (core Some(17)), 108134 (core Some(17)), 110821 (core Some(17)), 107009 (core Some(17)), 109413 (core Some(17)), 106407 (core Some(17)), 107022 (core Some(17)), 102556 (core Some(17)), 101912 (core Some(17)), 101165 (core Some(17)), 97345 (core Some(17)), 101119 (core Some(17)), 100660 (core Some(17)), 102362 (core Some(17)), 101161 (core Some(17)), 100577 (core Some(17)), 103048 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern \s+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_c_utf8; the medians of 21 readings after one
+"\\s+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    592 cycles and 2428 instructions, the medians; cycles from 527 to 1952
+  the readings, cycles: 7972 (core Some(15)) to warm up, then 1088 (core Some(15)), 737 (core Some(15)), 662 (core Some(15)), 616 (core Some(15)), 605 (core Some(15)), 607 (core Some(15)), 602 (core Some(15)), 569 (core Some(15)), 567 (core Some(15)), 1952 (core Some(15)), 873 (core Some(15)), 640 (core Some(15)), 539 (core Some(15)), 588 (core Some(15)), 536 (core Some(15)), 533 (core Some(15)), 530 (core Some(15)), 527 (core Some(15)), 592 (core Some(15)), 531 (core Some(15)), 562 (core Some(15)); 0 blocks run again
+"\\s+" by " ", taken, holding 5256 bytes:
+  compiling    275601 cycles and 1428600 instructions, the medians; cycles from 273212 to 336298
+  the readings, cycles: 472630 (core Some(15)) to warm up, then 336298 (core Some(15)), 309993 (core Some(15)), 295142 (core Some(15)), 286212 (core Some(15)), 279970 (core Some(15)), 277908 (core Some(15)), 275601 (core Some(15)), 277007 (core Some(15)), 274277 (core Some(15)), 275567 (core Some(15)), 276479 (core Some(15)), 274320 (core Some(15)), 276159 (core Some(15)), 273805 (core Some(15)), 276306 (core Some(15)), 274693 (core Some(15)), 275032 (core Some(15)), 273404 (core Some(15)), 274986 (core Some(15)), 275107 (core Some(15)), 273212 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_c_utf8; the medians of 21 readings after one
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    1205 cycles and 6538 instructions, the medians; cycles from 1112 to 3347
+  the readings, cycles: 10405 (core Some(13)) to warm up, then 1927 (core Some(13)), 1571 (core Some(13)), 1301 (core Some(13)), 1218 (core Some(13)), 1205 (core Some(13)), 1173 (core Some(13)), 1270 (core Some(13)), 1177 (core Some(13)), 1174 (core Some(13)), 1199 (core Some(13)), 2880 (core Some(13)), 3347 (core Some(13)), 1807 (core Some(13)), 1445 (core Some(13)), 1251 (core Some(13)), 1132 (core Some(13)), 1202 (core Some(13)), 1156 (core Some(13)), 1122 (core Some(13)), 1148 (core Some(13)), 1112 (core Some(13)); 0 blocks run again
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", taken, holding 1468895 bytes:
+  compiling    100145426 cycles and 548826521 instructions, the medians; cycles from 98382418 to 105244521
+  the readings, cycles: 102686225 (core Some(13)) to warm up, then 102544861 (core Some(17)), 100162384 (core Some(16)), 99073627 (core Some(14)), 100195604 (core Some(17)), 99033568 (core Some(13)), 100145426 (core Some(14)), 98382418 (core Some(12)), 100426723 (core Some(13)), 98425799 (core Some(12)), 102572427 (core Some(13)), 99005964 (core Some(14)), 98875956 (core Some(12)), 100573522 (core Some(16)), 100052671 (core Some(14)), 99338648 (core Some(16)), 99925772 (core Some(13)), 100939480 (core Some(12)), 105244521 (core Some(17)), 100833504 (core Some(14)), 98836379 (core Some(16)), 100532331 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern [^[:alpha:]]+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_c_utf8; the medians of 21 readings after one
+"[^[:alpha:]]+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    940 cycles and 4585 instructions, the medians; cycles from 892 to 2325
+  the readings, cycles: 10074 (core Some(13)) to warm up, then 2024 (core Some(13)), 1119 (core Some(13)), 1046 (core Some(13)), 2325 (core Some(13)), 1291 (core Some(13)), 1060 (core Some(13)), 980 (core Some(13)), 930 (core Some(13)), 1053 (core Some(13)), 938 (core Some(13)), 940 (core Some(13)), 967 (core Some(13)), 907 (core Some(13)), 905 (core Some(13)), 956 (core Some(13)), 897 (core Some(13)), 920 (core Some(13)), 898 (core Some(13)), 901 (core Some(13)), 904 (core Some(13)), 892 (core Some(13)); 0 blocks run again
+"[^[:alpha:]]+" by " ", taken, holding 885040 bytes:
+  compiling    99764766 cycles and 534192051 instructions, the medians; cycles from 98053408 to 102474536
+  the readings, cycles: 102841675 (core Some(13)) to warm up, then 100598419 (core Some(13)), 100249020 (core Some(16)), 98968032 (core Some(13)), 102474536 (core Some(17)), 100374571 (core Some(14)), 100062686 (core Some(15)), 99764766 (core Some(17)), 100929747 (core Some(13)), 99216978 (core Some(12)), 98778815 (core Some(14)), 98538652 (core Some(13)), 100788173 (core Some(16)), 100557570 (core Some(16)), 98780467 (core Some(15)), 99883281 (core Some(14)), 98480735 (core Some(17)), 98232429 (core Some(13)), 99368794 (core Some(15)), 98053408 (core Some(13)), 99949303 (core Some(16)), 98093491 (core Some(13)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^\W*(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_c_utf8; the medians of 21 readings after one
+"^\\W*(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    877 cycles and 4172 instructions, the medians; cycles from 830 to 3082
+  the readings, cycles: 10229 (core Some(13)) to warm up, then 1454 (core Some(13)), 1075 (core Some(13)), 993 (core Some(13)), 3082 (core Some(13)), 1216 (core Some(13)), 1068 (core Some(13)), 924 (core Some(13)), 920 (core Some(13)), 877 (core Some(13)), 900 (core Some(13)), 832 (core Some(13)), 830 (core Some(13)), 838 (core Some(13)), 865 (core Some(13)), 873 (core Some(13)), 847 (core Some(13)), 841 (core Some(13)), 914 (core Some(13)), 857 (core Some(13)), 841 (core Some(13)), 843 (core Some(13)); 0 blocks run again
+"^\\W*(\\w+)" by "", taken, holding 975740 bytes:
+  compiling    58718150 cycles and 314658952 instructions, the medians; cycles from 56000383 to 62975585
+  the readings, cycles: 58570759 (core Some(13)) to warm up, then 57598812 (core Some(13)), 56721959 (core Some(14)), 56915669 (core Some(15)), 56876197 (core Some(17)), 59137389 (core Some(16)), 60284111 (core Some(15)), 56000383 (core Some(17)), 59049866 (core Some(16)), 59212124 (core Some(15)), 56149556 (core Some(17)), 58274734 (core Some(16)), 62975585 (core Some(15)), 58718150 (core Some(17)), 60534692 (core Some(15)), 58969809 (core Some(17)), 59872678 (core Some(13)), 58186438 (core Some(17)), 58400237 (core Some(12)), 60166876 (core Some(15)), 58947896 (core Some(17)), 58446960 (core Some(12)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^(https?)://(?:www\.)?[^/]+/([:alpha:]+) --pattern ^(https?)://(?:www\.)?[^/]+/([:alph]+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_c_utf8; the medians of 21 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    649868 cycles and 3305827 instructions, the medians; cycles from 642519 to 730904
+  the readings, cycles: 971609 (core Some(15)) to warm up, then 730904 (core Some(15)), 683838 (core Some(15)), 666126 (core Some(15)), 659310 (core Some(15)), 663342 (core Some(15)), 652433 (core Some(15)), 674141 (core Some(15)), 650546 (core Some(15)), 645442 (core Some(15)), 653746 (core Some(15)), 646684 (core Some(15)), 649868 (core Some(15)), 647642 (core Some(15)), 660798 (core Some(15)), 648058 (core Some(15)), 642928 (core Some(15)), 645932 (core Some(15)), 643894 (core Some(15)), 642519 (core Some(15)), 644308 (core Some(15)), 644630 (core Some(15)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", taken, holding 22571 bytes:
+  compiling    644431 cycles and 3305307 instructions, the medians; cycles from 637847 to 653613
+  the readings, cycles: 655682 (core Some(15)) to warm up, then 647446 (core Some(15)), 651125 (core Some(15)), 650108 (core Some(15)), 653613 (core Some(15)), 647951 (core Some(15)), 644431 (core Some(15)), 645541 (core Some(15)), 641219 (core Some(15)), 644621 (core Some(15)), 642525 (core Some(15)), 651984 (core Some(15)), 645742 (core Some(15)), 640739 (core Some(15)), 639207 (core Some(15)), 643005 (core Some(15)), 637847 (core Some(15)), 639424 (core Some(15)), 641930 (core Some(15)), 642568 (core Some(15)), 645298 (core Some(15)), 639079 (core Some(15)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    641755 cycles and 3304878 instructions, the medians; cycles from 636774 to 755706
+  the readings, cycles: 645554 (core Some(15)) to warm up, then 638169 (core Some(15)), 643403 (core Some(15)), 642264 (core Some(15)), 647522 (core Some(15)), 640241 (core Some(15)), 642621 (core Some(15)), 641316 (core Some(15)), 643789 (core Some(15)), 639482 (core Some(15)), 640701 (core Some(15)), 641755 (core Some(15)), 647865 (core Some(15)), 640071 (core Some(15)), 641729 (core Some(15)), 640503 (core Some(15)), 639147 (core Some(15)), 709974 (core Some(15)), 755706 (core Some(13)), 671932 (core Some(13)), 644171 (core Some(13)), 636774 (core Some(13)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", taken, holding 22571 bytes:
+  compiling    631440 cycles and 3276996 instructions, the medians; cycles from 620660 to 646931
+  the readings, cycles: 652901 (core Some(13)) to warm up, then 646668 (core Some(13)), 646931 (core Some(13)), 634215 (core Some(13)), 634588 (core Some(13)), 635931 (core Some(13)), 634019 (core Some(13)), 631411 (core Some(13)), 638829 (core Some(13)), 641075 (core Some(13)), 631440 (core Some(13)), 631726 (core Some(13)), 631296 (core Some(13)), 632422 (core Some(13)), 631354 (core Some(13)), 623360 (core Some(13)), 623754 (core Some(13)), 622912 (core Some(13)), 621835 (core Some(13)), 624513 (core Some(13)), 620660 (core Some(13)), 623107 (core Some(13)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_unicode_fast.txt --pattern \d+ --replacement #
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_unicode_fast; the medians of 21 readings after one
+"\\d+" by "#", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    563 cycles and 2145 instructions, the medians; cycles from 529 to 888
+  the readings, cycles: 7680 (core Some(15)) to warm up, then 888 (core Some(15)), 719 (core Some(15)), 633 (core Some(15)), 606 (core Some(15)), 566 (core Some(15)), 569 (core Some(15)), 533 (core Some(15)), 604 (core Some(15)), 537 (core Some(15)), 530 (core Some(15)), 566 (core Some(15)), 536 (core Some(15)), 529 (core Some(15)), 534 (core Some(15)), 574 (core Some(15)), 563 (core Some(15)), 571 (core Some(15)), 562 (core Some(15)), 529 (core Some(15)), 530 (core Some(15)), 535 (core Some(15)); 0 blocks run again
+"\\d+" by "#", taken, holding 64544 bytes:
+  compiling    1882123 cycles and 10972375 instructions, the medians; cycles from 1869015 to 2024747
+  the readings, cycles: 2236924 (core Some(15)) to warm up, then 2024747 (core Some(15)), 1962644 (core Some(15)), 1939492 (core Some(15)), 1926656 (core Some(15)), 1897675 (core Some(15)), 1884230 (core Some(15)), 1882123 (core Some(15)), 1892951 (core Some(15)), 1884635 (core Some(15)), 1876096 (core Some(15)), 1881455 (core Some(15)), 1869015 (core Some(15)), 1876901 (core Some(15)), 1890565 (core Some(15)), 1897317 (core Some(15)), 1881569 (core Some(15)), 1877359 (core Some(15)), 1873156 (core Some(15)), 1874473 (core Some(15)), 1869386 (core Some(15)), 1881182 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --filter --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_unicode_fast.txt --pattern [[:digit:]]{3}
+Regex::with_options without the groups as Tessera compiles them, by the classes of pg_unicode_fast; the medians of 21 readings after one
+"[[:digit:]]{3}" as a filter, the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    1114 cycles and 5373 instructions, the medians; cycles from 1002 to 2789
+  the readings, cycles: 9231 (core Some(12)) to warm up, then 1886 (core Some(12)), 1389 (core Some(12)), 1114 (core Some(12)), 1071 (core Some(12)), 1139 (core Some(12)), 1124 (core Some(12)), 1025 (core Some(12)), 2789 (core Some(12)), 2213 (core Some(12)), 1487 (core Some(12)), 1127 (core Some(12)), 1037 (core Some(12)), 1037 (core Some(12)), 1070 (core Some(12)), 1002 (core Some(12)), 1944 (core Some(12)), 1229 (core Some(12)), 1103 (core Some(12)), 1034 (core Some(12)), 1006 (core Some(12)), 1034 (core Some(12)); 0 blocks run again
+"[[:digit:]]{3}" as a filter, taken, holding 151996 bytes:
+  compiling    4784478 cycles and 27552189 instructions, the medians; cycles from 4718162 to 5158299
+  the readings, cycles: 5465615 (core Some(12)) to warm up, then 5158299 (core Some(12)), 5050265 (core Some(12)), 4936701 (core Some(12)), 4845606 (core Some(12)), 4823836 (core Some(12)), 4793753 (core Some(12)), 4770998 (core Some(12)), 4802835 (core Some(12)), 4807426 (core Some(12)), 4794013 (core Some(12)), 4784478 (core Some(12)), 4797134 (core Some(12)), 4765168 (core Some(12)), 4757237 (core Some(12)), 4739229 (core Some(12)), 4734064 (core Some(12)), 4741810 (core Some(12)), 4751708 (core Some(12)), 4770105 (core Some(12)), 4718162 (core Some(12)), 4729053 (core Some(12)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_unicode_fast.txt --pattern \s+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_unicode_fast; the medians of 21 readings after one
+"\\s+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    571 cycles and 2283 instructions, the medians; cycles from 530 to 1109
+  the readings, cycles: 7798 (core Some(17)) to warm up, then 1109 (core Some(17)), 780 (core Some(17)), 688 (core Some(17)), 553 (core Some(17)), 584 (core Some(17)), 571 (core Some(17)), 604 (core Some(17)), 538 (core Some(17)), 589 (core Some(17)), 569 (core Some(17)), 534 (core Some(17)), 530 (core Some(17)), 606 (core Some(17)), 609 (core Some(17)), 575 (core Some(17)), 578 (core Some(17)), 538 (core Some(17)), 534 (core Some(17)), 549 (core Some(17)), 545 (core Some(17)), 536 (core Some(17)); 0 blocks run again
+"\\s+" by " ", taken, holding 5256 bytes:
+  compiling    281409 cycles and 1428767 instructions, the medians; cycles from 273076 to 339154
+  the readings, cycles: 479546 (core Some(17)) to warm up, then 339154 (core Some(17)), 316310 (core Some(17)), 305015 (core Some(17)), 292957 (core Some(17)), 290111 (core Some(17)), 284554 (core Some(17)), 283933 (core Some(17)), 285262 (core Some(17)), 280788 (core Some(17)), 281409 (core Some(17)), 281460 (core Some(17)), 279934 (core Some(17)), 281787 (core Some(17)), 279209 (core Some(17)), 276892 (core Some(17)), 276521 (core Some(17)), 278006 (core Some(17)), 279410 (core Some(17)), 274993 (core Some(17)), 273076 (core Some(17)), 275776 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_unicode_fast.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_unicode_fast; the medians of 21 readings after one
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    1261 cycles and 5764 instructions, the medians; cycles from 1113 to 3155
+  the readings, cycles: 10348 (core Some(17)) to warm up, then 2092 (core Some(17)), 1586 (core Some(17)), 1422 (core Some(17)), 1320 (core Some(17)), 3155 (core Some(17)), 1631 (core Some(17)), 1364 (core Some(17)), 1250 (core Some(17)), 2302 (core Some(17)), 1532 (core Some(17)), 1307 (core Some(17)), 1261 (core Some(17)), 1213 (core Some(17)), 1155 (core Some(17)), 1146 (core Some(17)), 1169 (core Some(17)), 1113 (core Some(17)), 1198 (core Some(17)), 1147 (core Some(17)), 1149 (core Some(17)), 1193 (core Some(17)); 0 blocks run again
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", taken, holding 1517743 bytes:
+  compiling    105345938 cycles and 560003843 instructions, the medians; cycles from 101466657 to 106015007
+  the readings, cycles: 105412093 (core Some(17)) to warm up, then 102562281 (core Some(17)), 101534079 (core Some(17)), 101792089 (core Some(17)), 101685266 (core Some(17)), 101695889 (core Some(17)), 101496411 (core Some(17)), 101466657 (core Some(17)), 101641935 (core Some(17)), 101594347 (core Some(17)), 104434986 (core Some(17)), 106015007 (core Some(12)), 105806184 (core Some(12)), 105860509 (core Some(12)), 105576193 (core Some(12)), 105561976 (core Some(12)), 105346940 (core Some(12)), 105695471 (core Some(12)), 105469559 (core Some(12)), 105388635 (core Some(12)), 105345938 (core Some(12)), 105462791 (core Some(12)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_unicode_fast.txt --pattern [^[:alpha:]]+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_unicode_fast; the medians of 21 readings after one
+"[^[:alpha:]]+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    934 cycles and 4513 instructions, the medians; cycles from 912 to 1806
+  the readings, cycles: 11176 (core Some(16)) to warm up, then 1806 (core Some(16)), 1190 (core Some(16)), 1090 (core Some(16)), 1038 (core Some(16)), 1012 (core Some(16)), 950 (core Some(16)), 1018 (core Some(16)), 960 (core Some(16)), 915 (core Some(16)), 941 (core Some(16)), 953 (core Some(16)), 912 (core Some(16)), 926 (core Some(16)), 916 (core Some(16)), 920 (core Some(16)), 924 (core Some(16)), 934 (core Some(16)), 923 (core Some(16)), 922 (core Some(16)), 916 (core Some(16)), 921 (core Some(16)); 0 blocks run again
+"[^[:alpha:]]+" by " ", taken, holding 885040 bytes:
+  compiling    101314809 cycles and 534140251 instructions, the medians; cycles from 97869528 to 103720948
+  the readings, cycles: 101360464 (core Some(16)) to warm up, then 103720948 (core Some(13)), 99532153 (core Some(14)), 101794186 (core Some(14)), 99001501 (core Some(13)), 101544968 (core Some(13)), 101963779 (core Some(14)), 102231849 (core Some(15)), 101314809 (core Some(14)), 100179888 (core Some(15)), 99163721 (core Some(16)), 100935642 (core Some(14)), 99062118 (core Some(13)), 102102696 (core Some(17)), 101646339 (core Some(16)), 101570139 (core Some(17)), 101676697 (core Some(17)), 101120238 (core Some(13)), 98659825 (core Some(17)), 97869528 (core Some(17)), 102175878 (core Some(14)), 99082922 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_unicode_fast.txt --pattern ^\W*(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_unicode_fast; the medians of 21 readings after one
+"^\\W*(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    948 cycles and 4100 instructions, the medians; cycles from 930 to 1541
+  the readings, cycles: 9098 (core Some(15)) to warm up, then 1541 (core Some(15)), 1106 (core Some(15)), 1042 (core Some(15)), 1018 (core Some(15)), 1007 (core Some(15)), 1410 (core Some(15)), 930 (core Some(15)), 938 (core Some(15)), 935 (core Some(15)), 948 (core Some(15)), 944 (core Some(15)), 964 (core Some(15)), 938 (core Some(15)), 930 (core Some(15)), 934 (core Some(15)), 934 (core Some(15)), 949 (core Some(15)), 954 (core Some(15)), 957 (core Some(15)), 937 (core Some(15)), 942 (core Some(15)); 0 blocks run again
+"^\\W*(\\w+)" by "", taken, holding 1007700 bytes:
+  compiling    58336474 cycles and 321220503 instructions, the medians; cycles from 57077862 to 61892303
+  the readings, cycles: 62032330 (core Some(15)) to warm up, then 60802341 (core Some(13)), 60489702 (core Some(15)), 57467122 (core Some(17)), 57185485 (core Some(17)), 61892303 (core Some(17)), 58057100 (core Some(14)), 59927878 (core Some(12)), 60583375 (core Some(15)), 59759915 (core Some(14)), 60447772 (core Some(16)), 57605531 (core Some(16)), 58523072 (core Some(17)), 58594974 (core Some(13)), 58147014 (core Some(14)), 57631374 (core Some(12)), 57597694 (core Some(17)), 57963708 (core Some(13)), 57244592 (core Some(13)), 58336474 (core Some(16)), 57077862 (core Some(12)), 60133872 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_unicode_fast.txt --pattern ^(https?)://(?:www\.)?[^/]+/([:alpha:]+) --pattern ^(https?)://(?:www\.)?[^/]+/([:alph]+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_unicode_fast; the medians of 21 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    636841 cycles and 3309994 instructions, the medians; cycles from 629343 to 721740
+  the readings, cycles: 989394 (core Some(15)) to warm up, then 721740 (core Some(15)), 675107 (core Some(15)), 653698 (core Some(15)), 644542 (core Some(15)), 644743 (core Some(15)), 635487 (core Some(15)), 641313 (core Some(15)), 636841 (core Some(15)), 639728 (core Some(15)), 638582 (core Some(15)), 635709 (core Some(15)), 631897 (core Some(15)), 631086 (core Some(15)), 650061 (core Some(15)), 637324 (core Some(15)), 632870 (core Some(15)), 631741 (core Some(15)), 633295 (core Some(15)), 630086 (core Some(15)), 629343 (core Some(15)), 634215 (core Some(15)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", taken, holding 22571 bytes:
+  compiling    631439 cycles and 3308597 instructions, the medians; cycles from 629308 to 635432
+  the readings, cycles: 640707 (core Some(15)) to warm up, then 635060 (core Some(15)), 633778 (core Some(15)), 633653 (core Some(15)), 629783 (core Some(15)), 630689 (core Some(15)), 630720 (core Some(15)), 633323 (core Some(15)), 629308 (core Some(15)), 632282 (core Some(15)), 629578 (core Some(15)), 631439 (core Some(15)), 630153 (core Some(15)), 632646 (core Some(15)), 630226 (core Some(15)), 635432 (core Some(15)), 631236 (core Some(15)), 630262 (core Some(15)), 633830 (core Some(15)), 633064 (core Some(15)), 632573 (core Some(15)), 630630 (core Some(15)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    635582 cycles and 3308194 instructions, the medians; cycles from 625655 to 639539
+  the readings, cycles: 635209 (core Some(15)) to warm up, then 632355 (core Some(15)), 630151 (core Some(15)), 637209 (core Some(15)), 636277 (core Some(15)), 635800 (core Some(15)), 636009 (core Some(15)), 639539 (core Some(15)), 635582 (core Some(15)), 630873 (core Some(15)), 633141 (core Some(15)), 638334 (core Some(15)), 636720 (core Some(15)), 635538 (core Some(15)), 628860 (core Some(15)), 635969 (core Some(15)), 637142 (core Some(15)), 632774 (core Some(15)), 637646 (core Some(15)), 635365 (core Some(15)), 627819 (core Some(15)), 625655 (core Some(15)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", taken, holding 22571 bytes:
+  compiling    622413 cycles and 3258100 instructions, the medians; cycles from 619340 to 628449
+  the readings, cycles: 628452 (core Some(15)) to warm up, then 624896 (core Some(15)), 623401 (core Some(15)), 622349 (core Some(15)), 625049 (core Some(15)), 626824 (core Some(15)), 619947 (core Some(15)), 624556 (core Some(15)), 621743 (core Some(15)), 622413 (core Some(15)), 622242 (core Some(15)), 619340 (core Some(15)), 628449 (core Some(15)), 625329 (core Some(15)), 619850 (core Some(15)), 624549 (core Some(15)), 623094 (core Some(15)), 622348 (core Some(15)), 621532 (core Some(15)), 621691 (core Some(15)), 620891 (core Some(15)), 622557 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern \d+ --replacement #
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of und-x-icu; the medians of 21 readings after one
+"\\d+" by "#", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    566 cycles and 2425 instructions, the medians; cycles from 511 to 1713
+  the readings, cycles: 7775 (core Some(14)) to warm up, then 958 (core Some(14)), 723 (core Some(14)), 621 (core Some(14)), 597 (core Some(14)), 600 (core Some(14)), 566 (core Some(14)), 591 (core Some(14)), 546 (core Some(14)), 527 (core Some(14)), 551 (core Some(14)), 600 (core Some(14)), 527 (core Some(14)), 520 (core Some(14)), 511 (core Some(14)), 520 (core Some(14)), 561 (core Some(14)), 563 (core Some(14)), 1713 (core Some(14)), 926 (core Some(14)), 666 (core Some(14)), 531 (core Some(14)); 0 blocks run again
+"\\d+" by "#", taken, holding 64544 bytes:
+  compiling    1858331 cycles and 10959890 instructions, the medians; cycles from 1844485 to 1993158
+  the readings, cycles: 2218025 (core Some(14)) to warm up, then 1993158 (core Some(14)), 1945752 (core Some(14)), 1906853 (core Some(14)), 1982382 (core Some(14)), 1918604 (core Some(14)), 1904046 (core Some(14)), 1870754 (core Some(14)), 1856066 (core Some(14)), 1874214 (core Some(14)), 1853944 (core Some(14)), 1860034 (core Some(14)), 1849804 (core Some(14)), 1858331 (core Some(14)), 1852701 (core Some(14)), 1850465 (core Some(14)), 1851694 (core Some(14)), 1844738 (core Some(14)), 1854906 (core Some(14)), 1844485 (core Some(14)), 1861217 (core Some(14)), 1853729 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --filter --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern [[:digit:]]{3}
+Regex::with_options without the groups as Tessera compiles them, by the classes of und-x-icu; the medians of 21 readings after one
+"[[:digit:]]{3}" as a filter, the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    1044 cycles and 4889 instructions, the medians; cycles from 937 to 2920
+  the readings, cycles: 9244 (core Some(13)) to warm up, then 2083 (core Some(13)), 1227 (core Some(13)), 2920 (core Some(13)), 1508 (core Some(13)), 1117 (core Some(13)), 1098 (core Some(13)), 1085 (core Some(13)), 1989 (core Some(13)), 1333 (core Some(13)), 1116 (core Some(13)), 1044 (core Some(13)), 963 (core Some(13)), 964 (core Some(13)), 1029 (core Some(13)), 1004 (core Some(13)), 1002 (core Some(13)), 967 (core Some(13)), 937 (core Some(13)), 956 (core Some(13)), 1001 (core Some(13)), 998 (core Some(13)); 0 blocks run again
+"[[:digit:]]{3}" as a filter, taken, holding 151996 bytes:
+  compiling    4898156 cycles and 27375887 instructions, the medians; cycles from 4755646 to 5292301
+  the readings, cycles: 5380127 (core Some(13)) to warm up, then 5088299 (core Some(13)), 5016961 (core Some(13)), 4927239 (core Some(13)), 4903546 (core Some(13)), 4886305 (core Some(13)), 4898156 (core Some(13)), 4873208 (core Some(13)), 5156497 (core Some(13)), 5292301 (core Some(17)), 5194071 (core Some(17)), 5033480 (core Some(17)), 4883901 (core Some(17)), 4789561 (core Some(17)), 4760076 (core Some(17)), 4767918 (core Some(17)), 4755646 (core Some(17)), 5241553 (core Some(14)), 5011637 (core Some(14)), 4896542 (core Some(14)), 4834377 (core Some(14)), 4798647 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern \s+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of und-x-icu; the medians of 21 readings after one
+"\\s+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    527 cycles and 2150 instructions, the medians; cycles from 503 to 1027
+  the readings, cycles: 7900 (core Some(12)) to warm up, then 1027 (core Some(12)), 800 (core Some(12)), 660 (core Some(12)), 560 (core Some(12)), 555 (core Some(12)), 517 (core Some(12)), 549 (core Some(12)), 558 (core Some(12)), 523 (core Some(12)), 507 (core Some(12)), 517 (core Some(12)), 507 (core Some(12)), 511 (core Some(12)), 546 (core Some(12)), 542 (core Some(12)), 518 (core Some(12)), 527 (core Some(12)), 503 (core Some(12)), 551 (core Some(12)), 512 (core Some(12)), 515 (core Some(12)); 0 blocks run again
+"\\s+" by " ", taken, holding 5256 bytes:
+  compiling    279870 cycles and 1428411 instructions, the medians; cycles from 273526 to 350726
+  the readings, cycles: 471486 (core Some(12)) to warm up, then 350726 (core Some(12)), 320449 (core Some(12)), 301659 (core Some(12)), 295469 (core Some(12)), 289099 (core Some(12)), 289343 (core Some(12)), 284173 (core Some(12)), 284055 (core Some(12)), 281324 (core Some(12)), 279595 (core Some(12)), 279870 (core Some(12)), 278300 (core Some(12)), 279952 (core Some(12)), 276893 (core Some(12)), 277062 (core Some(12)), 276600 (core Some(12)), 275818 (core Some(12)), 278455 (core Some(12)), 274677 (core Some(12)), 275960 (core Some(12)), 273526 (core Some(12)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of und-x-icu; the medians of 21 readings after one
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    1313 cycles and 5959 instructions, the medians; cycles from 1008 to 2935
+  the readings, cycles: 10982 (core Some(13)) to warm up, then 2336 (core Some(13)), 1525 (core Some(13)), 1386 (core Some(13)), 1318 (core Some(13)), 2935 (core Some(13)), 1667 (core Some(13)), 2305 (core Some(13)), 1468 (core Some(13)), 1313 (core Some(13)), 1122 (core Some(13)), 1995 (core Some(13)), 1369 (core Some(13)), 1197 (core Some(13)), 1098 (core Some(13)), 1092 (core Some(13)), 1097 (core Some(13)), 1052 (core Some(13)), 1008 (core Some(13)), 1040 (core Some(13)), 1078 (core Some(13)), 1111 (core Some(13)); 0 blocks run again
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "", taken, holding 1499711 bytes:
+  compiling    106735543 cycles and 549111799 instructions, the medians; cycles from 101176973 to 111299693
+  the readings, cycles: 103081480 (core Some(13)) to warm up, then 109846358 (core Some(17)), 105799163 (core Some(16)), 111299693 (core Some(12)), 108390698 (core Some(17)), 106735543 (core Some(15)), 105835079 (core Some(12)), 102059679 (core Some(16)), 107738261 (core Some(12)), 104293835 (core Some(17)), 109341732 (core Some(15)), 102552107 (core Some(15)), 110718749 (core Some(16)), 110233504 (core Some(16)), 108087716 (core Some(15)), 106964405 (core Some(15)), 105106541 (core Some(17)), 106588600 (core Some(17)), 107404492 (core Some(16)), 101176973 (core Some(16)), 104579207 (core Some(17)), 103091566 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern [^[:alpha:]]+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of und-x-icu; the medians of 21 readings after one
+"[^[:alpha:]]+" by " ", the step's first try, with no class given, refused: a class whose characters are not given at byte 2 of the pattern:
+  compiling    920 cycles and 4585 instructions, the medians; cycles from 805 to 3303
+  the readings, cycles: 11968 (core Some(16)) to warm up, then 1877 (core Some(16)), 1263 (core Some(16)), 3303 (core Some(16)), 1259 (core Some(16)), 1038 (core Some(16)), 925 (core Some(16)), 920 (core Some(16)), 865 (core Some(16)), 1273 (core Some(16)), 828 (core Some(16)), 819 (core Some(16)), 805 (core Some(16)), 833 (core Some(16)), 1393 (core Some(16)), 817 (core Some(16)), 819 (core Some(16)), 964 (core Some(16)), 833 (core Some(16)), 933 (core Some(16)), 824 (core Some(16)), 807 (core Some(16)); 0 blocks run again
+"[^[:alpha:]]+" by " ", taken, holding 877256 bytes:
+  compiling    98629926 cycles and 536609193 instructions, the medians; cycles from 97894997 to 102124368
+  the readings, cycles: 100438783 (core Some(16)) to warm up, then 99172495 (core Some(17)), 98564923 (core Some(16)), 98716408 (core Some(17)), 99056087 (core Some(16)), 102124368 (core Some(14)), 98629926 (core Some(16)), 101041656 (core Some(16)), 99048995 (core Some(12)), 98144149 (core Some(12)), 97958437 (core Some(12)), 98157968 (core Some(12)), 98583177 (core Some(12)), 97899983 (core Some(12)), 97932098 (core Some(12)), 97894997 (core Some(12)), 99373022 (core Some(12)), 98358532 (core Some(17)), 98624678 (core Some(17)), 100194963 (core Some(13)), 99941079 (core Some(13)), 99919239 (core Some(13)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern ^\W*(\w+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of und-x-icu; the medians of 21 readings after one
+"^\\W*(\\w+)" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    794 cycles and 4290 instructions, the medians; cycles from 776 to 1489
+  the readings, cycles: 9457 (core Some(15)) to warm up, then 1489 (core Some(15)), 1003 (core Some(15)), 987 (core Some(15)), 922 (core Some(15)), 872 (core Some(15)), 899 (core Some(15)), 842 (core Some(15)), 782 (core Some(15)), 793 (core Some(15)), 899 (core Some(15)), 792 (core Some(15)), 780 (core Some(15)), 788 (core Some(15)), 776 (core Some(15)), 784 (core Some(15)), 793 (core Some(15)), 776 (core Some(15)), 815 (core Some(15)), 794 (core Some(15)), 811 (core Some(15)), 793 (core Some(15)); 1 blocks run again
+"^\\W*(\\w+)" by "", taken, holding 995812 bytes:
+  compiling    56010262 cycles and 315678530 instructions, the medians; cycles from 55473258 to 57510796
+  the readings, cycles: 57960788 (core Some(15)) to warm up, then 56940237 (core Some(15)), 57510796 (core Some(15)), 56805608 (core Some(16)), 56425492 (core Some(17)), 55911298 (core Some(15)), 55863850 (core Some(15)), 56080635 (core Some(14)), 55669643 (core Some(15)), 56282105 (core Some(15)), 56248592 (core Some(16)), 56006710 (core Some(16)), 56303405 (core Some(16)), 55804201 (core Some(14)), 55473258 (core Some(15)), 55742017 (core Some(15)), 56018502 (core Some(15)), 56024639 (core Some(14)), 55826339 (core Some(16)), 56010262 (core Some(16)), 55821201 (core Some(17)), 55911555 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern ^(https?)://(?:www\.)?[^/]+/([:alpha:]+) --pattern ^(https?)://(?:www\.)?[^/]+/([:alph]+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of und-x-icu; the medians of 21 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    643456 cycles and 3303157 instructions, the medians; cycles from 634503 to 729072
+  the readings, cycles: 969188 (core Some(16)) to warm up, then 729072 (core Some(16)), 675623 (core Some(16)), 651719 (core Some(16)), 652301 (core Some(16)), 659087 (core Some(16)), 643505 (core Some(16)), 643456 (core Some(16)), 637149 (core Some(16)), 641342 (core Some(16)), 638080 (core Some(16)), 641466 (core Some(16)), 640910 (core Some(16)), 643971 (core Some(16)), 669503 (core Some(16)), 657310 (core Some(16)), 645434 (core Some(16)), 636550 (core Some(16)), 636550 (core Some(16)), 637232 (core Some(16)), 636569 (core Some(16)), 634503 (core Some(16)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "", taken, holding 22571 bytes:
+  compiling    629490 cycles and 3302142 instructions, the medians; cycles from 626071 to 632986
+  the readings, cycles: 634658 (core Some(16)) to warm up, then 629490 (core Some(16)), 630249 (core Some(16)), 632986 (core Some(16)), 626730 (core Some(16)), 626071 (core Some(16)), 628660 (core Some(16)), 630012 (core Some(16)), 631197 (core Some(16)), 626980 (core Some(16)), 629296 (core Some(16)), 628133 (core Some(16)), 631597 (core Some(16)), 632172 (core Some(16)), 630370 (core Some(16)), 632365 (core Some(16)), 628874 (core Some(16)), 632127 (core Some(16)), 631490 (core Some(16)), 627993 (core Some(16)), 628713 (core Some(16)), 626286 (core Some(16)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", the step's first try, with no class given, taken, holding 22571 bytes:
+  compiling    629728 cycles and 3301642 instructions, the medians; cycles from 621583 to 803769
+  the readings, cycles: 633456 (core Some(16)) to warm up, then 628641 (core Some(16)), 629728 (core Some(16)), 627291 (core Some(16)), 627810 (core Some(16)), 632785 (core Some(16)), 632532 (core Some(16)), 630855 (core Some(16)), 627400 (core Some(16)), 626668 (core Some(16)), 632016 (core Some(16)), 627591 (core Some(16)), 651517 (core Some(16)), 641281 (core Some(16)), 630841 (core Some(16)), 624156 (core Some(16)), 625379 (core Some(16)), 623263 (core Some(16)), 621583 (core Some(16)), 803769 (core Some(16)), 688228 (core Some(14)), 650019 (core Some(14)); 0 blocks run again
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "", taken, holding 22571 bytes:
+  compiling    626000 cycles and 3268671 instructions, the medians; cycles from 620618 to 649374
+  the readings, cycles: 682142 (core Some(14)) to warm up, then 649374 (core Some(14)), 633062 (core Some(14)), 629895 (core Some(14)), 633912 (core Some(14)), 631461 (core Some(14)), 631141 (core Some(14)), 632337 (core Some(14)), 625103 (core Some(14)), 624579 (core Some(14)), 634148 (core Some(14)), 640857 (core Some(14)), 625445 (core Some(14)), 630092 (core Some(14)), 622592 (core Some(14)), 622559 (core Some(14)), 626000 (core Some(14)), 623997 (core Some(14)), 623877 (core Some(14)), 620618 (core Some(14)), 620767 (core Some(14)), 623504 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --pattern [0-9]+ --replacement #
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"[0-9]+" by "#", taken, holding 420 bytes:
+  compiling    100018 cycles and 466160 instructions, the medians; cycles from 96464 to 149771
+  the readings, cycles: 277528 (core Some(14)) to warm up, then 149771 (core Some(14)), 128632 (core Some(14)), 106339 (core Some(14)), 109954 (core Some(14)), 108941 (core Some(14)), 107951 (core Some(14)), 103991 (core Some(14)), 102096 (core Some(14)), 99912 (core Some(14)), 99447 (core Some(14)), 100733 (core Some(14)), 102245 (core Some(14)), 100018 (core Some(14)), 99575 (core Some(14)), 97290 (core Some(14)), 97027 (core Some(14)), 99113 (core Some(14)), 96464 (core Some(14)), 96784 (core Some(14)), 98112 (core Some(14)), 98228 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --filter --pattern [0-9]{3}
+Regex::with_options without the groups as Tessera compiles them; the medians of 21 readings after one
+"[0-9]{3}" as a filter, taken, holding 456 bytes:
+  compiling    103199 cycles and 491495 instructions, the medians; cycles from 97965 to 157094
+  the readings, cycles: 290236 (core Some(15)) to warm up, then 157094 (core Some(15)), 128407 (core Some(15)), 113510 (core Some(15)), 113207 (core Some(15)), 108079 (core Some(15)), 111453 (core Some(15)), 109882 (core Some(15)), 104443 (core Some(15)), 105036 (core Some(15)), 101148 (core Some(15)), 106662 (core Some(15)), 103199 (core Some(15)), 99813 (core Some(15)), 99358 (core Some(15)), 101157 (core Some(15)), 99402 (core Some(15)), 101194 (core Some(15)), 99145 (core Some(15)), 97965 (core Some(15)), 101835 (core Some(15)), 99259 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --pattern [ 	
+]+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"[ \t\n\u{b}\u{c}\r]+" by " ", taken, holding 636 bytes:
+  compiling    92939 cycles and 436378 instructions, the medians; cycles from 88513 to 133134
+  the readings, cycles: 268596 (core Some(15)) to warm up, then 133134 (core Some(15)), 117647 (core Some(15)), 104505 (core Some(15)), 106110 (core Some(15)), 105208 (core Some(15)), 96087 (core Some(15)), 94469 (core Some(15)), 97150 (core Some(15)), 94297 (core Some(15)), 93762 (core Some(15)), 92080 (core Some(15)), 88513 (core Some(15)), 91318 (core Some(15)), 92939 (core Some(15)), 91228 (core Some(15)), 89224 (core Some(15)), 91662 (core Some(15)), 89831 (core Some(15)), 89458 (core Some(15)), 88896 (core Some(15)), 90631 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --pattern ^(https?)://(?:www\.)?[^/]+/([a-z]+) --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"^(https?)://(?:www\\.)?[^/]+/([a-z]+)" by "", taken, holding 18507 bytes:
+  compiling    598949 cycles and 3043005 instructions, the medians; cycles from 587381 to 690620
+  the readings, cycles: 944110 (core Some(17)) to warm up, then 690620 (core Some(17)), 645606 (core Some(17)), 611678 (core Some(17)), 605781 (core Some(17)), 608868 (core Some(17)), 600263 (core Some(17)), 600740 (core Some(17)), 596631 (core Some(17)), 596876 (core Some(17)), 596102 (core Some(17)), 596433 (core Some(17)), 603021 (core Some(17)), 598949 (core Some(17)), 598789 (core Some(17)), 609531 (core Some(17)), 603026 (core Some(17)), 594438 (core Some(17)), 588860 (core Some(17)), 587381 (core Some(17)), 591855 (core Some(17)), 589710 (core Some(17)); 0 blocks run again
+exit 0
+== --compile --pattern [^a-z]+ --replacement  
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"[^a-z]+" by " ", taken, holding 4660 bytes:
+  compiling    217042 cycles and 1025382 instructions, the medians; cycles from 213222 to 280806
+  the readings, cycles: 419179 (core Some(14)) to warm up, then 280806 (core Some(14)), 254203 (core Some(14)), 231870 (core Some(14)), 228617 (core Some(14)), 227984 (core Some(14)), 220854 (core Some(14)), 222941 (core Some(14)), 218944 (core Some(14)), 215880 (core Some(14)), 218675 (core Some(14)), 216144 (core Some(14)), 216521 (core Some(14)), 218743 (core Some(14)), 215631 (core Some(14)), 215041 (core Some(14)), 214930 (core Some(14)), 213222 (core Some(14)), 215407 (core Some(14)), 217042 (core Some(14)), 214192 (core Some(14)), 214430 (core Some(14)); 0 blocks run again
+exit 0

@@ -1,0 +1,107 @@
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern \d+ --replacement # /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"\\d+" by "#": match 1.469 steps a byte, 17.6 a string, 0 words; replacement 2.060 a byte, 24.7 a string, 0 words
+  in all 8468703 steps and words, 3.529 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --pattern [0-9]+ --replacement # /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"[0-9]+" by "#": match 1.469 steps a byte, 17.6 a string, 0 words; replacement 2.060 a byte, 24.7 a string, 0 words
+  in all 8468703 steps and words, 3.529 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --filter --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern [[:digit:]]{3} /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"[[:digit:]]{3}" as a filter: match 1.413 steps a byte, 17.0 a string, 0 words
+  in all 3391266 steps and words, 1.413 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --filter --pattern [0-9]{3} /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/x.txt
+200000 strings of 2399995 bytes, 12.0 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"[0-9]{3}" as a filter: match 1.413 steps a byte, 17.0 a string, 0 words
+  in all 3391266 steps and words, 1.413 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern \s+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/w.txt
+200000 strings of 16070412 bytes, 80.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"\\s+" by " ": sizing 2.324 steps a byte, 186.7 a string, 600000 words; write 2.324 a byte, 186.7 a string, 600000 words
+  in all 75881648 steps and words, 4.722 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --pattern [ 	
+]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/w.txt
+200000 strings of 16070412 bytes, 80.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps: the crate's steps
+"[ \t\n\u{b}\u{c}\r]+" by " ": sizing 2.324 steps a byte, 186.7 a string, 600000 words; write 2.324 a byte, 186.7 a string, 600000 words
+  in all 75881648 steps and words, 4.722 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern \s+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/w.txt
+200000 strings of 16070412 bytes, 80.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of pg_c_utf8: the crate's steps
+"\\s+" by " ": sizing 2.324 steps a byte, 186.7 a string, 600000 words; write 2.324 a byte, 186.7 a string, 600000 words
+  in all 75881648 steps and words, 4.722 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "": match 1.185 steps a byte, 86.9 a string, 400000 words; replacement 1.280 a byte, 93.9 a string, 0 words
+  in all 36569966 steps and words, 2.493 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8: the crate's steps
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "": match 1.185 steps a byte, 86.9 a string, 400000 words; replacement 1.280 a byte, 93.9 a string, 0 words
+  in all 36569966 steps and words, 2.493 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-und-x-icu.txt --pattern ^(\w+)://(?:www\.)?[^/]+/(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of und-x-icu: the crate's steps
+"^(\\w+)://(?:www\\.)?[^/]+/(\\w+)" by "": match 1.185 steps a byte, 86.9 a string, 400000 words; replacement 1.280 a byte, 93.9 a string, 0 words
+  in all 36569966 steps and words, 2.493 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --pattern ^(https?)://(?:www\.)?[^/]+/([a-z]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"^(https?)://(?:www\\.)?[^/]+/([a-z]+)" by "": match 1.202 steps a byte, 88.2 a string, 400000 words; replacement 1.280 a byte, 93.9 a string, 0 words
+  in all 36819966 steps and words, 2.510 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern [^[:alpha:]]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"[^[:alpha:]]+" by " ": sizing 2.950 steps a byte, 216.4 a string, 448335 words; write 2.950 a byte, 216.4 a string, 448335 words
+  in all 87461292 steps and words, 5.962 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern [^[:alpha:]]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of pg_c_utf8: the crate's steps
+"[^[:alpha:]]+" by " ": sizing 2.950 steps a byte, 216.4 a string, 448335 words; write 2.950 a byte, 216.4 a string, 448335 words
+  in all 87461292 steps and words, 5.962 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --every --pattern [^a-z]+ --replacement   /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps: the crate's steps
+"[^a-z]+" by " ": sizing 2.950 steps a byte, 216.4 a string, 448335 words; write 2.950 a byte, 216.4 a string, 448335 words
+  in all 87461292 steps and words, 5.962 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^\W*(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8: the crate's steps
+"^\\W*(\\w+)" by "": match 0.357 steps a byte, 28.8 a string, 200103 words; replacement 1.733 a byte, 139.5 a string, 0 words
+  in all 33857339 steps and words, 2.102 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-C.txt --pattern ^\W*(\w+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"^\\W*(\\w+)" by "": match 0.881 steps a byte, 70.9 a string, 171809 words; replacement 1.443 a byte, 116.2 a string, 0 words
+  in all 37601385 steps and words, 2.335 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --lines --classes /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/classes-pg_c_utf8.txt --pattern ^(https?)://(?:www\.)?[^/]+/([:alpha:]+) --pattern ^(https?)://(?:www\.)?[^/]+/([:alph]+) --replacement  /Users/darthunix/git/tessera-roadmap-regexp/target/rce31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8: the crate's steps
+"^(https?)://(?:www\\.)?[^/]+/([:alpha:]+)" by "": match 0.461 steps a byte, 33.8 a string, 59954 words; replacement 1.930 a byte, 141.6 a string, 0 words
+  in all 35132973 steps and words, 2.395 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"^(https?)://(?:www\\.)?[^/]+/([:alph]+)" by "": match 0.461 steps a byte, 33.8 a string, 59954 words; replacement 1.930 a byte, 141.6 a string, 0 words
+  in all 35132973 steps and words, 2.395 a byte
+  given up 0 strings, 0 past their own budget and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+target/rce31/crate.sh steps  12.08s user 0.45s system 238% cpu 5.250 total

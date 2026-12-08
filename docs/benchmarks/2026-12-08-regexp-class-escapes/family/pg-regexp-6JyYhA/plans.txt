@@ -1,0 +1,120 @@
+SET
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((x)::text, '[0-9]+'::text, '#'::text)))
+   Input Batches: 5859
+   Input Rows: 200000
+   Gathered Rows: 12
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: x
+         Batch Size: 64
+         Batches: 5859
+         Pages: 2930
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(14 rows)
+
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 633
+   Input Rows: 40390
+   Gathered Rows: 40368
+   Kernel Calls: 633
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=40390.00 loops=1)
+         Batch Filter: ((bench_regexp.x)::text !~ '[0-9]{3}'::text)
+         Rows Removed by Batch Filter: 159610
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 40390
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: x
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((x)::text, '\d+'::text, '#'::text)))
+   Input Batches: 5859
+   Input Rows: 200000
+   Gathered Rows: 12
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: x
+         Batch Size: 64
+         Batches: 5859
+         Pages: 2930
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(14 rows)
+
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 633
+   Input Rows: 40390
+   Gathered Rows: 40368
+   Kernel Calls: 633
+   ->  Custom Scan (TessFilter) on public.bench_regexp (actual rows=40390.00 loops=1)
+         Batch Filter: ((bench_regexp.x)::text !~ '[[:digit:]]{3}'::text)
+         Rows Removed by Batch Filter: 159610
+         Input Batches: 5859
+         Input Rows: 200000
+         Output Rows: 40390
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp (actual rows=200000.00 loops=1)
+               Output: x
+               Batch Size: 64
+               Batches: 5859
+               Pages: 2930
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(19 rows)
+
+SET
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((x)::text, '[0-9]+'::text, '#'::text))
+   ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: u, x
+(4 rows)
+
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=40390.00 loops=1)
+         Output: u, x
+         Filter: ((bench_regexp.x)::text !~ '[0-9]{3}'::text)
+         Rows Removed by Filter: 159610
+(6 rows)
+
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((x)::text, '\d+'::text, '#'::text))
+   ->  Seq Scan on public.bench_regexp (actual rows=200000.00 loops=1)
+         Output: u, x
+(4 rows)
+
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp (actual rows=40390.00 loops=1)
+         Output: u, x
+         Filter: ((bench_regexp.x)::text !~ '[[:digit:]]{3}'::text)
+         Rows Removed by Filter: 159610
+(6 rows)
+

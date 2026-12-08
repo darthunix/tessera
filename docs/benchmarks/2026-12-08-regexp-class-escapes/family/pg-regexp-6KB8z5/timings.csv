@@ -1,0 +1,13 @@
+test,mode,run,reading,disk,plan
+regexp_class_word_scripts,on,1,2676707164,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp_scripts))))
+regexp_class_word_scripts,on,2,2676668131,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp_scripts))))
+regexp_class_word_scripts,on,3,2676688088,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp_scripts))))
+regexp_class_word_scripts,off,1,2779672337,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp_scripts))
+regexp_class_word_scripts,off,2,2779666003,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp_scripts))
+regexp_class_word_scripts,off,3,2779668784,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp_scripts))
+regexp_class_word_scripts_c,on,1,2393720081,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp_scripts))))
+regexp_class_word_scripts_c,on,2,2393708362,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp_scripts))))
+regexp_class_word_scripts_c,on,3,2393776907,0,TessAgg(TessPack(Subquery Scan(TessAgg(TessHeapScan on bench_regexp_scripts))))
+regexp_class_word_scripts_c,off,1,2498977940,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp_scripts))
+regexp_class_word_scripts_c,off,2,2499004968,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp_scripts))
+regexp_class_word_scripts_c,off,3,2498976880,0,Aggregate[Plain/Simple](Aggregate[Hashed/Simple](Seq Scan on bench_regexp_scripts))

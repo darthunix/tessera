@@ -91,7 +91,10 @@ first was done as the capability pg-regex, and the second as the
 capability regexp-functions. On 2026-12-02 he placed
 `regexp-match-batch` (done), `regexp-replace-forms` (done) and
 `regexp-case-insensitive` (done) after `regexp-replace-batch`, in this
-order.
+order. On 2026-12-03 he asked for eight entries of regular expressions
+of everyday queries, under "Not ordered" below; the first,
+`regexp-class-escapes` (done), was taken after
+`regexp-case-insensitive`.
 On 2026-12-05 he took `sanitizer-reach` out of turn, first, after ASan
 came to see palloc's chunks; it was done in CI's and the nightly runs of
 the sanitizers and of the random queries. On 2026-12-06 he took
@@ -260,8 +263,8 @@ is wanted; several wait for a measured case. `greengage-port` and
   the Parquet source through one mechanism
 - `pg-regex-test-call`: A call of `pg-regex` that answers only whether
   a string holds a match
-- `regexp-class-escapes`: `\d`, `\s`, `\w` and the named classes under
-  every deterministic collation
+- `regexp-class-sets-cache`: The characters of a collation's classes
+  kept in the cache, each class probed once a collation in a process
 - `regexp-constraints`: `^` and `$` inside a pattern, `\A`, `\Z` and
   the bounds of a word
 - `regexp-shortest-quantifiers`: The quantifiers that prefer the
@@ -334,52 +337,57 @@ blocks, the second after `crosscheck-limit-ties`.
 
 ## Entries
 
-### regexp-class-escapes
+### regexp-class-sets-cache
 
-The class escapes `\d`, `\s` and `\w`, and the named classes such as
-`[[:alpha:]]`, under every deterministic collation; it is the change
+The characters of a collation's classes kept in the cache of compiled
+patterns of `kernels/regexp.c`, so that each class is probed once a
+collation in a process. A finding of the count of the change
 `regexp-class-escapes`.
 
-- **What:** The crate takes `\d`, `\s`, `\w` and their negations `\D`,
-  `\S` and `\W`, alone and inside a bracket expression, as `[\w.-]`,
-  and the named classes of a bracket expression, as `[[:alpha:]]`,
-  `[^[:alnum:]]` and `[[:space:]]`, under every deterministic
-  collation, each class holding the characters the core's rules give it
-  under the call's collation. Tessera builds the characters of each
-  class a pattern names, by the core's own test of one character under
-  the entry's collation, for the entry while it compiles, and gives
-  them to the crate as `Classes`; the C API takes them in later fields
-  of `TessRegexCollation`. On PostgreSQL 18, which keeps its tests
-  static, Tessera copies them for the C character type, the builtin
-  provider and libc; ICU there is left to the core. The crate builds a
-  backward automaton shrunk where it stays small unshrunk, and refuses
-  before any automaton a pattern whose size, each class counted as its
-  ranges, passes a limit the change's gate calibrates on PostgreSQL's
-  own classes.
-- **Why:** Asked by the maintainer on 2026-12-03, with the seven
-  entries after it, as forms of everyday queries that the crate
-  refuses: the core compiled every example of the eight, and the crate
-  refused each, or took it for a filter alone, as
-  `regexp-group-repetition` says. Here:
-  `regexp_replace(s, '\s+', ' ', 'g')`, whose flag `g` Tessera computes
-  in batches since `regexp-replace-forms`, and `substring(s FROM
-  '\d+')`.
-- **Known:** Where the collation's `LC_CTYPE` is `C` or `POSIX`, the
-  core's classes hold ASCII characters alone (`regc_pg_locale.c`).
-  Under any other collation they follow the collation's provider, and a
-  class of letters holds hundreds of ranges of Unicode, whose automata
-  pass the crate's bounds or its tenth of a second in some shapes: the
-  core computes the patterns the crate's bounds and its measure refuse,
-  as the e-mail `(\w+)@(\w+)\.(\w+)` with its groups and long bounded
-  repetitions of a class of letters. The sets live in the call's memory
-  while an entry compiles; sets kept for a collation in the cache, which
-  change the rule "Kept memory within a bound" first, come only if the
-  change's count asks them. The family `regexp` has two guards,
-  `guard_refused` and `guard_filter_refused`, whose patterns use `\d`
-  because the crate refuses it; the change gives them a form still
-  refused.
+- **What:** The second stage of the sets of `regexp-class-escapes`:
+  the ranges of each class that the step builds by the core's test of
+  one character, kept for the collation as entries of a second kind of
+  the one cache, keyed by the collation and the class and counted in its
+  bound. An entry whose pattern names a class then pays no probe where
+  its collation's class is kept, and each class is probed once a
+  collation in each process; a worker of a parallel query, whose cache
+  starts empty, still pays it once.
+- **Why:** The count of `regexp-class-escapes`
+  (`docs/benchmarks/2026-12-08-regexp-class-escapes`): in the first
+  execution of a new session, the probe of `alnum` took 0.23 of the
+  compiling and the core's first rows of `regexp_class_word_utf8`,
+  28.2 M of 124.5 M cycles under `pg_c_utf8`, past the tenth that the
+  change's design set as the mark to ask this stage; no probe of one
+  class passed the other mark, 20 ms, the most `alnum` under libc at
+  18.0 to 18.7 ms, and the nine classes together took 68.2 to 69.4,
+  76.5 to 84.5, 24.5 to 30.5 and 158.9 to 161.3 ms under `pg_c_utf8`,
+  `pg_unicode_fast`, ICU and libc. On 2026-12-08 the maintainer kept
+  the first stage, the classes built for an entry while it compiles and
+  freed after, and sent this stage here with these numbers.
+- **Known:** It changes first, in a pull request of contracts and
+  designs alone, the words of regexp-functions' rule "Kept memory within
+  a bound", which name the compiled patterns alone; the design of
+  `regexp-class-escapes` proposed: "The memory this part keeps past a
+  call is only the entries of one cache, within a bound of memory that
+  counts their keys and their values, the compiled patterns and the
+  characters of a collation's classes, so that what it keeps outside
+  the memory contexts has a bound that no query can raise." The rule's
+  check, `tessera_test_kernels_module_regexp_bound()`, then gains a
+  bound that holds a pattern's entry and not its sets. It touches the
+  cache, which the forecast's item of more facts of a collation does
+  not name: a departure, which opens an entry for the boundary of the
+  cache, `regexp-cache-boundary`. The entry being compiled must stay in
+  the cache while its sets are inserted and while the step uses it
+  after: the sets enter behind it in the order of use, or it moves to
+  the head again after them, and the eviction keeps it, so that no
+  bound, also one lowered for a test that holds the pattern alone,
+  frees it. The sets count in a count of their own, so that the count
+  of entries the suites read stays the patterns'; their keys, the
+  collation and the class, have a use of their own that no step looks
+  up for a pattern. The probe of one class stays a loop that turns
+  "regexp class" every 65 536 code points.
 - **Depends on:** nothing.
-- **Capabilities:** pg-regex, regexp-functions
+- **Capabilities:** regexp-functions
 - **Size:** an OpenSpec change.
 
 ### regexp-constraints
@@ -403,13 +411,16 @@ The class escapes `\d`, `\s` and `\w`, and the named classes such as
   end of the input. Under `C` and `POSIX` the characters of a word are
   those of `\w` there, ASCII letters, digits and `_`, and the bounds of
   a word meet the contract's rule as the classes do; under another
-  collation the bounds of a word read the class `\w` of the call's
-  collation, the set `regexp-class-escapes` gives the crate. The
-  collation of a call is reached in one place of `kernels/regexp.c`
-  since `regexp-case-insensitive`. The contract's forecast does not
-  name these constraints.
-- **Depends on:** nothing under `C` and `POSIX`; `regexp-class-escapes`
-  under other collations.
+  collation the bounds of a word read the class `alnum` and `_` of the
+  call's collation, which `Classes` gives the crate for a collation's
+  characters of a word since `regexp-class-escapes`: the step builds
+  `alnum` by the core's test of one character, once a compiling, where
+  a pattern names it, and the crate reads `word` as `alnum` and `_`; the
+  step's scan of a pattern's classes would ask `alnum` for the bounds of
+  a word too. The collation of a call is reached in one place of
+  `kernels/regexp.c` since `regexp-case-insensitive`. The contract's
+  forecast does not name these constraints.
+- **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
 
@@ -567,6 +578,12 @@ expression, and characters written by their codes.
   alphabet then needs characters beyond ASCII; not the tree or the
   automata. The contract's forecast of pg-regex names a range beyond
   ASCII that asks the cases of each of its characters, not the forms.
+  Since `regexp-class-escapes` a `\` inside a bracket expression is
+  taken for the class escapes alone, as `[\w.-]` and `[^\s]`, lexed as
+  the escape outside one; the other escapes inside one, as `[\]]`,
+  `[\n]` and `[\x41]`, and the ranges beyond ASCII are left to this
+  change, as are collating elements and equivalence classes if it
+  takes them.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
@@ -582,7 +599,7 @@ in batches.
   match of a given number, and the pieces between the matches.
 - **Why:** Asked by the maintainer on 2026-12-03 with
   `regexp-class-escapes`: a string split into words by
-  `regexp_split_to_table(s, '\s+')`, which also needs
+  `regexp_split_to_table(s, '\s+')`, whose `\s` the crate takes since
   `regexp-class-escapes`, and every number of a string by
   `regexp_matches(s, '[0-9]+', 'g')`.
 - **Known:** Each reads the matches after the first, as the flag `g`
@@ -1263,9 +1280,9 @@ A finding of the count of the change `regexp-match-batch`.
   snapshot of its API, and tests against its model and its corpus,
   whose world of tests already holds PostgreSQL's answers of a test.
   The contract's forecast of other functions names a call for whether a
-  match exists, in the search of the match; as the fifth change of the
-  API that Tessera's needs bring, after the cases of
-  `regexp-case-insensitive`, it waits for the diagnosis of
+  match exists, in the search of the match; as the sixth change of the
+  API that Tessera's needs bring, after the classes of
+  `regexp-class-escapes`, it waits for the diagnosis of
   `pg-regex-boundary` again. `pg-regex-check count` already splits a
   count by the match, so the call's count needs only a mode of its own.
 - **Depends on:** nothing.
@@ -4257,19 +4274,64 @@ becomes an entry, joins one, or is dropped.
   count of the crate's rows a run compared, in the tool's report, and
   a wrapper that keeps the select list in Tessera's step, weighed
   against what it changes in every drawn plan.
-- **Matching without regard to case under ICU on PostgreSQL 18 left to
-  the core** (`regexp-case-insensitive`). PostgreSQL 18 keeps its
-  mapping of one character static in `regc_pg_locale.c`. Tessera
-  copies its strategies for the C character type, the builtin provider
-  and libc, but ICU's, `u_tolower` and `u_toupper`, needs ICU linked
-  into the kernels' module, which string-bytes' rule "No collation
-  library of Tessera's own" forbids. So on 18 every row of `~*`, `!~*`
-  and the flag `i` under a collation of ICU is the core's function's, a
-  row at a time, through the step's call frame, as the maintainer chose
-  on 2026-12-05; 19 and later give the crate ICU's cases by
-  `pg_towlower`. The local build of 18 has no ICU, so only CI runs that
+- **Patterns of Unicode's classes of letters left to the core by the
+  crate's bounds and its measure** (`regexp-class-escapes`). Under the
+  classes of the builtin provider and of ICU, the crate refuses the
+  e-mail `(\w+)@(\w+)\.(\w+)` and four fields of `\w+` with their
+  groups, by the bounds of their automata, and bounded repetitions of a
+  class of letters past a few, as `\w{1,5}` and `[^[:alnum:]]{1,4}` by
+  their automata and `\w{1,6}$` before any automaton by the measure of
+  a pattern that names a class, whose setting keeps every compiling and
+  refusal within some 90 ms (the gate of the crate's tests,
+  `crates/pg-regex/tests/support/gate.rs`, pins each).
+  Their rows are the core's function's, a row at a time; under the C
+  character type the crate takes them all. Shrinking every backward
+  automaton took most of them, but refused others past the tenth of a
+  second, up to 165 ms. Suggested: count how often queries meet them
+  before a way is sought, such as automata built in parts or a larger
+  bound of building for a pattern of one class.
+- **Collating elements, equivalence classes and a `[` as a plain
+  member of a bracket expression** (`regexp-class-escapes`). `[[.a.]]`,
+  `[[=a=]]` and a `[` that opens nothing inside a bracket expression,
+  as `[a[b]`, are refused by the crate, so the core's function computes
+  their rows, and no entry takes them; `regexp-brackets-and-escapes`
+  takes the other escapes inside a bracket expression. Suggested: join
+  them to that entry if a query meets them, or drop them.
+- **A pattern of Unicode's classes compiles for some ten times the
+  core's rows it waits for** (`regexp-class-escapes`). The crate
+  compiles a pattern after the core's function has computed 1 024 of
+  its rows, the default of `tessera.regexp_compile_rows`, so that a
+  compiling is paid only by a pattern that has already cost the core
+  about as much. The piece `^(\w+)://(?:www\.)?[^/]+/(\w+)` under
+  `pg_c_utf8` took some 100.1 M cycles to compile and 28.2 M to probe
+  `alnum` first, where its first 1 024 rows cost the core's function
+  some 9.6 M; under `C` it compiles in 0.60 M. So a pattern of a class
+  of letters under Unicode's classes, used on a few thousand rows, pays
+  more than the core would, some 30 ms at most, once each time it
+  enters the cache (`docs/benchmarks/2026-12-08-regexp-class-escapes`).
+  Suggested: a count of queries of a few thousand rows with such a
+  pattern, then a way such as a count of rows that grows with a
+  pattern's classes, or `regexp-class-sets-cache` for the probe's part.
+- **Matching without regard to case, and the classes of a collation,
+  under ICU on PostgreSQL 18 left to the core**
+  (`regexp-case-insensitive`, `regexp-class-escapes`). PostgreSQL 18
+  keeps its mapping of one character and its test of one character's
+  class static in `regc_pg_locale.c`. Tessera copies its strategies for
+  the C character type, the builtin provider and libc, but ICU's,
+  `u_tolower` and `u_toupper`, `u_isdigit` and their siblings, need ICU
+  linked into the kernels' module, which string-bytes' rule "No
+  collation library of Tessera's own" forbids. So on 18 every row of
+  `~*`, `!~*` and the flag `i` under a collation of ICU is the core's
+  function's, a row at a time, through the step's call frame, as the
+  maintainer chose on 2026-12-05, and so is every row of a pattern that
+  names a class of the collation, as `\d` or `[[:alpha:]]`, as he
+  confirmed for the classes on 2026-12-06: the step gives no class
+  there, and the crate refuses the pattern. 19 and later give the crate
+  ICU's cases by `pg_towlower` and its classes by `pg_iswalnum` and its
+  siblings. The local build of 18 has no ICU, so only CI runs that
   path. Suggested: leave it until 18 leaves the supported cores, unless
-  a way to ICU's mapping on 18 that needs no link of ICU is found.
+  a way to ICU's mapping and tests on 18 that needs no link of ICU is
+  found.
 - **The Turkish `i` is exercised only on glibc**
   (`regexp-case-insensitive`). macOS's `tr_TR.UTF-8` maps the letters
   of ASCII as `C`, so on a Mac the kernels' test of the table of cases,

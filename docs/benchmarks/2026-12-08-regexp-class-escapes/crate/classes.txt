@@ -1,0 +1,16 @@
+== classes C
+the classes under C, in ranges alnum 3, alpha 2, digit 1, graph 1, lower 1, print 1, punct 4, space 2, upper 1, written to target/rce31/crate/classes-C.txt
+cargo run --release --locked -q -p pg-regex-check -- classes $D/classes-$c.tx  0.07s user 0.07s system 3% cpu 3.653 total
+exit 0
+== classes pg_c_utf8
+the classes under pg_c_utf8, in ranges alnum 762, alpha 761, digit 1, graph 741, lower 677, print 737, punct 358, space 10, upper 660, written to target/rce31/crate/classes-pg_c_utf8.txt
+cargo run --release --locked -q -p pg-regex-check -- classes $D/classes-$c.tx  0.08s user 0.07s system 17% cpu 0.866 total
+exit 0
+== classes pg_unicode_fast
+the classes under pg_unicode_fast, in ranges alnum 807, alpha 761, digit 72, graph 741, lower 677, print 737, punct 199, space 10, upper 660, written to target/rce31/crate/classes-pg_unicode_fast.txt
+cargo run --release --locked -q -p pg-regex-check -- classes $D/classes-$c.tx  0.08s user 0.07s system 17% cpu 0.858 total
+exit 0
+== classes und-x-icu
+the classes under und-x-icu, in ranges alnum 736, alpha 684, digit 72, graph 743, lower 664, print 740, punct 199, space 10, upper 655, written to target/rce31/crate/classes-und-x-icu.txt
+cargo run --release --locked -q -p pg-regex-check -- classes $D/classes-$c.tx  0.08s user 0.07s system 18% cpu 0.802 total
+exit 0

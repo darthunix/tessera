@@ -1,0 +1,241 @@
+SET
+SET
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:50: NOTICE:  relation "bench_regexp" already exists, skipping
+CREATE TABLE AS
+VACUUM
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:56: NOTICE:  relation "bench_regexp_turn_rows" already exists, skipping
+CREATE TABLE AS
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:60: NOTICE:  relation "bench_regexp_turns" already exists, skipping
+CREATE TABLE AS
+VACUUM
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:70: NOTICE:  relation "bench_regexp_cases" already exists, skipping
+CREATE TABLE AS
+VACUUM
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:78: NOTICE:  relation "bench_regexp_spaces" already exists, skipping
+CREATE TABLE AS
+psql:/Users/darthunix/git/tessera-roadmap-regexp/bench/pg/regexp.sql:106: NOTICE:  relation "bench_regexp_scripts" already exists, skipping
+CREATE TABLE AS
+VACUUM
+CREATE TABLE
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE TRIGGER
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+ measure_pair 
+--------------
+ 
+(1 row)
+
+COPY 0
+DEALLOCATE ALL
