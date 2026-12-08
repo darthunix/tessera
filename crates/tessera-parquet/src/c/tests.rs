@@ -3,11 +3,14 @@ use std::ptr;
 
 use datum_arrow::oid;
 
+use super::group::tests::{Failed, bytes, group_of, rows, start, texts, values};
+use super::group::{GroupHandle, tess_parquet_group_free};
 use super::*;
 use crate::testing::{self, Column, Values};
 use crate::values::*;
 use crate::write::MAX_COLUMNS;
 use arrow_array::Array;
+use arrow_array::cast::AsArray;
 
 pub(super) fn status() -> Status {
     Status {
@@ -109,33 +112,6 @@ fn reader_of(
     out
 }
 
-/// Reads the window of `len` rows from `start`, every row asked.
-fn read_at(r: *mut ReaderHandle, start: usize, len: usize) -> usize {
-    let asked: Vec<u64> = (0..mask_words(len))
-        .map(|w| match (len - w * 64).min(64) {
-            64 => u64::MAX,
-            rows => (1u64 << rows) - 1,
-        })
-        .collect();
-    let mut held = vec![0u64; mask_words(len)];
-    let mut count = 0usize;
-    let mut st = status();
-    assert!(unsafe {
-        tess_parquet_read(
-            r,
-            start,
-            len,
-            asked.as_ptr(),
-            asked.len(),
-            held.as_mut_ptr(),
-            held.len(),
-            &mut count,
-            &mut st,
-        )
-    });
-    count
-}
-
 fn read(r: *mut ReaderHandle, len: usize, asked: &[u64]) -> usize {
     let mut held = vec![0u64; mask_words(len)];
     let mut count = 0usize;
@@ -172,13 +148,13 @@ fn a_file_its_groups_and_a_column_of_integers() {
     .unwrap();
     let file = open(&path);
     let mut identity = CIdentity::default();
-    let (mut groups, mut rows) = (0usize, 0u64);
+    let (mut groups, mut nrows) = (0usize, 0u64);
     let mut st = status();
     assert!(unsafe {
-        tess_parquet_file_info(file, &mut identity, &mut groups, &mut rows, &mut st)
+        tess_parquet_file_info(file, &mut identity, &mut groups, &mut nrows, &mut st)
     });
     assert_eq!(
-        (groups, rows, identity.size),
+        (groups, nrows, identity.size),
         (2, 5, std::fs::metadata(&path).unwrap().len())
     );
     let mut first = 0u64;
@@ -189,25 +165,15 @@ fn a_file_its_groups_and_a_column_of_integers() {
     assert!(unsafe { tess_parquet_check(file, &mut st) });
 
     let col = column(file, "a", oid::INT8, -1).unwrap();
-    let r = reader(file, col, 3);
-    assert_eq!(read(r, 3, &[0b111]), 3);
-    let mut values = [7u64; 3];
-    let mut nulls = [0u64; 1];
-    assert!(unsafe {
-        tess_parquet_values(
-            r,
-            [0b111u64].as_ptr(),
-            1,
-            values.as_mut_ptr(),
-            3,
-            nulls.as_mut_ptr(),
-            1,
-            &mut st,
-        )
-    });
-    assert_eq!((values[0], values[2], nulls[0]), ((-1i64) as u64, 3, 0b010));
+    let group = group_of(file, &[col], 3);
+    start(group, None).unwrap();
+    let all = [u64::MAX];
+    assert_eq!(
+        values(group, 0, &rows(0, 3, None, 0, 3, &all)),
+        Ok((vec![Some((-1i64) as u64), None, Some(3)], true))
+    );
     unsafe {
-        tess_parquet_reader_free(r);
+        tess_parquet_group_free(group);
         tess_parquet_column_free(col);
     }
 
@@ -310,29 +276,7 @@ fn errors_come_back_with_their_sqlstate() {
     assert!(!unsafe { tess_parquet_open(ptr::null(), 3, ptr::null(), &mut out, &mut st) });
     assert_eq!(text(&st.sqlstate), "XX000");
     assert!(!unsafe { tess_parquet_check(ptr::null(), &mut st) });
-    // A read of values before any window.
-    let col = column(file, "a", oid::INT4, -1).unwrap();
-    let r = reader(file, col, 1);
-    let mut values = [0u64; 1];
-    let mut nulls = [0u64; 1];
-    assert!(!unsafe {
-        tess_parquet_values(
-            r,
-            [1u64].as_ptr(),
-            1,
-            values.as_mut_ptr(),
-            1,
-            nulls.as_mut_ptr(),
-            1,
-            &mut st,
-        )
-    });
-    assert_eq!(text(&st.sqlstate), "XX000");
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
+    unsafe { tess_parquet_file_free(file) };
 }
 
 #[test]
@@ -355,124 +299,6 @@ fn a_panic_is_caught_and_the_library_stays_usable() {
     assert_eq!(text(&st.sqlstate), "XX001");
 }
 
-/// The text of a value the arena at `base` holds at `datum`: its header
-/// read as PostgreSQL reads it, and its bytes. The address is taken from
-/// the arena's own pointer, so that Miri follows it.
-fn varlena(base: *const u8, datum: u64) -> Vec<u8> {
-    let ptr = base.wrapping_add(datum as usize - base as usize);
-    let first = unsafe { *ptr };
-    if first & 1 == 1 {
-        let total = usize::from(first >> 1);
-        unsafe { std::slice::from_raw_parts(ptr.add(1), total - 1) }.to_vec()
-    } else {
-        assert_eq!(ptr as usize % 4, 0, "a long header unaligned");
-        let mut word = [0u8; 4];
-        unsafe { ptr::copy_nonoverlapping(ptr, word.as_mut_ptr(), 4) };
-        let total = (u32::from_le_bytes(word) >> 2) as usize;
-        unsafe { std::slice::from_raw_parts(ptr.add(4), total - 4) }.to_vec()
-    }
-}
-
-#[test]
-fn text_into_an_arena_with_short_and_long_headers() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("t.parquet");
-    let long = vec![b'x'; 300];
-    let edge = vec![b'y'; 126];
-    let past = vec![b'z'; 127];
-    let strings: Vec<Option<Vec<u8>>> = vec![
-        Some(b"short".to_vec()),
-        None,
-        Some(long.clone()),
-        Some(Vec::new()),
-        Some(edge.clone()),
-        Some(past.clone()),
-        Some(b"\xff".to_vec()),
-    ];
-    for dictionary in [false, true] {
-        testing::write(
-            &path,
-            &[Column::new("s", Values::Bytes(strings.clone()))],
-            7,
-            dictionary,
-        )
-        .unwrap();
-        let file = open(&path);
-        let col = column(file, "s", oid::TEXT, -1).unwrap();
-        let r = reader(file, col, 7);
-        assert_eq!(read(r, 7, &[0b111_1111]), 7);
-        let mut st = status();
-        let mut nulls = [0u64; 1];
-        let mut bytes = 0usize;
-        // The row that is not UTF-8 fails the check, at its row.
-        assert!(!unsafe {
-            tess_parquet_text_size(
-                r,
-                [0b111_1111u64].as_ptr(),
-                1,
-                nulls.as_mut_ptr(),
-                1,
-                &mut bytes,
-                &mut st,
-            )
-        });
-        assert_eq!((text(&st.sqlstate).as_str(), st.row), ("22021", 6));
-        let asked = [0b011_1111u64];
-        assert!(unsafe {
-            tess_parquet_text_size(
-                r,
-                asked.as_ptr(),
-                1,
-                nulls.as_mut_ptr(),
-                1,
-                &mut bytes,
-                &mut st,
-            )
-        });
-        assert_eq!(nulls[0] & 0b011_1111, 0b10);
-        let mut arena = vec![0u32; bytes.div_ceil(4) + 1];
-        let mut values = [9u64; 7];
-        assert!(unsafe {
-            tess_parquet_text(
-                r,
-                arena.as_mut_ptr().cast(),
-                bytes,
-                values.as_mut_ptr(),
-                7,
-                &mut st,
-            )
-        });
-        let base = arena.as_ptr().cast::<u8>();
-        assert_eq!(varlena(base, values[0]), b"short");
-        assert_eq!(values[1], 9);
-        assert_eq!(varlena(base, values[2]), long);
-        assert_eq!(varlena(base, values[3]), b"");
-        assert_eq!(varlena(base, values[4]), edge);
-        assert_eq!(varlena(base, values[5]), past);
-        assert_eq!(values[6], 9);
-        // An arena shorter than its size, and one unaligned.
-        assert!(!unsafe {
-            tess_parquet_text(
-                r,
-                arena.as_mut_ptr().cast(),
-                bytes - 1,
-                values.as_mut_ptr(),
-                7,
-                &mut st,
-            )
-        });
-        let unaligned = unsafe { arena.as_mut_ptr().cast::<u8>().add(1) };
-        assert!(!unsafe {
-            tess_parquet_text(r, unaligned, bytes, values.as_mut_ptr(), 7, &mut st)
-        });
-        unsafe {
-            tess_parquet_reader_free(r);
-            tess_parquet_column_free(col);
-            tess_parquet_file_free(file);
-        }
-    }
-}
-
 #[test]
 fn the_bytes_of_an_arena() {
     let short = |len| Some((ptr::null(), len));
@@ -481,135 +307,6 @@ fn the_bytes_of_an_arena() {
     // A long value aligns its header: 1 + 3 of padding + 4 + 127.
     assert_eq!(arena_bytes(&[short(0), short(127)]), 1 + 3 + 4 + 127);
     assert_eq!(arena_bytes(&[short(127), short(1)]), 4 + 127 + 2);
-}
-
-#[test]
-fn asks_that_do_not_nest_keep_the_null_flags_of_each() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("t.parquet");
-    testing::write(
-        &path,
-        &[
-            Column::new("a", Values::Int64(vec![None, Some(7), Some(8)])),
-            Column::new(
-                "s",
-                Values::Bytes(vec![None, Some(b"x".to_vec()), Some(b"yy".to_vec())]),
-            ),
-        ],
-        3,
-        false,
-    )
-    .unwrap();
-    let file = open(&path);
-    let mut st = status();
-    let a = column(file, "a", oid::INT8, -1).unwrap();
-    let r = reader(file, a, 3);
-    assert_eq!(read(r, 3, &[0b111]), 3);
-    let mut values = [0u64; 3];
-    let mut nulls = [0u64; 1];
-    for asked in [0b001u64, 0b010, 0b100] {
-        assert!(unsafe {
-            tess_parquet_values(
-                r,
-                [asked].as_ptr(),
-                1,
-                values.as_mut_ptr(),
-                3,
-                nulls.as_mut_ptr(),
-                1,
-                &mut st,
-            )
-        });
-    }
-    assert_eq!((nulls[0], values[1], values[2]), (0b001, 7, 8));
-    let s = column(file, "s", oid::TEXT, -1).unwrap();
-    let rs = reader(file, s, 3);
-    assert_eq!(read(rs, 3, &[0b111]), 3);
-    let mut nulls = [0u64; 1];
-    let mut bytes = 0usize;
-    for asked in [0b001u64, 0b110] {
-        assert!(unsafe {
-            tess_parquet_text_size(
-                rs,
-                [asked].as_ptr(),
-                1,
-                nulls.as_mut_ptr(),
-                1,
-                &mut bytes,
-                &mut st,
-            )
-        });
-    }
-    assert_eq!((nulls[0], bytes), (0b001, 2 + 3));
-    // A read drops the text sized for the window before it.
-    assert_eq!(read(rs, 3, &[0b111]), 3);
-    let mut arena = [0u32; 4];
-    let mut out = [0u64; 3];
-    assert!(!unsafe {
-        tess_parquet_text(
-            rs,
-            arena.as_mut_ptr().cast(),
-            16,
-            out.as_mut_ptr(),
-            3,
-            &mut st,
-        )
-    });
-    assert_eq!(text(&st.sqlstate), "XX000");
-    // So does a check that fails.
-    let bad = column_of_bad_text(dir.path());
-    let rb = reader(bad.0, bad.1, 2);
-    assert_eq!(read(rb, 2, &[0b11]), 2);
-    assert!(unsafe {
-        tess_parquet_text_size(
-            rb,
-            [0b01u64].as_ptr(),
-            1,
-            nulls.as_mut_ptr(),
-            1,
-            &mut bytes,
-            &mut st,
-        )
-    });
-    assert!(!unsafe {
-        tess_parquet_text_size(
-            rb,
-            [0b11u64].as_ptr(),
-            1,
-            nulls.as_mut_ptr(),
-            1,
-            &mut bytes,
-            &mut st,
-        )
-    });
-    assert!(!unsafe {
-        tess_parquet_text(
-            rb,
-            arena.as_mut_ptr().cast(),
-            16,
-            out.as_mut_ptr(),
-            3,
-            &mut st,
-        )
-    });
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_reader_free(rs);
-        tess_parquet_reader_free(rb);
-        tess_parquet_column_free(a);
-        tess_parquet_column_free(s);
-        tess_parquet_column_free(bad.1);
-        tess_parquet_file_free(bad.0);
-        tess_parquet_file_free(file);
-    }
-}
-
-/// A file of a text column whose second row is not UTF-8, and its column.
-fn column_of_bad_text(dir: &std::path::Path) -> (*mut FileHandle, *mut ColumnHandle) {
-    let path = dir.join("bad.parquet");
-    testing::write(&path, &[Column::bytes("s", &[b"ok", b"\xff"])], 2, false).unwrap();
-    let file = open(&path);
-    (file, column(file, "s", oid::TEXT, -1).unwrap())
 }
 
 #[test]
@@ -724,60 +421,6 @@ fn outputs_the_caller_has_not_initialized() {
     let st = unsafe { st.assume_init() };
     assert_eq!(text(&st.sqlstate), "XX000");
     unsafe { tess_parquet_file_free(file) };
-}
-
-#[test]
-fn a_value_out_of_range_leaves_the_mask_of_nulls() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("t.parquet");
-    testing::write(
-        &path,
-        &[Column::int64("t", &[946_684_800, i64::MAX])],
-        2,
-        false,
-    )
-    .unwrap();
-    let file = open(&path);
-    let mut col = ptr::null_mut();
-    let mut st = status();
-    assert!(unsafe {
-        tess_parquet_column(
-            file,
-            "t".as_ptr().cast(),
-            1,
-            oid::TIMESTAMP,
-            -1,
-            1,
-            -1,
-            true,
-            &mut col,
-            &mut st,
-        )
-    });
-    let r = reader(file, col, 2);
-    assert_eq!(read(r, 2, &[0b11]), 2);
-    let mut values = [7u64; 2];
-    let mut nulls = [0b10u64; 1];
-    assert!(!unsafe {
-        tess_parquet_values(
-            r,
-            [0b11u64].as_ptr(),
-            1,
-            values.as_mut_ptr(),
-            2,
-            nulls.as_mut_ptr(),
-            1,
-            &mut st,
-        )
-    });
-    // The failure at its row; the mask as it was, the values of no meaning.
-    assert_eq!((text(&st.sqlstate).as_str(), st.row), ("22008", 1));
-    assert_eq!(nulls[0], 0b10);
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
 }
 
 /// A data page the decoders cannot read: a status, not a crash. The
@@ -1158,172 +801,6 @@ fn tests_of_strings_through_the_c_entries() {
     }
 }
 
-/// The bytes form of one window of `asked` rows, into arrays of `len`
-/// entries: the call's success, the outputs and the reference that holds
-/// the window's array.
-#[allow(clippy::type_complexity)]
-fn bytes_of(
-    r: *mut ReaderHandle,
-    asked: &[u64],
-    len: usize,
-) -> (
-    bool,
-    Status,
-    Vec<*const u8>,
-    Vec<u32>,
-    Vec<i32>,
-    u64,
-    u32,
-    u64,
-    *mut HoldHandle,
-) {
-    let mut data = vec![ptr::null::<u8>(); len];
-    let mut lengths = vec![u32::MAX; len];
-    let mut indexes = vec![-1i32; len];
-    let mut nulls = [0u64; 1];
-    let mut out = BytesOut {
-        data: data.as_mut_ptr(),
-        lengths: lengths.as_mut_ptr(),
-        indexes: indexes.as_mut_ptr(),
-        len,
-        nvalues: u32::MAX,
-        number: u64::MAX,
-    };
-    let mut hold = ptr::null_mut();
-    let mut st = status();
-    let ok = unsafe {
-        tess_parquet_bytes(
-            r,
-            asked.as_ptr(),
-            asked.len(),
-            nulls.as_mut_ptr(),
-            nulls.len(),
-            &mut out,
-            &mut hold,
-            &mut st,
-        )
-    };
-    (
-        ok,
-        st,
-        data,
-        lengths,
-        indexes,
-        nulls[0],
-        out.nvalues,
-        out.number,
-        hold,
-    )
-}
-
-/// The bytes form of a window, plain and through a dictionary: each row
-/// asked its bytes in place, `NULL` rows marked, an empty value's pointer
-/// not null, the dictionary's indexes and count; a row that is not UTF-8
-/// fails only when it is asked; and every pointer still gives its bytes
-/// after the window is replaced and the reader freed, while the reference
-/// lives, as Miri checks.
-#[test]
-fn the_bytes_form_of_a_window_and_the_reference_that_holds_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("b.parquet");
-    let long = vec![b'x'; 300];
-    let strings: Vec<Option<Vec<u8>>> = vec![
-        Some(b"short".to_vec()),
-        None,
-        Some(long.clone()),
-        Some(Vec::new()),
-        Some(b"short".to_vec()),
-        Some(b"\xff".to_vec()),
-        Some("\u{e9}t\u{e9}".as_bytes().to_vec()),
-    ];
-    for dictionary in [false, true] {
-        testing::write(
-            &path,
-            &[Column::new("s", Values::Bytes(strings.clone()))],
-            7,
-            dictionary,
-        )
-        .unwrap();
-        let file = open(&path);
-        let col = column(file, "s", oid::TEXT, -1).unwrap();
-        let r = reader(file, col, 7);
-        assert_eq!(read(r, 7, &[0b111_1111]), 7);
-        // The row that is not UTF-8, asked, fails the call at its row.
-        let (ok, st, ..) = bytes_of(r, &[0b111_1111], 7);
-        assert!(!ok);
-        assert_eq!((text(&st.sqlstate).as_str(), st.row), ("22021", 5));
-        // Left out, it does not.
-        let asked = [0b101_1111u64];
-        let (ok, _, data, lengths, indexes, nulls, nvalues, number, hold) = bytes_of(r, &asked, 7);
-        assert!(ok);
-        assert_eq!(nulls, 0b10);
-        assert!(
-            data.iter()
-                .enumerate()
-                .all(|(row, p)| row == 1 || row == 5 || !p.is_null())
-        );
-        assert_eq!(lengths[3], 0);
-        assert_eq!(lengths[5], u32::MAX, "a row not asked is left as it was");
-        if dictionary {
-            assert_eq!(number, 1);
-            assert!(nvalues >= 5);
-            assert_eq!(indexes[0], indexes[4], "one value, one index");
-            assert!(
-                indexes
-                    .iter()
-                    .enumerate()
-                    .all(|(row, &i)| row == 1 || row == 5 || (i >= 0 && (i as u32) < nvalues))
-            );
-        } else {
-            assert_eq!((nvalues, number), (0, 0));
-            assert_eq!(indexes, vec![-1; 7], "no index for a plain window");
-        }
-        // The window replaced by a read behind the forward one, then the
-        // reader freed: the reference alone holds the bytes.
-        assert_eq!(read(r, 7, &[0b111_1111]), 7);
-        unsafe { tess_parquet_reader_free(r) };
-        for row in [0usize, 2, 3, 4, 6] {
-            let got = unsafe { std::slice::from_raw_parts(data[row], lengths[row] as usize) };
-            assert_eq!(Some(got.to_vec()), strings[row], "row {row}");
-        }
-        unsafe {
-            tess_parquet_hold_free(hold);
-            tess_parquet_column_free(col);
-            tess_parquet_file_free(file);
-        }
-    }
-}
-
-/// A reader numbers the dictionary values arrays of its windows: one
-/// array, one number, and a new number for the array a read behind the
-/// forward one decodes anew.
-#[test]
-fn the_numbers_of_a_reader_s_dictionaries() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("n.parquet");
-    let strings: Vec<Option<Vec<u8>>> = (0..7).map(|i| Some(vec![b'a' + i % 3])).collect();
-    testing::write(&path, &[Column::new("s", Values::Bytes(strings))], 7, true).unwrap();
-    let file = open(&path);
-    let col = column(file, "s", oid::TEXT, -1).unwrap();
-    let r = reader(file, col, 7);
-    let mut numbers = Vec::new();
-    for _ in 0..3 {
-        assert_eq!(read(r, 7, &[0b111_1111]), 7);
-        let (ok, _, _, _, _, _, nvalues, number, hold) = bytes_of(r, &[0b111_1111], 7);
-        assert!(ok);
-        assert_eq!(nvalues, 3);
-        numbers.push(number);
-        unsafe { tess_parquet_hold_free(hold) };
-    }
-    assert_eq!(numbers[0], 1);
-    assert!(numbers.windows(2).all(|w| w[1] > w[0]), "{numbers:?}");
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
-}
-
 /// `fill_rows` over 70 rows, past the first word of a mask: the rows
 /// asked and not `NULL` get their places, counts and indexes, the others
 /// are left; outputs of the window's length are taken and shorter ones,
@@ -1446,116 +923,6 @@ fn rows_filled_over_two_words_and_short_outputs_refused() {
     );
 }
 
-/// Holds of every kind of window keep their bytes: windows forward of 20
-/// rows over arrays of 64, which the reader slices from its pending rows
-/// and joins across two arrays, and a window read behind the forward one,
-/// decoded anew; after every read and the reader freed, every place still
-/// gives its bytes, as Miri checks, plain and through a dictionary.
-#[test]
-fn holds_of_sliced_joined_and_backward_windows() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("h.parquet");
-    let rows = 200;
-    let strings: Vec<Option<Vec<u8>>> = (0..rows)
-        .map(|r| Some(format!("value {} {}", r % 37, "y".repeat(r % 5)).into_bytes()))
-        .collect();
-    for dictionary in [false, true] {
-        testing::write(
-            &path,
-            &[Column::new("s", Values::Bytes(strings.clone()))],
-            rows,
-            dictionary,
-        )
-        .unwrap();
-        let file = open(&path);
-        let col = column(file, "s", oid::TEXT, -1).unwrap();
-        let r = reader_of(file, col, rows, 64);
-        let mut kept = Vec::new();
-        let windows: Vec<usize> = (0..rows).step_by(20).chain([0]).collect();
-        for start in windows {
-            assert_eq!(read_at(r, start, 20), 20);
-            let asked = [(1u64 << 20) - 1];
-            let (ok, _, data, lengths, _, _, _, _, hold) = bytes_of(r, &asked, 20);
-            assert!(ok);
-            kept.push((start, data, lengths, hold));
-        }
-        unsafe { tess_parquet_reader_free(r) };
-        for (start, data, lengths, hold) in kept {
-            for row in 0..20 {
-                let got = unsafe { std::slice::from_raw_parts(data[row], lengths[row] as usize) };
-                assert_eq!(
-                    Some(got.to_vec()),
-                    strings[start + row],
-                    "row {}",
-                    start + row
-                );
-            }
-            unsafe { tess_parquet_hold_free(hold) };
-        }
-        unsafe {
-            tess_parquet_column_free(col);
-            tess_parquet_file_free(file);
-        }
-    }
-}
-
-/// One values array, one number: the forward windows of a chunk and the
-/// asks of one window give the same number; a window read behind them,
-/// decoded anew, another; the forward windows after it yet another, never
-/// 0 and never one given before.
-#[test]
-fn a_number_kept_for_one_values_array_and_new_for_another() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("k.parquet");
-    let rows = 200;
-    let strings: Vec<Option<Vec<u8>>> = (0..rows)
-        .map(|r| Some(vec![b'a' + (r % 7) as u8]))
-        .collect();
-    testing::write(
-        &path,
-        &[Column::new("s", Values::Bytes(strings))],
-        rows,
-        true,
-    )
-    .unwrap();
-    let file = open(&path);
-    let col = column(file, "s", oid::TEXT, -1).unwrap();
-    let r = reader_of(file, col, rows, 64);
-    let asked = [(1u64 << 20) - 1];
-    let checked = || unsafe { (*r).making.values_checked };
-    let number_of = |start: usize| {
-        assert_eq!(read_at(r, start, 20), 20);
-        let (ok, _, _, _, _, _, nvalues, number, hold) = bytes_of(r, &asked, 20);
-        assert!(ok);
-        assert_eq!(nvalues, 7);
-        let (_, _, _, _, _, _, _, again, hold2) = bytes_of(r, &asked, 20);
-        assert_eq!(again, number, "two asks of one window");
-        unsafe {
-            tess_parquet_hold_free(hold);
-            tess_parquet_hold_free(hold2);
-        }
-        number
-    };
-    let forward = [number_of(0), number_of(20), number_of(40)];
-    assert!(
-        forward[0] != 0 && forward.iter().all(|&n| n == forward[0]),
-        "{forward:?}"
-    );
-    // The values array of a number checked once, and each new one again.
-    assert_eq!(checked(), 7, "one array, checked once");
-    let behind = number_of(0);
-    assert!(behind != 0 && behind != forward[0]);
-    assert_eq!(checked(), 14, "a new number, checked again");
-    let after = number_of(60);
-    assert!(after != 0 && after != behind && after != forward[0]);
-    assert_eq!(checked(), 21);
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
-}
-
 /// Two arrays over one buffer of bytes, at other offsets, are told apart;
 /// an array is its own key.
 #[test]
@@ -1567,86 +934,6 @@ fn the_key_of_a_values_array_tells_slices_apart() {
     assert_ne!(values_key(&first).unwrap(), values_key(&second).unwrap());
     assert_ne!(values_key(&first).unwrap(), values_key(&values).unwrap());
     assert!(values_key(&arrow_array::Int32Array::from(vec![1])).is_err());
-}
-
-/// Past the last number of a reader the call fails, its outputs as they
-/// were and no hold made.
-#[test]
-fn no_number_past_the_last() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("l.parquet");
-    let strings: Vec<Option<Vec<u8>>> = (0..7).map(|r| Some(vec![b'a' + r % 3])).collect();
-    testing::write(&path, &[Column::new("s", Values::Bytes(strings))], 7, true).unwrap();
-    let file = open(&path);
-    let col = column(file, "s", oid::TEXT, -1).unwrap();
-    let r = reader(file, col, 7);
-    unsafe { (*r).making.numbers = u64::MAX - 1 };
-    assert_eq!(read(r, 7, &[0b111_1111]), 7);
-    let (ok, _, _, _, _, _, _, number, hold) = bytes_of(r, &[0b111_1111], 7);
-    assert!(ok);
-    assert_eq!(number, u64::MAX);
-    unsafe { tess_parquet_hold_free(hold) };
-    assert_eq!(read(r, 7, &[0b111_1111]), 7);
-    let (ok, _, data, lengths, _, nulls, nvalues, number, hold) = bytes_of(r, &[0b111_1111], 7);
-    assert!(!ok);
-    assert!(data.iter().all(|p| p.is_null()) && lengths.iter().all(|&l| l == u32::MAX));
-    assert_eq!((nulls, nvalues, number), (0, u32::MAX, u64::MAX));
-    assert!(hold.is_null());
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
-}
-
-/// A structure of the bytes form whose outputs the caller has not
-/// initialized: the call reads its inputs and writes its outputs without
-/// a reference to the whole, as Miri checks.
-#[test]
-fn a_bytes_structure_of_outputs_not_initialized() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("u.parquet");
-    let strings: Vec<Option<Vec<u8>>> = (0..7).map(|r| Some(vec![b'a' + r % 3])).collect();
-    testing::write(&path, &[Column::new("s", Values::Bytes(strings))], 7, true).unwrap();
-    let file = open(&path);
-    let col = column(file, "s", oid::TEXT, -1).unwrap();
-    let r = reader(file, col, 7);
-    assert_eq!(read(r, 7, &[0b111_1111]), 7);
-    let mut data = vec![ptr::null::<u8>(); 7];
-    let mut lengths = vec![0u32; 7];
-    let mut indexes = vec![0i32; 7];
-    let mut nulls = [0u64; 1];
-    let mut out = std::mem::MaybeUninit::<BytesOut>::uninit();
-    let place = out.as_mut_ptr();
-    unsafe {
-        std::ptr::addr_of_mut!((*place).data).write(data.as_mut_ptr());
-        std::ptr::addr_of_mut!((*place).lengths).write(lengths.as_mut_ptr());
-        std::ptr::addr_of_mut!((*place).indexes).write(indexes.as_mut_ptr());
-        std::ptr::addr_of_mut!((*place).len).write(7);
-    }
-    let mut hold = ptr::null_mut();
-    let mut st = status();
-    assert!(unsafe {
-        tess_parquet_bytes(
-            r,
-            [0b111_1111u64].as_ptr(),
-            1,
-            nulls.as_mut_ptr(),
-            1,
-            place,
-            &mut hold,
-            &mut st,
-        )
-    });
-    let out = unsafe { out.assume_init() };
-    assert_eq!((out.nvalues, out.number), (3, 1));
-    assert_eq!(lengths, vec![1; 7]);
-    unsafe {
-        tess_parquet_hold_free(hold);
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
 }
 
 proptest::proptest! {
@@ -1746,113 +1033,22 @@ fn column_typed(
     if ok { Ok(out) } else { Err(text(&st.sqlstate)) }
 }
 
-/// A row the cheaper check cannot give, here a value past the two bytes a
-/// test lets it give, sends its window to the read row by row, plain and
-/// through a dictionary: the rows as the cheaper check gives them where it
-/// can, the long value among them.
-#[test]
-fn a_row_the_cheaper_check_cannot_give_is_read_row_by_row() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("m.parquet");
-    let strings: Vec<Option<Vec<u8>>> = vec![
-        Some(b"ab".to_vec()),
-        None,
-        Some(b"abc".to_vec()),
-        Some(Vec::new()),
-    ];
-    for dictionary in [false, true] {
-        testing::write(
-            &path,
-            &[Column::new("s", Values::Bytes(strings.clone()))],
-            4,
-            dictionary,
-        )
-        .unwrap();
-        let file = open(&path);
-        let col = column(file, "s", oid::TEXT, -1).unwrap();
-        let (fast, short) = (reader(file, col, 4), reader(file, col, 4));
-        unsafe { (*short).making.max_fast = 2 };
-        assert_eq!(read(fast, 4, &[0b1111]), 4);
-        assert_eq!(read(short, 4, &[0b1111]), 4);
-        let got = bytes_seen(short, &[0b1111], 4);
-        assert_eq!(
-            got,
-            bytes_seen(fast, &[0b1111], 4),
-            "dictionary {dictionary}"
-        );
-        let (rows, _, _, nvalues) = got.unwrap();
-        assert_eq!(rows[2].as_deref(), Some(&b"abc"[..]));
-        assert_eq!(nvalues > 0, dictionary, "through the dictionary's slots");
-        unsafe {
-            tess_parquet_reader_free(fast);
-            tess_parquet_reader_free(short);
-            tess_parquet_column_free(col);
-            tess_parquet_file_free(file);
-        }
-    }
-}
-
-/// A cheaper check that disagrees with the plan, here a plain window taken
-/// as passing although a value is not UTF-8, fails the call in a debug
-/// build before any output is written, and makes no reference.
-#[test]
-#[cfg(debug_assertions)]
-fn a_cheaper_check_that_disagrees_writes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("x.parquet");
-    let strings = vec![Some(b"a".to_vec()), Some(b"\xff".to_vec())];
-    testing::write(&path, &[Column::new("s", Values::Bytes(strings))], 2, false).unwrap();
-    let file = open(&path);
-    let col = column(file, "s", oid::TEXT, -1).unwrap();
-    let r = reader(file, col, 2);
-    assert_eq!(read(r, 2, &[0b11]), 2);
-    unsafe { (*r).making.window_passes = Some(true) };
-    let (ok, st, data, lengths, indexes, nulls, nvalues, number, hold) = bytes_of(r, &[0b11], 2);
-    assert!(!ok);
-    assert_eq!(text(&st.sqlstate), "XX000");
-    assert!(data.iter().all(|p| p.is_null()));
-    assert_eq!((lengths, indexes), (vec![u32::MAX; 2], vec![-1; 2]));
-    assert_eq!((nulls, nvalues, number), (0, u32::MAX, u64::MAX));
-    assert!(hold.is_null());
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
-}
-
-/// What a call of the bytes form gave, comparable: the error's code and
-/// row, or each row's bytes or `NULL`, the mask of `NULL`s, the indexes of
-/// the rows asked and the count of values.
+/// What a call of the bytes form of the group's column 0 gave over the
+/// window of 20 rows from `window`, comparable: the error's code and row,
+/// or of each row of the window its bytes and index where `need` asks it
+/// and it is not `NULL`, and the count of values.
 #[allow(clippy::type_complexity)]
 fn bytes_seen(
-    r: *mut ReaderHandle,
-    asked: &[u64],
-    len: usize,
-) -> Result<(Vec<Option<Vec<u8>>>, u64, Vec<i32>, u32), (String, i64)> {
-    let (ok, st, data, lengths, indexes, nulls, nvalues, _, hold) = bytes_of(r, asked, len);
-    if !ok {
-        return Err((text(&st.sqlstate), st.row));
-    }
-    let bit = |row: usize| asked[0] >> row & 1 == 1;
-    let rows = (0..len)
-        .map(|row| {
-            (bit(row) && nulls >> row & 1 == 0).then(|| unsafe {
-                std::slice::from_raw_parts(data[row], lengths[row] as usize).to_vec()
-            })
-        })
+    group: *mut GroupHandle,
+    window: u64,
+    need: u64,
+) -> Result<(Vec<Option<(Vec<u8>, i32)>>, u32), Failed> {
+    let given = bytes(group, 0, &rows(window, 20, None, 0, 20, &[need]))?;
+    let seen = (0..20)
+        .map(|i| given.row(i).map(|value| (value, given.indexes[i])))
         .collect();
-    let indexes = (0..len)
-        .map(|row| {
-            if bit(row) && nulls >> row & 1 == 0 {
-                indexes[row]
-            } else {
-                -1
-            }
-        })
-        .collect();
-    unsafe { tess_parquet_hold_free(hold) };
-    Ok((rows, nulls, indexes, nvalues))
+    unsafe { tess_parquet_hold_free(given.hold) };
+    Ok((seen, given.nvalues))
 }
 
 proptest::proptest! {
@@ -1862,10 +1058,11 @@ proptest::proptest! {
     /// strings of bytes of every kind (NULL rows, empty strings, bytes that
     /// are not UTF-8, zero bytes, characters of several bytes), plain and
     /// through a dictionary, read as checked text, trusted text, varchar of
-    /// a length and bytea, for any rows asked, over two windows of a chunk:
-    /// the same error at the same row, or the same bytes, NULLs, indexes
-    /// and count. Not under Miri, whose run would write the files for hours;
-    /// the cases of fixed files above are its.
+    /// a length and bytea, for any rows asked, over two windows of a chunk
+    /// through the group: the same error at the same row, or the same
+    /// bytes, NULLs, indexes and count. Not under Miri, whose run would
+    /// write the files for hours; the cases of fixed files in the group's
+    /// tests are its.
     #[test]
     #[cfg_attr(miri, ignore)]
     fn the_cheaper_check_is_the_plan_s_row_by_row(
@@ -1892,178 +1089,26 @@ proptest::proptest! {
             _ => (oid::BYTEA, -1, -1),
         };
         let col = column_typed(file, type_oid, typmod, utf8).unwrap();
-        let cheaper = reader_of(file, col, 40, 64);
-        let rows = reader_of(file, col, 40, 64);
-        unsafe { (*rows).making.rows_only = true };
-        for (start, mask) in [(0usize, asked[0] & 0xf_ffff), (20, asked[1] & 0xf_ffff)] {
-            assert_eq!(read_at(cheaper, start, 20), 20);
-            assert_eq!(read_at(rows, start, 20), 20);
-            proptest::prop_assert_eq!(bytes_seen(cheaper, &[mask], 20), bytes_seen(rows, &[mask], 20));
-        }
-        unsafe {
-            tess_parquet_reader_free(cheaper);
-            tess_parquet_reader_free(rows);
-            tess_parquet_column_free(col);
-            tess_parquet_file_free(file);
-        }
-    }
-}
-
-/// Through a dictionary, the values array is checked whole once for the
-/// chunk, and the windows after take their rows' bytes without a check;
-/// a dictionary with a value that is not UTF-8 sends its windows to the
-/// read row by row, which fails a window only where a row asked names the
-/// value, at the first such row. A plain window is checked value by value
-/// once, however many batches ask it.
-#[test]
-fn a_dictionary_checked_once_and_a_window_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("d.parquet");
-    let all = [(1u64 << 20) - 1];
-    for bad in [false, true] {
-        // Rows of "a" and "b", then "c" from row 40, and at row 50 bytes
-        // that are not UTF-8 where the dictionary has them.
-        let strings: Vec<Option<Vec<u8>>> = (0..60)
-            .map(|r| {
-                Some(match r {
-                    50 if bad => b"\xff".to_vec(),
-                    r if r >= 40 => b"c".to_vec(),
-                    r => vec![b'a' + (r % 2) as u8],
-                })
-            })
-            .collect();
-        testing::write(&path, &[Column::new("s", Values::Bytes(strings))], 60, true).unwrap();
-        let file = open(&path);
-        let col = column(file, "s", oid::TEXT, -1).unwrap();
-        let r = reader_of(file, col, 60, 64);
-        let nvalues = if bad { 4 } else { 3 };
-        assert_eq!(read_at(r, 0, 20), 20);
-        assert!(bytes_seen(r, &all, 20).is_ok());
-        assert_eq!(
-            unsafe { (*r).making.values_checked },
-            nvalues,
-            "the whole dictionary"
-        );
-        assert_eq!(unsafe { (*r).making.dictionary_passes }, Some(!bad));
-        assert_eq!(read_at(r, 20, 20), 20);
-        assert!(bytes_seen(r, &all, 20).is_ok());
-        assert_eq!(read_at(r, 40, 20), 20);
-        // Row 10 of this window, the group's row 50, left out: no error.
-        let without = [all[0] & !(1 << 10)];
-        assert!(bytes_seen(r, &without, 20).is_ok());
-        assert_eq!(
-            unsafe { (*r).making.values_checked },
-            nvalues,
-            "checked once"
-        );
-        if bad {
-            assert_eq!(bytes_seen(r, &all, 20), Err(("22021".to_string(), 10)));
-        } else {
-            assert!(bytes_seen(r, &all, 20).is_ok());
-        }
-        unsafe {
-            tess_parquet_reader_free(r);
-            tess_parquet_column_free(col);
-        }
-        // Plain: each window passes once, however many asks.
-        testing::write(
-            &path,
-            &[Column::new(
-                "s",
-                Values::Bytes((0..60).map(|r| Some(vec![b'a' + (r % 5) as u8])).collect()),
-            )],
-            60,
-            false,
-        )
-        .unwrap();
-        unsafe { tess_parquet_file_free(file) };
-        let file = open(&path);
-        let col = column(file, "s", oid::TEXT, -1).unwrap();
-        let r = reader_of(file, col, 60, 64);
-        for start in [0usize, 20] {
-            assert_eq!(read_at(r, start, 20), 20);
-            for _ in 0..3 {
-                assert!(bytes_seen(r, &all, 20).is_ok());
+        let cheaper = group_of(file, &[col], 20);
+        let by_rows = group_of(file, &[col], 20);
+        unsafe { (*by_rows).0.making(0).rows_only = true };
+        start(cheaper, None).unwrap();
+        start(by_rows, None).unwrap();
+        for (window, need) in [(0u64, asked[0] & 0xf_ffff), (20, asked[1] & 0xf_ffff)] {
+            let seen = bytes_seen(cheaper, window, need);
+            proptest::prop_assert_eq!(&seen, &bytes_seen(by_rows, window, need));
+            // A failure leaves both aimed at no group.
+            if seen.is_err() {
+                start(cheaper, None).unwrap();
+                start(by_rows, None).unwrap();
             }
         }
-        assert_eq!(
-            unsafe { (*r).making.windows_checked },
-            2,
-            "one check a window"
-        );
         unsafe {
-            tess_parquet_reader_free(r);
+            tess_parquet_group_free(cheaper);
+            tess_parquet_group_free(by_rows);
             tess_parquet_column_free(col);
             tess_parquet_file_free(file);
         }
-    }
-}
-
-/// The count of references alive on a thread: one more for each the
-/// bytes entry makes, one less for each freed, none for a failed call.
-#[test]
-fn references_counted_while_they_live() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("h.parquet");
-    let strings = (0..4).map(|r| Some(vec![b'a' + r as u8])).collect();
-    testing::write(&path, &[Column::new("s", Values::Bytes(strings))], 4, false).unwrap();
-    let file = open(&path);
-    let col = column(file, "s", oid::TEXT, -1).unwrap();
-    let r = reader_of(file, col, 4, 64);
-    let start = tess_parquet_test_holds();
-    assert_eq!(read_at(r, 0, 4), 4);
-    let (ok, .., first) = bytes_of(r, &[0b1111], 4);
-    let (.., second) = bytes_of(r, &[0b11], 4);
-    assert!(ok && !first.is_null() && !second.is_null());
-    assert_eq!(tess_parquet_test_holds(), start + 2);
-    let (ok, .., none) = bytes_of(r, &[0b10000], 4);
-    assert!(!ok && none.is_null());
-    assert_eq!(tess_parquet_test_holds(), start + 2, "none for a failure");
-    unsafe {
-        tess_parquet_hold_free(first);
-        tess_parquet_reader_free(r);
-    }
-    assert_eq!(
-        tess_parquet_test_holds(),
-        start + 1,
-        "the reader's end frees none"
-    );
-    unsafe {
-        tess_parquet_hold_free(second);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
-    assert_eq!(tess_parquet_test_holds(), start);
-}
-
-/// A dictionary of more values than a word of a mask counts is read whole
-/// and passes: the mask over its values asks each of them, and none past.
-#[test]
-fn a_dictionary_of_more_than_a_word_passes_whole() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("w.parquet");
-    let rows = 100;
-    let strings = (0..rows)
-        .map(|r| Some(format!("v{r}").into_bytes()))
-        .collect();
-    testing::write(
-        &path,
-        &[Column::new("s", Values::Bytes(strings))],
-        rows,
-        true,
-    )
-    .unwrap();
-    let file = open(&path);
-    let col = column(file, "s", oid::TEXT, -1).unwrap();
-    let r = reader_of(file, col, rows, 128);
-    assert_eq!(read_at(r, 0, 64), 64);
-    let (_, _, _, nvalues) = bytes_seen(r, &[u64::MAX], 64).unwrap();
-    assert_eq!(nvalues, 100);
-    assert_eq!(unsafe { (*r).making.dictionary_passes }, Some(true));
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
     }
 }
 
@@ -2108,194 +1153,6 @@ fn a_null_value_of_a_dictionary_is_not_taken_as_checked() {
     .unwrap();
     assert!(fast.is_none(), "read row by row");
     assert_eq!(dictionary_passes, Some(false));
-    unsafe {
-        tess_parquet_reader_free(r);
-        tess_parquet_column_free(col);
-        tess_parquet_file_free(file);
-    }
-}
-
-/// A mask the plan refuses is refused by the bytes entry too, whichever
-/// check it takes: one that asks a row past the window, one shorter than
-/// the window, and a mask of NULLs shorter than it, all `XX000`. The
-/// release build's tests run this without the debug build's check again.
-#[test]
-fn masks_the_plan_refuses_are_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("m.parquet");
-    for dictionary in [false, true] {
-        let strings: Vec<Option<Vec<u8>>> =
-            (0..70).map(|r| Some(vec![b'a' + (r % 3) as u8])).collect();
-        testing::write(
-            &path,
-            &[Column::new("s", Values::Bytes(strings))],
-            70,
-            dictionary,
-        )
-        .unwrap();
-        let file = open(&path);
-        let col = column(file, "s", oid::TEXT, -1).unwrap();
-        let r = reader_of(file, col, 70, 128);
-        assert_eq!(read_at(r, 0, 1), 1);
-        // The plan's refusal, not the debug build's error of a cheaper
-        // check that passed too much, which is XX000 too.
-        let refused = |ok: bool, st: &Status| {
-            !ok && text(&st.sqlstate) == "XX000" && text(&st.message).contains("a mask shorter")
-        };
-        let (ok, st, ..) = bytes_of(r, &[0b10], 1);
-        assert!(refused(ok, &st), "a row past the window");
-        assert_eq!(read_at(r, 0, 70), 70);
-        // Each mask short alone, the other of the window's two words.
-        let ask = |asked: &[u64], nulls_words: usize| {
-            let mut data = vec![ptr::null::<u8>(); 70];
-            let mut lengths = vec![0u32; 70];
-            let mut indexes = vec![0i32; 70];
-            let mut nulls = vec![0u64; nulls_words];
-            let mut out = BytesOut {
-                data: data.as_mut_ptr(),
-                lengths: lengths.as_mut_ptr(),
-                indexes: indexes.as_mut_ptr(),
-                len: 70,
-                nvalues: 0,
-                number: 0,
-            };
-            let mut hold = ptr::null_mut();
-            let mut st = status();
-            let ok = unsafe {
-                tess_parquet_bytes(
-                    r,
-                    asked.as_ptr(),
-                    asked.len(),
-                    nulls.as_mut_ptr(),
-                    nulls.len(),
-                    &mut out,
-                    &mut hold,
-                    &mut st,
-                )
-            };
-            assert!(hold.is_null());
-            assert!(data.iter().all(|p| p.is_null()) && lengths.iter().all(|&l| l == 0));
-            (ok, st)
-        };
-        let (ok, st) = ask(&[u64::MAX], 2);
-        assert!(refused(ok, &st), "a mask shorter than the window");
-        let (ok, st) = ask(&[u64::MAX, u64::MAX], 2);
-        assert!(refused(ok, &st), "a second word past the window");
-        let (ok, st) = ask(&[u64::MAX, (1u64 << 6) - 1], 1);
-        assert!(
-            !ok && text(&st.sqlstate) == "XX000" && text(&st.message).contains("an output shorter"),
-            "a mask of NULLs shorter than the window"
-        );
-        unsafe {
-            tess_parquet_reader_free(r);
-            tess_parquet_column_free(col);
-            tess_parquet_file_free(file);
-        }
-    }
-}
-
-/// The values of a window through the C entry, every row of it asked:
-/// the call's answer, its values and its mask of NULL rows.
-fn values_of(r: *mut ReaderHandle, len: usize, nulls_words: usize) -> (bool, Vec<u64>, Vec<u64>) {
-    let asked: Vec<u64> = (0..mask_words(len))
-        .map(|w| match (len - w * 64).min(64) {
-            64 => u64::MAX,
-            rows => (1u64 << rows) - 1,
-        })
-        .collect();
-    values_asked(r, len, &asked, nulls_words)
-}
-
-/// The values of the rows `asked` of a window through the C entry, its
-/// outputs filled before with 7 and with ones.
-fn values_asked(
-    r: *mut ReaderHandle,
-    len: usize,
-    asked: &[u64],
-    nulls_words: usize,
-) -> (bool, Vec<u64>, Vec<u64>) {
-    let mut values = vec![7u64; len];
-    let mut nulls = vec![u64::MAX; nulls_words];
-    let mut st = status();
-    let ok = unsafe {
-        tess_parquet_values(
-            r,
-            asked.as_ptr(),
-            asked.len(),
-            values.as_mut_ptr(),
-            values.len(),
-            nulls.as_mut_ptr(),
-            nulls.len(),
-            &mut st,
-        )
-    };
-    if !ok {
-        assert_eq!(text(&st.sqlstate), "XX000");
-    }
-    (ok, values, nulls)
-}
-
-/// One reader's mask of NULL rows serves its windows, longer and shorter
-/// in either order, and a caller's mask of NULL rows a word shorter than
-/// the window is refused, with the outputs as they were.
-#[test]
-fn the_mask_of_nulls_kept_for_windows_of_other_sizes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("t.parquet");
-    let data: Vec<Option<i32>> = (0..200).map(|i| (i % 7 != 3).then_some(i)).collect();
-    testing::write(
-        &path,
-        &[Column::new("a", Values::Int32(data.clone()))],
-        200,
-        false,
-    )
-    .unwrap();
-    let file = open(&path);
-    let col = column(file, "a", oid::INT8, -1).unwrap();
-    for windows in [[130usize, 70], [70, 130]] {
-        let r = reader_of(file, col, 200, 200);
-        let mut start = 0;
-        for len in windows {
-            assert_eq!(read_at(r, start, len), len);
-            let (ok, values, nulls) = values_of(r, len, mask_words(len));
-            assert!(ok, "window of {len} from {start}");
-            for row in 0..len {
-                let null = nulls[row / 64] >> (row % 64) & 1 == 1;
-                match data[start + row] {
-                    Some(v) => assert!(!null && values[row] == v as u64, "row {}", start + row),
-                    None => assert!(null, "row {}", start + row),
-                }
-            }
-            start += len;
-        }
-        unsafe { tess_parquet_reader_free(r) };
-    }
-    // A part of a shorter window after a longer one: the rows not asked
-    // keep their places and their bits, through the mask reused.
-    let r = reader_of(file, col, 200, 200);
-    assert_eq!(read_at(r, 0, 130), 130);
-    assert!(values_of(r, 130, mask_words(130)).0);
-    assert_eq!(read_at(r, 130, 70), 70);
-    let (ok, values, nulls) = values_asked(r, 70, &[u64::MAX, 0], 2);
-    assert!(ok);
-    for row in 0..64 {
-        let null = nulls[0] >> row & 1 == 1;
-        match data[130 + row] {
-            Some(v) => assert!(!null && values[row] == v as u64, "row {}", 130 + row),
-            None => assert!(null, "row {}", 130 + row),
-        }
-    }
-    assert!(nulls[1] == u64::MAX && values[64..].iter().all(|&v| v == 7));
-    unsafe { tess_parquet_reader_free(r) };
-    // A short mask refused on a reader whose mask a call of the full
-    // length made, then a call of the full length again.
-    let r = reader_of(file, col, 200, 200);
-    assert_eq!(read_at(r, 0, 130), 130);
-    assert!(values_of(r, 130, mask_words(130)).0);
-    let (ok, values, nulls) = values_of(r, 130, mask_words(130) - 1);
-    assert!(!ok);
-    assert!(values.iter().all(|&v| v == 7) && nulls.iter().all(|&n| n == u64::MAX));
-    assert!(values_of(r, 130, mask_words(130)).0);
     unsafe {
         tess_parquet_reader_free(r);
         tess_parquet_column_free(col);
@@ -2440,38 +1297,28 @@ fn a_file_written_through_the_c_entries_reads_back() {
         std::fs::write(&path, &file).unwrap();
         let handle = open(&path);
         let mut identity = CIdentity::default();
-        let (mut groups, mut rows) = (0usize, 0u64);
+        let (mut groups, mut nrows) = (0usize, 0u64);
         let mut st = status();
         assert!(unsafe {
-            tess_parquet_file_info(handle, &mut identity, &mut groups, &mut rows, &mut st)
+            tess_parquet_file_info(handle, &mut identity, &mut groups, &mut nrows, &mut st)
         });
-        assert_eq!((groups, rows), (1, 5));
+        assert_eq!((groups, nrows), (1, 5));
         let col = column(handle, "i", oid::INT8, -1).unwrap();
-        let r = reader(handle, col, 5);
-        assert_eq!(read(r, 5, &[0b11111]), 5);
-        let mut values = [0u64; 5];
-        let mut nulls = [0u64; 1];
-        assert!(unsafe {
-            tess_parquet_values(
-                r,
-                [0b11111u64].as_ptr(),
-                1,
-                values.as_mut_ptr(),
-                5,
-                nulls.as_mut_ptr(),
-                1,
-                &mut st,
-            )
-        });
-        assert_eq!(nulls[0], 0b00010);
-        assert_eq!(
-            [values[0], values[2], values[3], values[4]],
-            [5, (-6i64) as u64, 7, 8]
-        );
         let strings = column(handle, "t", oid::TEXT, -1).unwrap();
+        let group = group_of(handle, &[col, strings], 5);
+        start(group, None).unwrap();
+        let all = [u64::MAX];
+        let every = rows(0, 5, None, 0, 5, &all);
+        let numbers = [Some(5), None, Some((-6i64) as u64), Some(7), Some(8)];
+        assert_eq!(values(group, 0, &every), Ok((numbers.to_vec(), true)));
+        let texts_read = [Some(&b"a"[..]), None, Some(b"bcd"), Some(b"x"), Some(b"y")];
+        assert_eq!(
+            texts(group, 1, &every),
+            Ok(texts_read.map(|t| t.map(<[u8]>::to_vec)).to_vec())
+        );
         unsafe {
+            tess_parquet_group_free(group);
             tess_parquet_column_free(strings);
-            tess_parquet_reader_free(r);
             tess_parquet_column_free(col);
             tess_parquet_file_free(handle);
         }

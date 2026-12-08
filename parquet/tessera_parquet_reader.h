@@ -106,7 +106,7 @@ extern void tess_parquet_column_free(TessParquetColumn *column);
 /* What the wrapper needs of a mapped column. */
 typedef struct TessParquetColumnInfo
 {
-	bool		gives_datums;	/* by tess_parquet_values, else as text */
+	bool		gives_datums;	/* as Datum words, else as text */
 	bool		nullable;		/* the file column may hold NULL */
 	uint64_t	bytes;			/* the bytes of its chunks, compressed */
 } TessParquetColumnInfo;
@@ -141,22 +141,6 @@ extern bool tess_parquet_read(TessParquetReader *reader, size_t start,
 							  size_t rows_words, uint64_t *held,
 							  size_t held_words, size_t *count,
 							  TessParquetStatus *status);
-
-/*
- * Converts the rows the mask asked asks of the window's rows held, in
- * their order, into Datum words, for a type passed by value; values holds
- * at least the window's count. The bits of the rows asked are set or
- * cleared in nulls; the bits of the other rows stay as an earlier call
- * left them. For a plain column of integers, floating-point numbers,
- * dates, times or booleans, the place in values of a row not asked may be
- * written: with its own value where it converts, so that a value made
- * before stays, and otherwise with a value of no meaning.
- */
-extern bool tess_parquet_values(TessParquetReader *reader,
-								const uint64_t *asked, size_t asked_words,
-								uint64_t *values, size_t values_len,
-								uint64_t *nulls, size_t nulls_words,
-								TessParquetStatus *status);
 
 /*
  * A clause's test of a column's stored values, made once from the clause's
@@ -249,30 +233,11 @@ extern bool tess_parquet_window_test(const TessParquetReader *reader,
 									 TessParquetStatus *status);
 
 /*
- * Checks the text of the rows asked asks of the window (22021, 22001,
- * 54000 at the first row that fails), sets or clears their bits in nulls
- * as tess_parquet_values does, and writes the bytes of the arena their
- * values need; then tess_parquet_text writes each value with its header
- * into the arena, aligned to 4 bytes, and its Datum, the value's address,
- * into values, leaving the places of the other rows as they were. A read
- * or a check that fails drops the text sized: tess_parquet_text then
- * fails.
- */
-extern bool tess_parquet_text_size(TessParquetReader *reader,
-								   const uint64_t *asked, size_t asked_words,
-								   uint64_t *nulls, size_t nulls_words,
-								   size_t *bytes, TessParquetStatus *status);
-extern bool tess_parquet_text(TessParquetReader *reader, uint8_t *arena,
-							  size_t arena_len, uint64_t *values,
-							  size_t values_len, TessParquetStatus *status);
-
-/*
- * Where a window's bytes form goes: arrays of len entries, a row of the
- * window each, which tess_parquet_bytes fills for each row asked that is
- * not NULL, indexes only for a window read through a dictionary (it may be
- * NULL otherwise); then the window's count of dictionary values and the
- * reader's number of its array of values, 1 first and anew for each other
- * array, both 0 for a plain window.
+ * Where the bytes form of the rows asked of a window goes: arrays of len
+ * entries, a row asked each, which tess_parquet_group_bytes fills; then
+ * the window's count of dictionary values and the group's number of its
+ * array of values, 1 first in each group and anew for each other array,
+ * both 0 for a plain window.
  */
 typedef struct TessParquetBytes
 {
@@ -284,28 +249,12 @@ typedef struct TessParquetBytes
 	uint64_t	number;
 } TessParquetBytes;
 
-/* A reference to a window's array, which keeps its bytes where they are. */
+/*
+ * A reference to a window's array, which keeps its bytes where they are
+ * until tess_parquet_hold_free frees it.
+ */
 typedef struct TessParquetHold TessParquetHold;
 
-/*
- * Gives the rows asked asks of the window in the bytes form, checked as
- * tess_parquet_text_size checks them (22021, 22001, 54000 at the first row
- * that fails, and no row not asked): each row's place of its bytes in the
- * window's buffers, never NULL, its count and, through a dictionary, its
- * index; sets or clears their bits in nulls as tess_parquet_values does;
- * and writes into hold a reference that keeps those bytes where they are,
- * whatever the reader reads after, until tess_parquet_hold_free frees it.
- * The caller sets the arrays and len of bytes and initializes the arrays'
- * entries, as it does nulls; nvalues and number are written. On a failure
- * no output is written and no hold made. Every hold is the caller's to
- * free, after an error too: a caller arranges the freeing before the call,
- * as by a callback of the memory context the hold lives for.
- */
-extern bool tess_parquet_bytes(TessParquetReader *reader,
-							   const uint64_t *asked, size_t asked_words,
-							   uint64_t *nulls, size_t nulls_words,
-							   TessParquetBytes *bytes, TessParquetHold **hold,
-							   TessParquetStatus *status);
 extern void tess_parquet_hold_free(TessParquetHold *hold);
 
 /*
@@ -397,11 +346,13 @@ extern bool tess_parquet_group_text(TessParquetGroup *group, size_t column,
  * bytes, of len entries at least n, indexes among them, the place of its
  * bytes in the window's buffers, never NULL, their count and, through a
  * dictionary, its index; a NULL row gets NULL, 0 and 0. Writes nvalues
- * and number as tess_parquet_bytes does, and into hold a reference that
+ * and number as TessParquetBytes says, and into hold a reference that
  * keeps those bytes where they are until tess_parquet_hold_free frees
  * it, or NULL where no row is needed; reads as tess_parquet_group_values
- * does. On a failure no output is written and no hold made. Every hold is the caller's to free, as
- * tess_parquet_bytes says.
+ * does. On a failure no output is written and no hold made. Every hold is
+ * the caller's to free, after an error too: a caller arranges the freeing
+ * before the call, as by a callback of the memory context the hold lives
+ * for.
  */
 extern bool tess_parquet_group_bytes(TessParquetGroup *group, size_t column,
 									 const TessParquetRows *rows,
@@ -419,8 +370,8 @@ extern bool tess_parquet_group_test_forget(TessParquetGroup *group,
 										   TessParquetStatus *status);
 
 /*
- * The references of tess_parquet_bytes the calling thread, a backend, made
- * and has not freed, for the tests of their lifetime.
+ * The references of tess_parquet_group_bytes the calling thread, a
+ * backend, made and has not freed, for the tests of their lifetime.
  */
 extern uint64_t tess_parquet_test_holds(void);
 

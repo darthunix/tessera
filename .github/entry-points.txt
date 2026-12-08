@@ -87,7 +87,6 @@ tess_join_step                           accepted  A10
 tess_kernels_abi_version                 constant
 tess_kernels_probe                       constant
 tess_kernels_test_panic                  constant
-tess_parquet_bytes                       batch     A2 A4 A6
 tess_parquet_bytes_test                  constant  A4
 tess_parquet_check                       constant  A5
 tess_parquet_column                      accepted  A2
@@ -135,9 +134,6 @@ tess_parquet_test_rewrite                accepted  A7
 tess_parquet_test_schema                 accepted  A7
 tess_parquet_test_write                  accepted  A7
 tess_parquet_test_writers                constant
-tess_parquet_text                        batch     A4
-tess_parquet_text_size                   batch     A2 A4
-tess_parquet_values                      batch     A2
 tess_parquet_window_test                 batch     A2 A4
 tess_parquet_writer_append               batch     A2 A4
 tess_parquet_writer_finish               accepted  A2
