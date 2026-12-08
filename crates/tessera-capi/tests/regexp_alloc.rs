@@ -1,10 +1,13 @@
 //! The find, the write, the find from a start and its write, the filter
 //! and the match of a word of regular expressions take no memory, of a
-//! pattern compiled with regard to case or without it: with
+//! pattern compiled with regard to case or without it, and by the classes
+//! of a collation: with
 //! `--cfg count_allocations` the test links the allocator of
 //! `alloc-count`, which counts each thread's allocations; without it, as
 //! in the workspace's own runs, the same calls run uncounted. Only
-//! compiling a pattern allocates.
+//! compiling a pattern allocates. Under Miri, which counts nothing, the
+//! patterns by the classes are left out: they reach no path of reading
+//! that the tests of `text.rs` do not, and take minutes to compile there.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -14,8 +17,8 @@
 use std::ptr;
 
 use tessera_capi::c::{
-    BytesColumn, Code, DatumColumn, Mask, REGEX_CASE_INSENSITIVE, RegexCollation, Status,
-    TessRegex, TextArg, tess_regex_compile, tess_regex_compile_filter, tess_regex_free,
+    BytesColumn, Code, DatumColumn, Mask, REGEX_CASE_INSENSITIVE, REGEX_CLASSES, RegexCollation,
+    Status, TessRegex, TextArg, tess_regex_compile, tess_regex_compile_filter, tess_regex_free,
     tess_text_regexp_filter, tess_text_regexp_find, tess_text_regexp_find_from,
     tess_text_regexp_match, tess_text_regexp_write, tess_text_regexp_write_from,
 };
@@ -133,18 +136,33 @@ fn mask(words: &mut [u64; 1]) -> Mask {
 
 /// A pattern compiled by `tess_regex_compile`, or for a filter by
 /// `tess_regex_compile_filter` without a replacement, a value the caller
-/// frees: with regard to case, or, `ascii`, without it by the cases of
-/// ASCII under `C`.
-fn compile(pattern: &str, replacement: Option<&str>, ascii: bool) -> *mut TessRegex {
+/// frees, by `flags` and a description of the cases of ASCII under `C`
+/// and of its classes of letters, digits and spaces.
+fn compile(pattern: &str, replacement: Option<&str>, flags: u32) -> *mut TessRegex {
     let rows: Vec<[u32; 3]> = (0..=0x7f_u8)
         .map(|c| [c, c.to_ascii_lowercase(), c.to_ascii_uppercase()].map(u32::from))
         .collect();
+    // `alnum`, `alpha`, `digit`, `space` and `upper`, the codes 0, 1, 2, 7
+    // and 8, by ranges of ASCII.
+    let classes: [[u32; 3]; 9] = [
+        [0, 0x30, 0x39],
+        [0, 0x41, 0x5A],
+        [0, 0x61, 0x7A],
+        [1, 0x41, 0x5A],
+        [1, 0x61, 0x7A],
+        [2, 0x30, 0x39],
+        [7, 0x09, 0x0D],
+        [7, 0x20, 0x20],
+        [8, 0x41, 0x5A],
+    ];
     let collation = RegexCollation {
         struct_size: size_of::<RegexCollation>(),
         cases: rows.as_ptr(),
         ncases: rows.len(),
+        classes: classes.as_ptr(),
+        nclasses: classes.len(),
+        given: 0b1_1000_0111,
     };
-    let flags = if ascii { REGEX_CASE_INSENSITIVE } else { 0 };
     let mut regex = ptr::null_mut();
     let mut memory = 0;
     let mut status = Status::new();
@@ -180,15 +198,19 @@ fn compile(pattern: &str, replacement: Option<&str>, ascii: bool) -> *mut TessRe
 
 /// A word of strings in both forms, one compressed among the `Datum`s,
 /// found and written by a pattern of groups and a replacement that names
-/// them, and by the pattern in capitals without regard to case: neither
-/// call allocates.
+/// them, by the pattern in capitals without regard to case, and by one of
+/// `\w` by the classes: neither call allocates.
 #[test]
 fn a_word_is_found_and_written_without_memory() {
-    for (pattern, ascii) in [
-        (r"^([a-z]+)://([a-z.]+)/", false),
-        (r"^([A-Z]+)://([A-Z.]+)/", true),
+    for (pattern, flags) in [
+        (r"^([a-z]+)://([a-z.]+)/", 0),
+        (r"^([A-Z]+)://([A-Z.]+)/", REGEX_CASE_INSENSITIVE),
+        (r"^(\w+)://([^/]+)/", REGEX_CLASSES),
     ] {
-        found_and_written(compile(pattern, Some(r"\2 by \1: \&"), ascii));
+        if cfg!(miri) && flags & REGEX_CLASSES != 0 {
+            continue;
+        }
+        found_and_written(compile(pattern, Some(r"\2 by \1: \&"), flags));
     }
 }
 
@@ -268,7 +290,7 @@ fn found_and_written(regex: *mut TessRegex) {
 /// call allocates.
 #[test]
 fn a_word_is_found_from_a_start_and_written_without_memory() {
-    let regex = compile("[a-z]+", Some(r"<\&>"), false);
+    let regex = compile("[a-z]+", Some(r"<\&>"), 0);
     let mut status = Status::new();
     each_form(|column, other| {
         for ((start, n), results) in [
@@ -378,25 +400,32 @@ fn a_word_is_found_from_a_start_and_written_without_memory() {
 
 /// A word of strings in both forms, one compressed among the `Datum`s,
 /// filtered, also negated, by a pattern with a quantified group that only
-/// a filter takes, and matched by a pattern of two groups, and by both in
-/// capitals without regard to case: no call allocates.
+/// a filter takes, and matched by a pattern of two groups, by both in
+/// capitals without regard to case, by both of `\w` by the classes, and of
+/// `[[:upper:]]` by the classes without regard to case: no call
+/// allocates.
 #[test]
 fn a_word_is_filtered_and_matched_without_memory() {
-    for (filter, pieces, ascii) in [
-        (
-            r"^([a-z]+)://(www\.)?[a-z]",
-            r"^([a-z]+)://([a-z.]+)/",
-            false,
-        ),
+    for (filter, pieces, flags) in [
+        (r"^([a-z]+)://(www\.)?[a-z]", r"^([a-z]+)://([a-z.]+)/", 0),
         (
             r"^([A-Z]+)://(WWW\.)?[A-Z]",
             r"^([A-Z]+)://([A-Z.]+)/",
-            true,
+            REGEX_CASE_INSENSITIVE,
+        ),
+        (r"^(\w+)://(www\.)?\w", r"^(\w+)://([^/]+)/", REGEX_CLASSES),
+        (
+            r"^([[:upper:]]+)://(WWW\.)?[[:upper:]]",
+            r"^([[:upper:]]+)://([^/]+)/",
+            REGEX_CLASSES | REGEX_CASE_INSENSITIVE,
         ),
     ] {
+        if cfg!(miri) && flags & REGEX_CLASSES != 0 {
+            continue;
+        }
         filtered_and_matched(
-            compile(filter, None, ascii),
-            compile(pieces, Some(""), ascii),
+            compile(filter, None, flags),
+            compile(pieces, Some(""), flags),
         );
     }
 }

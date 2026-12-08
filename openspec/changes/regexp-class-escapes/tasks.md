@@ -267,7 +267,7 @@
       and with `--libc-locale` under the machine's libc collations;
       `cargo test --locked -p pg-regex-check --features steps`; `make
       rust-check`; no mutants, which leave the tool out
-- [ ] 2.7 The entry points `tess_regex_compile` and
+- [x] 2.7 The entry points `tess_regex_compile` and
       `tess_regex_compile_filter` take the bit `TESS_REGEX_CLASSES`,
       `0x2`, and read with it the fields of `TessRegexCollation` after
       `ncases`, `classes`, `nclasses` and `given`, the class's codes

@@ -5,9 +5,10 @@
 //! the bytes form, compared by a property test and, under Miri, which is
 //! too slow for it, by fixed cases of every entry point. The entry points
 //! of regular expressions, of a replacement, a filter and a match, over a
-//! word of both forms, with regard to case and without it, against the
-//! crate `pg-regex` called directly, with patterns small enough for Miri,
-//! and the flags and descriptions of a collation their compiling refuses.
+//! word of both forms, with regard to case and without it, and by the
+//! classes of a collation, against the crate `pg-regex` called directly,
+//! with patterns and tables small enough for Miri, and the flags and
+//! descriptions of a collation their compiling refuses.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -15,17 +16,19 @@
     reason = "a test reports a failure by panicking"
 )]
 
+use std::alloc::{Layout, alloc, dealloc};
 use std::ptr::{self, NonNull};
 
-use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Class, Classes, Options, Regex, Replacement};
 use proptest::prelude::*;
 use tessera_capi::c::{
-    BytesColumn, Code, DatumColumn, Mask, REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX, RegexCollation,
-    Status, TessRegex, TextArg, tess_regex_compile, tess_regex_compile_filter, tess_regex_free,
-    tess_text_compare, tess_text_lengths, tess_text_like, tess_text_pieces,
-    tess_text_regexp_filter, tess_text_regexp_find, tess_text_regexp_find_from,
-    tess_text_regexp_match, tess_text_regexp_write, tess_text_regexp_write_from,
-    tess_text_sort_words, tess_text_starts_with,
+    BytesColumn, Code, DatumColumn, Mask, REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX,
+    REGEX_CLASS_ROWS_MAX, REGEX_CLASSES, RegexCollation, Status, TessRegex, TextArg,
+    tess_regex_compile, tess_regex_compile_filter, tess_regex_free, tess_text_compare,
+    tess_text_lengths, tess_text_like, tess_text_pieces, tess_text_regexp_filter,
+    tess_text_regexp_find, tess_text_regexp_find_from, tess_text_regexp_match,
+    tess_text_regexp_write, tess_text_regexp_write_from, tess_text_sort_words,
+    tess_text_starts_with,
 };
 use tessera_testing::{property, words};
 
@@ -2177,6 +2180,9 @@ fn collation(rows: &[[u32; 3]]) -> RegexCollation {
         struct_size: size_of::<RegexCollation>(),
         cases: rows.as_ptr(),
         ncases: rows.len(),
+        classes: ptr::null(),
+        nclasses: 0,
+        given: 0,
     }
 }
 
@@ -2251,7 +2257,7 @@ fn a_word_without_regard_to_case() {
     }
 }
 
-/// A bit of the flags other than the one defined; with the bit, no
+/// A bit of the flags other than the two defined; with the bit, no
 /// description, one not aligned, one too short, also a lone size, whose
 /// fields after it a read would show under Miri, a count past the most
 /// over a table of the most, which a read of a row past it would show, a
@@ -2321,10 +2327,10 @@ fn a_flag_or_a_table_refused() {
     // A dangling pointer, misaligned for the description.
     let unread = ptr::without_provenance::<RegexCollation>(1);
     for (flags, collation, what) in [
-        (0x2, &raw const ascii, "unknown flag"),
+        (0x4, &raw const ascii, "unknown flag"),
         (flag | 0x8000_0000, &raw const ascii, "unknown flag"),
-        (0x2, ptr::null(), "unknown flag"),
-        (0x2, unread, "unknown flag"),
+        (0x4, ptr::null(), "unknown flag"),
+        (0x4, unread, "unknown flag"),
         (flag, ptr::null(), "null description"),
         (flag, skewed, "description of a collation not aligned"),
         (flag, &raw const short, "smaller"),
@@ -2373,6 +2379,528 @@ fn a_flag_or_a_table_refused() {
             let (compiled, memory) = compile_as(pattern.as_bytes(), replacement, flags, collation);
             assert_eq!(!compiled.0.is_null(), taken, "{pattern}");
             assert_eq!(memory > 0, taken, "{pattern}");
+        }
+    }
+}
+
+/// The classes of a row of a table of classes by their codes, 0,
+/// `TESS_REGEX_CLASS_ALNUM`, to 8, `TESS_REGEX_CLASS_UPPER`, as the spec
+/// of regexp-functions numbers them.
+const CLASS_CODES: [Class; 9] = [
+    Class::Alnum,
+    Class::Alpha,
+    Class::Digit,
+    Class::Graph,
+    Class::Lower,
+    Class::Print,
+    Class::Punct,
+    Class::Space,
+    Class::Upper,
+];
+
+/// The ranges of each class by its code: those of `C`, of ASCII alone,
+/// or, `wide`, with `é` a lower case letter, `٣` a digit and U+00A0 a
+/// space besides, as a collation of Unicode holds them.
+fn class_ranges(wide: bool) -> [Vec<(char, char)>; 9] {
+    let ascii: [fn(&char) -> bool; 9] = [
+        char::is_ascii_alphanumeric,
+        char::is_ascii_alphabetic,
+        char::is_ascii_digit,
+        char::is_ascii_graphic,
+        char::is_ascii_lowercase,
+        |&c| c.is_ascii_graphic() || c == ' ',
+        char::is_ascii_punctuation,
+        |&c| matches!(c, '\t'..='\r' | ' '),
+        char::is_ascii_uppercase,
+    ];
+    let beyond: [&[char]; 9] = [
+        &['é', '٣'],
+        &['é'],
+        &['٣'],
+        &['é', '٣'],
+        &['é'],
+        &['\u{a0}', 'é', '٣'],
+        &[],
+        &['\u{a0}'],
+        &[],
+    ];
+    std::array::from_fn(|code| {
+        let wide = beyond[code].iter().copied().filter(|_| wide);
+        ('\u{1}'..='\u{7f}').filter(ascii[code]).chain(wide).fold(
+            Vec::new(),
+            |mut ranges: Vec<(char, char)>, c| {
+                match ranges.last_mut() {
+                    Some((_, last)) if u32::from(*last) + 1 == u32::from(c) => *last = c,
+                    _ => ranges.push((c, c)),
+                }
+                ranges
+            },
+        )
+    })
+}
+
+/// The rows of a table of classes of `ranges` as C lays them out, a
+/// class, the first and the last character of a range, three `uint32` a
+/// row.
+fn class_rows(ranges: &[Vec<(char, char)>; 9]) -> Vec<[u32; 3]> {
+    (0_u32..)
+        .zip(ranges)
+        .flat_map(|(code, ranges)| {
+            ranges
+                .iter()
+                .map(move |&(first, last)| [code, first.into(), last.into()])
+        })
+        .collect()
+}
+
+/// The crate's classes of `ranges`, the nine given.
+fn crate_classes(ranges: &[Vec<(char, char)>; 9]) -> Classes<'_> {
+    CLASS_CODES
+        .into_iter()
+        .zip(ranges)
+        .fold(Classes::new(), |classes, (class, ranges)| {
+            classes.with(class, ranges).unwrap()
+        })
+}
+
+/// A description of a collation over the rows of cases `cases` and the
+/// rows of classes `rows`, the nine classes given, as C fills it.
+fn with_classes(cases: &[[u32; 3]], rows: &[[u32; 3]]) -> RegexCollation {
+    RegexCollation {
+        classes: rows.as_ptr(),
+        nclasses: rows.len(),
+        given: 0x1ff,
+        ..collation(cases)
+    }
+}
+
+/// A description of a collation in an allocation of `size` bytes alone,
+/// fewer than its whole, the first `size` bytes of another, so that Miri
+/// sees any read past them; freed on drop.
+struct Allocated {
+    bytes: NonNull<u8>,
+    layout: Layout,
+}
+
+impl Allocated {
+    fn new(description: &RegexCollation, size: usize) -> Allocated {
+        assert!(size <= size_of::<RegexCollation>());
+        let layout = Layout::from_size_align(size, align_of::<RegexCollation>()).unwrap();
+        // SAFETY: a layout of more than 0 bytes.
+        let bytes = NonNull::new(unsafe { alloc(layout) }).unwrap();
+        // SAFETY: both hold at least `size` bytes, and do not overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(
+                ptr::from_ref(description).cast::<u8>(),
+                bytes.as_ptr(),
+                size,
+            );
+        }
+        Allocated { bytes, layout }
+    }
+
+    fn get(&self) -> *const RegexCollation {
+        self.bytes.as_ptr().cast()
+    }
+}
+
+impl Drop for Allocated {
+    fn drop(&mut self) {
+        // SAFETY: allocated by `new` with this layout, freed once.
+        unsafe { dealloc(self.bytes.as_ptr(), self.layout) };
+    }
+}
+
+/// Addresses and words a word's rows hold as [`Urls`] holds its own: one
+/// of ASCII with a digit; one with an `é` and a space; none; one with a
+/// `٣` and a no-break space; one in capitals with digits; and digits after
+/// a sign.
+const CLASSY: [&[u8]; 6] = [
+    b"http://www.example.com/a1",
+    "https://caf\u{e9}.fr/x y".as_bytes(),
+    b"",
+    "ftp://\u{663}\u{a0}z/".as_bytes(),
+    b"HTTP://X.ORG/2024",
+    b"#42",
+];
+
+/// With the bit, by the classes of `C` and by those that hold `é`, `٣`
+/// and U+00A0 too, each in a description of its size through `given`,
+/// which says so and is allocated to it alone, and in one of its whole
+/// size, over the second word of [`Urls`] of [`CLASSY`] in both forms:
+/// `\d+`, `[\w.-]+`, `^(\w+)://([^/]+)/` and, with the flag of case too,
+/// `([[:upper:]]+)` found and written by `\2`, and matched with an empty
+/// replacement, each answer that of the crate compiled by the same
+/// classes, as [`found_and_written`] and [`matched`] check it, and the
+/// memory reported the crate's; and `\s` and `[[:upper:]]`, and with the
+/// flag of case too `[[:upper:]]`, compiled for a filter, filtered and
+/// filtered negated, as [`filtered`] checks it, the samples kept those the
+/// crate keeps, which differ by the classes for `\s`, and for
+/// `[[:upper:]]` those with a capital, or with the flag of case a letter
+/// of either case. Under Miri, which takes minutes to compile each pattern
+/// with classes, the classes of `C` in the description of 44 bytes alone,
+/// read with the bit by `\d+` found and written, and with both bits by
+/// `[[:upper:]]` filtered.
+#[test]
+fn a_word_with_classes() {
+    let urls = Urls::of(&CLASSY);
+    let replacement = Replacement::new(r"\2");
+    let empty = Replacement::new("").memory_usage() + value_size();
+    let case_rows = case_table(false);
+    let cases = c_rows(&case_rows);
+    let letters = [true, true, false, true, true, false];
+    let capitals = [false, false, false, false, true, false];
+    let both = REGEX_CLASSES | REGEX_CASE_INSENSITIVE;
+    for wide in [false, true] {
+        let ranges = class_ranges(wide);
+        let rows = class_rows(&ranges);
+        let whole = with_classes(&cases, &rows);
+        let exact = Allocated::new(
+            &RegexCollation {
+                struct_size: RegexCollation::CLASSES_SIZE,
+                ..whole
+            },
+            RegexCollation::CLASSES_SIZE,
+        );
+        let classes = Options::new().classes(crate_classes(&ranges));
+        let folded = classes.case_insensitive(Cases::new(&case_rows).unwrap());
+        let spaces = [false, true, false, wide, false, false];
+        for (exact, collation) in [(true, exact.get()), (false, &raw const whole)] {
+            if cfg!(miri) && (wide || !exact) {
+                continue;
+            }
+            for (pattern, flags, options, miri) in [
+                (r"\d+", REGEX_CLASSES, classes, true),
+                (r"[\w.-]+", REGEX_CLASSES, classes, false),
+                (r"^(\w+)://([^/]+)/", REGEX_CLASSES, classes, false),
+                ("([[:upper:]]+)", both, folded, false),
+            ] {
+                if cfg!(miri) && !miri {
+                    continue;
+                }
+                let regex = Regex::with_options(pattern, options).unwrap();
+                let bytes = pattern.as_bytes();
+                let (compiled, memory) = compile_as(bytes, Some(br"\2"), flags, collation);
+                let held = regex.memory_usage() + value_size();
+                assert_eq!(memory, held + replacement.memory_usage(), "{pattern}");
+                found_and_written(&urls, &compiled, &regex, &replacement);
+                if cfg!(miri) {
+                    continue;
+                }
+                let (compiled, memory) = compile_as(bytes, Some(b""), flags, collation);
+                assert_eq!(memory, regex.memory_usage() + empty, "{pattern}");
+                matched(&urls, &compiled, &regex, pattern);
+            }
+            for (pattern, flags, options, kept, miri) in [
+                (r"\s", REGEX_CLASSES, classes, spaces, false),
+                ("[[:upper:]]", REGEX_CLASSES, classes, capitals, false),
+                ("[[:upper:]]", both, folded, letters, true),
+            ] {
+                if cfg!(miri) && !miri {
+                    continue;
+                }
+                let regex = Regex::with_options(pattern, options.without_groups(true)).unwrap();
+                let (compiled, memory) = compile_as(pattern.as_bytes(), None, flags, collation);
+                assert_eq!(memory, regex.memory_usage() + empty, "{pattern}");
+                let matches: Vec<bool> = pieces_of(&regex, urls.samples)
+                    .iter()
+                    .map(Option::is_some)
+                    .collect();
+                assert_eq!(matches, kept, "{pattern}");
+                filtered(&urls, &compiled, &matches, pattern);
+            }
+        }
+    }
+}
+
+/// With the bit, also with the flag of case, compiling and for a filter:
+/// no description, one of the size before the classes allocated to it
+/// alone, whose fields after it a read would show under Miri, one a byte
+/// short of `given`, a bit of `given` past the nine classes, a count past
+/// the most over a table of the most, which a read of a row past it would
+/// show, a count of one with no table, a table not aligned to 4 bytes,
+/// rows of the classes 9, 32 and `UINT32_MAX`, which a shift by them
+/// would show in a build with checks of overflow, a row of a class
+/// `given` does not hold, a row whose first character is after its last,
+/// rows that hold a surrogate or a value past Unicode, rows out of order
+/// by their class and by their first character, and two ranges of a class
+/// that overlap: each fails the call with a status, and the places of the
+/// value and the memory are left as they were; nothing is allocated past
+/// the call, as Miri's check of leaks shows. Faults two at a time fail on
+/// the one checked first: the size before `given`, `given` before the
+/// count, the count before the table, a row's class before its range, a
+/// range before the order; and with the flag of case, a case's value and
+/// the count of cases before `given` and a class row, a class row before
+/// the order of cases, and the order of cases before that of classes.
+/// With the bit, a table that does not give a
+/// class the pattern names: refused, a null value and no memory, and the
+/// call succeeds; a table of no rows, null, with the nine given, and one
+/// of the most rows are taken.
+#[test]
+fn classes_refused() {
+    let flag = REGEX_CLASSES;
+    let ranges = class_ranges(false);
+    let rows = class_rows(&ranges);
+    let c = with_classes(&[], &rows);
+    let short = Allocated::new(
+        &RegexCollation {
+            struct_size: RegexCollation::MIN_SIZE,
+            ..with_classes(&[], &rows)
+        },
+        RegexCollation::MIN_SIZE,
+    );
+    let below = RegexCollation {
+        struct_size: RegexCollation::CLASSES_SIZE - 1,
+        ..with_classes(&[], &rows)
+    };
+    let given = |given| RegexCollation {
+        given,
+        ..with_classes(&[], &rows)
+    };
+    let tenth = given(0x3ff);
+    let top = given(0x8000_01ff);
+    let most = vec![[0_u32; 3]; REGEX_CLASS_ROWS_MAX];
+    let past = RegexCollation {
+        nclasses: REGEX_CLASS_ROWS_MAX + 1,
+        ..with_classes(&[], &most)
+    };
+    let below_tenth = RegexCollation {
+        given: 0x3ff,
+        ..below
+    };
+    let tenth_past = RegexCollation {
+        given: 0x3ff,
+        ..with_classes(&[], &most)
+    };
+    let tenth_past = RegexCollation {
+        nclasses: REGEX_CLASS_ROWS_MAX + 1,
+        ..tenth_past
+    };
+    let no_table = RegexCollation {
+        classes: ptr::null(),
+        nclasses: 1,
+        ..with_classes(&[], &rows)
+    };
+    let past_no_table = RegexCollation {
+        classes: ptr::null(),
+        ..past
+    };
+    // A table one byte past its rows' start, read nowhere.
+    let skewed = RegexCollation {
+        classes: rows.as_ptr().cast::<u8>().wrapping_add(1).cast(),
+        nclasses: rows.len() - 1,
+        ..with_classes(&[], &rows)
+    };
+    // Rows 0 to 2 are `alnum`, `0` to `9`, `A` to `Z` and `a` to `z`;
+    // rows 3 and 4 `alpha`; row 5 `digit`, `0` to `9`.
+    assert_eq!(rows[5], [2, 0x30, 0x39]);
+    let changed = |row: usize, values: [u32; 3]| {
+        let mut changed = rows.clone();
+        changed[row] = values;
+        changed
+    };
+    let ninth = changed(5, [9, 0x30, 0x39]);
+    let past_32 = changed(5, [32, 0x30, 0x39]);
+    let most_class = changed(5, [u32::MAX, 0x30, 0x39]);
+    let reversed = changed(5, [2, 0x39, 0x30]);
+    let surrogate = changed(5, [2, 0xD800, 0xD800]);
+    let beyond = changed(5, [2, 0x30, 0x11_0000]);
+    let overlap = changed(1, [0, 0x39, 0x5A]);
+    let mut disorder = rows.clone();
+    disorder.swap(2, 3);
+    let mut unsorted = rows.clone();
+    unsorted.swap(0, 1);
+    let class_and_range = changed(5, [9, 0xD800, 0xD800]);
+    let mut range_and_order = surrogate.clone();
+    range_and_order.swap(0, 1);
+    let tables = [
+        ninth,
+        past_32,
+        most_class,
+        reversed,
+        surrogate,
+        beyond,
+        overlap,
+        disorder,
+        unsorted,
+        class_and_range,
+        range_and_order,
+    ];
+    let [
+        ninth,
+        past_32,
+        most_class,
+        reversed,
+        surrogate,
+        beyond,
+        overlap,
+        disorder,
+        unsorted,
+        class_and_range,
+        range_and_order,
+    ] = tables.each_ref().map(|table| with_classes(&[], table));
+    // The class of `digit`, which `\d` names, not given, with its rows and
+    // without them.
+    let no_digit = given(0x1ff & !(1 << 2));
+    let other_rows: Vec<[u32; 3]> = rows.iter().copied().filter(|row| row[0] != 2).collect();
+    let other = RegexCollation {
+        given: 0x1ff & !(1 << 2),
+        ..with_classes(&[], &other_rows)
+    };
+    let both = REGEX_CLASSES | REGEX_CASE_INSENSITIVE;
+    // Faults in both tables, with both bits: `a` with a surrogate for its
+    // upper case, a count of cases past the most, and `A` and `B` swapped.
+    let cases = c_rows(&case_table(false));
+    let mut case_surrogate = cases.clone();
+    case_surrogate[97] = [0x61, 0x61, 0xD800];
+    let most_cases = vec![[0_u32; 3]; REGEX_CASES_MAX];
+    let mut case_disorder = cases.clone();
+    case_disorder.swap(65, 66);
+    let in_both = |cases: &[[u32; 3]], classes: &[[u32; 3]], given| RegexCollation {
+        given,
+        ..with_classes(cases, classes)
+    };
+    let value_and_given = in_both(&case_surrogate, &rows, 0x3ff);
+    let count_and_given = RegexCollation {
+        ncases: REGEX_CASES_MAX + 1,
+        ..in_both(&most_cases, &rows, 0x3ff)
+    };
+    // The rows of the class 9, and of classes out of order.
+    let (class_nine, class_disorder) = (&tables[0], &tables[7]);
+    let order_and_class = in_both(&case_disorder, class_nine, 0x1ff);
+    let order_and_order = in_both(&case_disorder, class_disorder, 0x1ff);
+    let value_and_class = in_both(&case_surrogate, class_nine, 0x1ff);
+    for (flags, collation, what) in [
+        (both, &raw const value_and_given, "not a character"),
+        (both, &raw const count_and_given, "4129 cases"),
+        (both, &raw const order_and_class, "the class 9,"),
+        (
+            both,
+            &raw const order_and_order,
+            "table of cases out of order",
+        ),
+        (both, &raw const value_and_class, "not a character"),
+        (flag, ptr::null(), "null description"),
+        (both, ptr::null(), "null description"),
+        (flag, short.get(), "smaller"),
+        (both, short.get(), "smaller"),
+        (flag, &raw const below, "smaller"),
+        (flag, &raw const below_tenth, "smaller"),
+        (flag, &raw const tenth, "past the nine"),
+        (flag, &raw const top, "past the nine"),
+        (flag, &raw const tenth_past, "past the nine"),
+        (flag, &raw const past, "36865 rows of classes"),
+        (flag, &raw const past_no_table, "36865 rows of classes"),
+        (flag, &raw const no_table, "null table of classes"),
+        (flag, &raw const skewed, "table of classes not aligned"),
+        (flag, &raw const ninth, "the class 9,"),
+        (flag, &raw const past_32, "the class 32,"),
+        (flag, &raw const most_class, "the class 4294967295,"),
+        (flag, &raw const no_digit, "the class 2,"),
+        (flag, &raw const class_and_range, "the class 9,"),
+        (flag, &raw const reversed, "not a range"),
+        (flag, &raw const surrogate, "not a range"),
+        (flag, &raw const beyond, "not a range"),
+        (flag, &raw const range_and_order, "not a range"),
+        (flag, &raw const overlap, "ranges of a class out of order"),
+        (flag, &raw const unsorted, "ranges of a class out of order"),
+        (flag, &raw const disorder, "rows of classes out of order"),
+    ] {
+        for replacement in [Some(&b"x"[..]), None] {
+            let (mut regex, mut memory) = (ptr::dangling_mut(), usize::MAX - 7);
+            let (code, message) =
+                compile_call(b"a", replacement, flags, collation, &mut regex, &mut memory);
+            assert_eq!(code, Code::InvalidArgument, "{what}");
+            assert!(message.contains(what), "{what}: {message}");
+            assert_eq!((regex, memory), (ptr::dangling_mut(), usize::MAX - 7));
+        }
+    }
+    // The nine classes, each of 4 096 ranges of one character apart.
+    let most: Vec<[u32; 3]> = (0..REGEX_CLASS_ROWS_MAX as u32)
+        .map(|row| {
+            [
+                row / 4_096,
+                0x20 + 2 * (row % 4_096),
+                0x20 + 2 * (row % 4_096),
+            ]
+        })
+        .collect();
+    let most = with_classes(&[], &most);
+    let none = RegexCollation {
+        classes: ptr::null(),
+        nclasses: 0,
+        ..with_classes(&[], &[])
+    };
+    // Miri takes long to read 36 864 rows; the count past them, the read
+    // it watches, is checked above.
+    let most = (!cfg!(miri)).then_some(&raw const most);
+    for replacement in [Some(&b"x"[..]), None] {
+        for (pattern, collation, taken) in [
+            (r"\d", Some(&raw const other), false),
+            (r"[[:digit:]]", Some(&raw const other), false),
+            (r"\w", Some(&raw const other), true),
+            (r"\w\d", Some(&raw const c), true),
+            (r"\d", Some(&raw const none), true),
+            (r"\d", most, true),
+        ] {
+            let Some(collation) = collation else {
+                continue;
+            };
+            let (compiled, memory) = compile_as(pattern.as_bytes(), replacement, flag, collation);
+            assert_eq!(!compiled.0.is_null(), taken, "{pattern}");
+            assert_eq!(memory > 0, taken, "{pattern}");
+        }
+    }
+}
+
+/// Without the bit, with no description and, with the flag of case, with
+/// a description of the size before the classes allocated to it alone,
+/// whose fields after it a read would show under Miri, and with one of
+/// its whole size whose fields of classes no call may take, a dangling
+/// table, a count past the most and every bit of `given`, as C fills a
+/// description it gives the cases alone: `\d` and `[[:alpha:]]`, whose
+/// classes depend on the collation, are refused, a null value and no
+/// memory, and the call succeeds; `[[:xdigit:]]`, which does not, is
+/// compiled, as the crate compiles it; compiling and for a filter.
+#[test]
+fn without_the_bit() {
+    let case_rows = case_table(false);
+    let cases = c_rows(&case_rows);
+    let short = Allocated::new(
+        &RegexCollation {
+            struct_size: RegexCollation::MIN_SIZE,
+            ..collation(&cases)
+        },
+        RegexCollation::MIN_SIZE,
+    );
+    let garbage = RegexCollation {
+        classes: ptr::without_provenance(1),
+        nclasses: usize::MAX,
+        given: u32::MAX,
+        ..collation(&cases)
+    };
+    let folded = Options::new().case_insensitive(Cases::new(&case_rows).unwrap());
+    let empty = Replacement::new("").memory_usage() + value_size();
+    for (flags, collation, options) in [
+        (0, ptr::null(), Options::new()),
+        (REGEX_CASE_INSENSITIVE, short.get(), folded),
+        (REGEX_CASE_INSENSITIVE, &raw const garbage, folded),
+    ] {
+        for without_groups in [false, true] {
+            let replacement = (!without_groups).then_some(&b""[..]);
+            for (pattern, taken) in [
+                (r"\d", false),
+                ("[[:alpha:]]", false),
+                ("[[:xdigit:]]", true),
+            ] {
+                let (compiled, memory) =
+                    compile_as(pattern.as_bytes(), replacement, flags, collation);
+                assert_eq!(!compiled.0.is_null(), taken, "{pattern}");
+                let regex = Regex::with_options(pattern, options.without_groups(without_groups));
+                assert_eq!(regex.is_ok(), taken, "{pattern}");
+                let held = regex.map_or(0, |regex| regex.memory_usage() + empty);
+                assert_eq!(memory, held, "{pattern}");
+            }
         }
     }
 }

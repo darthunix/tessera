@@ -402,6 +402,9 @@ fn the_deepest_shapes_found_within_the_bound_of_the_stack() {
                             struct_size: size_of::<RegexCollation>(),
                             cases: rows.as_ptr(),
                             ncases: rows.len(),
+                            classes: ptr::null(),
+                            nclasses: 0,
+                            given: 0,
                         };
                         compile_and_call(
                             &pattern,

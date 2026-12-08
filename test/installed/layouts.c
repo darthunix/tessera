@@ -41,12 +41,24 @@ StaticAssertDecl(offsetof(TessFunctionCall, decimal_rows) == 80, "decimal_rows a
 StaticAssertDecl(offsetof(TessFunctionCall, result_scale) == 88, "result_scale at 88");
 StaticAssertDecl(offsetof(TessFunctionCall, bytes) == 96, "bytes at 96");
 StaticAssertDecl(TESS_FUNCTION_CALL_BYTES_SIZE == 104, "the bytes end the structure");
-StaticAssertDecl(sizeof(TessRegexCollation) == 24, "TessRegexCollation is 24 bytes");
+StaticAssertDecl(sizeof(TessRegexCollation) == 48, "TessRegexCollation is 48 bytes");
 StaticAssertDecl(offsetof(TessRegexCollation, struct_size) == 0, "struct_size at 0");
 StaticAssertDecl(offsetof(TessRegexCollation, cases) == 8, "cases at 8");
 StaticAssertDecl(offsetof(TessRegexCollation, ncases) == 16, "ncases at 16");
+StaticAssertDecl(offsetof(TessRegexCollation, classes) == 24, "classes at 24");
+StaticAssertDecl(offsetof(TessRegexCollation, nclasses) == 32, "nclasses at 32");
+StaticAssertDecl(offsetof(TessRegexCollation, given) == 40, "given at 40");
 StaticAssertDecl(TESS_REGEX_COLLATION_MIN_SIZE == 24, "ncases ends the minimum");
+StaticAssertDecl(TESS_REGEX_COLLATION_CLASSES_SIZE == 44, "given ends the classes");
 StaticAssertDecl(sizeof(*((TessRegexCollation *) 0)->cases) == 12, "a row of 12 bytes");
+StaticAssertDecl(sizeof(*((TessRegexCollation *) 0)->classes) == 12, "a row of 12 bytes");
 StaticAssertDecl(TESS_REGEX_CASES_MAX == 4128, "at most 4 128 rows");
+StaticAssertDecl(TESS_REGEX_CLASS_ROWS_MAX == 36864, "at most 36 864 rows");
 StaticAssertDecl(TESS_REGEX_CASE_INSENSITIVE == 0x1, "the flag is bit 0");
+StaticAssertDecl(TESS_REGEX_CLASSES == 0x2, "the classes are bit 1");
+StaticAssertDecl(TESS_REGEX_CLASS_ALNUM == 0 && TESS_REGEX_CLASS_ALPHA == 1 &&
+				 TESS_REGEX_CLASS_DIGIT == 2 && TESS_REGEX_CLASS_GRAPH == 3 &&
+				 TESS_REGEX_CLASS_LOWER == 4 && TESS_REGEX_CLASS_PRINT == 5 &&
+				 TESS_REGEX_CLASS_PUNCT == 6 && TESS_REGEX_CLASS_SPACE == 7 &&
+				 TESS_REGEX_CLASS_UPPER == 8, "the classes 0 to 8");
 #endif

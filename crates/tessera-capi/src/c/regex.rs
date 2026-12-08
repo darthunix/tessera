@@ -14,7 +14,9 @@
 //! capture, and a match's by [`tess_regex_compile`]; both with an empty
 //! replacement, which nothing reads. Either reads the pattern with regard
 //! to case, or, with the flag [`REGEX_CASE_INSENSITIVE`], without it, by
-//! the table of cases of a [`RegexCollation`], read only while compiling.
+//! the table of cases of a [`RegexCollation`], and, with the flag
+//! [`REGEX_CLASSES`], by the characters of the classes its table of classes
+//! gives, each read only while compiling.
 //! A word of `regexp_replace` is then computed in two calls.
 //! [`tess_text_regexp_find`] puts the answer of
 //! each string into the compiled value and gives the bytes of all the
@@ -39,8 +41,8 @@ use std::ffi::c_char;
 use std::mem::{MaybeUninit, offset_of};
 use std::{ptr, slice, str};
 
-use anyhow::{Context, Result, ensure};
-use pg_regex::{CallError, Captures, Cases, Options, Regex, Replacement};
+use anyhow::{Context, Result, bail, ensure};
+use pg_regex::{CallError, Captures, Cases, Class, Classes, Options, Regex, Replacement};
 use tessera_core::{check_rows, ones};
 use tessera_kernels::text::{Strings, Text};
 
@@ -61,75 +63,162 @@ const LONGEST: usize = 4_000;
 
 /// The bit of the flags of [`tess_regex_compile`] and
 /// [`tess_regex_compile_filter`] that compiles a pattern without regard
-/// to case (`TESS_REGEX_CASE_INSENSITIVE`); every other bit is refused.
+/// to case (`TESS_REGEX_CASE_INSENSITIVE`).
 pub const REGEX_CASE_INSENSITIVE: u32 = 0x1;
+
+/// The bit of the flags of [`tess_regex_compile`] and
+/// [`tess_regex_compile_filter`] that compiles a pattern by the classes of
+/// the table of classes (`TESS_REGEX_CLASSES`). With
+/// [`REGEX_CASE_INSENSITIVE`], the two bits a call takes; every other bit
+/// is refused.
+pub const REGEX_CLASSES: u32 = 0x2;
 
 /// The most rows of a table of cases (`TESS_REGEX_CASES_MAX`): the
 /// characters of a pattern of [`LONGEST`] bytes and the 128 of ASCII.
 pub const REGEX_CASES_MAX: usize = LONGEST + 128;
 
+/// The most rows of a table of classes (`TESS_REGEX_CLASS_ROWS_MAX`), of
+/// all its classes together: nine times 4 096, the most ranges of a class
+/// that Tessera gives the crate.
+pub const REGEX_CLASS_ROWS_MAX: usize = 9 * 4_096;
+
+/// The crate's class of each code of a row of classes, by its place: 0,
+/// `TESS_REGEX_CLASS_ALNUM`, to 8, `TESS_REGEX_CLASS_UPPER`.
+const CLASSES: [Class; 9] = [
+    Class::Alnum,
+    Class::Alpha,
+    Class::Digit,
+    Class::Graph,
+    Class::Lower,
+    Class::Print,
+    Class::Punct,
+    Class::Space,
+    Class::Upper,
+];
+
 /// `TessRegexCollation`: the facts of a collation a pattern is compiled
-/// by without regard to case, borrowed for the call. `cases` points to
-/// `ncases` rows of a character, its lower case and its upper case, each
-/// a Unicode scalar value, the rows ascending strictly by the character;
-/// null only for no rows. Fields after these may come; `struct_size`
-/// says which the caller fills.
+/// by, borrowed for the call. `cases` points to `ncases` rows of a
+/// character, its lower case and its upper case, each a Unicode scalar
+/// value, the rows ascending strictly by the character; null only for no
+/// rows. `classes` points to `nclasses` rows of a class, by its place in
+/// the codes, and the first and the last character of a range of it,
+/// ascending by the class and then by the first character, the ranges of
+/// a class apart; null only for no rows. `given` holds the bit `1 << c` of
+/// each class `c` the rows give. Fields after these may come;
+/// `struct_size` says which the caller fills.
 #[repr(C)]
 #[derive(Debug)]
 pub struct RegexCollation {
-    /// The size the caller allocated, at least [`RegexCollation::MIN_SIZE`].
+    /// The size the caller allocated, at least [`RegexCollation::MIN_SIZE`],
+    /// and with [`REGEX_CLASSES`] [`RegexCollation::CLASSES_SIZE`].
     pub struct_size: usize,
     /// The table of cases.
     pub cases: *const [u32; 3],
     /// Its rows, at most [`REGEX_CASES_MAX`].
     pub ncases: usize,
+    /// The table of classes.
+    pub classes: *const [u32; 3],
+    /// Its rows, at most [`REGEX_CLASS_ROWS_MAX`].
+    pub nclasses: usize,
+    /// The classes the table gives.
+    pub given: u32,
 }
 
 impl RegexCollation {
     /// The size through `ncases` (`TESS_REGEX_COLLATION_MIN_SIZE`).
     pub const MIN_SIZE: usize = offset_of!(RegexCollation, ncases) + size_of::<usize>();
+
+    /// The size through `given` (`TESS_REGEX_COLLATION_CLASSES_SIZE`),
+    /// short of the padding after it.
+    pub const CLASSES_SIZE: usize = offset_of!(RegexCollation, given) + size_of::<u32>();
 }
 
-/// The rows of the table of cases that `flags` ask `collation` for, as
-/// the crate's [`Cases`] take them: none without
-/// [`REGEX_CASE_INSENSITIVE`], and no description read then. Fails, in
-/// this order, on another bit, and with the bit on a description that is
-/// missing, not aligned or smaller than its fields, a count past
-/// [`REGEX_CASES_MAX`], or a table missing or not aligned for a count
-/// above 0, all before any row is read, and then on a value of a row
-/// that is not a Unicode scalar value. The order of the rows is left to
-/// [`Cases::new`], after.
+/// The rows of a description's tables that the flags of a call ask for.
+#[derive(Default)]
+struct Facts {
+    /// The rows of cases, with [`REGEX_CASE_INSENSITIVE`].
+    cases: Option<Vec<(char, char, char)>>,
+    /// The rows of classes, with [`REGEX_CLASSES`].
+    classes: Option<ClassRows>,
+}
+
+/// The rows of a table of classes, each a class given and a range of
+/// characters, not yet checked for their order.
+struct ClassRows {
+    /// The classes given, a bit a code.
+    given: u32,
+    /// The code of each row, below 9.
+    codes: Vec<usize>,
+    /// The range of each row, its first character not after its last.
+    ranges: Vec<(char, char)>,
+}
+
+/// The rows of the tables that `flags` ask `collation` for: none for no
+/// bit, and no description read then, and no field after `ncases` read
+/// without [`REGEX_CLASSES`]. Fails, in this order, on another bit, and
+/// with a bit on a description that is missing, not aligned or smaller
+/// than the fields the bits read; then on the cases, as [`case_rows`]
+/// reads them, and on the classes, as [`class_rows`] reads them. The
+/// order of the rows of either is left to [`options`], after.
 ///
 /// # Safety
 ///
-/// With the bit, `collation` must be null or point to a description of
-/// at least the `struct_size` it holds, whose `cases`, for an `ncases`
-/// within the most, point to that many rows.
-unsafe fn case_rows(
-    flags: u32,
-    collation: *const RegexCollation,
-) -> Result<Option<Vec<(char, char, char)>>> {
+/// With a bit, `collation` must be null or point to a description of at
+/// least the `struct_size` it holds, whose tables, for counts within their
+/// most, point to that many rows.
+unsafe fn facts(flags: u32, collation: *const RegexCollation) -> Result<Facts> {
     ensure!(
-        flags & !REGEX_CASE_INSENSITIVE == 0,
+        flags & !(REGEX_CASE_INSENSITIVE | REGEX_CLASSES) == 0,
         "an unknown flag of a pattern: {flags:#x}"
     );
     if flags == 0 {
-        return Ok(None);
+        return Ok(Facts::default());
     }
     ensure!(!collation.is_null(), "a null description of a collation");
     ensure!(
         collation.is_aligned(),
         "a description of a collation not aligned"
     );
+    let size = if flags & REGEX_CLASSES == 0 {
+        RegexCollation::MIN_SIZE
+    } else {
+        RegexCollation::CLASSES_SIZE
+    };
     // Each field read through its own pointer, the size first, as a
     // caller built against older headers fills only what it knows.
-    // SAFETY: the caller's contract; `MIN_SIZE` covers the fields read.
+    // SAFETY: the caller's contract; the size is the first field.
+    let struct_size = unsafe { (&raw const (*collation).struct_size).read() };
+    ensure!(
+        struct_size >= size,
+        "a description of a collation is smaller than its required fields"
+    );
+    // SAFETY: the caller's contract; `size` covers the fields each reads.
+    unsafe {
+        Ok(Facts {
+            cases: (flags & REGEX_CASE_INSENSITIVE != 0)
+                .then(|| case_rows(collation))
+                .transpose()?,
+            classes: (flags & REGEX_CLASSES != 0)
+                .then(|| class_rows(collation))
+                .transpose()?,
+        })
+    }
+}
+
+/// The rows of the table of cases of `collation`, as the crate's [`Cases`]
+/// take them. Fails, in this order, on a count past [`REGEX_CASES_MAX`],
+/// or a table missing or not aligned for a count above 0, all before any
+/// row is read, and then on a value of a row that is not a Unicode scalar
+/// value. The order of the rows is left to [`Cases::new`], after.
+///
+/// # Safety
+///
+/// `collation` must point to a description of at least
+/// [`RegexCollation::MIN_SIZE`] bytes, whose `cases`, for an `ncases`
+/// within the most, point to that many rows.
+unsafe fn case_rows(collation: *const RegexCollation) -> Result<Vec<(char, char, char)>> {
+    // SAFETY: the caller's contract.
     let (cases, ncases) = unsafe {
-        let struct_size = (&raw const (*collation).struct_size).read();
-        ensure!(
-            struct_size >= RegexCollation::MIN_SIZE,
-            "a description of a collation is smaller than its required fields"
-        );
         (
             (&raw const (*collation).cases).read(),
             (&raw const (*collation).ncases).read(),
@@ -140,33 +229,113 @@ unsafe fn case_rows(
         "a table of {ncases} cases, past {REGEX_CASES_MAX}"
     );
     if ncases == 0 {
-        return Ok(Some(Vec::new()));
+        return Ok(Vec::new());
     }
     ensure!(!cases.is_null(), "a null table of cases");
     ensure!(cases.is_aligned(), "a table of cases not aligned");
     // SAFETY: the caller's contract, the count within the most.
     let rows = unsafe { slice::from_raw_parts(cases, ncases) };
-    let rows = rows
-        .iter()
+    rows.iter()
         .map(|row| match row.map(char::from_u32) {
             [Some(c), Some(lower), Some(upper)] => Some((c, lower, upper)),
             _ => None,
         })
         .collect::<Option<_>>()
-        .context("a case that is not a character of Unicode")?;
-    Ok(Some(rows))
+        .context("a case that is not a character of Unicode")
+}
+
+/// The rows of the table of classes of `collation`. Fails, in this order,
+/// on a bit of `given` past the nine classes, a count past
+/// [`REGEX_CLASS_ROWS_MAX`], or a table missing or not aligned for a count
+/// above 0, all before any row is read; then on a row of a class `given`
+/// does not hold, its class checked against the nine before it is a shift
+/// or an index, and on a row that is not a range of Unicode scalar values,
+/// a row at a time. The order of the rows is left to [`classes`], after.
+///
+/// # Safety
+///
+/// `collation` must point to a description of at least
+/// [`RegexCollation::CLASSES_SIZE`] bytes, whose `classes`, for an
+/// `nclasses` within the most, point to that many rows.
+unsafe fn class_rows(collation: *const RegexCollation) -> Result<ClassRows> {
+    // SAFETY: the caller's contract.
+    let (table, count, given) = unsafe {
+        (
+            (&raw const (*collation).classes).read(),
+            (&raw const (*collation).nclasses).read(),
+            (&raw const (*collation).given).read(),
+        )
+    };
+    ensure!(
+        given >> CLASSES.len() == 0,
+        "a class given past the nine: {given:#x}"
+    );
+    ensure!(
+        count <= REGEX_CLASS_ROWS_MAX,
+        "a table of {count} rows of classes, past {REGEX_CLASS_ROWS_MAX}"
+    );
+    let rows: &[[u32; 3]] = if count == 0 {
+        &[]
+    } else {
+        ensure!(!table.is_null(), "a null table of classes");
+        ensure!(table.is_aligned(), "a table of classes not aligned");
+        // SAFETY: the caller's contract, the count within the most.
+        unsafe { slice::from_raw_parts(table, count) }
+    };
+    let mut read = ClassRows {
+        given,
+        codes: Vec::with_capacity(count),
+        ranges: Vec::with_capacity(count),
+    };
+    for &[class, first, last] in rows {
+        let code = usize::try_from(class).unwrap_or(usize::MAX);
+        // The class within the nine before it is a shift.
+        let held = CLASSES.get(code).is_some_and(|_| given >> code & 1 == 1);
+        ensure!(
+            held,
+            "a row of the class {class}, which given does not hold"
+        );
+        let range = match (char::from_u32(first), char::from_u32(last)) {
+            (Some(first), Some(last)) if first <= last => (first, last),
+            _ => bail!("a row of classes that is not a range of characters of Unicode"),
+        };
+        read.codes.push(code);
+        read.ranges.push(range);
+    }
+    Ok(read)
+}
+
+/// The crate's [`Classes`] of `rows`: each class given with its rows'
+/// ranges. Fails on rows that do not ascend by their class, or whose
+/// ranges of a class do not ascend apart.
+fn classes(rows: &ClassRows) -> Result<Classes<'_>> {
+    ensure!(rows.codes.is_sorted(), "rows of classes out of order");
+    CLASSES
+        .iter()
+        .enumerate()
+        .filter(|&(code, _)| rows.given >> code & 1 == 1)
+        .try_fold(Classes::new(), |classes, (code, &class)| {
+            let first = rows.codes.partition_point(|&row| row < code);
+            let end = rows.codes.partition_point(|&row| row <= code);
+            classes.with(class, &rows.ranges[first..end])
+        })
+        .context("ranges of a class out of order")
 }
 
 /// The crate's reading of a pattern: `without_groups` or with its groups,
-/// and without regard to case by `rows` where they are given. Fails on
-/// rows that do not ascend strictly by the character.
-fn options(without_groups: bool, rows: Option<&[(char, char, char)]>) -> Result<Options<'_>> {
-    let options = Options::new().without_groups(without_groups);
-    let Some(rows) = rows else {
-        return Ok(options);
-    };
-    let cases = Cases::new(rows).context("a table of cases out of order")?;
-    Ok(options.case_insensitive(cases))
+/// without regard to case by the rows of cases where they are given, and
+/// by the classes where they are given. Fails on rows of cases that do not
+/// ascend strictly by the character, and as [`classes`] fails.
+fn options(without_groups: bool, facts: &Facts) -> Result<Options<'_>> {
+    let mut options = Options::new().without_groups(without_groups);
+    if let Some(rows) = &facts.cases {
+        let cases = Cases::new(rows).context("a table of cases out of order")?;
+        options = options.case_insensitive(cases);
+    }
+    if let Some(rows) = &facts.classes {
+        options = options.classes(classes(rows)?);
+    }
+    Ok(options)
 }
 
 /// `TessRegex`, opaque to C: a pattern and a replacement compiled by
@@ -663,29 +832,43 @@ unsafe fn give(
 /// longer than 4 000 bytes or is not UTF-8, or the crate refuses the
 /// pattern. With the bit [`REGEX_CASE_INSENSITIVE`] of `flags`, the
 /// pattern is read without regard to case by the table of cases of
-/// `collation`, read only while compiling, and refused where it needs a
-/// character the table lacks; with no bit, `collation` is not read. The
-/// only entry point that allocates, through Rust's allocator, which aborts
-/// the process when memory runs out; the bound of 4 000 bytes, that of
-/// [`REGEX_CASES_MAX`] rows and the crate's limits bound what compiling
-/// asks.
+/// `collation`, and refused where it needs a character the table lacks;
+/// with the bit [`REGEX_CLASSES`], by the characters of the classes its
+/// table of classes gives, and refused where it names a class `given`
+/// lacks; each read only while compiling. Without [`REGEX_CLASSES`] no
+/// field after `ncases` is read, and a pattern that names a class whose
+/// characters depend on the collation is refused; with no bit,
+/// `collation` is not read. The only entry point that allocates, through
+/// Rust's allocator, which aborts the process when memory runs out; the
+/// bound of 4 000 bytes, those of [`REGEX_CASES_MAX`] and
+/// [`REGEX_CLASS_ROWS_MAX`] rows and the crate's limits bound what
+/// compiling asks.
 ///
-/// Another bit of `flags`, and with the bit a description that is null,
-/// not aligned or smaller than [`RegexCollation::MIN_SIZE`], a count past
-/// [`REGEX_CASES_MAX`], a table null or not aligned for a count above 0,
-/// a value that is not a Unicode scalar value or rows that do not ascend
-/// strictly by the character fail the call, in this order, which then
-/// writes nothing and keeps nothing; no row is read past a count that
-/// fails.
+/// Another bit of `flags`; with a bit a description that is null, not
+/// aligned or smaller than [`RegexCollation::MIN_SIZE`], or with
+/// [`REGEX_CLASSES`] than [`RegexCollation::CLASSES_SIZE`]; with
+/// [`REGEX_CASE_INSENSITIVE`] a count past [`REGEX_CASES_MAX`], a table
+/// null or not aligned for a count above 0 or a value that is not a
+/// Unicode scalar value; with [`REGEX_CLASSES`] a bit of `given` past the
+/// nine classes, a count past [`REGEX_CLASS_ROWS_MAX`], a table null or
+/// not aligned for a count above 0, a row of a class `given` does not hold
+/// or a row that is not a range of Unicode scalar values; and rows of
+/// cases that do not ascend strictly by the character, and rows of
+/// classes that do not ascend by the class and then apart within it, fail
+/// the call, in this order, which then writes nothing and keeps nothing;
+/// no row is read past a count that fails, and a row's class is checked
+/// against the nine before it is a shift or an index.
 ///
 /// # Safety
 ///
 /// `pattern` and `replacement` must point to as many bytes as their
 /// lengths say, or be anything for a length of 0, and `regex` and `memory`
-/// to writable places; with the bit, `collation` must be null or point to
-/// a description of at least the `struct_size` it holds, whose `cases`,
-/// for an `ncases` of at most [`REGEX_CASES_MAX`], point to that many rows
-/// when aligned; `status` as for every entry point.
+/// to writable places; with a bit, `collation` must be null or point to a
+/// description of at least the `struct_size` it holds, whose `cases`, for
+/// an `ncases` of at most [`REGEX_CASES_MAX`], and with [`REGEX_CLASSES`]
+/// whose `classes`, for an `nclasses` of at most [`REGEX_CLASS_ROWS_MAX`],
+/// point to that many rows when aligned; `status` as for every entry
+/// point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_regex_compile(
     pattern: *const c_char,
@@ -704,8 +887,8 @@ pub unsafe extern "C" fn tess_regex_compile(
             give(regex, memory, || {
                 let pattern = text::bytes(pattern, pattern_len)?;
                 let replacement = text::bytes(replacement, replacement_len)?;
-                let rows = case_rows(flags, collation)?;
-                let options = options(false, rows.as_deref())?;
+                let facts = facts(flags, collation)?;
+                let options = options(false, &facts)?;
                 Ok(TessRegex::compile(pattern, replacement, options))
             })
         })
@@ -742,8 +925,8 @@ pub unsafe extern "C" fn tess_regex_compile_filter(
         guard(status, || {
             give(regex, memory, || {
                 let pattern = text::bytes(pattern, pattern_len)?;
-                let rows = case_rows(flags, collation)?;
-                let options = options(true, rows.as_deref())?;
+                let facts = facts(flags, collation)?;
+                let options = options(true, &facts)?;
                 Ok(TessRegex::compile(pattern, b"", options))
             })
         })
@@ -1247,22 +1430,32 @@ mod tests {
 
     use pg_regex::{Captures, Regex};
 
-    use super::{REGEX_CASES_MAX, RegexCollation, write_bounds};
+    use super::{
+        REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX, REGEX_CLASS_ROWS_MAX, REGEX_CLASSES,
+        RegexCollation, write_bounds,
+    };
 
-    /// `TessRegexCollation` as the spec of regexp-functions draws it.
+    /// `TessRegexCollation` as the spec of regexp-functions draws it: 44
+    /// bytes through `given`, 48 with the padding after it.
     #[test]
     fn the_description_s_layout_matches_the_header() {
-        assert_eq!(size_of::<RegexCollation>(), 24);
+        assert_eq!(size_of::<RegexCollation>(), 48);
         assert_eq!(RegexCollation::MIN_SIZE, 24);
+        assert_eq!(RegexCollation::CLASSES_SIZE, 44);
         assert_eq!(
             [
                 offset_of!(RegexCollation, struct_size),
                 offset_of!(RegexCollation, cases),
                 offset_of!(RegexCollation, ncases),
+                offset_of!(RegexCollation, classes),
+                offset_of!(RegexCollation, nclasses),
+                offset_of!(RegexCollation, given),
             ],
-            [0, 8, 16]
+            [0, 8, 16, 24, 32, 40]
         );
         assert_eq!((size_of::<[u32; 3]>(), REGEX_CASES_MAX), (12, 4_128));
+        assert_eq!(REGEX_CLASS_ROWS_MAX, 36_864);
+        assert_eq!((REGEX_CASE_INSENSITIVE, REGEX_CLASSES), (0x1, 0x2));
     }
 
     /// A piece without bounds, a group that takes no part, which the
