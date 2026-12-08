@@ -97,6 +97,10 @@ make installcheck EXTRA_REGRESS_OPTS="--temp-instance=$PWD/test/tmp_check"
 .github/scripts/check-specs.sh   # the specs against the repository
 ```
 
+On Greengage, `make installcheck` runs its own suites on a running
+cluster, without a temporary instance:
+[docs/greengage.md](docs/greengage.md#testing).
+
 `make rust-loom` runs the model of the shared hash table, `make
 crosscheck` random queries with Tessera on and off. CI runs all of these
 and more ([ci.yml](.github/workflows/ci.yml)), the fuzz targets of
@@ -382,7 +386,7 @@ when:
 ## Accepted limits
 
 - PostgreSQL 18, 19 and master are the supported cores; Greengage 7 is
-  planned.
+  experimental ([docs/greengage.md](docs/greengage.md)).
 - The ABI does not tie a PostgreSQL type to one physical format of a
   column.
 - For now `tessera-bench` counts on macOS, on Apple silicon and on

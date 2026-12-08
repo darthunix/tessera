@@ -1,0 +1,76 @@
+# Tessera on Greengage
+
+Greengage 7 is an MPP fork of PostgreSQL 12: a coordinator plans a
+query and sends its slices to the segments, which hold the data and run
+them. Tessera's modules build against it from the same tree, and its
+nodes run on every segment. The port is experimental: Tessera adds its
+nodes to the plans of the PostgreSQL planner alone, not to GPORCA's,
+and fewer suites check it than on PostgreSQL.
+
+## The core
+
+Greengage 7.x from commit `1da153c0601` on. It has the custom scans
+with children that Tessera's nodes need
+([#691](https://github.com/GreengageDB/greengage/pull/691)) and the
+scan of append-optimized tables that its reader of AO blocks takes
+apart ([#695](https://github.com/GreengageDB/greengage/pull/695)).
+
+## Building
+
+```sh
+make PG_CONFIG=<greengage>/bin/pg_config
+make install PG_CONFIG=<greengage>/bin/pg_config
+```
+
+The build knows Greengage by `pg_config --gp_version` and leaves out
+the Parquet wrapper and PostgreSQL's suites, which are not ported.
+Greengage writes varlena headers in network byte order, so the kernels
+are built with the Cargo feature `network-varlena`, and they check at
+load that the core writes the headers as they read them. Every host of
+a cluster needs the same installation.
+
+## Loading
+
+```sh
+gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+gpstop -ar
+```
+
+`gpconfig` writes the line on the coordinator and on every segment, and
+the restart loads the modules. It replaces the value: modules already
+preloaded go into the list too. Then, in a session or in the
+configuration:
+
+```sql
+SET optimizer = off;
+SET tessera.enable = on;
+```
+
+`tessera.enable` is off by default on Greengage. While `optimizer` is
+on, the coordinator plans with GPORCA, which calls none of the hooks by
+which Tessera adds its nodes, so the two settings together are refused
+with an error rather than planned without Tessera
+([node.md](node.md#the-enable-switch)). A query the core itself keeps
+from GPORCA is planned as before: a parallel retrieve cursor's, and
+`COPY ... IGNORE EXTERNAL PARTITIONS`. With `pg_hint_plan`, list it
+after `tessera_nodes`: its planner hook then applies a hint's
+`Set(optimizer ...)` before Tessera's checks the setting.
+
+## Testing
+
+```sh
+make installcheck PG_CONFIG=<greengage>/bin/pg_config
+```
+
+On Greengage, `installcheck` at the root runs the suites of
+`test/greengage` alone, on the running cluster that `PGHOST` and
+`PGPORT` name, with Tessera installed and preloaded; for a demo
+cluster, source `gpAux/gpdemo/gpdemo-env.sh` of Greengage's tree first.
+A temporary instance does not serve, as a cluster is many servers. The
+suites recreate the database `contrib_regression`, create the extension
+`tessera` in it and set `optimizer` themselves:
+
+- `ao_reader`: append-optimized tables, by row and by column, read by
+  Tessera's reader of AO blocks and by the core's scan, with the same
+  rows;
+- `orca`: the default of `tessera.enable` and the refusal of GPORCA.

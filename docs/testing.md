@@ -65,6 +65,9 @@ instance as [CONTRIBUTING.md](../CONTRIBUTING.md) shows:
 make installcheck
 ```
 
+On Greengage the same command runs the suites of `test/greengage` on a
+running cluster ([greengage.md](greengage.md#testing)).
+
 The Rust libraries build and test without PostgreSQL:
 
 ```sh

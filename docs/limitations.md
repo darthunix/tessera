@@ -276,8 +276,11 @@ named below.
   and a fixed-width one passed by reference are walked to from the
   tuple's start or the cursor, where 19 jumps. Plans can differ between
   the cores where the cores price differently, such as 19's estimate of
-  a hash join's buckets; the rows are the same. Greengage 7 is a design
-  in the plan's section 7, with no code yet.
+  a hash join's buckets; the rows are the same.
+- **Greengage 7**, experimentally ([greengage.md](greengage.md)): its
+  nodes go into the plans of the PostgreSQL planner alone, as GPORCA
+  calls none of the hooks that add them; the Parquet wrapper is not
+  built there.
 - **Vector kernels on AArch64** (NEON) and on x86-64 with AVX2 and
   POPCNT, chosen at run time where the processor has both; elsewhere the
   scalar kernels run, with the same results. AVX-512 is not used. The

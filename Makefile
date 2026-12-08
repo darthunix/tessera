@@ -2,8 +2,10 @@ SUBDIRS = bridge kernels runtime nodes parquet test
 PG_CONFIG ?= pg_config
 CARGO ?= cargo
 # A core of the Greenplum family (host.mk) builds the modules alone: the
-# Parquet wrapper and the suites are not ported there.
-ifneq ($(shell $(PG_CONFIG) --gp_version 2>/dev/null),)
+# Parquet wrapper and PostgreSQL's suites are not ported there, and its
+# own suites run on a running cluster (docs/greengage.md).
+TESS_MPP := $(if $(shell $(PG_CONFIG) --gp_version 2>/dev/null),1)
+ifdef TESS_MPP
 SUBDIRS := $(filter-out parquet test,$(SUBDIRS))
 endif
 
@@ -26,6 +28,9 @@ clean:
 	@for dir in $(SUBDIRS); do \
 		$(MAKE) -C $$dir PG_CONFIG="$(PG_CONFIG)" clean || exit; \
 	done
+ifdef TESS_MPP
+	$(MAKE) -C test/greengage PG_CONFIG="$(PG_CONFIG)" clean
+endif
 
 install:
 	$(MAKE) -C bridge PG_CONFIG="$(PG_CONFIG)" install
@@ -37,8 +42,12 @@ ifneq ($(filter parquet,$(SUBDIRS)),)
 endif
 
 installcheck: all
+ifdef TESS_MPP
+	$(MAKE) -C test/greengage PG_CONFIG="$(PG_CONFIG)" installcheck
+else
 	$(MAKE) -C test PG_CONFIG="$(PG_CONFIG)" installcheck
 	$(MAKE) -C test/installed PG_CONFIG="$(PG_CONFIG)" installcheck
+endif
 
 rust:
 	$(CARGO) build --workspace --locked
