@@ -1,0 +1,803 @@
+//! The reading of the groups of rows of a file, one group at a time:
+//! [`GroupReader`].
+//!
+//! The caller aims the reader at a group with the rows to read, and asks
+//! it, a column and a window at a time, for some rows of a window in an
+//! order of its own. The reader decides the rest: which of its readers
+//! of a column reads the window, forward, anew after a gap or behind,
+//! which rows a read holds, and where the rows asked lie among them. It
+//! writes the rows' values in the order asked.
+
+use std::sync::Arc;
+
+use arrow_array::{Array, ArrayRef};
+
+use datum_arrow::mask_words;
+
+use crate::column::MappedColumn;
+use crate::error::{DATA_CORRUPTED, Error, INTERNAL_ERROR, PROGRAM_LIMIT_EXCEEDED, Result};
+use crate::file::ParquetFile;
+use crate::reader::{ColumnReader, Window};
+use crate::values::Making;
+
+/// The rows of a window that a call asks, in the order the caller wants
+/// their values: the `i`-th row asked is at the place `places.at(i)` of
+/// the window, and its values go to the `i`-th entry of each output.
+#[derive(Clone, Copy, Debug)]
+pub struct Rows<'a> {
+    /// The window's first row in the group.
+    pub window: usize,
+    /// The window's rows, at most the reader's window.
+    pub len: usize,
+    /// The places in the window of the rows asked.
+    pub places: Places<'a>,
+    /// A bit for each row asked, set for the rows whose values to make;
+    /// the outputs of the others are left as they were. At least as many
+    /// words as the rows asked need.
+    pub need: &'a [u64],
+}
+
+/// The places in a window of the rows a call asks.
+#[derive(Clone, Copy, Debug)]
+pub enum Places<'a> {
+    /// `n` rows that follow each other in the window from the place
+    /// `first`.
+    Run {
+        /// The place of the first row.
+        first: usize,
+        /// The count of rows.
+        n: usize,
+    },
+    /// A place for each row.
+    Each(&'a [u16]),
+}
+
+impl Places<'_> {
+    /// The count of rows asked.
+    pub fn len(&self) -> usize {
+        match self {
+            Places::Run { n, .. } => *n,
+            Places::Each(places) => places.len(),
+        }
+    }
+
+    /// Whether no row is asked.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn at(&self, i: usize) -> usize {
+        match self {
+            // Past any window where it would overflow, and so refused.
+            Places::Run { first, .. } => first.saturating_add(i),
+            Places::Each(places) => usize::from(places[i]),
+        }
+    }
+}
+
+/// The bytes form of the rows asked: of each row, in the order asked,
+/// whether it is `NULL`, the place of its bytes in a window's buffers,
+/// their count, and its index in the window's dictionary, 0 where the
+/// window has none. A `NULL` row gets a null place, 0 bytes and the index
+/// 0.
+pub struct BytesRows<'o> {
+    /// A flag a row.
+    pub isnull: &'o mut [bool],
+    /// A place a row.
+    pub data: &'o mut [*const u8],
+    /// A count of bytes a row.
+    pub lengths: &'o mut [u32],
+    /// An index a row.
+    pub indexes: &'o mut [i32],
+}
+
+/// What a call of the bytes form gives besides the rows.
+#[derive(Debug)]
+pub struct BytesGiven {
+    /// The window's count of dictionary values, 0 for a plain window.
+    pub nvalues: u32,
+    /// The reader's number of the window's array of dictionary values, 1
+    /// first and anew for each other array of the group; 0 for a plain
+    /// window.
+    pub number: u64,
+    /// The window's array, whose buffers the places point into: they stay
+    /// where they are as long as a reference to it lives. `None` where no
+    /// row was needed, and so no window asked.
+    pub array: Option<ArrayRef>,
+    /// Whether the call read a window.
+    pub read: bool,
+}
+
+/// The reading of the groups of rows of one file, a group at a time.
+///
+/// Made with the file and the columns it may read, by the numbers the
+/// calls name them by; [`GroupReader::start`] aims it at a group with the
+/// rows to read. Each column gets its reader at its first ask in a group,
+/// and keeps, across the groups, the arrays of a window that its values
+/// are made in.
+pub struct GroupReader {
+    file: ParquetFile,
+    columns: Vec<MappedColumn>,
+    window_rows: usize,
+    aimed: Option<Aimed>,
+    slots: Vec<Slot>,
+}
+
+/// The group a reader is aimed at.
+struct Aimed {
+    group: usize,
+    rows: usize,
+    /// A bit for each row of the group, set for the rows to read: the
+    /// selection given, copied, or every row, made at the first reader.
+    selection: Option<Arc<[u64]>>,
+}
+
+/// What the reader keeps of a column.
+struct Slot {
+    /// The column's reader of the group, made at its first ask.
+    reader: Option<ColumnReader>,
+    /// The window it read last.
+    held: Option<Held>,
+    making: Making,
+    /// The arrays of a window, made at the column's first ask.
+    work: Option<Work>,
+    /// Those of the bytes form, made at its first ask of the form.
+    bytes: Option<BytesWork>,
+    /// The rows the text sized last was asked for, a place among the rows
+    /// held each: what [`GroupReader::text`] writes.
+    sized: Option<usize>,
+}
+
+/// A window a column's reader read.
+struct Held {
+    start: usize,
+    window: Window,
+    /// Of each word of the window's mask of rows held, the rows held
+    /// before it: a row's place among them costs one count of bits.
+    before: Vec<u32>,
+}
+
+/// A column's arrays of a window, by the places of the rows held.
+struct Work {
+    values: Vec<u64>,
+    nulls: Vec<u64>,
+    /// The rows asked, a mask over the rows held.
+    asked: Vec<u64>,
+    /// Of each row asked, its place among the rows held, or [`SKIP`].
+    order: Vec<u32>,
+    /// The place of the first row asked where the rows asked are all made
+    /// and follow each other among the rows held.
+    dense: Option<usize>,
+}
+
+/// A column's arrays of the bytes form of a window.
+struct BytesWork {
+    data: Vec<*const u8>,
+    lengths: Vec<u32>,
+    indexes: Vec<i32>,
+}
+
+/// The place in [`Work::order`] of a row whose values are not made.
+const SKIP: u32 = u32::MAX;
+
+/// The most rows of a window.
+const MAX_WINDOW: usize = 64 * 64;
+
+/// The most rows of a group read with no selection given: those whose
+/// mask, a bit a row, fits in one allocation of PostgreSQL's, a GiB less a
+/// byte, as a selection a caller in PostgreSQL gives does.
+pub const MAX_GROUP_ROWS: u64 = (0x3fff_ffff / 8) * 64;
+
+impl GroupReader {
+    /// A reader of the groups of `file`, for the columns `columns`, mapped
+    /// in it, by their places in the slice; a window holds at most
+    /// `window_rows` rows.
+    ///
+    /// # Errors
+    ///
+    /// `XX000` for windows of no rows or of more than 4096.
+    pub fn new(file: &ParquetFile, columns: &[MappedColumn], window_rows: usize) -> Result<Self> {
+        if window_rows == 0 || window_rows > MAX_WINDOW {
+            return Err(broken(
+                "windows of no rows, or past the most a reader takes",
+            ));
+        }
+        Ok(GroupReader {
+            file: file.clone(),
+            columns: columns.to_vec(),
+            window_rows,
+            aimed: None,
+            slots: columns
+                .iter()
+                .map(|_| Slot {
+                    reader: None,
+                    held: None,
+                    making: Making::new(),
+                    work: None,
+                    bytes: None,
+                    sized: None,
+                })
+                .collect(),
+        })
+    }
+
+    /// Aims the reader at the group `group`, to read the rows `selection`
+    /// holds, a bit for each row of the group, copied; every row where it
+    /// is `None`. What it read of the group before is dropped.
+    ///
+    /// A call that fails leaves the reader aimed at no group: any call but
+    /// this one fails then, with `XX000`, until it is aimed again.
+    ///
+    /// # Errors
+    ///
+    /// `XX000` for a group past the file's, or a selection of fewer words
+    /// than the group's rows need.
+    pub fn start(&mut self, group: usize, selection: Option<&[u64]>) -> Result<()> {
+        self.aimed = None;
+        for slot in &mut self.slots {
+            slot.reader = None;
+            slot.held = None;
+            slot.sized = None;
+            slot.making.reset();
+        }
+        let rows = self
+            .file
+            .group_rows(group)
+            .and_then(|r| usize::try_from(r).ok())
+            .ok_or_else(|| broken("a group of rows past the file's"))?;
+        let selection = match selection {
+            Some(given) => Some(
+                given
+                    .get(..mask_words(rows))
+                    .ok_or_else(|| broken("a selection shorter than its group"))?
+                    .into(),
+            ),
+            None => None,
+        };
+        self.aimed = Some(Aimed {
+            group,
+            rows,
+            selection,
+        });
+        Ok(())
+    }
+
+    /// Leaves the reader aimed at no group where `result` failed.
+    fn failed<T>(&mut self, result: Result<T>) -> Result<T> {
+        if result.is_err() {
+            self.aimed = None;
+        }
+        result
+    }
+
+    /// Makes the rows `rows` asks of the column `column` into `Datum`
+    /// words: of each row whose bit `need` sets, its word into `values`
+    /// and whether it is `NULL` into `isnull`, a word of 0 for a `NULL`
+    /// row; as the column's read plan converts it. Gives whether the call
+    /// read a window.
+    ///
+    /// # Errors
+    ///
+    /// As [`ColumnReader::read`] and the plan's read say; `XX001` for a
+    /// window that holds fewer rows than it selects; `XX000` for a reader
+    /// not aimed at a group, a column it was not made with, rows past the
+    /// window or the selection, or outputs shorter than the rows asked;
+    /// `54000` for a group of more than [`MAX_GROUP_ROWS`] rows read with
+    /// no selection given, at its first read. The row of a value that
+    /// failed is its place among the rows asked.
+    pub fn values(
+        &mut self,
+        column: usize,
+        rows: &Rows<'_>,
+        values: &mut [u64],
+        isnull: &mut [bool],
+    ) -> Result<bool> {
+        let result = self.make_values(column, rows, values, isnull);
+        self.failed(result)
+    }
+
+    fn make_values(
+        &mut self,
+        column: usize,
+        rows: &Rows<'_>,
+        values: &mut [u64],
+        isnull: &mut [bool],
+    ) -> Result<bool> {
+        let n = rows.places.len();
+        if values.len() < n || isnull.len() < n {
+            return Err(broken("outputs shorter than the rows asked"));
+        }
+        let Some(read) = self.ask(column, rows)? else {
+            return Ok(false);
+        };
+        let slot = &mut self.slots[column];
+        let (Some(reader), Some(held), Some(work)) = (&slot.reader, &slot.held, &mut slot.work)
+        else {
+            return Err(broken("a column without its window"));
+        };
+        let (count, words) = held_size(held);
+        slot.making
+            .values(
+                reader,
+                &held.window,
+                &work.asked[..words],
+                &mut work.values[..count.max(1)],
+                &mut work.nulls[..words],
+            )
+            .map_err(|e| among_asked(e, &work.order))?;
+        if let Some(first) = work.dense {
+            // The dense case: rows that follow each other, all asked.
+            values[..n].copy_from_slice(&work.values[first..first + n]);
+            for (i, (value, null)) in values[..n].iter_mut().zip(&mut isnull[..n]).enumerate() {
+                let p = first + i;
+                *null = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+                if *null {
+                    *value = 0;
+                }
+            }
+            return Ok(read);
+        }
+        for (i, &place) in work.order.iter().enumerate() {
+            if place == SKIP {
+                continue;
+            }
+            let p = place as usize;
+            let null = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+            isnull[i] = null;
+            values[i] = if null { 0 } else { work.values[p] };
+        }
+        Ok(read)
+    }
+
+    /// Checks the text of the rows `rows` asks of the column `column`, as
+    /// its read plan says, and writes of each row whose bit `need` sets
+    /// whether it is `NULL` into `isnull`; gives the bytes of an arena the
+    /// rows' values need, for [`GroupReader::text`], and whether the call
+    /// read a window. Any other call on the column, or a failure, drops
+    /// what it sized.
+    ///
+    /// # Errors
+    ///
+    /// As [`GroupReader::values`] says; the plan's checks of text
+    /// (`22021`, `22001`, `54000`) at the first row that fails.
+    pub fn text_size(
+        &mut self,
+        column: usize,
+        rows: &Rows<'_>,
+        isnull: &mut [bool],
+    ) -> Result<(usize, bool)> {
+        let result = self.size_text(column, rows, isnull);
+        self.failed(result)
+    }
+
+    fn size_text(
+        &mut self,
+        column: usize,
+        rows: &Rows<'_>,
+        isnull: &mut [bool],
+    ) -> Result<(usize, bool)> {
+        let n = rows.places.len();
+        if isnull.len() < n {
+            return Err(broken("outputs shorter than the rows asked"));
+        }
+        let Some(read) = self.ask(column, rows)? else {
+            let slot = &mut self.slots[column];
+            slot.sized = Some(0);
+            if let Some(work) = &mut slot.work {
+                work.order.clear();
+            }
+            return Ok((0, false));
+        };
+        let slot = &mut self.slots[column];
+        let (Some(reader), Some(held), Some(work)) = (&slot.reader, &slot.held, &mut slot.work)
+        else {
+            return Err(broken("a column without its window"));
+        };
+        let (_, words) = held_size(held);
+        let bytes = slot
+            .making
+            .text_size(
+                reader,
+                &held.window,
+                &work.asked[..words],
+                &mut work.nulls[..words],
+            )
+            .map_err(|e| among_asked(e, &work.order))?;
+        for (i, &place) in work.order.iter().enumerate() {
+            if place == SKIP {
+                continue;
+            }
+            let p = place as usize;
+            isnull[i] = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+        }
+        slot.sized = Some(n);
+        Ok((bytes, read))
+    }
+
+    /// Writes the text [`GroupReader::text_size`] sized last for the
+    /// column `column` into `arena`, of `arena_len` bytes aligned to 4,
+    /// each value a `text` with its header (one byte for a value of up to
+    /// 126 bytes, four aligned bytes otherwise, little-endian), and of each
+    /// row sized, in the order asked, its `Datum`, the value's address,
+    /// into `values`, 0 for a `NULL` row.
+    ///
+    /// # Errors
+    ///
+    /// `XX000` for no text sized, an arena shorter than the size or not
+    /// aligned, or values shorter than the rows sized.
+    ///
+    /// # Safety
+    ///
+    /// `arena` must point to `arena_len` writable bytes that `values` does
+    /// not overlap.
+    pub unsafe fn text(
+        &mut self,
+        column: usize,
+        arena: *mut u8,
+        arena_len: usize,
+        values: &mut [u64],
+    ) -> Result<()> {
+        // SAFETY: as the function's contract says.
+        let result = unsafe { self.write_text(column, arena, arena_len, values) };
+        self.failed(result)
+    }
+
+    /// As [`GroupReader::text`].
+    ///
+    /// # Safety
+    ///
+    /// As [`GroupReader::text`].
+    unsafe fn write_text(
+        &mut self,
+        column: usize,
+        arena: *mut u8,
+        arena_len: usize,
+        values: &mut [u64],
+    ) -> Result<()> {
+        if self.aimed.is_none() {
+            return Err(broken("a reader aimed at no group"));
+        }
+        let slot = self
+            .slots
+            .get_mut(column)
+            .ok_or_else(|| broken("a column the reader was not made with"))?;
+        let n = slot
+            .sized
+            .ok_or_else(|| broken("no text sized for the window held"))?;
+        if values.len() < n {
+            return Err(broken("outputs shorter than the rows asked"));
+        }
+        let Some(work) = &mut slot.work else {
+            // Rows asked with no value to make: nothing was sized.
+            return Ok(());
+        };
+        if work.order.is_empty() {
+            return Ok(());
+        }
+        let count = slot.held.as_ref().map_or(0, |held| held.window.array.len());
+        // SAFETY: the window the text was sized for is held, since a read
+        // or any other call on the column drops the sized text; the caller
+        // gives the arena.
+        unsafe {
+            slot.making
+                .text(arena, arena_len, &mut work.values[..count.max(1)])?;
+        }
+        for (i, &place) in work.order.iter().enumerate() {
+            if place == SKIP {
+                continue;
+            }
+            let p = place as usize;
+            let null = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+            values[i] = if null { 0 } else { work.values[p] };
+        }
+        Ok(())
+    }
+
+    /// Gives the rows `rows` asks of the column `column` in the bytes
+    /// form, as the column's read plan checks them (`22021`, `22001`,
+    /// `54000` at the first row that fails, and no row not asked): of each
+    /// row whose bit `need` sets, into `out`. On a failure no output is
+    /// written. Where no row is needed, nothing is read or written.
+    ///
+    /// # Errors
+    ///
+    /// As [`GroupReader::text_size`] says.
+    pub fn bytes(
+        &mut self,
+        column: usize,
+        rows: &Rows<'_>,
+        out: BytesRows<'_>,
+    ) -> Result<BytesGiven> {
+        let result = self.make_bytes(column, rows, out);
+        self.failed(result)
+    }
+
+    fn make_bytes(
+        &mut self,
+        column: usize,
+        rows: &Rows<'_>,
+        out: BytesRows<'_>,
+    ) -> Result<BytesGiven> {
+        let n = rows.places.len();
+        if out.isnull.len() < n
+            || out.data.len() < n
+            || out.lengths.len() < n
+            || out.indexes.len() < n
+        {
+            return Err(broken("outputs shorter than the rows asked"));
+        }
+        let Some(read) = self.ask(column, rows)? else {
+            return Ok(BytesGiven {
+                nvalues: 0,
+                number: 0,
+                array: None,
+                read: false,
+            });
+        };
+        let window_rows = self.window_rows;
+        let slot = &mut self.slots[column];
+        let bytes = slot.bytes.get_or_insert_with(|| BytesWork {
+            data: vec![std::ptr::null(); window_rows],
+            lengths: vec![0; window_rows],
+            indexes: vec![0; window_rows],
+        });
+        let (Some(reader), Some(held), Some(work)) = (&slot.reader, &slot.held, &mut slot.work)
+        else {
+            return Err(broken("a column without its window"));
+        };
+        let (count, words) = held_size(held);
+        let (nvalues, number) = slot
+            .making
+            .bytes(
+                reader,
+                &held.window,
+                &work.asked[..words],
+                &mut work.nulls[..words],
+                &mut bytes.data[..count],
+                &mut bytes.lengths[..count],
+                Some(&mut bytes.indexes[..count]),
+            )
+            .map_err(|e| among_asked(e, &work.order))?;
+        for (i, &place) in work.order.iter().enumerate() {
+            if place == SKIP {
+                continue;
+            }
+            let p = place as usize;
+            let null = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+            out.isnull[i] = null;
+            if null {
+                out.data[i] = std::ptr::null();
+                out.lengths[i] = 0;
+                out.indexes[i] = 0;
+            } else {
+                out.data[i] = bytes.data[p];
+                out.lengths[i] = bytes.lengths[p];
+                out.indexes[i] = if number != 0 { bytes.indexes[p] } else { 0 };
+            }
+        }
+        Ok(BytesGiven {
+            nvalues,
+            number,
+            array: Some(Arc::clone(&held.window.array)),
+            read,
+        })
+    }
+
+    /// Forgets the window the column `column` holds, so that its next ask
+    /// reads the window again, behind its reader where the reader went
+    /// past it: for the tests, which replace so the arrays an earlier
+    /// ask's bytes point into.
+    ///
+    /// # Errors
+    ///
+    /// `XX000` for a reader aimed at no group, or a column it was not made
+    /// with.
+    pub fn forget(&mut self, column: usize) -> Result<()> {
+        let result = self.forget_window(column);
+        self.failed(result)
+    }
+
+    fn forget_window(&mut self, column: usize) -> Result<()> {
+        if self.aimed.is_none() {
+            return Err(broken("a reader aimed at no group"));
+        }
+        let slot = self
+            .slots
+            .get_mut(column)
+            .ok_or_else(|| broken("a column the reader was not made with"))?;
+        slot.held = None;
+        slot.sized = None;
+        slot.making.window_read();
+        Ok(())
+    }
+
+    /// Makes the column's window hold the rows `rows` asks whose bit
+    /// `need` sets, reading it where it does not, and writes their places
+    /// among the rows held into the column's mask of rows asked and its
+    /// order. `None` where no row is needed, which reads nothing; else
+    /// whether it read a window.
+    fn ask(&mut self, column: usize, rows: &Rows<'_>) -> Result<Option<bool>> {
+        let aimed = self
+            .aimed
+            .as_mut()
+            .ok_or_else(|| broken("a reader aimed at no group"))?;
+        let mapped = self
+            .columns
+            .get(column)
+            .ok_or_else(|| broken("a column the reader was not made with"))?;
+        let slot = &mut self.slots[column];
+        // Whatever else the call does, the text sized last is not its own.
+        slot.sized = None;
+        slot.making.text = None;
+        let n = rows.places.len();
+        // The window's bounds checked before a window held is reused, as a
+        // read would check them.
+        if rows.len > self.window_rows
+            || rows
+                .window
+                .checked_add(rows.len)
+                .is_none_or(|end| end > aimed.rows)
+            || rows.need.len() < mask_words(n)
+        {
+            return Err(broken(
+                "a window past the reader's or the group's, or a short mask of rows",
+            ));
+        }
+        let mut wanted = [0u64; MAX_WINDOW / 64];
+        let window_words = mask_words(rows.len);
+        if window_words > wanted.len() {
+            return Err(broken("a window past the reader's"));
+        }
+        let mut any = false;
+        for i in 0..n {
+            if rows.need[i / 64] >> (i % 64) & 1 == 0 {
+                continue;
+            }
+            let at = rows.places.at(i);
+            if at >= rows.len {
+                return Err(broken("a row asked past its window"));
+            }
+            wanted[at / 64] |= 1 << (at % 64);
+            any = true;
+        }
+        if !any {
+            return Ok(None);
+        }
+        let wanted = &wanted[..window_words];
+        let held = slot.held.as_ref().is_some_and(|held| {
+            held.start == rows.window
+                && held.window.rows.len() >= window_words
+                && wanted
+                    .iter()
+                    .zip(&held.window.rows)
+                    .all(|(want, have)| want & !have == 0)
+        });
+        let read = !held;
+        if read {
+            slot.held = None;
+            slot.making.window_read();
+            let reader = match &mut slot.reader {
+                Some(reader) => reader,
+                none => {
+                    let selection = match &mut aimed.selection {
+                        Some(selection) => Arc::clone(selection),
+                        unmade => Arc::clone(unmade.insert(every_row(aimed.rows)?)),
+                    };
+                    none.insert(ColumnReader::new(
+                        &self.file,
+                        mapped,
+                        aimed.group,
+                        selection,
+                        self.window_rows,
+                    )?)
+                }
+            };
+            let window = reader.read(rows.window, rows.len, wanted)?;
+            // A read holds every row it selects of the window.
+            let selected: usize = window.rows.iter().map(|w| w.count_ones() as usize).sum();
+            if window.array.len() != selected {
+                return Err(Error::new(
+                    DATA_CORRUPTED,
+                    "Parquet column holds fewer rows than its group",
+                ));
+            }
+            let mut before = Vec::with_capacity(window.rows.len());
+            let mut sum = 0u32;
+            for word in &window.rows {
+                before.push(sum);
+                sum += word.count_ones();
+            }
+            slot.held = Some(Held {
+                start: rows.window,
+                window,
+                before,
+            });
+        }
+        let window_rows = self.window_rows;
+        let work = slot.work.get_or_insert_with(|| Work {
+            values: vec![0; window_rows],
+            nulls: vec![0; mask_words(window_rows)],
+            asked: vec![0; mask_words(window_rows)],
+            order: Vec::with_capacity(window_rows),
+            dense: None,
+        });
+        let Some(held) = &slot.held else {
+            return Err(broken("a column without its window"));
+        };
+        let (_, words) = held_size(held);
+        work.asked[..words].fill(0);
+        work.order.clear();
+        work.dense = None;
+        let place = |at: usize| {
+            held.before[at / 64] as usize
+                + (held.window.rows[at / 64] & ((1u64 << (at % 64)) - 1)).count_ones() as usize
+        };
+        for i in 0..n {
+            if rows.need[i / 64] >> (i % 64) & 1 == 0 {
+                work.order.push(SKIP);
+                continue;
+            }
+            let p = place(rows.places.at(i));
+            work.asked[p / 64] |= 1 << (p % 64);
+            work.order.push(p as u32);
+        }
+        let first = work.order[0] as usize;
+        if work
+            .order
+            .iter()
+            .enumerate()
+            .all(|(i, &p)| p as usize == first + i)
+        {
+            work.dense = Some(first);
+        }
+        Ok(Some(read))
+    }
+}
+
+/// The mask of every row of a group of `rows` rows.
+///
+/// # Errors
+///
+/// `54000` for more than [`MAX_GROUP_ROWS`] rows.
+fn every_row(rows: usize) -> Result<Arc<[u64]>> {
+    if rows as u64 > MAX_GROUP_ROWS {
+        return Err(Error::new(
+            PROGRAM_LIMIT_EXCEEDED,
+            format!(
+                "a group of rows of a Parquet file holds {rows} rows, more than a scan selects"
+            ),
+        ));
+    }
+    Ok((0..mask_words(rows))
+        .map(|w| match rows - w * 64 {
+            64.. => u64::MAX,
+            n => (1u64 << n) - 1,
+        })
+        .collect())
+}
+
+/// `error` with the row of the value that failed, a place among the rows
+/// held, given as its place among the rows asked.
+fn among_asked(error: Error, order: &[u32]) -> Error {
+    match error
+        .row()
+        .and_then(|held| order.iter().position(|&p| p as usize == held))
+    {
+        Some(i) => error.at(i),
+        None => error,
+    }
+}
+
+/// The rows a window holds and the words of a mask over them, one at
+/// least.
+fn held_size(held: &Held) -> (usize, usize) {
+    let count = held.window.array.len();
+    (count, mask_words(count).max(1))
+}
+
+fn broken(message: &str) -> Error {
+    Error::new(INTERNAL_ERROR, message)
+}
+
+#[cfg(test)]
+mod tests;

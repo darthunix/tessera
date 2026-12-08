@@ -30,6 +30,11 @@ tessera-kernels.workspace = true
 [target.'cfg(loom)'.dependencies]
 loom = "0.7"
 
+# With --cfg count_allocations the tests count each thread's allocations
+# through it, and check that an ask of a window held allocates nothing.
+[target.'cfg(count_allocations)'.dev-dependencies]
+alloc-count = { path = "../alloc-count" }
+
 [dev-dependencies]
 # The decoder the module snappy is checked against.
 snap.workspace = true

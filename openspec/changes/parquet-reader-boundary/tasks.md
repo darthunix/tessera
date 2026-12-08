@@ -5,21 +5,21 @@ contract or a spec names keeps its file and its name.
 
 ## 1. The proposal
 
-- [ ] 1.1 The proposal, the design and the tasks, reviewed by Fable and
+- [x] 1.1 The proposal, the design and the tasks, reviewed by Fable and
       Codex and approved by the maintainer. Check: `openspec validate
       parquet-reader-boundary --strict`;
       `.github/scripts/check-specs.sh`
 
 ## 2. Stage 1: the batches' values over the group
 
-- [ ] 2.1 A move, no change of behavior: the code that makes a window's
+- [x] 2.1 A move, no change of behavior: the code that makes a window's
       values, sizes and writes its text and gives its bytes form, with
       the checks of UTF-8 a window keeps and the numbering of
       dictionaries, leaves the reader's handle in `c.rs` for a module
       of its own that the handle calls; the Kani proofs of
       `c/proofs.rs` follow the code they prove. Check: `make
       rust-check`; `cargo kani -p tessera-parquet`
-- [ ] 2.2 The group in `crates/tessera-parquet`, exported as the reader
+- [x] 2.2 The group in `crates/tessera-parquet`, exported as the reader
       is: made once a file, aimed at a group with a selection given
       whole, copied, or none; a column's reader made at its first ask,
       a group past the limit of rows refused there, and its work arrays

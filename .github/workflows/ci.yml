@@ -85,6 +85,13 @@ jobs:
           RUSTFLAGS: --cfg count_allocations
           CARGO_TARGET_DIR: target/count-allocations
         run: cargo test --locked -p tessera-capi --test regexp_alloc
+      # The asks of a window that the reader of a group of rows of Parquet
+      # holds already, counted the same way: they allocate nothing.
+      - name: The asks of a Parquet window held, their allocations counted
+        env:
+          RUSTFLAGS: --cfg count_allocations
+          CARGO_TARGET_DIR: target/count-allocations
+        run: cargo test --locked -p tessera-parquet --lib group::tests
 
   # The crate relhash alone, as its contract asks ("Free of Tessera", "A
   # small surface"): its tests as the only package, its documentation
