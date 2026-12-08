@@ -1,0 +1,119 @@
+-- The settings of Tessera on the segments, where the nodes read them. A
+-- query's first slice on a segment runs in a process every SET reaches;
+-- a further slice starts processes that get only the settings marked to
+-- be synchronized, as every one of Tessera's must be. With tessera.enable
+-- off no node of Tessera is planned.
+SET optimizer = off;
+\set ECHO none
+psql:sql/include/helpers.sql:43: NOTICE:  function tess_segment_settings() does not exist, skipping
+-- The suites expect a cluster of three primaries.
+SELECT count(DISTINCT segment) AS segments FROM tess_segment_settings();
+ segments 
+----------
+        3
+(1 row)
+
+-- The settings of Tessera that some segment does not have at the
+-- coordinator's value, read in the first slice: none.
+\set disagree 'SELECT c.name FROM pg_settings c LEFT JOIN tess_segment_settings() s ON s.name = c.name AND s.setting = c.setting WHERE c.name LIKE ''tessera.%'' GROUP BY c.name HAVING count(s.segment) <> 3'
+:disagree;
+ name 
+------
+(0 rows)
+
+-- Every setting off its default, a switch turned over, a number halved
+-- or one more (the SETs are not shown), then read by the readers of a
+-- further slice, which a grouping puts the function in: the session's
+-- first query of more than one slice starts them. None disagrees.
+\set ECHO none
+SELECT count(*) AS settings, count(*) FILTER (WHERE setting <> boot_val) AS changed
+FROM pg_settings WHERE name LIKE 'tessera.%';
+ settings | changed 
+----------+---------
+       63 |      63
+(1 row)
+
+\set readers 'SELECT segment, name, setting, writer FROM tess_segment_settings() GROUP BY segment, name, setting, writer'
+SELECT count(*) AS read, count(*) FILTER (WHERE writer) AS by_a_writer FROM (:readers) r;
+ read | by_a_writer 
+------+-------------
+  189 |           0
+(1 row)
+
+SELECT c.name FROM pg_settings c LEFT JOIN (:readers) s ON s.name = c.name AND s.setting = c.setting WHERE c.name LIKE 'tessera.%' GROUP BY c.name HAVING count(s.segment) <> 3;
+ name 
+------
+(0 rows)
+
+:disagree;
+ name 
+------
+(0 rows)
+
+RESET ALL;
+SET optimizer = off;
+:disagree;
+ name 
+------
+(0 rows)
+
+-- SET LOCAL lasts the transaction, on the segments too.
+SET tessera.agg_spill_start = 0.5;
+BEGIN;
+SET LOCAL tessera.agg_spill_start = 0.25;
+SELECT segment, setting FROM tess_segment_settings() WHERE name = 'tessera.agg_spill_start' ORDER BY segment;
+ segment | setting 
+---------+---------
+       0 | 0.25
+       1 | 0.25
+       2 | 0.25
+(3 rows)
+
+COMMIT;
+SELECT segment, setting FROM tess_segment_settings() WHERE name = 'tessera.agg_spill_start' ORDER BY segment;
+ segment | setting 
+---------+---------
+       0 | 0.5
+       1 | 0.5
+       2 | 0.5
+(3 rows)
+
+RESET tessera.agg_spill_start;
+:disagree;
+ name 
+------
+(0 rows)
+
+-- tessera.enable decides the plan.
+CREATE TABLE settings_t (k int, g int) DISTRIBUTED BY (k);
+INSERT INTO settings_t SELECT i, i % 10 FROM generate_series(1, 1000) i;
+ANALYZE settings_t;
+SET tessera.enable = off;
+EXPLAIN (COSTS off) SELECT g, count(*) FROM settings_t GROUP BY g;
+                         QUERY PLAN                         
+------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize HashAggregate
+         Group Key: g
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: g
+               ->  Partial HashAggregate
+                     Group Key: g
+                     ->  Seq Scan on settings_t
+ Optimizer: Postgres-based planner
+(9 rows)
+
+SELECT line FROM tess_plan('SELECT g, count(*) FROM settings_t GROUP BY g') ORDER BY n;
+                                  line                                  
+------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: g
+                     ->  Custom Scan (TessAgg)
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessHeapScan) on settings_t
+(9 rows)
+
