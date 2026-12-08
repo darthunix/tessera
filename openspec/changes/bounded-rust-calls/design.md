@@ -304,9 +304,8 @@ whole as the code changes.
   no test can be sure to reach.
 - **A6. Debug builds only.** `Chunks::check_all`, the check of a key
   set's order, `sort_check_bytes_refs`, the second reading of a
-  Parquet window's bytes (`tess_parquet_bytes`,
-  `tess_parquet_group_bytes`), and the check of a
-  grouping table's bytes in a build with assertions
+  Parquet window's bytes (`tess_parquet_group_bytes`), and the check
+  of a grouping table's bytes in a build with assertions
   (`nodes/agg_group.c`).
 - **A7. Test entry points.** Those of `tessera-parquet-testing`, which
   write a whole file and which only a test module calls.

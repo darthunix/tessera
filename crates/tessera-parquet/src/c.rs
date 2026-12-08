@@ -19,7 +19,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arrow_array::ArrayRef;
-use arrow_array::cast::AsArray;
 
 use datum_arrow::{Comparison, TextBytes, Unit, mask_words};
 
@@ -28,7 +27,6 @@ use crate::column::{ColumnRequest, MappedColumn, map_column};
 use crate::error::{DATA_CORRUPTED, Error, INTERNAL_ERROR, Result};
 use crate::file::{Identity, ParquetFile};
 use crate::reader::{ColumnReader, Window};
-use crate::values::Making;
 
 // The headers of `text` are written as a little-endian machine reads them.
 #[cfg(not(target_endian = "little"))]
@@ -95,12 +93,11 @@ pub struct FileHandle(ParquetFile);
 /// A mapped column, as `TessParquetColumn`.
 pub struct ColumnHandle(MappedColumn);
 
-/// A reader of a column of a group, the window it read last, and what it
-/// keeps of the values it made, as `TessParquetReader`.
+/// A reader of a column of a group and the window it read last, as
+/// `TessParquetReader`.
 pub struct ReaderHandle {
     reader: ColumnReader,
     window: Option<Window>,
-    making: Making,
 }
 
 /// Runs `body`, writing its error or a caught panic into `status`.
@@ -417,8 +414,8 @@ pub unsafe extern "C" fn tess_parquet_column(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ColumnInfo {
     /// Whether its values are `Datum` words of a type passed by value, by
-    /// [`tess_parquet_values`]; text and bytes otherwise, by
-    /// [`tess_parquet_text_size`] and [`tess_parquet_text`].
+    /// `tess_parquet_group_values`; text and bytes otherwise, by
+    /// `tess_parquet_group_text_size` and `tess_parquet_group_text`.
     pub gives_datums: bool,
     /// Whether the file column may hold `NULL`.
     pub nullable: bool,
@@ -500,7 +497,6 @@ pub unsafe extern "C" fn tess_parquet_reader(
                 Box::into_raw(Box::new(ReaderHandle {
                     reader,
                     window: None,
-                    making: Making::new(),
                 })),
             )
         })
@@ -553,54 +549,11 @@ pub unsafe extern "C" fn tess_parquet_read(
                 return Err(broken("a mask of rows held shorter than the window"));
             }
             handle.window = None;
-            handle.making.window_read();
             let window = handle.reader.read(start, len, rows)?;
             held[..window.rows.len()].copy_from_slice(&window.rows);
             put(count, window.array.len())?;
             handle.window = Some(window);
             Ok(())
-        })
-    }
-}
-
-/// Converts the rows of the last window that `asked`, a mask over its rows
-/// held in their order, asks for, into `Datum` words: `values` of at least
-/// the window's held rows, and the bits of those rows in `nulls`, a mask
-/// of as many, whose bits of rows not asked stay as they were. The place
-/// in `values` of a row not asked may be written, as `ReadPlan::read` of
-/// `datum-arrow` says for a type passed by value: with the row's own value
-/// where it converts, and otherwise with a value of no meaning.
-///
-/// # Safety
-///
-/// `reader` must be live; `asked` must point to `asked_words` readable
-/// words, `values` and `nulls` to as many writable words as their lengths
-/// say, initialized by the caller; none of the three may overlap.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tess_parquet_values(
-    reader: *mut ReaderHandle,
-    asked: *const u64,
-    asked_words: usize,
-    values: *mut u64,
-    values_len: usize,
-    nulls: *mut u64,
-    nulls_words: usize,
-    status: *mut Status,
-) -> bool {
-    // SAFETY: as the function's contract says.
-    unsafe {
-        guard(status, false, || {
-            let handle = reader.as_mut().ok_or_else(|| broken("a null reader"))?;
-            let window = handle
-                .window
-                .as_ref()
-                .ok_or_else(|| broken("no window read"))?;
-            let asked = words(asked, asked_words)?;
-            let nulls = words_mut(nulls, nulls_words)?;
-            let values = words_mut(values, values_len)?;
-            handle
-                .making
-                .values(&handle.reader, window, asked, values, nulls)
         })
     }
 }
@@ -825,105 +778,30 @@ pub unsafe extern "C" fn tess_parquet_window_test(
     }
 }
 
-/// Checks the text of the rows `asked` asks of the last window, as the
-/// column's read plan says; writes their bits of `NULL` into `nulls`, as
-/// [`tess_parquet_values`] does, and the bytes of the arena their values
-/// need into `bytes`, for [`tess_parquet_text`].
-///
-/// # Safety
-///
-/// `reader` must be live; `asked` must point to `asked_words` readable
-/// words and `nulls` to `nulls_words` writable ones, initialized by the
-/// caller and not overlapping; `bytes` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tess_parquet_text_size(
-    reader: *mut ReaderHandle,
-    asked: *const u64,
-    asked_words: usize,
-    nulls: *mut u64,
-    nulls_words: usize,
-    bytes: *mut usize,
-    status: *mut Status,
-) -> bool {
-    // SAFETY: as the function's contract says.
-    unsafe {
-        guard(status, false, || {
-            let handle = reader.as_mut().ok_or_else(|| broken("a null reader"))?;
-            handle.making.text = None;
-            let asked = words(asked, asked_words)?;
-            let nulls = words_mut(nulls, nulls_words)?;
-            if bytes.is_null() {
-                return Err(broken("a null output"));
-            }
-            let window = handle
-                .window
-                .as_ref()
-                .ok_or_else(|| broken("no window read"))?;
-            let size = handle
-                .making
-                .text_size(&handle.reader, window, asked, nulls)?;
-            put(bytes, size)
-        })
-    }
-}
-
-/// Writes the text [`tess_parquet_text_size`] checked into `arena`, of
-/// `arena_len` bytes aligned to 4, each value a `text` with its header
-/// (one byte for a value of up to 126 bytes, four aligned bytes
-/// otherwise, little-endian), and its `Datum`, the value's address, into
-/// `values`, of at least the window's held rows; the places of the other
-/// rows are left as they were.
-///
-/// # Safety
-///
-/// `reader` must be live; `arena` must point to `arena_len` writable bytes
-/// aligned to 4; `values` to `values_len` writable words, initialized by
-/// the caller; the two may not overlap.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tess_parquet_text(
-    reader: *mut ReaderHandle,
-    arena: *mut u8,
-    arena_len: usize,
-    values: *mut u64,
-    values_len: usize,
-    status: *mut Status,
-) -> bool {
-    // SAFETY: as the function's contract says.
-    unsafe {
-        guard(status, false, || {
-            let handle = reader.as_mut().ok_or_else(|| broken("a null reader"))?;
-            let values = words_mut(values, values_len)?;
-            // SAFETY: the window the text was sized for is held, since a
-            // read drops the sized text; the caller gives the arena.
-            handle.making.text(arena, arena_len, values)
-        })
-    }
-}
-
-/// Where a window's bytes form goes, as `TessParquetBytes`: the caller's
-/// arrays of `len` entries, a row of the window each, and what the call
-/// writes of the window's dictionary.
+/// Where the bytes form of the rows asked of a window goes, as
+/// `TessParquetBytes`: the caller's arrays of `len` entries, a row asked
+/// each, and what the call writes of the window's dictionary.
 #[repr(C)]
 pub struct BytesOut {
     /// A pointer a row, to the first of its bytes.
     pub data: *mut *const u8,
     /// A count of bytes a row.
     pub lengths: *mut u32,
-    /// An index a row in the window's dictionary, written where the window
-    /// has one; may be null for a window without one.
+    /// An index a row in the window's dictionary, 0 for a plain window.
     pub indexes: *mut i32,
-    /// The entries of each array: at least the window's rows.
+    /// The entries of each array: at least the rows asked.
     pub len: usize,
     /// The window's count of dictionary values, 0 for a plain window.
     pub nvalues: u32,
-    /// The reader's number of the window's array of dictionary values, 1
-    /// first and anew for each other array; 0 for a plain window.
+    /// The group's number of the window's array of dictionary values, 1
+    /// first in each group and anew for each other array; 0 for a plain
+    /// window.
     pub number: u64,
 }
 
 /// A reference to a window's Arrow array, as `TessParquetHold`, which keeps
-/// the buffers that the pointers of [`tess_parquet_bytes`] name until it is
-/// freed.
+/// the buffers that the pointers of `tess_parquet_group_bytes` name until
+/// it is freed.
 pub struct HoldHandle(#[allow(dead_code)] ArrayRef);
 
 thread_local! {
@@ -945,111 +823,23 @@ impl Drop for HoldHandle {
     }
 }
 
-/// Gives the rows `asked` asks of the last window in the bytes form, as
-/// the column's read plan checks them (`22021`, `22001`, `54000` at the
-/// first row that fails, and no row not asked): into `out`'s arrays, for
-/// each row not `NULL`, the place of its bytes in the window's buffers
-/// and their count and, for a window read through a dictionary, its
-/// index; the rows' bits of `NULL` set or cleared in `nulls` as
-/// [`tess_parquet_values`] does; and the window's count of dictionary
-/// values and the reader's number of its values array, 0 and 0 for a
-/// plain window. Into `hold`, a new reference to the window's array that
-/// keeps those bytes where they are, whatever the reader reads after,
-/// until [`tess_parquet_hold_free`] frees it. On a failure no output is
-/// written and no reference is made.
-///
-/// # Safety
-///
-/// `reader` must be live; `asked` must point to `asked_words` readable
-/// words and `nulls` to `nulls_words` writable ones, initialized by the
-/// caller and not overlapping; `out` must point to a `BytesOut` whose
-/// arrays and `len` the caller set, and whose arrays point to `len`
-/// writable entries each that the caller initialized, `indexes` too
-/// unless it is null; its `nvalues` and `number` may be uninitialized;
-/// `hold` must be writable; none of `asked`, `nulls`, `out` and its three
-/// arrays may overlap another.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tess_parquet_bytes(
-    reader: *mut ReaderHandle,
-    asked: *const u64,
-    asked_words: usize,
-    nulls: *mut u64,
-    nulls_words: usize,
-    out: *mut BytesOut,
-    hold: *mut *mut HoldHandle,
-    status: *mut Status,
-) -> bool {
-    // SAFETY: as the function's contract says.
-    unsafe {
-        guard(status, false, || {
-            let handle = reader.as_mut().ok_or_else(|| broken("a null reader"))?;
-            let asked = words(asked, asked_words)?;
-            let nulls = words_mut(nulls, nulls_words)?;
-            if out.is_null() || hold.is_null() {
-                return Err(broken("a null output"));
-            }
-            // The fields the caller set, read without a reference to the
-            // structure, whose outputs may be uninitialized.
-            let out_data = std::ptr::addr_of!((*out).data).read();
-            let out_lengths = std::ptr::addr_of!((*out).lengths).read();
-            let out_indexes = std::ptr::addr_of!((*out).indexes).read();
-            let out_len = std::ptr::addr_of!((*out).len).read();
-            if out_data.is_null() || out_lengths.is_null() {
-                return Err(broken("a null output"));
-            }
-            let window = handle
-                .window
-                .as_ref()
-                .ok_or_else(|| broken("no window read"))?;
-            let len = window.array.len();
-            if out_len < len {
-                return Err(broken("outputs shorter than the window"));
-            }
-            let dictionary = window.array.as_any_dictionary_opt().is_some();
-            if dictionary && out_indexes.is_null() {
-                return Err(broken("a null output of indexes for a dictionary"));
-            }
-            // SAFETY: the caller gives `len` initialized, writable entries
-            // at each.
-            let data = std::slice::from_raw_parts_mut(out_data, len);
-            let lengths = std::slice::from_raw_parts_mut(out_lengths, len);
-            let indexes = dictionary.then(|| std::slice::from_raw_parts_mut(out_indexes, len));
-            let (nvalues, number) = handle.making.bytes(
-                &handle.reader,
-                window,
-                asked,
-                nulls,
-                data,
-                lengths,
-                indexes,
-            )?;
-            std::ptr::addr_of_mut!((*out).nvalues).write(nvalues);
-            std::ptr::addr_of_mut!((*out).number).write(number);
-            put(
-                hold,
-                Box::into_raw(Box::new(HoldHandle::new(Arc::clone(&window.array)))),
-            )
-        })
-    }
-}
-
-/// Frees a reference of [`tess_parquet_bytes`]; the pointers it kept
+/// Frees a reference of `tess_parquet_group_bytes`; the pointers it kept
 /// valid may be dangling after.
 ///
 /// # Safety
 ///
-/// `hold` must be null or a reference of [`tess_parquet_bytes`] not yet
-/// freed.
+/// `hold` must be null or a reference of `tess_parquet_group_bytes` not
+/// yet freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_parquet_hold_free(hold: *mut HoldHandle) {
     if !hold.is_null() {
-        // SAFETY: a reference of `tess_parquet_bytes`, freed once.
+        // SAFETY: a reference of `tess_parquet_group_bytes`, freed once.
         drop(unsafe { Box::from_raw(hold) });
     }
 }
 
-/// The references of [`tess_parquet_bytes`] that the calling thread made
-/// and has not freed, for the tests of their lifetime: a count of the
+/// The references of `tess_parquet_group_bytes` that the calling thread
+/// made and has not freed, for the tests of their lifetime: a count of the
 /// thread, since a PostgreSQL backend is one, so that tests on other
 /// threads do not move it.
 #[unsafe(no_mangle)]

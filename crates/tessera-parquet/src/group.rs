@@ -262,6 +262,13 @@ impl GroupReader {
         Ok(())
     }
 
+    /// What the column `column` keeps of the values it made, for the tests
+    /// of the C entries.
+    #[cfg(test)]
+    pub(crate) fn making(&mut self, column: usize) -> &mut Making {
+        &mut self.slots[column].making
+    }
+
     /// Leaves the reader aimed at no group, as a call that failed does:
     /// for the C entries, after a panic they caught.
     pub(crate) fn fail(&mut self) {

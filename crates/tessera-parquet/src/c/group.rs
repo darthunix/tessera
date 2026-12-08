@@ -6,7 +6,7 @@ use crate::error::Result;
 use crate::group::{BytesRows, GroupReader, Places, Rows};
 
 /// The reading of a file's groups of rows, as `TessParquetGroup`.
-pub struct GroupHandle(GroupReader);
+pub struct GroupHandle(pub(super) GroupReader);
 
 /// The rows a call asks of a window, as `TessParquetRows`.
 #[repr(C)]
@@ -356,4 +356,4 @@ pub unsafe extern "C" fn tess_parquet_group_test_forget(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -591,3 +591,380 @@ fn asks_of_a_window_held_take_no_memory() {
     let making = &group.slots[0].making;
     assert_eq!((making.windows_checked, making.values_checked), (0, 0));
 }
+
+/// A reader of the one column `s` of the file at `path`, read as
+/// `request` says, windows of `window` rows, aimed at the file's first
+/// group.
+fn one_column(path: &Path, request: &ColumnRequest<'_>, window: usize) -> GroupReader {
+    let file = ParquetFile::open(path).unwrap();
+    let columns = [map_column(&file, request).unwrap()];
+    let mut group = GroupReader::new(&file, &columns, window).unwrap();
+    group.start(0, None).unwrap();
+    group
+}
+
+/// What the bytes form of column 0 gave for the rows `need` asks of the
+/// window of `len` rows from `window`: of each row, its bytes and index
+/// where it is asked and not `NULL`; the count of values and the number.
+type Seen = (Vec<Option<(Vec<u8>, i32)>>, u32, u64);
+
+fn bytes_of(group: &mut GroupReader, window: usize, len: usize, need: &[u64]) -> Result<Seen> {
+    let mut isnull = vec![true; len];
+    let mut data = vec![std::ptr::null(); len];
+    let (mut lengths, mut indexes) = (vec![0u32; len], vec![0i32; len]);
+    let out = BytesRows {
+        isnull: &mut isnull,
+        data: &mut data,
+        lengths: &mut lengths,
+        indexes: &mut indexes,
+    };
+    let given = group.bytes(0, &run(window, len, 0, len, need), out)?;
+    let seen = (0..len)
+        .map(|i| {
+            // SAFETY: the bytes of the window's array, which `given` keeps.
+            (!isnull[i]).then(|| unsafe {
+                let value = std::slice::from_raw_parts(data[i], lengths[i] as usize);
+                (value.to_vec(), indexes[i])
+            })
+        })
+        .collect();
+    Ok((seen, given.nvalues, given.number))
+}
+
+fn strings_file(path: &Path, strings: Vec<Option<Vec<u8>>>, dictionary: bool) {
+    let rows = strings.len();
+    let column = Column::new("s", testing::Values::Bytes(strings));
+    testing::write(path, &[column], rows, dictionary).unwrap();
+}
+
+/// Text into an arena, plain and through a dictionary: short headers and
+/// long ones, aligned, at the edge of a short header and past it, an
+/// empty value and a `NULL`; a value that is not UTF-8 fails at its place
+/// asked; an arena shorter than its size or not aligned is refused.
+#[test]
+fn text_into_an_arena_with_short_and_long_headers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    let strings: Vec<Option<Vec<u8>>> = vec![
+        Some(b"short".to_vec()),
+        None,
+        Some(vec![b'x'; 300]),
+        Some(Vec::new()),
+        Some(vec![b'y'; 126]),
+        Some(vec![b'z'; 127]),
+        Some(b"\xff".to_vec()),
+    ];
+    let all = [u64::MAX];
+    for dictionary in [false, true] {
+        strings_file(&path, strings.clone(), dictionary);
+        let mut group = one_column(&path, &request("s", oid::TEXT), 7);
+        let mut isnull = [false; 7];
+        let error = group
+            .text_size(0, &run(0, 7, 0, 7, &all), &mut isnull)
+            .unwrap_err();
+        assert_eq!((error.sqlstate(), error.row()), ("22021", Some(6)));
+        let rows = run(0, 7, 0, 6, &all);
+        let mut size = |group: &mut GroupReader| {
+            group.start(0, None).unwrap();
+            group.text_size(0, &rows, &mut isnull).unwrap().0
+        };
+        let bytes = size(&mut group);
+        let mut space = arena(bytes + 4);
+        let mut values = [9u64; 7];
+        // SAFETY: an arena of the size asked, apart from the values.
+        unsafe { group.text(0, space.as_mut_ptr().cast(), bytes, &mut values) }.unwrap();
+        for (row, &value) in values[..6].iter().enumerate() {
+            match &strings[row] {
+                None => assert_eq!(value, 0, "row {row}"),
+                Some(expected) => {
+                    // SAFETY: a value the call just wrote into the arena.
+                    assert_eq!(unsafe { text_of(value) }, *expected, "row {row}");
+                    if expected.len() > 126 {
+                        assert_eq!(value % 4, 0, "a long header aligned");
+                    }
+                }
+            }
+        }
+        assert_eq!(values[6], 9, "a row not asked is left");
+        size(&mut group);
+        // SAFETY: as above, the length given short.
+        let short = unsafe { group.text(0, space.as_mut_ptr().cast(), bytes - 1, &mut values) };
+        assert_eq!(sqlstate(short), "XX000");
+        size(&mut group);
+        let unaligned = space.as_mut_ptr().cast::<u8>().wrapping_add(1);
+        // SAFETY: as above, the arena moved by a byte inside its space.
+        let unaligned = unsafe { group.text(0, unaligned, bytes, &mut values) };
+        assert_eq!(sqlstate(unaligned), "XX000");
+    }
+}
+
+/// A value out of its type's range fails at its place asked, and leaves
+/// the outputs as they were.
+#[test]
+fn a_value_out_of_range_leaves_the_outputs_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    let seconds = Column::int64("s", &[946_684_800, i64::MAX]);
+    testing::write(&path, &[seconds], 2, false).unwrap();
+    let timestamp = ColumnRequest {
+        unit: Some(datum_arrow::Unit::Seconds),
+        ..request("s", oid::TIMESTAMP)
+    };
+    let mut group = one_column(&path, &timestamp, 2);
+    let places = [1u16, 0];
+    let need = [0b11];
+    let rows = Rows {
+        window: 0,
+        len: 2,
+        places: Places::Each(&places),
+        need: &need,
+    };
+    let (mut values, mut isnull) = ([7u64; 2], [true; 2]);
+    let error = group
+        .values(0, &rows, &mut values, &mut isnull)
+        .unwrap_err();
+    assert_eq!((error.sqlstate(), error.row()), ("22008", Some(0)));
+    assert_eq!((values, isnull), ([7; 2], [true; 2]));
+}
+
+/// One values array, one number: the windows of a chunk read forward and
+/// the asks of one window give the same number, 1 the first, its values
+/// checked once; a window read behind them, decoded anew, a greater one,
+/// checked again; the window after it yet a greater one.
+#[test]
+fn a_number_kept_for_one_values_array_and_new_for_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("k.parquet");
+    let strings = (0..200).map(|r| Some(vec![b'a' + (r % 7) as u8])).collect();
+    strings_file(&path, strings, true);
+    let mut group = one_column(&path, &request("s", oid::TEXT), 20);
+    let need = [(1u64 << 20) - 1];
+    let number_of = |group: &mut GroupReader, window: usize| {
+        let (_, nvalues, number) = bytes_of(group, window, 20, &need).unwrap();
+        assert_eq!(nvalues, 7);
+        let (_, _, again) = bytes_of(group, window, 20, &need).unwrap();
+        assert_eq!(again, number, "two asks of one window");
+        number
+    };
+    let checked = |group: &GroupReader| group.slots[0].making.values_checked;
+    let forward = [0, 20, 40].map(|window| number_of(&mut group, window));
+    assert_eq!(forward, [1; 3], "one array, one number");
+    assert_eq!(checked(&group), 7, "one array, checked once");
+    let behind = number_of(&mut group, 0);
+    assert!(behind > forward[0]);
+    assert_eq!(checked(&group), 14, "a new number, checked again");
+    let after = number_of(&mut group, 60);
+    assert!(after > behind);
+    assert_eq!(checked(&group), 21);
+}
+
+/// Past the last number of a group the call fails, its outputs as they
+/// were.
+#[test]
+fn no_number_past_the_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("l.parquet");
+    let strings = (0..7).map(|r| Some(vec![b'a' + r % 3])).collect();
+    strings_file(&path, strings, true);
+    let mut group = one_column(&path, &request("s", oid::TEXT), 7);
+    group.slots[0].making.numbers = u64::MAX - 1;
+    let need = [0b111_1111];
+    assert_eq!(bytes_of(&mut group, 0, 7, &need).unwrap().2, u64::MAX);
+    group.forget(0).unwrap();
+    let mut isnull = [true; 7];
+    let mut data = [std::ptr::null(); 7];
+    let (mut lengths, mut indexes) = ([9u32; 7], [-1i32; 7]);
+    let out = BytesRows {
+        isnull: &mut isnull,
+        data: &mut data,
+        lengths: &mut lengths,
+        indexes: &mut indexes,
+    };
+    assert_eq!(
+        sqlstate(group.bytes(0, &run(0, 7, 0, 7, &need), out)),
+        "XX000"
+    );
+    assert!(isnull == [true; 7] && data.iter().all(|p| p.is_null()));
+    assert_eq!((lengths, indexes), ([9; 7], [-1; 7]));
+}
+
+/// A row the cheaper check cannot give, here a value past the two bytes a
+/// test lets it give, sends its window to the read row by row, plain and
+/// through a dictionary: the rows as the cheaper check gives them where
+/// it can, the long value among them.
+#[test]
+fn a_row_the_cheaper_check_cannot_give_is_read_row_by_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("m.parquet");
+    let strings: Vec<Option<Vec<u8>>> = vec![
+        Some(b"ab".to_vec()),
+        None,
+        Some(b"abc".to_vec()),
+        Some(Vec::new()),
+    ];
+    let need = [0b1111];
+    for dictionary in [false, true] {
+        strings_file(&path, strings.clone(), dictionary);
+        let mut fast = one_column(&path, &request("s", oid::TEXT), 4);
+        let mut short = one_column(&path, &request("s", oid::TEXT), 4);
+        short.slots[0].making.max_fast = 2;
+        let got = bytes_of(&mut short, 0, 4, &need).unwrap();
+        let fast_got = bytes_of(&mut fast, 0, 4, &need).unwrap();
+        assert_eq!(got, fast_got, "dictionary {dictionary}");
+        assert_eq!(got.0[2].as_ref().map(|(b, _)| &b[..]), Some(&b"abc"[..]));
+        assert_eq!(got.1 > 0, dictionary, "through the dictionary's slots");
+    }
+}
+
+/// A cheaper check that disagrees with the plan, here a plain window taken
+/// as passing although a value is not UTF-8, fails the call in a debug
+/// build before any output is written.
+#[test]
+#[cfg(debug_assertions)]
+fn a_cheaper_check_that_disagrees_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.parquet");
+    strings_file(
+        &path,
+        vec![Some(b"a".to_vec()), Some(b"\xff".to_vec())],
+        false,
+    );
+    let mut group = one_column(&path, &request("s", oid::TEXT), 2);
+    // The first row alone, which reads the window.
+    bytes_of(&mut group, 0, 2, &[0b01]).unwrap();
+    group.slots[0].making.window_passes = Some(true);
+    let mut isnull = [true; 2];
+    let mut data = [std::ptr::null(); 2];
+    let (mut lengths, mut indexes) = ([9u32; 2], [-1i32; 2]);
+    let out = BytesRows {
+        isnull: &mut isnull,
+        data: &mut data,
+        lengths: &mut lengths,
+        indexes: &mut indexes,
+    };
+    assert_eq!(
+        sqlstate(group.bytes(0, &run(0, 2, 0, 2, &[0b11]), out)),
+        "XX000"
+    );
+    assert!(isnull == [true; 2] && data.iter().all(|p| p.is_null()));
+    assert_eq!((lengths, indexes), ([9; 2], [-1; 2]));
+}
+
+/// Through a dictionary, the values array is checked whole once for the
+/// chunk, and the windows after take their rows' bytes without a check;
+/// a dictionary with a value that is not UTF-8 sends its windows to the
+/// read row by row, which fails a window only where a row asked names the
+/// value, at the first such row. A plain window is checked value by value
+/// once, however many asks it gets.
+#[test]
+fn a_dictionary_checked_once_and_a_window_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let all = [(1u64 << 20) - 1];
+    for bad in [false, true] {
+        // Rows of "a" and "b", then "c" from row 40, and at row 50 bytes
+        // that are not UTF-8 where the dictionary has them.
+        let strings = (0..60)
+            .map(|r| {
+                Some(match r {
+                    50 if bad => b"\xff".to_vec(),
+                    r if r >= 40 => b"c".to_vec(),
+                    r => vec![b'a' + (r % 2) as u8],
+                })
+            })
+            .collect();
+        let path = dir.path().join(format!("d{bad}.parquet"));
+        strings_file(&path, strings, true);
+        let mut group = one_column(&path, &request("s", oid::TEXT), 20);
+        let nvalues = if bad { 4 } else { 3 };
+        assert!(bytes_of(&mut group, 0, 20, &all).is_ok());
+        let making = &group.slots[0].making;
+        assert_eq!(making.values_checked, nvalues, "the whole dictionary");
+        assert_eq!(making.dictionary_passes, Some(!bad));
+        assert!(bytes_of(&mut group, 20, 20, &all).is_ok());
+        // Row 10 of this window, the group's row 50, left out: no error.
+        let without = [all[0] & !(1 << 10)];
+        assert!(bytes_of(&mut group, 40, 20, &without).is_ok());
+        let making = &group.slots[0].making;
+        assert_eq!(making.values_checked, nvalues, "checked once");
+        let result = bytes_of(&mut group, 40, 20, &all).map(|_| ());
+        if bad {
+            let error = result.unwrap_err();
+            assert_eq!((error.sqlstate(), error.row()), ("22021", Some(10)));
+        } else {
+            result.unwrap();
+        }
+    }
+    // Plain: each window passes once, however many asks.
+    let path = dir.path().join("p.parquet");
+    let strings = (0..60).map(|r| Some(vec![b'a' + (r % 5) as u8])).collect();
+    strings_file(&path, strings, false);
+    let mut group = one_column(&path, &request("s", oid::TEXT), 20);
+    for window in [0, 20] {
+        for _ in 0..3 {
+            assert!(bytes_of(&mut group, window, 20, &all).is_ok());
+        }
+    }
+    assert_eq!(
+        group.slots[0].making.windows_checked, 2,
+        "one check a window"
+    );
+}
+
+/// A dictionary of more values than a word of a mask counts is read whole
+/// and passes: the mask over its values asks each of them, and none past.
+#[test]
+fn a_dictionary_of_more_than_a_word_passes_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("w.parquet");
+    let strings = (0..100)
+        .map(|r| Some(format!("v{r}").into_bytes()))
+        .collect();
+    strings_file(&path, strings, true);
+    let mut group = one_column(&path, &request("s", oid::TEXT), 128);
+    let (_, nvalues, _) = bytes_of(&mut group, 0, 64, &[u64::MAX]).unwrap();
+    assert_eq!(nvalues, 100);
+    assert_eq!(group.slots[0].making.dictionary_passes, Some(true));
+}
+
+/// A column's arrays serve windows of other sizes, longer and shorter in
+/// either order, and an ask of part of a shorter window after a longer one
+/// leaves the outputs of the rows it does not ask.
+#[test]
+fn the_mask_of_nulls_kept_for_windows_of_other_sizes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    let data: Vec<Option<i32>> = (0..200).map(|i| (i % 7 != 3).then_some(i)).collect();
+    let column = Column::new("s", testing::Values::Int32(data.clone()));
+    testing::write(&path, &[column], 200, false).unwrap();
+    let int8 = request("s", oid::INT8);
+    let expected = |row: usize| data[row].map(|v| v as u64);
+    for lens in [[130usize, 70], [70, 130]] {
+        let mut group = one_column(&path, &int8, 200);
+        let mut window = 0;
+        for len in lens {
+            let need = vec![u64::MAX; mask_words(len)];
+            let (mut values, mut isnull) = (vec![7u64; len], vec![false; len]);
+            let rows = run(window, len, 0, len, &need);
+            group.values(0, &rows, &mut values, &mut isnull).unwrap();
+            for row in 0..len {
+                let got = (!isnull[row]).then_some(values[row]);
+                assert_eq!(got, expected(window + row), "row {}", window + row);
+            }
+            window += len;
+        }
+    }
+    let mut group = one_column(&path, &int8, 200);
+    let need = [u64::MAX; 3];
+    let (mut values, mut isnull) = (vec![7u64; 130], vec![true; 130]);
+    let rows = run(0, 130, 0, 130, &need);
+    group.values(0, &rows, &mut values, &mut isnull).unwrap();
+    let (mut values, mut isnull) = (vec![7u64; 70], vec![true; 70]);
+    let part = [u64::MAX, 0];
+    let rows = run(130, 70, 0, 70, &part);
+    group.values(0, &rows, &mut values, &mut isnull).unwrap();
+    for row in 0..64 {
+        let got = (!isnull[row]).then_some(values[row]);
+        assert_eq!(got, expected(130 + row), "row {}", 130 + row);
+    }
+    assert!(values[64..].iter().all(|&v| v == 7) && isnull[64..].iter().all(|&n| n));
+}
