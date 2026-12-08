@@ -661,22 +661,39 @@ impl GroupReader {
         if window_words > wanted.len() {
             return Err(broken("a window past the reader's"));
         }
-        let mut any = false;
-        for i in 0..n {
-            if rows.need[i / 64] >> (i % 64) & 1 == 0 {
-                continue;
+        let wanted = &mut wanted[..window_words];
+        // A run of rows all needed, a dense batch's, is set by words; other
+        // rows a row at a time.
+        let run = match rows.places {
+            Places::Run { first, n } if all_set(rows.need, n) => Some(first),
+            _ => None,
+        };
+        if let Some(first) = run {
+            if n == 0 {
+                return Ok(None);
             }
-            let at = rows.places.at(i);
-            if at >= rows.len {
+            if first.checked_add(n).is_none_or(|end| end > rows.len) {
                 return Err(broken("a row asked past its window"));
             }
-            wanted[at / 64] |= 1 << (at % 64);
-            any = true;
+            set_bits(wanted, first, first + n);
+        } else {
+            let mut any = false;
+            for i in 0..n {
+                if rows.need[i / 64] >> (i % 64) & 1 == 0 {
+                    continue;
+                }
+                let at = rows.places.at(i);
+                if at >= rows.len {
+                    return Err(broken("a row asked past its window"));
+                }
+                wanted[at / 64] |= 1 << (at % 64);
+                any = true;
+            }
+            if !any {
+                return Ok(None);
+            }
         }
-        if !any {
-            return Ok(None);
-        }
-        let wanted = &wanted[..window_words];
+        let wanted = &*wanted;
         let held = slot.held.as_ref().is_some_and(|held| {
             held.start == rows.window
                 && held.window.rows.len() >= window_words
@@ -714,6 +731,14 @@ impl GroupReader {
                     "Parquet column holds fewer rows than its group",
                 ));
             }
+            // A place among the rows held is a row's own only for a row held.
+            if wanted
+                .iter()
+                .enumerate()
+                .any(|(w, want)| want & !window.rows.get(w).copied().unwrap_or(0) != 0)
+            {
+                return Err(broken("a row asked that the selection does not hold"));
+            }
             let mut before = Vec::with_capacity(window.rows.len());
             let mut sum = 0u32;
             for word in &window.rows {
@@ -745,6 +770,15 @@ impl GroupReader {
             held.before[at / 64] as usize
                 + (held.window.rows[at / 64] & ((1u64 << (at % 64)) - 1)).count_ones() as usize
         };
+        if let Some(at) = run {
+            // Every row of the run is held, so their places follow the
+            // first's.
+            let first = place(at);
+            set_bits(&mut work.asked[..words], first, first + n);
+            work.order.extend((first..first + n).map(|p| p as u32));
+            work.dense = Some(first);
+            return Ok(Some(read));
+        }
         for i in 0..n {
             if rows.need[i / 64] >> (i % 64) & 1 == 0 {
                 work.order.push(SKIP);
@@ -803,6 +837,25 @@ fn among_asked(error: Error, order: &[u32]) -> Error {
 
 /// The rows a window holds and the words of a mask over them, one at
 /// least.
+/// Whether the first `n` bits of `mask`, of at least as many words as
+/// they take, are all set.
+fn all_set(mask: &[u64], n: usize) -> bool {
+    let full = n / 64;
+    mask[..full].iter().all(|&w| w == u64::MAX)
+        && (n.is_multiple_of(64) || mask[full] | u64::MAX << (n % 64) == u64::MAX)
+}
+
+/// Sets the bits `from..to` of `mask`.
+fn set_bits(mask: &mut [u64], from: usize, to: usize) {
+    let mut at = from;
+    while at < to {
+        let (w, low) = (at / 64, at % 64);
+        let high = (to - w * 64).min(64);
+        mask[w] |= (u64::MAX >> (64 - (high - low))) << low;
+        at = w * 64 + high;
+    }
+}
+
 fn held_size(held: &Held) -> (usize, usize) {
     let count = held.window.array.len();
     (count, mask_words(count).max(1))

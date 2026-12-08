@@ -519,6 +519,16 @@ against a read row by row, keeps the reading right whoever changes it.
     group's work arrays: the dense batch read straight into the batch's
     arrays, which stops the work first, as "A column of a batch's rows"
     says.
+  - Way A2, written after the first pair of stage 1: Q3 took 1.66 of
+    its base's cycles and 1.98 of its instructions, Q4 1.65, Q7 1.96,
+    and a profile of Q3 put 45 per cent of its samples in the group's
+    ask, which walks the rows asked twice, a row at a time, some 100
+    instructions a row. The cause named: the places of a run of rows
+    all needed are found row by row. The way: such a run is set in the
+    masks by words, its first row's place found once and the rest
+    following it; the rows asked are checked held by words after a
+    read. Expected: Q3, Q4 and Q7 within 2 per cent of their base's
+    cycles, the queries whose places are not a run as before.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 
