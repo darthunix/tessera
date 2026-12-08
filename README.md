@@ -28,8 +28,8 @@ PostgreSQL 18, 19 and master, on Linux x86-64 and macOS arm64.
   of plan nodes, batch functions and data sources. Tessera's own nodes
   and its Parquet support are modules over its public C API, and yours
   can be too.
-- **Beyond PostgreSQL.** A port to Greengage is in progress: an MPP
-  fork of PostgreSQL, where a cluster of servers runs one query
+- **Beyond PostgreSQL.** Tessera builds on Greengage 7, experimentally:
+  an MPP fork of PostgreSQL, where a cluster of servers runs one query
   together.
 
 ## See it
@@ -304,12 +304,14 @@ To write your own, start with the [bridge](docs/bridge.md) and
 [nodes](docs/nodes.md), [hash table](docs/table.md),
 [spill](docs/spill.md), [costs](docs/costs.md).
 
-**Greengage.** Greengage 7 is an MPP fork of PostgreSQL 12. The custom
-scan support that Tessera's nodes need is merged into Greengage
-([#691](https://github.com/GreengageDB/greengage/pull/691)); its
-append-optimized tables wait for public scan methods
-([#695](https://github.com/GreengageDB/greengage/pull/695)). The port
-is not in this repository yet.
+**Greengage.** Greengage 7 is an MPP fork of PostgreSQL 12. Tessera
+builds against its 7.x branch, which has the custom scans with children
+([#691](https://github.com/GreengageDB/greengage/pull/691)) and the
+scan of append-optimized tables
+([#695](https://github.com/GreengageDB/greengage/pull/695)) that its
+nodes need. The port is experimental: GPORCA's plans get no Tessera
+nodes. [Greengage](docs/greengage.md) shows how to build, load and test
+it.
 
 ## Contributing
 
