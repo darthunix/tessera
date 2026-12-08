@@ -1,7 +1,9 @@
 //! Per-call counter statistics from the raw block readings of one or more
 //! processes per side, and the project limits. No time is read anywhere:
 //! instructions decide, cycles warn and fail only for clear slowdowns of
-//! long operations that run in a single mode on both sides.
+//! long operations that run in a single mode on both sides. On a machine
+//! whose cores are of several kinds, an operation whose cycles come from
+//! the slower kinds is marked to be measured again.
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -104,6 +106,9 @@ pub struct Process {
     pub branch_misses: f64,
     pub branches: f64,
     pub cpus: BTreeSet<usize>,
+    /// The CPU each block started and ended on, block by block; empty when
+    /// the runner did not record them.
+    pub block_cpus: Vec<[usize; 2]>,
     pub retries: u32,
     pub zero_blocks: usize,
 }
@@ -130,6 +135,15 @@ pub struct Side {
     pub cpus: BTreeSet<usize>,
     pub retries: u32,
     pub zero_blocks: usize,
+    /// Blocks of the side, over all of its processes.
+    pub blocks: usize,
+    /// Blocks that did not start and end on the fastest cores, on a machine
+    /// whose cores are of several kinds; 0 elsewhere, and when a process did
+    /// not record the cores of its blocks.
+    pub off_fastest: usize,
+    /// The median cycles of the blocks that started and ended on the fastest
+    /// cores; `None` when none did, or when the machine has one kind.
+    pub fastest_median: Option<f64>,
 }
 
 impl Side {
@@ -138,6 +152,17 @@ impl Side {
     }
     pub fn bistable(&self) -> bool {
         self.modes > MODES_LIMIT && (self.modes - 1.) * self.cycles_min > MODES_CYCLES
+    }
+    /// The blocks off the fastest cores move the median past the warning
+    /// threshold, or none ran on them. A slower kind of core takes more
+    /// cycles for the same work, so the side's cycles are not the code's,
+    /// and the operation is measured again. A few such blocks, which leave
+    /// the median where the fastest cores put it, are no reason.
+    pub fn off_fastest_cores(&self) -> bool {
+        self.off_fastest > 0
+            && self
+                .fastest_median
+                .is_none_or(|fastest| grew(self.cycles_median, fastest, self))
     }
 }
 
@@ -260,6 +285,7 @@ fn process(record: &Record) -> Result<Process> {
         branch_misses: median(&branch_misses),
         branches: median(&branches),
         cpus: record.cpus.iter().flatten().copied().collect(),
+        block_cpus: record.cpus.clone(),
         retries: record.retries,
         zero_blocks,
     })
@@ -330,8 +356,10 @@ pub fn load(path: &Path, expected: &BTreeSet<String>) -> Result<Run> {
 
 /// Combine the processes of one side: instructions must agree across them,
 /// cycles are compared by their minimum, and disagreeing process medians or
-/// blocks mark the operation as bistable.
-pub fn aggregate(runs: &[Run]) -> Result<Aggregate> {
+/// blocks mark the operation as bistable. `fastest` names the CPUs of the
+/// fastest kind of core on a machine of several kinds, `None` on a machine
+/// of one: the blocks off them are counted.
+pub fn aggregate(runs: &[Run], fastest: Option<&BTreeSet<usize>>) -> Result<Aggregate> {
     ensure!(!runs.is_empty(), "no processes measured");
     let names: Vec<_> = runs[0].keys().collect();
     ensure!(
@@ -355,6 +383,22 @@ pub fn aggregate(runs: &[Run]) -> Result<Aggregate> {
             .flat_map(|p| p.cycles.iter().copied())
             .collect();
         let process_medians: Vec<_> = processes.iter().map(|p| median(&p.cycles)).collect();
+        // The cycles of the blocks that started and ended on the fastest
+        // cores, when every process recorded where each block ran.
+        let on_fastest: Option<Vec<f64>> = fastest
+            .filter(|_| {
+                processes
+                    .iter()
+                    .all(|p| p.block_cpus.len() == p.cycles.len())
+            })
+            .map(|fastest| {
+                processes
+                    .iter()
+                    .flat_map(|p| p.cycles.iter().zip(&p.block_cpus))
+                    .filter(|(_, [start, end])| fastest.contains(start) && fastest.contains(end))
+                    .map(|(cycles, _)| *cycles)
+                    .collect()
+            });
         let within = processes
             .iter()
             .map(|p| ratio(&p.cycles))
@@ -382,6 +426,11 @@ pub fn aggregate(runs: &[Run]) -> Result<Aggregate> {
                 .collect(),
             retries: processes.iter().map(|p| p.retries).sum(),
             zero_blocks: processes.iter().map(|p| p.zero_blocks).sum(),
+            blocks: all_cycles.len(),
+            off_fastest: on_fastest
+                .as_ref()
+                .map_or(0, |on| all_cycles.len() - on.len()),
+            fastest_median: on_fastest.filter(|on| !on.is_empty()).map(|on| median(&on)),
         };
         aggregate.insert(
             name.clone(),
@@ -408,7 +457,8 @@ fn rows(group: &str) -> Option<f64> {
         .filter(|&rows: &f64| rows > 0.)
 }
 
-fn cores(cpus: &BTreeSet<usize>) -> String {
+/// CPU numbers as a list, for the report.
+pub fn cores(cpus: &BTreeSet<usize>) -> String {
     cpus.iter()
         .map(usize::to_string)
         .collect::<Vec<_>>()
@@ -425,7 +475,7 @@ pub fn print(out: &mut impl Write, sides: &[Aggregate; 2]) -> Result<Status> {
     );
     writeln!(
         out,
-        "Per call over {BLOCKS} blocks per process. FAIL: instructions +{:.0}%, or minimum cycles +{:.0}% on operations of at least {:.0} cycles. WARNING: minimum cycles +{:.0}% (or +{:.0} cycles below {:.0}). Cycle verdicts need the median to grow past the warning threshold too. MODES: process medians or blocks differ by more than {:.2}x and {:.0} cycles. UNSTABLE: zero readings or instructions disagreeing beyond {:.1}%.",
+        "Per call over {BLOCKS} blocks per process. FAIL: instructions +{:.0}%, or minimum cycles +{:.0}% on operations of at least {:.0} cycles. WARNING: minimum cycles +{:.0}% (or +{:.0} cycles below {:.0}). Cycle verdicts need the median to grow past the warning threshold too. MODES: process medians or blocks differ by more than {:.2}x and {:.0} cycles. UNSTABLE: zero readings or instructions disagreeing beyond {:.1}%. CORES, on cores of several kinds: a side's blocks off the fastest cores move its median past the warning threshold, or none ran on them; the run is UNSTABLE and the operation is measured again.",
         INSTRUCTION_LIMIT * 100.,
         CYCLE_FAIL * 100.,
         CYCLE_FAIL_CYCLES,
@@ -439,6 +489,7 @@ pub fn print(out: &mut impl Write, sides: &[Aggregate; 2]) -> Result<Status> {
     let mut status = Status::Pass;
     let mut counts = [0; 3];
     let (mut instruction_fails, mut cycle_fails, mut warnings, mut bistable) = (0, 0, 0, 0);
+    let mut off_fastest = 0;
     for name in names {
         let old = &sides[0][name];
         let new = &sides[1][name];
@@ -561,6 +612,29 @@ pub fn print(out: &mut impl Write, sides: &[Aggregate; 2]) -> Result<Status> {
                 "  SLOWER-WITH-FEWER-INSTRUCTIONS: a longer dependency chain or worse prediction outweighs the saved instructions"
             )?;
         }
+        let mut off = false;
+        for (label, side) in [("before", o), ("after", n)] {
+            if !side.off_fastest_cores() {
+                continue;
+            }
+            off = true;
+            match side.fastest_median {
+                Some(fastest) => writeln!(
+                    out,
+                    "  CORES {label}: {} of {} blocks ran off the fastest cores; median {:.1} cycles, {:.1} on the fastest; measure again",
+                    side.off_fastest, side.blocks, side.cycles_median, fastest
+                )?,
+                None => writeln!(
+                    out,
+                    "  CORES {label}: none of {} blocks ran on the fastest cores; measure again",
+                    side.blocks
+                )?,
+            }
+        }
+        if off {
+            off_fastest += 1;
+            status = status.combine(Status::Unstable);
+        }
     }
     ensure!(
         counts.iter().sum::<usize>() != 0,
@@ -568,7 +642,7 @@ pub fn print(out: &mut impl Write, sides: &[Aggregate; 2]) -> Result<Status> {
     );
     writeln!(
         out,
-        "{}: {} PASS, {} FAIL ({instruction_fails} instructions, {cycle_fails} cycles), {} UNSTABLE library paths; {warnings} cycle warnings; {bistable} bistable",
+        "{}: {} PASS, {} FAIL ({instruction_fails} instructions, {cycle_fails} cycles), {} UNSTABLE library paths; {warnings} cycle warnings; {bistable} bistable; {off_fastest} off the fastest cores",
         status.label(),
         counts[0],
         counts[1],
@@ -594,6 +668,9 @@ mod tests {
             cpus: BTreeSet::new(),
             retries: 0,
             zero_blocks: 0,
+            blocks: BLOCKS,
+            off_fastest: 0,
+            fastest_median: None,
         }
     }
 
@@ -761,7 +838,7 @@ mod tests {
         let two = write_run(dir.path(), "two.jsonl", vec![2600; BLOCKS])?;
         assert_eq!(one["b/x/fold"].process.cpus, BTreeSet::from([12]));
         assert_eq!(one["b/x/fold"].process.retries, 1);
-        let sides = aggregate(&[one, two])?;
+        let sides = aggregate(&[one, two], None)?;
         let fold = &sides["b/x/fold"].side;
         assert_eq!(fold.processes, 2);
         assert_eq!(fold.instructions, 10.);
@@ -784,8 +861,14 @@ mod tests {
     #[test]
     fn report_prints_verdicts_notes_and_a_summary() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let before = aggregate(&[write_run(dir.path(), "before1.jsonl", vec![2000; BLOCKS])?])?;
-        let after = aggregate(&[write_run(dir.path(), "after1.jsonl", vec![2000; BLOCKS])?])?;
+        let before = aggregate(
+            &[write_run(dir.path(), "before1.jsonl", vec![2000; BLOCKS])?],
+            None,
+        )?;
+        let after = aggregate(
+            &[write_run(dir.path(), "after1.jsonl", vec![2000; BLOCKS])?],
+            None,
+        )?;
         let mut output = Vec::new();
         assert_eq!(print(&mut output, &[before, after])?, Status::Pass);
         let text = String::from_utf8(output)?;
@@ -794,7 +877,7 @@ mod tests {
         assert!(text.contains("  IPC before=0.50 after=0.50\n"));
         assert!(text.contains("cores 12"));
         assert!(text.ends_with(
-            "PASS: 1 PASS, 0 FAIL (0 instructions, 0 cycles), 0 UNSTABLE library paths; 0 cycle warnings; 0 bistable\n"
+            "PASS: 1 PASS, 0 FAIL (0 instructions, 0 cycles), 0 UNSTABLE library paths; 0 cycle warnings; 0 bistable; 0 off the fastest cores\n"
         ));
         Ok(())
     }
@@ -835,7 +918,10 @@ mod tests {
         )?;
         let run = load(&path, &ids)?;
         assert_eq!(run["r/dense/1024/all/sum-neon"].path, "sum-neon");
-        let sides = [aggregate(std::slice::from_ref(&run))?, aggregate(&[run])?];
+        let sides = [
+            aggregate(std::slice::from_ref(&run), None)?,
+            aggregate(&[run], None)?,
+        ];
         let mut output = Vec::new();
         assert_eq!(print(&mut output, &sides)?, Status::Pass);
         let text = String::from_utf8(output)?;
@@ -885,8 +971,134 @@ mod tests {
         let run = load(&path, &only)?;
         assert_eq!(run["b/x/fold"].process.zero_blocks, 1);
         assert!(run["b/x/fold"].process.cpus.is_empty());
-        let side = &aggregate(&[run])?["b/x/fold"].side;
+        let side = &aggregate(&[run], None)?["b/x/fold"].side;
         assert!(!side.consistent());
+        Ok(())
+    }
+
+    /// A run of `b/x/fold` whose blocks take these cycles for 100 calls on
+    /// these CPUs, its reference on CPU 12.
+    fn run_on(dir: &Path, name: &str, blocks: &[(u64, [usize; 2])]) -> Result<Run> {
+        let path = dir.join(name);
+        fs::write(
+            &path,
+            format!(
+                "{}\n{}\n",
+                record(
+                    "b/x/fold",
+                    100,
+                    [
+                        vec![1000; BLOCKS],
+                        blocks.iter().map(|(cycles, _)| *cycles).collect(),
+                        vec![10; BLOCKS],
+                        vec![300; BLOCKS]
+                    ],
+                    blocks.iter().map(|(_, cpus)| *cpus).collect(),
+                ),
+                record(
+                    "b/x/reference",
+                    100,
+                    [
+                        vec![500; BLOCKS],
+                        vec![1000; BLOCKS],
+                        vec![0; BLOCKS],
+                        vec![100; BLOCKS]
+                    ],
+                    vec![[12, 12]; BLOCKS],
+                ),
+            ),
+        )?;
+        load(
+            &path,
+            &BTreeSet::from(["b/x/fold".to_owned(), "b/x/reference".to_owned()]),
+        )
+    }
+
+    /// `slow` blocks of 26 cycles a call on CPU 3, the rest of 20 on CPU 12.
+    fn slow_blocks(slow: usize) -> Vec<(u64, [usize; 2])> {
+        (0..BLOCKS)
+            .map(|block| {
+                if block < slow {
+                    (2600, [3, 3])
+                } else {
+                    (2000, [12, 12])
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn blocks_off_the_fastest_cores_mark_a_side_whose_median_they_move() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let fastest: BTreeSet<usize> = (12..=17).collect();
+        let side = |name: &str, blocks: &[(u64, [usize; 2])]| -> Result<Side> {
+            let run = run_on(dir.path(), name, blocks)?;
+            Ok(aggregate(&[run], Some(&fastest))?["b/x/fold"].side.clone())
+        };
+        let on = side("on.jsonl", &slow_blocks(0))?;
+        assert_eq!(
+            (on.blocks, on.off_fastest, on.fastest_median),
+            (BLOCKS, 0, Some(20.))
+        );
+        assert!(!on.off_fastest_cores());
+        // Three of ten leave the median at the fastest cores' 20.
+        let few = side("few.jsonl", &slow_blocks(3))?;
+        assert_eq!((few.off_fastest, few.cycles_median), (3, 20.));
+        assert!(!few.off_fastest_cores());
+        // Six of ten move it to 26, past 4 cycles on a short operation.
+        let most = side("most.jsonl", &slow_blocks(6))?;
+        assert_eq!((most.off_fastest, most.cycles_median), (6, 26.));
+        assert_eq!(most.fastest_median, Some(20.));
+        assert!(most.off_fastest_cores());
+        // None on the fastest cores: nothing to judge the median against.
+        let none = side("none.jsonl", &slow_blocks(BLOCKS))?;
+        assert_eq!((none.off_fastest, none.fastest_median), (BLOCKS, None));
+        assert!(none.off_fastest_cores());
+        // A block that starts on a fast core and ends on a slow one is off.
+        let mut moved = slow_blocks(5);
+        moved[5].1 = [12, 3];
+        assert_eq!(side("moved.jsonl", &moved)?.off_fastest, 6);
+        // A machine of one kind of core, and blocks of unknown cores, mark
+        // nothing.
+        let run = run_on(dir.path(), "one.jsonl", &slow_blocks(BLOCKS))?;
+        let one = &aggregate(&[run], None)?["b/x/fold"].side;
+        assert_eq!((one.off_fastest, one.fastest_median), (0, None));
+        assert!(!one.off_fastest_cores());
+        let mut unknown = run_on(dir.path(), "unknown.jsonl", &slow_blocks(BLOCKS))?;
+        unknown
+            .get_mut("b/x/fold")
+            .context("fold")?
+            .process
+            .block_cpus
+            .clear();
+        let unknown = &aggregate(&[unknown], Some(&fastest))?["b/x/fold"].side;
+        assert!(!unknown.off_fastest_cores());
+        Ok(())
+    }
+
+    #[test]
+    fn report_takes_a_side_off_the_fastest_cores_for_unstable() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let fastest: BTreeSet<usize> = (12..=17).collect();
+        let before = aggregate(
+            &[run_on(dir.path(), "before.jsonl", &slow_blocks(0))?],
+            Some(&fastest),
+        )?;
+        let after = aggregate(
+            &[run_on(dir.path(), "after.jsonl", &slow_blocks(6))?],
+            Some(&fastest),
+        )?;
+        let mut output = Vec::new();
+        assert_eq!(print(&mut output, &[before, after])?, Status::Unstable);
+        let text = String::from_utf8(output)?;
+        assert!(text.contains("PASS b/x/fold:"));
+        assert!(text.contains(
+            "  CORES after: 6 of 10 blocks ran off the fastest cores; median 26.0 cycles, 20.0 on the fastest; measure again\n"
+        ));
+        assert!(!text.contains("CORES before"));
+        assert!(text.ends_with(
+            "UNSTABLE: 1 PASS, 0 FAIL (0 instructions, 0 cycles), 0 UNSTABLE library paths; 0 cycle warnings; 0 bistable; 1 off the fastest cores\n"
+        ));
         Ok(())
     }
 }

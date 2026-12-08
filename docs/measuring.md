@@ -157,7 +157,9 @@ asking for one:
   cycles stay is explained, not taken for a gain or a loss. The tools
   flag by thresholds of their own. `tessera-bench` flags instructions
   past 1 %, and cycles that warn at 3 % and fail at 10 % on operations
-  of 500 cycles or more. `cargo ab --counters` flags the count it takes
+  of 500 cycles or more; on a Mac whose cores are of several kinds, it
+  marks `CORES` an operation whose blocks left the fastest cores, to be
+  measured again. `cargo ab --counters` flags the count it takes
   past 1 % beyond the control (`--threshold`). Read their verdicts by
   these rules. Summarize a report as how many cases have fewer, the
   same and more cycles, with the median change, before judging it: a
