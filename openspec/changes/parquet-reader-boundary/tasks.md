@@ -48,7 +48,7 @@ contract or a spec names keeps its file and its name.
       removed; the injection points fired as the design says. Each path
       of the design's risks shown by a test, one added where missing.
       Check: `make installcheck`; `make crosscheck`
-- [ ] 2.5 The wrapper's rows and `ANALYZE` over the group, `ANALYZE`
+- [x] 2.5 The wrapper's rows and `ANALYZE` over the group, `ANALYZE`
       aiming it with its sample. Check: `make installcheck`
 - [ ] 2.6 The reader's entries of values, text and bytes over a window,
       which nothing calls, removed with their tests, whose cases 2.2

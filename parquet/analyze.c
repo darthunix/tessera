@@ -25,7 +25,7 @@
 typedef struct SampleColumn
 {
 	uint64		values[PARQUET_WINDOW_ROWS];
-	uint64		nulls[WINDOW_WORDS];
+	bool		isnull[PARQUET_WINDOW_ROWS];
 } SampleColumn;
 
 /* The columns of the relation not dropped, by their numbers. */
@@ -121,35 +121,47 @@ sample_positions(uint64 total, int k)
 	return positions;
 }
 
-/* Reads the window of the group read from row `start`, of `len` rows, for
- * the rows selected: their values in `columns`; returns their count. */
+/*
+ * Reads the window of the group read from row `start`, of `len` rows, for
+ * the rows of the sample, the group's selection: their values in
+ * `columns`, in their order; returns their count.
+ */
 static size_t
 read_window(ParquetScan *scan, uint64 start, size_t len, SampleColumn *columns)
 {
-	size_t		words = (len + 63) / 64;
+	uint16		places[PARQUET_WINDOW_ROWS];
+	uint64		need[WINDOW_WORDS];
+	TessParquetRows asked = {0};
+	TessParquetGroup *reading;
 	size_t		count = 0;
 
+	for (size_t p = 0; p < len; p++)
+	{
+		uint64		r = start + p;
+
+		if ((scan->selection[r / 64] >> (r % 64)) & 1)
+			places[count++] = (uint16) p;
+	}
+	if (count == 0)
+		return 0;
+	reading = parquet_scan_group(scan);
+	memset(need, 0xFF, sizeof(need));
+	asked.window = start;
+	asked.len = len;
+	asked.places = places;
+	asked.n = count;
+	asked.need = need;
+	asked.need_words = (count + 63) / 64;
 	for (int c = 0; c < scan->ncolumns; c++)
 	{
-		TessParquetReader *reader = parquet_scan_reader(scan, c);
-		uint64		rows[WINDOW_WORDS] = {0};
-		uint64		held[WINDOW_WORDS] = {0};
-		uint64		asked[WINDOW_WORDS] = {0};
 		TessParquetStatus status;
-		size_t		held_words;
+		bool		read = false;
 
-		if (!tess_parquet_read(reader, start, len, rows, words, held, words, &count, &status))
-			parquet_raise(&status);
-		if (count == 0)
-			continue;
-		held_words = (count + 63) / 64;
-		for (size_t p = 0; p < count; p++)
-			asked[p / 64] |= UINT64CONST(1) << (p % 64);
-		memset(columns[c].nulls, 0, sizeof(columns[c].nulls));
 		if (scan->info[c].gives_datums)
 		{
-			if (!tess_parquet_values(reader, asked, held_words, columns[c].values, count,
-									 columns[c].nulls, held_words, &status))
+			if (!tess_parquet_group_values(reading, c, &asked, columns[c].values,
+										   columns[c].isnull, PARQUET_WINDOW_ROWS, &read,
+										   &status))
 				parquet_raise(&status);
 		}
 		else
@@ -157,11 +169,12 @@ read_window(ParquetScan *scan, uint64 start, size_t len, SampleColumn *columns)
 			size_t		bytes = 0;
 			uint8	   *arena;
 
-			if (!tess_parquet_text_size(reader, asked, held_words, columns[c].nulls, held_words,
-										&bytes, &status))
+			if (!tess_parquet_group_text_size(reading, c, &asked, columns[c].isnull,
+											  PARQUET_WINDOW_ROWS, &bytes, &read, &status))
 				parquet_raise(&status);
 			arena = MemoryContextAlloc(scan->window_cxt, Max(bytes, 1));
-			if (!tess_parquet_text(reader, arena, bytes, columns[c].values, count, &status))
+			if (!tess_parquet_group_text(reading, c, arena, bytes, columns[c].values,
+										 PARQUET_WINDOW_ROWS, &status))
 				parquet_raise(&status);
 		}
 	}
@@ -214,7 +227,7 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 		bool		any = false;
 
 		tess_loop_turn("sample groups");
-		/* The readers of the group read the rows of the sample alone. */
+		/* The group read for the rows of the sample alone. */
 		MemoryContextSwitchTo(scan->group_cxt);
 		mask = palloc0_array(uint64, Max((group + 63) / 64, 1));
 		if (positions == NULL)
@@ -261,7 +274,7 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 				{
 					int			a = scan->columns[c].attnum - 1;
 
-					nulls[a] = (columns[c].nulls[p / 64] >> (p % 64)) & 1;
+					nulls[a] = columns[c].isnull[p];
 					values[a] = nulls[a] ? (Datum) 0 : (Datum) columns[c].values[p];
 				}
 				rows[taken++] = heap_form_tuple(desc, values, nulls);
