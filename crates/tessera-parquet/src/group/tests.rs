@@ -141,8 +141,12 @@ proptest! {
                 let wlen = window.min(len - start);
                 let mut places: Vec<u16> = (0..wlen).filter(|&r| chosen(start + r)).map(|r| r as u16).collect();
                 // A run of selected rows from one of them, as a batch asks;
-                // or the rows shuffled and cut to some of them.
-                let as_run = !places.is_empty() && next() % 3 == 0;
+                // selected rows that follow each other among the selected,
+                // as a batch of a narrowed selection asks, now and then with
+                // two swapped or one left out between the first and the
+                // last; or the rows shuffled and cut to some of them.
+                let kind = if places.is_empty() { 2 } else { next() % 4 };
+                let as_run = kind == 0;
                 if as_run {
                     let from = usize::from(places[next() as usize % places.len()]);
                     let most = 1 + next() as usize % wlen;
@@ -151,6 +155,18 @@ proptest! {
                         .take(most)
                         .map(|r| r as u16)
                         .collect();
+                } else if kind == 1 {
+                    let from = next() as usize % places.len();
+                    let most = 1 + next() as usize % places.len();
+                    places = places[from..].iter().take(most).copied().collect();
+                    let len = places.len();
+                    match next() % 3 {
+                        0 if len >= 4 => places.swap(1 + next() as usize % (len - 3), 2 + next() as usize % (len - 3)),
+                        1 if len >= 3 => {
+                            places.remove(1 + next() as usize % (len - 2));
+                        }
+                        _ => {}
+                    }
                 } else {
                     for i in (1..places.len()).rev() {
                         places.swap(i, next() as usize % (i + 1));

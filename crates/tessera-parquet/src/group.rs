@@ -677,7 +677,7 @@ impl GroupReader {
             Places::Run { first, n } if all_set(rows.need, n) => Some(first),
             _ => None,
         };
-        if let Some(first) = run {
+        let marked = if let Some(first) = run {
             if n == 0 {
                 return Ok(None);
             }
@@ -685,8 +685,9 @@ impl GroupReader {
                 return Err(broken("a row asked past its window"));
             }
             set_bits(wanted, first, first + n);
+            None
         } else {
-            let any = match rows.places {
+            let marked = match rows.places {
                 // Past any window where it would overflow, and so refused.
                 Places::Run { first, .. } => {
                     mark(rows, |i| first.saturating_add(i), wanted, &mut work.order)?
@@ -695,10 +696,11 @@ impl GroupReader {
                     mark(rows, |i| usize::from(places[i]), wanted, &mut work.order)?
                 }
             };
-            if !any {
+            if marked.count == 0 {
                 return Ok(None);
             }
-        }
+            Some(marked)
+        };
         let wanted = &work.wanted[..window_words];
         let held = slot.held.as_ref().is_some_and(|held| {
             held.start == rows.window
@@ -780,6 +782,27 @@ impl GroupReader {
             work.dense = Some(first);
             return Ok(Some(read));
         }
+        let Some(marked) = marked else {
+            return Err(broken("a run's rows not marked"));
+        };
+        // Rows needed that rise and are as many as the rows held from the
+        // first of them to the last are those rows held, in order: their
+        // places follow the first's, as a batch's of a selection read whole.
+        let first = place(marked.first);
+        if marked.rising && place(marked.last) - first + 1 == marked.count {
+            set_bits(&mut work.asked[..words], first, first + marked.count);
+            let mut p = first as u32;
+            for at in &mut work.order {
+                if *at != SKIP {
+                    *at = p;
+                    p += 1;
+                }
+            }
+            if marked.count == n {
+                work.dense = Some(first);
+            }
+            return Ok(Some(read));
+        }
         // The order holds each row's place in the window: its place among
         // the rows held now.
         for at in &mut work.order {
@@ -790,10 +813,7 @@ impl GroupReader {
             work.asked[p / 64] |= 1 << (p % 64);
             *at = p as u32;
         }
-        let first = work.order[0];
-        if first != SKIP && work.order.windows(2).all(|w| w[1] == w[0] + 1) {
-            work.dense = Some(first as usize);
-        }
+        // Not dense: rows all asked that follow each other rise.
         Ok(Some(read))
     }
 }
@@ -832,12 +852,20 @@ fn among_asked(error: Error, order: &[u32]) -> Error {
     }
 }
 
-/// The rows a window holds and the words of a mask over them, one at
-/// least.
+/// The rows marked by [`mark`]: how many are needed, the places in the
+/// window of the first and the last of them, and whether each needed
+/// row's place is past the place of the needed row before it.
+struct Marked {
+    count: usize,
+    first: usize,
+    last: usize,
+    rising: bool,
+}
+
 /// Marks in `wanted` the rows `rows` asks whose bit `need` sets, the place
 /// in the window of the row `i` asked being `at(i)`, and pushes into
 /// `order` each row's place, or [`SKIP`] for a row not needed: one loop
-/// for each kind of places. Gives whether any row is needed.
+/// for each kind of places.
 ///
 /// # Errors
 ///
@@ -847,8 +875,15 @@ fn mark(
     at: impl Fn(usize) -> usize,
     wanted: &mut [u64],
     order: &mut Vec<u32>,
-) -> Result<bool> {
-    let mut any = false;
+) -> Result<Marked> {
+    let mut marked = Marked {
+        count: 0,
+        first: 0,
+        last: 0,
+        rising: true,
+    };
+    // The least place the next needed row may take and still rise.
+    let mut next = 0;
     for i in 0..rows.places.len() {
         if rows.need[i / 64] >> (i % 64) & 1 == 0 {
             order.push(SKIP);
@@ -860,9 +895,15 @@ fn mark(
         }
         wanted[at / 64] |= 1 << (at % 64);
         order.push(at as u32);
-        any = true;
+        if marked.count == 0 {
+            marked.first = at;
+        }
+        marked.last = at;
+        marked.rising &= at >= next;
+        next = at + 1;
+        marked.count += 1;
     }
-    Ok(any)
+    Ok(marked)
 }
 
 /// Whether the first `n` bits of `mask`, of at least as many words as
@@ -884,6 +925,8 @@ fn set_bits(mask: &mut [u64], from: usize, to: usize) {
     }
 }
 
+/// The rows a window holds and the words of a mask over them, one at
+/// least.
 fn held_size(held: &Held) -> (usize, usize) {
     let count = held.window.array.len();
     (count, mask_words(count).max(1))
