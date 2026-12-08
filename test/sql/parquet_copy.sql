@@ -500,11 +500,15 @@ SELECT differ_off_on('TABLE mat_back', 'TABLE t') AS mat,
 
 -- spec: parquet-copy/Groups of rows
 -- A table of 2,100,000 rows: three groups of rows, the rows read back
--- with Tessera off and on.
+-- with Tessera off and on. The backend copies it alone: each process
+-- that writes closes its own last group, so the groups of a copy in
+-- parallel depend on the workers it got.
 CREATE TABLE big_rows AS SELECT g AS k FROM generate_series(1, 2100000) g;
 \set big_table :dir '/big_table.parquet'
+SET max_parallel_workers_per_gather = 0;
 COPY big_rows TO :'big_table' (FORMAT parquet);
 SELECT :ROW_COUNT AS big_table;
+RESET max_parallel_workers_per_gather;
 CREATE FOREIGN TABLE big_table (k int) SERVER pq OPTIONS (files :'big_table');
 SELECT explain_lines('ANALYZE false', 'SELECT * FROM big_table', 'Row Groups');
 SET tessera.enable = off;
