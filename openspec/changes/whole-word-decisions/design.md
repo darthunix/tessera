@@ -304,6 +304,16 @@ of its `div`, and the second key of a hash, which `two_keys` measured
 with the first, that of the first. Where no density gains, a full word
 stays whole if the full words did not lose, and goes by rows otherwise.
 
+A bound is the density of a case, whose words hold from two rows fewer
+to two more. A driver takes a word whole from the least rows of its
+bound's case, two fewer than the bound, so that the case at the bound
+goes whole on every call; a bound of 64, full words alone, stays.
+Compared with the bound itself, as first written, two calls in five of
+that case read by rows, and the counters of the Intel Mac lost there in
+both rounds: `max` of int8 over dense values at 16 rows by 10 % on the
+minimum (`compare-uEx9ac`, `compare-l3414I`), `mul_scalar` of int8 over
+Datum at 16 by 15 % (`compare-FGLBRN`, `compare-Hj747C`).
+
 A driver counts the rows of its first word against the lesser of its
 bounds before it asks for the word's block, whose storage then picks the
 bound: a word under both goes by rows at the cost of its count, as it

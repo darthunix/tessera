@@ -246,7 +246,7 @@ exclude_re = [
     "int/hash\\.rs:145:21: replace && with \\|\\| in run$",
     "int/hash\\.rs:224:5: replace block -> Option<.*> with None$",
     "int/filter\\.rs:7[2-4]:[0-9]+: replace .* in filter_with$",
-    "(in |replace )WholeRows::(takes|takes_block|may_take|both)( |$)",
+    "(in |replace )WholeRows::(takes|takes_block|may_take|least|both)( |$)",
     "(in |replace )(arith|hash|extrema|whole)_rows( |$)",
     "replace bulk_passing -> Option<u64> with None$",
     "replace <impl Strings for Constant<&\\[u8\\]>>::constant -> Option<&\\[u8\\]> with None$",

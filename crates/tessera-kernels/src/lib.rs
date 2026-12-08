@@ -69,19 +69,24 @@
 /// `eighth` cases, compare-KyEXSY to compare-tw1q3k), so x86-64 keeps 12.
 pub(crate) const BULK_MIN_ROWS: u32 = 12;
 
-/// The least selected rows of a word from which a driver takes it whole,
-/// for each storage of the word's block; 64 takes only full words. A driver
-/// decides on its first word with rows: a full word, or one with at least
-/// the rows of its storage, goes whole with the rest of the call. It tests
-/// the rows against the lesser bound before it asks for the block
-/// (`may_take`), so a word under both bounds goes by rows at the cost of
-/// its count alone, as it did against one bound. Each driver keeps its
-/// bounds beside it, for each architecture, its widths and, where they
-/// part, its operations. They were measured on an Intel Core i5-1038NG7
-/// with AVX2 and on an Apple M5 Pro: the drivers taking no word whole
-/// against taking every word whole, over words of 8 to 32 selected rows
-/// drawn at random. A bound is the least of those from which every denser
-/// one gains, past the noise of the case on both of two runs.
+/// The bounds of whole words of a driver, for each storage of the word's
+/// block: the density of the least case from which a whole word gains; 64
+/// takes only full words. The bounds were measured on an Intel Core
+/// i5-1038NG7 with AVX2 and on an Apple M5 Pro: the drivers taking no word
+/// whole against taking every word whole, over cases of 8 to 32 selected
+/// rows a word drawn at random. A bound is the least of those densities
+/// from which every denser one gains, past the noise of the case on both of
+/// two runs. A case of density `n` holds `n - 2` to `n + 2` rows a word, so
+/// a word goes whole from the least rows of its bound's case (`least`):
+/// against the bound itself, two calls in five of that case would read by
+/// rows where the case gains whole.
+///
+/// A driver decides on its first word with rows: a full word, or one with
+/// at least those rows for its storage, goes whole with the rest of the
+/// call. It tests the rows against the lesser bound before it asks for the
+/// block (`may_take`), so a word under both bounds goes by rows at the cost
+/// of its count alone. Each driver keeps its bounds beside it, for each
+/// architecture, its widths and, where they part, its operations.
 #[derive(Clone, Copy)]
 pub(crate) struct WholeRows {
     /// Over a block of dense values.
@@ -99,18 +104,27 @@ impl WholeRows {
         }
     }
 
+    /// The least selected rows of a word that goes whole at `bound`: those
+    /// of the least word of the bound's case, two fewer than its density;
+    /// a bound of 64 takes full words alone.
+    #[inline(always)]
+    const fn least(bound: u32) -> u32 {
+        if bound >= 64 { 64 } else { bound - 2 }
+    }
+
     /// Whether a word of these selected rows may go whole over either
     /// storage, which a driver asks before it reads the word's block.
     #[inline(always)]
     pub(crate) fn may_take(self, selected: u64) -> bool {
-        selected == u64::MAX || selected.count_ones() >= self.dense.min(self.datum)
+        selected == u64::MAX || selected.count_ones() >= Self::least(self.dense.min(self.datum))
     }
 
     /// Whether a word of these selected rows goes whole, over Datum slots
     /// or dense values.
     #[inline(always)]
     pub(crate) fn takes(self, selected: u64, datum: bool) -> bool {
-        selected == u64::MAX || selected.count_ones() >= if datum { self.datum } else { self.dense }
+        selected == u64::MAX
+            || selected.count_ones() >= Self::least(if datum { self.datum } else { self.dense })
     }
 
     /// Whether a word of these selected rows goes whole over this block.

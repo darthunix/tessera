@@ -10,17 +10,17 @@
 //! row.
 //!
 //! When the first word of the selection is full or selects at least the
-//! rows of the aggregate's bound, 8 to 12 by the storage and the machine,
-//! and the reader exposes its storage, the call aggregates whole words
-//! (vector code: NEON on AArch64, AVX2 on x86-64 where the processor has
-//! it) and reads only single-row words, the tail and refused words row by
-//! row. Otherwise it reads through [`ColumnReader::try_fold_selected`]: the
-//! representation chooses its NULL mode once and walks full words with a
-//! counted loop. Only the first word is consulted: selectivity is roughly
-//! uniform within a batch, and scanning for a first nonempty word cost an
-//! empty selection almost as much as reading it. Either way a NULL row
-//! contributes an identity value rather than a branch, so the
-//! accumulator's dependency chain stays short.
+//! rows the aggregate's bound takes, two fewer than its density, 8 to 12 by
+//! the storage and the machine, and the reader exposes its storage, the
+//! call aggregates whole words (vector code: NEON on AArch64, AVX2 on
+//! x86-64 where the processor has it) and reads only single-row words, the
+//! tail and refused words row by row. Otherwise it reads through
+//! [`ColumnReader::try_fold_selected`]: the representation chooses its NULL
+//! mode once and walks full words with a counted loop. Only the first word
+//! is consulted: selectivity is roughly uniform within a batch, and
+//! scanning for a first nonempty word cost an empty selection almost as
+//! much as reading it. Either way a NULL row contributes an identity value
+//! rather than a branch, so the accumulator's dependency chain stays short.
 
 use anyhow::Result;
 use tessera_core::{ColumnReader, RowMaskView};

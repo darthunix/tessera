@@ -5,14 +5,14 @@
 //! no sum: PostgreSQL sums int8 into numeric, which is not a kernel.
 //!
 //! When the first word of the selection is full or selects at least the
-//! rows of the aggregate's bound, 12 to 24 by the storage and the machine,
-//! and the reader exposes its storage, the call aggregates whole words
-//! (vector code: NEON on AArch64, AVX2 on x86-64 where the processor has
-//! it) and reads only single-row words, the tail and refused words row by
-//! row. Otherwise it reads through [`ColumnReader::try_fold_selected`]: the
-//! representation chooses its NULL mode once and walks full words with a
-//! counted loop. Either way a NULL row contributes the identity of the
-//! operation rather than a branch.
+//! rows the aggregate's bound takes, two fewer than its density, 12 to 24
+//! by the storage and the machine, and the reader exposes its storage, the
+//! call aggregates whole words (vector code: NEON on AArch64, AVX2 on
+//! x86-64 where the processor has it) and reads only single-row words, the
+//! tail and refused words row by row. Otherwise it reads through
+//! [`ColumnReader::try_fold_selected`]: the representation chooses its NULL
+//! mode once and walks full words with a counted loop. Either way a NULL
+//! row contributes the identity of the operation rather than a branch.
 
 use anyhow::Result;
 use tessera_core::{ColumnReader, RowMaskView};
