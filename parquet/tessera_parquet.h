@@ -83,6 +83,8 @@ typedef struct ParquetScan
 	TessParquetColumn **mapped;
 	TessParquetColumnInfo *info;
 	TessParquetReader **readers;
+	TessParquetGroup *reading;	/* the groups of the file read, or NULL */
+	bool		aimed;			/* reading aimed at the group read */
 	size_t		group;			/* the group read */
 	uint64	   *first_group;	/* of each file, its first group in the list */
 	struct ParquetShared *shared;	/* a parallel scan's list, or NULL */
@@ -148,6 +150,7 @@ extern void parquet_scan_end(ParquetScan *scan);
 extern bool parquet_scan_next_group(ParquetScan *scan);
 extern uint64 parquet_scan_group_rows(const ParquetScan *scan);
 extern TessParquetReader *parquet_scan_reader(ParquetScan *scan, int c);
+extern TessParquetGroup *parquet_scan_group(ParquetScan *scan);
 extern TessParquetReader *parquet_scan_pass_reader(ParquetScan *scan, int c,
 												   MemoryContext cxt,
 												   uint64 *selection);

@@ -40,7 +40,7 @@ contract or a spec names keeps its file and its name.
       `crates/tessera-parquet/src/c/tests.rs`; the entries listed in
       `.github/entry-points.txt` with their classes. Check: `make
       rust-check`; `make`; `.github/scripts/check-entry-points.sh`
-- [ ] 2.4 The node's batches over the group, made with the file and
+- [x] 2.4 The node's batches over the group, made with the file and
       freed with its memory, aimed when the pass ends with its
       selection, or with none when there is no clause; the refusal of
       a large group raised as today's `54000`; the

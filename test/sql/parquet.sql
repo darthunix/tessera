@@ -255,10 +255,16 @@ SET tessera.enable = off;
 SELECT differ('TABLE t_windows', 'TABLE h_windows') AS three_windows;
 SELECT a, s FROM t_empty;
 SELECT count(*) FROM t_empty;
+SELECT a, s FROM t_empty WHERE a > 0 AND s <> 'x';
+SELECT count(*) FROM t_empty WHERE a > 0;
 RESET tessera.enable;
 SELECT differ('TABLE t_windows', 'TABLE h_windows') AS three_windows;
 SELECT a, s FROM t_empty;
 SELECT count(*) FROM t_empty;
+-- The group of no rows under clauses: its values, and a count that
+-- makes none.
+SELECT a, s FROM t_empty WHERE a > 0 AND s <> 'x';
+SELECT count(*) FROM t_empty WHERE a > 0;
 
 -- spec: parquet-fdw/ClickBench's types
 -- ClickBench's types: 16-bit integers, days in an unsigned 16-bit INT32,

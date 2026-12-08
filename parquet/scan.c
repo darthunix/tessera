@@ -108,6 +108,8 @@ parquet_scan_rescan(ParquetScan *scan)
 	MemoryContextReset(scan->window_cxt);
 	MemoryContextReset(scan->group_cxt);
 	MemoryContextReset(scan->file_cxt);
+	scan->reading = NULL;
+	scan->aimed = false;
 	scan->file_index = -1;
 	scan->file = NULL;
 	scan->group = 0;
@@ -138,6 +140,8 @@ open_file(ParquetScan *scan, int f)
 	MemoryContextReset(scan->window_cxt);
 	MemoryContextReset(scan->group_cxt);
 	MemoryContextReset(scan->file_cxt);
+	scan->reading = NULL;
+	scan->aimed = false;
 	scan->file = NULL;
 	scan->file_index = f;
 	scan->group = 0;
@@ -171,6 +175,8 @@ next_file(ParquetScan *scan)
 		MemoryContextReset(scan->window_cxt);
 		MemoryContextReset(scan->group_cxt);
 		MemoryContextReset(scan->file_cxt);
+		scan->reading = NULL;
+		scan->aimed = false;
 		scan->file = NULL;
 		scan->file_index = list_length(scan->paths);
 		return false;
@@ -209,6 +215,25 @@ take_group(ParquetScan *scan)
 static TessParquetReader *make_reader(ParquetScan *scan, int c, MemoryContext cxt,
 									  uint64 *chosen);
 
+/*
+ * Refuses a group of more rows than one palloc'd mask holds bits.
+ *
+ * shortcut: a group's selection is one palloc'd mask, which the reader
+ * copies, so a group of more rows than it holds bits is refused; lift it
+ * with huge allocations here and a fallible copy in the reader if such
+ * groups are met.
+ */
+static void
+check_group_rows(const ParquetScan *scan, uint64 rows)
+{
+	if (words_of(rows) > MaxAllocSize / sizeof(uint64))
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("a group of rows of Parquet file \"%s\" holds " UINT64_FORMAT
+						" rows, more than a scan selects",
+						(char *) list_nth(scan->paths, scan->file_index), rows)));
+}
+
 static void
 free_reader(void *arg)
 {
@@ -233,6 +258,7 @@ start_group(ParquetScan *scan)
 	scan->row = 0;
 	scan->group_started = true;
 	scan->selection = NULL;
+	scan->aimed = false;
 	scan->own[PARQUET_GROUPS_READ]++;
 	if (scan->readers != NULL)
 		memset(scan->readers, 0, sizeof(TessParquetReader *) * scan->ncolumns);
@@ -268,6 +294,50 @@ parquet_scan_next_group(ParquetScan *scan)
 	}
 	start_group(scan);
 	return true;
+}
+
+static void
+free_group(void *arg)
+{
+	tess_parquet_group_free((TessParquetGroup *) arg);
+}
+
+/*
+ * The reading of the groups of the file read, made at the first ask in the
+ * file and freed with the file's memory, the place of its freeing made
+ * before it; aimed at the group read at the group's first ask, after the
+ * pass over its clauses, for the rows of its selection, or every row.
+ */
+TessParquetGroup *
+parquet_scan_group(ParquetScan *scan)
+{
+	TessParquetStatus status;
+
+	if (scan->reading == NULL)
+	{
+		MemoryContextCallback *callback = MemoryContextAllocZero(scan->file_cxt,
+																 sizeof(MemoryContextCallback));
+		TessParquetGroup *reading;
+
+		if (!tess_parquet_group(scan->file->file, (const TessParquetColumn *const *) scan->mapped,
+								scan->ncolumns, PARQUET_WINDOW_ROWS, &reading, &status))
+			parquet_raise(&status);
+		callback->func = free_group;
+		callback->arg = reading;
+		MemoryContextRegisterResetCallback(scan->file_cxt, callback);
+		scan->reading = reading;
+	}
+	if (!scan->aimed)
+	{
+		uint64		rows = parquet_scan_group_rows(scan);
+
+		check_group_rows(scan, rows);
+		if (!tess_parquet_group_start(scan->reading, scan->group, scan->selection,
+									  scan->selection != NULL ? words_of(rows) : 0, &status))
+			parquet_raise(&status);
+		scan->aimed = true;
+	}
+	return scan->reading;
 }
 
 /*
@@ -319,18 +389,7 @@ make_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *chosen)
 	TessParquetStatus status;
 	TessParquetReader *reader;
 
-	/*
-	 * shortcut: a group's selection is one palloc'd mask, which the reader
-	 * copies, so a group of more rows than it holds bits is refused; lift
-	 * it with huge allocations here and a fallible copy in the reader if
-	 * such groups are met.
-	 */
-	if (words_of(rows) > MaxAllocSize / sizeof(uint64))
-		ereport(ERROR,
-				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-				 errmsg("a group of rows of Parquet file \"%s\" holds " UINT64_FORMAT
-						" rows, more than a scan selects",
-						(char *) list_nth(scan->paths, scan->file_index), rows)));
+	check_group_rows(scan, rows);
 	outer = MemoryContextSwitchTo(cxt);
 	selection = chosen != NULL ? chosen : every_row(rows);
 	callback = palloc0_object(MemoryContextCallback);
