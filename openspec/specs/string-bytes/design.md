@@ -417,6 +417,7 @@ work before it:
 - `parquet/node.c`: the Parquet source's form, its identities and the
   references kept for a batch
 - `crates/tessera-parquet/src/bytes.rs`,
+  `crates/tessera-parquet/src/values.rs`,
   `crates/tessera-parquet/src/c.rs`: the reader's bytes, its check once
   a dictionary or a window, and its entry points
 - `nodes/agg_keydict.c`, `nodes/agg_group.c`, `nodes/agg_spill.c`,

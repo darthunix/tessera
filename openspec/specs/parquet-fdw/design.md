@@ -965,6 +965,9 @@ place in the code where a test module can act.
   ports
 - `crates/tessera-parquet/src/c.rs`: the C entry points, their statuses
   and their caught panics
+- `crates/tessera-parquet/src/values.rs`: a window's values made as
+  words, as text with its headers and in the bytes form, and what a
+  column keeps of them between asks
 - `crates/tessera-parquet/src/bytes.rs`: the bytes form's places and
   checks
 - `crates/tessera-parquet/src/testing.rs`,
@@ -1000,7 +1003,7 @@ place in the code where a test module can act.
   comparisons. Miri runs the tests of the C entry points.
 - `crates/tessera-parquet/src/clause/proofs.rs`,
   `crates/tessera-parquet/src/bytes/proofs.rs`,
-  `crates/tessera-parquet/src/c/proofs.rs`,
+  `crates/tessera-parquet/src/values/proofs.rs`,
   `crates/tessera-parquet/src/snappy/proofs.rs`: the proofs by Kani of
   the bounds of `IN`, of a group ruled out by its statistics, of the
   bytes form's arithmetic, and of a turn of the decoder's fast loop and

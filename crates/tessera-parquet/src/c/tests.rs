@@ -5,7 +5,9 @@ use datum_arrow::oid;
 
 use super::*;
 use crate::testing::{self, Column, Values};
+use crate::values::*;
 use crate::write::MAX_COLUMNS;
+use arrow_array::Array;
 
 fn status() -> Status {
     Status {
@@ -1520,7 +1522,7 @@ fn a_number_kept_for_one_values_array_and_new_for_another() {
     let col = column(file, "s", oid::TEXT, -1).unwrap();
     let r = reader_of(file, col, rows, 64);
     let asked = [(1u64 << 20) - 1];
-    let checked = || unsafe { (*r).values_checked };
+    let checked = || unsafe { (*r).making.values_checked };
     let number_of = |start: usize| {
         assert_eq!(read_at(r, start, 20), 20);
         let (ok, _, _, _, _, _, nvalues, number, hold) = bytes_of(r, &asked, 20);
@@ -1578,7 +1580,7 @@ fn no_number_past_the_last() {
     let file = open(&path);
     let col = column(file, "s", oid::TEXT, -1).unwrap();
     let r = reader(file, col, 7);
-    unsafe { (*r).numbers = u64::MAX - 1 };
+    unsafe { (*r).making.numbers = u64::MAX - 1 };
     assert_eq!(read(r, 7, &[0b111_1111]), 7);
     let (ok, _, _, _, _, _, _, number, hold) = bytes_of(r, &[0b111_1111], 7);
     assert!(ok);
@@ -1769,7 +1771,7 @@ fn a_row_the_cheaper_check_cannot_give_is_read_row_by_row() {
         let file = open(&path);
         let col = column(file, "s", oid::TEXT, -1).unwrap();
         let (fast, short) = (reader(file, col, 4), reader(file, col, 4));
-        unsafe { (*short).max_fast = 2 };
+        unsafe { (*short).making.max_fast = 2 };
         assert_eq!(read(fast, 4, &[0b1111]), 4);
         assert_eq!(read(short, 4, &[0b1111]), 4);
         let got = bytes_seen(short, &[0b1111], 4);
@@ -1804,7 +1806,7 @@ fn a_cheaper_check_that_disagrees_writes_nothing() {
     let col = column(file, "s", oid::TEXT, -1).unwrap();
     let r = reader(file, col, 2);
     assert_eq!(read(r, 2, &[0b11]), 2);
-    unsafe { (*r).window_passes = Some(true) };
+    unsafe { (*r).making.window_passes = Some(true) };
     let (ok, st, data, lengths, indexes, nulls, nvalues, number, hold) = bytes_of(r, &[0b11], 2);
     assert!(!ok);
     assert_eq!(text(&st.sqlstate), "XX000");
@@ -1892,7 +1894,7 @@ proptest::proptest! {
         let col = column_typed(file, type_oid, typmod, utf8).unwrap();
         let cheaper = reader_of(file, col, 40, 64);
         let rows = reader_of(file, col, 40, 64);
-        unsafe { (*rows).rows_only = true };
+        unsafe { (*rows).making.rows_only = true };
         for (start, mask) in [(0usize, asked[0] & 0xf_ffff), (20, asked[1] & 0xf_ffff)] {
             assert_eq!(read_at(cheaper, start, 20), 20);
             assert_eq!(read_at(rows, start, 20), 20);
@@ -1938,18 +1940,22 @@ fn a_dictionary_checked_once_and_a_window_once() {
         assert_eq!(read_at(r, 0, 20), 20);
         assert!(bytes_seen(r, &all, 20).is_ok());
         assert_eq!(
-            unsafe { (*r).values_checked },
+            unsafe { (*r).making.values_checked },
             nvalues,
             "the whole dictionary"
         );
-        assert_eq!(unsafe { (*r).dictionary_passes }, Some(!bad));
+        assert_eq!(unsafe { (*r).making.dictionary_passes }, Some(!bad));
         assert_eq!(read_at(r, 20, 20), 20);
         assert!(bytes_seen(r, &all, 20).is_ok());
         assert_eq!(read_at(r, 40, 20), 20);
         // Row 10 of this window, the group's row 50, left out: no error.
         let without = [all[0] & !(1 << 10)];
         assert!(bytes_seen(r, &without, 20).is_ok());
-        assert_eq!(unsafe { (*r).values_checked }, nvalues, "checked once");
+        assert_eq!(
+            unsafe { (*r).making.values_checked },
+            nvalues,
+            "checked once"
+        );
         if bad {
             assert_eq!(bytes_seen(r, &all, 20), Err(("22021".to_string(), 10)));
         } else {
@@ -1980,7 +1986,11 @@ fn a_dictionary_checked_once_and_a_window_once() {
                 assert!(bytes_seen(r, &all, 20).is_ok());
             }
         }
-        assert_eq!(unsafe { (*r).windows_checked }, 2, "one check a window");
+        assert_eq!(
+            unsafe { (*r).making.windows_checked },
+            2,
+            "one check a window"
+        );
         unsafe {
             tess_parquet_reader_free(r);
             tess_parquet_column_free(col);
@@ -2049,7 +2059,7 @@ fn a_dictionary_of_more_than_a_word_passes_whole() {
     assert_eq!(read_at(r, 0, 64), 64);
     let (_, _, _, nvalues) = bytes_seen(r, &[u64::MAX], 64).unwrap();
     assert_eq!(nvalues, 100);
-    assert_eq!(unsafe { (*r).dictionary_passes }, Some(true));
+    assert_eq!(unsafe { (*r).making.dictionary_passes }, Some(true));
     unsafe {
         tess_parquet_reader_free(r);
         tess_parquet_column_free(col);

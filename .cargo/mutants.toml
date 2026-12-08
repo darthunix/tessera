@@ -42,7 +42,7 @@ exclude_globs = [
     # the code under test.
     "crates/pg-regex/src/model.rs",
     "crates/tessera-parquet/src/clause/proofs.rs",
-    "crates/tessera-parquet/src/c/proofs.rs",
+    "crates/tessera-parquet/src/values/proofs.rs",
     "crates/tessera-parquet/src/bytes/proofs.rs",
     "crates/tessera-parquet/src/snappy/proofs.rs",
     "crates/tessera-parquet/src/write/proofs.rs",
