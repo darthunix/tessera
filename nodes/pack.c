@@ -249,7 +249,8 @@ tess_pack_reads_blocks(const Path *path)
  * a row, as the builder took 7.8 ns a row of nine columns and 1.6 ns of
  * one where the core's aggregate above took 21 ns a row it costs 0.0225
  * (plan 4.28). A heap batch keeps one reference a row; forwarded batches
- * cost nothing.
+ * cost nothing, nor do the rows of an append-only table whose blocks the
+ * pack reads itself: it copies none.
  */
 static CustomPath *
 pack_wrap_rows(PlannerInfo *root, Path *child)
@@ -280,6 +281,8 @@ pack_wrap_rows(PlannerInfo *root, Path *child)
 	config.children = list_make1(scan);
 	config.flags = TESS_CHILD_ROWS_ONLY;
 	path = tess_path_create(&config);
+	if (tess_pack_reads_blocks((Path *) path))
+		values = 0;
 	path->path.total_cost += cpu_operator_cost * tess_pack_value_share * values *
 		path->path.rows;
 	/* Over a parallel scan, each participant packs its own rows: no shared state. */
