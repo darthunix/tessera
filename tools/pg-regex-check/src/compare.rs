@@ -19,21 +19,28 @@
 //! from the server among the characters compared, as the corpus derives
 //! them. Every pattern is compiled without its groups too, its match
 //! compared.
+//!
+//! Before its draws, [`gate`] keeps the gate of the crate's classes of
+//! Unicode, its test `the_classes_of_unicode`, on the server compared: the
+//! test's patterns, compiled by the classes the server gives, taken or
+//! refused as the test pins where those classes are the test's.
 
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
+use std::path::Path;
 
 use anyhow::{Result, bail};
 use pg_regex::{CallError, Captures, Cases, Options, RefusalKind, Regex, Replacement};
 use postgres::Client;
 use tessera_pgtool::run::splitmix;
 
-use crate::classes;
+use crate::classes::{self, ClassFile, NamedClass};
 use crate::corpus::{
-    Asked, Verdict, answers, derived_cases, every_answers, replaced_every, verdicts,
-    verdicts_function,
+    Asked, CLASS_COLLATIONS, Verdict, answers, class_characters, derived_cases, every_answers,
+    replaced_every, verdicts, verdicts_function,
 };
 use crate::forms::{CLASS_ATOMS, recognize};
+use crate::gate::{THE_GATE, spelled};
 use crate::hand::{self, EVERY, REPLACEMENTS};
 
 /// The bounds of what is drawn.
@@ -527,6 +534,240 @@ fn compare_every(
     Ok(())
 }
 
+/// The collations whose outcomes the gate's test pins, in the order of
+/// its columns: the builtin provider's two, then ICU's root.
+const PINNED: [&str; 3] = ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"];
+/// The reasons of the crate's refusals that the gate tells apart, as its
+/// test reads them: past the measure, `M`, and past the bounds of the
+/// automata, `R`.
+const PAST_MEASURE: &str = "a measure past 5 000";
+const PAST_MEMORY: &str = "automata past 4 MiB or their building past 16 MiB";
+
+/// A pattern of the gate, by its name in the test: its pins and its
+/// outcomes by the classes given, with its groups then as a filter.
+type Outcome = (&'static str, &'static str, String);
+
+/// The patterns of `gate`, the test's names and pins, compiled by
+/// `classes`: for each, its name, its pins, and its outcomes in the
+/// test's codes, with its groups then as a filter: `T` taken, `M` refused
+/// by the measure, `R` refused by the bounds of the automata, and `?`
+/// refused otherwise. Without regard to case by the cases of ASCII, as
+/// the test reads them. The class of words cut in seven, which no pattern
+/// writes and the test builds by hand, is left out.
+fn outcomes(
+    classes: &[NamedClass<'_>],
+    gate: &[(&'static str, &'static str)],
+) -> Result<Vec<Outcome>> {
+    let given = classes::given(classes)?;
+    let rows: Vec<(char, char, char)> = ('\0'..='\u{7f}')
+        .map(|c| (c, c.to_ascii_lowercase(), c.to_ascii_uppercase()))
+        .collect();
+    let Some(ascii) = Cases::new(&rows) else {
+        bail!("the cases of ASCII out of order");
+    };
+    Ok(gate
+        .iter()
+        .filter(|(name, _)| !name.contains(" cut in 7"))
+        .map(|&(name, pins)| {
+            let spelled = spelled(name);
+            let options = Options::new().classes(given);
+            let (pattern, options) = match spelled.strip_suffix(" with i") {
+                Some(pattern) => (pattern, options.case_insensitive(ascii)),
+                None => (spelled.as_str(), options),
+            };
+            let codes = [false, true].map(|filter| {
+                match Regex::with_options(pattern, options.without_groups(filter)) {
+                    Ok(_) => 'T',
+                    Err(refusal) if refusal.reason() == PAST_MEASURE => 'M',
+                    Err(refusal) if refusal.reason() == PAST_MEMORY => 'R',
+                    Err(_) => '?',
+                }
+            });
+            (name, pins, String::from_iter(codes))
+        })
+        .collect())
+}
+
+/// The file of classes at `path`, which must be of `collation`.
+fn read_of(path: &Path, collation: &str) -> Result<ClassFile> {
+    let file = classes::read(path)?;
+    if file.collation != collation {
+        bail!(
+            "{}: the classes of {}, not of {collation}",
+            path.display(),
+            file.collation
+        );
+    }
+    Ok(file)
+}
+
+/// The gate's word on a collation: the line that says what it found, the
+/// patterns it reports, and whether it only reports, the pins not held.
+struct Word {
+    line: String,
+    reported: Vec<String>,
+    reports_only: bool,
+}
+
+/// The gate's word under `collation`, one its test pins, on `found`, the
+/// outcomes of its patterns by the classes of `server`, written from the
+/// server, against `kept`, the test's file of the collation. Where the
+/// classes are the test's, the pins hold: a pattern taken or refused
+/// otherwise fails. Classes other than the test's fail under the test's
+/// version of Unicode, the builtin provider's or ICU's as the collation
+/// follows one, and only report under another, the patterns taken or
+/// refused otherwise than pinned among the report.
+fn judged(
+    collation: &str,
+    found: &[Outcome],
+    server: &ClassFile,
+    kept: &ClassFile,
+) -> Result<Word> {
+    let Some(column) = PINNED.iter().position(|&pinned| pinned == collation) else {
+        bail!("the gate's test pins nothing under {collation}");
+    };
+    let file = classes::kept(collation);
+    let reported: Vec<String> = found
+        .iter()
+        .filter_map(|(name, pins, codes)| {
+            let pin = pins.split(' ').nth(column).unwrap_or_default();
+            (pin != codes).then(|| format!("  {name}: {codes}, pinned {pin}"))
+        })
+        .collect();
+    let counted = format!(
+        "{} of {} patterns, with their groups then as filters, taken or refused otherwise than its test pins",
+        reported.len(),
+        found.len()
+    );
+    if server.classes == kept.classes {
+        let line = format!("the gate under {collation}, by the classes of {file}: {counted}");
+        if !reported.is_empty() {
+            bail!("{line}:\n{}", reported.join("\n"));
+        }
+        return Ok(Word {
+            line,
+            reported,
+            reports_only: false,
+        });
+    }
+    let version = |file: &ClassFile| match collation {
+        "und-x-icu" => file.icu.clone(),
+        _ => file.unicode.clone(),
+    };
+    let (ours, theirs) = (version(server), version(kept));
+    if ours == theirs {
+        bail!(
+            "the gate under {collation}: the server's classes are not those of {file}, under the same Unicode {ours}"
+        );
+    }
+    Ok(Word {
+        line: format!(
+            "the gate under {collation} only reports, as the server's Unicode {ours} is not the {theirs} of {file}: {counted}"
+        ),
+        reported,
+        reports_only: true,
+    })
+}
+
+/// The gate's word under the collation of libc, which its test does not
+/// pin, on `found`, against `builtin`, the outcomes under the builtin
+/// provider's collations: it only reports the patterns taken or refused
+/// otherwise than under them.
+fn beside(label: &str, found: &[Outcome], builtin: &[(&str, Vec<Outcome>)]) -> Word {
+    let reported: Vec<String> = found
+        .iter()
+        .enumerate()
+        .filter(|&(at, (.., codes))| builtin.iter().any(|(_, other)| other[at].2 != *codes))
+        .map(|(at, (name, _, codes))| {
+            let others: Vec<String> = builtin
+                .iter()
+                .map(|(collation, other)| format!("{collation} {}", other[at].2))
+                .collect();
+            format!("  {name}: {codes}, {}", others.join(", "))
+        })
+        .collect();
+    Word {
+        line: format!(
+            "the gate under {label} only reports, as its test pins no collation of libc: {} of {} patterns, with their groups then as filters, taken or refused otherwise than under the builtin provider",
+            reported.len(),
+            found.len()
+        ),
+        reports_only: !reported.is_empty(),
+        reported,
+    }
+}
+
+/// The gate, before the draws. First the classes that `classes` writes
+/// under `C`, `pg_c_utf8`, `pg_unicode_fast`, `und-x-icu` where the
+/// server has ICU, and the collation of libc `libc` where the run is
+/// given one, the run's `label`, each written to the tool's directory and
+/// read back, of the collation asked; under the corpus's collations,
+/// those classes among the characters of the worlds of classes must be
+/// the classes the corpus derives among them. Then the patterns of the
+/// gate, compiled by the classes of each but `C`, and judged: by
+/// [`judged`] under a collation the test pins, against the test's file;
+/// by [`beside`] under libc's. Where the gate only reports, and a run of
+/// CI sets `GITHUB_ACTIONS`, its line is a warning of CI too.
+pub fn gate(client: &mut Client, libc: Option<&str>, label: &str) -> Result<()> {
+    let icu: bool = client
+        .query_one("SELECT icu_unicode_version() IS NOT NULL", &[])?
+        .get(0);
+    let ci = std::env::var_os("GITHUB_ACTIONS").is_some();
+    let written = crate::root().join("target/pg-regex-check");
+    let characters = class_characters();
+    let collations = CLASS_COLLATIONS
+        .iter()
+        .map(|&(collation, _)| collation)
+        .filter(|&collation| icu || collation != "und-x-icu")
+        .chain(libc);
+    // The outcomes under the builtin provider, beside which libc's are
+    // reported.
+    let mut builtin: Vec<(&str, Vec<Outcome>)> = Vec::new();
+    for collation in collations {
+        let path = written.join(format!("classes-{collation}.txt"));
+        classes::write(client, collation, &path)?;
+        let server = read_of(&path, collation)?;
+        if Some(collation) != libc {
+            if classes::among(&server.classes, &characters)?
+                != classes::derived(client, collation, &characters)?
+            {
+                bail!(
+                    "the classes under {collation} among the characters of the worlds of classes are not those the corpus derives"
+                );
+            }
+            println!(
+                "the classes under {collation} among the characters of the worlds of classes: those the corpus derives"
+            );
+        }
+        if collation == "C" {
+            continue;
+        }
+        let found = outcomes(&server.classes, THE_GATE)?;
+        let word = if PINNED.contains(&collation) {
+            let kept = read_of(&crate::root().join(classes::kept(collation)), collation)?;
+            judged(collation, &found, &server, &kept)?
+        } else {
+            beside(label, &found, &builtin)
+        };
+        let listed = if word.reported.is_empty() {
+            ""
+        } else {
+            ", reported:"
+        };
+        println!("{}{listed}", word.line);
+        for line in &word.reported {
+            println!("{line}");
+        }
+        if ci && word.reports_only {
+            println!("::warning::{}", word.line);
+        }
+        if PINNED[..2].contains(&collation) {
+            builtin.push((collation, found));
+        }
+    }
+    Ok(())
+}
+
 /// Compares the crate with the server `client` is connected to, its
 /// strings under `collation`, `default` the database's, which the run's
 /// line names by `label`, over the fixed patterns and those drawn within
@@ -838,5 +1079,65 @@ mod tests {
         assert_eq!(written(&found, 2), "1,3;1,2;2,3");
         let found = regex.find(b"x", &mut scratch, &mut { u64::MAX }).unwrap();
         assert_eq!(written(&found, 2), "-");
+    }
+
+    /// The gate's word by the test's files of classes, on a few cheap
+    /// pins: the test's classes and Unicode pass where every pin holds and
+    /// fail on a pin moved; other classes fail under the test's Unicode,
+    /// the builtin provider's under `pg_unicode_fast`, ICU's under
+    /// `und-x-icu`, and only report under another, the moved pin among
+    /// the report; a file of another collation is refused.
+    #[test]
+    fn the_gates_word() {
+        let kept = |collation: &str| {
+            read_of(&crate::root().join(classes::kept(collation)), collation).unwrap()
+        };
+        let pins = [(r"\s+", "TT TT TT"), (r"\d+", "TT TT TT")];
+        // The pin of `\d+` moved in the column of the collation.
+        for (collation, moved) in [
+            (
+                "pg_unicode_fast",
+                [(r"\s+", "TT TT TT"), (r"\d+", "TT RT TT")],
+            ),
+            ("und-x-icu", [(r"\s+", "TT TT TT"), (r"\d+", "TT TT RT")]),
+        ] {
+            let test = kept(collation);
+            let held = outcomes(&test.classes, &pins).unwrap();
+            let word = judged(collation, &held, &test, &test).unwrap();
+            assert!(
+                word.reported.is_empty() && !word.reports_only,
+                "{collation}"
+            );
+            let found = outcomes(&test.classes, &moved).unwrap();
+            assert!(
+                judged(collation, &found, &test, &test).is_err(),
+                "{collation}"
+            );
+            // `space` without its last range, under the test's Unicode.
+            let mut server = test.clone();
+            server.classes[7].1.pop();
+            assert!(
+                judged(collation, &held, &server, &test).is_err(),
+                "{collation}"
+            );
+            // Under another version of Unicode: that of the collation, or
+            // the other, which it does not follow.
+            let (mut builtin, mut icu) = (server.clone(), server.clone());
+            builtin.unicode = "16.0".into();
+            icu.icu = "16.0".into();
+            let (other, same) = match collation {
+                "und-x-icu" => (icu, builtin),
+                _ => (builtin, icu),
+            };
+            assert!(
+                judged(collation, &found, &same, &test).is_err(),
+                "{collation}"
+            );
+            let word = judged(collation, &found, &other, &test).unwrap();
+            assert!(word.reports_only, "{collation}");
+            assert_eq!(word.reported, [r"  \d+: TT, pinned RT"], "{collation}");
+        }
+        let path = crate::root().join(classes::kept("pg_unicode_fast"));
+        assert!(read_of(&path, "pg_c_utf8").is_err());
     }
 }

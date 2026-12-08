@@ -77,6 +77,34 @@ pub fn ranges(kept: &str) -> Result<Vec<(char, char)>> {
     Ok(ranges)
 }
 
+/// `characters` and those of ASCII, but U+0000: the characters
+/// [`derived`] asks about.
+fn asked(characters: &BTreeSet<char>) -> BTreeSet<char> {
+    ('\u{1}'..='\u{7f}')
+        .chain(characters.iter().copied().filter(|&c| c != '\0'))
+        .collect()
+}
+
+/// The classes of `whole` among `characters` and those of ASCII but
+/// U+0000, as [`derived`] gives them: the characters of each class among
+/// them, as ranges of code points that follow one another.
+pub fn among<'a>(
+    whole: &[NamedClass<'a>],
+    characters: &BTreeSet<char>,
+) -> Result<Vec<NamedClass<'a>>> {
+    let asked = asked(characters);
+    whole
+        .iter()
+        .map(|(name, class)| {
+            let kept: String = asked
+                .iter()
+                .filter(|&&c| class.iter().any(|&(first, last)| first <= c && c <= last))
+                .collect();
+            Ok((*name, ranges(&kept)?))
+        })
+        .collect()
+}
+
 /// The nine classes under `collation` among `characters` and those of
 /// ASCII but U+0000, each as ranges, in the order of [`CLASSES`], derived
 /// by the probe `regexp_like(d COLLATE x, '[[:name:]]')`: whether the
@@ -91,12 +119,7 @@ pub fn derived(
     characters: &BTreeSet<char>,
 ) -> Result<Vec<NamedClass<'static>>> {
     // Ascending, as `ranges` reads them.
-    let asked: Vec<String> = ('\u{1}'..='\u{7f}')
-        .chain(characters.iter().copied().filter(|&c| c != '\0'))
-        .collect::<BTreeSet<char>>()
-        .iter()
-        .map(char::to_string)
-        .collect();
+    let asked: Vec<String> = asked(characters).iter().map(char::to_string).collect();
     let names: &[&str] = &CLASSES;
     let rows = client.query(
         &format!(
@@ -172,12 +195,13 @@ pub fn text(collation: &str, server: &str, classes: &[NamedClass<'_>]) -> String
 
 /// Writes to `out` the nine classes under `collation`, each asked of the
 /// core in one query, and the server's version and its versions of
-/// Unicode, which the classes follow. A collation whose name would break
-/// its line is refused, and so is an empty class, which a file would not
-/// tell from a missing one.
+/// Unicode, which the classes follow. A collation whose name is empty or
+/// would break its line or its fields is refused, as [`read`] would
+/// refuse the file, and so is an empty class, which a file would not tell
+/// from a missing one.
 pub fn write(client: &mut Client, collation: &str, out: &Path) -> Result<()> {
-    if collation.contains(['\n', '\r']) {
-        bail!("the name of the collation {collation:?} holds the end of a line");
+    if collation.is_empty() || collation.contains(['\n', '\r', '\t']) {
+        bail!("the name of the collation {collation:?} cannot stand on a line of the file");
     }
     let mut classes = Vec::with_capacity(CLASSES.len());
     for name in CLASSES {
@@ -185,9 +209,12 @@ pub fn write(client: &mut Client, collation: &str, out: &Path) -> Result<()> {
         if ranges.is_empty() {
             bail!("the class {name} under {collation} holds no character");
         }
-        println!("{name}: {} ranges", ranges.len());
         classes.push((name, ranges));
     }
+    let sizes: Vec<String> = classes
+        .iter()
+        .map(|(name, ranges)| format!("{name} {}", ranges.len()))
+        .collect();
     let server: String = client
         .query_one(
             "SELECT format('PostgreSQL %s, Unicode %s, ICU''s Unicode %s', \
@@ -198,8 +225,120 @@ pub fn write(client: &mut Client, collation: &str, out: &Path) -> Result<()> {
         .get(0);
     fs::write(out, text(collation, &server, &classes))
         .with_context(|| format!("{}", out.display()))?;
-    println!("the classes under {collation} written to {}", out.display());
+    println!(
+        "the classes under {collation}, in ranges {}, written to {}",
+        sizes.join(", "),
+        out.display()
+    );
     Ok(())
+}
+
+/// The file of the classes of `collation` that the crate's gate test
+/// reads, kept in the repository, by its path from the root.
+pub fn kept(collation: &str) -> String {
+    format!("crates/pg-regex/tests/data/classes-{collation}.txt")
+}
+
+/// A file of classes as [`write`] writes it, read back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassFile {
+    /// The collation whose classes the file holds.
+    pub collation: String,
+    /// The server's version of Unicode, which the builtin provider's
+    /// classes follow.
+    pub unicode: String,
+    /// ICU's version of Unicode, which ICU's classes follow: `none` where
+    /// the server has no ICU.
+    pub icu: String,
+    /// The nine classes, in the order of [`CLASSES`].
+    pub classes: Vec<NamedClass<'static>>,
+}
+
+/// The file at `path` as [`write`] writes it, and in no other form: its
+/// lines of comments, the last naming the server's versions; its line
+/// `collation` with a name; then a line for each range of the nine
+/// classes of [`CLASSES`] in their order, in hex as [`write`] writes it,
+/// each class's ranges ascending with a gap between two, as each is
+/// written whole, and U+0000 in none. An error otherwise: the one check
+/// of the ranges' order, which `count` and `compare` rely on, and by
+/// which two files of the same characters are the same.
+pub fn read(path: &Path) -> Result<ClassFile> {
+    let at = || path.display().to_string();
+    let content = fs::read_to_string(path).with_context(at)?;
+    let mut lines = content.lines();
+    let server = lines
+        .nth(2)
+        .and_then(|line| line.strip_prefix("# "))
+        .with_context(|| format!("{}: no line of the server's versions", at()))?;
+    let Some((unicode, icu)) = server
+        .strip_prefix("PostgreSQL ")
+        .and_then(|rest| rest.split_once(", Unicode "))
+        .and_then(|(_, rest)| rest.split_once(", ICU's Unicode "))
+    else {
+        bail!("{}: {server:?} names no versions of Unicode", at());
+    };
+    let collation = lines
+        .next()
+        .and_then(|line| line.strip_prefix("collation\t"))
+        .with_context(|| format!("{}: no line collation after the comments", at()))?;
+    if collation.is_empty() || collation.contains('\t') {
+        bail!("{}: the collation {collation:?}", at());
+    }
+    let mut classes: Vec<NamedClass<'static>> = Vec::new();
+    for line in lines {
+        let character = |field: &str| {
+            u32::from_str_radix(field, 16)
+                .ok()
+                .and_then(char::from_u32)
+                .with_context(|| format!("{}: {field:?} is not a character", at()))
+        };
+        let [name, first, last] = line.split('\t').collect::<Vec<_>>()[..] else {
+            bail!("{}: {line:?} is not a class and a range", at());
+        };
+        let range = (character(first)?, character(last)?);
+        match classes.last_mut() {
+            Some((known, ranges)) if *known == name => ranges.push(range),
+            _ => {
+                let Some(&known) = CLASSES.iter().find(|&&known| known == name) else {
+                    bail!("{}: no class {name:?}", at());
+                };
+                classes.push((known, vec![range]));
+            }
+        }
+    }
+    let names: Vec<&str> = classes.iter().map(|&(name, _)| name).collect();
+    if names != CLASSES {
+        bail!("{}: the classes {names:?}, not the nine in order", at());
+    }
+    for (name, ranges) in &classes {
+        let apart = ranges.first().is_some_and(|&(first, _)| first != '\0')
+            && ranges.iter().all(|&(first, last)| first <= last)
+            && ranges
+                .windows(2)
+                .all(|pair| u32::from(pair[1].0) >= u32::from(pair[0].1) + 2);
+        if !apart {
+            bail!(
+                "{}: the class {name} not ascending with a gap between its ranges, or with U+0000",
+                at()
+            );
+        }
+    }
+    // The rest of the form: the comments, the hex, the ends of the lines.
+    let written = text(collation, server, &classes);
+    if written != content {
+        let line = content
+            .split('\n')
+            .zip(written.split('\n'))
+            .take_while(|(read, written)| read == written)
+            .count();
+        bail!("{}: line {} is not as `classes` writes it", at(), line + 1);
+    }
+    Ok(ClassFile {
+        collation: collation.to_string(),
+        unicode: unicode.to_string(),
+        icu: icu.to_string(),
+        classes,
+    })
 }
 
 #[cfg(test)]
@@ -250,6 +389,116 @@ mod tests {
                 "space\t0009\t000D",
                 "space\t3000\t3000",
                 "upper\t1D400\t1D419",
+            ]
+        );
+    }
+
+    /// A file as `write` writes it reads back, its collation and its
+    /// versions of Unicode with it; any other form is refused: ranges out
+    /// of order, overlapping, touching, backward or with U+0000; a class
+    /// not of the nine, missing, twice or out of their order; a row of two
+    /// fields; a character not one, or in hex as `write` does not write
+    /// it; a collation with no name, more fields, last, in a class or
+    /// missing; lines of comments not `write`'s, the versions among them;
+    /// a blank line, the ends of lines of CR and LF, and no end to the last.
+    #[test]
+    fn a_file_of_classes_read_and_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            fs::write(&path, text).unwrap();
+            read(&path)
+        };
+        let classes: Vec<NamedClass<'static>> = CLASSES
+            .iter()
+            .map(|&name| (name, vec![('0', '9'), ('\u{1D400}', '\u{1D419}')]))
+            .collect();
+        let server = "PostgreSQL 19, Unicode 17.0, ICU's Unicode 15.1";
+        let good = text("pg_c_utf8", server, &classes);
+        assert_eq!(
+            read("good.txt", &good).unwrap(),
+            ClassFile {
+                collation: "pg_c_utf8".into(),
+                unicode: "17.0".into(),
+                icu: "15.1".into(),
+                classes,
+            }
+        );
+        let alnum = "alnum\t0030\t0039\nalnum\t1D400\t1D419\n";
+        let alpha = "alpha\t0030\t0039\nalpha\t1D400\t1D419\n";
+        let collation = "collation\tpg_c_utf8\n";
+        let upper = "upper\t0030\t0039\nupper\t1D400\t1D419\n";
+        let changed = |from: &str, to: &str| good.replacen(from, to, 1);
+        for (name, text) in [
+            (
+                "order.txt",
+                changed(alnum, "alnum\t1D400\t1D419\nalnum\t0030\t0039\n"),
+            ),
+            ("overlap.txt", changed("alnum\t1D400", "alnum\t0039")),
+            ("touching.txt", changed("alnum\t1D400", "alnum\t003A")),
+            (
+                "backward.txt",
+                changed("alnum\t0030\t0039", "alnum\t0039\t0030"),
+            ),
+            ("nul.txt", changed("alnum\t0030", "alnum\t0000")),
+            ("word.txt", good.replace("alnum\t", "word\t")),
+            ("short.txt", changed("alnum\t0030\t0039", "alnum\t0030")),
+            (
+                "surrogate.txt",
+                changed("alnum\t1D400\t1D419", "alnum\tD800\tD800"),
+            ),
+            (
+                "lower.txt",
+                changed("alnum\t1D400\t1D419", "alnum\t1d400\t1d419"),
+            ),
+            ("sign.txt", changed("alnum\t0030", "alnum\t+030")),
+            ("narrow.txt", changed("alnum\t0030", "alnum\t30")),
+            ("wide.txt", changed("alnum\t1D400", "alnum\t01D400")),
+            ("nameless.txt", changed(collation, "collation\t\n")),
+            (
+                "fields.txt",
+                changed(collation, "collation\tpg_c_utf8\tC\n"),
+            ),
+            ("last.txt", format!("{}{collation}", changed(collation, ""))),
+            (
+                "inside.txt",
+                changed(collation, "").replacen(alnum, &format!("{alnum}{collation}"), 1),
+            ),
+            ("none.txt", changed(collation, "")),
+            ("versions.txt", changed(server, "PostgreSQL 19")),
+            ("comment.txt", changed("# The classes", "# Classes")),
+            ("blank.txt", changed(collation, &format!("{collation}\n"))),
+            ("crlf.txt", good.replace('\n', "\r\n")),
+            ("end.txt", good.trim_end().to_string()),
+            ("missing.txt", changed(upper, "")),
+            ("twice.txt", format!("{good}{alnum}")),
+            (
+                "swapped.txt",
+                changed(alnum, "").replacen(alpha, &format!("{alpha}{alnum}"), 1),
+            ),
+        ] {
+            assert_ne!(text, good, "{name}");
+            assert!(read(name, &text).is_err(), "{name}");
+        }
+    }
+
+    /// A whole class among characters keeps those of them it holds, ASCII
+    /// among them, joined only where their code points follow one another.
+    #[test]
+    fn whole_classes_among_characters() {
+        let whole = [
+            ("digit", vec![('0', '9'), ('\u{660}', '\u{669}')]),
+            ("space", vec![('\u{3000}', '\u{3000}')]),
+        ];
+        let characters = BTreeSet::from(['\u{663}', '\u{664}', '\u{666}', '中']);
+        assert_eq!(
+            among(&whole, &characters).unwrap(),
+            [
+                (
+                    "digit",
+                    vec![('0', '9'), ('\u{663}', '\u{664}'), ('\u{666}', '\u{666}')]
+                ),
+                ("space", vec![]),
             ]
         );
     }

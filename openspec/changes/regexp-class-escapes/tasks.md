@@ -242,7 +242,7 @@
       pg-regex-check`; `make rust-check`;
       `.github/scripts/check-specs.sh`; no mutants, which leave the tool
       and the crate's tests out
-- [ ] 2.6 `pg-regex-check`: `count --classes <file>` beside each mode of
+- [x] 2.6 `pg-regex-check`: `count --classes <file>` beside each mode of
       `count`, which compiles the patterns with the classes of a file
       that `classes` wrote, by `Regex::with_options`, read before any
       count; on the lines of `--compile`, the memory of each compiled
