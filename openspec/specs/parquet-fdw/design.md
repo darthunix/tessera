@@ -100,10 +100,10 @@ the case the part was built for.
   may fail on a value the batches would never make.
 - **A value only when asked.** The node makes a column's values only
   when a consumer asks for it, only for the rows asked, and keeps them
-  until the batch is released. The cost: the node keeps, for each
-  column, the window its reader holds and a bit for each row made; and
-  a read of its batch can fail on a value that is not damaged, so its
-  batches do not promise their values stored.
+  until the batch is released. The cost: the reader keeps, for each
+  column, the window it holds, and the node a bit for each row made;
+  and a read of its batch can fail on a value that is not damaged, so
+  its batches do not promise their values stored.
 - **Clauses on stored values, exactly.** The source checks a closed
   list of clauses on the file's stored values, before any value is
   made, and answers for them exactly. The cost: the list holds only the
@@ -148,21 +148,22 @@ the case the part was built for.
             │   (every row where they run short), checked on stored  │
             │   values → the selection                               │
             │ pass 2: batches of up to 64 selected rows of a window  │
-            │   a column asked: its window read for the selection,   │
-            │   values made for the rows asked, kept for the batch   │
+            │   a column asked: the group reads its window for the   │
+            │   selection, writes the rows asked into the batch      │
             └────────────────────────────────────────────────────────┘
                                      │  C entry points, statuses
                                      ▼
             crates/tessera-parquet: files and footers, columns mapped,
-            windows read through the parquet crate, tests of clauses,
-            footers' statistics and dictionaries, values made through
-            datum-arrow
+            a file's groups read one at a time, windows read through
+            the parquet crate, rows asked of a window in any order,
+            tests of clauses, footers' statistics and dictionaries,
+            values made through datum-arrow
 ```
 
 With Tessera off, or where the planner prefers it, the wrapper's
-`ForeignScan` reads each group window by window through the same
-reader, makes every value of every column the query reads, and gives
-the rows one by one; the core checks the clauses on them.
+`ForeignScan` asks the same reader of groups for every row of each
+window, of every column the query reads, and gives the rows one by one;
+the core checks the clauses on them.
 
 The module's C files follow this picture. `options.c` holds the
 options and their privileges; `files.c` the patterns, the files and the
@@ -320,11 +321,14 @@ clauses the source checks passed no row, the forward reader goes on:
 it has no row of them to read, and built anew it would read again the
 rows past its last window it read before, decompressing their pages
 again for each window asked. An ask **behind** the forward
-reader, a window already passed, as a top-N sort asks for the rows it
-kept, builds a reader of its own for that window and the rows asked.
-Such a reader decodes the dictionary again and walks the headers of the
-pages before the window, but decompresses only the pages that hold the
-rows, and leaves the forward reader as it was.
+reader, a window already passed, builds a reader of its own for that
+window and the rows asked. Such a reader decodes the dictionary again
+and walks the headers of the pages before the window, but decompresses
+only the pages that hold the rows, and leaves the forward reader as it
+was. No consumer of the node asks so: its batches advance through a
+group, and a consumer is done with a batch's rows before it asks for
+the next batch, a sort too. The suites reach it by having the reader
+forget a column's window.
 
 A chunk of strings with a dictionary page is read as Arrow's dictionary
 array, the dictionary and each row's index, so that a clause is checked
@@ -338,9 +342,10 @@ dictionary, which is right for a chunk that does not fall back.
 
 The window's size, 1024 rows, sets two costs against each other. A
 larger window makes a consumer that asks for one batch of it read the
-rest of the window too; a smaller one makes a top-N sort, which asks
-for windows out of order, build more readers, each decoding the
-dictionary and walking the page headers again.
+rest of the window too; a smaller one makes more reads of the crate's
+reader, each with its own cost, and more gaps, after each of which a
+reader is built anew, decoding the dictionary and walking the page
+headers again.
 
 Refused:
 
@@ -369,6 +374,90 @@ Refused:
   dictionary and decompresses the page under the window's start again,
   and a reader built at a window of few selected rows would read the
   dense windows after it in arrays of as few rows.
+
+### A group's rows asked
+
+A [`GroupReader`](../../../crates/tessera-parquet/src/group.rs) reads
+the groups of rows of one file, one group at a time, for every column
+the scan reads. The scan makes it at its first ask in a file, in the
+file's memory, and frees it with that memory: every path that leaves a
+file resets or deletes it, so the reader of groups is gone before the
+file's descriptor is given back. The scan aims it at a group at the
+group's first ask, with the group's selection, or with none for every
+row. Aiming drops the readers and the windows of the group before. A
+group the footer or the clauses rule out is never aimed. The scan
+refuses a group of more rows than one allocation of PostgreSQL holds a
+bit for before it aims it, with the file's path; the reader of groups
+refuses such a group too, where it makes a mask of every row itself.
+
+The node's batches, the wrapper's rows and `ANALYZE` ask it for rows of
+one column in one window: the window's first row and length, the rows'
+places in the window or a run of places, and a mask of the rows to
+make. The reader of groups keeps, of each column, a reader and the
+window that reader holds. Where that window holds the rows needed, the
+ask reads nothing; else the column's reader reads the window, forward,
+anew after a gap or behind, by its own rule above. A read must hold
+every row its window selects; one that holds fewer is a damaged file.
+Then the rows' places among the rows held are found, and their values
+written, in the order asked, into the caller's arrays: `Datum` words
+and `NULL` flags; or the size of their text, then the text into an
+arena the caller allocated; or their bytes form with a new reference
+to the window's array. A row not needed is not written, so what an
+earlier ask of a batch made stays. The call says whether it read a
+window, for the caller's injection points.
+
+```text
+  the rows asked: places 3, 4 and 9 of a window, all needed
+          │
+          ▼
+  the window held, a bit for each row it selects
+      row     0  1  2  3  4  5  6  7  8  9
+      held    1  0  1  1  1  0  0  1  1  1
+          │  a row's place among the rows held: the rows held
+          │  before its word, and the bits below it in the word
+          ▼
+  places among the rows held: 2, 3 and 6
+          │  their values made from the window's array
+          ▼
+  the caller's arrays: [0] the value of 2, [1] of 3, [2] of 6
+```
+
+A place costs one count of bits: for the window held, the count of
+rows held before each word is made once a read. Rows that follow each
+other among the rows held, all needed, as a batch of a window whose
+rows all pass, are copied by a straight loop. A column's arrays of a
+window are made at its first ask and kept for every window and group
+of the file, so an ask of a window held allocates nothing but the
+reference of the bytes form.
+
+A call that fails leaves the reader of groups aimed at no group: every
+call but an aim fails until it is aimed again, so no call reads with a
+state an error left half made. The text sized is dropped by a failure
+and by any other call on the column; text written for rows not sized
+fails. A status's row is the value's place among the rows asked.
+
+The caller decides which rows to ask, when, and into which memory. It
+keeps no window, no rows held and no place among them: how the rows
+asked are read is the reader's alone.
+
+Refused:
+
+- **The window kept by the caller.** The node would keep, for each
+  column, the window its reader held, the rows held and arrays of a
+  window's values, some 25 kB a column, and find a batch's rows among
+  the rows held itself: two copies of how a window is read, which a
+  change of either must keep in step.
+- **One call for all the columns of a batch.** Columns are asked a
+  column at a time, as consumers ask for them, and a column no consumer
+  asks is never read.
+- **A reader of groups for each group, freed with the group's
+  memory.** Each group would make its arrays of a window again: a file
+  of groups of 1024 rows would allocate 25 kB a column a window.
+- **One reader of groups for a scan.** Its readers would hold a file
+  open past the reset that gives the file's descriptor back.
+- **Values made straight into the caller's arrays.** It saves a copy of
+  up to 64 words a column and a batch, and needs `datum-arrow`'s read
+  to make a slice of a window's array.
 
 ### Pages and Snappy
 
@@ -516,8 +605,9 @@ Refused:
 
 The values are made in Rust, by the reader's entry points, through the
 conversions of `datum-arrow`, into memory the C node allocates. For a
-type passed by value the node gives an array of words, and the reader
-writes each row's `Datum` and its bit of `NULL`. For a string the reader
+type passed by value the node gives an array of words and one of
+flags, and the reader writes each row's `Datum` and whether it is
+`NULL`. For a string the reader
 first checks the rows asked and says how many bytes their values need;
 the node allocates an arena of that size in the batch's memory; the
 reader then writes each value with its header, the short one of one
@@ -528,12 +618,8 @@ under a Rust frame.
 
 A consumer may ask a batch for one column several times, for rows that
 do not nest, in any order. The node keeps the values it made and a bit
-for each row made, and asks the reader only for the rows not made yet.
-What an earlier ask made stays, by what `datum-arrow`'s read promises:
-for a plain column of integers, floating-point numbers, days, times or
-booleans it may write the place of a row not asked, but only with that
-row's own value where the value converts; for strings, bytes and
-dictionaries it writes the places of the rows asked alone.
+for each row made, and asks the reader only for the rows not made yet,
+which writes those rows alone.
 
 The arrays a batch gives are the scan's, not the batch's. For each
 column the plan reads, by the scan's number of the column, the node
@@ -633,15 +719,15 @@ of every batch, a cost no count showed apart.
 
 The second pass publishes batches of up to 64 selected rows, each from
 one window. A batch keeps each row's place in its window, or only the
-first where its rows follow each other. Every other column is read only
-when a consumer first asks for it in a batch, for the window's selected
-rows. A window that no consumer asks a column for is never read for
-it. A clause's column that a consumer asks for is read again, for the
-selected rows alone.
+first where its rows follow each other, and gives them to the reader of
+groups with the rows not made yet (see "A group's rows asked"). Every
+other column is read only when a consumer first asks for it in a batch,
+for the window's selected rows. A window that no consumer asks a column
+for is never read for it. A clause's column that a consumer asks for is
+read again, for the selected rows alone.
 
-A forward read must hold every selected row of its window; one that
-holds fewer is a damaged file. A query that reads no column and has no
-clause, such as `count(*)`, publishes the rows the footers count and
+A query that reads no column and has no clause, such as `count(*)`,
+publishes the rows the footers count, aims no reader of groups and
 reads no data page.
 
 The node's batches leave the flag `values_stored` of `tessera/batch.h`
@@ -886,7 +972,8 @@ the core's parallel plan where that is faster; both give the same rows.
 
 `ANALYZE` samples rows at random over all the rows of the files, each
 set of positions as likely as another, finds them in their groups, and
-reads only the rows it samples, by readers whose selection holds them.
+reads only the rows it samples: it aims the reader of groups with them
+as the group's selection, and asks each window for its rows sampled.
 Each row has the same chance, however the files divide the rows into
 groups; a share fixed a group, refused, would leave out every other
 group of a file of small groups. Reading only the rows sampled still
@@ -901,8 +988,10 @@ with files added after it.
 Every object of the reader that the C side holds is freed by a callback
 of the memory context that owns it, so that an error or a cancel frees
 it too. A scan keeps three contexts, siblings so that a reset of one
-does not delete the others: one for the file open and its columns
-mapped, one for the readers of the group, one for a window's values.
+does not delete the others: one for the file open, its columns mapped
+and its reader of groups; one for a group's selection and the readers
+of the pass over the clauses; one for the window's values of the
+wrapper's rows.
 The node keeps a fourth for a batch's arenas of strings, its
 references to windows and the scratch of its checks under assertions,
 reset at the next batch and at a rescan; a batch's arrays are the
@@ -1004,7 +1093,10 @@ place in the code where a test module can act.
   leaves them out, windows asked past windows with no selected row that
   decompress each page once, the reader's dictionary pages against the
   crate's reader of the same chunk, and every strategy of the rule of
-  comparisons. Miri runs the tests of the C entry points.
+  comparisons. A property test asks a group's windows for rows in any
+  order and checks them against a read of every row; another counts
+  the allocations of the asks of a window held. Miri runs the tests of
+  the C entry points.
 - `crates/tessera-parquet/src/clause/proofs.rs`,
   `crates/tessera-parquet/src/bytes/proofs.rs`,
   `crates/tessera-parquet/src/values/proofs.rs`,

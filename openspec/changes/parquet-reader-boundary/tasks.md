@@ -59,7 +59,7 @@ contract or a spec names keeps its file and its name.
       removed. Check: `make rust-check`; `make installcheck`;
       `.github/scripts/check-entry-points.sh`;
       `.github/scripts/check-specs.sh`
-- [ ] 2.7 The design of `parquet-fdw`: the group's values in place of
+- [x] 2.7 The design of `parquet-fdw`: the group's values in place of
       the node's windows, the claim that a top-N sort reads behind
       removed; the contract's forecast names the group. Check:
       `.github/scripts/check-specs.sh`

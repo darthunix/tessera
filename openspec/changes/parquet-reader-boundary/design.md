@@ -147,10 +147,12 @@ such as `count(*)`, makes no object and reads no page, as now.
 A group of more rows than a scan selects, past the limit of one
 allocation of PostgreSQL's, is refused where today's code makes its
 first reader of the group: at the pass's first window or at the first
-ask of a column, the wrapper's and `ANALYZE`'s too. The group fails
-with a status of its own, which the node raises as today's `54000`
-with today's message and the file's path. A group ruled out before a
-read is not refused, as now.
+ask of a column, the wrapper's and `ANALYZE`'s too. In stage 1 the scan
+refuses it before it aims the group, with today's `54000`, message and
+path, since the selection it lends is a mask PostgreSQL allocates; the
+group refuses it too, with a status of its own, where it makes a mask
+of every row itself. A group ruled out before a read is not refused,
+as now.
 
 Refused:
 

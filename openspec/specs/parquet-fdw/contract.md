@@ -94,8 +94,9 @@ by its count of files and owned by the module for the backend's life.
 
 - **A string's bytes in another place of the reader's arrays.** Such
   as the views a string's bytes are read through: the reader's windows,
-  its C entries of the bytes form, and the clauses, which read the
-  reader's arrays; not the node's batches or the wrapper.
+  the bytes form the reader of groups makes and its C entry, and the
+  clauses, which read the reader's arrays; not the node's batches or
+  the wrapper.
 - **Another decompression of pages.** Such as another codec, beside the
   reader's decoder of Snappy: a module of the reader and its page
   reader's choice by a chunk's compression; not the windows, the
@@ -116,13 +117,16 @@ by its count of files and owned by the module for the backend's life.
 - **Another way the node keeps a batch's values.** Such as values
   given from the window's arrays without a copy, or arrays kept in
   another way: the node's batch, its asks and what it clears at each
-  batch; not the reader, the windows, the clauses or the wrapper.
+  batch, and the C entries of the reader of groups that write a
+  column's rows; not the windows' reading, the clauses or the
+  wrapper.
 - **When a column's reader is built anew, and what the pass over the
   clauses reads.** Such as a forward reader kept over a gap, or the
   clauses checked a clause at a time over a group: the reader's windows,
-  the node's pass over the clauses and the scan's making of a reader for
-  a selection; not the page reader, the making of values or the
-  wrapper.
+  the reader of groups, which keeps a column's reader and its window,
+  the node's pass over the clauses and the scan's making of a reader
+  for the pass; not the page reader, the making of values, the node's
+  batches, the wrapper's rows or `ANALYZE`.
 - **A writer of Parquet files beside the reader.** Such as `COPY` to a
   Parquet file: the module's `_PG_init`, which installs a hook and
   registers the writer's nodes, its Makefile, and the crate's modules
@@ -131,6 +135,7 @@ by its count of files and owned by the module for the backend's life.
   its guard of panics at the C boundary and the mapping of
   `datum-arrow`, and the build of one library preloaded once; not the
   reader, the windows, the clauses, the node or the wrapper.
-- **The reader's work for a call of a window's values.** Such as the
-  memory a call of the C entries reuses: those entries and the
-  reader's handle; not the node, the windows' reading or the clauses.
+- **The reader's work for an ask of a column's rows.** Such as the
+  memory an ask reuses, or another way to find the rows asked among
+  the rows a window holds: the reader of groups and its C entries; not
+  the node, the windows' reading or the clauses.
