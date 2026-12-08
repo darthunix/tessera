@@ -22,9 +22,18 @@ use crate::reader::{ColumnReader, Window, input_of};
 /// text found of it and of the window, and the mask of `NULL` rows that
 /// an ask reuses.
 pub(crate) struct Making {
-    /// The text the last [`Making::text_size`] checked, for the window
-    /// still held; none after a read or a check that failed.
-    pub(crate) text: Option<SizedText>,
+    /// The bytes of an arena that the text the last [`Making::text_size`]
+    /// checked needs, for the window still held; none after a read or a
+    /// check that failed. The places of that text in the window's own
+    /// buffers are in `places`, a row each, `None` for a row not asked or
+    /// `NULL`.
+    pub(crate) text: Option<usize>,
+    places: Vec<Option<(*const u8, usize)>>,
+    /// The vectors of a sizing of text, kept empty between asks so that
+    /// an ask allocates none: the slices of the rows, and those of a view
+    /// array's buffers.
+    slices: Vec<&'static [u8]>,
+    buffers: Vec<&'static [u8]>,
     /// The dictionary values array [`Making::bytes`] numbered last, held
     /// so that no other array takes its addresses, and its number; and the
     /// numbers given so far.
@@ -55,17 +64,13 @@ pub(crate) struct Making {
     pub(crate) max_fast: usize,
 }
 
-/// The places of a window's text in its own buffers, a row each, `None`
-/// for a row not asked or `NULL`, and the bytes of an arena they need.
-pub(crate) struct SizedText {
-    places: Vec<Option<(*const u8, usize)>>,
-    bytes: usize,
-}
-
 impl Making {
     pub(crate) fn new() -> Self {
         Making {
             text: None,
+            places: Vec::new(),
+            slices: Vec::new(),
+            buffers: Vec::new(),
             numbered: None,
             numbers: 0,
             dictionary_passes: None,
@@ -87,6 +92,18 @@ impl Making {
         self.window_passes = None;
     }
 
+    /// Forgets what was known of the windows and dictionaries of a group,
+    /// before the column reads another group, whose dictionaries are
+    /// numbered anew; the vectors kept for the asks stay.
+    pub(crate) fn reset(&mut self) {
+        self.window_read();
+        self.numbered = None;
+        self.numbers = 0;
+        self.dictionary_passes = None;
+        self.values_checked = 0;
+        self.windows_checked = 0;
+    }
+
     /// Converts the rows of `window` that `asked`, a mask over its rows
     /// held in their order, asks for, into `Datum` words: `values` of at
     /// least the window's held rows, and the bits of those rows in
@@ -103,20 +120,23 @@ impl Making {
         values: &mut [u64],
         nulls: &mut [u64],
     ) -> Result<()> {
-        let mut buffers = Vec::new();
-        let input = input_of(window.array.as_ref(), &mut buffers)?;
+        let mut buffers = recycle(std::mem::take(&mut self.buffers));
         // The column's own mask of the rows asked that are NULL, of the
         // caller's length, so that a short one is refused as before.
         let mut made = std::mem::take(&mut self.made);
         made.clear();
         made.resize(nulls.len(), 0);
-        let output = &mut ReadOutput::Datums {
-            values,
-            nulls: &mut made,
-        };
-        reader.plan().read(&input, asked, output)?;
+        {
+            let input = input_of(window.array.as_ref(), &mut buffers)?;
+            let output = &mut ReadOutput::Datums {
+                values,
+                nulls: &mut made,
+            };
+            reader.plan().read(&input, asked, output)?;
+        }
         merge_nulls(nulls, &made, asked);
         self.made = made;
+        self.buffers = recycle(buffers);
         Ok(())
     }
 
@@ -133,32 +153,35 @@ impl Making {
     ) -> Result<usize> {
         self.text = None;
         let len = window.array.len();
-        let mut buffers = Vec::new();
-        let input = input_of(window.array.as_ref(), &mut buffers)?;
-        let mut values: Vec<&[u8]> = vec![&[]; len];
-        let mut made = vec![0u64; nulls.len()];
-        reader.plan().read(
-            &input,
-            asked,
-            &mut ReadOutput::Bytes {
-                values: &mut values,
-                nulls: &mut made,
-            },
-        )?;
-        let places: Vec<Option<(*const u8, usize)>> = (0..len)
-            .map(|row| {
-                let wanted =
-                    asked[row / 64] >> (row % 64) & 1 == 1 && made[row / 64] >> (row % 64) & 1 == 0;
-                wanted.then(|| (values[row].as_ptr(), values[row].len()))
-            })
-            .collect();
+        let mut buffers = recycle(std::mem::take(&mut self.buffers));
+        let mut values = recycle(std::mem::take(&mut self.slices));
+        values.resize(len, &[]);
+        let mut made = std::mem::take(&mut self.made);
+        made.clear();
+        made.resize(nulls.len(), 0);
+        {
+            let input = input_of(window.array.as_ref(), &mut buffers)?;
+            reader.plan().read(
+                &input,
+                asked,
+                &mut ReadOutput::Bytes {
+                    values: &mut values,
+                    nulls: &mut made,
+                },
+            )?;
+        }
+        self.places.clear();
+        self.places.extend((0..len).map(|row| {
+            let wanted =
+                asked[row / 64] >> (row % 64) & 1 == 1 && made[row / 64] >> (row % 64) & 1 == 0;
+            wanted.then(|| (values[row].as_ptr(), values[row].len()))
+        }));
         merge_nulls(nulls, &made, asked);
-        let sized = SizedText {
-            bytes: arena_bytes(&places),
-            places,
-        };
-        let bytes = sized.bytes;
-        self.text = Some(sized);
+        let bytes = arena_bytes(&self.places);
+        self.made = made;
+        self.slices = recycle(values);
+        self.buffers = recycle(buffers);
+        self.text = Some(bytes);
         Ok(bytes)
     }
 
@@ -180,21 +203,20 @@ impl Making {
         arena_len: usize,
         values: &mut [u64],
     ) -> Result<()> {
-        let text = self
+        let bytes = self
             .text
-            .as_ref()
             .ok_or_else(|| broken("no text sized for the window held"))?;
-        if arena_len < text.bytes {
+        if arena_len < bytes {
             return Err(broken("an arena shorter than its size"));
         }
-        if !(arena as usize).is_multiple_of(4) || (arena.is_null() && text.bytes > 0) {
+        if !(arena as usize).is_multiple_of(4) || (arena.is_null() && bytes > 0) {
             return Err(broken("an arena not aligned to 4 bytes"));
         }
-        if values.len() < text.places.len() {
+        if values.len() < self.places.len() {
             return Err(broken("values shorter than the window"));
         }
         let mut at = 0usize;
-        for (row, place) in text.places.iter().enumerate() {
+        for (row, place) in self.places.iter().enumerate() {
             let Some((ptr, len)) = *place else {
                 continue;
             };
@@ -366,10 +388,25 @@ impl Making {
             None => false,
         };
         if !filled {
-            let mut buffers = Vec::new();
-            let (values, rows_made) =
-                read_by_rows(reader, window, asked, nulls.len(), &mut buffers)?;
-            made = rows_made;
+            // Read row by row into the vectors the column keeps, so that an
+            // ask allocates none on this way either.
+            let mut buffers = recycle(std::mem::take(&mut self.buffers));
+            let mut values = recycle(std::mem::take(&mut self.slices));
+            {
+                let input = input_of(window.array.as_ref(), &mut buffers)?;
+                values.clear();
+                values.resize(len, &[]);
+                made.clear();
+                made.resize(nulls.len(), 0);
+                reader.plan().read(
+                    &input,
+                    asked,
+                    &mut ReadOutput::Bytes {
+                        values: &mut values,
+                        nulls: &mut made,
+                    },
+                )?;
+            }
             fill_rows(
                 len,
                 |row| values.get(row).copied(),
@@ -380,6 +417,8 @@ impl Making {
                 lengths,
                 indexes,
             )?;
+            self.slices = recycle(values);
+            self.buffers = recycle(buffers);
         }
         merge_nulls(nulls, &made, asked);
         self.made = made;
@@ -399,6 +438,16 @@ impl Making {
 
 fn broken(message: &str) -> Error {
     Error::new(INTERNAL_ERROR, message)
+}
+
+/// The allocation of `vec`, emptied, as a vector of slices of another
+/// lifetime, so that a vector kept between asks serves each: no slice of
+/// one lifetime is left in it for the other. The collect of an empty
+/// iterator over the vector keeps its allocation, as the two types have
+/// one layout.
+fn recycle<'b>(mut vec: Vec<&[u8]>) -> Vec<&'b [u8]> {
+    vec.clear();
+    vec.into_iter().map(|_| -> &'b [u8] { &[] }).collect()
 }
 
 /// Sets in `nulls` the bits of the rows `asked` asks that `made` gives as

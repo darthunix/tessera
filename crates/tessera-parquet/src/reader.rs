@@ -571,12 +571,17 @@ pub(crate) fn panicked(payload: &(dyn std::any::Any + Send)) -> Error {
 
 /// The buffers of an Arrow array as the input of `datum-arrow`, borrowed;
 /// for a view array, `buffers` takes the slices of its buffers, which the
-/// input borrows, so that it lives as long as the input does.
+/// input borrows, so that it lives as long as the input does. The slices
+/// live as long as the array, so a caller may keep `buffers` for the next
+/// array once the input is gone.
 ///
 /// # Errors
 ///
 /// `XX000` for an array of a type the reader does not give.
-pub fn input_of<'a>(array: &'a dyn Array, buffers: &'a mut Vec<&'a [u8]>) -> Result<Input<'a>> {
+pub fn input_of<'a: 'b, 'b>(
+    array: &'a dyn Array,
+    buffers: &'b mut Vec<&'a [u8]>,
+) -> Result<Input<'b>> {
     let len = array.len();
     let nulls = nulls_of(array);
     let plain = |values| Input::Plain(Column { len, values, nulls });

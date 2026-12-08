@@ -952,6 +952,8 @@ place in the code where a test module can act.
 - `crates/tessera-parquet/src/column.rs`: the mapping of a column and
   the reader's view of the footer
 - `crates/tessera-parquet/src/reader.rs`: windows read for a selection
+- `crates/tessera-parquet/src/group.rs`: the groups of rows of a file
+  read one at a time, rows asked of a window in any order
 - `crates/tessera-parquet/src/clause.rs`: the tests of clauses, and the
   decision of a group ruled out
 - `crates/tessera-parquet/src/stats.rs`: a chunk's statistics under the
