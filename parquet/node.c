@@ -1216,10 +1216,12 @@ select_rows(ParquetNode *node)
 	ParquetScan *scan = node->scan;
 	uint64		rows = parquet_scan_group_rows(scan);
 	size_t		nwords = (size_t) Max((rows + 63) / 64, 1);
-	uint64	   *selection = MemoryContextAllocZero(scan->group_cxt, sizeof(uint64) * nwords);
+	uint64	   *selection;
 	TessParquetStatus status;
 	bool		any = rows > 0;
 
+	parquet_scan_check_rows(scan, rows);
+	selection = MemoryContextAllocZero(scan->group_cxt, sizeof(uint64) * nwords);
 	make_tests(node);
 	for (uint64 w = 0; w < rows / 64; w++)
 		selection[w] = ~UINT64CONST(0);

@@ -135,6 +135,9 @@ read_window(ParquetScan *scan, uint64 start, size_t len, SampleColumn *columns)
 	TessParquetGroup *reading;
 	size_t		count = 0;
 
+	/* A table of no column read has no file open and samples no row. */
+	if (scan->ncolumns == 0)
+		return 0;
 	for (size_t p = 0; p < len; p++)
 	{
 		uint64		r = start + p;
@@ -227,6 +230,7 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 		bool		any = false;
 
 		tess_loop_turn("sample groups");
+		parquet_scan_check_rows(scan, group);
 		/* The group read for the rows of the sample alone. */
 		MemoryContextSwitchTo(scan->group_cxt);
 		mask = palloc0_array(uint64, Max((group + 63) / 64, 1));
