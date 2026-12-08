@@ -9,23 +9,39 @@ const SPECIAL: &[char] = &[
     '\\', '^', '$', '.', '[', ']', '(', ')', '|', '*', '+', '?', '{', '}',
 ];
 
+/// The letters of the class escapes, `\d` and its siblings, taken where
+/// the classes of the collation are given.
+const CLASS_ESCAPES: &[char] = &['d', 's', 'w', 'D', 'S', 'W'];
+/// The names of the classes PostgreSQL fixes whatever the collation,
+/// taken in every reading.
+const FIXED_NAMES: &[&str] = &["ascii", "blank", "cntrl", "xdigit"];
+/// The names of the classes of the collation, `word` reading `alnum`,
+/// taken where its classes are given.
+const COLLATION_NAMES: &[&str] = &[
+    "alnum", "alpha", "digit", "graph", "lower", "print", "punct", "space", "upper", "word",
+];
+
 /// Whether `pattern` is made of the forms the crate takes (its limits
 /// aside, which short patterns never reach), and how many groups capture
-/// in it.
-pub fn recognize(pattern: &str) -> Option<usize> {
-    read(pattern, true)
+/// in it: with the classes of the collation given where `classes` says
+/// so, as `Regex::with_options` takes them, else with none, as
+/// `Regex::new` reads a pattern.
+pub fn recognize(pattern: &str, classes: bool) -> Option<usize> {
+    read(pattern, true, classes)
 }
 
 /// Whether `pattern` is made of the forms the crate takes for a test of
 /// a match, its limits aside: every group read as a group that does not
-/// capture, as PostgreSQL reads it when its caller asks for no group.
-pub fn recognize_without_groups(pattern: &str) -> bool {
-    read(pattern, false).is_some()
+/// capture, as PostgreSQL reads it when its caller asks for no group;
+/// with the classes of the collation given where `classes` says so.
+pub fn recognize_without_groups(pattern: &str, classes: bool) -> bool {
+    read(pattern, false, classes).is_some()
 }
 
 /// The recognizer: with `capture` false, a `(` not followed by `?:` is
-/// read as `(?:`.
-fn read(pattern: &str, capture: bool) -> Option<usize> {
+/// read as `(?:`; with `classes`, the class escapes and the names of the
+/// classes of the collation are forms.
+fn read(pattern: &str, capture: bool, classes: bool) -> Option<usize> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut body = &chars[..];
     let start = body.first() == Some(&'^');
@@ -53,6 +69,7 @@ fn read(pattern: &str, capture: bool) -> Option<usize> {
         at: 0,
         groups: 0,
         capture,
+        classes,
     };
     let bars = reader.alternation()?.1;
     if reader.at != body.len() || ((start || end) && bars) {
@@ -67,6 +84,8 @@ struct Reader<'c> {
     groups: usize,
     /// Whether a `(` not followed by `?:` captures.
     capture: bool,
+    /// Whether the classes of the collation are given.
+    classes: bool,
 }
 
 impl Reader<'_> {
@@ -187,7 +206,8 @@ impl Reader<'_> {
                 let next = self.peek()?;
                 self.at += 1;
                 let taken = matches!(next, 'n' | 'r' | 't')
-                    || (next.is_ascii() && !next.is_ascii_alphanumeric());
+                    || (next.is_ascii() && !next.is_ascii_alphanumeric())
+                    || (self.classes && CLASS_ESCAPES.contains(&next));
                 taken.then_some(false)
             }
             '.' => Some(false),
@@ -196,49 +216,88 @@ impl Reader<'_> {
         }
     }
 
-    /// A bracket expression after its `[`: its text up to the closing `]`
-    /// is split into members and the `-` of ranges as PostgreSQL's lexer
-    /// splits it, then read as members and ranges.
+    /// A bracket expression after its `[`, split into members and the `-`
+    /// of ranges as PostgreSQL's lexer splits it: a `]` is a member when
+    /// it is first, first after `^`, and closes it elsewhere; a `-` is a
+    /// member when it is first, first after `^`, or before the closing
+    /// `]`, and makes a range elsewhere, whatever the members before it
+    /// hold. Then read as members and ranges, a class never an end of one.
     fn bracket(&mut self) -> bool {
         if self.peek() == Some('^') {
             self.at += 1;
         }
-        let begin = self.at;
-        // A `]` first is a member; the next `]` closes.
-        let Some(close) = self.chars[begin..]
-            .iter()
-            .enumerate()
-            .position(|(i, &c)| c == ']' && i > 0)
-        else {
-            return false;
-        };
-        let text = &self.chars[begin..begin + close];
-        self.at = begin + close + 1;
-        if text.iter().any(|&c| c == '\\' || c == '[') {
-            return false;
-        }
-        // A `-` is a member first or last; elsewhere it makes a range.
-        let dash_of_range = |i: usize| text[i] == '-' && i != 0 && i + 1 != text.len();
-        let mut i = 0;
-        while i < text.len() {
-            if dash_of_range(i) {
+        let opened = self.at;
+        let mut members = Vec::new();
+        loop {
+            let first = self.at == opened;
+            let Some(c) = self.peek() else {
                 return false;
-            }
-            if i + 1 < text.len() && dash_of_range(i + 1) {
-                // A `-` of a range is never last, so its high end is there.
-                let Some(&high) = text.get(i + 2) else {
-                    return false;
-                };
-                if !range(text[i], high) {
-                    return false;
+            };
+            self.at += 1;
+            members.push(match c {
+                ']' if !first => break,
+                '-' if !first && self.peek() != Some(']') => Member::Dash,
+                '\\' => {
+                    let escape = self.peek();
+                    self.at += 1;
+                    if !(self.classes && escape.is_some_and(|e| CLASS_ESCAPES.contains(&e))) {
+                        return false;
+                    }
+                    Member::Class
                 }
-                i += 3;
-            } else {
-                i += 1;
+                '[' if self.class_name() => Member::Class,
+                // Any other `[`: a plain member, a collating element or an
+                // equivalence class, none of them forms.
+                '[' => return false,
+                c => Member::Char(c),
+            });
+        }
+        let mut i = 0;
+        while i < members.len() {
+            match (&members[i], members.get(i + 1), members.get(i + 2)) {
+                (Member::Char(low), Some(Member::Dash), Some(Member::Char(high))) => {
+                    if !range(*low, *high) {
+                        return false;
+                    }
+                    i += 3;
+                }
+                (Member::Dash, ..) | (_, Some(Member::Dash), _) => return false,
+                _ => i += 1,
             }
         }
         true
     }
+
+    /// Whether a name of a class taken in this reading follows the `[`
+    /// just read inside a bracket expression, `:name:]`, read past it
+    /// where it does. A name ends at the first `:]`, as PostgreSQL's lexer
+    /// reads it.
+    fn class_name(&mut self) -> bool {
+        if self.peek() != Some(':') {
+            return false;
+        }
+        let rest = &self.chars[self.at + 1..];
+        let Some(end) = rest.windows(2).position(|pair| pair == [':', ']']) else {
+            return false;
+        };
+        let name: String = rest[..end].iter().collect();
+        let taken = FIXED_NAMES.contains(&name.as_str())
+            || (self.classes && COLLATION_NAMES.contains(&name.as_str()));
+        if taken {
+            self.at += end + 3;
+        }
+        taken
+    }
+}
+
+/// A member of a bracket expression as the recognizer splits it.
+enum Member {
+    /// A character standing for itself, or an end of a range.
+    Char(char),
+    /// A class, by an escape or a name.
+    Class,
+    /// A `-` that makes a range.
+    Dash,
 }
 
 /// Whether `low-high` is a range of the forms: two letters of one case or
@@ -489,6 +548,54 @@ pub fn case_world() -> Vec<String> {
         .collect()
 }
 
+/// The atoms of a world of classes of one piece: each escape alone, the
+/// classes of letters, of punctuation and of printing, a bracket
+/// expression with `^` of a class, a class among characters, two classes
+/// together, a complemented class inside a bracket expression, and one of
+/// the classes PostgreSQL fixes.
+pub const CLASS_ATOMS: &[&str] = &[
+    r"\d",
+    r"\D",
+    r"\s",
+    r"\S",
+    r"\w",
+    r"\W",
+    "[[:alpha:]]",
+    "[[:upper:]]",
+    "[[:lower:]]",
+    "[[:punct:]]",
+    "[[:print:]]",
+    "[^[:alnum:]]",
+    r"[\w.-]",
+    "[[:space:][:digit:]]",
+    r"[^\D]",
+    "[[:xdigit:]]",
+];
+/// The atoms of a world of classes of two pieces.
+pub const CLASS_PAIRS: &[&str] = &[r"\d", r"\w", "[[:upper:]]"];
+
+/// The patterns of a world of classes, of the forms with the classes of
+/// the collation given: each atom of [`CLASS_ATOMS`] with `+`, `*` or
+/// none, inside a group that captures or not, 96; and two of
+/// [`CLASS_PAIRS`], each with `+` or none, with a group that captures
+/// around one or none, 108; each with both anchors and without.
+pub fn class_world() -> Vec<String> {
+    let mut bodies = Vec::new();
+    for piece in pieces(CLASS_ATOMS, &["", "+", "*"]) {
+        bodies.push(format!("({piece})"));
+        bodies.push(piece);
+    }
+    for sequence in sequences(&pieces(CLASS_PAIRS, &["", "+"]), 2) {
+        for groups in [vec![], vec![(0, 0)], vec![(1, 1)]] {
+            bodies.push(render(&sequence, &groups, None));
+        }
+    }
+    bodies
+        .into_iter()
+        .flat_map(|body| [format!("^{body}$"), body])
+        .collect()
+}
+
 /// Every sequence of `count` pieces.
 fn sequences(pieces: &[String], count: usize) -> Vec<Vec<String>> {
     let mut sequences = vec![Vec::new()];
@@ -580,15 +687,15 @@ mod tests {
             r"a\$",
             r"\n",
         ] {
-            assert!(recognize(pattern).is_some(), "{pattern:?}");
+            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
         }
-        assert_eq!(recognize("(a)(?:b(c))"), Some(2));
+        assert_eq!(recognize("(a)(?:b(c))", false), Some(2));
         for pattern in [
             "", "^", "$", "^a|b", "a|b$", "(a)|b", "a|(b)", "(a)*", "a**", "a*?", "a{01}",
             "a{256}", r"\d", "[a-c-e]", "[A-z]", "[--a]", "[]", "()", "a|", "(?=a)", "a^", "]",
             "{",
         ] {
-            assert!(recognize(pattern).is_none(), "{pattern:?}");
+            assert!(recognize(pattern, false).is_none(), "{pattern:?}");
         }
         // Without groups: the forms refused only for a group that
         // captures are taken, a back reference and the rest are not.
@@ -601,11 +708,80 @@ mod tests {
             "(a|b)+c",
             "^(a|b)?$",
         ] {
-            assert!(recognize(pattern).is_none(), "{pattern:?}");
-            assert!(recognize_without_groups(pattern), "{pattern:?}");
+            assert!(recognize(pattern, false).is_none(), "{pattern:?}");
+            assert!(recognize_without_groups(pattern, false), "{pattern:?}");
         }
         for pattern in [r"(a)\1", "^(a)|b", "(a)|b$", "(a)**", "(?=a)", "()", "(a"] {
-            assert!(!recognize_without_groups(pattern), "{pattern:?}");
+            assert!(!recognize_without_groups(pattern, false), "{pattern:?}");
+        }
+    }
+
+    /// The classes PostgreSQL fixes are forms in every reading; those of
+    /// the collation, by an escape or a name, only where its classes are
+    /// given, each a member of a bracket expression and never an end of a
+    /// range; a `]` or a `-` is a member by its place after `[` or `[^`.
+    #[test]
+    fn recognizes_the_classes() {
+        for pattern in [
+            "[[:ascii:]]",
+            "[^[:blank:]]",
+            "[[:cntrl:]a]",
+            "[[:xdigit:]]+",
+            "[]-]",
+            "[-[:blank:]]",
+        ] {
+            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
+        }
+        for pattern in [
+            r"\d",
+            r"\D+",
+            r"^(\s)\S$",
+            r"\w*\W",
+            r"[\w.-]",
+            r"[^\D]",
+            r"[a\D]",
+            r"[\d-]",
+            r"[-\d]",
+            r"[]\d]",
+            "[[:alpha:]]",
+            "[^[:alnum:]]",
+            "[[:space:][:digit:]_]",
+            "[[:word:]]",
+            "[[:alpha:]-]",
+            "[a-c[:upper:]]",
+        ] {
+            assert!(recognize(pattern, false).is_none(), "{pattern:?}");
+            assert!(!recognize_without_groups(pattern, false), "{pattern:?}");
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
+            assert!(recognize_without_groups(pattern, true), "{pattern:?}");
+        }
+        assert_eq!(recognize(r"(\d)(?:[[:alpha:]](\w))", true), Some(2));
+        assert!(recognize(r"(\d)*", true).is_none());
+        assert!(recognize_without_groups(r"(\d)*", true));
+        for pattern in [
+            r"\x",
+            r"\y",
+            r"[\n]",
+            r"[\x]",
+            r"[\]",
+            "[[:foo:]]",
+            "[[:<:]]",
+            "[[.a.]]",
+            "[[=a=]]",
+            "[[a]",
+            "[[:alpha:]",
+            "[[:alpha]]",
+            r"[\w-z]",
+            r"[a-\d]",
+            r"[\d-\d]",
+            "[[:alpha:]-z]",
+            "[a-[:alpha:]]",
+            r"[\d]x]",
+            "[a-c-e]",
+        ] {
+            assert!(recognize(pattern, true).is_none(), "{pattern:?}");
+            assert!(!recognize_without_groups(pattern, true), "{pattern:?}");
         }
     }
 
@@ -649,19 +825,38 @@ mod tests {
         for world in [answers_world(), replacement_world()] {
             let mut seen = std::collections::HashSet::new();
             for pattern in world {
-                assert!(recognize(&pattern).is_some(), "{pattern:?}");
-                assert!(recognize_without_groups(&pattern), "{pattern:?}");
+                assert!(recognize(&pattern, false).is_some(), "{pattern:?}");
+                assert!(recognize_without_groups(&pattern, false), "{pattern:?}");
                 assert!(seen.insert(pattern.clone()), "{pattern:?} twice");
             }
         }
         // The world of tests holds only the forms of a test alone.
         let mut seen = std::collections::HashSet::new();
         for pattern in tests_world() {
-            assert!(recognize(&pattern).is_none(), "{pattern:?}");
-            assert!(recognize_without_groups(&pattern), "{pattern:?}");
+            assert!(recognize(&pattern, false).is_none(), "{pattern:?}");
+            assert!(recognize_without_groups(&pattern, false), "{pattern:?}");
             assert!(seen.insert(pattern.clone()), "{pattern:?} twice");
         }
         for pattern in ["(a*)?", "^((a)b*)+$", "(?:(b)|a?)b*", "(a|(?:ab)*)+"] {
+            assert!(seen.contains(pattern), "{pattern:?}");
+        }
+    }
+
+    #[test]
+    fn the_world_of_classes_is_of_the_forms_with_classes_once() {
+        let world = class_world();
+        assert_eq!(world.len(), 2 * (96 + 108));
+        let seen: std::collections::HashSet<&str> = world.iter().map(String::as_str).collect();
+        assert_eq!(seen.len(), world.len());
+        for pattern in &world {
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
+        }
+        for pattern in [
+            r"^([\w.-]+)$",
+            "[[:xdigit:]]*",
+            r"^\d+(\w)$",
+            r"(\d)[[:upper:]]",
+        ] {
             assert!(seen.contains(pattern), "{pattern:?}");
         }
     }
@@ -673,7 +868,7 @@ mod tests {
         let seen: std::collections::HashSet<&str> = world.iter().map(String::as_str).collect();
         assert_eq!(seen.len(), world.len());
         for pattern in &world {
-            assert!(recognize(pattern).is_some(), "{pattern:?}");
+            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
         }
         for pattern in ["^([ǅ]*)$", "[^A]?", "\u{212A}", "^ſ*(ǅ)$", "(a*)ſ"] {
             assert!(seen.contains(pattern), "{pattern:?}");

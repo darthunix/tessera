@@ -208,7 +208,7 @@
       setting that holds 90 ms without needless refusals: a stop, and
       the maintainer chooses (n2), (n3) or another way, as decision 1
       says
-- [ ] 2.5 `pg-regex-check`: the recognizer of the forms reads the class
+- [x] 2.5 `pg-regex-check`: the recognizer of the forms reads the class
       escapes and names, told whether the classes of the collation are
       given; the worlds of refusals gain the tokens `\d` and
       `[[:alpha:]]`, and the crate's tests compile each of their
@@ -222,12 +222,13 @@
       U+0000; the files' sizes and the package's checked by `cargo
       publish --dry-run`; the list written by hand gains the lines of
       the spec's scenario "Classes written by hand, and past the corpus"
-      under `C`, `pg_c_utf8` and `und-x-icu`, and its refused patterns;
-      the live comparison draws classes among the atoms of half its
-      patterns, the classes derived the same way among the characters
-      it compares, under the C locale and with `--icu-locale` and
-      `--libc-locale`. The corpus made again, and the crate's tests read
-      it: `the_worlds_of_classes` in `crates/pg-regex/tests/corpus.rs`
+      under `C`, `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, and its
+      refused patterns; the live comparison draws classes among the
+      atoms of half its patterns, the classes derived the same way among
+      the characters it compares, under the C locale and with
+      `--icu-locale` and `--libc-locale`. The corpus made again, and the
+      crate's tests read it: `the_worlds_of_classes` in
+      `crates/pg-regex/tests/corpus.rs`
       compares the matches, the groups and the strings replaced, both
       ways, with regard to case and without it, under each collation,
       and `the_list_written_by_hand` the new lines. The test of the

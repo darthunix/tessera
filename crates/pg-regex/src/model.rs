@@ -613,10 +613,15 @@ mod tests {
         for line in corpus("hand.txt") {
             let fields: Vec<&str> = line.split('\t').collect();
             match fields.as_slice() {
-                // Without regard to case: the crate's tests read these
-                // against PostgreSQL, and the property tests the model
-                // against the crate over the same folded patterns.
-                ["cases" | "match-i" | "replace-i" | "refuse-i", ..] => {}
+                // Without regard to case, and with classes: the crate's
+                // tests read these against PostgreSQL, and the property
+                // tests the model against the crate, folded patterns and
+                // patterns with classes among them.
+                [
+                    "cases" | "match-i" | "replace-i" | "refuse-i" | "cases-c" | "classes"
+                    | "match-c" | "match-ci" | "replace-c" | "replace-ci" | "refuse-c",
+                    ..,
+                ] => {}
                 ["refuse", pattern] => assert!(Model::new(&unescape(pattern)).is_err()),
                 ["match", pattern, text, expected] => {
                     let (pattern, text) = (unescape(pattern), unescape(text));
