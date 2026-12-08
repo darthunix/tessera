@@ -1744,6 +1744,23 @@ capability's design.
   before compiling. Refused: the room under `max_stack_depth` with a
   fallback to the core, a public constant, an entry point, and a change
   of the rule of regexp-functions (see "The stack the crate takes").
+- At the count of task 3.1, on the pair of the measurement plan: the
+  first execution of a pattern with `[:alpha:]` outside a bracket
+  expression under `pg_c_utf8` read 1.085 of the cycles of its twin
+  with `[:alph]`, in one reading, past the threshold of 5 per cent.
+  He had the pair repeated five times in turn, each pattern in a new
+  session: the ratio of the first executions has a median of 0.998 and
+  runs from 0.974 to 1.023, within the threshold, which the repeat
+  meets.
+- At the count of task 3.1, on the probe of the classes: in the first
+  execution of `regexp_class_word_utf8` the probe of `alnum` took
+  28.2 M cycles, 0.23 of the 124.5 M of the pattern's compiling, the
+  core's first rows and the warming of the executor, past the tenth
+  that asks the second stage of decision 2; no probe of one class
+  passed 20 ms, the most `alnum` under libc, 18.7 ms. He kept the
+  first stage, the sets built for an entry while it compiles and freed
+  after, and sent the second stage to the roadmap with these numbers,
+  which the close writes.
 
 ## Files
 
