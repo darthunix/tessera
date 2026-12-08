@@ -241,6 +241,13 @@ pub(in crate::c) fn bytes(
             &mut st,
         )
     } {
+        // A failure writes no output, of one value or of a row.
+        assert_eq!((out.nvalues, out.number), (u32::MAX, u64::MAX));
+        assert!(given.hold.is_null());
+        assert!(given.isnull.iter().all(|&null| null));
+        assert!(given.data.iter().all(|p| p.is_null()));
+        assert!(given.lengths.iter().all(|&l| l == 9));
+        assert!(given.indexes.iter().all(|&i| i == -1));
         return Err((text(&st.sqlstate), st.row));
     }
     (given.nvalues, given.number) = (out.nvalues, out.number);

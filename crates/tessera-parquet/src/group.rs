@@ -96,9 +96,9 @@ pub struct BytesRows<'o> {
 pub struct BytesGiven {
     /// The window's count of dictionary values, 0 for a plain window.
     pub nvalues: u32,
-    /// The reader's number of the window's array of dictionary values, 1
-    /// first and anew for each other array of the group; 0 for a plain
-    /// window.
+    /// The column's number of the window's array of dictionary values, 1
+    /// first in each group and anew for each other array of the column; 0
+    /// for a plain window.
     pub number: u64,
     /// The window's array, whose buffers the places point into: they stay
     /// where they are as long as a reference to it lives. `None` where no

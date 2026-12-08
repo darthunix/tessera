@@ -235,9 +235,10 @@ extern bool tess_parquet_window_test(const TessParquetReader *reader,
 /*
  * Where the bytes form of the rows asked of a window goes: arrays of len
  * entries, a row asked each, which tess_parquet_group_bytes fills; then
- * the window's count of dictionary values and the group's number of its
- * array of values, 1 first in each group and anew for each other array,
- * both 0 for a plain window.
+ * the window's count of dictionary values and the column's number of its
+ * array of values, 1 first in each group and anew for each other array
+ * of the column, both 0 for a plain window: two columns may give one
+ * number for two arrays.
  */
 typedef struct TessParquetBytes
 {
