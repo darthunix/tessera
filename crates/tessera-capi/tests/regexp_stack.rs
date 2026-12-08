@@ -12,6 +12,7 @@ use tessera_capi::c::{
     tess_text_regexp_find, tess_text_regexp_find_from, tess_text_regexp_match,
     tess_text_regexp_write, tess_text_regexp_write_from,
 };
+use tessera_kernels::varlena;
 
 /// The bound of the stack held here. Where `cfg(debug_assertions)` is
 /// off, as in a release build, the bound `pg_regex::Regex::new`
@@ -105,7 +106,7 @@ fn compile_and_call(
     };
     assert!(!regex.is_null(), "{pattern:?} refused");
     // A string with a 4-byte header, in words so that it is aligned.
-    let mut bytes = ((u32::try_from(hay.len() + 4).expect("short") << 2).to_le_bytes()).to_vec();
+    let mut bytes = varlena::long_header(hay.len() + 4).to_vec();
     bytes.extend_from_slice(hay.as_bytes());
     let mut words = vec![0_u64; bytes.len().div_ceil(8)];
     // SAFETY: the words hold at least as many bytes as the string.
