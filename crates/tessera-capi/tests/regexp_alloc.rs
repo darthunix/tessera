@@ -22,6 +22,7 @@ use tessera_capi::c::{
     tess_text_regexp_filter, tess_text_regexp_find, tess_text_regexp_find_from,
     tess_text_regexp_match, tess_text_regexp_write, tess_text_regexp_write_from,
 };
+use tessera_kernels::varlena;
 
 #[cfg(count_allocations)]
 use alloc_count::allocations;
@@ -69,10 +70,12 @@ fn each_form(mut body: impl FnMut(&TextArg, u64)) {
         .map(|(row, string)| {
             if row == COMPRESSED {
                 // A 4-byte header of a compressed value.
-                return vec![u64::from(((12_u32) << 2) | 0b10)];
+                let mut word = [0_u8; 8];
+                word[..4].copy_from_slice(&varlena::compressed_header(12));
+                return vec![u64::from_ne_bytes(word)];
             }
             let string = string.unwrap_or_default();
-            let mut bytes = vec![(((string.len() + 1) << 1) | 1) as u8];
+            let mut bytes = vec![varlena::short_header(string.len() + 1)];
             bytes.extend_from_slice(string);
             let mut words = vec![0_u64; bytes.len().div_ceil(8)];
             // SAFETY: the words hold at least as many bytes as the varlena.
