@@ -10,8 +10,10 @@
 //! numerics of several scales, dates far from today, NaN and the
 //! infinities; strings of characters of two, three and four bytes in
 //! UTF-8, a combining accent, and pairs a collation that ignores case
-//! takes as equal, as `é` and `É`, and the letters whose cases differ in
-//! Turkish, `i`, `I`, `ı` and `İ`. The setup also makes the collations
+//! takes as equal, as `é` and `É`, the letters whose cases differ in
+//! Turkish, `i`, `I`, `ı` and `İ`, and characters whose classes of
+//! regular expressions differ by collation, spaces, digits and a
+//! numeral beyond ASCII. The setup also makes the collations
 //! the queries name: `lc` and `tr`, of libc for a language and Turkish
 //! (`en_US.UTF-8` and `tr_TR.UTF-8`, or `C.UTF-8` where one is missing
 //! but in CI), and `nd`, ICU's nondeterministic one that ignores case,
@@ -169,8 +171,14 @@ const NUMERIC_EDGES: &str = "ARRAY[0, -0.01, 0.01, 9999999999.99, -9999999999.99
      999999999999999999, 0.000001, 1e20, -1e-20]::numeric[]";
 const FLOAT8_EDGES: &str =
     "ARRAY['NaN', 'Infinity', '-Infinity', '0', '-0', '1e308', '-1e-308']::float8[]";
+/// The edges of text: the empty string, a space, LIKE's own characters,
+/// accents whole and combining, pairs that differ by case, characters of
+/// three and four bytes, and what the classes of regular expressions
+/// tell apart by collation: the spaces U+00A0 and U+3000, the digits
+/// `٣` and `𝟘`, of two and four bytes, and the numeral `Ⅷ`.
 const TEXT_EDGES: &str = "ARRAY['', ' ', '%', '_', 'a%b', 'zzzz', '\u{e9}', 'e\u{301}', \
-     '\u{c9}', '\u{df}', 'SS', '\u{130}', '\u{20ac}', '\u{1f600}']::text[]";
+     '\u{c9}', '\u{df}', 'SS', '\u{130}', '\u{20ac}', '\u{1f600}', '\u{a0}', '\u{663}', \
+     '\u{2167}', '\u{3000}', '\u{1d7d8}']::text[]";
 const DATE_EDGES: &str =
     "ARRAY['4713-11-24 BC', '0001-01-01', '1999-12-31', '2000-01-01', '9999-12-31']::date[]";
 const TIMESTAMP_EDGES: &str = "ARRAY['4713-11-24 00:00:00 BC', '2000-01-01 00:00:00', \

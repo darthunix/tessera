@@ -371,7 +371,7 @@
       `.github/scripts/check-specs.sh`; no mutants, as the diff holds no
       Rust: the check of builds with assertions and the kernels' module
       tests stand for them
-- [ ] 2.9 `tessera-crosscheck` draws `\s+`, `\w+`, `\D`, `[[:alpha:]]+`,
+- [x] 2.9 `tessera-crosscheck` draws `\s+`, `\w+`, `\D`, `[[:alpha:]]+`,
       `[^[:alnum:]]`, `[\w.-]+` and `[[:upper:]]` in its patterns of
       `regexp_replace`, of the matches and of the filters, under
       `REGEXP_COLLATIONS`, and `***:\d+` in place of `\d+` as the
