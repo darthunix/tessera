@@ -1,0 +1,36 @@
+-- GPORCA calls none of the hooks that add Tessera's paths: on Greengage
+-- tessera.enable is off by default, and a query planned with it and
+-- optimizer both on is refused.
+SELECT boot_val FROM pg_settings WHERE name = 'tessera.enable';
+ boot_val 
+----------
+ off
+(1 row)
+
+SET optimizer = on;
+SET tessera.enable = on;
+SELECT 1;
+ERROR:  tessera.enable conflicts with optimizer
+DETAIL:  Tessera adds its nodes to the plans of the PostgreSQL planner only.
+HINT:  Set optimizer to off to run Tessera, or tessera.enable to off to plan with GPORCA.
+-- Queries the core keeps from GPORCA are planned.
+BEGIN;
+DECLARE c PARALLEL RETRIEVE CURSOR FOR SELECT 1;
+ROLLBACK;
+COPY (SELECT 1) TO STDOUT IGNORE EXTERNAL PARTITIONS;
+1
+SET optimizer = off;
+SELECT 1;
+ ?column? 
+----------
+        1
+(1 row)
+
+SET optimizer = on;
+SET tessera.enable = off;
+SELECT 1;
+ ?column? 
+----------
+        1
+(1 row)
+
