@@ -542,6 +542,18 @@ against a read row by row, keeps the reading right whoever changes it.
     dense rows copied in one loop; the counts before each word kept
     from window to window. Expected: no query of the set over 2 per
     cent of its base's cycles in both pairs.
+  - Way A4, written after A3's two pairs: Q3, Q7, Q12, Q20, Q37, Q40
+    and Q43 still over 2 per cent of their base's cycles in both, the
+    set's sum 3 and 2 per cent over. The node of the base took a row's
+    place among the rows held as the batch's first place and the row's
+    number when the column held the rows selected; the ask counts the
+    bits before every row of places not a run. The way: needed rows
+    whose places rise and that are as many as the rows held from the
+    first of them to the last take the first's place and those after
+    it, and are dense when every row asked is needed. Expected: Q12,
+    Q37, Q40 and Q43 within 2 per cent of their base's cycles in both
+    pairs. Q3 and Q7 read whole columns, which the way does not touch:
+    their cause is looked for apart, by a profile of Q7.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 
