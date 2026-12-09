@@ -96,6 +96,14 @@ suites recreate the database `contrib_regression`, create the extension
   LIMIT above the join; three tables; partitions the join's keys prune
   and those the core's Partition Selector prunes; a spill; rows written
   by another column.
+- `sort_limit`: rows in the same order with Tessera on and off: TessSort
+  on each segment under the Gather Motion that merges them, keys of
+  every kind, both directions and places of NULL; the preliminary limit
+  on each segment as TessLimit, its bound making the sort a top-N one,
+  from constants and a generic plan's parameters; a query sent to one
+  segment, a replicated table, a sort on the coordinator, sorts above an
+  aggregation, a join and partitions; a sort spilled to disk, and its
+  top-N kept in memory; cursors, read in parts and kept past a commit.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.

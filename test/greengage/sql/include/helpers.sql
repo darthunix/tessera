@@ -12,13 +12,12 @@
 -- The plan Tessera makes for a query, planned with optimizer off and
 -- tessera.enable on, whatever the session has: its nodes and Motions in
 -- their places, and the lines that say how a node stands among them, the
--- stage of an aggregate, the type of a join, the keys of a Motion, the
--- head of an InitPlan or a SubPlan, the clauses of a filter or a join's
--- residual ones, row by row or in batches, and the partitions pruned at
--- start. With run, the
--- query runs: a node no segment ran says so. Called as SELECT line FROM
--- tess_plan(...) ORDER BY n, on one line, so that the comparison keeps
--- the lines' order.
+-- stage of an aggregate, the type of a join, the keys of a Motion or a
+-- sort, the head of an InitPlan or a SubPlan, the clauses of a filter or
+-- a join's residual ones, row by row or in batches, and the partitions
+-- pruned at start. With run, the query runs: a node no segment ran says
+-- so. Called as SELECT line FROM tess_plan(...) ORDER BY n, on one line,
+-- so that the comparison keeps the lines' order.
 CREATE OR REPLACE FUNCTION tess_plan(query text, run bool DEFAULT false)
 RETURNS TABLE (n int, line text)
 LANGUAGE plpgsql
@@ -33,12 +32,45 @@ BEGIN
 		CASE WHEN run THEN 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) '
 			ELSE 'EXPLAIN (COSTS off) ' END || query LOOP
 		IF n = 0 OR plan_line ~ '^\s*->  ' OR plan_line ~ '^\s*(InitPlan|SubPlan) ' OR
-			plan_line ~ '^\s+(Partial Mode|Join Type|Hash Key|Merge Key|Filter|Batch Filter|Join Filter|Batch Join Filter|Subplans Removed):' THEN
+			plan_line ~ '^\s+(Partial Mode|Join Type|Hash Key|Merge Key|Sort Key|Filter|Batch Filter|Join Filter|Batch Join Filter|Subplans Removed):' THEN
 			n := n + 1;
 			line := rtrim(regexp_replace(plan_line, ' \(actual rows=\d+ loops=\d+\)', ''));
 			RETURN NEXT;
 		END IF;
 	END LOOP;
+END
+$$;
+
+-- The rows of a query in the order they come, with Tessera on, then
+-- off: their count when they are the same, row by row. The query runs
+-- as a statement of its own, through a loop, so that the rows come as a
+-- client gets them, merged by the Gather Motion; the digest chains them
+-- in that order. Whatever the session has, tessera.enable is as before
+-- when the function returns.
+CREATE OR REPLACE FUNCTION tess_same_order(query text)
+RETURNS text
+LANGUAGE plpgsql
+SET optimizer = off
+AS $$
+DECLARE
+	r			record;
+	pass		text;
+	rows		bigint[] := '{0, 0}';
+	digest		text[] := '{"", ""}';
+	i			int := 0;
+BEGIN
+	FOREACH pass IN ARRAY ARRAY['on', 'off'] LOOP
+		i := i + 1;
+		PERFORM set_config('tessera.enable', pass, true);
+		FOR r IN EXECUTE query LOOP
+			rows[i] := rows[i] + 1;
+			digest[i] := md5(digest[i] || r::text);
+		END LOOP;
+	END LOOP;
+	IF rows[1] = rows[2] AND digest[1] = digest[2] THEN
+		RETURN rows[1] || ' rows';
+	END IF;
+	RETURN format('MISMATCH: %s rows with Tessera, %s without', rows[1], rows[2]);
 END
 $$;
 
