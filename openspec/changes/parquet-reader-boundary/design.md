@@ -581,6 +581,17 @@ against a read row by row, keeps the reading right whoever changes it.
     dense rows copied whole, a NULL row's cleared after. Expected: Q6
     and Q34 within 2 per cent of their base's cycles in both pairs, no
     other query worse.
+  - Way A7, written after A6's two pairs and the plan's other runs:
+    the set's sum within 1 per cent; Q3 and Q21 with Tessera off 5 and
+    3 per cent over in cycles in both pairs, at 1.4 to 1.8 per cent
+    more instructions. The base's wrapper had a column's values made
+    straight into its window's array; the group makes them into the
+    reader's own array, and the wrapper's ask copies them out of it a
+    second time. The way: an ask of every row held, from the first, as
+    the wrapper asks a window, has the values made straight into the
+    caller's array. Expected: Q3 and Q21 with Tessera off within 2 per
+    cent of their base's cycles in both pairs, no query of the set
+    worse.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 
