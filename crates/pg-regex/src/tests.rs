@@ -15,7 +15,9 @@ use crate::parse::{
 };
 use crate::properties::{ascii, c_classes, given, rows, simple, turkish};
 use crate::tree::{Tree, tree};
-use crate::{Cases, Class, Classes, Options, Refusal, RefusalKind, Regex, Replacement};
+use crate::{
+    CallError, Captures, Cases, Class, Classes, Options, Refusal, RefusalKind, Regex, Replacement,
+};
 
 #[path = "../tests/support/gate.rs"]
 mod gate;
@@ -174,12 +176,11 @@ const FOR_GROUPS: [&str; 3] = [
 const NOT_GIVEN: &str = "a class whose characters are not given";
 
 /// The reasons of a refusal of a bound of a word: its characters, those
-/// of `alnum`, not given; given, but other than the letters and digits
-/// among the characters of ASCII; and given with characters past ASCII.
+/// of `alnum`, not given; and given, but other than the letters and
+/// digits among the characters of ASCII.
 const BOUND_NOT_GIVEN: &str = "a bound of a word whose characters are not given";
 const BOUND_NOT_ASCII: &str =
     "a bound of a word whose characters of ASCII are not the letters and digits";
-const BOUND_PAST_ASCII: &str = "a bound of a word whose characters go past ASCII";
 
 /// Patterns not of the forms, each with the place and the reason of its
 /// refusal.
@@ -844,11 +845,12 @@ fn the_bounds_of_a_word() {
 }
 
 /// A bound of a word is refused at its `\` or its `[` where the class
-/// `alnum` is not given, as by `Regex::new`; where it is given but its
+/// `alnum` is not given, as by `Regex::new`; and where it is given but its
 /// characters of ASCII are not the letters and digits, empty, less one or
-/// plus one; and, as the crate gives up no string yet, where it holds a
-/// character past ASCII. Ranges that touch, as `0-4` and `5-9`, are the
-/// same characters as one range, and taken.
+/// plus one. Ranges that touch, as `0-4` and `5-9`, are the same
+/// characters as one range, and taken; so is an `alnum` that holds
+/// characters past ASCII too, as those of `pg_c_utf8`, `pg_unicode_fast`
+/// and `und-x-icu` do, whose pattern gives strings up past ASCII.
 #[test]
 fn bounds_refused_and_taken() {
     let alnum = |ranges: &'static [(char, char)]| -> Options<'static> {
@@ -874,14 +876,6 @@ fn bounds_refused_and_taken() {
                 &[('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')],
                 BOUND_NOT_ASCII,
             ),
-            (
-                &[('0', '9'), ('A', 'Z'), ('a', 'z'), ('é', 'é')],
-                BOUND_PAST_ASCII,
-            ),
-            (
-                &[('0', '9'), ('A', 'Z'), ('a', 'z'), ('ª', 'ª')],
-                BOUND_PAST_ASCII,
-            ),
         ] {
             let refusal = refused_with(pattern, alnum(ranges));
             assert_eq!(
@@ -891,7 +885,236 @@ fn bounds_refused_and_taken() {
             );
         }
         let touching = &[('0', '4'), ('5', '9'), ('A', 'Z'), ('a', 'm'), ('n', 'z')];
-        assert!(Regex::with_options(pattern, alnum(touching)).is_ok());
+        let regex = Regex::with_options(pattern, alnum(touching)).expect("taken");
+        assert!(!regex.parsed.past_ascii, "{pattern:?}");
+        let past: [&[(char, char)]; 2] = [
+            &[('0', '9'), ('A', 'Z'), ('a', 'z'), ('é', 'é')],
+            &[('0', '9'), ('A', 'Z'), ('a', 'z'), ('ª', 'ª')],
+        ];
+        for past in past {
+            let regex = Regex::with_options(pattern, alnum(past)).expect("taken");
+            assert!(regex.parsed.past_ascii, "{pattern:?} by {past:?}");
+        }
+        for collation in ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"] {
+            let classes = classes_of(collation);
+            let given = Classes::new()
+                .with(Class::Alnum, &classes["alnum"])
+                .expect("ascending and apart");
+            let regex = Regex::with_options(pattern, Options::new().classes(given));
+            assert!(
+                regex.expect("taken").parsed.past_ascii,
+                "{pattern:?} under {collation}"
+            );
+        }
+    }
+}
+
+/// The answers of `regex` over `haystacks` by each call over strings,
+/// each string's as [`CallError::GaveUp`] where it is given up: of
+/// `find_batch`, of `find`, of `find_batch_from` from the character 1, of
+/// the matches one after another from the start, and of every match
+/// replaced by `<\&>`.
+type Calls = Vec<(
+    Result<Option<Range>, CallError>,
+    Result<Option<Range>, CallError>,
+    Result<Option<Range>, CallError>,
+    Result<Vec<Range>, CallError>,
+    Result<String, CallError>,
+)>;
+
+/// A piece of a string.
+type Range = core::ops::Range<usize>;
+
+fn calls_over(regex: &Regex, haystacks: &[&str]) -> Calls {
+    let bytes: Vec<&[u8]> = haystacks.iter().map(|hay| hay.as_bytes()).collect();
+    let mut scratch = [0; Regex::scratch_words(64)];
+    let first = |answer: &Captures| {
+        answer
+            .matched()
+            .map(|matched| matched.then(|| answer.get(0).expect("a match")))
+    };
+    let mut answers = vec![Captures::default(); bytes.len()];
+    let found = regex.find_batch(&bytes, &mut scratch, &mut answers, &mut { u64::MAX });
+    assert_eq!(found, Ok(bytes.len()));
+    let mut from = vec![Captures::default(); bytes.len()];
+    let found = regex.find_batch_from(&bytes, 1, &mut scratch, &mut from, &mut { u64::MAX });
+    assert_eq!(found, Ok(bytes.len()));
+    let marked = Replacement::new(r"<\&>");
+    bytes
+        .iter()
+        .zip(answers.iter().zip(&from))
+        .map(|(hay, (answer, from))| {
+            let alone = regex.find(hay, &mut scratch, &mut { u64::MAX });
+            let mut budget = u64::MAX;
+            let mut matches = regex.matches(hay, 0, &mut scratch, &mut budget);
+            let mut every = Ok(Vec::new());
+            while let Ok(found) = &mut every {
+                match matches.next_match() {
+                    Ok(Some(answer)) => found.push(answer.get(0).expect("a match")),
+                    Ok(None) => break,
+                    Err(error) => every = Err(error),
+                }
+            }
+            let mut out = Vec::new();
+            let replaced = marked
+                .replace_every(regex, hay, 0, &mut scratch, &mut { u64::MAX }, |piece| {
+                    out.extend_from_slice(piece);
+                })
+                .map(|()| String::from_utf8(out).expect("UTF-8"));
+            (
+                first(answer),
+                alone.and_then(|alone| first(&alone)),
+                first(from),
+                every,
+                replaced,
+            )
+        })
+        .collect()
+}
+
+/// `\yphoto\y`, `\m[a-z]+\M` and `(^|/)\y[a-z]+`, with their groups and
+/// without, by the classes of `pg_c_utf8`, whose `alnum` goes past ASCII:
+/// every call gives each string of ASCII the answer it gives by the
+/// classes of `C`; and gives up each string with `é`, `中` or `𝟘` that its
+/// search would walk, or answers it with no match, PostgreSQL's answer,
+/// alike by every call. `é photo` and `x/é` are given up, the first by
+/// every pattern, as each search walks it; `é x`, which lacks `photo`, is
+/// answered by `\yphoto\y`'s search of its literal. The sizing and the
+/// write of an answer given up fail with the error of a string given up,
+/// and those of the answers kept, packed, write the strings `C`'s answers
+/// give. By the classes of `C`, and `(^|/)[a-z]+` by those of
+/// `pg_c_utf8`, which has no bound, no string is given up.
+#[test]
+fn strings_given_up_past_ascii() {
+    let unicode = classes_of("pg_c_utf8");
+    let c = c_classes();
+    let haystacks = [
+        "a photo",
+        "photos",
+        "photo_1 photo",
+        "x/abc",
+        "",
+        "é photo",
+        "中 photo.",
+        "a 𝟘 photo",
+        "é x",
+        "x/é",
+    ];
+    let compiled = |pattern, without_groups: bool, classes: Classes<'_>| {
+        let options = Options::new()
+            .without_groups(without_groups)
+            .classes(classes);
+        Regex::with_options(pattern, options).expect("taken")
+    };
+    for pattern in [r"\yphoto\y", r"\m[a-z]+\M", r"(^|/)\y[a-z]+"] {
+        for without_groups in [false, true] {
+            let wide = compiled(pattern, without_groups, given_of(&unicode));
+            let ascii = compiled(pattern, without_groups, given(&c));
+            let (by_wide, by_ascii) = (
+                calls_over(&wide, &haystacks),
+                calls_over(&ascii, &haystacks),
+            );
+            for ((hay, wide), ascii) in haystacks.iter().zip(&by_wide).zip(&by_ascii) {
+                let at = format!("{pattern:?} on {hay:?}");
+                let given_up = matches!(wide.0, Err(CallError::GaveUp));
+                if hay.is_ascii() {
+                    assert_eq!(wide, ascii, "{at}");
+                    continue;
+                }
+                let none = (
+                    Ok(None),
+                    Ok(None),
+                    Ok(None),
+                    Ok(Vec::new()),
+                    Ok((*hay).to_string()),
+                );
+                let up = (
+                    Err(CallError::GaveUp),
+                    Err(CallError::GaveUp),
+                    Err(CallError::GaveUp),
+                    Err(CallError::GaveUp),
+                    Err(CallError::GaveUp),
+                );
+                // One rule for every call: the string is walked by each.
+                assert_eq!(*wide, if given_up { up } else { none }, "{at}");
+                if *hay == "é photo" || (*hay == "x/é" && pattern.starts_with('(')) {
+                    assert!(given_up, "{at}");
+                }
+                if *hay == "é x" && pattern == r"\yphoto\y" {
+                    assert!(!given_up, "{at}");
+                }
+            }
+            // The sizing and the write of an answer given up fail; of the
+            // answers kept, packed, they write `C`'s strings.
+            let bytes: Vec<&[u8]> = haystacks.iter().map(|hay| hay.as_bytes()).collect();
+            let mut scratch = [0; Regex::scratch_words(64)];
+            let mut answers = vec![Captures::default(); bytes.len()];
+            wide.find_batch(&bytes, &mut scratch, &mut answers, &mut { u64::MAX })
+                .expect("room enough");
+            let marked = Replacement::new(r"<\&>");
+            assert_eq!(
+                marked.length(&bytes, &answers, &mut { u64::MAX }),
+                Err(CallError::GaveUp),
+                "{pattern:?}"
+            );
+            let mut buffer = [0; 256];
+            let mut ends = [0; 16];
+            let write = marked.write(&bytes, &answers, 0, &mut buffer, &mut ends, &mut {
+                u64::MAX
+            });
+            assert_eq!(write, Err(CallError::GaveUp), "{pattern:?}");
+            let (kept, answers): (Vec<&[u8]>, Vec<Captures>) = bytes
+                .iter()
+                .zip(&answers)
+                .filter(|(_, answer)| answer.matched().is_ok())
+                .unzip();
+            let (length, sized) = marked
+                .length(&kept, &answers, &mut { u64::MAX })
+                .expect("no answer given up");
+            assert_eq!(sized, kept.len());
+            marked
+                .write(&kept, &answers, length, &mut buffer, &mut ends, &mut {
+                    u64::MAX
+                })
+                .expect("a buffer of the length");
+            // `C`'s answers of the strings kept, written the same way.
+            let mut by_c = vec![Captures::default(); kept.len()];
+            ascii
+                .find_batch(&kept, &mut scratch, &mut by_c, &mut { u64::MAX })
+                .expect("room enough");
+            let mut start = 0;
+            for ((hay, &end), by_c) in kept.iter().zip(&ends).zip(&by_c) {
+                let mut expected = [0; 64];
+                let length = marked
+                    .length(&[hay], &[*by_c], &mut { u64::MAX })
+                    .expect("no answer given up")
+                    .0;
+                marked
+                    .write(&[hay], &[*by_c], length, &mut expected, &mut [0], &mut {
+                        u64::MAX
+                    })
+                    .expect("a buffer of the length");
+                let expected = if hay.is_ascii() {
+                    &expected[..length]
+                } else {
+                    hay
+                };
+                assert_eq!(&buffer[start..end], expected, "{pattern:?} on {hay:?}");
+                start = end;
+            }
+            // By the classes of `C`, none given up.
+            for calls in &by_ascii {
+                assert!(
+                    calls.0.is_ok() && calls.3.is_ok() && calls.4.is_ok(),
+                    "{pattern:?}"
+                );
+            }
+        }
+    }
+    let plain = compiled(r"(^|/)[a-z]+", false, given_of(&unicode));
+    assert!(!plain.parsed.past_ascii);
+    for calls in calls_over(&plain, &haystacks) {
+        assert!(calls.0.is_ok() && calls.1.is_ok() && calls.3.is_ok() && calls.4.is_ok());
     }
 }
 
@@ -1196,6 +1419,7 @@ fn matching(pattern: &str, case: Mapping, among: &str) -> String {
                     .find(c.to_string().as_bytes(), &mut scratch, &mut { u64::MAX })
                     .expect("room enough")
                     .matched()
+                    == Ok(true)
             })
             .collect::<String>()
     });
@@ -2164,6 +2388,26 @@ fn classes_of(collation: &str) -> BTreeMap<String, Ranges> {
     classes
 }
 
+/// The nine classes of `classes`, as [`classes_of`] reads them, given.
+fn given_of(classes: &BTreeMap<String, Ranges>) -> Classes<'_> {
+    classes
+        .iter()
+        .fold(Classes::new(), |given, (name, ranges)| {
+            let class = match name.as_str() {
+                "alnum" => Class::Alnum,
+                "alpha" => Class::Alpha,
+                "digit" => Class::Digit,
+                "graph" => Class::Graph,
+                "lower" => Class::Lower,
+                "print" => Class::Print,
+                "punct" => Class::Punct,
+                "space" => Class::Space,
+                _ => Class::Upper,
+            };
+            given.with(class, ranges).expect("ascending and apart")
+        })
+}
+
 /// `ranges` and `more`, sorted and joined as the parser keeps the members
 /// of a bracket expression.
 fn joined(ranges: &[(char, char)], more: &[(char, char)]) -> Ranges {
@@ -2813,6 +3057,26 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
             Node::Concat(vec![start_or(Node::Char('x')), repeat(w(), 1, Some(n))]),
         ));
     }
+    // The bounds of a word beside `\w`, whose `alnum` is a class of
+    // Unicode's size in the same automata as the bounds' bytes of ASCII:
+    // a word between bounds, and near the limits.
+    let bound = || Node::Constraint(Constraint::Bound);
+    gate.extend([
+        (
+            r"\y\w+\y".into(),
+            Node::Concat(vec![bound(), plus(w()), bound()]),
+        ),
+        (
+            r"\y\w{1,20}\y".into(),
+            Node::Concat(vec![bound(), repeat(w(), 1, Some(20)), bound()]),
+        ),
+    ]);
+    for n in [4, 5] {
+        gate.push((
+            format!(r"\y\w{{1,{n}}}"),
+            Node::Concat(vec![bound(), repeat(w(), 1, Some(n))]),
+        ));
+    }
     // Evidence only: patterns of `.`, which name no class and which the
     // measure leaves out; sixteen `.` and a space, an input of the fuzz
     // target, among them.
@@ -2886,6 +3150,9 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
                 start: flags && name.starts_with('^'),
                 end: flags && name.ends_with('$'),
                 groups: captured(&node),
+                // The `alnum` of each of the three collations goes past
+                // ASCII.
+                past_ascii: name.contains(r"\y"),
                 node,
             };
             (name, parsed)
@@ -2918,7 +3185,7 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
 #[test]
 #[cfg_attr(
     debug_assertions,
-    ignore = "1 278 cases, run in a build that optimizes"
+    ignore = "1 302 cases, run in a build that optimizes"
 )]
 fn the_classes_of_unicode() {
     // One try a case, so that the checks pay one compiling of each.
@@ -2988,22 +3255,7 @@ fn the_classes_of_unicode() {
             .map(|(name, ranges)| format!("{name} {}", ranges.len()))
             .collect();
         println!("{collation}: ranges {}", sizes.join(", "));
-        let given = classes
-            .iter()
-            .fold(Classes::new(), |given, (name, ranges)| {
-                let class = match name.as_str() {
-                    "alnum" => Class::Alnum,
-                    "alpha" => Class::Alpha,
-                    "digit" => Class::Digit,
-                    "graph" => Class::Graph,
-                    "lower" => Class::Lower,
-                    "print" => Class::Print,
-                    "punct" => Class::Punct,
-                    "space" => Class::Space,
-                    _ => Class::Upper,
-                };
-                given.with(class, ranges).expect("ascending and apart")
-            });
+        let given = given_of(&classes);
         for groups in [true, false] {
             let mode = if groups { "groups" } else { "filter" };
             for (name, parsed) in the_gate(&classes, groups) {

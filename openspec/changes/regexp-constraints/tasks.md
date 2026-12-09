@@ -284,7 +284,7 @@
       gate, which the bounds do not reach; and `make installcheck` on 19
       and 18 too, as the step reads the collation's `ctype_is_c`
       (CONTRIBUTING.md)
-- [ ] 2.5 The strings given up, once 1.2 and 2.4 are merged: the
+- [x] 2.5 The strings given up, once 1.2 and 2.4 are merged: the
       interface the maintainer asked extended, the crate's API as he
       decided it, the masks of the C API and their callers, shown by the
       bounds beside `\w` under the collations of Unicode's classes,

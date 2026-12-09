@@ -385,6 +385,16 @@ impl Model {
         self.parsed.groups as usize
     }
 
+    /// Whether the crate may give `text` up: a pattern whose bounds of a
+    /// word read an `alnum` that holds characters past ASCII, and a string
+    /// with a byte past ASCII. The model reads a character of a word as an
+    /// ASCII letter, a digit or `_` alone, so its answers of such a string
+    /// are not PostgreSQL's; the crate's are given up or no match.
+    #[must_use]
+    pub fn gives_up(&self, text: &str) -> bool {
+        self.parsed.past_ascii && !text.is_ascii()
+    }
+
     /// PostgreSQL's match of the string and the piece of each group, in
     /// bytes: the match first, then group 1 and on, a group none where it
     /// took no part; none without a match.

@@ -12690,6 +12690,105 @@ replace-c	pg_c_utf8	[^[:alpha:]-]	Ⅷ	[\\&]	Ⅷ
 replace-c	pg_c_utf8	[^[:alpha:]-]	5	[\\&]	[5]
 replace-c	pg_c_utf8	[^[:alpha:]-]	 	[\\&]	[ ]
 replace-c	pg_c_utf8	[^[:alpha:]-]	a-5	[\\&]	a-[5]
+match-c	pg_c_utf8	[[:<:]]	ab cd	0,0
+match-c	pg_c_utf8	[[:<:]]	a_1 b	0,0
+match-c	pg_c_utf8	[[:<:]]	\-	-
+match-c	pg_c_utf8	[[:<:]]	 	-
+match-c	pg_c_utf8	[[:<:]]	é	0,0
+match-c	pg_c_utf8	[[:<:]]	éa b	0,0
+match-c	pg_c_utf8	[[:<:]]	a é b	0,0
+match-c	pg_c_utf8	[[:<:]]	中 x	0,0
+match-c	pg_c_utf8	[[:<:]]	x 𝟘	0,0
+replace-c	pg_c_utf8	[[:<:]]	ab cd	 	 ab  cd
+replace-c	pg_c_utf8	[[:<:]]	a_1 b	 	 a_1  b
+replace-c	pg_c_utf8	[[:<:]]	\-	 	\-
+replace-c	pg_c_utf8	[[:<:]]	 	 	 
+replace-c	pg_c_utf8	[[:<:]]	é	 	 é
+replace-c	pg_c_utf8	[[:<:]]	éa b	 	 éa  b
+replace-c	pg_c_utf8	[[:<:]]	a é b	 	 a  é  b
+replace-c	pg_c_utf8	[[:<:]]	中 x	 	 中  x
+replace-c	pg_c_utf8	[[:<:]]	x 𝟘	 	 x 𝟘
+replace-c	pg_c_utf8	[[:<:]]	ab cd	[\\&]	[]ab []cd
+replace-c	pg_c_utf8	[[:<:]]	a_1 b	[\\&]	[]a_1 []b
+replace-c	pg_c_utf8	[[:<:]]	\-	[\\&]	\-
+replace-c	pg_c_utf8	[[:<:]]	 	[\\&]	 
+replace-c	pg_c_utf8	[[:<:]]	é	[\\&]	[]é
+replace-c	pg_c_utf8	[[:<:]]	éa b	[\\&]	[]éa []b
+replace-c	pg_c_utf8	[[:<:]]	a é b	[\\&]	[]a []é []b
+replace-c	pg_c_utf8	[[:<:]]	中 x	[\\&]	[]中 []x
+replace-c	pg_c_utf8	[[:<:]]	x 𝟘	[\\&]	[]x 𝟘
+match-c	pg_c_utf8	[[:>:]]	ab cd	2,2
+match-c	pg_c_utf8	[[:>:]]	a_1 b	3,3
+match-c	pg_c_utf8	[[:>:]]	\-	-
+match-c	pg_c_utf8	[[:>:]]	 	-
+match-c	pg_c_utf8	[[:>:]]	é	2,2
+match-c	pg_c_utf8	[[:>:]]	éa b	3,3
+match-c	pg_c_utf8	[[:>:]]	a é b	1,1
+match-c	pg_c_utf8	[[:>:]]	中 x	3,3
+match-c	pg_c_utf8	[[:>:]]	x 𝟘	1,1
+replace-c	pg_c_utf8	[[:>:]]	ab cd	 	ab  cd 
+replace-c	pg_c_utf8	[[:>:]]	a_1 b	 	a_1  b 
+replace-c	pg_c_utf8	[[:>:]]	\-	 	\-
+replace-c	pg_c_utf8	[[:>:]]	 	 	 
+replace-c	pg_c_utf8	[[:>:]]	é	 	é 
+replace-c	pg_c_utf8	[[:>:]]	éa b	 	éa  b 
+replace-c	pg_c_utf8	[[:>:]]	a é b	 	a  é  b 
+replace-c	pg_c_utf8	[[:>:]]	中 x	 	中  x 
+replace-c	pg_c_utf8	[[:>:]]	x 𝟘	 	x  𝟘
+replace-c	pg_c_utf8	[[:>:]]	ab cd	[\\&]	ab[] cd[]
+replace-c	pg_c_utf8	[[:>:]]	a_1 b	[\\&]	a_1[] b[]
+replace-c	pg_c_utf8	[[:>:]]	\-	[\\&]	\-
+replace-c	pg_c_utf8	[[:>:]]	 	[\\&]	 
+replace-c	pg_c_utf8	[[:>:]]	é	[\\&]	é[]
+replace-c	pg_c_utf8	[[:>:]]	éa b	[\\&]	éa[] b[]
+replace-c	pg_c_utf8	[[:>:]]	a é b	[\\&]	a[] é[] b[]
+replace-c	pg_c_utf8	[[:>:]]	中 x	[\\&]	中[] x[]
+replace-c	pg_c_utf8	[[:>:]]	x 𝟘	[\\&]	x[] 𝟘
+match-c	pg_c_utf8	\\y\\w+\\y	ab cd	0,2
+match-c	pg_c_utf8	\\y\\w+\\y	a_1 b	0,3
+match-c	pg_c_utf8	\\y\\w+\\y	\-	-
+match-c	pg_c_utf8	\\y\\w+\\y	 	-
+match-c	pg_c_utf8	\\y\\w+\\y	é	0,2
+match-c	pg_c_utf8	\\y\\w+\\y	éa b	0,3
+match-c	pg_c_utf8	\\y\\w+\\y	a é b	0,1
+match-c	pg_c_utf8	\\y\\w+\\y	中 x	0,3
+match-c	pg_c_utf8	\\y\\w+\\y	x 𝟘	0,1
+replace-c	pg_c_utf8	\\y\\w+\\y	ab cd	 	   
+replace-c	pg_c_utf8	\\y\\w+\\y	a_1 b	 	   
+replace-c	pg_c_utf8	\\y\\w+\\y	\-	 	\-
+replace-c	pg_c_utf8	\\y\\w+\\y	 	 	 
+replace-c	pg_c_utf8	\\y\\w+\\y	é	 	 
+replace-c	pg_c_utf8	\\y\\w+\\y	éa b	 	   
+replace-c	pg_c_utf8	\\y\\w+\\y	a é b	 	     
+replace-c	pg_c_utf8	\\y\\w+\\y	中 x	 	   
+replace-c	pg_c_utf8	\\y\\w+\\y	x 𝟘	 	  𝟘
+replace-c	pg_c_utf8	\\y\\w+\\y	ab cd	[\\&]	[ab] [cd]
+replace-c	pg_c_utf8	\\y\\w+\\y	a_1 b	[\\&]	[a_1] [b]
+replace-c	pg_c_utf8	\\y\\w+\\y	\-	[\\&]	\-
+replace-c	pg_c_utf8	\\y\\w+\\y	 	[\\&]	 
+replace-c	pg_c_utf8	\\y\\w+\\y	é	[\\&]	[é]
+replace-c	pg_c_utf8	\\y\\w+\\y	éa b	[\\&]	[éa] [b]
+replace-c	pg_c_utf8	\\y\\w+\\y	a é b	[\\&]	[a] [é] [b]
+replace-c	pg_c_utf8	\\y\\w+\\y	中 x	[\\&]	[中] [x]
+replace-c	pg_c_utf8	\\y\\w+\\y	x 𝟘	[\\&]	[x] 𝟘
+match-c	pg_c_utf8	\\yword\\y	word	0,4
+match-c	pg_c_utf8	\\yword\\y	a word	2,6
+match-c	pg_c_utf8	\\yword\\y	é word	3,7
+match-c	pg_c_utf8	\\yword\\y	éwordé	-
+match-c	pg_c_utf8	\\yword\\y	é x	-
+match-c	pg_c_utf8	\\yword\\y	中	-
+replace-c	pg_c_utf8	\\yword\\y	word	 	 
+replace-c	pg_c_utf8	\\yword\\y	a word	 	a  
+replace-c	pg_c_utf8	\\yword\\y	é word	 	é  
+replace-c	pg_c_utf8	\\yword\\y	éwordé	 	éwordé
+replace-c	pg_c_utf8	\\yword\\y	é x	 	é x
+replace-c	pg_c_utf8	\\yword\\y	中	 	中
+replace-c	pg_c_utf8	\\yword\\y	word	[\\&]	[word]
+replace-c	pg_c_utf8	\\yword\\y	a word	[\\&]	a [word]
+replace-c	pg_c_utf8	\\yword\\y	é word	[\\&]	é [word]
+replace-c	pg_c_utf8	\\yword\\y	éwordé	[\\&]	éwordé
+replace-c	pg_c_utf8	\\yword\\y	é x	[\\&]	é x
+replace-c	pg_c_utf8	\\yword\\y	中	[\\&]	中
 refuse-c	pg_c_utf8	[[:foo:]]
 refuse-c	pg_c_utf8	[[:<:]a]
 refuse-c	pg_c_utf8	[[.a.]]
@@ -13527,6 +13626,105 @@ replace-c	pg_unicode_fast	[^[:alpha:]-]	Ⅷ	[\\&]	Ⅷ
 replace-c	pg_unicode_fast	[^[:alpha:]-]	5	[\\&]	[5]
 replace-c	pg_unicode_fast	[^[:alpha:]-]	 	[\\&]	[ ]
 replace-c	pg_unicode_fast	[^[:alpha:]-]	a-5	[\\&]	a-[5]
+match-c	pg_unicode_fast	[[:<:]]	ab cd	0,0
+match-c	pg_unicode_fast	[[:<:]]	a_1 b	0,0
+match-c	pg_unicode_fast	[[:<:]]	\-	-
+match-c	pg_unicode_fast	[[:<:]]	 	-
+match-c	pg_unicode_fast	[[:<:]]	é	0,0
+match-c	pg_unicode_fast	[[:<:]]	éa b	0,0
+match-c	pg_unicode_fast	[[:<:]]	a é b	0,0
+match-c	pg_unicode_fast	[[:<:]]	中 x	0,0
+match-c	pg_unicode_fast	[[:<:]]	x 𝟘	0,0
+replace-c	pg_unicode_fast	[[:<:]]	ab cd	 	 ab  cd
+replace-c	pg_unicode_fast	[[:<:]]	a_1 b	 	 a_1  b
+replace-c	pg_unicode_fast	[[:<:]]	\-	 	\-
+replace-c	pg_unicode_fast	[[:<:]]	 	 	 
+replace-c	pg_unicode_fast	[[:<:]]	é	 	 é
+replace-c	pg_unicode_fast	[[:<:]]	éa b	 	 éa  b
+replace-c	pg_unicode_fast	[[:<:]]	a é b	 	 a  é  b
+replace-c	pg_unicode_fast	[[:<:]]	中 x	 	 中  x
+replace-c	pg_unicode_fast	[[:<:]]	x 𝟘	 	 x  𝟘
+replace-c	pg_unicode_fast	[[:<:]]	ab cd	[\\&]	[]ab []cd
+replace-c	pg_unicode_fast	[[:<:]]	a_1 b	[\\&]	[]a_1 []b
+replace-c	pg_unicode_fast	[[:<:]]	\-	[\\&]	\-
+replace-c	pg_unicode_fast	[[:<:]]	 	[\\&]	 
+replace-c	pg_unicode_fast	[[:<:]]	é	[\\&]	[]é
+replace-c	pg_unicode_fast	[[:<:]]	éa b	[\\&]	[]éa []b
+replace-c	pg_unicode_fast	[[:<:]]	a é b	[\\&]	[]a []é []b
+replace-c	pg_unicode_fast	[[:<:]]	中 x	[\\&]	[]中 []x
+replace-c	pg_unicode_fast	[[:<:]]	x 𝟘	[\\&]	[]x []𝟘
+match-c	pg_unicode_fast	[[:>:]]	ab cd	2,2
+match-c	pg_unicode_fast	[[:>:]]	a_1 b	3,3
+match-c	pg_unicode_fast	[[:>:]]	\-	-
+match-c	pg_unicode_fast	[[:>:]]	 	-
+match-c	pg_unicode_fast	[[:>:]]	é	2,2
+match-c	pg_unicode_fast	[[:>:]]	éa b	3,3
+match-c	pg_unicode_fast	[[:>:]]	a é b	1,1
+match-c	pg_unicode_fast	[[:>:]]	中 x	3,3
+match-c	pg_unicode_fast	[[:>:]]	x 𝟘	1,1
+replace-c	pg_unicode_fast	[[:>:]]	ab cd	 	ab  cd 
+replace-c	pg_unicode_fast	[[:>:]]	a_1 b	 	a_1  b 
+replace-c	pg_unicode_fast	[[:>:]]	\-	 	\-
+replace-c	pg_unicode_fast	[[:>:]]	 	 	 
+replace-c	pg_unicode_fast	[[:>:]]	é	 	é 
+replace-c	pg_unicode_fast	[[:>:]]	éa b	 	éa  b 
+replace-c	pg_unicode_fast	[[:>:]]	a é b	 	a  é  b 
+replace-c	pg_unicode_fast	[[:>:]]	中 x	 	中  x 
+replace-c	pg_unicode_fast	[[:>:]]	x 𝟘	 	x  𝟘 
+replace-c	pg_unicode_fast	[[:>:]]	ab cd	[\\&]	ab[] cd[]
+replace-c	pg_unicode_fast	[[:>:]]	a_1 b	[\\&]	a_1[] b[]
+replace-c	pg_unicode_fast	[[:>:]]	\-	[\\&]	\-
+replace-c	pg_unicode_fast	[[:>:]]	 	[\\&]	 
+replace-c	pg_unicode_fast	[[:>:]]	é	[\\&]	é[]
+replace-c	pg_unicode_fast	[[:>:]]	éa b	[\\&]	éa[] b[]
+replace-c	pg_unicode_fast	[[:>:]]	a é b	[\\&]	a[] é[] b[]
+replace-c	pg_unicode_fast	[[:>:]]	中 x	[\\&]	中[] x[]
+replace-c	pg_unicode_fast	[[:>:]]	x 𝟘	[\\&]	x[] 𝟘[]
+match-c	pg_unicode_fast	\\y\\w+\\y	ab cd	0,2
+match-c	pg_unicode_fast	\\y\\w+\\y	a_1 b	0,3
+match-c	pg_unicode_fast	\\y\\w+\\y	\-	-
+match-c	pg_unicode_fast	\\y\\w+\\y	 	-
+match-c	pg_unicode_fast	\\y\\w+\\y	é	0,2
+match-c	pg_unicode_fast	\\y\\w+\\y	éa b	0,3
+match-c	pg_unicode_fast	\\y\\w+\\y	a é b	0,1
+match-c	pg_unicode_fast	\\y\\w+\\y	中 x	0,3
+match-c	pg_unicode_fast	\\y\\w+\\y	x 𝟘	0,1
+replace-c	pg_unicode_fast	\\y\\w+\\y	ab cd	 	   
+replace-c	pg_unicode_fast	\\y\\w+\\y	a_1 b	 	   
+replace-c	pg_unicode_fast	\\y\\w+\\y	\-	 	\-
+replace-c	pg_unicode_fast	\\y\\w+\\y	 	 	 
+replace-c	pg_unicode_fast	\\y\\w+\\y	é	 	 
+replace-c	pg_unicode_fast	\\y\\w+\\y	éa b	 	   
+replace-c	pg_unicode_fast	\\y\\w+\\y	a é b	 	     
+replace-c	pg_unicode_fast	\\y\\w+\\y	中 x	 	   
+replace-c	pg_unicode_fast	\\y\\w+\\y	x 𝟘	 	   
+replace-c	pg_unicode_fast	\\y\\w+\\y	ab cd	[\\&]	[ab] [cd]
+replace-c	pg_unicode_fast	\\y\\w+\\y	a_1 b	[\\&]	[a_1] [b]
+replace-c	pg_unicode_fast	\\y\\w+\\y	\-	[\\&]	\-
+replace-c	pg_unicode_fast	\\y\\w+\\y	 	[\\&]	 
+replace-c	pg_unicode_fast	\\y\\w+\\y	é	[\\&]	[é]
+replace-c	pg_unicode_fast	\\y\\w+\\y	éa b	[\\&]	[éa] [b]
+replace-c	pg_unicode_fast	\\y\\w+\\y	a é b	[\\&]	[a] [é] [b]
+replace-c	pg_unicode_fast	\\y\\w+\\y	中 x	[\\&]	[中] [x]
+replace-c	pg_unicode_fast	\\y\\w+\\y	x 𝟘	[\\&]	[x] [𝟘]
+match-c	pg_unicode_fast	\\yword\\y	word	0,4
+match-c	pg_unicode_fast	\\yword\\y	a word	2,6
+match-c	pg_unicode_fast	\\yword\\y	é word	3,7
+match-c	pg_unicode_fast	\\yword\\y	éwordé	-
+match-c	pg_unicode_fast	\\yword\\y	é x	-
+match-c	pg_unicode_fast	\\yword\\y	中	-
+replace-c	pg_unicode_fast	\\yword\\y	word	 	 
+replace-c	pg_unicode_fast	\\yword\\y	a word	 	a  
+replace-c	pg_unicode_fast	\\yword\\y	é word	 	é  
+replace-c	pg_unicode_fast	\\yword\\y	éwordé	 	éwordé
+replace-c	pg_unicode_fast	\\yword\\y	é x	 	é x
+replace-c	pg_unicode_fast	\\yword\\y	中	 	中
+replace-c	pg_unicode_fast	\\yword\\y	word	[\\&]	[word]
+replace-c	pg_unicode_fast	\\yword\\y	a word	[\\&]	a [word]
+replace-c	pg_unicode_fast	\\yword\\y	é word	[\\&]	é [word]
+replace-c	pg_unicode_fast	\\yword\\y	éwordé	[\\&]	éwordé
+replace-c	pg_unicode_fast	\\yword\\y	é x	[\\&]	é x
+replace-c	pg_unicode_fast	\\yword\\y	中	[\\&]	中
 refuse-c	pg_unicode_fast	[[:foo:]]
 refuse-c	pg_unicode_fast	[[:<:]a]
 refuse-c	pg_unicode_fast	[[.a.]]
@@ -14358,6 +14556,105 @@ replace-c	und-x-icu	[^[:alpha:]-]	Ⅷ	[\\&]	[Ⅷ]
 replace-c	und-x-icu	[^[:alpha:]-]	5	[\\&]	[5]
 replace-c	und-x-icu	[^[:alpha:]-]	 	[\\&]	[ ]
 replace-c	und-x-icu	[^[:alpha:]-]	a-5	[\\&]	a-[5]
+match-c	und-x-icu	[[:<:]]	ab cd	0,0
+match-c	und-x-icu	[[:<:]]	a_1 b	0,0
+match-c	und-x-icu	[[:<:]]	\-	-
+match-c	und-x-icu	[[:<:]]	 	-
+match-c	und-x-icu	[[:<:]]	é	0,0
+match-c	und-x-icu	[[:<:]]	éa b	0,0
+match-c	und-x-icu	[[:<:]]	a é b	0,0
+match-c	und-x-icu	[[:<:]]	中 x	0,0
+match-c	und-x-icu	[[:<:]]	x 𝟘	0,0
+replace-c	und-x-icu	[[:<:]]	ab cd	 	 ab  cd
+replace-c	und-x-icu	[[:<:]]	a_1 b	 	 a_1  b
+replace-c	und-x-icu	[[:<:]]	\-	 	\-
+replace-c	und-x-icu	[[:<:]]	 	 	 
+replace-c	und-x-icu	[[:<:]]	é	 	 é
+replace-c	und-x-icu	[[:<:]]	éa b	 	 éa  b
+replace-c	und-x-icu	[[:<:]]	a é b	 	 a  é  b
+replace-c	und-x-icu	[[:<:]]	中 x	 	 中  x
+replace-c	und-x-icu	[[:<:]]	x 𝟘	 	 x  𝟘
+replace-c	und-x-icu	[[:<:]]	ab cd	[\\&]	[]ab []cd
+replace-c	und-x-icu	[[:<:]]	a_1 b	[\\&]	[]a_1 []b
+replace-c	und-x-icu	[[:<:]]	\-	[\\&]	\-
+replace-c	und-x-icu	[[:<:]]	 	[\\&]	 
+replace-c	und-x-icu	[[:<:]]	é	[\\&]	[]é
+replace-c	und-x-icu	[[:<:]]	éa b	[\\&]	[]éa []b
+replace-c	und-x-icu	[[:<:]]	a é b	[\\&]	[]a []é []b
+replace-c	und-x-icu	[[:<:]]	中 x	[\\&]	[]中 []x
+replace-c	und-x-icu	[[:<:]]	x 𝟘	[\\&]	[]x []𝟘
+match-c	und-x-icu	[[:>:]]	ab cd	2,2
+match-c	und-x-icu	[[:>:]]	a_1 b	3,3
+match-c	und-x-icu	[[:>:]]	\-	-
+match-c	und-x-icu	[[:>:]]	 	-
+match-c	und-x-icu	[[:>:]]	é	2,2
+match-c	und-x-icu	[[:>:]]	éa b	3,3
+match-c	und-x-icu	[[:>:]]	a é b	1,1
+match-c	und-x-icu	[[:>:]]	中 x	3,3
+match-c	und-x-icu	[[:>:]]	x 𝟘	1,1
+replace-c	und-x-icu	[[:>:]]	ab cd	 	ab  cd 
+replace-c	und-x-icu	[[:>:]]	a_1 b	 	a_1  b 
+replace-c	und-x-icu	[[:>:]]	\-	 	\-
+replace-c	und-x-icu	[[:>:]]	 	 	 
+replace-c	und-x-icu	[[:>:]]	é	 	é 
+replace-c	und-x-icu	[[:>:]]	éa b	 	éa  b 
+replace-c	und-x-icu	[[:>:]]	a é b	 	a  é  b 
+replace-c	und-x-icu	[[:>:]]	中 x	 	中  x 
+replace-c	und-x-icu	[[:>:]]	x 𝟘	 	x  𝟘 
+replace-c	und-x-icu	[[:>:]]	ab cd	[\\&]	ab[] cd[]
+replace-c	und-x-icu	[[:>:]]	a_1 b	[\\&]	a_1[] b[]
+replace-c	und-x-icu	[[:>:]]	\-	[\\&]	\-
+replace-c	und-x-icu	[[:>:]]	 	[\\&]	 
+replace-c	und-x-icu	[[:>:]]	é	[\\&]	é[]
+replace-c	und-x-icu	[[:>:]]	éa b	[\\&]	éa[] b[]
+replace-c	und-x-icu	[[:>:]]	a é b	[\\&]	a[] é[] b[]
+replace-c	und-x-icu	[[:>:]]	中 x	[\\&]	中[] x[]
+replace-c	und-x-icu	[[:>:]]	x 𝟘	[\\&]	x[] 𝟘[]
+match-c	und-x-icu	\\y\\w+\\y	ab cd	0,2
+match-c	und-x-icu	\\y\\w+\\y	a_1 b	0,3
+match-c	und-x-icu	\\y\\w+\\y	\-	-
+match-c	und-x-icu	\\y\\w+\\y	 	-
+match-c	und-x-icu	\\y\\w+\\y	é	0,2
+match-c	und-x-icu	\\y\\w+\\y	éa b	0,3
+match-c	und-x-icu	\\y\\w+\\y	a é b	0,1
+match-c	und-x-icu	\\y\\w+\\y	中 x	0,3
+match-c	und-x-icu	\\y\\w+\\y	x 𝟘	0,1
+replace-c	und-x-icu	\\y\\w+\\y	ab cd	 	   
+replace-c	und-x-icu	\\y\\w+\\y	a_1 b	 	   
+replace-c	und-x-icu	\\y\\w+\\y	\-	 	\-
+replace-c	und-x-icu	\\y\\w+\\y	 	 	 
+replace-c	und-x-icu	\\y\\w+\\y	é	 	 
+replace-c	und-x-icu	\\y\\w+\\y	éa b	 	   
+replace-c	und-x-icu	\\y\\w+\\y	a é b	 	     
+replace-c	und-x-icu	\\y\\w+\\y	中 x	 	   
+replace-c	und-x-icu	\\y\\w+\\y	x 𝟘	 	   
+replace-c	und-x-icu	\\y\\w+\\y	ab cd	[\\&]	[ab] [cd]
+replace-c	und-x-icu	\\y\\w+\\y	a_1 b	[\\&]	[a_1] [b]
+replace-c	und-x-icu	\\y\\w+\\y	\-	[\\&]	\-
+replace-c	und-x-icu	\\y\\w+\\y	 	[\\&]	 
+replace-c	und-x-icu	\\y\\w+\\y	é	[\\&]	[é]
+replace-c	und-x-icu	\\y\\w+\\y	éa b	[\\&]	[éa] [b]
+replace-c	und-x-icu	\\y\\w+\\y	a é b	[\\&]	[a] [é] [b]
+replace-c	und-x-icu	\\y\\w+\\y	中 x	[\\&]	[中] [x]
+replace-c	und-x-icu	\\y\\w+\\y	x 𝟘	[\\&]	[x] [𝟘]
+match-c	und-x-icu	\\yword\\y	word	0,4
+match-c	und-x-icu	\\yword\\y	a word	2,6
+match-c	und-x-icu	\\yword\\y	é word	3,7
+match-c	und-x-icu	\\yword\\y	éwordé	-
+match-c	und-x-icu	\\yword\\y	é x	-
+match-c	und-x-icu	\\yword\\y	中	-
+replace-c	und-x-icu	\\yword\\y	word	 	 
+replace-c	und-x-icu	\\yword\\y	a word	 	a  
+replace-c	und-x-icu	\\yword\\y	é word	 	é  
+replace-c	und-x-icu	\\yword\\y	éwordé	 	éwordé
+replace-c	und-x-icu	\\yword\\y	é x	 	é x
+replace-c	und-x-icu	\\yword\\y	中	 	中
+replace-c	und-x-icu	\\yword\\y	word	[\\&]	[word]
+replace-c	und-x-icu	\\yword\\y	a word	[\\&]	a [word]
+replace-c	und-x-icu	\\yword\\y	é word	[\\&]	é [word]
+replace-c	und-x-icu	\\yword\\y	éwordé	[\\&]	éwordé
+replace-c	und-x-icu	\\yword\\y	é x	[\\&]	é x
+replace-c	und-x-icu	\\yword\\y	中	[\\&]	中
 refuse-c	und-x-icu	[[:foo:]]
 refuse-c	und-x-icu	[[:<:]a]
 refuse-c	und-x-icu	[[.a.]]

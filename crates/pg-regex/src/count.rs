@@ -77,7 +77,8 @@ pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
 /// string of `length` bytes that has `matches` of them, at most `length +
 /// 1`, from any start: the count of the characters before the start, the
 /// check of a held literal, the scans of the literals a match begins with,
-/// the walks from them and the walk back that marks the starts, each a
+/// the walks from them and the walk back that marks the starts, and the
+/// check for a byte past ASCII of a pattern that gives strings up, each a
 /// walk of the string at most; the walks to the ends, within the string's
 /// budget of them and one walk; for each concatenation, three walks of the
 /// bytes the matches take and three steps a match; and the words of the
@@ -86,12 +87,12 @@ pub fn bound(regex: &Regex, haystacks: &[&[u8]]) -> Count {
 /// string's words and a word a match.
 #[must_use]
 pub fn every_bound(regex: &Regex, length: usize, matches: usize) -> Count {
-    let (allowance, concats) = regex.engine.every();
+    let (allowance, concats, checks) = regex.engine.every();
     let walk = length as u64 + 1;
     let matches = matches as u64;
     let words = Regex::scratch_words(length) as u64;
     Count {
-        steps: (5 + allowance + 1) * walk + 3 * concats * (length as u64 + matches),
+        steps: (5 + checks + allowance + 1) * walk + 3 * concats * (length as u64 + matches),
         words: 2 * words + concats * (2 * words + matches),
     }
 }
@@ -967,6 +968,65 @@ mod tests {
         );
     }
 
+    /// The check of a string's bytes for a byte past ASCII, of `\yphoto\y`
+    /// by an `alnum` that holds `é`, is a unit before the first walk:
+    /// over `x photo é`, after the search of `photo` at 2, 2 steps, a
+    /// budget of 2 leaves nothing for it, and the string is not finished;
+    /// one of 3 runs it whole, 9 steps, up to `é` at 8 and one more, and
+    /// the string is given up, answered. The bound of a batch grows by
+    /// the check, a step a byte and one a string, over the bound by the
+    /// classes of `C`; the work of a batch of strings of ASCII and past it
+    /// stays within it, and the batch at its bound is searched with no
+    /// check of the budget, a step less with checks. The bound of every
+    /// match of a string grows by a walk of it.
+    #[test]
+    fn a_budget_of_the_check_past_ascii() {
+        let compiled = |alnum: &'static [(char, char)]| {
+            let classes = crate::Classes::new()
+                .with(crate::Class::Alnum, alnum)
+                .expect("ascending and apart");
+            Regex::with_options(r"\yphoto\y", crate::Options::new().classes(classes))
+                .expect("taken")
+        };
+        let past = compiled(&[('0', '9'), ('A', 'Z'), ('a', 'z'), ('é', 'é')]);
+        let ascii = compiled(&[('0', '9'), ('A', 'Z'), ('a', 'z')]);
+        let run = |haystacks: &[&[u8]], budget: u64| {
+            let mut scratch = [0; Regex::scratch_words(64)];
+            let mut answers = [Captures::default(); 4];
+            let mut left = budget;
+            let checks = crate::search::checks();
+            let (done, count) =
+                counted(|| past.find_batch(haystacks, &mut scratch, &mut answers, &mut left));
+            let answered = done.expect("room enough");
+            assert_eq!(left, budget.saturating_sub(count.steps + count.words));
+            let given_up = answers[..answered]
+                .iter()
+                .filter(|answer| answer.matched().is_err())
+                .count();
+            let checked = crate::search::checks() - checks;
+            (answered, given_up, count.steps + count.words, checked)
+        };
+        let hay: &[u8] = "x photo \u{e9}".as_bytes();
+        assert_eq!(run(&[hay], 2), (0, 0, 2, 2));
+        assert_eq!(run(&[hay], 3), (1, 1, 11, 2));
+        let batch: [&[u8]; 3] = [b"a photo.", hay, b"photos"];
+        let bytes: u64 = batch.iter().map(|hay| hay.len() as u64 + 1).sum();
+        let (wide, narrow) = (bound(&past, &batch), bound(&ascii, &batch));
+        assert_eq!(
+            (wide.steps, wide.words),
+            (narrow.steps + bytes, narrow.words)
+        );
+        bounded(&past, r"\yphoto\y", &batch);
+        let most = wide.steps + wide.words;
+        let (answered, given_up, _, checked) = run(&batch, most);
+        assert_eq!((answered, given_up, checked), (3, 1, 0));
+        let (answered, given_up, _, checked) = run(&batch, most - 1);
+        assert!(answered == 3 && given_up == 1 && checked > 0, "{checked}");
+        // The bound of every match grows by the check, a walk.
+        let (wide, narrow) = (every_bound(&past, 9, 2), every_bound(&ascii, 9, 2));
+        assert_eq!((wide.steps, wide.words), (narrow.steps + 10, narrow.words));
+    }
+
     /// A pattern compiled without groups has no concatenation: a call
     /// walks the whole pattern and clears no word. A test of a domain
     /// over a URL: the comparison of `http`, 5, and `://` found at 4, 5,
@@ -1532,7 +1592,7 @@ mod tests {
                 let mut matches = regex.matches(hay, start, &mut scratch, &mut left);
                 loop {
                     match matches.next_match() {
-                        Ok(Some(answer)) => assert!(answer.matched(), "{pattern:?}"),
+                        Ok(Some(answer)) => assert_eq!(answer.matched(), Ok(true), "{pattern:?}"),
                         Ok(None) | Err(CallError::GaveUp) => break,
                         Err(error) => {
                             assert_eq!(error, CallError::BudgetSpent, "{pattern:?}");

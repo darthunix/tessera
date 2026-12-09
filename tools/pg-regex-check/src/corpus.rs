@@ -902,11 +902,12 @@ fn hand_file(client: &mut Client) -> Result<String> {
         for row in classes::rows(&classes::derived(client, collation, &characters)?) {
             writeln!(text, "classes\t{collation}\t{row}")?;
         }
-        // The bounds of a word with the classes of `C` alone.
+        // The bounds of a word with the classes of `C`, and past ASCII with
+        // those of the others.
         let bounds = if collation == CLASS_COLLATIONS[0].0 {
             hand::bounds()
         } else {
-            Vec::new()
+            hand::bounds_past_ascii()
         };
         for (pattern, strings, case_insensitive) in list.iter().chain(&bounds) {
             let Some(groups) = recognize(pattern, true) else {

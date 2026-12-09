@@ -41,8 +41,11 @@ pub fn recognize_without_groups(pattern: &str, classes: bool) -> bool {
 /// The recognizer: with `capture` false, a `(` not followed by `?:` is
 /// read as `(?:`; with `classes`, the class escapes and the names of the
 /// classes of the collation are forms, and so are the bounds of a word,
-/// read with the classes of `C`, whose `alnum` is the letters and digits
-/// of ASCII. A constraint, an anchor, `^`, `$`, `\A` or `\Z`, or a bound
+/// read with the classes of each collation of the worlds of classes,
+/// whose `alnum` holds among the characters of ASCII the letters and
+/// digits, past them none under `C` and more under the others, whose
+/// strings with a character past ASCII the crate may give up. A
+/// constraint, an anchor, `^`, `$`, `\A` or `\Z`, or a bound
 /// of a word, `\y`, `\Y`, `\m`, `\M`, `[[:<:]]` or `[[:>:]]`, is an atom
 /// anywhere, never followed by a quantifier.
 fn read(pattern: &str, capture: bool, classes: bool) -> Option<usize> {

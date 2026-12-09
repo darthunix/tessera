@@ -665,16 +665,27 @@ past the first character or after a match of `g`, as in the core.
 The bounds of a word, `\y`, `\Y`, `\m`, `\M`, `[[:<:]]` and `[[:>:]]`,
 read the class `alnum`: a character of a word is one of it or `_`. The
 crate reads a bound on the bytes of the string, so it takes one only
-where `alnum` is exactly the letters and the digits of ASCII. Under a
-collation of the C character type, as `"C"`, `"POSIX"` and
+where the characters of ASCII of `alnum` are the letters and the digits.
+Under a collation of the C character type, as `"C"`, `"POSIX"` and
 `ucs_basic`, the step's scan of a pattern finds a bound, an escape
 after an odd run of backslashes or `[:<:]` and `[:>:]`, and names
 `alnum` for it, which the step builds over ASCII alone, one turn of
-its probe, as for any class there; the crate then takes the bound.
-Under any other collation the scan names nothing for a bound, so the
-crate refuses it with no probe, and the core's function computes the
-rows; a pattern that names `\w` beside a bound gets `alnum` whole, which
-holds characters past ASCII there, and is refused too.
+its probe, as for any class there; the crate then takes the bound and
+reads every row. Under any other collation the scan names nothing for a
+bound, so the crate refuses a bound alone with no probe, and the core's
+function computes the rows. A pattern that names beside a bound a form
+that reads `alnum` whole, `\w`, `\W`, `[[:alnum:]]` or `[[:word:]]`, as
+`\y\w+\y`, gets `alnum` whole, which holds characters past ASCII there,
+and the crate takes it: it reads every row of ASCII alone, and gives up
+a row with a character past ASCII where its search would walk it, as
+its bounds cannot read beside such a character. The find, the filter
+and the match set the rows given up in their mask `given_up`, which
+holds only rows before the call's first row not finished, and the step
+gives them to the core's function a row at a time, counted among the
+strings given up. Which rows with a character past ASCII the crate
+answers before a walk, with no match, and which it gives up, it does
+not promise: a row that lacks a literal every match begins with is
+answered by the search of that literal, as `фото` by `\yphoto\w*\y`.
 
 The crate reads the classes `\d`, `\s`, `\w` and their complements,
 alone and inside a bracket expression, and `[:name:]` inside one.

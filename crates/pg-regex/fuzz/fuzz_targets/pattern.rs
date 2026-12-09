@@ -16,8 +16,13 @@
 //! regard to case or by other classes, a pattern is taken and refused as
 //! by the classes of `C` with regard to case but for the bounds of memory
 //! of its automata and of its ranges, and, by other classes, for a bound
-//! of a word, refused where their `alnum` is not the letters and digits
-//! of ASCII; each answer of a batch is the
+//! of a word, refused where their `alnum` among the characters of ASCII
+//! is not the letters and digits; a string given up, by drawn classes
+//! whose `alnum` holds characters past ASCII, holds a byte past ASCII, and
+//! one with such a byte answered by them has no match, where the model's
+//! words of ASCII are not PostgreSQL's; the sizing and the write of an
+//! answer given up fail, and those of the answers kept, packed, hold what
+//! follows; each answer of a batch is the
 //! string's alone, its bounds within the string, between characters over
 //! UTF-8, and each group's within its match; the work of a call stays
 //! within the bound the crate promises; the replaced strings fill the
@@ -36,9 +41,9 @@
 //! counts the bytes and one that copies them within the steps the first
 //! took: both give the same pieces and the same error, their work is the
 //! search's and the replacement's, the string given up only past a
-//! budget; and the string is the one rebuilt from the matches found, each
-//! replaced as the batch's write replaces it, and over short strings of
-//! valid UTF-8 the model's.
+//! budget or past ASCII; and the string is the one rebuilt from the
+//! matches found, each replaced as the batch's write replaces it, and over
+//! short strings of valid UTF-8 the model's.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -74,9 +79,10 @@ fn take(data: &[u8]) -> (&[u8], &[u8]) {
     rest.split_at(length.min(rest.len()))
 }
 
-/// An answer as the model gives one: the match, then each group.
+/// An answer as the model gives one: the match, then each group; none
+/// for an answer given up too, which the checks tell apart first.
 fn pieces(answer: &Captures, groups: usize) -> Option<Vec<Option<(usize, usize)>>> {
-    answer.matched().then(|| {
+    (answer.matched() == Ok(true)).then(|| {
         (0..=groups)
             .map(|index| answer.get(index).map(|range| (range.start, range.end)))
             .collect()
@@ -156,9 +162,10 @@ fn apart(ranges: &[(char, char)]) -> bool {
         && ranges.windows(2).all(|pair| pair[0].1 < pair[1].0)
 }
 
-/// Whether `ranges`, sorted and joined where they overlap, hold the
-/// letters and the digits of ASCII and no other character, compared as
-/// characters: the `alnum` by which the crate takes a bound of a word.
+/// Whether `ranges`, sorted and joined where they overlap, hold among the
+/// characters of ASCII the letters and the digits and no other, compared
+/// as characters, whatever they hold past ASCII: the `alnum` by which the
+/// crate takes a bound of a word.
 fn ascii_words(ranges: &[(char, char)]) -> bool {
     let mut touching: Vec<(char, char)> = Vec::new();
     for &(first, last) in ranges {
@@ -169,7 +176,12 @@ fn ascii_words(ranges: &[(char, char)]) -> bool {
             _ => touching.push((first, last)),
         }
     }
-    touching == [('0', '9'), ('A', 'Z'), ('a', 'z')]
+    let ascii: Vec<(char, char)> = touching
+        .iter()
+        .filter(|(first, _)| first.is_ascii())
+        .map(|&(first, last)| (first, last.min('\u{7f}')))
+        .collect();
+    ascii == [('0', '9'), ('A', 'Z'), ('a', 'z')]
 }
 
 /// Whether a refusal is of a bound of a word for its `alnum`.
@@ -375,19 +387,45 @@ fn check(
     );
 
     let replacing = Replacement::new(replacement);
+    // A string given up holds a byte past ASCII, and is given up alone,
+    // as its decision is made before its first walk; its answer is sized
+    // and written by no call. The answers kept, packed, are. Alone, as in
+    // the batch, only because a batch of at most `STRINGS`, 8, never drops
+    // the check of the held literal, which `Regex::answer_each` drops past
+    // its first sixteen strings: past them the batch could give up a
+    // string that alone is answered with no match.
+    for (hay, answer) in haystacks.iter().zip(&answers) {
+        if answer.matched().is_err() {
+            assert!(!hay.is_ascii(), "a string of ASCII given up");
+            let alone = regex.find(hay, &mut vec![0; scratch.len()], &mut { u64::MAX });
+            assert_eq!(alone, Err(CallError::GaveUp));
+            assert_eq!(
+                replacing.length(&[hay], &[*answer], &mut { u64::MAX }),
+                Err(CallError::GaveUp)
+            );
+            let mut room = [0; 8];
+            let written = replacing.write(&[hay], &[*answer], 0, &mut room, &mut [0], &mut 64);
+            assert_eq!(written, Err(CallError::GaveUp));
+        }
+    }
+    let (kept, kept_answers): (Vec<&[u8]>, Vec<Captures>) = haystacks
+        .iter()
+        .zip(&answers)
+        .filter(|(_, answer)| answer.matched().is_ok())
+        .unzip();
     let mut sizing = u64::MAX;
     let (length, measured) = replacing
-        .length(haystacks, &answers, &mut sizing)
+        .length(&kept, &kept_answers, &mut sizing)
         .expect("an answer a string");
-    assert_eq!(measured, haystacks.len());
+    assert_eq!(measured, kept.len());
     let steps = u64::MAX - sizing;
     let mut buffer = vec![0; length];
-    let mut ends = vec![0; haystacks.len()];
+    let mut ends = vec![0; kept.len()];
     let mut writing = steps;
     let (done, work) = counted(|| {
         replacing.write(
-            haystacks,
-            &answers,
+            &kept,
+            &kept_answers,
             length,
             &mut buffer,
             &mut ends,
@@ -396,7 +434,7 @@ fn check(
     });
     done.expect("a buffer of the length and the sizing's steps");
     assert_eq!((work.steps, writing), (steps, 0));
-    let most = replacement_bound(&replacing, haystacks.len(), length);
+    let most = replacement_bound(&replacing, kept.len(), length);
     assert!(
         work.steps <= most && work.words == 0,
         "{work:?} past {most}"
@@ -407,7 +445,7 @@ fn check(
     // one full of ones.
     let mut alone = vec![0; scratch.len()];
     let mut start = 0;
-    for ((hay, answer), &end) in haystacks.iter().zip(&answers).zip(&ends) {
+    for ((hay, answer), &end) in kept.iter().zip(&kept_answers).zip(&ends) {
         assert!(start <= end);
         let replaced = &buffer[start..end];
         let text = std::str::from_utf8(hay).ok();
@@ -445,7 +483,9 @@ fn check(
                 "{pattern:?} {replacement:?} on {text:?}"
             );
             // The strings a `text` holds: valid UTF-8 without U+0000.
-            if !text.contains('\0') && text.chars().count() <= MODEL_CHARS {
+            if model.gives_up(text) {
+                assert_eq!(found, None, "{pattern:?} on {text:?}");
+            } else if !text.contains('\0') && text.chars().count() <= MODEL_CHARS {
                 assert_eq!(found, model.find(text), "{pattern:?} on {text:?}");
             }
         }
@@ -455,13 +495,14 @@ fn check(
     for (index, (hay, answer)) in haystacks.iter().zip(&answers).enumerate() {
         // From 0, the first match is the batch's answer: the walks of a
         // first search are within the string's budget, so none is given
-        // up.
+        // up past it.
         let mut scratch = vec![u64::MAX; Regex::scratch_words(hay.len())];
         let mut budget = u64::MAX;
         let first = regex
             .matches(hay, 0, &mut scratch, &mut budget)
             .next_match();
-        assert_eq!(first, Ok(answer.matched().then_some(*answer)));
+        let matched = answer.matched().map(|matched| matched.then_some(*answer));
+        assert_eq!(first, matched);
         let start = drawn_start(drawn, index, hay);
         every(regex, model, pattern, &replacing, replacement, hay, start);
     }
@@ -493,7 +534,8 @@ fn every(
         }
     });
     // With room enough and no budget of a call, only the string's own
-    // budget gives it up.
+    // budget, or a byte past ASCII of a pattern whose bounds read an
+    // `alnum` past it, gives it up.
     assert!(matches!(error, None | Some(CallError::GaveUp)), "{error:?}");
     // The first match alone from the start, by a batch of the string: the
     // first of every match, which is never given up.
@@ -502,10 +544,11 @@ fn every(
     let (done, alone) =
         counted(|| regex.find_batch_from(&[hay], start, &mut room, &mut first, &mut { u64::MAX }));
     assert_eq!(done, Ok(1));
-    assert_eq!(
-        first[0].matched().then_some(first[0]),
-        found.first().copied()
-    );
+    // A string given up before its first walk: by both, with no match.
+    match first[0].matched() {
+        Ok(matched) => assert_eq!(matched.then_some(first[0]), found.first().copied()),
+        Err(given_up) => assert_eq!((found.len(), error), (0, Some(given_up))),
+    }
     let most = bound(regex, &[hay]);
     assert!(
         alone.steps <= most.steps + hay.len() as u64 && alone.words <= most.words,
@@ -538,7 +581,11 @@ fn every(
         && !text.contains('\0')
         && text.chars().count() <= MODEL_CHARS
     {
-        let expected = model.matches(text, start);
+        let expected = if model.gives_up(text) {
+            Vec::new()
+        } else {
+            model.matches(text, start)
+        };
         let found: Vec<_> = found
             .iter()
             .filter_map(|captures| pieces(captures, regex.groups()))
@@ -614,7 +661,11 @@ fn every(
         && !text.contains('\0')
         && text.chars().count() <= MODEL_CHARS
     {
-        let expected = model.replace_every(text, start, replacement);
+        let expected = if model.gives_up(text) {
+            text.to_string()
+        } else {
+            model.replace_every(text, start, replacement)
+        };
         assert_eq!(
             copied,
             expected.as_bytes(),

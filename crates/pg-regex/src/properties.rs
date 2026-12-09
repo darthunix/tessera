@@ -361,6 +361,16 @@ fn word_text() -> impl Strategy<Value = String> {
         .prop_map(|chars| chars.into_iter().collect())
 }
 
+/// A string of [`WORD_CHARS`], or of those of ASCII alone.
+fn word_text_or_ascii() -> impl Strategy<Value = String> {
+    let ascii: Vec<char> = WORD_CHARS.into_iter().filter(char::is_ascii).collect();
+    prop_oneof![
+        word_text(),
+        prop::collection::vec(prop::sample::select(ascii), 0..48)
+            .prop_map(|chars| chars.into_iter().collect()),
+    ]
+}
+
 /// A mapping of case drawn: of `C`, of Unicode's simple mappings, or of a
 /// Turkish `i`.
 fn mapping() -> impl Strategy<Value = fn(char) -> (char, char)> {
@@ -410,13 +420,16 @@ fn replaced(regex: &Regex, replacement: &crate::Replacement, text: &str) -> Stri
     String::from_utf8(buffer).expect("UTF-8 from UTF-8")
 }
 
-/// The crate's answer as the model gives one: the match, then each group.
-fn answer(regex: &Regex, text: &str) -> Option<Vec<Option<(usize, usize)>>> {
+/// An answer as the model gives one: the match, then each group; none
+/// without a match.
+type Answer = Option<Vec<Option<(usize, usize)>>>;
+
+/// The crate's answer as the model gives one, or the error of a string
+/// given up.
+fn answer(regex: &Regex, text: &str) -> Result<Answer, CallError> {
     let mut scratch = vec![0; Regex::scratch_words(text.len())];
-    let captures = regex
-        .find(text.as_bytes(), &mut scratch, &mut { u64::MAX })
-        .expect("a scratch area of the string's size");
-    captures.matched().then(|| pieces(regex, &captures))
+    let captures = regex.find(text.as_bytes(), &mut scratch, &mut { u64::MAX })?;
+    Ok(captures.matched()?.then(|| pieces(regex, &captures)))
 }
 
 /// A match as the model gives one: the match, then each group.
@@ -443,7 +456,7 @@ fn every(
     loop {
         match matches.next_match() {
             Ok(Some(answer)) => {
-                assert!(answer.matched(), "a match given is a match");
+                assert_eq!(answer.matched(), Ok(true), "a match given is a match");
                 found.push(pieces(regex, &answer));
             }
             Ok(None) => return (found, None),
@@ -615,9 +628,9 @@ proptest! {
         let looking = regex.clone().looking();
         for text in &texts {
             let found = model.find(text);
-            prop_assert_eq!(answer(&regex, text), found.clone(), "{:?} on {:?}", pattern, text);
-            prop_assert_eq!(answer(&two_walks, text), found.clone(), "{:?} by two walks on {:?}", pattern, text);
-            prop_assert_eq!(answer(&looking, text), found.clone(), "{:?} looking on {:?}", pattern, text);
+            prop_assert_eq!(answer(&regex, text), Ok(found.clone()), "{:?} on {:?}", pattern, text);
+            prop_assert_eq!(answer(&two_walks, text), Ok(found.clone()), "{:?} by two walks on {:?}", pattern, text);
+            prop_assert_eq!(answer(&looking, text), Ok(found.clone()), "{:?} looking on {:?}", pattern, text);
             prop_assert_eq!(
                 replaced(&regex, &replacing, text),
                 Model::replaced(text, found.as_deref(), &replacement),
@@ -645,7 +658,7 @@ proptest! {
         let replacing = crate::Replacement::new(&replacement);
         for text in &texts {
             let found = model.find(text);
-            prop_assert_eq!(answer(&regex, text), found.clone(), "{:?} on {:?}", pattern, text);
+            prop_assert_eq!(answer(&regex, text), Ok(found.clone()), "{:?} on {:?}", pattern, text);
             prop_assert_eq!(
                 replaced(&regex, &replacing, text),
                 Model::replaced(text, found.as_deref(), &replacement),
@@ -925,8 +938,10 @@ fn first_from_as_the_model(
         for (text, answer) in drawn.iter().zip(&answers) {
             let expected = model.matches(text, start).into_iter().next();
             prop_assert_eq!(
-                answer.matched().then(|| pieces(regex, answer)),
-                expected,
+                answer
+                    .matched()
+                    .map(|matched| matched.then(|| pieces(regex, answer))),
+                Ok(expected),
                 "{:?} on {:?} from {}",
                 pattern,
                 text,
@@ -1045,14 +1060,14 @@ fn options_as_the_model(
         let found = model.find(text);
         prop_assert_eq!(
             answer(&regex, text),
-            found.clone(),
+            Ok(found.clone()),
             "{:?} on {:?}",
             pattern,
             text
         );
         prop_assert_eq!(
             answer(&two_walks, text),
-            found.clone(),
+            Ok(found.clone()),
             "{:?} by two walks on {:?}",
             pattern,
             text
@@ -1205,6 +1220,129 @@ proptest! {
             options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
         }
         options_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+    }
+}
+
+/// The checks of a pattern with the bounds of a word compiled as
+/// `options` say, its `alnum` holding characters past ASCII: its first
+/// match, every match from a drawn start, every match replaced from it,
+/// and the first match of the batch from the first text's start, by the
+/// crate and by the model. A string of ASCII alone, or any string of a
+/// pattern that gives none up, which holds no bound, gets the model's
+/// answers from every call. A string with a byte past ASCII is given up,
+/// with `CallError::GaveUp`, or answered with no match, PostgreSQL's
+/// answer, by each call, as the check before its first walk decides it.
+fn past_ascii_as_the_model(
+    pattern: &str,
+    options: Options<'_>,
+    texts: &[(String, usize)],
+    replacement: &str,
+) -> Result<(), TestCaseError> {
+    let Some(regex) = compiled(pattern, |pattern| Regex::with_options(pattern, options))? else {
+        return Ok(());
+    };
+    let model =
+        Model::with_options(pattern, options).expect("the model takes what the crate takes");
+    let replacing = crate::Replacement::new(replacement);
+    let place = |text: &str, start: usize| start % (text.chars().count() + 2);
+    let exact = |text: &str| text.is_ascii() || !regex.parsed.past_ascii;
+    for (text, start) in texts {
+        let start = place(text, *start);
+        let at = format!("{pattern:?} on {text:?} from {start}");
+        let found = answer(&regex, text);
+        let mut scratch = vec![0; Regex::scratch_words(text.len())];
+        let matches = every(&regex, text.as_bytes(), start, &mut scratch, &mut {
+            u64::MAX
+        });
+        let mut out = Vec::new();
+        let replaced = replacing.replace_every(
+            &regex,
+            text.as_bytes(),
+            start,
+            &mut scratch,
+            &mut { u64::MAX },
+            |piece| out.extend_from_slice(piece),
+        );
+        if exact(text) {
+            prop_assert_eq!(found, Ok(model.find(text)), "{}", at);
+            prop_assert_eq!(matches, (model.matches(text, start), None), "{}", at);
+            prop_assert_eq!(replaced, Ok(()), "{}", at);
+            let expected = model.replace_every(text, start, replacement);
+            prop_assert_eq!(String::from_utf8(out).expect("UTF-8"), expected, "{}", at);
+            continue;
+        }
+        prop_assert!(matches!(found, Ok(None) | Err(CallError::GaveUp)), "{}", at);
+        prop_assert!(matches.0.is_empty(), "{}", at);
+        prop_assert!(
+            matches!(matches.1, None | Some(CallError::GaveUp)),
+            "{}",
+            at
+        );
+        match replaced {
+            Ok(()) => prop_assert_eq!(&out[..], text.as_bytes(), "{}", at),
+            Err(error) => prop_assert_eq!(error, CallError::GaveUp, "{}", at),
+        }
+    }
+    let start = texts.first().map_or(0, |(text, start)| place(text, *start));
+    let haystacks: Vec<&[u8]> = texts.iter().map(|(text, _)| text.as_bytes()).collect();
+    let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
+    let mut scratch = vec![u64::MAX; Regex::scratch_words(longest)];
+    let mut answers = vec![Captures::default(); texts.len()];
+    let answered = regex.find_batch_from(&haystacks, start, &mut scratch, &mut answers, &mut {
+        u64::MAX
+    });
+    prop_assert_eq!(answered, Ok(texts.len()));
+    for ((text, _), answer) in texts.iter().zip(&answers) {
+        let at = format!("{pattern:?} on {text:?} from {start}");
+        let found = answer
+            .matched()
+            .map(|matched| matched.then(|| pieces(&regex, answer)));
+        if exact(text) {
+            let expected = model.matches(text, start).into_iter().next();
+            prop_assert_eq!(found, Ok(expected), "{}", at);
+        } else {
+            prop_assert!(matches!(found, Ok(None) | Err(CallError::GaveUp)), "{}", at);
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// With the bounds of a word by the classes of `C` but an `alnum` that
+    /// holds, beside the letters and digits of ASCII, characters past
+    /// ASCII drawn among `é`, `中` and `😀`, with its groups or without,
+    /// with regard to case or without it by the rows of a drawn mapping:
+    /// a string is given up only where it holds a byte past ASCII, one
+    /// that holds such a byte and is answered has no match, and every
+    /// string of ASCII gets the model's answers, over strings of letters,
+    /// digits, `_`, spaces and characters of two to four bytes, half of
+    /// them of ASCII alone.
+    #[test]
+    fn bounds_past_ascii_as_the_model(
+        (pattern, without_groups) in prop_oneof![
+            pattern(WORD_ATOMS).prop_map(|pattern| (pattern, false)),
+            tested(WORD_ATOMS).prop_map(|pattern| (pattern, true)),
+        ],
+        past in 1..8_usize,
+        case in prop::option::of(mapping()),
+        texts in prop::collection::vec((word_text_or_ascii(), any::<usize>()), 1..4),
+        replacement in replacement(),
+    ) {
+        let mut classes = c_classes();
+        let words = ['é', '中', '😀']
+            .into_iter()
+            .enumerate()
+            .filter(|&(at, _)| past >> at & 1 == 1)
+            .map(|(_, c)| (c, c));
+        classes[0].1.extend(words);
+        let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
+        let mut options = Options::new().without_groups(without_groups).classes(given(&classes));
+        if case.is_some() {
+            options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
+        }
+        past_ascii_as_the_model(&pattern, options, &texts, &replacement)?;
     }
 }
 

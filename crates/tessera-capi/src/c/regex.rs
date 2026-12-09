@@ -31,11 +31,14 @@
 //! bounds of the pieces. Each call works within a budget of the crate's
 //! steps that the caller gives, and sets in a mask the rows it did not
 //! finish within it, which the caller computes in a new call, a find and
-//! its write a pair over the rows of one call. No call over a word takes
-//! memory when it succeeds: the strings of a word are gathered on the
-//! stack, the answers lie in the compiled value, and the scratch area, the
-//! buffer and the bounds are the caller's; a failure makes its message, as
-//! every entry point does.
+//! its write a pair over the rows of one call, and in another the rows
+//! whose string the crate gave up, which the caller leaves to PostgreSQL;
+//! both masks and the answers kept, packed, are made by one function of
+//! the word's outcomes, [`outcomes`], proven by Kani (`regex/proofs.rs`).
+//! No call over a word takes memory when it succeeds: the strings of a
+//! word are gathered on the stack, the answers lie in the compiled value,
+//! and the scratch area, the buffer and the bounds are the caller's; a
+//! failure makes its message, as every entry point does.
 
 use std::ffi::c_char;
 use std::mem::{MaybeUninit, offset_of};
@@ -51,6 +54,9 @@ use super::source::{output, selection, slots};
 use super::status::{Code, Status, guard};
 use super::table::{output as place, slots as initialized};
 use super::text::{self, TextArg, with_column};
+
+#[cfg(kani)]
+mod proofs;
 
 /// The rows of a word of a mask, the most strings a call computes.
 const WORD: usize = 64;
@@ -419,10 +425,148 @@ fn not_finished(rows: u64, answered: usize) -> u64 {
         .map_or(0, |bit| rows & (u64::MAX << bit))
 }
 
+/// The rows of a call's outcomes over the strings of a word, which the
+/// call sets in its masks after the work: three sets apart within the
+/// rows in place, and every row in place in one of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Outcomes {
+    /// The rows answered, not given up and finished, whose answers lie
+    /// first in the room of answers, packed in the order of their rows.
+    answered: u64,
+    /// The rows whose string the crate gave up, before the first row not
+    /// finished.
+    given_up: u64,
+    /// Every row from the first one not finished on.
+    unfinished: u64,
+}
+
+/// The rows of the answers given up among `answers`, of the strings at
+/// the lowest rows of `rows`, an answer a string in the order of their
+/// rows. Made only where a sizing failed at an answer given up.
+fn given_rows(rows: u64, answers: &[Captures]) -> u64 {
+    let mut given = 0;
+    for (bit, answer) in ones(rows).zip(answers) {
+        if answer.matched().is_err() {
+            given |= 1 << bit;
+        }
+    }
+    given
+}
+
+/// The outcomes of a call over `rows`, the rows in place, with a string
+/// for each of their lowest rows, every row or a part's, in the order of
+/// their rows from `strings[0]`: the call answered the first `answered`
+/// strings into `answers`, and gave up the strings of the rows `given`,
+/// among the rows of those answered. Where `given` is not 0, the answers
+/// kept, of the strings answered and not given up, move with their
+/// strings to the front, so that the k-th answer kept, at `answers[k]`,
+/// belongs to the k-th string answered and not given up, the k-th such
+/// row; `finish` then gives how many of them, from the first, the call
+/// finished, as a sizing does, past their count as all of them. The first
+/// row not finished is the row of the first string kept that the call did
+/// not finish, else of the first string not answered; the rows from it on
+/// are not finished, and only the rows given up before it are given up,
+/// as a call over the rows not finished gives the others up again. So the
+/// rows given up all lie before the first row not finished. It reads no
+/// answer: the filter and the match find the rows given up in the pass
+/// they make over the answers anyway; the find, by [`sizing`], only in a
+/// word with a row given up, by a pass of its own after a sizing that
+/// failed, the strings before the first one given up sized twice. It
+/// builds no error, so that Kani compiles it: `finish`'s passes
+/// through. `answered` is at most the strings and the slots of answers.
+fn outcomes<S: Copy, A: Copy, E>(
+    rows: u64,
+    strings: &mut [S],
+    answers: &mut [A],
+    answered: usize,
+    given: u64,
+    finish: impl FnOnce(&[S], &[A]) -> Result<usize, E>,
+) -> Result<Outcomes, E> {
+    // The rows of the strings not answered, and of those kept.
+    let left = not_finished(rows, answered);
+    debug_assert!(given & !(rows & !left) == 0, "a row given up not answered");
+    let kept_rows = rows & !left & !given;
+    let mut kept = answered;
+    if given != 0 {
+        // The answers kept move to the front, with their strings.
+        kept = 0;
+        let mut next = rows;
+        for index in 0..answered {
+            let row = next.isolate_lowest_one();
+            next &= next.wrapping_sub(1);
+            if given & row == 0 {
+                strings[kept] = strings[index];
+                answers[kept] = answers[index];
+                kept += 1;
+            }
+        }
+    }
+    let finished = finish(&strings[..kept], &answers[..kept])?;
+    // The rows of the strings kept and not finished, then those not
+    // answered.
+    let mut unfinished = not_finished(kept_rows, finished);
+    if unfinished == 0 && answered < strings.len() {
+        unfinished = left;
+    }
+    // The rows below the first one not finished: every row where none is.
+    let before = unfinished.isolate_lowest_one().wrapping_sub(1);
+    Ok(Outcomes {
+        answered: kept_rows & before,
+        given_up: given & before,
+        unfinished: rows & !before,
+    })
+}
+
+/// The outcomes, by [`outcomes`], of a find over `rows` that answered the
+/// first `answered` strings, and the sizing of the strings kept within
+/// `budget`, their bytes added to `length`. The sizing goes first over
+/// every string answered, as it fails at the first answer given up: where
+/// it passes none was, so no answer is tested or moved for the strings
+/// given up. Where it fails, the budget is set back, the rows given up
+/// found ([`given_rows`]), and the answers kept, packed, sized again. The
+/// outcomes are the same either way: a sizing that passes stopped, if at
+/// all, within a string it tested, which the sizing of the packed answers
+/// reaches with the same budget.
+fn sizing(
+    rows: u64,
+    strings: &mut [&[u8]],
+    answers: &mut [Captures],
+    answered: usize,
+    replacement: &Replacement,
+    budget: &mut u64,
+    length: &mut usize,
+) -> Result<Outcomes, CallError> {
+    let before = *budget;
+    match replacement.length(&strings[..answered], &answers[..answered], budget) {
+        Ok((bytes, sized)) => {
+            *length = length.saturating_add(bytes);
+            outcomes(rows, strings, answers, answered, 0, |_, _| Ok(sized))
+        }
+        Err(CallError::GaveUp) => {
+            *budget = before;
+            let given = given_rows(rows, &answers[..answered]);
+            outcomes(
+                rows,
+                strings,
+                answers,
+                answered,
+                given,
+                |strings, answers| {
+                    let (bytes, sized) = replacement.length(strings, answers, budget)?;
+                    *length = length.saturating_add(bytes);
+                    Ok(sized)
+                },
+            )
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// [`tess_text_regexp_find`] over a column of either form within `budget`
-/// steps of the crate: the masks of [`gather`], the rows not finished,
-/// and the bytes of the results of the others. The sizing goes on with
-/// what the search left of the budget, over the strings it answered.
+/// steps of the crate: the masks of [`gather`], the word's [`Outcomes`],
+/// and the bytes of the results of the rows answered, by [`sizing`], which
+/// goes on with what the search left of the budget over the strings
+/// answered and not given up.
 fn find(
     compiled: &mut TessRegex,
     source: &impl Strings,
@@ -430,28 +574,33 @@ fn find(
     selected: u64,
     scratch: &mut [u64],
     mut budget: u64,
-) -> Result<(u64, u64, u64, usize)> {
+) -> Result<(u64, u64, Outcomes, usize)> {
     let mut strings: [&[u8]; WORD] = [&[]; WORD];
     let (present, other, count) = gather(source, word, selected, &mut strings);
-    let (strings, answers) = (&strings[..count], &mut compiled.answers[..count]);
+    let (strings, answers) = (&mut strings[..count], &mut compiled.answers[..count]);
     let answered = compiled
         .regex
         .find_batch(strings, scratch, answers, &mut budget)?;
-    let (length, measured) =
-        compiled
-            .replacement
-            .length(&strings[..answered], &answers[..answered], &mut budget)?;
-    Ok((
-        present,
-        other,
-        not_finished(present & !other, measured),
-        length,
-    ))
+    let mut length = 0;
+    let outcomes = sizing(
+        present & !other,
+        strings,
+        answers,
+        answered,
+        &compiled.replacement,
+        &mut budget,
+        &mut length,
+    )?;
+    Ok((present, other, outcomes, length))
 }
 
 /// [`tess_text_regexp_write`] over a column of either form: the strings
 /// of `selected`, the rows the last find answered, written within
 /// `budget` steps from their answers, given the `length` that find found.
+/// The rows given up and not finished are left out of `selected`, and the
+/// find packed the answers kept in the order of their rows, so the k-th
+/// string gathered here is the k-th answered and not given up, and its
+/// answer is the k-th: the zip holds.
 #[allow(clippy::too_many_arguments, reason = "the scalars of a C entry point")]
 fn write(
     compiled: &TessRegex,
@@ -542,45 +691,67 @@ fn every(
     Ok(bytes)
 }
 
-/// The first match of each of `strings` from its character `start`, by
-/// the crate's search of a batch, into the room of `compiled` in their
-/// order, and the bytes of their results, sized as [`find`] sizes them,
-/// within `budget`: the bytes, and the count of the strings sized, from
-/// the first. The strings go in parts of 1, 1, 2, 4 and on, each part as
-/// many strings as those before it, each searched and then sized. The
-/// first string goes alone: where the budget does not finish it, the
-/// call spent the whole budget on that string alone, as where each string
-/// is searched and sized in turn. A part the budget does not finish is
-/// the last, and its searches, the only work thrown away, are at most as
-/// many as the strings finished before it. A first match never passes
-/// the string's own budget of work, which holds every walk to an end, so
-/// no string is given up.
+/// The first match of each of `strings`, of the rows `rows` in their
+/// order, from its character `start`, by the crate's search of a batch,
+/// into the room of `compiled`, and the bytes of their results, sized as
+/// [`find`] sizes them, within `budget`: the bytes, the rows not finished
+/// and the rows given up. The strings go in parts of 1, 1, 2, 4 and on,
+/// each part as many strings as those before it, each searched and then
+/// sized, its answers written after the answers kept of the parts before
+/// it and packed ([`sizing`]), so that the answers kept of the word lie
+/// first in the order of their rows. The first string goes alone: where the
+/// budget does not finish it, the call spent the whole budget on that
+/// string alone, as where each string is searched and sized in turn. A
+/// part the budget does not finish is the last, and its searches, the
+/// only work thrown away, are at most as many as the strings finished
+/// before it. A first match never passes the string's own budget of work,
+/// which holds every walk to an end, so a string is given up only past
+/// ASCII, by a pattern whose bounds of a word read an `alnum` past it.
 fn first_from(
     compiled: &mut TessRegex,
-    strings: &[&[u8]],
+    strings: &mut [&[u8]],
+    rows: u64,
     start: usize,
     scratch: &mut [u64],
     budget: &mut u64,
-) -> Result<(usize, usize), CallError> {
+) -> Result<(usize, u64, u64), CallError> {
     let (regex, replacement) = (&compiled.regex, &compiled.replacement);
-    let (mut length, mut sized) = (0_usize, 0);
+    let (mut length, mut sized, mut kept) = (0_usize, 0, 0);
+    let (mut unfinished, mut given_up) = (0, 0);
     // At most 64 strings: parts ending at 1, 2, 4 and on to 64.
     for shift in 0..=WORD.trailing_zeros() {
         let end = strings.len().min(1 << shift);
         if sized == end {
             break;
         }
+        // The rows of the strings from the part's first on.
+        let left = not_finished(rows, sized);
         // A part not finished leaves nothing of the budget.
         if *budget == 0 {
+            unfinished = left;
             break;
         }
-        let (part, answers) = (&strings[sized..end], &mut compiled.answers[sized..end]);
+        let part = &mut strings[sized..end];
+        let answers = &mut compiled.answers[kept..kept + part.len()];
         let answered = regex.find_batch_from(part, start, scratch, answers, budget)?;
-        let (bytes, done) = replacement.length(&part[..answered], &answers[..answered], budget)?;
-        length = length.saturating_add(bytes);
-        sized += done;
+        let outcome = sizing(
+            left,
+            part,
+            answers,
+            answered,
+            replacement,
+            budget,
+            &mut length,
+        )?;
+        given_up |= outcome.given_up;
+        unfinished = outcome.unfinished;
+        if unfinished != 0 {
+            break;
+        }
+        kept += outcome.answered.count_ones() as usize;
+        sized = end;
     }
-    Ok((length, sized))
+    Ok((length, unfinished, given_up))
 }
 
 /// [`tess_text_regexp_find_from`] over a column of either form within
@@ -603,15 +774,16 @@ fn find_from(
 ) -> Result<(u64, u64, u64, u64, usize)> {
     let mut strings: [&[u8]; WORD] = [&[]; WORD];
     let (present, other, count) = gather(source, word, selected, &mut strings);
-    let strings = &strings[..count];
+    let strings = &mut strings[..count];
     scratch_fits(strings, scratch)?;
     let in_place = present & !other;
     if n == 1 {
-        let (length, sized) = first_from(compiled, strings, start, scratch, &mut budget)?;
-        return Ok((present, other, not_finished(in_place, sized), 0, length));
+        let (length, unfinished, given_up) =
+            first_from(compiled, strings, in_place, start, scratch, &mut budget)?;
+        return Ok((present, other, unfinished, given_up, length));
     }
     let (mut given_up, mut answered, mut length) = (0, 0, 0_usize);
-    for (index, (bit, &haystack)) in ones(in_place).zip(strings).enumerate() {
+    for (index, (bit, &haystack)) in ones(in_place).zip(&*strings).enumerate() {
         let found = if n == 0 {
             every(compiled, haystack, start, scratch, &mut budget)
                 .map(|bytes| (Captures::default(), bytes))
@@ -700,9 +872,11 @@ fn write_from(
 }
 
 /// The answers of the strings in place of the selected rows of word
-/// `word`, found within `budget` steps into the compiled value's room in
-/// the order of their rows: the rows of the strings answered, the rows
-/// whose string is not in place, and the rows not finished.
+/// `word`, found within `budget` steps into the compiled value's room:
+/// each answer not given up goes to `each`, with its row, as a bit, and
+/// whether it matched, in the one pass over the answers that also finds
+/// the rows given up; then the word's [`Outcomes`] ([`outcomes`]), every
+/// string answered finished, and the rows whose string is not in place.
 fn search(
     compiled: &mut TessRegex,
     source: &impl Strings,
@@ -710,22 +884,37 @@ fn search(
     selected: u64,
     scratch: &mut [u64],
     mut budget: u64,
-) -> Result<(u64, u64, u64)> {
+    mut each: impl FnMut(u64, &Captures, bool),
+) -> Result<(Outcomes, u64)> {
     let mut strings: [&[u8]; WORD] = [&[]; WORD];
     let (present, other, count) = gather(source, word, selected, &mut strings);
-    let answered = compiled.regex.find_batch(
-        &strings[..count],
-        scratch,
-        &mut compiled.answers[..count],
-        &mut budget,
-    )?;
-    let unfinished = not_finished(present & !other, answered);
-    Ok((present & !other & !unfinished, other, unfinished))
+    let (strings, answers) = (&mut strings[..count], &mut compiled.answers[..count]);
+    let answered = compiled
+        .regex
+        .find_batch(strings, scratch, answers, &mut budget)?;
+    let rows = present & !other;
+    let (mut left, mut given) = (rows, 0);
+    for answer in &answers[..answered] {
+        // The row of the answer's string, the lowest of those left.
+        let row = left.isolate_lowest_one();
+        left &= left.wrapping_sub(1);
+        match answer.matched() {
+            Ok(found) => each(row, answer, found),
+            Err(_) => given |= row,
+        }
+    }
+    // Only in a word with a row given up, which goes to the core a row at
+    // a time anyway, does this pack answers that no one reads after.
+    let outcomes = outcomes(rows, strings, answers, answered, given, |kept, _| {
+        Ok::<_, CallError>(kept.len())
+    })?;
+    Ok((outcomes, other))
 }
 
 /// [`tess_text_regexp_filter`] over a column of either form: the rows the
-/// word keeps, those whose string is not in place, and those not
-/// finished within `budget`.
+/// word keeps, those whose string is not in place, and the word's
+/// [`Outcomes`] within `budget`. Every string answered is finished, so
+/// the rows that match lie among the rows answered.
 fn filter(
     compiled: &mut TessRegex,
     source: &impl Strings,
@@ -734,26 +923,34 @@ fn filter(
     negate: bool,
     scratch: &mut [u64],
     budget: u64,
-) -> Result<(u64, u64, u64)> {
-    let (found, other, unfinished) = search(compiled, source, word, selected, scratch, budget)?;
+) -> Result<(u64, u64, Outcomes)> {
     let mut matched = 0;
-    for (bit, answer) in ones(found).zip(&compiled.answers) {
-        if answer.matched() {
-            matched |= 1 << bit;
-        }
-    }
+    let (outcomes, other) = search(
+        compiled,
+        source,
+        word,
+        selected,
+        scratch,
+        budget,
+        |row, _, found| {
+            if found {
+                matched |= row;
+            }
+        },
+    )?;
+    let found = outcomes.answered;
     Ok((
         if negate { found & !matched } else { matched },
         other,
-        unfinished,
+        outcomes,
     ))
 }
 
 /// [`tess_text_regexp_match`] over a column of either form: the pieces of
 /// the pattern, the rows that match, whose bounds go to `bounds`, the rows
-/// whose string is not in place, and those not finished within `budget`.
-/// Fewer than `128 * pieces` slots of bounds fail the call before it
-/// writes any.
+/// whose string is not in place, and the word's [`Outcomes`] within
+/// `budget`. Fewer than `128 * pieces` slots of bounds fail the call
+/// before it writes any.
 fn matches(
     compiled: &mut TessRegex,
     source: &impl Strings,
@@ -762,22 +959,30 @@ fn matches(
     scratch: &mut [u64],
     budget: u64,
     bounds: &mut [MaybeUninit<usize>],
-) -> Result<(usize, u64, u64, u64)> {
+) -> Result<(usize, u64, u64, Outcomes)> {
     let groups = compiled.regex.groups();
     let count = groups.max(1);
     ensure!(
         bounds.len() >= 2 * WORD * count,
         "an array of bounds shorter than 128 slots a piece"
     );
-    let (found, other, unfinished) = search(compiled, source, word, selected, scratch, budget)?;
     let mut matched = 0;
-    for (bit, answer) in ones(found).zip(&compiled.answers) {
-        if answer.matched() {
-            write_bounds(answer, groups, count, bit, bounds);
-            matched |= 1 << bit;
-        }
-    }
-    Ok((count, matched, other, unfinished))
+    let (outcomes, other) = search(
+        compiled,
+        source,
+        word,
+        selected,
+        scratch,
+        budget,
+        |row, answer, found| {
+            if found {
+                let bit = row.trailing_zeros() as usize;
+                write_bounds(answer, groups, count, bit, bounds);
+                matched |= row;
+            }
+        },
+    )?;
+    Ok((count, matched, other, outcomes))
 }
 
 /// The bounds of the `pieces` pieces of a match at row `place` of a word,
@@ -956,12 +1161,16 @@ pub unsafe extern "C" fn tess_regex_free(regex: *mut TessRegex) {
 /// within `budget` steps of the crate, and the bytes of their results into
 /// `*length`, measured within the same budget. Word `word` of `non_nulls`
 /// gets the selected rows without NULL, that of `rest` those of them whose
-/// string is not in place, whose answers are not found, and that of
+/// string is not in place, whose answers are not found, that of
 /// `unfinished` the rows whose strings the budget did not let the call
 /// answer and measure, the strings from the first such on, whose results
-/// are not counted; the other words of the three masks are left as they
-/// were. The rows the call answered, the selected rows in `non_nulls` but
-/// in neither `rest` nor `unfinished`, are those whose results
+/// are not counted, and that of `given_up` the rows whose string the crate
+/// gave up past ASCII (`CallError::GaveUp`), all before the first row not
+/// finished, whose results are not counted either; the other words of the
+/// four masks are left as they were. The answers kept, of the strings
+/// answered and not given up, are packed in `regex` in the order of their
+/// rows. The rows the call answered, the selected rows in `non_nulls` but
+/// in none of `rest`, `unfinished` and `given_up`, are those whose results
 /// [`tess_text_regexp_write`] then writes. The call does at most `budget`
 /// steps and one unit of the crate's work (see "The budget of a call" at
 /// `Regex::find_batch`). A string in place is read as the text entry
@@ -976,10 +1185,10 @@ pub unsafe extern "C" fn tess_regex_free(regex: *mut TessRegex) {
 /// `regex` must be a value of [`tess_regex_compile`]; `column` a valid
 /// argument of `rows`' row count, a column of either form, as the text
 /// entry points take it; `rows` point to a valid mask, `non_nulls`,
-/// `rest` and `unfinished` to valid masks, `scratch` to `scratch_words`
-/// initialized words, of any value, and `length` to a writable place, none
-/// of them, nor `regex`, accessed by anything else for the call; `status`
-/// as for every entry point.
+/// `rest`, `unfinished` and `given_up` to valid masks, `scratch` to
+/// `scratch_words` initialized words, of any value, and `length` to a
+/// writable place, none of them, nor `regex`, accessed by anything else
+/// for the call; `status` as for every entry point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_text_regexp_find(
     regex: *mut TessRegex,
@@ -993,6 +1202,7 @@ pub unsafe extern "C" fn tess_text_regexp_find(
     non_nulls: *mut Mask,
     rest: *mut Mask,
     unfinished: *mut Mask,
+    given_up: *mut Mask,
     status: *mut Status,
 ) -> Code {
     // SAFETY: the caller's contract.
@@ -1006,16 +1216,17 @@ pub unsafe extern "C" fn tess_text_regexp_find(
             let scratch = initialized(scratch, scratch_words, "scratch area")?;
             let length = place(length, "length")?;
             let (mut non_nulls, mut rest) = (output(non_nulls)?, output(rest)?);
-            let mut unfinished = output(unfinished)?;
+            let (mut unfinished, mut given_up) = (output(unfinished)?, output(given_up)?);
             check_rows(
                 rows.nrows(),
                 &[
                     non_nulls.as_view().nrows(),
                     rest.as_view().nrows(),
                     unfinished.as_view().nrows(),
+                    given_up.as_view().nrows(),
                 ],
             )?;
-            let (present, other, left, total) = with_column!(column, |source| find(
+            let (present, other, outcomes, total) = with_column!(column, |source| find(
                 compiled,
                 source,
                 word,
@@ -1027,7 +1238,8 @@ pub unsafe extern "C" fn tess_text_regexp_find(
             // selected rows: no word can fail.
             non_nulls.set_word(word, present)?;
             rest.set_word(word, other)?;
-            unfinished.set_word(word, left)?;
+            unfinished.set_word(word, outcomes.unfinished)?;
+            given_up.set_word(word, outcomes.given_up)?;
             length.write(total);
             Ok(())
         })
@@ -1109,13 +1321,14 @@ pub unsafe extern "C" fn tess_text_regexp_write(
 /// search of the first match of a batch from a start, and then sized
 /// together, as the find does, until a part is not finished; for any
 /// other `n` each string is searched and sized in turn. For `n` of 1
-/// or more the call keeps the answers of the strings it answered in
-/// `regex`, in the order of their rows; for 0 it counts each string's
-/// length by replacing every match, which the write does again. Word
-/// `word` of `given_up` gets the rows whose string passed its own budget
-/// of work in the crate (`CallError::GaveUp`), which no budget of a call
-/// finishes; their results are not counted, nor are those of the rows in
-/// `unfinished`. The rows the call answered, the
+/// or more the call keeps the answers of the strings it answered and did
+/// not give up in `regex`, packed in the order of their rows; for 0 it
+/// counts each string's length by replacing every match, which the write
+/// does again. Word `word` of `given_up` gets the rows whose string the
+/// crate gave up (`CallError::GaveUp`), past its own budget of work or
+/// past ASCII, which no budget of a call finishes, all before the first
+/// row not finished; their results are not counted, nor are those of the
+/// rows in `unfinished`. The rows the call answered, the
 /// selected rows in `non_nulls` but in none of `rest`, `unfinished` and
 /// `given_up`, are those whose results [`tess_text_regexp_write_from`]
 /// then writes.
@@ -1263,10 +1476,12 @@ pub unsafe extern "C" fn tess_text_regexp_write_from(
 /// of `regex`, or, `negate`, holds none, found within `budget` steps of
 /// the crate, as [`tess_text_regexp_find`] bounds its search: a row with
 /// NULL leaves; a row whose string is not in place leaves and is set in
-/// word `word` of `rest`, and a row whose string the budget did not let
-/// the call answer, the strings from the first such on, leaves and is set
-/// in word `word` of `unfinished`, the other bits of both words cleared.
-/// The other words of the three masks are left as they were. A string in
+/// word `word` of `rest`, a row whose string the budget did not let the
+/// call answer, the strings from the first such on, leaves and is set in
+/// word `word` of `unfinished`, and a row whose string the crate gave up
+/// past ASCII, before the first row not finished, leaves and is set in
+/// word `word` of `given_up`, the other bits of the three words cleared.
+/// The other words of the four masks are left as they were. A string in
 /// place is read as the text entry points read it, its answer put into
 /// `regex`, and a call that succeeds takes no memory.
 ///
@@ -1279,10 +1494,10 @@ pub unsafe extern "C" fn tess_text_regexp_write_from(
 /// `regex` must be a value of [`tess_regex_compile_filter`] or
 /// [`tess_regex_compile`]; `column` a valid argument of `rows`' row
 /// count, a column of either form, as the text entry points take it;
-/// `rows`, `rest` and `unfinished` point to valid masks, and `scratch` to
-/// `scratch_words` initialized words, of any value, none of them, nor
-/// `regex`, accessed by anything else for the call; `status` as for every
-/// entry point.
+/// `rows`, `rest`, `unfinished` and `given_up` point to valid masks, and
+/// `scratch` to `scratch_words` initialized words, of any value, none of
+/// them, nor `regex`, accessed by anything else for the call; `status` as
+/// for every entry point.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tess_text_regexp_filter(
     regex: *mut TessRegex,
@@ -1295,6 +1510,7 @@ pub unsafe extern "C" fn tess_text_regexp_filter(
     budget: usize,
     rest: *mut Mask,
     unfinished: *mut Mask,
+    given_up: *mut Mask,
     status: *mut Status,
 ) -> Code {
     // SAFETY: the caller's contract.
@@ -1310,11 +1526,16 @@ pub unsafe extern "C" fn tess_text_regexp_filter(
             let column = text::column(column, rows.as_view().nrows())?;
             let scratch = initialized(scratch, scratch_words, "scratch area")?;
             let (mut rest, mut unfinished) = (output(rest)?, output(unfinished)?);
+            let mut given_up = output(given_up)?;
             check_rows(
                 rows.as_view().nrows(),
-                &[rest.as_view().nrows(), unfinished.as_view().nrows()],
+                &[
+                    rest.as_view().nrows(),
+                    unfinished.as_view().nrows(),
+                    given_up.as_view().nrows(),
+                ],
             )?;
-            let (kept, other, left) = with_column!(column, |source| filter(
+            let (kept, other, outcomes) = with_column!(column, |source| filter(
                 compiled,
                 source,
                 word,
@@ -1327,7 +1548,8 @@ pub unsafe extern "C" fn tess_text_regexp_filter(
             // rows: no word can fail.
             rows.set_word(word, kept)?;
             rest.set_word(word, other)?;
-            unfinished.set_word(word, left)?;
+            unfinished.set_word(word, outcomes.unfinished)?;
+            given_up.set_word(word, outcomes.given_up)?;
             Ok(())
         })
     }
@@ -1340,9 +1562,11 @@ pub unsafe extern "C" fn tess_text_regexp_filter(
 /// search. `*pieces` gets the pattern's pieces, `p`: its groups, or 1
 /// without groups. Word `word` of `matched` gets the selected rows whose
 /// string holds a match, that of `rest` those whose string is not in
-/// place, and that of `unfinished` those whose string the budget did not
-/// let the call answer, the strings from the first such on, which are not
-/// in `matched`; the other words of the three masks are left as they
+/// place, that of `unfinished` those whose string the budget did not let
+/// the call answer, the strings from the first such on, and that of
+/// `given_up` those whose string the crate gave up past ASCII, before the
+/// first row not finished, neither of the last two in `matched` nor with
+/// bounds written; the other words of the four masks are left as they
 /// were. The bounds of the pieces of the row at place `i` of the word
 /// that matched go to `bounds`, at least `128 * p` slots: the start of
 /// piece `k` at `2 * (p * i + k)` and its end at the next, both
@@ -1359,9 +1583,10 @@ pub unsafe extern "C" fn tess_text_regexp_filter(
 ///
 /// `regex` must be a value of [`tess_regex_compile`]; `column` a valid
 /// argument of `rows`' row count, a column of either form, as the text
-/// entry points take it; `rows` point to a valid mask, `matched`, `rest`
-/// and `unfinished` to valid masks, `scratch` to `scratch_words`
-/// initialized words, of any value, `bounds` to `bounds_len` writable
+/// entry points take it; `rows` point to a valid mask, `matched`, `rest`,
+/// `unfinished` and `given_up` to valid masks, `scratch` to
+/// `scratch_words` initialized words, of any value, `bounds` to
+/// `bounds_len` writable
 /// slots, and `pieces` to a writable place, none of them, nor `regex`,
 /// accessed by anything else for the call; `status` as for every entry
 /// point.
@@ -1380,6 +1605,7 @@ pub unsafe extern "C" fn tess_text_regexp_match(
     matched: *mut Mask,
     rest: *mut Mask,
     unfinished: *mut Mask,
+    given_up: *mut Mask,
     status: *mut Status,
 ) -> Code {
     // SAFETY: the caller's contract.
@@ -1394,16 +1620,17 @@ pub unsafe extern "C" fn tess_text_regexp_match(
             let bounds = slots(bounds, bounds_len)?;
             let pieces = place(pieces, "pieces")?;
             let (mut matched, mut rest) = (output(matched)?, output(rest)?);
-            let mut unfinished = output(unfinished)?;
+            let (mut unfinished, mut given_up) = (output(unfinished)?, output(given_up)?);
             check_rows(
                 rows.nrows(),
                 &[
                     matched.as_view().nrows(),
                     rest.as_view().nrows(),
                     unfinished.as_view().nrows(),
+                    given_up.as_view().nrows(),
                 ],
             )?;
-            let (count, matching, other, left) = with_column!(column, |source| matches(
+            let (count, matching, other, outcomes) = with_column!(column, |source| matches(
                 compiled,
                 source,
                 word,
@@ -1418,7 +1645,8 @@ pub unsafe extern "C" fn tess_text_regexp_match(
             // selected rows: no word can fail.
             matched.set_word(word, matching)?;
             rest.set_word(word, other)?;
-            unfinished.set_word(word, left)?;
+            unfinished.set_word(word, outcomes.unfinished)?;
+            given_up.set_word(word, outcomes.given_up)?;
             Ok(())
         })
     }
@@ -1431,9 +1659,112 @@ mod tests {
     use pg_regex::{Captures, Regex};
 
     use super::{
-        REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX, REGEX_CLASS_ROWS_MAX, REGEX_CLASSES,
-        RegexCollation, write_bounds,
+        Outcomes, REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX, REGEX_CLASS_ROWS_MAX, REGEX_CLASSES,
+        RegexCollation, ones, outcomes, write_bounds,
     };
+
+    /// The outcomes over `rows` of five strings, the answer of string `i`
+    /// the byte `i`, of which the call answered `answered`, gave up those
+    /// of the places `given` and finished `finished` of those kept: the
+    /// outcomes, and the strings and the answers kept, packed, as `finish`
+    /// saw them.
+    fn outcomes_of(
+        rows: u64,
+        answered: usize,
+        given: &[usize],
+        finished: usize,
+    ) -> (Outcomes, Vec<u8>, Vec<u8>) {
+        let mut strings = [10, 11, 12, 13, 14];
+        let mut answers = [0, 1, 2, 3, 4];
+        let mut seen = (Vec::new(), Vec::new());
+        let given_rows = ones(rows)
+            .enumerate()
+            .filter(|(place, _)| given.contains(place))
+            .fold(0, |found, (_, bit)| found | 1 << bit);
+        let outcome = outcomes(
+            rows,
+            &mut strings,
+            &mut answers,
+            answered,
+            given_rows,
+            |strings, answers| {
+                seen = (strings.to_vec(), answers.to_vec());
+                Ok::<_, ()>(finished)
+            },
+        );
+        (outcome.unwrap(), seen.0, seen.1)
+    }
+
+    /// Five strings at the rows 1, 2, 4, 5 and 7: the answers kept packed
+    /// with their strings, and none moved where none is given up; the rows
+    /// given up before the first row not finished, the rows not finished
+    /// from it on, a count finished past those kept as their count; with
+    /// every string answered and finished, none not finished, every row
+    /// given up reported.
+    #[test]
+    fn the_outcomes_of_a_word() {
+        let rows = 0b1011_0110;
+        // Four answered, the second and the fourth given up, one of the
+        // two kept finished: the third string's row, 4, is the first not
+        // finished, and the row of the fourth, 5, given up after it, is
+        // among those not finished.
+        let (outcome, strings, answers) = outcomes_of(rows, 4, &[1, 3], 1);
+        assert_eq!((strings, answers), (vec![10, 12], vec![0, 2]));
+        let expected = Outcomes {
+            answered: 0b10,
+            given_up: 0b100,
+            unfinished: 0b1011_0000,
+        };
+        assert_eq!(outcome, expected);
+        // Both kept finished, or more than were kept: the first string not
+        // answered, at 7.
+        let expected = Outcomes {
+            answered: 0b1_0010,
+            given_up: 0b10_0100,
+            unfinished: 0b1000_0000,
+        };
+        assert_eq!(outcomes_of(rows, 4, &[1, 3], 2).0, expected);
+        assert_eq!(outcomes_of(rows, 4, &[1, 3], 5).0, expected);
+        // None given up: nothing moves.
+        let (outcome, strings, answers) = outcomes_of(rows, 5, &[], 5);
+        assert_eq!(
+            (strings, answers),
+            (vec![10, 11, 12, 13, 14], vec![0, 1, 2, 3, 4])
+        );
+        assert_eq!(outcome.answered, rows);
+        // Every string answered and finished, the last given up.
+        let (outcome, strings, _) = outcomes_of(rows, 5, &[4], 4);
+        assert_eq!(strings, [10, 11, 12, 13]);
+        let expected = Outcomes {
+            answered: 0b11_0110,
+            given_up: 0b1000_0000,
+            unfinished: 0,
+        };
+        assert_eq!(outcome, expected);
+        // None answered, or none kept finished.
+        let none = Outcomes {
+            unfinished: rows,
+            ..Outcomes::default()
+        };
+        assert_eq!(outcomes_of(rows, 0, &[], 0).0, none);
+        assert_eq!(outcomes_of(rows, 3, &[], 0).0, none);
+        // Every string given up: none answered, none not finished.
+        let (outcome, strings, answers) = outcomes_of(rows, 5, &[0, 1, 2, 3, 4], 0);
+        assert!(strings.is_empty() && answers.is_empty());
+        let expected = Outcomes {
+            given_up: rows,
+            ..Outcomes::default()
+        };
+        assert_eq!(outcome, expected);
+    }
+
+    /// The error of `finish` passes through.
+    #[test]
+    fn a_sizing_that_fails() {
+        let (mut strings, mut answers) = ([0_u8; 2], [0_u8, 1]);
+        let failed = outcomes(0b11, &mut strings, &mut answers, 2, 0, |_, _| Err(7));
+        assert_eq!(failed, Err(7));
+    }
 
     /// `TessRegexCollation` as the spec of regexp-functions draws it: 44
     /// bytes through `given`, 48 with the padding after it.

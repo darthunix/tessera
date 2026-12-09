@@ -3003,10 +3003,14 @@ DROP FUNCTION source_anchor_queries();
 -- regexp_replace without flags and with g and a start, by \y1[0-9]x,
 -- x\Y, \m1\M, [[:<:]]4, \y([0-9])\y, \y([0-9]+)x*\y, [0-9][[:>:]], \yx, \y,
 -- \Y and \y[0-9] from a start of 2, under "C", "POSIX" and ucs_basic, of
--- the C character type, where the crate takes a bound. Each query is
--- computed first over the table of one row, so that the crate computes the
--- source's rows; the rows kept and the groups are the heap's, and the
--- crate's count of rows grows over each query. No Datum value is asked.
+-- the C character type, where the crate takes a bound; and \y\w+\y and
+-- \y(\w+)\y under pg_c_utf8 and "und-x-icu", whose alnum, given whole for
+-- \w, goes past ASCII, over the source's strings of ASCII alone, which the
+-- crate computes. Each query is computed first over the table of one row,
+-- so that the crate computes the source's rows; the rows kept and the
+-- groups are the heap's, and the crate's count of rows grows over each
+-- query but under "und-x-icu", which PostgreSQL 18 leaves to the core. No
+-- Datum value is asked.
 CREATE FUNCTION source_bound_queries() RETURNS text[]
 LANGUAGE sql AS $f$ SELECT ARRAY[
     $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '\y1[0-9]x' AND s COLLATE %1$s !~ 'x\Y'
@@ -3046,6 +3050,33 @@ SELECT tessera_test_scan_source_asks();
 (1 row)
 
 DROP FUNCTION source_bound_queries();
+CREATE FUNCTION source_word_queries() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '\y\w+\y' AND n COLLATE %1$s !~ '\y\w+\y'
+       GROUP BY 1$q$,
+    $q$SELECT regexp_match(n COLLATE %1$s, '\y(\w+)\y'), substring(s COLLATE %1$s FROM '\y\w+\y'), count(*)
+       FROM ft_bytes GROUP BY 1, 2$q$,
+    $q$SELECT regexp_replace(n COLLATE %1$s, '\y\w+\y', '<\&>'), regexp_replace(n COLLATE %1$s, '\y\w+\y', '-', 'g'),
+       count(*) FROM ft_bytes GROUP BY 1, 2$q$] $f$;
+SELECT source_ci_same(ARRAY['pg_c_utf8'], source_word_queries(), true);
+        source_ci_same         
+-------------------------------
+ pg_c_utf8: same, by the crate
+(1 row)
+
+SELECT source_ci_same(ARRAY['"und-x-icu"'], source_word_queries(), false);
+  source_ci_same   
+-------------------
+ "und-x-icu": same
+(1 row)
+
+SELECT tessera_test_scan_source_asks();
+              tessera_test_scan_source_asks              
+---------------------------------------------------------
+ datum 0, bytes 192, checked 96, through a projection 64
+(1 row)
+
+DROP FUNCTION source_word_queries();
 DROP FUNCTION source_ci_same(text[], text[], bool);
 DROP FUNCTION source_ci_filters();
 DROP COLLATION source_lc;

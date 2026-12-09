@@ -500,7 +500,7 @@ impl Regex {
     /// let found = |hay: &[u8]| branch.find(hay, &mut [0; 1], &mut { u64::MAX });
     /// assert_eq!(found(b"ab")?.get(0), Some(0..1));
     /// assert_eq!(found(b"/b")?.get(0), Some(1..2));
-    /// assert!(!found(b"/a")?.matched());
+    /// assert!(!found(b"/a")?.matched()?);
     ///
     /// // A quantifier right after an anchor, PostgreSQL's error: refused
     /// // at the quantifier.
@@ -685,16 +685,20 @@ impl Regex {
     /// error, though a group around one may have one, as `(?:\y)?a`. A
     /// character of a word is one of the class `alnum` or `_`, as
     /// PostgreSQL reads it whatever the case: `\y` reads `alnum` as `\w`
-    /// does. The crate reads a bound on the bytes of the string, so it
-    /// takes one only where the `alnum` its [`Classes`] give is exactly the
-    /// letters and the digits of ASCII, as under a collation of the C
-    /// character type, where every character past ASCII is no character of
-    /// a word: compared as characters, so `0-4` and `5-9` are the digits.
-    /// Elsewhere it refuses the bound, so that its caller leaves the
-    /// pattern to PostgreSQL: where `alnum` is not given, as by `new` and
-    /// `new_without_groups`, where its characters of ASCII are other than
-    /// the letters and the digits, and where it holds a character past
-    /// ASCII, as `alnum` does under the collations of Unicode's classes.
+    /// does. The crate reads a bound on the bytes of the string, ASCII's
+    /// letters, digits and `_` the bytes of a word and every byte past
+    /// ASCII none, so it takes one only where the characters of ASCII of
+    /// the `alnum` its [`Classes`] give are the letters and the digits,
+    /// compared as characters, so `0-4` and `5-9` are the digits. Where
+    /// `alnum` holds no character past ASCII, as under a collation of the C
+    /// character type, every bound is read exactly. Where it holds some, as
+    /// under the collations of Unicode's classes, a bound is exact over
+    /// strings of ASCII alone, and a string with a byte past ASCII is given
+    /// up where its search would walk it (see "The strings given up" at
+    /// [`find_batch`](Regex::find_batch)). Elsewhere the crate refuses the
+    /// bound, so that its caller leaves the pattern to PostgreSQL: where
+    /// `alnum` is not given, as by `new` and `new_without_groups`, and where
+    /// its characters of ASCII are other than the letters and the digits.
     /// The classes are read only while compiling: no code of the caller
     /// runs then, and the compiled pattern keeps nothing of them but the
     /// characters of the classes it reads, as its bracket expressions.
@@ -750,7 +754,7 @@ impl Regex {
     /// # Examples
     ///
     /// ```
-    /// use pg_regex::{Cases, Class, Classes, Options, Regex, RefusalKind};
+    /// use pg_regex::{CallError, Cases, Class, Classes, Options, Regex, RefusalKind};
     ///
     /// // The rules of `C`, for the pattern's characters and ASCII.
     /// let rows: Vec<_> = ('\0'..='\u{7f}')
@@ -768,8 +772,8 @@ impl Regex {
     /// let turkish = [('I', 'ı', 'I'), ('i', 'i', 'İ')];
     /// let turkish = Options::new().case_insensitive(Cases::new(&turkish).ok_or("out of order")?);
     /// let i = Regex::with_options("i", turkish)?;
-    /// assert!(i.find("İ".as_bytes(), &mut scratch, &mut { u64::MAX })?.matched());
-    /// assert!(!i.find(b"I", &mut scratch, &mut { u64::MAX })?.matched());
+    /// assert!(i.find("İ".as_bytes(), &mut scratch, &mut { u64::MAX })?.matched()?);
+    /// assert!(!i.find(b"I", &mut scratch, &mut { u64::MAX })?.matched()?);
     ///
     /// // `é` has no row among those of ASCII: refused, for PostgreSQL.
     /// let refusal = Regex::with_options("caf[eé]", c).unwrap_err();
@@ -788,15 +792,20 @@ impl Regex {
     /// assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 2));
     ///
     /// // A bound of a word by the letters and digits of ASCII, as under
-    /// // `C`: `photo` alone, not inside `photos`. By the `alnum` above,
-    /// // which holds `é`, refused at its `\`.
+    /// // `C`: `photo` alone, not inside `photos`.
     /// let ascii = [('0', '9'), ('A', 'Z'), ('a', 'z')];
     /// let words = Classes::new().with(Class::Alnum, &ascii).ok_or("out of order")?;
     /// let photo = Regex::with_options(r"\yphoto\y", Options::new().classes(words))?;
     /// let found = photo.find(b"photos, a photo.", &mut scratch, &mut { u64::MAX })?;
     /// assert_eq!(found.get(0), Some(10..15));
-    /// let refusal = Regex::with_options(r"\yphoto\y", Options::new().classes(classes)).unwrap_err();
-    /// assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 0));
+    ///
+    /// // By the `alnum` above, which holds `é`: exact over ASCII, and a
+    /// // string with a byte past ASCII that its search walks given up.
+    /// let photo = Regex::with_options(r"\yphoto\y", Options::new().classes(classes))?;
+    /// let found = photo.find(b"a photo", &mut scratch, &mut { u64::MAX })?;
+    /// assert_eq!(found.get(0), Some(2..7));
+    /// let given_up = photo.find("é photo".as_bytes(), &mut scratch, &mut { u64::MAX });
+    /// assert_eq!(given_up, Err(CallError::GaveUp));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_options(pattern: &str, options: Options<'_>) -> Result<Regex, Refusal> {
@@ -865,7 +874,9 @@ impl Regex {
     /// [`CallError::BudgetSpent`] when the budget runs out before the
     /// string is answered: its work is then lost, and a call again finishes
     /// it only under a budget of at least its own steps (see "The budget of
-    /// a call" at [`find_batch`](Regex::find_batch)).
+    /// a call" at [`find_batch`](Regex::find_batch)); and
+    /// [`CallError::GaveUp`] for a string given up (see "The strings given
+    /// up" there).
     pub fn find(
         &self,
         haystack: &[u8],
@@ -876,6 +887,7 @@ impl Regex {
         if self.find_batch(&[haystack], scratch, &mut answer, budget)? == 0 {
             return Err(CallError::BudgetSpent);
         }
+        answer[0].matched()?;
         Ok(answer[0])
     }
 
@@ -892,8 +904,9 @@ impl Regex {
     /// match is a match, at the leftmost position it can start. The call
     /// answers the strings in order, within `budget`, and gives the count
     /// of the strings it answered, from the first: all of them unless the
-    /// budget runs out first. The first match from a character past the
-    /// first is [`find_batch_from`](Regex::find_batch_from)'s.
+    /// budget runs out first, the strings given up among them. The first
+    /// match from a character past the first is
+    /// [`find_batch_from`](Regex::find_batch_from)'s.
     ///
     /// An anchor reads the whole string: `^` and `\A` hold at its start
     /// alone, and `$` and `\Z` at its end alone, wherever they stand in the
@@ -915,6 +928,33 @@ impl Regex {
     /// meaning. Its steps grow at most as the bytes and the number of the
     /// strings times a constant of the pattern.
     ///
+    /// # The strings given up
+    ///
+    /// A pattern whose bounds of a word read an `alnum` that holds
+    /// characters past ASCII (see "The bounds of a word" at
+    /// [`with_options`](Regex::with_options)) cannot read a bound beside a
+    /// byte past ASCII. So the search checks a string's bytes for one just
+    /// before its first walk of an automaton, the first step that can read
+    /// a bound, and gives the string up where it holds one: its slot gets
+    /// an answer given up, which [`Captures::matched`] gives as
+    /// [`CallError::GaveUp`], and the call goes on to the next string. The
+    /// steps before the check read no bound, and each answers no match
+    /// exactly, as each looks for a literal every match holds: the count of
+    /// the characters before a start, for
+    /// [`find_batch_from`](Regex::find_batch_from); for a pattern tied to
+    /// the start, the comparison of the bytes every match begins with; the
+    /// check of a literal every match holds; and the search of the literals
+    /// a match begins with, up to its first candidate. Not every step is
+    /// made for every string: a batch drops the check of the held literal
+    /// once it refused none of its first sixteen strings, a pattern tied to
+    /// the end alone has neither search, and a search the memory cannot
+    /// hold is not built. So which strings with a byte past ASCII are given
+    /// up, and which are answered with no match, PostgreSQL's answer, the
+    /// crate does not promise: the same string may be answered in one
+    /// batch and given up in another. A string of ASCII alone is never
+    /// given up so, and a pattern whose bounds read no character past
+    /// ASCII, or that has no bound, gives no string up.
+    ///
     /// # The budget of a call
     ///
     /// A call works within `budget`, a number of **steps** that it lessens
@@ -924,9 +964,11 @@ impl Regex {
     /// passes looking for its next candidate. The call's work is a
     /// sequence of **units**: the comparison of the bytes every match
     /// begins with, the check of a literal every match holds, a search for
-    /// the literals a match begins with from one place to the next, a walk
-    /// of an automaton, the clearing of a division's words, and a look down
-    /// them for its next candidate. A string is not a step itself: a string
+    /// the literals a match begins with from one place to the next, the
+    /// check of a string's bytes for a byte past ASCII, a step a byte up to
+    /// the first such byte and one more, a walk of an automaton, the
+    /// clearing of a division's words, and a look down them for its next
+    /// candidate. A string is not a step itself: a string
     /// whose answer needs no step, as the empty string for a pattern whose
     /// every match begins with a literal, is answered even with nothing
     /// left.
@@ -943,7 +985,8 @@ impl Regex {
     ///
     /// Where what is left covers the most work the strings can take, the
     /// bound above, which their lengths give before any unit (for each
-    /// walk of the pattern, a step a byte and one a string, and for each
+    /// walk of the pattern, and for the check of the bytes of a pattern
+    /// that gives strings up, a step a byte and one a string, and for each
     /// pass over the words, a word for each 64 bytes of the strings
     /// together and one a string), and
     /// no string is longer than 4 KiB, the call checks the budget once,
@@ -981,7 +1024,7 @@ impl Regex {
     /// let answered = domain.find_batch(&addresses, &mut scratch, &mut answers, &mut budget);
     /// assert_eq!(answered, Ok(2));
     /// assert_eq!(answers[0].get(1), Some(11..22));
-    /// assert!(!answers[1].matched());
+    /// assert!(!answers[1].matched()?);
     ///
     /// // The first address takes 53 steps: a budget of 53 answers it
     /// // alone, and a call with a new budget answers the rest.
@@ -1093,17 +1136,25 @@ impl Regex {
         // The check of the literal every match holds costs a scan of each
         // string: once it refused none of the first sixteen strings it was
         // made on, the rest of the batch goes without it, as the answers
-        // are the same.
+        // are the same, but that a string the dropped check would have
+        // answered may be given up instead.
         let mut held = true;
         let mut checked = 0;
         let mut refused = false;
         for (answered, (hay, answer)) in haystacks.iter().zip(answers).enumerate() {
-            // The only error of a string is the budget's.
-            let Ok(found) = self
+            let found = match self
                 .engine
                 .find_each::<LOOKS, _, _>(hay, place, scratch, held, answer, budget)
-            else {
-                return answered;
+            {
+                Ok(found) => found,
+                // Only a pattern with a bound, which looks, gives a string
+                // up, and the batch goes on.
+                Err(CallError::GaveUp) if LOOKS => {
+                    *answer = Captures::given_up();
+                    continue;
+                }
+                // The only other error of a string is the budget's.
+                Err(_) => return answered,
             };
             if let Some(refusal) = found {
                 checked += 1;
@@ -1155,8 +1206,10 @@ impl Regex {
     /// starts at the leftmost position at or after that byte and is the
     /// longest there, divided among the groups as `find_batch` divides
     /// its match.
-    /// The answers are PostgreSQL's on the terms `find_batch` states, and
-    /// the call takes no memory: `scratch` is as for `find_batch`.
+    /// The answers are PostgreSQL's on the terms `find_batch` states, a
+    /// string given up as "The strings given up" there says, after the
+    /// count of the characters before the start, and the call takes no
+    /// memory: `scratch` is as for `find_batch`.
     ///
     /// # The budget of a call
     ///
@@ -1198,7 +1251,7 @@ impl Regex {
     /// let answered = word.find_batch_from(&strings, 8, &mut scratch, &mut answers, &mut budget);
     /// assert_eq!(answered, Ok(3));
     /// assert_eq!(answers[0].get(0), Some(8..10));
-    /// assert!(!answers[1].matched() && !answers[2].matched());
+    /// assert!(!answers[1].matched()? && !answers[2].matched()?);
     ///
     /// // From the character 1, the byte 2 of the third string, past `é`.
     /// word.find_batch_from(&strings, 1, &mut scratch, &mut answers, &mut budget)?;
@@ -1207,7 +1260,7 @@ impl Regex {
     /// // `^` matches at the start alone.
     /// let scheme = Regex::new("^[a-z]+")?;
     /// scheme.find_batch_from(&strings, 1, &mut scratch, &mut answers, &mut budget)?;
-    /// assert!(answers.iter().all(|answer| !answer.matched()));
+    /// assert!(answers.iter().all(|answer| answer.matched() == Ok(false)));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn find_batch_from(
@@ -1261,7 +1314,9 @@ impl Regex {
     ///   the string's end. So the matches do not overlap, and a string of
     ///   `n` bytes has at most `n + 1` of them.
     ///
-    /// The matches are PostgreSQL's on the terms `find_batch` states. A
+    /// The matches are PostgreSQL's on the terms `find_batch` states, a
+    /// string given up as "The strings given up" there says, with
+    /// [`CallError::GaveUp`] at its first search that would walk it. A
     /// search takes no memory: `scratch`, of at least
     /// [`scratch_words`](Regex::scratch_words) of the string's length, is
     /// its only room. Once it has marked there a bit for each position
@@ -1307,9 +1362,11 @@ impl Regex {
     /// the count of the characters before the start, made once; the check
     /// of a literal every match holds, made once, from the first search's
     /// place; a search for the literals a match begins with, from one
-    /// place to the next; a walk of an automaton; the clearing of the words
-    /// of the marks or of a division; and a look up the marks for the next
-    /// start, or down a division's words for its next candidate. A unit is
+    /// place to the next; the check of the string's bytes for a byte past
+    /// ASCII, made once, before its first walk; a walk of an automaton; the
+    /// clearing of the words of the marks or of a division; and a look up
+    /// the marks for the next start, or down a division's words for its
+    /// next candidate. A unit is
     /// at most one more step than the string has bytes. Where the call's
     /// budget runs out, [`Matches::next_match`] gives
     /// [`CallError::BudgetSpent`]: the matches it gave are PostgreSQL's,
@@ -1320,7 +1377,8 @@ impl Regex {
     ///
     /// All the matches of a string of `n` bytes take at most `n + 1` times
     /// a constant of the pattern, in steps and in words of `scratch`: the
-    /// count of the characters, the check of a held literal, the literals a
+    /// count of the characters, the check of a held literal, the check for
+    /// a byte past ASCII, the literals a
     /// match begins with and the walks from them, within one walk of the
     /// string over all the searches, and the walk back that marks the
     /// starts, a few walks of the string, with the words of the marks
@@ -1406,7 +1464,9 @@ impl Matches<'_> {
     /// [`CallError::ScratchTooSmall`] before any work, when the scratch
     /// area is shorter than [`Regex::scratch_words`] of the string's
     /// length; [`CallError::BudgetSpent`] when the call's budget runs out;
-    /// [`CallError::GaveUp`] when the string passes its own budget. After
+    /// [`CallError::GaveUp`] when the string passes its own budget, or is
+    /// given up past ASCII (see "The strings given up" at
+    /// [`Regex::find_batch`]). After
     /// an error, or after the last match, every later call gives the same.
     pub fn next_match(&mut self) -> Result<Option<Captures>, CallError> {
         // Chosen once a call, the search of a pattern that looks a call

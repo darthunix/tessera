@@ -288,7 +288,10 @@ impl Replacement {
     /// # Errors
     ///
     /// [`CallError::TooFewSlots`] when `answers` has fewer slots than
-    /// `haystacks` has strings.
+    /// `haystacks` has strings, and [`CallError::GaveUp`] at an answer of a
+    /// string given up (see "The strings given up" at
+    /// [`Regex::find_batch`](crate::Regex::find_batch)), which is no answer
+    /// to size: a caller sizes the answers of the strings it keeps.
     pub fn length(
         &self,
         haystacks: &[&[u8]],
@@ -300,6 +303,8 @@ impl Replacement {
         }
         let mut length: usize = 0;
         for (count, (hay, answer)) in haystacks.iter().zip(answers).enumerate() {
+            // An answer given up is no answer of the crate to size.
+            answer.matched()?;
             let mut one: u64 = 0;
             let mut add = |piece: &[u8]| {
                 one = one.saturating_add(piece.len() as u64);
@@ -364,7 +369,8 @@ impl Replacement {
     /// the budget runs out before the last string is written, as can
     /// happen only with a length or a budget other than its sizing's: the
     /// buffer and the ends of the strings before may then hold a part of
-    /// the answer.
+    /// the answer. [`CallError::GaveUp`] at an answer of a string given up,
+    /// which its sizing fails on too, the strings before it written.
     pub fn write(
         &self,
         haystacks: &[&[u8]],
@@ -396,7 +402,7 @@ impl Replacement {
             // counted, which never pass the budget: a write that checks
             // each unit charges the same, and fails there too, or, where
             // they reach the budget, finds it spent at that piece first.
-            let spent = copied.is_err() && steps >= *budget;
+            let spent = copied == Err(CallError::BufferTooSmall) && steps >= *budget;
             charge_steps(budget, steps);
             return if spent {
                 Err(CallError::BudgetSpent)
@@ -422,6 +428,8 @@ impl Replacement {
     ) -> Result<(), CallError> {
         let mut written = 0;
         for ((hay, answer), end) in haystacks.iter().zip(answers).zip(ends) {
+            // An answer given up is no answer of the crate to write.
+            answer.matched()?;
             let copy = |piece: &[u8]| {
                 // Within the buffer, as `written` is: no sum overflows.
                 let place = buffer
@@ -506,7 +514,9 @@ impl Replacement {
     /// [`CallError::ScratchTooSmall`] when `scratch` is shorter than
     /// [`Regex::scratch_words`](crate::Regex::scratch_words) of the
     /// string's length: the call then gives no piece.
-    /// [`CallError::GaveUp`] past a budget of the string, and
+    /// [`CallError::GaveUp`] past a budget of the string, or for a string
+    /// the search gives up past ASCII (see "The strings given up" at
+    /// [`Regex::find_batch`](crate::Regex::find_batch)), and
     /// [`CallError::BudgetSpent`] when the call's budget runs out: the
     /// pieces given before have no meaning.
     ///

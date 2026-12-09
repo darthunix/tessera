@@ -1119,8 +1119,7 @@ const UNTOUCHED_END: usize = usize::MAX - 7;
 
 /// What a find of a word gave: its code and message, the length, and its
 /// masks, their first words filled before the call with
-/// [`UNTOUCHED_MASK`]; `given_up` of a find from a start, empty for the
-/// find of today.
+/// [`UNTOUCHED_MASK`].
 struct Found {
     code: Code,
     message: String,
@@ -1136,12 +1135,11 @@ impl Found {
     /// `non_nulls` but in none of `rest`, `unfinished` and `given_up`.
     fn answered(&self, rows: &Rows) -> Rows {
         let words = rows.words.iter().enumerate();
-        let given_up = |word| self.given_up.get(word).copied().unwrap_or(0);
         Rows {
             nrows: rows.nrows,
             words: words
                 .map(|(word, &selected)| {
-                    let left = self.rest[word] | self.unfinished[word] | given_up(word);
+                    let left = self.rest[word] | self.unfinished[word] | self.given_up[word];
                     selected & self.non_nulls[word] & !left
                 })
                 .collect(),
@@ -1175,10 +1173,11 @@ fn regexp_find_within(
     let mut scratch = vec![u64::MAX; scratch_words];
     let mut length = usize::MAX;
     let (mut non_nulls, mut rest) = (rows.full(), rows.full());
-    let mut unfinished = rows.full();
+    let (mut unfinished, mut given_up) = (rows.full(), rows.full());
     non_nulls[0] = UNTOUCHED_MASK & rows.full()[0];
     rest[0] = UNTOUCHED_MASK & rows.full()[0];
     unfinished[0] = UNTOUCHED_MASK & rows.full()[0];
+    given_up[0] = UNTOUCHED_MASK & rows.full()[0];
     let mut status = Status::new();
     // SAFETY: a compiled value, local arguments, masks, scratch area and
     // status.
@@ -1195,6 +1194,7 @@ fn regexp_find_within(
             &mut mask(rows.nrows, &mut non_nulls),
             &mut mask(rows.nrows, &mut rest),
             &mut mask(rows.nrows, &mut unfinished),
+            &mut mask(rows.nrows, &mut given_up),
             &raw mut status,
         )
     };
@@ -1205,7 +1205,7 @@ fn regexp_find_within(
         non_nulls,
         rest,
         unfinished,
-        given_up: Vec::new(),
+        given_up,
     }
 }
 
@@ -1656,8 +1656,14 @@ fn regexp_with_too_little_room() {
         assert_eq!(short.code, Code::InvalidArgument);
         assert!(short.message.contains("scratch"), "{}", short.message);
         assert_eq!(short.length, usize::MAX);
-        assert_eq!(short.non_nulls, [UNTOUCHED_MASK & 0b1111]);
-        assert_eq!(short.rest, [UNTOUCHED_MASK & 0b1111]);
+        for mask in [
+            &short.non_nulls,
+            &short.rest,
+            &short.unfinished,
+            &short.given_up,
+        ] {
+            assert_eq!(mask[..], [UNTOUCHED_MASK & 0b1111]);
+        }
         let found = regexp_find(&compiled, &column, &rows, 0, 2);
         assert_eq!(found.code, Code::Ok, "{}", found.message);
         assert_eq!((found.non_nulls[0], found.rest[0]), (0b101, 0));
@@ -1712,7 +1718,8 @@ fn regexp_with_too_little_room() {
     }
     // Result masks of 3 rows for a selection of 4.
     let column = arg_of(&datums, &bytes, true);
-    let (mut non_nulls, mut rest, mut unfinished) = ([0_u64], [0_u64], [0_u64]);
+    let (mut non_nulls, mut rest) = ([0_u64], [0_u64]);
+    let (mut unfinished, mut given_up) = ([0_u64], [0_u64]);
     let mut scratch = [0_u64; 2];
     let mut length = usize::MAX;
     let mut status = Status::new();
@@ -1731,6 +1738,7 @@ fn regexp_with_too_little_room() {
             &mut mask(3, &mut non_nulls),
             &mut mask(3, &mut rest),
             &mut mask(3, &mut unfinished),
+            &mut mask(3, &mut given_up),
             &raw mut status,
         )
     };
@@ -1744,14 +1752,16 @@ const UNTOUCHED_PIECES: u32 = u32::MAX - 7;
 /// What a filter or a match of a word gave: its code and message; the
 /// mask a filter narrows, the selection, or the mask of the rows a match
 /// matched, its first word [`UNTOUCHED_MASK`] before the call; `rest`,
-/// its first word the same; and of a match the pieces and the bounds,
-/// [`UNTOUCHED_PIECES`] and [`UNTOUCHED_END`] before the call.
+/// `unfinished` and `given_up`, their first words the same; and of a match
+/// the pieces and the bounds, [`UNTOUCHED_PIECES`] and [`UNTOUCHED_END`]
+/// before the call.
 struct Searched {
     code: Code,
     message: String,
     rows: Vec<u64>,
     rest: Vec<u64>,
     unfinished: Vec<u64>,
+    given_up: Vec<u64>,
     pieces: u32,
     bounds: Vec<usize>,
 }
@@ -1789,8 +1799,8 @@ fn regexp_filter(
 
 /// `tess_text_regexp_filter` of word `word` of `rows`, `negate`, within
 /// `budget` steps, with a scratch area of `scratch_words` words filled
-/// with a value of no meaning, and masks of `rest_rows` rows for `rest`
-/// and `unfinished`.
+/// with a value of no meaning, and masks of `rest_rows` rows for `rest`,
+/// `unfinished` and `given_up`.
 #[allow(clippy::too_many_arguments, reason = "the entry point's arguments")]
 fn regexp_filter_within(
     compiled: &Compiled,
@@ -1805,6 +1815,7 @@ fn regexp_filter_within(
     let mut scratch = vec![u64::MAX; scratch_words];
     let mut selection = rows.words.clone();
     let (mut rest, mut unfinished) = (rest_before(rows), rest_before(rows));
+    let mut given_up = rest_before(rows);
     let mut status = Status::new();
     // SAFETY: a compiled value, local arguments, masks, scratch area and
     // status.
@@ -1820,6 +1831,7 @@ fn regexp_filter_within(
             budget,
             &mut mask(rest_rows, &mut rest),
             &mut mask(rest_rows, &mut unfinished),
+            &mut mask(rest_rows, &mut given_up),
             &raw mut status,
         )
     };
@@ -1829,6 +1841,7 @@ fn regexp_filter_within(
         rows: selection,
         rest,
         unfinished,
+        given_up,
         pieces: UNTOUCHED_PIECES,
         bounds: Vec::new(),
     }
@@ -1859,8 +1872,8 @@ fn regexp_match(
 
 /// `tess_text_regexp_match` of word `word` of `rows` within `budget`
 /// steps, with a scratch area of `scratch_words` words, `bounds_len` slots
-/// of bounds, and masks of `mask_rows` rows for `matched`, `rest` and
-/// `unfinished`.
+/// of bounds, and masks of `mask_rows` rows for `matched`, `rest`,
+/// `unfinished` and `given_up`.
 #[allow(clippy::too_many_arguments, reason = "the entry point's arguments")]
 fn regexp_match_within(
     compiled: &Compiled,
@@ -1876,7 +1889,7 @@ fn regexp_match_within(
     let mut bounds = vec![UNTOUCHED_END; bounds_len];
     let mut pieces = UNTOUCHED_PIECES;
     let (mut matched, mut rest) = (rest_before(rows), rest_before(rows));
-    let mut unfinished = rest_before(rows);
+    let (mut unfinished, mut given_up) = (rest_before(rows), rest_before(rows));
     let mut status = Status::new();
     // SAFETY: a compiled value, local arguments, masks, scratch area,
     // slots and status.
@@ -1895,6 +1908,7 @@ fn regexp_match_within(
             &mut mask(mask_rows, &mut matched),
             &mut mask(mask_rows, &mut rest),
             &mut mask(mask_rows, &mut unfinished),
+            &mut mask(mask_rows, &mut given_up),
             &raw mut status,
         )
     };
@@ -1904,6 +1918,7 @@ fn regexp_match_within(
         rows: matched,
         rest,
         unfinished,
+        given_up,
         pieces,
         bounds,
     }
@@ -1918,7 +1933,7 @@ fn pieces_of(regex: &Regex, samples: &[&[u8]]) -> Vec<Option<Vec<(usize, usize)>
         .iter()
         .map(|string| {
             let answer = regex.find(string, &mut scratch, &mut { u64::MAX }).unwrap();
-            answer.matched().then(|| {
+            answer.matched().unwrap().then(|| {
                 let first = usize::from(regex.groups() > 0);
                 (first..=regex.groups())
                     .map(|index| {
@@ -2092,6 +2107,10 @@ fn regexp_filter_and_match_with_too_little_room() {
                     (&failed.rows[..], &failed.rest[..]),
                     (&rows.words[..], &rest[..])
                 );
+                assert_eq!(
+                    (&failed.unfinished[..], &failed.given_up[..]),
+                    (&rest[..], &rest[..])
+                );
             }
         }
         let filtered = regexp_filter(&filter, &column, &rows, 0, false, 2, 4);
@@ -2110,6 +2129,10 @@ fn regexp_filter_and_match_with_too_little_room() {
             assert_eq!(failed.code, Code::InvalidArgument, "{what}");
             assert!(failed.message.contains(what), "{}", failed.message);
             assert_eq!((&failed.rows[..], &failed.rest[..]), (&rest[..], &rest[..]));
+            assert_eq!(
+                (&failed.unfinished[..], &failed.given_up[..]),
+                (&rest[..], &rest[..])
+            );
             assert_eq!(failed.pieces, UNTOUCHED_PIECES);
             assert_eq!(failed.bounds, nothing[..bounds]);
         }
@@ -2959,7 +2982,12 @@ fn q29() -> &'static str {
 /// and a call again from the third row, within a budget of exactly its
 /// strings' steps, gives the rest theirs: a find and its write as pairs
 /// over a word in two calls, each write given the rows its find answered
-/// and the length it found, within the find's budget.
+/// and the length it found, within the find's budget. And over the word of
+/// [`PHOTOS`], whose rows given up lie among rows answered, the find and
+/// its write, within no bound and within the budgets that end in the
+/// sizing of `an photo` and of `x y` ([`photos_found_and_written`]), and
+/// the filter, also negated, and the match with no bound
+/// ([`photos_filtered_and_matched`]).
 #[test]
 fn regexp_calls_within_a_budget() {
     let q29 = q29();
@@ -3064,6 +3092,594 @@ fn regexp_calls_within_a_budget() {
                 start = end;
             }
         }
+    }
+    let photos = Photos::new();
+    photos_found_and_written(&photos, None);
+    photos_filtered_and_matched(&photos);
+}
+
+/// The rows of the word of `photo`: rows of strings with `é` and `photo`
+/// that the crate gives up, before, between and after rows it answers,
+/// whose groups lie at different places, `фото`, past ASCII without
+/// `photo`, which it may answer with no match or give up, `NULL`, and a
+/// compressed value among the `Datum`s, `photo` in the bytes form.
+const PHOTOS: [Option<&str>; 8] = [
+    Some("\u{e9} photo"),
+    Some("photo x"),
+    Some("x y"),
+    Some("\u{e9} photo \u{e9}"),
+    Some("an photo"),
+    Some("\u{444}\u{43e}\u{442}\u{43e}"),
+    None,
+    Some("photo"),
+];
+
+/// The row of [`PHOTOS`] compressed among the `Datum`s.
+const PHOTO_COMPRESSED: usize = 7;
+
+/// The word of [`PHOTOS`] in both forms, and the pattern `\y(ph)oto\y`
+/// compiled by classes whose `alnum` holds `é`, a table of a few rows that
+/// the compiling only checks, as the automata of a bound read the bytes
+/// of a word of ASCII: for a filter, with an empty replacement and with
+/// `<\1>`; and the crate's patterns of the same.
+struct Photos {
+    forms: Forms,
+    values: Vec<u64>,
+    _compressed: Strings,
+    filter: Compiled,
+    matcher: Compiled,
+    replacer: Compiled,
+    test: Regex,
+    regex: Regex,
+    replacement: Replacement,
+}
+
+impl Photos {
+    fn new() -> Self {
+        let strings: Vec<Option<Vec<u8>>> = PHOTOS
+            .iter()
+            .map(|string| string.map(|string| string.as_bytes().to_vec()))
+            .collect();
+        let forms = Forms::new(
+            &strings,
+            &[false, true, false, true, false, true, false, false],
+            &[true; 8],
+        );
+        let mut compressed = Strings(Vec::new());
+        let mut values = forms.values.clone();
+        values[PHOTO_COMPRESSED] = compressed.compressed();
+        let ranges = class_ranges(true);
+        let rows = class_rows(&ranges);
+        let collation = with_classes(&[], &rows);
+        let pattern = br"\y(ph)oto\y";
+        let (filter, _) = compile_as(pattern, None, REGEX_CLASSES, &raw const collation);
+        let (matcher, _) = compile_as(pattern, Some(b""), REGEX_CLASSES, &raw const collation);
+        let (replacer, _) =
+            compile_as(pattern, Some(br"<\1>"), REGEX_CLASSES, &raw const collation);
+        let options = Options::new().classes(crate_classes(&ranges));
+        let pattern = r"\y(ph)oto\y";
+        Photos {
+            forms,
+            values,
+            _compressed: compressed,
+            filter,
+            matcher,
+            replacer,
+            test: Regex::with_options(pattern, options.without_groups(true)).unwrap(),
+            regex: Regex::with_options(pattern, options).unwrap(),
+            replacement: Replacement::new(r"<\1>"),
+        }
+    }
+
+    fn datums(&self) -> DatumColumn {
+        column(&self.values, &self.forms.isnull)
+    }
+
+    /// The rows whose string is in place in a form, in their order.
+    fn in_place(as_bytes: bool) -> Vec<usize> {
+        (0..PHOTOS.len())
+            .filter(|&row| PHOTOS[row].is_some() && (as_bytes || row != PHOTO_COMPRESSED))
+            .collect()
+    }
+}
+
+/// What the crate does with a string alone, called directly: the steps
+/// of its search, from `(start, n)` as a find from a start searches it or,
+/// with none, as the find of today does, and, for a string it does not
+/// give up, the steps of its sizing and its result. For every match, `n`
+/// of 0, every step is the search's, as its search and its sizing go
+/// together.
+type Work = (u64, Option<(u64, Vec<u8>)>);
+
+fn work_of(regex: &Regex, replacement: &Replacement, string: &[u8], from: (usize, usize)) -> Work {
+    let (start, n) = from;
+    let mut scratch = vec![0; Regex::scratch_words(string.len())];
+    let mut budget = u64::MAX;
+    let answer = match n {
+        0 => {
+            let mut out = Vec::new();
+            let piece = |piece: &[u8]| out.extend_from_slice(piece);
+            let replaced =
+                replacement.replace_every(regex, string, start, &mut scratch, &mut budget, piece);
+            return (u64::MAX - budget, replaced.ok().map(|()| (0, out)));
+        }
+        1 => {
+            let mut answer = [Captures::default()];
+            let found =
+                regex.find_batch_from(&[string], start, &mut scratch, &mut answer, &mut budget);
+            assert_eq!(found, Ok(1));
+            answer[0]
+        }
+        _ => {
+            let mut matches = regex.matches(string, start, &mut scratch, &mut budget);
+            let mut answer = Captures::default();
+            for _ in 0..n {
+                match matches.next_match() {
+                    Ok(Some(found)) => answer = found,
+                    Ok(None) => {
+                        answer = Captures::default();
+                        break;
+                    }
+                    Err(error) => {
+                        assert_eq!(error, CallError::GaveUp);
+                        return (u64::MAX - budget, None);
+                    }
+                }
+            }
+            answer
+        }
+    };
+    let searched = u64::MAX - budget;
+    if answer.matched().is_err() {
+        return (searched, None);
+    }
+    let mut sizing = u64::MAX;
+    let (length, _) = replacement
+        .length(&[string], &[answer], &mut sizing)
+        .unwrap();
+    let mut out = vec![0; length];
+    replacement
+        .write(&[string], &[answer], length, &mut out, &mut [0], &mut {
+            u64::MAX
+        })
+        .unwrap();
+    (searched, Some((u64::MAX - sizing, out)))
+}
+
+/// The steps a call over strings whose work is `works` takes before the
+/// work of string `t`, so that a budget of one step more ends in it: the
+/// find of today, `n` of none, searches every string and then sizes those
+/// kept; the find of the first match from a start, `n` of 1, does so in
+/// parts of 1, 1, 2, 4 and on; for any other `n` each string is searched
+/// and sized in turn.
+fn steps_before(works: &[Work], t: usize, n: Option<usize>) -> u64 {
+    let size = |work: &Work| work.1.as_ref().map_or(0, |(size, _)| *size);
+    let parts: Vec<(usize, usize)> = match n {
+        None => vec![(0, works.len())],
+        Some(1) => (0..=6)
+            .map(|shift| ((1_usize << shift) / 2, works.len().min(1 << shift)))
+            .filter(|&(start, end)| start < end)
+            .collect(),
+        Some(_) => (0..works.len()).map(|at| (at, at + 1)).collect(),
+    };
+    let mut steps = 0;
+    for (start, end) in parts {
+        if t < start {
+            break;
+        }
+        let part = &works[start..end];
+        if t >= end {
+            steps += part.iter().map(|work| work.0 + size(work)).sum::<u64>();
+            continue;
+        }
+        let searches: u64 = part.iter().map(|work| work.0).sum();
+        let kept = &works[start..t];
+        steps += if n.is_some_and(|n| n != 1) {
+            0
+        } else {
+            searches + kept.iter().map(size).sum::<u64>()
+        };
+    }
+    steps
+}
+
+/// The find of today, or from a start, `(start, n)`, and its write over
+/// the word of [`PHOTOS`] in both forms: with no bound of the budget, the
+/// rows the crate gives up in `given_up` and the others answered; with a
+/// budget that ends in the work of `an photo`, in its sizing where the
+/// call searches strings together, the rows from it on not finished; and
+/// with one that ends in the work of `x y`, the rows from it on, `é photo
+/// é` among them, not finished and none of them given up. The write of
+/// the rows answered gives each the crate's result.
+fn photos_found_and_written(photos: &Photos, from: Option<(usize, usize)>) {
+    let rows = Rows::of(&[true; 8]);
+    let (regex, replacement) = (&photos.regex, &photos.replacement);
+    let bytes = photos.forms.bytes();
+    for as_bytes in [false, true] {
+        let datums = photos.datums();
+        let column = arg_of(&datums, &bytes, as_bytes);
+        let in_place = Photos::in_place(as_bytes);
+        let works: Vec<Work> = in_place
+            .iter()
+            .map(|&row| {
+                let string = PHOTOS[row].unwrap().as_bytes();
+                work_of(regex, replacement, string, from.unwrap_or((0, 1)))
+            })
+            .collect();
+        let (x_y, an_photo) = (2, 4);
+        let n = from.map(|(_, n)| n);
+        let budgets = [
+            (usize::MAX, in_place.len()),
+            (steps_before(&works, an_photo, n) as usize + 1, an_photo),
+            (steps_before(&works, x_y, n) as usize + 1, x_y),
+        ];
+        for (budget, t) in budgets {
+            let found = match from {
+                None => regexp_find_within(&photos.replacer, &column, &rows, 0, 1, budget),
+                Some(from) => {
+                    regexp_find_from(&photos.replacer, &column, &rows, 0, from, 1, budget, 8)
+                }
+            };
+            let at = format!("{from:?} within {budget} in bytes {as_bytes}");
+            assert_eq!(found.code, Code::Ok, "{at}: {}", found.message);
+            let bit = |row: usize| 1_u64 << row;
+            let before = &works[..t];
+            let given_up: u64 = in_place[..t]
+                .iter()
+                .zip(before)
+                .filter(|(_, work)| work.1.is_none())
+                .map(|(&row, _)| bit(row))
+                .sum();
+            let unfinished: u64 = in_place[t..].iter().map(|&row| bit(row)).sum();
+            let rest = if as_bytes { 0 } else { bit(PHOTO_COMPRESSED) };
+            assert_eq!(
+                (
+                    found.non_nulls[0],
+                    found.rest[0],
+                    found.unfinished[0],
+                    found.given_up[0]
+                ),
+                (0b1011_1111, rest, unfinished, given_up),
+                "{at}"
+            );
+            assert!(
+                given_up & bit(0) != 0 && (t < 3 || given_up & bit(3) != 0),
+                "{at}"
+            );
+            let results: Vec<(usize, &[u8])> = in_place[..t]
+                .iter()
+                .zip(before)
+                .filter_map(|(&row, work)| work.1.as_ref().map(|(_, out)| (row, &out[..])))
+                .collect();
+            let expected: Vec<u8> = results
+                .iter()
+                .flat_map(|(_, out)| out.iter().copied())
+                .collect();
+            assert_eq!(found.length, expected.len(), "{at}");
+            let answered = found.answered(&rows);
+            let (code, message, buffer, ends) = match from {
+                None => regexp_write(
+                    &photos.replacer,
+                    &column,
+                    &answered,
+                    0,
+                    budget,
+                    found.length,
+                    found.length,
+                ),
+                Some(from) => regexp_write_from(
+                    &photos.replacer,
+                    &column,
+                    &answered,
+                    0,
+                    from,
+                    1,
+                    budget,
+                    found.length,
+                    found.length,
+                ),
+            };
+            assert_eq!(code, Code::Ok, "{at}: {message}");
+            assert_eq!(buffer[..found.length], expected, "{at}");
+            let mut start = 0;
+            for (row, &end) in ends.iter().enumerate().take(8) {
+                match results.iter().find(|(answered, _)| *answered == row) {
+                    Some((_, out)) => {
+                        assert_eq!(&buffer[start..end], *out, "{at}: row {row}");
+                        start = end;
+                    }
+                    None => assert_eq!(end, UNTOUCHED_END, "{at}: row {row}"),
+                }
+            }
+        }
+    }
+}
+
+/// The filter, also negated, and the match of the word of [`PHOTOS`] in
+/// both forms, with no bound of the budget: the rows the crate gives up
+/// in `given_up`, neither kept nor matched nor with bounds written, `фото`
+/// among them or answered with no match, and every other row the crate's
+/// answer.
+fn photos_filtered_and_matched(photos: &Photos) {
+    let rows = Rows::of(&[true; 8]);
+    let bytes = photos.forms.bytes();
+    for as_bytes in [false, true] {
+        let datums = photos.datums();
+        let column = arg_of(&datums, &bytes, as_bytes);
+        let rest = if as_bytes { 0 } else { 1 << PHOTO_COMPRESSED };
+        for (regex, compiled) in [
+            (&photos.test, &photos.filter),
+            (&photos.regex, &photos.matcher),
+        ] {
+            let mut scratch = [0; Regex::scratch_words(64)];
+            let (mut given_up, mut matched) = (0_u64, 0_u64);
+            let mut bounds = vec![UNTOUCHED_END; 256];
+            for row in Photos::in_place(as_bytes) {
+                let string = PHOTOS[row].unwrap().as_bytes();
+                match regex.find(string, &mut scratch, &mut { u64::MAX }) {
+                    Err(error) => {
+                        assert_eq!(error, CallError::GaveUp);
+                        given_up |= 1 << row;
+                    }
+                    Ok(answer) if answer.matched().unwrap() => {
+                        matched |= 1 << row;
+                        let piece = answer.get(regex.groups()).unwrap();
+                        bounds[2 * row] = piece.start;
+                        bounds[2 * row + 1] = piece.end;
+                    }
+                    Ok(_) => {}
+                }
+            }
+            assert!(
+                given_up & 0b1001 == 0b1001 && given_up & 0b1_0110 == 0,
+                "{given_up:#b}"
+            );
+            let answered = Photos::in_place(as_bytes)
+                .iter()
+                .map(|&row| 1_u64 << row)
+                .sum::<u64>()
+                & !given_up;
+            if regex.groups() == 0 {
+                for negate in [false, true] {
+                    let filtered = regexp_filter(compiled, &column, &rows, 0, negate, 1, 8);
+                    assert_eq!(filtered.code, Code::Ok, "{}", filtered.message);
+                    let kept = if negate { answered & !matched } else { matched };
+                    assert_eq!(
+                        (
+                            filtered.rows[0],
+                            filtered.rest[0],
+                            filtered.unfinished[0],
+                            filtered.given_up[0]
+                        ),
+                        (kept, rest, 0, given_up),
+                        "{negate} in bytes {as_bytes}"
+                    );
+                }
+                continue;
+            }
+            let found = regexp_match(compiled, &column, &rows, 0, 1, 256, 8);
+            assert_eq!(found.code, Code::Ok, "{}", found.message);
+            assert_eq!(
+                (
+                    found.rows[0],
+                    found.rest[0],
+                    found.unfinished[0],
+                    found.given_up[0],
+                    found.pieces
+                ),
+                (matched, rest, 0, given_up, 1),
+                "in bytes {as_bytes}"
+            );
+            assert_eq!(found.bounds, bounds, "in bytes {as_bytes}");
+        }
+    }
+}
+
+/// The word `photo x`, `an photo`, `x y`, `é photo` of the pattern of
+/// [`Photos`], whose last row the crate gives up, in both forms: the find,
+/// and the find of the first match from the first character, within a
+/// budget that ends in the sizing of `x y` ([`steps_before`]). The sizing
+/// over the answers as they lie passes, as it ends before the answer given
+/// up: the first two rows are answered, the rows from `x y` on not
+/// finished, and none is given up, as a sizing of the answers kept would
+/// give.
+#[test]
+fn a_sizing_that_ends_before_a_row_given_up() {
+    let photos = Photos::new();
+    let samples = ["photo x", "an photo", "x y", "\u{e9} photo"];
+    let strings: Vec<Option<Vec<u8>>> = samples
+        .iter()
+        .map(|string| Some(string.as_bytes().to_vec()))
+        .collect();
+    let forms = Forms::new(&strings, &[false; 4], &[true; 4]);
+    let (datums, bytes) = (forms.datums(), forms.bytes());
+    let rows = Rows::of(&[true; 4]);
+    let x_y = 2;
+    for from in [None, Some((0, 1))] {
+        let works: Vec<Work> = samples
+            .iter()
+            .map(|string| {
+                let string = string.as_bytes();
+                work_of(
+                    &photos.regex,
+                    &photos.replacement,
+                    string,
+                    from.unwrap_or((0, 1)),
+                )
+            })
+            .collect();
+        assert!(works[3].1.is_none() && works[..3].iter().all(|work| work.1.is_some()));
+        let budget = steps_before(&works, x_y, from.map(|(_, n)| n)) as usize + 1;
+        let expected: Vec<u8> = works[..x_y]
+            .iter()
+            .flat_map(|work| work.1.as_ref().unwrap().1.clone())
+            .collect();
+        for as_bytes in [false, true] {
+            let column = arg_of(&datums, &bytes, as_bytes);
+            let found = match from {
+                None => regexp_find_within(&photos.replacer, &column, &rows, 0, 1, budget),
+                Some(from) => {
+                    regexp_find_from(&photos.replacer, &column, &rows, 0, from, 1, budget, 4)
+                }
+            };
+            let at = format!("{from:?} in bytes {as_bytes}");
+            assert_eq!(found.code, Code::Ok, "{at}: {}", found.message);
+            assert_eq!(
+                (
+                    found.non_nulls[0],
+                    found.rest[0],
+                    found.unfinished[0],
+                    found.given_up[0]
+                ),
+                (0b1111, 0, 0b1100, 0),
+                "{at}"
+            );
+            assert_eq!(found.length, expected.len(), "{at}");
+        }
+    }
+}
+
+/// The rows of a word of 64 strings of the pattern of [`Photos`]: `é
+/// photo`, which the crate gives up, at the rows 37 and 62, late and apart,
+/// and `photo x`, `x y` and `an photo` in turn at the others.
+fn word_given_up_late() -> Vec<Option<Vec<u8>>> {
+    (0..64)
+        .map(|row| {
+            let string = match row {
+                37 | 62 => "\u{e9} photo",
+                _ => ["photo x", "x y", "an photo"][row % 3],
+            };
+            Some(string.as_bytes().to_vec())
+        })
+        .collect()
+}
+
+/// The word of [`word_given_up_late`], 64 strings, past the 8 the proofs
+/// of the outcomes draw, in both forms, with no bound of the budget: the
+/// find and its write, the find of the first match from the first
+/// character and its write, the filter, also negated, and the match. Each
+/// sets the rows 37 and 62 in `given_up`, none in `unfinished` or `rest`,
+/// and gives every other row the crate's answer at its row: its result in
+/// the write, kept or not by the filter, its bounds by the match.
+#[test]
+fn a_word_of_64_with_rows_given_up_late() {
+    let photos = Photos::new();
+    let strings = word_given_up_late();
+    let forms = Forms::new(&strings, &[false; 64], &[true; 64]);
+    let (datums, bytes) = (forms.datums(), forms.bytes());
+    let rows = Rows::of(&[true; 64]);
+    let given_up: u64 = 1 << 37 | 1 << 62;
+    let mut scratch = [0; Regex::scratch_words(64)];
+    let (mut matched, mut bounds) = (0_u64, vec![UNTOUCHED_END; 128]);
+    let mut results = Vec::new();
+    for (row, string) in strings.iter().enumerate() {
+        let string = string.as_deref().unwrap();
+        let work = work_of(&photos.regex, &photos.replacement, string, (0, 1));
+        assert_eq!(work.1.is_none(), given_up >> row & 1 == 1, "row {row}");
+        results.push(work.1.map(|(_, out)| out));
+        let Ok(answer) = photos.regex.find(string, &mut scratch, &mut { u64::MAX }) else {
+            continue;
+        };
+        if answer.matched().unwrap() {
+            matched |= 1 << row;
+            let piece = answer.get(photos.regex.groups()).unwrap();
+            bounds[2 * row] = piece.start;
+            bounds[2 * row + 1] = piece.end;
+        }
+    }
+    let expected: Vec<u8> = results.iter().flatten().flatten().copied().collect();
+    for as_bytes in [false, true] {
+        let column = arg_of(&datums, &bytes, as_bytes);
+        for from in [None, Some((0, 1))] {
+            let found = match from {
+                None => regexp_find(&photos.replacer, &column, &rows, 0, 1),
+                Some(from) => {
+                    regexp_find_from(&photos.replacer, &column, &rows, 0, from, 1, usize::MAX, 64)
+                }
+            };
+            let at = format!("{from:?} in bytes {as_bytes}");
+            assert_eq!(found.code, Code::Ok, "{at}: {}", found.message);
+            assert_eq!(
+                (
+                    found.non_nulls[0],
+                    found.rest[0],
+                    found.unfinished[0],
+                    found.given_up[0]
+                ),
+                (u64::MAX, 0, 0, given_up),
+                "{at}"
+            );
+            assert_eq!(found.length, expected.len(), "{at}");
+            let answered = found.answered(&rows);
+            assert_eq!(answered.words, [!given_up], "{at}");
+            let (code, message, buffer, ends) = match from {
+                None => regexp_write(
+                    &photos.replacer,
+                    &column,
+                    &answered,
+                    0,
+                    usize::MAX,
+                    found.length,
+                    found.length,
+                ),
+                Some(from) => regexp_write_from(
+                    &photos.replacer,
+                    &column,
+                    &answered,
+                    0,
+                    from,
+                    1,
+                    usize::MAX,
+                    found.length,
+                    found.length,
+                ),
+            };
+            assert_eq!(code, Code::Ok, "{at}: {message}");
+            assert_eq!(buffer[..found.length], expected, "{at}");
+            let mut start = 0;
+            for (row, &end) in ends.iter().enumerate() {
+                match &results[row] {
+                    Some(out) => {
+                        assert_eq!(&buffer[start..end], &out[..], "{at}: row {row}");
+                        start = end;
+                    }
+                    None => assert_eq!(end, UNTOUCHED_END, "{at}: row {row}"),
+                }
+            }
+        }
+        for negate in [false, true] {
+            let filtered = regexp_filter(&photos.filter, &column, &rows, 0, negate, 1, 64);
+            assert_eq!(filtered.code, Code::Ok, "{}", filtered.message);
+            let kept = if negate {
+                !given_up & !matched
+            } else {
+                matched
+            };
+            assert_eq!(
+                (
+                    filtered.rows[0],
+                    filtered.rest[0],
+                    filtered.unfinished[0],
+                    filtered.given_up[0]
+                ),
+                (kept, 0, 0, given_up),
+                "{negate} in bytes {as_bytes}"
+            );
+        }
+        let found = regexp_match(&photos.matcher, &column, &rows, 0, 1, 128, 64);
+        assert_eq!(found.code, Code::Ok, "{}", found.message);
+        assert_eq!(
+            (
+                found.rows[0],
+                found.rest[0],
+                found.unfinished[0],
+                found.given_up[0],
+                found.pieces
+            ),
+            (matched, 0, 0, given_up, 1),
+            "in bytes {as_bytes}"
+        );
+        assert_eq!(found.bounds, bounds, "in bytes {as_bytes}");
     }
 }
 
@@ -3231,7 +3847,10 @@ fn a_word_found_from_a_start_and_written() {
 /// a find from the third row, within a budget of exactly its strings'
 /// steps, answers the rest; for the first match a budget of the first
 /// string's own steps finishes it alone; each find and its write a pair
-/// over the rows of one call, the write within the find's budget.
+/// over the rows of one call, the write within the find's budget. Last,
+/// the word of [`PHOTOS`], from the first and the second character for
+/// `n` of 0, 1 and 2, its rows given up past ASCII among rows answered
+/// ([`photos_found_and_written`]).
 #[test]
 fn regexp_from_a_start_given_up_and_not_finished() {
     let long = vec![b'x'; 64];
@@ -3420,6 +4039,12 @@ fn regexp_from_a_start_given_up_and_not_finished() {
                     }
                 }
             }
+        }
+    }
+    let photos = Photos::new();
+    for start in [0, 1] {
+        for n in [0, 1, 2] {
+            photos_found_and_written(&photos, Some((start, n)));
         }
     }
 }
