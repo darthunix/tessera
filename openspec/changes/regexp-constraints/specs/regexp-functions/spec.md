@@ -36,7 +36,11 @@ states.
   `"und-x-icu"`
 - **THEN** their results are those of the core, and
   `regexp_replace('  a  ', '^\s+|\s+$', '', 'g')` is `a`
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Filters, matches and
+  replacements with anchors`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Filters, matches
+  and replacements with anchors`
 
 #### Scenario: Filters, matches and replacements with bounds of a word
 - **WHEN** the same queries compute by `\yphoto\y`, `\m[a-z]+\M`,
@@ -64,7 +68,8 @@ states.
   whose string is of ASCII alone, and each other row is computed by the
   crate, as no match, or given up and computed by the core's function,
   the test counting the rows given up
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_constraints()`
 
 #### Scenario: The core's errors of a constraint
 - **WHEN** a query computes `regexp_replace` and filters by `~` with
@@ -75,7 +80,11 @@ states.
   row evaluated, the second raises none, and the constant pattern
   raises the core's error as the core's planner estimates the filter,
   on and off alike
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The core's errors of a
+  constraint`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/The core's errors
+  of a constraint`
 
 ## MODIFIED Requirements
 

@@ -1612,7 +1612,7 @@ fn found_and_written(urls: &Urls, compiled: &Compiled, regex: &Regex, replacemen
 #[test]
 fn regexp_patterns_refused() {
     for (pattern, replacement) in [
-        (&b"^a|b"[..], &b"x"[..]),
+        (&b"^*"[..], &b"x"[..]),
         (&b"(a)\\1"[..], &b""[..]),
         (&b"\xff"[..], &b"x"[..]),
         (&b"a"[..], &b"\xc3"[..]),

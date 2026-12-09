@@ -15,7 +15,7 @@ use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, Dot, Hir, Look, 
 use regex_syntax::utf8::Utf8Sequences;
 
 use crate::error::{Refusal, RefusalKind};
-use crate::parse::Node;
+use crate::parse::{Constraint, Node};
 use core::hint::black_box;
 
 use crate::search::{Budget, CallError};
@@ -78,6 +78,8 @@ pub(crate) fn hir(node: &Node) -> Hir {
             greedy: true,
             sub: Box::new(hir(node)),
         }),
+        Node::Constraint(Constraint::Start) => Hir::look(Look::Start),
+        Node::Constraint(Constraint::End) => Hir::look(Look::End),
     }
 }
 
@@ -809,7 +811,7 @@ mod tests {
     }
 
     /// The expression of a pattern the crate parses, to stand beside the
-    /// assertions of regex-syntax, which it parses into none yet.
+    /// assertions of regex-syntax built by hand.
     fn parsed(pattern: &str) -> Hir {
         hir(&parse(pattern).unwrap().node)
     }

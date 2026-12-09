@@ -1137,6 +1137,46 @@ SELECT source_ci_same(ARRAY['"default"', 'source_lc'], ARRAY[
     false);
 SELECT tessera_test_scan_source_asks();
 DROP FUNCTION source_class_queries();
+-- spec: regexp-functions/Filters, matches and replacements with anchors
+-- spec: regexp-functions/The core's errors of a constraint
+-- Anchors anywhere read s and n in the bytes form: ~, !~ and
+-- regexp_like, regexp_match and its subscript, substring and
+-- regexp_replace without flags and with g, i, a start and a count, by
+-- ^\s+|\s+$, (^|x)[0-9], ([0-9]+)(x|$), ^[0-9]+|x+$, ^$ and \A[0-9]+\Z,
+-- under "C", "POSIX", ucs_basic, pg_c_utf8 and "und-x-icu". Each query is
+-- computed first over the table of one row, so that the crate computes
+-- the source's rows; the rows kept and the groups are the heap's, and the
+-- crate's count of rows grows over each query under "C" and pg_c_utf8.
+-- Then the core's errors of a constraint over the source, with Tessera on
+-- and then off: ^*, \y+, a\z and [[:<:]a], which a subquery gives, by
+-- regexp_replace and ~ at the first row, and ^* as a constant pattern of
+-- ~, which the core's planner compiles. No Datum value is asked.
+CREATE FUNCTION source_anchor_queries() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '^[0-9]+|x+$' AND s COLLATE %1$s !~ '^\s+|\s+$'
+       GROUP BY 1$q$,
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(n COLLATE %1$s, '\A[0-9]+\Z')
+       OR s COLLATE %1$s ~ '^$' OR n COLLATE %1$s ~ '(^|x)1' GROUP BY 1$q$,
+    $q$SELECT regexp_match(n COLLATE %1$s, '([0-9]+)(x|$)'), (regexp_match(s COLLATE %1$s, '(^|x)([0-9])'))[2],
+       substring(n COLLATE %1$s FROM '^$|1$'), count(*) FROM ft_bytes GROUP BY 1, 2, 3$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '^[0-9]+|x+$', '<\&>'), regexp_replace(n COLLATE %1$s, '^|$', '-', 'g'),
+       regexp_replace(s COLLATE %1$s, '([0-9]+)(x|$)', '#', 2, 0), regexp_replace(n COLLATE %1$s, '(^|x)[0-9]', '\1!', 1, 1, 'i'),
+       count(*) FROM ft_bytes GROUP BY 1, 2, 3, 4$q$] $f$;
+EXPLAIN (COSTS OFF) SELECT a FROM ft_bytes WHERE s COLLATE "C" ~ '^[0-9]+|x+$';
+SELECT source_ci_same(ARRAY['"C"', 'pg_c_utf8'], source_anchor_queries(), true);
+SELECT source_ci_same(ARRAY['"POSIX"', 'ucs_basic', '"und-x-icu"'], source_anchor_queries(), false);
+SELECT pattern, source_error(format('SELECT regexp_replace(s, (SELECT %L), ''x''), count(*) FROM ft_bytes GROUP BY 1', pattern)) AS replaced,
+       source_error(format('SELECT count(*) FROM ft_bytes WHERE s ~ (SELECT %L)', pattern)) AS filtered
+FROM unnest(ARRAY['^*', '\y+', 'a\z', '[[:<:]a]']) AS pattern;
+SELECT source_error('SELECT count(*) FROM ft_bytes WHERE s ~ ''^*''') AS constant;
+SET tessera.enable = off;
+SELECT pattern, source_error(format('SELECT regexp_replace(s, (SELECT %L), ''x''), count(*) FROM ft_bytes GROUP BY 1', pattern)) AS replaced,
+       source_error(format('SELECT count(*) FROM ft_bytes WHERE s ~ (SELECT %L)', pattern)) AS filtered
+FROM unnest(ARRAY['^*', '\y+', 'a\z', '[[:<:]a]']) AS pattern;
+SELECT source_error('SELECT count(*) FROM ft_bytes WHERE s ~ ''^*''') AS constant;
+RESET tessera.enable;
+SELECT tessera_test_scan_source_asks();
+DROP FUNCTION source_anchor_queries();
 DROP FUNCTION source_ci_same(text[], text[], bool);
 DROP FUNCTION source_ci_filters();
 DROP COLLATION source_lc;

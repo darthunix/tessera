@@ -25,7 +25,8 @@ pub fn corpus(name: &str) -> Vec<String> {
 }
 
 /// A string as the corpus writes it as a field of a line; `\-` is the
-/// empty string.
+/// empty string, and `\s` a space, as a token of a world's line of
+/// tokens, which spaces part.
 pub fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
@@ -40,6 +41,7 @@ pub fn unescape(text: &str) -> String {
             Some('n') => out.push('\n'),
             Some('r') => out.push('\r'),
             Some('-') => {}
+            Some('s') => out.push(' '),
             other => panic!("a bad escape {other:?} in {text:?}"),
         }
     }

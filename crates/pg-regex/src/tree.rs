@@ -12,10 +12,14 @@
 //! Every other part is plain.
 //!
 //! PostgreSQL also keeps a plain node for a `^` alone before the first
-//! group and for a `$` alone after the last. The crate takes the anchors
-//! apart; such a node takes the empty piece in every division, so the
-//! crate drops it and divides every match the same. Any other part that
-//! matches only the empty piece, as `a{0}`, keeps its node.
+//! group and for a `$` alone after the last. The crate takes those
+//! anchors apart, as the flags of the parsed pattern; such a node takes
+//! the empty piece in every division, so the crate drops it and divides
+//! every match the same. Any other part that matches only the empty
+//! piece, as `a{0}`, keeps its node, and so does a constraint elsewhere,
+//! as `^` inside a group or `$` before a group: PostgreSQL's `parseqatom`
+//! puts a constraint in the plain run of its branch, and the crate keeps
+//! it a plain leaf there.
 
 use crate::parse::Node;
 
@@ -51,9 +55,12 @@ pub(crate) fn tree(node: &Node) -> Tree {
         Node::Concat(parts) => branch(parts),
         // The parser refuses `|` and quantifiers over a group that
         // captures, and the other parts hold none: these are plain.
-        Node::Alt(_) | Node::Repeat { .. } | Node::Char(_) | Node::Any | Node::Class { .. } => {
-            Tree::Plain(node.clone())
-        }
+        Node::Alt(_)
+        | Node::Repeat { .. }
+        | Node::Char(_)
+        | Node::Any
+        | Node::Class { .. }
+        | Node::Constraint(_) => Tree::Plain(node.clone()),
     }
 }
 

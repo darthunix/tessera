@@ -58,6 +58,7 @@ The kinds the step leaves to the core's function:
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_forms()`;
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_case()`;
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_classes(:'kernels_module')`;
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_constraints()`;
   agent review — read every condition of `kernels/regexp.c` that sends
   a whole word of a taken pattern, its rows from a call on, or rows of
   it one at a time, to the core's function, also for a value unpacked

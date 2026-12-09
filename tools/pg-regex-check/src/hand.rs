@@ -190,6 +190,37 @@ pub fn taken() -> Vec<(&'static str, Vec<String>)> {
         // Three groups side by side: the concatenations nest to the
         // right, which a nesting to the left would divide otherwise.
         ("(a*)((?:ab)*)(b*)", strings(AB)),
+        // The anchors anywhere: beside a `|` outside every group, where
+        // no match can hold them, alone and twice, inside a group beside
+        // the flags of an anchor first or last, and `\A` and `\Z` in
+        // their places.
+        ("^a|b", strings(&["a", "b", "ab", "ba", "/b", "xa", ""])),
+        ("a|b$", strings(&["a", "b", "ba", "bb", "b/", "xa", ""])),
+        ("^a|b$", strings(&["ab", "ba", "xax", "xb", "a", ""])),
+        ("a^b", strings(&["ab", "b", "a^b", ""])),
+        ("a$b", strings(&["ab", "a", "a$b", ""])),
+        ("^$", strings(&["", "a", "\n"])),
+        ("^^a", strings(&["a", "aa", "ba", ""])),
+        ("a$$", strings(&["a", "aa", "ab", ""])),
+        (
+            "(^|/)x",
+            strings(&["x", "/x", "ax", "a/x", "xx", "//x", ""]),
+        ),
+        ("x(,|$)", strings(&["x", "x,", "xa", "ax,b", "x,x", ""])),
+        ("(^|/)x$", strings(&["x", "/x", "a/x", "ax", "x/", "/x/x"])),
+        (r"\Ahttps?://(?:www\.)?([^/]+)/.*\Z", strings(URLS)),
+        (r"\A(a*)", strings(AB)),
+        (r"(a*)\Z", strings(AB)),
+        (r"\A|b\Z", strings(AB)),
+        (r"^\A(a)$\Z", strings(&["a", "aa", ""])),
+        // A constraint in a branch changes no preference; one an empty
+        // part follows reads the character after its piece.
+        ("(^|a)(b?)", strings(&["ab", "b", "aab"])),
+        ("(a|^)b", strings(&["xab", "b", "ab"])),
+        ("(ab$c?|a)(b*)", strings(&["abx", "ab", "abc", "abcb", "a"])),
+        // A quantified group that holds a constraint.
+        ("(?:^a)*b", strings(&["ab", "aab", "b", "xab"])),
+        ("x(?:$|y)+", strings(&["x", "xy", "xyy", "xa"])),
     ]
 }
 
@@ -208,6 +239,8 @@ pub fn tested() -> Vec<(String, Vec<String>)> {
         ),
         ("(a)|b".into(), strings(AB)),
         ("(a)*".into(), strings(AB)),
+        // A quantified group of an anchor alone, `(?:^)+x`.
+        ("(^)+x".into(), strings(&["x", "ax", "xx", ""])),
         // Forty groups side by side, past the crate's limit of groups.
         ("(a)".repeat(40), vec![a(39), a(40), format!("b{}", a(41))]),
     ]
@@ -218,9 +251,11 @@ pub fn tested() -> Vec<(String, Vec<String>)> {
 /// those of [`tested`].
 pub const REFUSED: &[&str] = &[
     "",
-    "^a|b",
-    "a|b$",
-    "^a|b$",
+    "^*",
+    r"\A*",
+    r"[\A]",
+    r"[\Z]",
+    "(^)+x",
     "(a)|b",
     "(a)*",
     "a*?",
@@ -231,8 +266,6 @@ pub const REFUSED: &[&str] = &[
     "(?=a)",
     "(?i)a",
     "***=a",
-    "a^b",
-    "a$b",
     "a{01}",
 ];
 
@@ -461,12 +494,20 @@ pub const REPLACEMENTS: &[&str] = &[
 /// case of [`every`].
 pub const EVERY: &[&str] = &[r"[\&]", r"<\1>"];
 
-/// The patterns searched for every match, each with strings and the
-/// starts each string is searched from, counted in characters from 1 as
-/// PostgreSQL counts them: starts on characters of two to four bytes, a
-/// start at the end and past it, empty matches between characters of
-/// several bytes and at the end, patterns tied by `^` or `$`, Q29's
-/// patterns over two addresses, and digits among letters.
+/// The replacements of every match of [`every`] beside [`EVERY`]: none,
+/// as the trim removes each match, and `;`, as a list's last field is
+/// closed.
+pub const EVERY_MORE: &[&str] = &["", ";"];
+
+/// The patterns searched for every match, compiled with the classes of
+/// `C`, each with strings and the starts each string is searched from,
+/// counted in characters from 1 as PostgreSQL counts them: starts on
+/// characters of two to four bytes, a start at the end and past it, empty
+/// matches between characters of several bytes and at the end, patterns
+/// tied by `^` or `$`, Q29's patterns over two addresses, and digits
+/// among letters; and the anchors anywhere: the trim, `^` and `$` alone,
+/// a search past the first character, where `^` holds nowhere, an empty
+/// part before `^`, and an empty match of `$` right after a match.
 pub fn every() -> Vec<(&'static str, Vec<(String, i32)>)> {
     let all = |list: &[&str]| every_start(&strings(list));
     // Two addresses, apart by a space and by a newline, from the first
@@ -505,7 +546,47 @@ pub fn every() -> Vec<(&'static str, Vec<(String, i32)>)> {
         ("([0-9]+)", all(&["a1b22c333", "12ab3", "abc"])),
         ("[0-9]{1,3}", all(&["a1b22c333d4444", "1234567"])),
         ("([a-z]*)([0-9])", all(&["ab1c2d", "12"])),
+        (
+            r"^\s+|\s+$",
+            from(
+                &[
+                    "  a  ",
+                    "\t a b \t",
+                    "  a",
+                    "a  ",
+                    "a b",
+                    "   ",
+                    "",
+                    "ab",
+                    " ",
+                ],
+                1,
+            ),
+        ),
+        ("^", all(&["abc", "", "é"])),
+        ("$", all(&["abc", "", "é"])),
+        ("^$", all(&["", "a"])),
+        ("^|$", all(&["AAA", ""])),
+        (r"\A|\Z", all(&["ab"])),
+        ("^a|b", all(&["ab", "bab", "aab"])),
+        (
+            "^a",
+            [("aaa", 1), ("aXa", 2)]
+                .map(|(s, at)| (s.into(), at))
+                .into(),
+        ),
+        ("^b", from(&["ab"], 2)),
+        ("(^|/)x", all(&["x/x", "/x/x"])),
+        (r"x*^\w+", from(&["abab"], 3)),
+        ("(,|$)", from(&["a,b,", "a,b"], 1)),
     ]
+}
+
+/// Each of `list` searched from `start`.
+fn from(list: &[&str], start: i32) -> Vec<(String, i32)> {
+    list.iter()
+        .map(|&string| (string.to_string(), start))
+        .collect()
 }
 
 #[cfg(test)]
@@ -515,13 +596,15 @@ mod tests {
 
     #[test]
     fn the_list_is_of_the_forms() {
-        let searched = every().into_iter().map(|(pattern, _)| pattern);
-        for pattern in taken()
-            .into_iter()
-            .map(|(pattern, _)| pattern)
-            .chain(searched)
-        {
+        for (pattern, _) in taken() {
             assert!(recognize(pattern, false).is_some(), "{pattern:?}");
+        }
+        for (pattern, cases) in every() {
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
+            assert!(
+                cases.iter().all(|(s, at)| *at >= 1 && !s.contains('\0')),
+                "{pattern:?}"
+            );
         }
         let tested = tested();
         for (pattern, _) in &tested {

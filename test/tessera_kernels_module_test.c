@@ -56,6 +56,7 @@ PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_case);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_turkish);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_classes);
 PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_class_ranges);
+PG_FUNCTION_INFO_V1(tessera_test_kernels_module_regexp_constraints);
 
 static const TessFunctionRegistryOps *
 registry(void)
@@ -3583,4 +3584,91 @@ tessera_test_kernels_module_regexp_class_ranges(PG_FUNCTION_ARGS)
 		PG_RETURN_NULL();
 	pfree(rows);
 	PG_RETURN_INT64(nrows);
+}
+
+/*
+ * The scenario "The rows the crate computes with constraints" of
+ * regexp-functions, its anchors, and a case of the rule "The crate computes
+ * a taken pattern" of its contract. Over the column of the test whose rows
+ * 8, 18, ... hold strings with white space at both ends, at one and inside
+ * alone, tabs among it, paths, lists of numbers and characters past ASCII,
+ * U+00A0 at both ends among them, which \s holds under pg_c_utf8 alone,
+ * under "C" and pg_c_utf8, and with the setting at 1: the step of each
+ * filter, of regexp_match, its subscript and substring, and of
+ * regexp_replace without flags and with g, with ^\s+|\s+$, (^|/)[a-z]+,
+ * ([0-9]+)(,|$) and ^$, is called once over the Datum values, whose rows
+ * the core computes first, then in the bytes form and as Datum values,
+ * every row against the core's function under the collation: the crate
+ * computes every row, and gives none up. A collation missing is left out,
+ * but in CI (regexp_case_collation).
+ */
+Datum
+tessera_test_kernels_module_regexp_constraints(PG_FUNCTION_ARGS)
+{
+	/* Été and two spaces; U+00A0, nbsp and U+00A0. */
+	static const char *const words[] = {"  a b  ", "\tx/y \t", "  lead", "trail  ", "in side",
+		"/usr/bin/x", "12,34,", "5", "\xc3\x89t\xc3\xa9  ", "\xc2\xa0nbsp\xc2\xa0"};
+	static const char *const collations[] = {"C", "pg_c_utf8"};
+	static const char *const patterns[] = {"^\\s+|\\s+$", "(^|/)[a-z]+", "([0-9]+)(,|$)", "^$"};
+	static const Oid filters[] = {F_TEXTREGEXEQ, F_TEXTREGEXNE, F_BPCHARREGEXEQ,
+	F_BPCHARREGEXNE, F_REGEXP_LIKE_TEXT_TEXT};
+	const TessFunction *match = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT);
+	const TessFunction *substring = regexp_match_function(F_SUBSTRING_TEXT_TEXT);
+	const TessFunction *replace = regexp_function();
+	const TessFunction *every = registry()->find(F_REGEXP_REPLACE_TEXT_TEXT_TEXT_TEXT);
+	int			one = 1;
+	RegexpColumn c;
+
+	init_regexp_column(&c);
+	for (int row = 8, k = 0; row < REGEXP_ROWS; row += 10, k++)
+	{
+		text	   *value = cstring_to_text(words[k % lengthof(words)]);
+
+		c.values[row] = PointerGetDatum(value);
+		c.data[row] = VARDATA(value);
+		c.lengths[row] = VARSIZE(value) - VARHDRSZ;
+	}
+	for (int k = 0; k < lengthof(collations); k++)
+	{
+		Oid			collation = regexp_case_collation(collations[k], NULL);
+
+		if (!OidIsValid(collation))
+			continue;
+		for (int p = 0; p < lengthof(patterns); p++)
+		{
+			Datum		scalars[4] = {0, CStringGetTextDatum(patterns[p]),
+			CStringGetTextDatum("<\\&>"), CStringGetTextDatum("g")};
+			int64		before[REGEXP_COUNTS];
+			int64		after[REGEXP_COUNTS];
+			int64		rows = 0;
+			int			calls = 0;
+
+			/* The core's first rows of each entry, then the crate's. */
+			regexp_case_call(regexp_filter_function(F_TEXTREGEXEQ), &c, false, collation, scalars,
+							 2, NULL);
+			regexp_case_call(match, &c, false, collation, scalars, 2, NULL);
+			regexp_case_call(replace, &c, false, collation, scalars, 3, NULL);
+			regexp_case_call(every, &c, false, collation, scalars, 4, NULL);
+			regexp_counts(before);
+			for (int bytes = 0; bytes < 2; bytes++)
+			{
+				for (int f = 0; f < lengthof(filters); f++)
+					rows += regexp_case_call(regexp_filter_function(filters[f]), &c, bytes,
+											 collation, scalars, 2, NULL);
+				rows += regexp_case_call(match, &c, bytes, collation, scalars, 2, NULL);
+				rows += regexp_case_call(match, &c, bytes, collation, scalars, 3, &one);
+				rows += regexp_case_call(substring, &c, bytes, collation, scalars, 2, NULL);
+				rows += regexp_case_call(replace, &c, bytes, collation, scalars, 3, NULL);
+				rows += regexp_case_call(every, &c, bytes, collation, scalars, 4, NULL);
+				calls += lengthof(filters) + 5;
+			}
+			regexp_counts(after);
+			if (rows != calls * REGEXP_COMPUTED ||
+				after[REGEXP_GIVEN_UP] != before[REGEXP_GIVEN_UP])
+				elog(ERROR, "regexp test: under %s, %s: %lld rows by the crate of %d calls, %lld given up",
+					 collations[k], patterns[p], (long long) rows, calls,
+					 (long long) (after[REGEXP_GIVEN_UP] - before[REGEXP_GIVEN_UP]));
+		}
+	}
+	PG_RETURN_BOOL(true);
 }

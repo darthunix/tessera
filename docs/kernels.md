@@ -655,6 +655,13 @@ for the frames below the check. The calls over a word are not
 checked: the executor checks the stack at each node's first call, and
 the same daylight holds them.
 
+The crate takes the anchors `^`, `$`, `\A` and `\Z` anywhere in a
+pattern, as `^\s+|\s+$` or `(^|/)x`, and refuses a quantifier right
+after one, the core's error. They read no fact of the collation, so the
+step gives them nothing: they look at the whole string, also before the
+place a search begins, so `^` never matches in a search from a start
+past the first character or after a match of `g`, as in the core.
+
 The crate reads the classes `\d`, `\s`, `\w` and their complements,
 alone and inside a bracket expression, and `[:name:]` inside one.
 `ascii`, `blank`, `cntrl` and `xdigit` are fixed, and the crate builds

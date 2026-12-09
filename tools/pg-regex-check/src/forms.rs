@@ -40,42 +40,19 @@ pub fn recognize_without_groups(pattern: &str, classes: bool) -> bool {
 
 /// The recognizer: with `capture` false, a `(` not followed by `?:` is
 /// read as `(?:`; with `classes`, the class escapes and the names of the
-/// classes of the collation are forms.
+/// classes of the collation are forms. An anchor, `^`, `$`, `\A` or `\Z`,
+/// is an atom anywhere, never followed by a quantifier.
 fn read(pattern: &str, capture: bool, classes: bool) -> Option<usize> {
     let chars: Vec<char> = pattern.chars().collect();
-    let mut body = &chars[..];
-    let start = body.first() == Some(&'^');
-    if start {
-        body = &body[1..];
-    }
-    // A `$` is the end anchor when the backslashes before it, if any, are
-    // even in number: each pair is one escaped `\`.
-    let end = body.last() == Some(&'$')
-        && body[..body.len() - 1]
-            .iter()
-            .rev()
-            .take_while(|&&c| c == '\\')
-            .count()
-            % 2
-            == 0;
-    if end {
-        body = &body[..body.len() - 1];
-    }
-    if body.is_empty() {
-        return None;
-    }
     let mut reader = Reader {
-        chars: body,
+        chars: &chars,
         at: 0,
         groups: 0,
         capture,
         classes,
     };
-    let bars = reader.alternation()?.1;
-    if reader.at != body.len() || ((start || end) && bars) {
-        return None;
-    }
-    Some(reader.groups)
+    reader.alternation()?;
+    (reader.at == chars.len()).then_some(reader.groups)
 }
 
 struct Reader<'c> {
@@ -94,8 +71,8 @@ impl Reader<'_> {
     }
 
     /// Branches up to a `)` or the end: whether a group that captures
-    /// lies in them, and whether a `|` was met at this level.
-    fn alternation(&mut self) -> Option<(bool, bool)> {
+    /// lies in them.
+    fn alternation(&mut self) -> Option<bool> {
         let mut branches = vec![self.branch()?];
         while self.peek() == Some('|') {
             self.at += 1;
@@ -105,7 +82,7 @@ impl Reader<'_> {
         if branches.len() > 1 && captures {
             return None;
         }
-        Some((captures, branches.len() > 1))
+        Some(captures)
     }
 
     /// One or more pieces: whether a group that captures lies in them.
@@ -119,12 +96,15 @@ impl Reader<'_> {
         (pieces > 0).then_some(captures)
     }
 
-    /// An atom and an optional quantifier: whether a group that captures
-    /// lies in it.
+    /// An atom and an optional quantifier, none after an anchor: whether
+    /// a group that captures lies in it.
     fn piece(&mut self) -> Option<bool> {
+        let anchor = matches!(self.peek(), Some('^' | '$'))
+            || (self.peek() == Some('\\')
+                && matches!(self.chars.get(self.at + 1), Some('A' | 'Z')));
         let captures = self.atom()?;
         if self.quantifier()? {
-            if captures {
+            if captures || anchor {
                 return None;
             }
             if matches!(self.peek(), Some('?' | '*' | '+' | '{')) {
@@ -194,7 +174,7 @@ impl Reader<'_> {
                     self.groups += usize::from(self.capture);
                     self.capture
                 };
-                let (inside, _) = self.alternation()?;
+                let inside = self.alternation()?;
                 if self.peek() != Some(')') {
                     return None;
                 }
@@ -205,12 +185,12 @@ impl Reader<'_> {
             '\\' => {
                 let next = self.peek()?;
                 self.at += 1;
-                let taken = matches!(next, 'n' | 'r' | 't')
+                let taken = matches!(next, 'n' | 'r' | 't' | 'A' | 'Z')
                     || (next.is_ascii() && !next.is_ascii_alphanumeric())
                     || (self.classes && CLASS_ESCAPES.contains(&next));
                 taken.then_some(false)
             }
-            '.' => Some(false),
+            '.' | '^' | '$' => Some(false),
             c if SPECIAL.contains(&c) => None,
             _ => Some(false),
         }
@@ -596,6 +576,71 @@ pub fn class_world() -> Vec<String> {
         .collect()
 }
 
+/// The anchors of the world of constraints.
+pub const ANCHORS: &[&str] = &["^", "$", r"\A", r"\Z"];
+/// The atoms beside them: a letter, a space, any character, and a part
+/// that may be empty.
+const CONSTRAINT_ATOMS: &[&str] = &["a", " ", ".", "a*"];
+
+/// The patterns of the world of constraints, of the atoms of
+/// [`CONSTRAINT_ATOMS`] and the constraints of [`ANCHORS`]: one or two
+/// parts, a group that captures around one or none; three parts of `a`,
+/// a space, `a*`, `^` and `$` with a constraint among them, `\A` and `\Z`
+/// reading as `^` and `$`, a group around one or none; a `|` outside every
+/// group between a constraint and a part, or two; a `|` inside a group
+/// that captures or not, of a constraint and a part, beside a part; and a
+/// group that does not capture holding a constraint, quantified, alone,
+/// before a part and after it.
+pub fn constraints_world() -> Vec<String> {
+    let mut patterns = Vec::new();
+    let around = |count: usize| {
+        std::iter::once(Vec::new()).chain((0..count).map(|piece| vec![(piece, piece)]))
+    };
+    let parts: Vec<String> = CONSTRAINT_ATOMS
+        .iter()
+        .chain(ANCHORS)
+        .map(|part| (*part).to_string())
+        .collect();
+    for count in 1..=2 {
+        for sequence in sequences(&parts, count) {
+            for groups in around(count) {
+                patterns.push(render(&sequence, &groups, None));
+            }
+        }
+    }
+    let three: Vec<String> = ["a", " ", "a*", "^", "$"].map(String::from).into();
+    for sequence in sequences(&three, 3) {
+        if sequence.iter().any(|part| part == "^" || part == "$") {
+            for groups in around(3) {
+                patterns.push(render(&sequence, &groups, None));
+            }
+        }
+    }
+    let sides = ["^", "$", r"\A", r"\Z", "a", " ", "^a", "a$"];
+    for x in sides {
+        for y in sides {
+            patterns.push(format!("{x}|{y}"));
+        }
+    }
+    for x in ANCHORS {
+        for y in ["a", " ", "^", "$"] {
+            for z in ["a", "a*", " "] {
+                patterns.push(format!("({x}|{y}){z}"));
+                patterns.push(format!("{z}(?:{y}|{x})"));
+            }
+        }
+    }
+    for body in ["^", "$", "^a", "a$", "^|a", "$|a", r"\Aa", r"a\Z"] {
+        for quantifier in ["?", "*", "+", "{2}"] {
+            let part = format!("(?:{body}){quantifier}");
+            patterns.push(part.clone());
+            patterns.push(format!("{part}a"));
+            patterns.push(format!("a{part}"));
+        }
+    }
+    patterns
+}
+
 /// Every sequence of `count` pieces.
 fn sequences(pieces: &[String], count: usize) -> Vec<Vec<String>> {
     let mut sequences = vec![Vec::new()];
@@ -691,12 +736,63 @@ mod tests {
         }
         assert_eq!(recognize("(a)(?:b(c))", false), Some(2));
         for pattern in [
-            "", "^", "$", "^a|b", "a|b$", "(a)|b", "a|(b)", "(a)*", "a**", "a*?", "a{01}",
-            "a{256}", r"\d", "[a-c-e]", "[A-z]", "[--a]", "[]", "()", "a|", "(?=a)", "a^", "]",
+            "",
+            "(a)|b",
+            "a|(b)",
+            "(a)*",
+            "a**",
+            "a*?",
+            "a{01}",
+            "a{256}",
+            r"\d",
+            "[a-c-e]",
+            "[A-z]",
+            "[--a]",
+            "[]",
+            "()",
+            "a|",
+            "(?=a)",
+            "]",
             "{",
+            "^*",
+            r"\A+",
+            "a$?",
+            "(?:a|^{2})",
+            "^{",
+            r"[\A]",
+            r"[a\Z]",
+            r"\z",
+            r"\b",
         ] {
             assert!(recognize(pattern, false).is_none(), "{pattern:?}");
+            assert!(
+                !recognize_without_groups(pattern, false) || pattern.contains('('),
+                "{pattern:?}"
+            );
         }
+        // The anchors anywhere, and a group that holds one quantified
+        // where it does not capture.
+        for pattern in [
+            "^",
+            "$",
+            "^$",
+            "^a|b",
+            "a|b$",
+            "a^",
+            "a^b",
+            "^^a",
+            "a$$",
+            "(^|/)x$",
+            r"\Aa|b\Z",
+            "(?:^a)*b",
+            "(?:$|a)+",
+            r"x(?:\A){2}",
+        ] {
+            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
+        }
+        assert_eq!(recognize("(^)(a|$)", false), Some(2));
+        assert!(recognize("(^)+x", false).is_none());
+        assert!(recognize_without_groups("(^)+x", false));
         // Without groups: the forms refused only for a group that
         // captures are taken, a back reference and the rest are not.
         for pattern in [
@@ -707,11 +803,14 @@ mod tests {
             "((a)|b)*",
             "(a|b)+c",
             "^(a|b)?$",
+            "^(a)|b",
+            "(a)|b$",
+            "(^)+",
         ] {
             assert!(recognize(pattern, false).is_none(), "{pattern:?}");
             assert!(recognize_without_groups(pattern, false), "{pattern:?}");
         }
-        for pattern in [r"(a)\1", "^(a)|b", "(a)|b$", "(a)**", "(?=a)", "()", "(a"] {
+        for pattern in [r"(a)\1", "(a)**", "(?=a)", "()", "(a", "(^*)", "(^)+*"] {
             assert!(!recognize_without_groups(pattern, false), "{pattern:?}");
         }
     }
@@ -838,6 +937,34 @@ mod tests {
             assert!(seen.insert(pattern.clone()), "{pattern:?} twice");
         }
         for pattern in ["(a*)?", "^((a)b*)+$", "(?:(b)|a?)b*", "(a|(?:ab)*)+"] {
+            assert!(seen.contains(pattern), "{pattern:?}");
+        }
+    }
+
+    /// The world of constraints holds every shape it names once, each of
+    /// the forms with its groups.
+    #[test]
+    fn the_world_of_constraints_is_of_the_forms_once() {
+        let world = constraints_world();
+        let seen: std::collections::HashSet<&str> = world.iter().map(String::as_str).collect();
+        assert_eq!(seen.len(), world.len());
+        for pattern in &world {
+            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
+        }
+        for pattern in [
+            "^",
+            r"\Z",
+            "(^)a*",
+            "a( )$",
+            "^a*$",
+            "(^) a",
+            "^a|a$",
+            r"(\A| )a*",
+            r" (?:$|\Z)",
+            "(?:^a)*",
+            "a(?:$|a)+",
+            r"(?:\Aa){2}a",
+        ] {
             assert!(seen.contains(pattern), "{pattern:?}");
         }
     }

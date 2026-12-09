@@ -466,7 +466,9 @@ states.
   another and the strings replaced are those PostgreSQL gives, read
   from its corpus of answers, and no match begins or ends between the
   bytes of `é`
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_world_of_constraints`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Anchors by hand, from a place, and past the corpus
 - **WHEN** a list written by hand is matched: `^\s+|\s+$` with every
@@ -490,7 +492,9 @@ states.
   `(ab$c?|a)(b*)` over `abx`; `a;b;;`, an empty match of `$` right
   after a match that is not empty; `ab` and `b` by `(?:^a)*b`; and
   `(^)+x` matching `x` alone
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Bounds by hand, from a place, and past the corpus
 - **WHEN** a list written by hand is matched by the classes of `C`:
@@ -542,4 +546,13 @@ states.
   string; a pattern with a bound taken by the classes of `C` and
   refused by drawn classes whose `alnum` among the characters of ASCII
   is not the letters and the digits is no fault
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/properties.rs::the_crate_answers_as_the_model`;
+  `crates/pg-regex/src/properties.rs::every_match_as_the_model`;
+  `crates/pg-regex/src/properties.rs::the_first_match_from_a_start_as_the_model`;
+  `crates/pg-regex/src/properties.rs::case_as_the_model_with_groups`;
+  `crates/pg-regex/src/properties.rs::classes_as_the_model_without_groups`;
+  `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
+  `crates/pg-regex/tests/alloc.rs::every_match_takes_no_memory`;
+  `.github/workflows/ci.yml::-p pg-regex --test alloc`;
+  `crates/pg-regex/fuzz/fuzz_targets/pattern.rs::fuzz_target!`

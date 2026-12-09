@@ -22,6 +22,12 @@ Rust's `regex` among them, follow. This crate gives PostgreSQL's choice.
   of the pattern: at each concatenation the left part takes the longest
   piece that lets the right part match the rest. A **group**, a part in
   parentheses that captures, covers the piece its part was given.
+- **Anchors anywhere.** `^` and `\A` match at the start of the string,
+  `$` and `\Z` at its end, anywhere in a pattern: beside a `|`, as the
+  trim `^\s+|\s+$`, or inside a group, as `(^|/)x`. They read the whole
+  string, whatever the place a search begins: from a place past the
+  first character, `^` matches nowhere. A quantifier right after one is
+  PostgreSQL's error, and refused.
 - **A test of a match.** [`Regex::new_without_groups`] compiles a
   pattern as PostgreSQL compiles it for `~`, `regexp_like` and the
   other calls that ask for no group: every group is read as a group
@@ -148,5 +154,15 @@ let fields = Regex::with_options(r"^\s*(\d+)\s+(\d+)", options)?;
 let found = fields.find(b" 12\t345", &mut scratch, &mut budget)?;
 assert_eq!((found.get(1), found.get(2)), (Some(1..3), Some(4..7)));
 assert!(Regex::with_options(r"\w+", options).is_err());
+
+// The trim, `regexp_replace('  a b\t', '^\s+|\s+$', '', 'g')`: the
+// first search takes the spaces at the start, the second those at the
+// end, and the space inside is no match.
+let trim = Regex::with_options(r"^\s+|\s+$", options)?;
+let mut trimmed = Vec::new();
+Replacement::new("").replace_every(&trim, b"  a b\t", 0, &mut scratch, &mut budget, |piece| {
+    trimmed.extend_from_slice(piece);
+})?;
+assert_eq!(trimmed, b"a b");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

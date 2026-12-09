@@ -84,6 +84,9 @@ pub(crate) fn held_search(node: &Node, known: &[u8]) -> Option<Prefilter> {
 fn runs(node: &Node, run: &mut String, longest: &mut String, known: &[u8]) {
     match node {
         Node::Char(c) => run.push(*c),
+        // A constraint holds no character: the characters around it lie
+        // side by side in every match.
+        Node::Constraint(_) => {}
         Node::Group { node, .. } => runs(node, run, longest, known),
         Node::Concat(parts) => {
             for part in parts {

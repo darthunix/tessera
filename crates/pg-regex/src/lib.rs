@@ -299,7 +299,8 @@ impl Regex {
     ///   for itself;
     /// - `\` followed by an ASCII character that is neither a letter nor
     ///   a digit, standing for that character, and `\n`, `\r`, `\t`,
-    ///   standing for a newline, a carriage return and a tab;
+    ///   standing for a newline, a carriage return and a tab; `\A` and
+    ///   `\Z` are anchors, below;
     /// - `.`, any character, a newline among them;
     /// - a bracket expression `[...]`, any one of its members, or with `^`
     ///   first, `[^...]`, any character that is none of them, a newline
@@ -312,7 +313,9 @@ impl Regex {
     ///   `^`, is a member, and a `-` is a member when it is first, first
     ///   after `^`, or last; a class is never an end of a range;
     /// - a quantifier after a character, a `.`, a bracket expression or a
-    ///   group with no group that captures inside it: `?`, `*`, `+`,
+    ///   group with no group that captures inside it, never after an
+    ///   anchor, PostgreSQL's error, though a group around one may have
+    ///   one, as `(?:^a)*`: `?`, `*`, `+`,
     ///   `{m}`, `{m,}` or `{m,n}`, its numbers written in decimal digits
     ///   without a leading zero but for 0 itself, `m` not above `n` and
     ///   neither above 255, never followed by `?` or another quantifier;
@@ -321,10 +324,15 @@ impl Regex {
     ///   is never quantified;
     /// - `|` between patterns of these forms that are not empty, where no
     ///   group that captures lies in any of its branches;
-    /// - `^` as the first character of the whole pattern, a `$` that is
-    ///   not part of an escape as its last, or both, which tie the match
-    ///   to the start and the end of the string, around a pattern of these
-    ///   forms that is not empty and has no `|` outside a group.
+    /// - the anchors `^` and `\A`, the start of the string, and `$` and
+    ///   `\Z`, its end, anywhere a part may stand: beside a `|`, as
+    ///   `^\s+|\s+$`; inside a group, as `(^|/)x` or `x(,|$)`; alone or
+    ///   around nothing, as `^`, `$` and `^$`; twice, as `^^a`; and where
+    ///   no match can hold them, as `a^b`. An anchor matches the empty
+    ///   piece where it holds in the whole string, whatever the place a
+    ///   search begins, so from a place past the first character `^`
+    ///   matches nowhere. Without the flags `n`, `p` and `w`, which the
+    ///   crate does not take, `^` is `\A` and `$` is `\Z`.
     ///
     /// Groups that capture are numbered from 1 in the order of their `(`.
     /// The classes whose characters depend on the collation, as `\d` or
@@ -361,7 +369,10 @@ impl Regex {
     ///   long before it otherwise; the limit bounds the parser's work and
     ///   the memory of the parsed pattern whatever the measure;
     /// - a size above 10 000, where a character, a `.`, a bracket
-    ///   expression and a class escape are of size one, a group, a
+    ///   expression, a class escape and an anchor are of size one, but for
+    ///   a `^` or `\A` first and a `$` or `\Z` last of a pattern with no
+    ///   `|` outside a group, each of size none where the rest is not
+    ///   empty, as the match is tied by them alone, a group, a
     ///   concatenation and a `|` of the sum of their parts, and a
     ///   quantified part of its size times its upper count, or times one
     ///   more than its lower count when it has no upper count;
@@ -458,7 +469,8 @@ impl Regex {
     /// limits of size, of the measure and of memory last. Its
     /// [`place`](Refusal::place) is the byte where the reason was met, from
     /// 0 to the pattern's length: where the form not taken was read, such
-    /// as the quantifier of a group that captures, the first end of a range
+    /// as the quantifier of a group that captures or of an anchor, the
+    /// first end of a range
     /// the forms leave out, a `-` that is neither a member nor makes a
     /// range, the `(` or `[` of a group or a bracket expression not closed,
     /// or the pattern's length after an empty last branch; where a limit of
@@ -481,11 +493,18 @@ impl Regex {
     /// let domain = Regex::new(r"^https?://(?:www\.)?([^/]+)/.*$")?;
     /// assert_eq!(domain.groups(), 1);
     ///
-    /// // PostgreSQL reads this as `^a` or `b`: left to PostgreSQL.
-    /// let refusal = Regex::new("^a|b").unwrap_err();
-    /// assert_eq!(refusal.kind(), RefusalKind::Form);
-    /// assert_eq!(refusal.place(), 2);
-    /// # Ok::<(), pg_regex::Refusal>(())
+    /// // PostgreSQL reads this as `^a` or `b`, `^` the string's start.
+    /// let branch = Regex::new("^a|b")?;
+    /// let found = |hay: &[u8]| branch.find(hay, &mut [0; 1], &mut { u64::MAX });
+    /// assert_eq!(found(b"ab")?.get(0), Some(0..1));
+    /// assert_eq!(found(b"/b")?.get(0), Some(1..2));
+    /// assert!(!found(b"/a")?.matched());
+    ///
+    /// // A quantifier right after an anchor, PostgreSQL's error: refused
+    /// // at the quantifier.
+    /// let refusal = Regex::new("a|^*").unwrap_err();
+    /// assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn new(pattern: &str) -> Result<Regex, Refusal> {
         Regex::compile(parse::parse(pattern)?)
@@ -835,6 +854,10 @@ impl Regex {
     /// budget runs out first. The first match from a character past the
     /// first is [`find_batch_from`](Regex::find_batch_from)'s.
     ///
+    /// An anchor reads the whole string: `^` and `\A` hold at its start
+    /// alone, and `$` and `\Z` at its end alone, wherever they stand in the
+    /// pattern.
+    ///
     /// The answers are PostgreSQL's for strings of valid UTF-8 without the
     /// character U+0000, the strings a `text` of a server in UTF-8 can
     /// hold, under a deterministic collation: for a pattern compiled
@@ -1084,10 +1107,13 @@ impl Regex {
     /// string begins at the byte where the character `start` begins, a
     /// byte other than 0x80 to 0xBF beginning one. A start at the string's
     /// count of characters searches once, at its end; past it, there is no
-    /// match. `^` ties a match to the string's start, so a pattern that
-    /// begins with it has no match from a start past 0. The match starts at
-    /// the leftmost position at or after that byte and is the longest
-    /// there, divided among the groups as `find_batch` divides its match.
+    /// match. An anchor reads the whole string, not the piece from the
+    /// start: `^` and `\A` hold at the string's start alone, so a pattern
+    /// that begins with one has no match from a start past 0, and `^a|b`
+    /// matches only `b` there; `$` and `\Z` hold at its end. The match
+    /// starts at the leftmost position at or after that byte and is the
+    /// longest there, divided among the groups as `find_batch` divides
+    /// its match.
     /// The answers are PostgreSQL's on the terms `find_batch` states, and
     /// the call takes no memory: `scratch` is as for `find_batch`.
     ///
@@ -1181,9 +1207,13 @@ impl Regex {
     /// - **Each match** starts at the leftmost position at or after the
     ///   place of its search and is the longest there, divided among the
     ///   groups as [`find_batch`](Regex::find_batch) divides the first
-    ///   match. `^` ties a match to the string's start alone, so a pattern
-    ///   that begins with it has one match at most, and none from a start
-    ///   past 0; `$` ties a match to the string's end.
+    ///   match. An anchor reads the whole string, also before the place a
+    ///   search begins: `^` and `\A` tie a match to the string's start
+    ///   alone, so a pattern that begins with one has one match at most,
+    ///   and none from a start past 0, and in any other place hold in the
+    ///   first search alone, as every match of `^|$` over `ab` is the
+    ///   empty piece at 0 and at 2; `$` and `\Z` tie a match to the
+    ///   string's end.
     /// - **The next search** begins at the match's end. After an empty
     ///   match it begins at the byte past the character there, one to four
     ///   bytes, one where the bytes are not UTF-8, and there is none past

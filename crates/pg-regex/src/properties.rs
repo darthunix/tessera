@@ -70,7 +70,12 @@ const NINE: [Class; 9] = [
     Class::Upper,
 ];
 
-/// An atom of `atoms` with no group, its quantifier, or none.
+/// The constraints of the patterns drawn, each a part of its own.
+const CONSTRAINTS: &[&str] = &["^", "$", r"\A", r"\Z"];
+
+/// An atom of `atoms` with no group, its quantifier, or none; or, one
+/// time in seven, a constraint, never followed by a quantifier, which the
+/// groups around it may have where they capture nothing.
 fn piece(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
     let atom = prop::sample::select(atoms);
     let quantifier = prop_oneof![
@@ -83,7 +88,10 @@ fn piece(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
         Just("{0,2}"),
         Just("{1,}"),
     ];
-    (atom, quantifier).prop_map(|(atom, quantifier)| format!("{atom}{quantifier}"))
+    prop_oneof![
+        6 => (atom, quantifier).prop_map(|(atom, quantifier)| format!("{atom}{quantifier}")),
+        1 => prop::sample::select(CONSTRAINTS).prop_map(str::to_string),
+    ]
 }
 
 /// A part with no group that captures: pieces, groups that do not capture
@@ -113,7 +121,8 @@ fn capturing(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
     })
 }
 
-/// A pattern of the forms: one or more parts, with or without anchors.
+/// A pattern of the forms: one or more parts, with or without anchors
+/// first and last, beside those the parts hold.
 /// The sizes keep patterns short, some 55 characters, with a group that
 /// captures in three of four: a pattern past a bound of memory is rare,
 /// and a test of 256 patterns takes about a second.
@@ -643,7 +652,12 @@ proptest! {
         .concat();
         let mut bits = vec![0; Regex::scratch_words(passing.len())];
         let mut passed = crate::Captures::default();
-        prop_assert_ne!(regex.engine.find::<false>(&passing, crate::search::First, &mut bits, true, &mut passed, &mut { u64::MAX }), Ok(Some(true)));
+        let checked = if regex.engine.looks() {
+            regex.engine.find::<true>(&passing, crate::search::First, &mut bits, true, &mut passed, &mut { u64::MAX })
+        } else {
+            regex.engine.find::<false>(&passing, crate::search::First, &mut bits, true, &mut passed, &mut { u64::MAX })
+        };
+        prop_assert_ne!(checked, Ok(Some(true)));
         let mut texts = vec![passing; 16 * first];
         texts.extend(drawn.into_iter().map(String::into_bytes));
         let haystacks: Vec<&[u8]> = texts.iter().map(Vec::as_slice).collect();
