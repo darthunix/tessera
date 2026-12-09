@@ -1,0 +1,232 @@
+-- Tessera's aggregation on the segments: in two stages, the partial one
+-- on each segment and the final one after the Motion that brings each
+-- group together, the partial values crossing the Motion; in one stage
+-- on the segment that holds each group; over input without duplicates
+-- for DISTINCT; with no rows, on every segment or on some; spilled to
+-- disk past statement_mem, in one stage and in two. Rows it writes to a table
+-- land on the segments the table's distribution names. Each query runs
+-- with Tessera off, then on: the digest of its rows is the same, and the
+-- plan shows Tessera's nodes.
+SET optimizer = off;
+-- Statistics of every row, so that no plan depends on ANALYZE's sample.
+SET default_statistics_target = 10000;
+\set ECHO none
+\i sql/include/helpers.sql
+\set ECHO all
+
+-- Groups of every size: g of 500 and NULL, h of seven, s with 80% of the
+-- rows in one group and 100 in each other, k unique and the key of
+-- distribution; arguments of integers, bigints, numerics past 38 digits
+-- with NULLs (n), numerics with NULLs of scales 0 to 3, small but for a
+-- few past 18 digits (m), text. agg_g holds the same rows by g.
+CREATE TABLE agg_t (k int, g int, h int, s int, v bigint, n numeric,
+	m numeric, t text)
+DISTRIBUTED BY (k);
+INSERT INTO agg_t
+SELECT i, CASE WHEN i % 97 = 0 THEN NULL ELSE i % 500 END, i % 7,
+	CASE WHEN i % 10 < 8 THEN 7 ELSE i % 1000 END, i::bigint * 1000000007,
+	CASE WHEN i % 13 = 0 THEN NULL ELSE i * 1e30 + i / 7.0 END,
+	CASE WHEN i % 11 = 0 THEN NULL WHEN i % 500 = 1 THEN i * 1e20
+		ELSE round(i / 7.0, i % 4) END,
+	'v' || i % 300
+FROM generate_series(1, 100000) i;
+CREATE TABLE agg_g AS SELECT * FROM agg_t DISTRIBUTED BY (g);
+ANALYZE agg_t;
+ANALYZE agg_g;
+
+-- Two stages: counts, sums, averages and extremes of each type a word
+-- holds, bool_and and bool_or, and FILTER, whose partial values cross
+-- the Motion, grouped by a column with NULLs; then by the group of 80%
+-- of the rows; then with no group.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), count(n), sum(h), sum(v), sum(n), sum(m), avg(h), avg(v), avg(n), avg(m), min(h), max(v), bool_and(v > 7000000049), bool_or(n IS NULL), sum(v) FILTER (WHERE h = 3), count(*) FILTER (WHERE t COLLATE "C" < ''v5'') FROM agg_t GROUP BY g) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT s, count(*), sum(v), avg(n), sum(m), max(k) FROM agg_t GROUP BY s) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+\set q 'SELECT count(*), count(n), sum(v), sum(n), sum(m), avg(h), avg(n), avg(m), min(k), bool_and(v > 7000000049) FROM agg_t'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+
+-- One stage, grouped by the key of distribution of agg_g: each group on
+-- its segment. Tessera computes here the aggregates whose partial values
+-- it does not carry across a Motion: extremes of numeric and text, the
+-- core's statistics and bit operations.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), sum(v), min(n), max(t COLLATE "C"), stddev(v), bit_or(h) FROM agg_g GROUP BY g) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+
+-- The same aggregates in two stages: the core computes both, over
+-- Tessera's scan.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), min(n), max(t COLLATE "C"), stddev(v), bit_or(h) FROM agg_t GROUP BY g) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+
+-- DISTINCT: one argument with NULLs, over input without duplicates that
+-- Tessera's stages make, about 500 values in the large group and one in
+-- each other; the same with no group; several, which the core splits.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT s, count(DISTINCT g), sum(DISTINCT g) FROM agg_t GROUP BY s) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+\set q 'SELECT count(DISTINCT g), sum(DISTINCT g) FROM agg_t'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT s, count(DISTINCT g), count(DISTINCT n) FROM agg_t GROUP BY s) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+
+-- Grouping sets and ROLLUP, which the core computes over Tessera's scan.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, h, GROUPING(g, h), count(*), sum(v) FROM agg_t GROUP BY ROLLUP (g, h)) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, h, GROUPING(g, h), sum(n) FROM agg_t GROUP BY GROUPING SETS ((g), (h), ())) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+
+-- HAVING over the final stage, each of its clauses rejecting groups the
+-- other keeps.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, sum(v) FROM agg_t GROUP BY g HAVING sum(v) > 9900000000000000 AND count(n) > 183) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT count(*) FILTER (WHERE sum_v AND count_n) AS both,
+	count(*) FILTER (WHERE sum_v AND NOT count_n) AS sum_only,
+	count(*) FILTER (WHERE count_n AND NOT sum_v) AS count_only
+FROM (SELECT sum(v) > 9900000000000000 AS sum_v, count(n) > 183 AS count_n
+	FROM agg_t GROUP BY g) c;
+
+-- No rows on any segment, an InitPlan's bound leaving none when the
+-- query runs (a third of the rows, as planned): one row of empty
+-- aggregates without groups, none with. Rows on one segment: the empty
+-- partial values of the others merge with its own.
+\set q 'SELECT count(*), count(n), sum(v), sum(n), avg(n), min(k), bool_and(v > 0) FROM agg_t WHERE v > (SELECT max(v) FROM agg_t)'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+\set q 'SELECT g, count(*), sum(v) FROM agg_t WHERE v > (SELECT max(v) FROM agg_t) GROUP BY g'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT count(DISTINCT gp_segment_id) AS segments FROM agg_t WHERE k = 1;
+\set q 'SELECT count(*), count(n), sum(v), sum(n), sum(m), avg(n), min(k), bool_and(v > 0) FROM agg_t WHERE k = 1'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+
+-- Spilled past the least statement_mem: 200000 groups of three rows in
+-- one stage after the Motion; 60000 groups of 20 rows in two stages,
+-- the partial one holding all of them on each segment. With no
+-- temporary file allowed, each query fails: it spills.
+CREATE TABLE agg_spill (k int, g int, v bigint, n numeric) DISTRIBUTED BY (k);
+INSERT INTO agg_spill SELECT i, i % 200000, i, i / 7.0 FROM generate_series(1, 600000) i;
+CREATE TABLE agg_spill2 (k int, g int, v bigint, n numeric) DISTRIBUTED BY (k);
+INSERT INTO agg_spill2 SELECT i, i % 60000, i, i / 7.0 FROM generate_series(1, 1200000) i;
+ANALYZE agg_spill;
+ANALYZE agg_spill2;
+SET statement_mem = '1000kB';
+\set q 'SELECT count(*), sum(c), sum(s), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*) c, sum(v) s, sum(n) FROM agg_spill GROUP BY g) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+\set q 'SELECT count(*), sum(c), sum(s), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*) c, sum(v) s, sum(n) FROM agg_spill2 GROUP BY g) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+RESET statement_mem;
+
+-- Rows written to tables: by the grouping key, by another column, which
+-- moves them again, and replicated, a copy on every segment. Each lands
+-- where the core's own plan puts it.
+SET tessera.enable = off;
+CREATE TABLE agg_by_g_core AS SELECT g, count(*) c, sum(n) s FROM agg_t GROUP BY g
+DISTRIBUTED BY (g);
+CREATE TABLE agg_by_c_core (g int, c bigint) DISTRIBUTED BY (c);
+INSERT INTO agg_by_c_core SELECT g, count(n) FROM agg_t GROUP BY g;
+CREATE TABLE agg_rep_core AS SELECT h, count(*) c FROM agg_t GROUP BY h
+DISTRIBUTED REPLICATED;
+SET tessera.enable = on;
+SELECT line FROM tess_plan('CREATE TABLE agg_by_g AS SELECT g, count(*) c, sum(n) s FROM agg_t GROUP BY g DISTRIBUTED BY (g)') ORDER BY n;
+CREATE TABLE agg_by_g AS SELECT g, count(*) c, sum(n) s FROM agg_t GROUP BY g
+DISTRIBUTED BY (g);
+CREATE TABLE agg_by_c (g int, c bigint) DISTRIBUTED BY (c);
+SELECT line FROM tess_plan('INSERT INTO agg_by_c SELECT g, count(n) FROM agg_t GROUP BY g') ORDER BY n;
+INSERT INTO agg_by_c SELECT g, count(n) FROM agg_t GROUP BY g;
+SELECT line FROM tess_plan('CREATE TABLE agg_rep AS SELECT h, count(*) c FROM agg_t GROUP BY h DISTRIBUTED REPLICATED') ORDER BY n;
+CREATE TABLE agg_rep AS SELECT h, count(*) c FROM agg_t GROUP BY h
+DISTRIBUTED REPLICATED;
+-- Rows in one table and not in the other, segment by segment, read
+-- without Tessera: none.
+SET tessera.enable = off;
+SELECT count(*) AS misplaced FROM (
+	(SELECT gp_segment_id, g, c, s FROM agg_by_g EXCEPT ALL
+	 SELECT gp_segment_id, g, c, s FROM agg_by_g_core) UNION ALL
+	(SELECT gp_segment_id, g, c, s FROM agg_by_g_core EXCEPT ALL
+	 SELECT gp_segment_id, g, c, s FROM agg_by_g)) d;
+SELECT count(*) AS misplaced FROM (
+	(SELECT gp_segment_id, g, c FROM agg_by_c EXCEPT ALL
+	 SELECT gp_segment_id, g, c FROM agg_by_c_core) UNION ALL
+	(SELECT gp_segment_id, g, c FROM agg_by_c_core EXCEPT ALL
+	 SELECT gp_segment_id, g, c FROM agg_by_c)) d;
+-- Each segment joins its rows of agg_t, which hold every h, with its
+-- copy of a replicated table: the rows of each segment's join, by the
+-- segment, differ in none from the core's. A copy that lacks a row,
+-- repeats one or holds a wrong count shows; one more of an h that agg_t
+-- lacks, in the count of the copies' rows.
+SELECT count(*) AS differ FROM (
+	(SELECT a.gp_segment_id, r.h, r.c, count(*) FROM agg_t a JOIN agg_rep r ON a.h = r.h
+	 GROUP BY 1, 2, 3 EXCEPT ALL
+	 SELECT a.gp_segment_id, r.h, r.c, count(*) FROM agg_t a JOIN agg_rep_core r ON a.h = r.h
+	 GROUP BY 1, 2, 3) UNION ALL
+	(SELECT a.gp_segment_id, r.h, r.c, count(*) FROM agg_t a JOIN agg_rep_core r ON a.h = r.h
+	 GROUP BY 1, 2, 3 EXCEPT ALL
+	 SELECT a.gp_segment_id, r.h, r.c, count(*) FROM agg_t a JOIN agg_rep r ON a.h = r.h
+	 GROUP BY 1, 2, 3)) d;
+SELECT count(*) AS rows_in_copies FROM gp_dist_random('agg_rep');

@@ -2,7 +2,7 @@
 # installed and preloaded: `make installcheck` at the root runs them on
 # such a core (docs/greengage.md). The test database gets the extension
 # tessera, so that its installed files are checked too.
-REGRESS = ao_reader orca settings scan
+REGRESS = ao_reader orca settings scan agg
 REGRESS_OPTS = --load-extension=tessera
 
 PG_CONFIG ?= pg_config
