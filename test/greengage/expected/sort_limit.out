@@ -610,6 +610,30 @@ SELECT tess_same_order('SELECT * FROM sl_p ORDER BY v DESC, d, k LIMIT 25');
  25 rows
 (1 row)
 
+-- A set operation the planner does not make one relation of: UNION ALL
+-- of int and bigint. The Motion above the sort finds its keys among the
+-- sort's targets as the set operation's columns, which a node of
+-- Tessera's shows as its first branch's: the sort stays the core's.
+SELECT line FROM tess_plan('SELECT a, k FROM sl_t UNION ALL SELECT b, k FROM sl_rep ORDER BY 1, 2') ORDER BY n;
+                             line                             
+--------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Merge Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".k
+   ->  Sort
+         Sort Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".k
+         ->  Append
+               ->  Subquery Scan on "*SELECT* 1"
+                     ->  Custom Scan (TessHeapScan) on sl_t
+               ->  Result
+                     ->  Custom Scan (TessHeapScan) on sl_rep
+(9 rows)
+
+SELECT tess_same_order('SELECT a, k FROM sl_t UNION ALL SELECT b, k FROM sl_rep ORDER BY 1, 2');
+ tess_same_order 
+-----------------
+ 102000 rows
+(1 row)
+
 -- Spilled past a statement_mem of 3 MB: 300000 rows of 200 bytes, about
 -- 20 MB on each segment, sorted in runs on disk and merged; text under
 -- C, so that the rows shown below are the same under any collation.

@@ -232,7 +232,10 @@ extern void tess_plan_get_info(const CustomScan *scan, TessPlanInfo *result);
  */
 extern Node *tess_plan_setop_columns(Node *node, const Plan *child);
 
-/* Whether node holds a set operation's output column (a Var of varno 0). */
+/*
+ * Whether node holds a set operation's output column (a Var of varno 0,
+ * in the Greenplum family of OUTER_VAR).
+ */
 extern bool tess_plan_has_setop_columns(Node *node);
 
 /*

@@ -202,9 +202,14 @@ make_sort_path(PlannerInfo *root, SortPath *sort)
 		return NULL;
 	foreach_int(place, keys.places)
 		exprs = lappend(exprs, list_nth(target->exprs, place));
-	/* A set operation's constant column would stand for every row's. */
+	/*
+	 * A set operation's constant column would stand for every row's. In the
+	 * Greenplum family the merging Motion above looks its keys up in the
+	 * sort's targets, where the node shows its first branch's expressions:
+	 * the core's sort.
+	 */
 	if (tess_plan_has_setop_columns((Node *) input->pathtarget->exprs) &&
-		tess_path_setop_constant(input))
+		(TESS_MPP || tess_path_setop_constant(input)))
 		return NULL;
 	/* Rows past work_mem go to runs on disk and merge: no gate on the rows. */
 	child = tess_batch_input_path(root, input);
