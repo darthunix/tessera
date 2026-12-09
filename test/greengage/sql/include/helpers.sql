@@ -16,7 +16,8 @@
 -- sort, the head of an InitPlan or a SubPlan, the clauses of a filter or
 -- a join's residual ones, row by row or in batches, and the partitions
 -- pruned at start. With run, the query runs: a node no segment ran says
--- so. Called as SELECT line FROM tess_plan(...) ORDER BY n, on one line,
+-- so, and a node run more than once, as the segment that returned the
+-- most rows ran it, says how many times. Called as SELECT line FROM tess_plan(...) ORDER BY n, on one line,
 -- so that the comparison keeps the lines' order.
 CREATE OR REPLACE FUNCTION tess_plan(query text, run bool DEFAULT false)
 RETURNS TABLE (n int, line text)
@@ -34,7 +35,9 @@ BEGIN
 		IF n = 0 OR plan_line ~ '^\s*->  ' OR plan_line ~ '^\s*(InitPlan|SubPlan) ' OR
 			plan_line ~ '^\s+(Partial Mode|Join Type|Hash Key|Merge Key|Sort Key|Filter|Batch Filter|Join Filter|Batch Join Filter|Subplans Removed):' THEN
 			n := n + 1;
-			line := rtrim(regexp_replace(plan_line, ' \(actual rows=\d+ loops=\d+\)', ''));
+			line := rtrim(regexp_replace(regexp_replace(plan_line,
+				' \(actual rows=\d+ loops=1\)', ''),
+				' \(actual rows=\d+ loops=(\d+)\)', ' (loops=\1)'));
 			RETURN NEXT;
 		END IF;
 	END LOOP;
