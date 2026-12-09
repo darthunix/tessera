@@ -44,7 +44,9 @@
  * into a buffer, copied here into text values of the call's context: the
  * first match from the string's start by the find of today, any other
  * start and count by the find from a start (replace_form), which gives up
- * a string past its own budget of work to the core's function;
+ * a string past its own budget of work to the core's function, as every
+ * call of the crate gives it a string past ASCII of a pattern whose bounds
+ * of a word read an alnum that holds characters past it;
  * regexp_match gets the bounds of the pieces of each row that matched, of
  * which the array is made here as the core makes it, or of which the
  * subscript copies the text of piece n, the array's size checked first in
@@ -89,8 +91,10 @@
  * (regex_cases), and while the core has
  * computed fewer rows of the entry than the setting
  * tessera.regexp_compile_rows says; a string past its own budget of work in
- * the crate, and a string that a whole budget of a call does not finish
- * alone; and a word with a string longer than
+ * the crate, a string that a whole budget of a call does not finish alone,
+ * and a string the crate gives up as it holds a character past ASCII, of a
+ * pattern whose bounds of a word read an alnum that holds characters past
+ * it; and a word with a string longer than
  * the core takes, or, of regexp_replace, the rows of a word from the call
  * whose results bring the word's past one allocation. So the core
  * compiles every pattern first, with the
@@ -761,12 +765,13 @@ class_test(int class, pg_wchar c, pg_locale_t locale)
  * [:<:] and [:>:], the inside of [[:<:]] and [[:>:]], name alnum under a
  * collation of the C character type, ctype_c, where regex_classes probes
  * it over ASCII alone, a turn of the loop "regexp class", and gives it
- * whole. Elsewhere they name nothing yet, as the crate takes a bound only
- * where alnum holds no character past ASCII, so that it refuses the bound
- * with no probe; the other classes a pattern names are probed as for any
- * pattern, alnum among them for a \w beside a bound, which the crate then
- * refuses too. The crate's test of alnum, not this scan, scopes the
- * bounds.
+ * whole. Elsewhere they name nothing yet, so that the crate refuses a
+ * bound alone with no probe of alnum over Unicode; the other classes a
+ * pattern names are probed as for any pattern, alnum among them for a \w,
+ * \W, [:alnum:] or [:word:] beside a bound, as in \y\w+\y, which the
+ * crate then takes, its bound read on ASCII and a string with a character
+ * past ASCII given up where its search would walk it, for the core's
+ * function. The crate's test of alnum, not this scan, scopes the bounds.
  */
 static uint32
 regex_classes_named(const char *pattern, int pattern_len, bool icase, bool ctype_c)
@@ -1509,7 +1514,11 @@ typedef struct CallMasks
 	TessRowMask rest;
 	/* The rows the call did not finish within its budget. */
 	TessRowMask unfinished;
-	/* The rows whose string passed its own budget of work, of the find from a start. */
+	/*
+	 * The rows whose string the crate gave up: past its own budget of work,
+	 * of the find from a start, or, of every call, past ASCII, for a pattern
+	 * whose bounds of a word read an alnum that holds characters past it.
+	 */
 	TessRowMask given_up;
 } CallMasks;
 
@@ -1557,14 +1566,18 @@ typedef TessStatusCode (*RegexCall) (RegexStep *step, CallWord *word, uint64 row
  * first string before any other, so a call of it that finished none of
  * its strings and gave none up spent its whole budget on its first
  * string alone, which goes to the core's function with no call over it
- * alone; and the rows it gives up, past their own budget of work, go
- * there too, each counted as given up. *out gets the rows whose result is
- * not NULL, or that a filter keeps, and *rest the rows whose string the
- * crate leaves, compressed or external, whose results are not made. A
- * word with a string longer than the core takes is computed by the core's
- * function, with no call, and so are a replacement's rows from the call
- * whose results would bring the word's past one allocation on, the rows
- * of its earlier calls kept: neither keeps a count.
+ * alone. The rows every call gives up, in the mask given_up, go there
+ * too, each counted as given up: past their own budget of work, of the
+ * find from a start, and past ASCII, of a pattern whose bounds of a word
+ * read an alnum that holds characters past it, as \y\w+\y does under a
+ * collation of Unicode's classes. They lie before the call's first row
+ * not finished, so a row is given up once. *out gets the rows whose
+ * result is not NULL, or that a filter keeps, and *rest the rows whose
+ * string the crate leaves, compressed or external, whose results are not
+ * made. A word with a string longer than the core takes is computed by
+ * the core's function, with no call, and so are a replacement's rows from
+ * the call whose results would bring the word's past one allocation on,
+ * the rows of its earlier calls kept: neither keeps a count.
  */
 static TessStatusCode
 crate_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, int base,
@@ -1597,7 +1610,6 @@ crate_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, i
 		bool		to_core = false;
 
 		tess_loop_turn("regexp word");
-		/* Only the find from a start sets it. */
 		masks->given_up.bits[word] = 0;
 		code = call(step, &w, rows, &done, out, &to_core);
 		if (code != TESS_OK)
@@ -1615,7 +1627,7 @@ crate_word(RegexStep *step, const TessTextArg *arg, uint64 selected, int word, i
 		todo = (todo & ~rows) | unfinished;
 		if (given != 0)
 		{
-			/* Past their own budget, which no budget of a call changes. */
+			/* Past their own budget or ASCII, past any budget of a call. */
 			*out |= core_word(step, arg, given, word, base, &computed);
 			regex_counts[REGEX_GIVEN_UP] += pg_popcount64(given);
 		}
@@ -1732,8 +1744,8 @@ step_rows(RegexStep *step, RegexCall each)
  * length it found, a pair over the rows of the call: the find and the write
  * of today, or, step->from, the find from a start and its write, given the
  * step's start and count and the word's scratch area, which the find leaves
- * set as the write needs it, the rows the find gave up in the word's mask
- * given_up for crate_word to give the core's function; each result made a
+ * set as the write needs it, the rows either find gave up in the word's
+ * mask given_up for crate_word to give the core's function; each result made a
  * text value into the call's values after a turn of the loop "regexp
  * results". A find that answered no row has no write. The buffer is
  * zeroed, as the entry point reads only initialized bytes, and freed after
@@ -1768,7 +1780,7 @@ replace_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *ou
 	else
 		code = tess_text_regexp_find(regex, w->arg, &masks->rows, w->word, w->scratch, w->nscratch,
 									 step->budget, &length, &masks->out, &masks->rest,
-									 &masks->unfinished, call->status);
+									 &masks->unfinished, &masks->given_up, call->status);
 	if (code != TESS_OK)
 		return code;
 	*done = masks->out.bits[w->word] & ~(masks->rest.bits[w->word] |
@@ -2075,11 +2087,14 @@ match_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out,
 	masks->rows.bits[w->word] = rows;
 	code = tess_text_regexp_match(step->entry->regex, w->arg, &masks->rows, w->word, w->scratch,
 								  w->nscratch, step->budget, step->bounds, REGEXP_BOUNDS, &pieces,
-								  &masks->out, &masks->rest, &masks->unfinished, call->status);
+								  &masks->out, &masks->rest, &masks->unfinished, &masks->given_up,
+								  call->status);
 	if (code != TESS_OK)
 		return code;
 	Assert(pieces >= 1 && pieces <= REGEXP_PIECES);
-	*done = rows & w->in_place & ~masks->unfinished.bits[w->word];
+	/* The rows given up are crate_word's to give the core's function. */
+	*done = rows & w->in_place & ~(masks->unfinished.bits[w->word] |
+									masks->given_up.bits[w->word]);
 	matched = masks->out.bits[w->word];
 	fits = array_fits(w->longest, pieces);
 	if (step->subscript && !fits)
@@ -2198,10 +2213,13 @@ filter_call(RegexStep *step, CallWord *w, uint64 rows, uint64 *done, uint64 *out
 								   funcid == F_TEXTREGEXNE || funcid == F_BPCHARREGEXNE ||
 								   funcid == F_TEXTICREGEXNE || funcid == F_BPCHARICREGEXNE,
 								   &masks->rows, w->word, w->scratch, w->nscratch, step->budget,
-								   &masks->rest, &masks->unfinished, step->call->status);
+								   &masks->rest, &masks->unfinished, &masks->given_up,
+								   step->call->status);
 	if (code != TESS_OK)
 		return code;
-	*done = rows & w->in_place & ~masks->unfinished.bits[w->word];
+	/* The rows given up are crate_word's to give the core's function. */
+	*done = rows & w->in_place & ~(masks->unfinished.bits[w->word] |
+									masks->given_up.bits[w->word]);
 	kept = masks->rows.bits[w->word];
 	*out |= kept;
 	regex_counts[REGEX_CRATE_ROWS] += pg_popcount64(*done);

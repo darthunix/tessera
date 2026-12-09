@@ -311,7 +311,9 @@ fn every(regex: &Regex, haystacks: &[&[u8]], start: usize, budget: &mut u64) -> 
         let mut matches = regex.matches(hay, start, &mut scratch, budget);
         loop {
             match quiet(|| matches.next_match()) {
-                Ok(Some(answer)) => assert!(answer.matched(), "a match given is a match"),
+                Ok(Some(answer)) => {
+                    assert_eq!(answer.matched(), Ok(true), "a match given is a match")
+                }
                 Ok(None) => break,
                 Err(error) => {
                     errors.push(error);
@@ -475,6 +477,85 @@ fn a_long_batch_takes_no_memory() {
         let mut answers = vec![Captures::default(); haystacks.len()];
         quiet(|| regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX }))
             .unwrap();
+    }
+}
+
+/// Strings given up past ASCII take no memory: patterns with the bounds
+/// of a word by the classes of `C` but an `alnum` that holds `é`, over a
+/// batch of strings of ASCII, strings with `é` that a search walks and is
+/// given up, and bytes past ASCII that are no UTF-8, by the first match,
+/// from a start, one string alone, every match and its replacement, and
+/// the sizing and the write of the answers, which fail on an answer given
+/// up and succeed on those kept.
+#[test]
+fn strings_given_up_take_no_memory() {
+    let mut c = c_classes();
+    c[0].1.push(('é', 'é'));
+    let classes = c.iter().fold(Classes::new(), |classes, (class, ranges)| {
+        classes.with(*class, ranges).unwrap()
+    });
+    let haystacks: [&[u8]; 4] = [
+        b"an example.",
+        "\u{e9} example wx".as_bytes(),
+        &[0xff; 20],
+        b"wx",
+    ];
+    let patterns = [r"\yexample\y", r"(\w+)\M", r"[[:<:]]w\Y"];
+    for pattern in patterns {
+        for without_groups in [false, true] {
+            let options = Options::new()
+                .without_groups(without_groups)
+                .classes(classes);
+            let regex = Regex::with_options(pattern, options).unwrap();
+            let mut scratch = vec![u64::MAX; Regex::scratch_words(100)];
+            let mut answers = [Captures::default(); 4];
+            let found = quiet(|| {
+                regex.find_batch(&haystacks, &mut scratch, &mut answers, &mut { u64::MAX })
+            });
+            assert_eq!(found, Ok(4));
+            assert_eq!(answers[1].matched(), Err(CallError::GaveUp), "{pattern:?}");
+            let alone = quiet(|| regex.find(haystacks[1], &mut scratch, &mut { u64::MAX }));
+            assert_eq!(alone, Err(CallError::GaveUp));
+            let mut from = [Captures::default(); 4];
+            let found = quiet(|| {
+                regex.find_batch_from(&haystacks, 1, &mut scratch, &mut from, &mut { u64::MAX })
+            });
+            assert_eq!(found, Ok(4));
+            let errors = every(&regex, &haystacks, 0, &mut { u64::MAX });
+            assert!(errors.contains(&CallError::GaveUp), "{pattern:?}");
+            let replacement = Replacement::new(r"[\1\&\\x]");
+            for &hay in &haystacks {
+                let mut budget = u64::MAX;
+                let replaced = quiet(|| {
+                    replacement.replace_every(&regex, hay, 0, &mut scratch, &mut budget, |_| {})
+                });
+                assert!(replaced.is_ok() || replaced == Err(CallError::GaveUp));
+            }
+            let sized = quiet(|| replacement.length(&haystacks, &answers, &mut { u64::MAX }));
+            assert_eq!(sized, Err(CallError::GaveUp));
+            let mut buffer = [0; 64];
+            let mut ends = [0; 4];
+            let written = quiet(|| {
+                replacement.write(&haystacks, &answers, 0, &mut buffer, &mut ends, &mut {
+                    u64::MAX
+                })
+            });
+            assert_eq!(written, Err(CallError::GaveUp));
+            let (kept, answers): (Vec<&[u8]>, Vec<Captures>) = haystacks
+                .iter()
+                .zip(answers)
+                .filter(|(_, answer)| answer.matched().is_ok())
+                .unzip();
+            assert!(kept.contains(&haystacks[0]), "{pattern:?}");
+            let (length, _) =
+                quiet(|| replacement.length(&kept, &answers, &mut { u64::MAX })).unwrap();
+            quiet(|| {
+                replacement.write(&kept, &answers, length, &mut buffer, &mut ends, &mut {
+                    u64::MAX
+                })
+            })
+            .unwrap();
+        }
     }
 }
 

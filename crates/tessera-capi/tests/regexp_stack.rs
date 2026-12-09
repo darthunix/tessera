@@ -140,6 +140,7 @@ fn compile_and_call(
                 usize::MAX,
                 &mut mask(&mut a),
                 &mut mask(&mut b),
+                &mut mask(&mut c),
                 &raw mut status,
             );
             ok(code, &status);
@@ -158,6 +159,7 @@ fn compile_and_call(
                 &mut mask(&mut a),
                 &mut mask(&mut b),
                 &mut mask(&mut c),
+                &mut mask(&mut d),
                 &raw mut status,
             );
             ok(code, &status);
@@ -190,6 +192,7 @@ fn compile_and_call(
                 &mut mask(&mut a),
                 &mut mask(&mut b),
                 &mut mask(&mut c),
+                &mut mask(&mut d),
                 &raw mut status,
             );
             ok(code, &status);

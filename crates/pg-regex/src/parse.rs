@@ -254,6 +254,10 @@ pub(crate) struct Parsed {
     pub(crate) end: bool,
     /// The groups that capture.
     pub(crate) groups: u32,
+    /// Whether a bound of a word reads an `alnum` that holds characters
+    /// past ASCII, which the automata cannot read: a string with a byte
+    /// past ASCII is given up where its search would walk it.
+    pub(crate) past_ascii: bool,
 }
 
 /// The alternation being read at one level of parentheses.
@@ -291,6 +295,8 @@ struct Parser<'a> {
     ranges: usize,
     /// Whether a class was named, by an escape or a name.
     named: bool,
+    /// Whether a bound of a word read an `alnum` past ASCII.
+    past_ascii: bool,
 }
 
 fn form(place: usize, reason: &'static str) -> Refusal {
@@ -349,6 +355,7 @@ pub(crate) fn parse_unmeasured(
         classes: options.classes,
         ranges: 0,
         named: false,
+        past_ascii: false,
     };
     let node = parser.alternation()?;
     if parser.peek()?.is_some() {
@@ -364,6 +371,7 @@ pub(crate) fn parse_unmeasured(
         start,
         end,
         groups: parser.groups,
+        past_ascii: parser.past_ascii,
     };
     Ok((parsed, parser.named))
 }
@@ -651,9 +659,9 @@ impl Parser<'_> {
     }
 
     /// The constraint `constraint` met at `place`: a bound of a word only
-    /// where its characters are the letters and the digits of ASCII
+    /// where its characters of ASCII are the letters and the digits
     /// ([`words_of_ascii`](Parser::words_of_ascii)).
-    fn constraint(&self, place: usize, constraint: Constraint) -> Result<Node, Refusal> {
+    fn constraint(&mut self, place: usize, constraint: Constraint) -> Result<Node, Refusal> {
         if !matches!(constraint, Constraint::Start | Constraint::End) {
             self.words_of_ascii(place)?;
         }
@@ -661,13 +669,15 @@ impl Parser<'_> {
     }
 
     /// Refuses a bound of a word met at `place` unless the class `alnum`
-    /// given is the letters and the digits of ASCII. PostgreSQL's
-    /// characters of a word are `alnum` and `_`, and the automata's bytes
-    /// of a word ASCII's letters, digits and `_`, every byte past ASCII
-    /// none, so the two agree where `alnum` holds no other character. The
-    /// characters of ASCII are compared as characters, not as the ranges
-    /// given, so `0-4` and `5-9` are the digits.
-    fn words_of_ascii(&self, place: usize) -> Result<(), Refusal> {
+    /// given holds among the characters of ASCII the letters and the
+    /// digits and no other. PostgreSQL's characters of a word are `alnum`
+    /// and `_`, and the automata's bytes of a word ASCII's letters, digits
+    /// and `_`, every byte past ASCII none, so the two agree on every
+    /// string of ASCII; where `alnum` holds characters past ASCII too, the
+    /// pattern gives up a string with a byte past ASCII where its search
+    /// would walk it. The characters of ASCII are compared as characters,
+    /// not as the ranges given, so `0-4` and `5-9` are the digits.
+    fn words_of_ascii(&mut self, place: usize) -> Result<(), Refusal> {
         let alnum = self
             .classes
             .of(Class::Alnum)
@@ -682,12 +692,7 @@ impl Parser<'_> {
                 "a bound of a word whose characters of ASCII are not the letters and digits",
             ));
         }
-        if alnum.last().is_some_and(|&(_, last)| !last.is_ascii()) {
-            return Err(form(
-                place,
-                "a bound of a word whose characters go past ASCII",
-            ));
-        }
+        self.past_ascii |= alnum.last().is_some_and(|&(_, last)| !last.is_ascii());
         Ok(())
     }
 

@@ -1416,8 +1416,13 @@ DROP TABLE types_re_anchors;
 -- regexp_replace without flags and with g, gi and a start of 2, by
 -- \yphoto\y, \m[a-z]+\M, [[:<:]]w, \Y, \y\w+\y and \yab, under "C", "POSIX" and
 -- ucs_basic, of the C character type, where the crate takes a bound: its
--- count of rows grows over each query. Then \yab from the second
--- character of ab ab and of abab under "C" by the crate, ab X and abab.
+-- count of rows grows over each query. Then \y\w+\y under pg_c_utf8 and
+-- "und-x-icu", whose alnum, given whole for \w, goes past ASCII: the crate
+-- computes the rows of ASCII alone and gives up those with a character
+-- past ASCII, as éphotoé and Été photo, to the core's function; its count
+-- of rows grows over each query under pg_c_utf8, the same on every machine
+-- and release. Then \yab from the second character of ab ab and of abab
+-- under "C" by the crate, ab X and abab.
 CREATE TABLE types_re_bounds AS
 SELECT id, CASE WHEN id % 11 = 3
                 THEN (ARRAY['a photo', 'photos', 'photo_1', 'éphotoé', '2photo', 'photo.', 'ab ab',
@@ -1441,6 +1446,19 @@ LANGUAGE sql AS $f$ SELECT ARRAY[
     $q$SELECT regexp_replace(u COLLATE %1$s, '\yPHOTO\y', '#', 'gi') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
     $q$SELECT regexp_replace(u COLLATE %1$s, '\yab', 'X', 2, 0) AS k, count(*) FROM types_re_bounds GROUP BY 1$q$] $f$;
 SELECT types_ci_same(ARRAY['"C"', '"POSIX"', 'ucs_basic'], types_bound_queries(), true);
+CREATE FUNCTION types_word_queries() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT id FROM types_re_bounds WHERE u COLLATE %1$s ~ '\y\w+\y'$q$,
+    $q$SELECT id FROM types_re_bounds WHERE u COLLATE %1$s !~ '\y\w+\y'$q$,
+    $q$SELECT id FROM types_re_bounds WHERE regexp_like(u COLLATE %1$s, '\y\w+\y')$q$,
+    $q$SELECT regexp_match(u COLLATE %1$s, '\y(\w+)\y') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT (regexp_match(u COLLATE %1$s, '\y(\w+)\y'))[1] AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT substring(u COLLATE %1$s FROM '\y\w+\y') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\y\w+\y', '<\&>') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\y\w+\y', '<\&>', 'g') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$] $f$;
+SELECT types_ci_same(ARRAY['pg_c_utf8'], types_word_queries(), true);
+SELECT types_ci_same(ARRAY['"und-x-icu"'], types_word_queries(), false);
+DROP FUNCTION types_word_queries();
 SELECT regexp_crate_rows() AS crate_before \gset
 SELECT DISTINCT u, regexp_replace(u COLLATE "C", '\yab', 'X', 2, 0) AS replaced FROM types_re_bounds WHERE u IN ('ab ab', 'abab') ORDER BY 1;
 SELECT regexp_crate_rows() > :crate_before AS crate_computed;

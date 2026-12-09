@@ -9,7 +9,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pg_regex::{Captures, Cases, Class, Classes, Options, RefusalKind, Regex, Replacement};
+use pg_regex::{
+    CallError, Captures, Cases, Class, Classes, Options, RefusalKind, Regex, Replacement,
+};
 
 #[path = "support/corpus.rs"]
 mod reader;
@@ -29,13 +31,18 @@ fn pieces(regex: &Regex, captures: &Captures) -> Vec<Option<(usize, usize)>> {
     pieces
 }
 
-/// The crate's answer as the corpus writes it.
+/// What the crate gives for a string it gives up, in place of an answer
+/// of the corpus.
+const GIVEN_UP: &str = "given up";
+
+/// The crate's answer as the corpus writes it, or [`GIVEN_UP`].
 fn found(regex: &Regex, text: &str) -> String {
     let mut scratch = vec![0; Regex::scratch_words(text.len())];
-    let captures: Captures = regex
-        .find(text.as_bytes(), &mut scratch, &mut { u64::MAX })
-        .expect("a scratch area of the string's size");
-    if !captures.matched() {
+    let captures: Captures = match regex.find(text.as_bytes(), &mut scratch, &mut { u64::MAX }) {
+        Err(CallError::GaveUp) => return GIVEN_UP.into(),
+        found => found.expect("a scratch area of the string's size"),
+    };
+    if captures.matched() != Ok(true) {
         return answer(None);
     }
     answer(Some(&pieces(regex, &captures)))
@@ -55,20 +62,22 @@ fn every(regex: &Regex, text: &str, start: usize) -> String {
 }
 
 /// The string the crate gives with every match from the character
-/// `start`, 0 the first, replaced.
+/// `start`, 0 the first, replaced, or [`GIVEN_UP`].
 fn replaced_every(regex: &Regex, replacement: &str, text: &str, start: usize) -> String {
     let mut scratch = vec![0; Regex::scratch_words(text.len())];
     let mut out = Vec::new();
-    Replacement::new(replacement)
-        .replace_every(
-            regex,
-            text.as_bytes(),
-            start,
-            &mut scratch,
-            &mut { u64::MAX },
-            |piece| out.extend_from_slice(piece),
-        )
-        .expect("within the budgets");
+    let replaced = Replacement::new(replacement).replace_every(
+        regex,
+        text.as_bytes(),
+        start,
+        &mut scratch,
+        &mut { u64::MAX },
+        |piece| out.extend_from_slice(piece),
+    );
+    if replaced == Err(CallError::GaveUp) {
+        return GIVEN_UP.into();
+    }
+    replaced.expect("within the budgets");
     String::from_utf8(out).expect("UTF-8 from UTF-8")
 }
 
@@ -92,12 +101,8 @@ fn first_from(regex: &Regex, pattern: &str, cases: &[(&String, usize)], expected
             regex.find_batch_from(&texts, start, &mut scratch, &mut answers, &mut { u64::MAX });
         assert_eq!(answered, Ok(texts.len()), "{pattern:?} from {start}");
         for ((text, captures), first) in texts.iter().zip(&answers).zip(firsts) {
-            let found = answer(
-                captures
-                    .matched()
-                    .then(|| pieces(regex, captures))
-                    .as_deref(),
-            );
+            let matched = captures.matched().expect("no string given up");
+            let found = answer(matched.then(|| pieces(regex, captures)).as_deref());
             assert_eq!(found, first, "{pattern:?} on {text:?} from {start}");
         }
     }
@@ -756,29 +761,44 @@ fn hand_classes(
         with
     };
     let (regex, test) = both(&pattern, options);
+    // A pattern with a bound of a word, whose `alnum` goes past ASCII,
+    // may give up a string with a byte past ASCII; the crate's every other
+    // answer is the core's.
+    let bounded = [r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]"]
+        .iter()
+        .any(|bound| pattern.contains(bound));
+    let past = classes[collation][0]
+        .last()
+        .is_some_and(|&(_, last)| !last.is_ascii());
+    let judged = |found: String, text: &str, expected: &str| {
+        if found == GIVEN_UP && bounded && past && !text.is_ascii() {
+            expected.to_string()
+        } else {
+            found
+        }
+    };
     match (kind, rest) {
         ("match", [text, expected]) => {
             let (text, at) = (
                 unescape(text),
                 format!("{pattern:?} on {text:?} under {collation}"),
             );
-            assert_eq!(found(&regex, &text), *expected, "{at}");
-            assert_eq!(found(&test, &text), the_match(expected), "{at}");
+            let matched = the_match(expected);
+            assert_eq!(
+                judged(found(&regex, &text), &text, expected),
+                *expected,
+                "{at}"
+            );
+            assert_eq!(judged(found(&test, &text), &text, matched), matched, "{at}");
         }
         ("replace", [text, replacement, expected]) => {
             let (text, replacement) = (unescape(text), unescape(replacement));
             let at = format!("{pattern:?} {replacement:?} on {text:?} under {collation}");
             let expected = unescape(expected);
-            assert_eq!(
-                replaced_every(&regex, &replacement, &text, 0),
-                expected,
-                "{at}"
-            );
-            assert_eq!(
-                replaced_every(&test, &replacement, &text, 0),
-                expected,
-                "{at}"
-            );
+            for regex in [&regex, &test] {
+                let replaced = replaced_every(regex, &replacement, &text, 0);
+                assert_eq!(judged(replaced, &text, &expected), expected, "{at}");
+            }
         }
         other => panic!("a bad line {other:?}"),
     }
@@ -948,13 +968,14 @@ fn the_list_written_by_hand() {
     // classes among the list's characters; 149 strings of the patterns
     // with regard to case, and 28 of `upper` and `lower` without it, each
     // matched once and replaced twice, and under `C` 56 and 19 more of the
-    // bounds of a word; and the ten refused.
+    // bounds of a word, under the others 33 more of the bounds past ASCII;
+    // and the ten refused.
     let mut each = HashMap::new();
     for (collation, ranges, bounds) in [
         ("C", 16, (56, 19)),
-        ("pg_c_utf8", 118, (0, 0)),
-        ("pg_unicode_fast", 130, (0, 0)),
-        ("und-x-icu", 124, (0, 0)),
+        ("pg_c_utf8", 118, (33, 0)),
+        ("pg_unicode_fast", 130, (33, 0)),
+        ("und-x-icu", 124, (33, 0)),
     ] {
         let (cased, insensitive) = (149 + bounds.0, 28 + bounds.1);
         for (kind, count) in [

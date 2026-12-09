@@ -301,12 +301,17 @@ extern void tess_regex_free(TessRegex *regex);
  * to 64 * word + 63, put into regex within budget steps of the crate, and
  * the bytes of their results into *length, measured within the same
  * budget. Word `word` of non_nulls gets the selected rows without NULL,
- * that of rest those of them whose string is not in place, and that of
+ * that of rest those of them whose string is not in place, that of
  * unfinished the rows whose strings the budget did not let the call answer
  * and measure, the strings from the first such on, whose results are not
- * counted; the other words of the three masks are left as they were. The
- * rows the call answered, in non_nulls but in neither rest nor
- * unfinished, are those tess_text_regexp_write then writes. The call does
+ * counted, and that of given_up the rows whose string the crate gave up,
+ * as it holds a byte past ASCII that a bound of a word cannot read, all
+ * before the first row not finished, whose results are not counted
+ * either; the other words of the four masks are left as they were. The
+ * answers kept, of the strings answered and not given up, are packed in
+ * regex in the order of their rows. The rows the call answered, in
+ * non_nulls but in none of rest, unfinished and given_up, are those
+ * tess_text_regexp_write then writes. The call does
  * at most budget steps and one unit of the crate's work: a unit is at most
  * one more step than the longest string has bytes, or the replacement's
  * longest run of text. scratch holds scratch_words words, written before
@@ -326,6 +331,7 @@ extern TessStatusCode tess_text_regexp_find(TessRegex *regex,
 											TessRowMask *non_nulls,
 											TessRowMask *rest,
 											TessRowMask *unfinished,
+											TessRowMask *given_up,
 											TessStatus *status);
 
 /*
@@ -338,7 +344,9 @@ extern TessStatusCode tess_text_regexp_find(TessRegex *regex,
  * written before the call to any value, must hold: the call checks it
  * before it writes a byte, and each piece against the buffer as it copies
  * it. Given the find's rows, length and budget, the write takes the steps
- * the find's sizing took, and so writes every row. A buffer shorter than
+ * the find's sizing took, and so writes every row: the k-th of the rows
+ * is the k-th answered and not given up, whose answer the find packed
+ * k-th. A buffer shorter than
  * length, or a word past the mask, fails the call, which then writes
  * nothing; other rows, another length or a smaller budget may fail it
  * after a part of the results is written, the buffer then undefined, but
@@ -371,12 +379,13 @@ extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
  * for any other n each string is searched and sized in turn. For
  * n of 1 or more the answers of the strings answered are kept in regex;
  * for 0 each string's length is counted by replacing every match, which
- * the write does again. Word
- * `word` of given_up gets the rows whose string passed its own budget of
- * work in the crate, which no budget of a call finishes; their results
- * are not counted, nor those of the rows in unfinished, and neither are
- * kept for the write. The rows the call answered, in non_nulls but in
- * none of rest, unfinished and given_up, are those
+ * the write does again. Word `word` of given_up gets the rows whose
+ * string the crate gave up, past its own budget of work or past ASCII,
+ * which no budget of a call finishes, all before the first row not
+ * finished; their results are not counted, nor those of the rows in
+ * unfinished, and neither are kept for the write, the answers kept
+ * packed in the order of their rows. The rows the call answered, in
+ * non_nulls but in none of rest, unfinished and given_up, are those
  * tess_text_regexp_write_from then writes. scratch as for
  * tess_text_regexp_find; a shorter scratch, or a word past the mask,
  * fails the call, which then writes nothing. A call that succeeds takes
@@ -437,10 +446,12 @@ extern TessStatusCode tess_text_regexp_write_from(const TessRegex *regex,
  * tess_regex_compile_filter, or, negate, holds none, found within budget
  * steps of the crate as tess_text_regexp_find bounds its search: a row
  * with NULL leaves, a row whose string is not in place leaves and is set
- * in word `word` of rest, and a row whose string the budget did not let
- * the call answer, the strings from the first such on, leaves and is set
- * in word `word` of unfinished; the other words of the three masks are
- * left as they were. scratch as for tess_text_regexp_find; a shorter
+ * in word `word` of rest, a row whose string the budget did not let the
+ * call answer, the strings from the first such on, leaves and is set in
+ * word `word` of unfinished, and a row whose string the crate gave up
+ * past ASCII, before the first row not finished, leaves and is set in
+ * word `word` of given_up; the other words of the four masks are left as
+ * they were. scratch as for tess_text_regexp_find; a shorter
  * scratch, or a word past the mask, fails the call, which then writes
  * nothing. The answers are put into regex. A call that succeeds takes no
  * memory.
@@ -455,6 +466,7 @@ extern TessStatusCode tess_text_regexp_filter(TessRegex *regex,
 											  Size budget,
 											  TessRowMask *rest,
 											  TessRowMask *unfinished,
+											  TessRowMask *given_up,
 											  TessStatus *status);
 
 /*
@@ -463,10 +475,12 @@ extern TessStatusCode tess_text_regexp_filter(TessRegex *regex,
  * within budget steps of the crate as tess_text_regexp_find bounds its
  * search: *pieces gets the pattern's pieces, p, its groups or 1 without
  * groups. Word `word` of matched gets the selected rows whose string
- * holds a match, that of rest those whose string is not in place, and
- * that of unfinished those whose string the budget did not let the call
- * answer, the strings from the first such on, which are not in matched;
- * the other words of the three masks are left as they were. The bounds
+ * holds a match, that of rest those whose string is not in place, that of
+ * unfinished those whose string the budget did not let the call answer,
+ * the strings from the first such on, and that of given_up those whose
+ * string the crate gave up past ASCII, before the first row not finished,
+ * neither of the last two in matched nor with bounds written; the other
+ * words of the four masks are left as they were. The bounds
  * of the pieces of each row that matched go to bounds, of bounds_len
  * slots, at least 128 * p, as the spec of regexp-functions draws them:
  * for the row at place i of the word, the start of piece k, in bytes of
@@ -491,6 +505,7 @@ extern TessStatusCode tess_text_regexp_match(TessRegex *regex,
 											 TessRowMask *matched,
 											 TessRowMask *rest,
 											 TessRowMask *unfinished,
+											 TessRowMask *given_up,
 											 TessStatus *status);
 
 #endif							/* TESSERA_TEXT_H */

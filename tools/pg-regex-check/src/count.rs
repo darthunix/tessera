@@ -228,30 +228,31 @@ fn regex(pattern: &str, options: Options<'_>) -> Result<Regex> {
 type Part<'a> = Vec<&'a [u8]>;
 
 /// The strings divided by the answer of `find_batch` over them in
-/// batches as the count takes them: those it finds a match in, and the
-/// others, each part in the order of `haystacks`.
+/// batches as the count takes them: those it finds a match in, the others
+/// it answers, and those it gives up, each part in the order of
+/// `haystacks`.
 fn split<'a>(
     regex: &Regex,
     haystacks: &[&'a [u8]],
     started: Instant,
-) -> Result<(Part<'a>, Part<'a>)> {
+) -> Result<(Part<'a>, Part<'a>, Part<'a>)> {
     let longest = haystacks.iter().map(|hay| hay.len()).max().unwrap_or(0);
     let mut scratch = vec![0; Regex::scratch_words(longest)];
     let mut answers = [Captures::default(); BATCH];
-    let (mut matching, mut others) = (Vec::new(), Vec::new());
+    let (mut matching, mut others, mut given_up) = (Vec::new(), Vec::new(), Vec::new());
     for chunk in haystacks.chunks(BATCH) {
         let answers = &mut answers[..chunk.len()];
         regex.find_batch(chunk, &mut scratch, answers, &mut { u64::MAX })?;
         for (&hay, answer) in chunk.iter().zip(answers.iter()) {
-            if answer.matched() {
-                matching.push(hay);
-            } else {
-                others.push(hay);
+            match answer.matched() {
+                Ok(true) => matching.push(hay),
+                Ok(false) => others.push(hay),
+                Err(_) => given_up.push(hay),
             }
         }
         within(started)?;
     }
-    Ok((matching, others))
+    Ok((matching, others, given_up))
 }
 
 /// The median of `values`, which is not empty.
@@ -385,8 +386,12 @@ struct Tally {
     calls: usize,
     /// The most calls over one batch.
     most: usize,
-    /// The strings given up past their own budget.
+    /// The strings every match gave up, past their own budget or past
+    /// ASCII, which its one error tells no further.
     past_own: usize,
+    /// The strings the first match gave up past ASCII, as a first match
+    /// never passes its own budget.
+    past_ascii: usize,
     /// The strings given up as a whole budget of a call did not finish
     /// them alone.
     past_call: usize,
@@ -398,14 +403,16 @@ impl Tally {
         self.calls += other.calls;
         self.most = self.most.max(other.most);
         self.past_own += other.past_own;
+        self.past_ascii += other.past_ascii;
         self.past_call += other.past_call;
     }
 
     fn line(&self) -> String {
         format!(
-            "  given up {} strings, {} past their own budget and {} past a call's; {} calls over {} batches of {BATCH}, {} at most a batch",
-            self.past_own + self.past_call,
+            "  given up {} strings, {} past their own budget or past ASCII by every match, {} past ASCII by the first and {} past a call's; {} calls over {} batches of {BATCH}, {} at most a batch",
+            self.past_own + self.past_ascii + self.past_call,
             self.past_own,
+            self.past_ascii,
             self.past_call,
             self.calls,
             self.batches,
@@ -484,7 +491,8 @@ impl Meter for Steps {
 /// `kernels/regexp.c`. Each call takes `budget` anew, none without it, for
 /// its search and again for its write, and the next call begins at the
 /// first string it did not finish. A string is given up past its own
-/// budget, or where a whole budget does not finish it alone. The find of
+/// budget, past ASCII, or where a whole budget does not finish it alone.
+/// The find of
 /// today, of a filter or of the first match from the first character,
 /// searches a call's strings before it sizes any: once a call of it has
 /// finished none of its strings, every later call of the batch is over
@@ -513,8 +521,8 @@ fn calls(
         tally.calls += 1;
         let finished = match (form.every, form.start) {
             (true, _) => every(meter, form, call, room, budget, &mut tally)?,
-            (false, 0) => first(meter, form, call, room, budget)?,
-            (false, _) => first_from(meter, form, call, room, budget)?,
+            (false, 0) => first(meter, form, call, room, budget, &mut tally)?,
+            (false, _) => first_from(meter, form, call, room, budget, &mut tally)?,
         };
         if finished > 0 {
             from += finished;
@@ -531,15 +539,40 @@ fn calls(
     Ok(tally)
 }
 
+/// The answers of `strings[..answered]` kept, packed with their strings
+/// and their places as the C entry points pack them: the answers given up
+/// and their strings left out, the k-th answer kept that of the k-th
+/// string answered and not given up. The count kept, the strings given up
+/// and the place of each string kept.
+fn packed(
+    strings: &mut [&[u8]],
+    answers: &mut [Captures],
+    answered: usize,
+) -> (usize, usize, [usize; BATCH]) {
+    let (mut kept, mut places) = (0, [0; BATCH]);
+    for index in 0..answered {
+        if answers[index].matched().is_ok() {
+            strings[kept] = strings[index];
+            answers[kept] = answers[index];
+            places[kept] = index;
+            kept += 1;
+        }
+    }
+    (kept, answered - kept, places)
+}
+
 /// One call of the first match over `call`: `find_batch` and `length`
-/// within `budget`, then `write` within a new one, over the strings
-/// sized; the count of those strings, from the first.
+/// within `budget`, the answers kept packed before the sizing, then
+/// `write` within a new one, over the strings sized; the count of the
+/// strings finished or given up, from the first, those given up before
+/// the first string not finished counted past ASCII.
 fn first(
     meter: &mut impl Meter,
     form: &Form,
     call: &[&[u8]],
     room: &mut Room,
     budget: u64,
+    tally: &mut Tally,
 ) -> Result<usize> {
     let Room {
         scratch,
@@ -552,11 +585,15 @@ fn first(
     let answered = meter.block(false, || {
         Ok(form.regex.find_batch(call, scratch, answers, &mut left)?)
     })?;
+    let mut strings = [&b""[..]; BATCH];
+    strings[..call.len()].copy_from_slice(call);
+    let (kept, given_up, places) = packed(&mut strings, answers, answered);
     let Some(replacing) = form.replacing else {
+        tally.past_ascii += given_up;
         return Ok(answered);
     };
-    let (strings, answers) = (&call[..answered], &answers[..answered]);
-    meter.block(true, || {
+    let (strings, answers) = (&strings[..kept], &answers[..kept]);
+    let sized = meter.block(true, || {
         let (length, sized) = replacing.length(strings, answers, &mut left)?;
         // Grown in the calls made before the counted ones.
         if buffer.len() < length {
@@ -571,21 +608,34 @@ fn first(
             &mut { budget },
         )?;
         Ok(sized)
-    })
+    })?;
+    // The strings up to the first kept and not sized, else all answered;
+    // those given up among them.
+    let done = if sized < kept {
+        places[sized]
+    } else {
+        answered
+    };
+    tally.past_ascii += done - places[..sized].len();
+    Ok(done)
 }
 
 /// One call of the first match from the form's character past the first
 /// over `call`, as Tessera makes it: the strings in parts of 1, 1, 2, 4
 /// and on, each as many as those before it, each searched by
-/// `find_batch_from` and then sized by `length`, within `budget`, until
-/// a part is not finished; and `write` within a new one, over the strings
-/// sized; the count of those strings, from the first.
+/// `find_batch_from` after the answers kept of the parts before it, its
+/// answers kept packed, and then sized by `length`, within `budget`,
+/// until a part is not finished; and `write` within a new one, over the
+/// strings sized; the count of the strings finished or given up, from the
+/// first, those given up before the first string not finished counted
+/// past ASCII.
 fn first_from(
     meter: &mut impl Meter,
     form: &Form,
     call: &[&[u8]],
     room: &mut Room,
     budget: u64,
+    tally: &mut Tally,
 ) -> Result<usize> {
     let Some(replacing) = form.replacing else {
         bail!("the first match from a start is counted with a replacement");
@@ -596,26 +646,51 @@ fn first_from(
         buffer,
         ends,
     } = room;
-    let answers = &mut answers[..call.len()];
     let mut left = budget;
-    let (mut length, mut sized) = (0, 0);
+    let mut strings = [&b""[..]; BATCH];
+    strings[..call.len()].copy_from_slice(call);
+    // The strings of the parts searched, and of their answers kept.
+    let (mut length, mut searched, mut kept) = (0, 0, 0);
+    let mut done = call.len();
     for shift in 0..=BATCH.trailing_zeros() {
         let end = call.len().min(1 << shift);
-        // Every string sized, or nothing left after a part not finished.
-        if sized == end || left == 0 {
+        if searched == end {
             break;
         }
-        let (strings, slots) = (&call[sized..end], &mut answers[sized..end]);
+        // Nothing left after a part not finished.
+        if left == 0 {
+            done = searched;
+            break;
+        }
+        let part = &call[searched..end];
+        let slots = &mut answers[kept..kept + part.len()];
         let answered = meter.block(false, || {
             Ok(form
                 .regex
-                .find_batch_from(strings, form.start, scratch, slots, &mut left)?)
+                .find_batch_from(part, form.start, scratch, slots, &mut left)?)
         })?;
-        let (bytes, done) = meter.block(true, || {
-            Ok(replacing.length(&strings[..answered], &slots[..answered], &mut left)?)
+        let mut part_strings = [&b""[..]; BATCH];
+        part_strings[..part.len()].copy_from_slice(part);
+        let (part_kept, given_up, places) = packed(&mut part_strings, slots, answered);
+        strings[kept..kept + part_kept].copy_from_slice(&part_strings[..part_kept]);
+        let (bytes, sized) = meter.block(true, || {
+            Ok(replacing.length(&part_strings[..part_kept], &slots[..part_kept], &mut left)?)
         })?;
         length += bytes;
-        sized += done;
+        kept += sized;
+        if sized < part_kept || answered < part.len() {
+            // The first string of the part not finished.
+            let first = if sized < part_kept {
+                places[sized]
+            } else {
+                answered
+            };
+            done = searched + first;
+            tally.past_ascii += first - sized;
+            break;
+        }
+        tally.past_ascii += given_up;
+        searched = end;
     }
     meter.block(true, || {
         // Grown in the calls made before the counted ones.
@@ -623,14 +698,14 @@ fn first_from(
             buffer.resize(length, 0);
         }
         replacing.write(
-            &call[..sized],
-            &answers[..sized],
+            &strings[..kept],
+            &answers[..kept],
             length,
             &mut buffer[..length],
-            &mut ends[..sized],
+            &mut ends[..kept],
             &mut { budget },
         )?;
-        Ok(sized)
+        Ok(done)
     })
 }
 
@@ -672,6 +747,7 @@ fn every(
         Ok(call.len())
     })?;
     let lengths = &lengths[..finished];
+    // Past their own budget or past ASCII: the one error tells no further.
     tally.past_own += lengths.iter().filter(|length| length.is_none()).count();
     let total = lengths.iter().flatten().sum();
     // Grown in the calls made before the counted ones.
@@ -1015,14 +1091,17 @@ pub fn run(
             continue;
         }
         // The match alone over the strings it finds a match in, then over
-        // the others, each part in batches of its own.
-        let (matching, others) = split(&regex, &haystacks, started)?;
+        // the others it answers, and over those it gives up, each part in
+        // batches of its own.
+        let (matching, others, given_up) = split(&regex, &haystacks, started)?;
         println!(
-            "  split by the match: {} strings of {} bytes match, {} of {} do not",
+            "  split by the match: {} strings of {} bytes match, {} of {} do not, {} of {} given up",
             matching.len(),
             size(&matching),
             others.len(),
-            size(&others)
+            size(&others),
+            given_up.len(),
+            size(&given_up)
         );
         let alone = Form {
             replacing: None,
@@ -1031,6 +1110,7 @@ pub fn run(
         for (what, part, bound) in [
             ("matching", &matching, true),
             ("not matching", &others, false),
+            ("given up", &given_up, false),
         ] {
             // A part without strings has nothing to count.
             if part.is_empty() {
@@ -1389,22 +1469,30 @@ mod tests {
         assert!(regex(r"(a)\1", options(true, None, None)).is_err());
     }
 
-    /// The parts are the strings with a match and the others, each in the
-    /// order of the strings, over several batches; together they are all
-    /// the strings and all their bytes.
+    /// The classes of `C` but an `alnum` that holds `é`, as a collation of
+    /// Unicode's classes holds it, over `ranges`.
+    fn with_e_acute(ranges: &mut Vec<(char, char)>) -> Classes<'_> {
+        ranges.extend([('0', '9'), ('A', 'Z'), ('a', 'z'), ('\u{e9}', '\u{e9}')]);
+        Classes::new().with(pg_regex::Class::Alnum, ranges).unwrap()
+    }
+
+    /// The parts are the strings with a match, the others answered and
+    /// those given up, each in the order of the strings, over several
+    /// batches; together they are all the strings and all their bytes. By
+    /// `\y\w+a` and an `alnum` that holds `é`, the strings with `é` and an
+    /// `a` are given up, among strings answered.
     #[test]
     fn the_split_divides_the_strings_by_the_match() {
         let values: Vec<String> = (0..150)
-            .map(|at| {
-                if at % 3 == 0 {
-                    format!("x{at}a")
-                } else {
-                    format!("y{at}")
-                }
+            .map(|at| match at % 3 {
+                0 => format!("x{at}a"),
+                1 => format!("\u{e9} {at}a"),
+                _ => format!("y{at}"),
             })
             .collect();
         let haystacks: Vec<&[u8]> = values.iter().map(String::as_bytes).collect();
-        let (matching, others) = split(
+        let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
+        let (matching, others, given_up) = split(
             &regex("a", options(true, None, None)).unwrap(),
             &haystacks,
             Instant::now(),
@@ -1417,11 +1505,24 @@ mod tests {
                 .filter(|hay| hay.contains(&b'a') == a)
                 .collect()
         };
-        assert_eq!((matching.len(), others.len()), (50, 100));
+        assert_eq!((matching.len(), others.len(), given_up.len()), (100, 50, 0));
         assert_eq!(matching, with(true));
         assert_eq!(others, with(false));
-        let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
         assert_eq!(size(&matching) + size(&others), size(&haystacks));
+        let mut alnum = Vec::new();
+        let words = with_e_acute(&mut alnum);
+        let bounded = regex(r"\y\w+a", options(true, None, Some(words))).unwrap();
+        let (matching, others, given_up) = split(&bounded, &haystacks, Instant::now()).unwrap();
+        let by = |at: usize| -> Vec<&[u8]> {
+            haystacks
+                .iter()
+                .enumerate()
+                .filter(|&(index, _)| index % 3 == at)
+                .map(|(_, &hay)| hay)
+                .collect()
+        };
+        assert_eq!((matching, others, given_up.clone()), (by(0), by(2), by(1)));
+        assert_eq!(size(&by(0)) + size(&by(1)) + size(&by(2)), size(&haystacks));
     }
 
     /// The steps of a set of strings are those the crate counts for the
@@ -1478,9 +1579,20 @@ mod tests {
             calls,
             most: calls,
             past_own,
+            past_ascii: 0,
             past_call,
         }
     }
+
+    /// The word of `photo` of the tests of the C entry points: strings
+    /// with `é` that the search walks, given up, among strings answered.
+    const PHOTOS: [&str; 5] = [
+        "a photo",
+        "\u{e9} photo",
+        "x photo",
+        "\u{e9} photo \u{e9}",
+        "an photo",
+    ];
 
     /// A filter's steps over a file of a few lines, with regard to case
     /// and without it by the rules of `C`: those the crate counts for the
@@ -1529,7 +1641,7 @@ mod tests {
             assert_eq!(done.unwrap(), 4);
             assert_eq!(meter.found, count, "{pattern:?}");
             assert!(count.steps > 0);
-            matched.push(answers.map(|answer| answer.matched()));
+            matched.push(answers.map(|answer| answer.matched() == Ok(true)));
             let all = count.steps + count.words;
             let mut room = Room::new(&haystacks);
             let mut by = |budget| calls(&mut Plain, &form, &haystacks, &mut room, budget).unwrap();
@@ -1578,6 +1690,66 @@ mod tests {
         assert_eq!(by(Some(5 * one)), took(1, 0, 0));
         assert_eq!(by(Some(one)), took(6, 0, 0));
         assert_eq!(by(Some(1)), took(6, 0, 5));
+        given_up_among_answered(0);
+    }
+
+    /// The first match from `start` of `\y(ph)oto\y` by `<\1>` and an
+    /// `alnum` that holds `é` over [`PHOTOS`]: with no budget, one call,
+    /// the two strings with `é` given up past ASCII and the others written
+    /// from their answers, packed; with one that ends in the sizing of the
+    /// third string, after the searches of its part, two calls or more,
+    /// the string given up after the third counted once, by a later call.
+    fn given_up_among_answered(start: usize) {
+        let mut alnum = Vec::new();
+        let words = with_e_acute(&mut alnum);
+        let regex = regex(r"\y(ph)oto\y", options(false, None, Some(words))).unwrap();
+        let replacing = Replacement::new(r"<\1>");
+        let form = Form {
+            regex: &regex,
+            replacing: Some(&replacing),
+            start,
+            every: false,
+        };
+        let strings: Vec<&[u8]> = PHOTOS.iter().map(|string| string.as_bytes()).collect();
+        let mut room = Room::new(&strings);
+        // Each string's search and, kept, its sizing, alone.
+        let work: Vec<(u64, Option<u64>)> = strings
+            .iter()
+            .map(|&string| {
+                let mut answer = [Captures::default()];
+                let mut left = u64::MAX;
+                regex
+                    .find_batch_from(&[string], start, &mut room.scratch, &mut answer, &mut left)
+                    .unwrap();
+                let search = u64::MAX - left;
+                let size = answer[0].matched().is_ok().then(|| {
+                    let mut left = u64::MAX;
+                    replacing.length(&[string], &answer, &mut left).unwrap();
+                    u64::MAX - left
+                });
+                (search, size)
+            })
+            .collect();
+        assert!(work[1].1.is_none() && work[3].1.is_none() && work[2].1.is_some());
+        let size = |at: usize| work[at].1.unwrap_or(0);
+        // Of the first match from 0 the searches of the five, then the
+        // sizings; from a start, the parts of 1, 1, 2 and 1.
+        let third = if start == 0 {
+            work.iter().map(|work| work.0).sum::<u64>() + size(0) + 1
+        } else {
+            work[0].0 + work[1].0 + work[2].0 + work[3].0 + size(0) + 1
+        };
+        let ascii = |calls, past_ascii| Tally {
+            past_ascii,
+            ..took(calls, 0, 0)
+        };
+        let all = calls(&mut Plain, &form, &strings, &mut room, None).unwrap();
+        assert_eq!(all, ascii(1, 2));
+        let written = b"a <ph>x <ph>an <ph>";
+        assert_eq!(&room.buffer[..written.len()], written);
+        let cut = calls(&mut Plain, &form, &strings, &mut room, Some(third)).unwrap();
+        assert_eq!((cut.past_ascii, cut.past_call), (2, 0), "{cut:?}");
+        assert!(cut.calls >= 2, "{cut:?}");
     }
 
     /// The first match from a start by a budget of a call, as Tessera
@@ -1622,6 +1794,7 @@ mod tests {
         let today = Form { start: 0, ..form };
         let mut by = |budget| calls(&mut Plain, &today, &strings, &mut room, budget).unwrap();
         assert_eq!(by(Some(1)), took(6, 0, 5));
+        given_up_among_answered(1);
     }
 
     /// Every match by a budget of a call. Without one, or with the steps
@@ -1697,6 +1870,7 @@ mod tests {
                 calls: 150,
                 most: 64,
                 past_own: 0,
+                past_ascii: 0,
                 past_call: 150,
             }
         );

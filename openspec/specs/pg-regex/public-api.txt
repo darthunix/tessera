@@ -24,7 +24,7 @@ pub pg_regex::RefusalKind::Limit
 pub struct pg_regex::Captures
 impl pg_regex::Captures
 pub fn pg_regex::Captures::get(&self, index: usize) -> core::option::Option<core::ops::range::Range<usize>>
-pub const fn pg_regex::Captures::matched(&self) -> bool
+pub const fn pg_regex::Captures::matched(&self) -> core::result::Result<bool, pg_regex::CallError>
 impl core::default::Default for pg_regex::Captures
 pub fn pg_regex::Captures::default() -> pg_regex::Captures
 pub struct pg_regex::Cases<'a>

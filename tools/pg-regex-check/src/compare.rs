@@ -288,10 +288,14 @@ struct Report {
 }
 
 /// An answer as `answers` writes one: `-` without a match, else the
-/// bounds of the match and of each group, `start,end` joined by `;`.
+/// bounds of the match and of each group, `start,end` joined by `;`. An
+/// answer given up, which no caller reads further, is
+/// [`CallError::GaveUp`]'s text.
 fn written(captures: &Captures, groups: usize) -> String {
-    if !captures.matched() {
-        return "-".into();
+    match captures.matched() {
+        Ok(true) => {}
+        Ok(false) => return "-".into(),
+        Err(error) => return error.to_string(),
     }
     let mut text = String::new();
     for group in 0..=groups {
@@ -387,6 +391,11 @@ fn compare_one(
     let mut budget = u64::MAX;
     regex.find_batch(&haystacks, &mut scratch, &mut found, &mut budget)?;
     for ((string, expected), found) in strings.iter().zip(&expected).zip(&found) {
+        // A string given up is PostgreSQL's to answer, and counted.
+        if found.matched().is_err() {
+            report.given_up += 1;
+            continue;
+        }
         let found = written(found, regex.groups());
         if found != *expected {
             report.differences.push(format!(
@@ -403,6 +412,10 @@ fn compare_one(
             let mut matched = vec![Captures::default(); strings.len()];
             test.find_batch(&haystacks, &mut scratch, &mut matched, &mut budget)?;
             for ((string, expected), matched) in strings.iter().zip(&expected).zip(&matched) {
+                if matched.matched().is_err() {
+                    report.given_up += 1;
+                    continue;
+                }
                 let expected = expected.split(';').next().unwrap_or_default();
                 let matched = written(matched, 0);
                 if matched != expected {
@@ -419,21 +432,34 @@ fn compare_one(
         }
     }
     let replaced = replaced_all(client, pattern, strings, asked)?;
+    // The answers kept and their strings, the answers given up and their
+    // strings left out together, as a caller sizes and writes them; each
+    // kept with the place of its string.
+    let kept: Vec<(usize, &[u8], Captures)> = haystacks
+        .iter()
+        .zip(&found)
+        .enumerate()
+        .filter(|(_, (_, answer))| answer.matched().is_ok())
+        .map(|(at, (&hay, &answer))| (at, hay, answer))
+        .collect();
+    let kept_strings: Vec<&[u8]> = kept.iter().map(|&(_, hay, _)| hay).collect();
+    let kept_answers: Vec<Captures> = kept.iter().map(|&(_, _, answer)| answer).collect();
     for (index, replacement) in REPLACEMENTS.iter().enumerate() {
         let replacing = Replacement::new(replacement);
-        let (length, _) = replacing.length(&haystacks, &found, &mut budget)?;
+        let (length, _) = replacing.length(&kept_strings, &kept_answers, &mut budget)?;
         let mut buffer = vec![0; length];
-        let mut ends = vec![0; strings.len()];
+        let mut ends = vec![0; kept.len()];
         replacing.write(
-            &haystacks,
-            &found,
+            &kept_strings,
+            &kept_answers,
             length,
             &mut buffer,
             &mut ends,
             &mut budget,
         )?;
         let mut start = 0;
-        for ((string, &end), expected) in strings.iter().zip(&ends).zip(&replaced) {
+        for (&(at, ..), &end) in kept.iter().zip(&ends) {
+            let (string, expected) = (&strings[at], &replaced[at]);
             let ours = String::from_utf8_lossy(&buffer[start..end]);
             if ours != expected[index] {
                 report.differences.push(format!(

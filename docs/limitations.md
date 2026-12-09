@@ -86,8 +86,12 @@ pattern: beside a `|`, as the trim `^\s+|\s+$`, inside a group, as
 `\Y`, `\m`, `\M`, `[[:<:]]` and `[[:>:]]`, under a collation of the C
 character type, as `"C"`, `"POSIX"` and `ucs_basic`, whose characters
 of a word are the letters, the digits and `_` of ASCII. Under any other
-collation they leave the batch's rows to the core's function, a row at
-a time, as the flags `n`, `p` and `w` do.
+collation a bound beside a form that reads `alnum` whole, `\w`, `\W`,
+`[[:alnum:]]` or `[[:word:]]`, as `\y\w+\y`, is taken too: the crate
+computes the rows of ASCII alone, and gives the rows with a character
+past ASCII that its search would walk to the core's function, a row at
+a time. A bound with no such form beside it leaves the batch's rows to
+the core's function there, as the flags `n`, `p` and `w` do.
 
 ## Aggregation
 

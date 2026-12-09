@@ -1023,14 +1023,20 @@ Refused, as the maintainer decided on 2026-12-09:
   after it, the order of decision 6; the k-th answer kept belongs to the
   k-th row answered and not given up; and only word `word` of a mask of
   two words is written. Bounds, stated in the file's head as the
-  readers' proofs state theirs: the masks over a whole word, 64 rows of
-  any selection, any rows in place and any strings given up and counts;
-  the map of the packed answers over words of up to 16 strings, as its
-  loop's unwinding grows the proof, the same body for each string. Plain
-  unit tests of the same function judge its mutants, which Kani's
-  harnesses do not. What the entry points add, a call that fails writing
-  no mask and no answer, and the packed answers reaching the writers, is
-  shown by tests that CI's strict Miri runs. In
+  readers' proofs state theirs: up to 8 strings at any rows of the 64,
+  any rows of later parts above them, any strings given up and counts,
+  for the masks and for the map of the packed answers, as each turn of
+  the loops over the strings grows the proof, the same body for each
+  string. The function reads no answer: a caller gives it the rows given
+  up. The filter and the match find them in the pass they make over the
+  answers anyway. The find sizes the strings answered first, as that
+  sizing fails at an answer given up; only in a word with a row given up
+  does it then find those rows in a pass of its own and size the strings
+  before the first one given up again. Plain unit tests of the same
+  function judge its mutants, which Kani's harnesses do not. What the
+  entry points add, a call that fails writing no mask and no answer, the
+  rows given up they find, and the packed answers reaching the writers,
+  is shown by tests that CI's strict Miri runs. In
   `crates/tessera-capi/tests/text.rs`, the two tests of rows given up
   and not finished gain a word of rows `é photo`, `photo x`, `x y`,
   `é photo é`, `an photo`, `фото`, `NULL` and a compressed value, so
@@ -1059,7 +1065,15 @@ Refused, as the maintainer decided on 2026-12-09:
   `a_flag_or_a_table_refused` skips under Miri its compiling by a table
   of 4 128 rows, which takes most of a minute there. A failed call's
   "writes nothing" is shown by the tests of too little room, which pass
-  the new masks and read them unchanged. The tests `regexp_alloc.rs` and
+  the new masks and read them unchanged. Two more tests take the same
+  pattern: `a_sizing_that_ends_before_a_row_given_up` finds `photo x`,
+  `an photo`, `x y` and `é photo`, and finds their first match from the
+  start, within a budget that ends in the sizing of `x y`, so that the
+  sizing passes before it reaches the answer given up; and
+  `a_word_of_64_with_rows_given_up_late` finds and writes a word of 64
+  strings with rows given up at 37 and 62, finds its first match from
+  the start, filters it, also negated, and matches it, past the 8
+  strings the proofs draw. The tests `regexp_alloc.rs` and
   `regexp_stack.rs` pass the new arguments, and the first finds a word
   with rows given up without memory. The bit `TESS_REGEX_CLASSES_ASCII`
   comes with task 2.6: `classes_refused` gains its three errors

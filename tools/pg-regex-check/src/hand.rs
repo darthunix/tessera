@@ -555,6 +555,46 @@ pub fn bounds() -> Vec<(&'static str, Vec<String>, bool)> {
     ]
 }
 
+/// The patterns with the bounds of a word matched with the classes of
+/// each collation of Unicode's classes, whose `alnum` goes past ASCII, so
+/// that the crate gives up a string with a character past ASCII where its
+/// search would walk it: the start and the end of a word alone, a word
+/// between bounds, and `\yword\y`, with its literal, over strings of
+/// ASCII and strings with characters past ASCII, with the literal and
+/// without it.
+pub fn bounds_past_ascii() -> Vec<(&'static str, Vec<String>, bool)> {
+    let past = || {
+        strings(&[
+            "ab cd",
+            "a_1 b",
+            "",
+            " ",
+            "\u{e9}",
+            "\u{e9}a b",
+            "a \u{e9} b",
+            "\u{4e2d} x",
+            "x \u{1d7d8}",
+        ])
+    };
+    vec![
+        ("[[:<:]]", past(), false),
+        ("[[:>:]]", past(), false),
+        (r"\y\w+\y", past(), false),
+        (
+            r"\yword\y",
+            strings(&[
+                "word",
+                "a word",
+                "\u{e9} word",
+                "\u{e9}word\u{e9}",
+                "\u{e9} x",
+                "\u{4e2d}",
+            ]),
+            false,
+        ),
+    ]
+}
+
 /// The replacements of every match of the patterns with classes: a space,
 /// as `\s+` makes one of a run of spaces, and the match in brackets.
 pub const CLASS_REPLACEMENTS: &[&str] = &[" ", r"[\&]"];
@@ -733,8 +773,9 @@ mod tests {
             assert!(recognize(pattern, true).is_none(), "{pattern:?}");
             assert!(!recognize_without_groups(pattern, true), "{pattern:?}");
         }
-        // The bounds, of the forms with the classes of `C` alone.
-        let bounds = bounds().into_iter().map(|(pattern, ..)| pattern);
+        // The bounds, of the forms with the classes of a collation alone.
+        let bounds = bounds().into_iter().chain(bounds_past_ascii());
+        let bounds = bounds.map(|(pattern, ..)| pattern);
         for pattern in bounds.chain(every_bound().into_iter().map(|(pattern, _)| pattern)) {
             assert!(recognize(pattern, false).is_none(), "{pattern:?}");
             assert!(recognize(pattern, true).is_some(), "{pattern:?}");

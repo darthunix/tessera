@@ -16,19 +16,28 @@ use crate::parse::{MAX_GROUPS, Parsed};
 use crate::tree::Tree;
 
 /// The match of a string and the piece of each of its groups, in bytes
-/// of the string; or no match.
+/// of the string; no match; or the answer of a string given up.
 ///
 /// A value that owns no memory, of some 530 bytes. Index 0 is the match,
 /// 1 and on the groups that capture by their numbers, up to the 32 a
 /// pattern may have. Every group of a pattern the crate takes takes part
 /// in each match, so each of its groups has a piece when there is a
-/// match.
+/// match. [`matched`](Captures::matched) tells the three apart: an answer
+/// given up, which [`Regex::find_batch`](crate::Regex::find_batch) writes
+/// for a string it leaves to PostgreSQL, holds no answer of the crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Captures {
+    /// The pieces; without a match, the first is [`GIVEN_UP`] for an
+    /// answer given up and `(0, 0)` otherwise.
     spans: [(usize, usize); MAX_GROUPS as usize + 1],
     /// 0 without a match, else one more than the pattern's groups.
     len: u8,
 }
+
+/// The first piece of an answer given up, which has no match: no piece of
+/// a string starts at `usize::MAX`. Held in the fields an answer already
+/// has: a field more would add a byte to every answer a search clears.
+const GIVEN_UP: (usize, usize) = (usize::MAX, usize::MAX);
 
 /// No match.
 impl Default for Captures {
@@ -41,16 +50,38 @@ impl Default for Captures {
 }
 
 impl Captures {
+    /// The answer of a string given up.
+    pub(crate) fn given_up() -> Captures {
+        let mut answer = Captures::default();
+        answer.spans[0] = GIVEN_UP;
+        answer
+    }
+
     /// Whether the string matched.
-    #[must_use]
-    pub const fn matched(&self) -> bool {
-        self.len > 0
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::GaveUp`] for the answer of a string given up, which
+    /// the crate did not answer: the caller leaves the string to another
+    /// way, such as PostgreSQL's own function.
+    pub const fn matched(&self) -> Result<bool, CallError> {
+        if self.len > 0 {
+            return Ok(true);
+        }
+        if self.spans[0].0 == GIVEN_UP.0 {
+            return Err(CallError::GaveUp);
+        }
+        Ok(false)
     }
 
     /// The piece of the match, index 0, or of a group, 1 and on: none
-    /// without a match, or for a group the pattern does not have.
+    /// without a match, or for a group the pattern does not have. Read
+    /// only after [`matched`](Captures::matched) gave `Ok(true)`: the
+    /// answer of a string given up gives none, as one without a match,
+    /// and fails a debug assertion.
     #[must_use]
     pub fn get(&self, index: usize) -> Option<Range<usize>> {
+        debug_assert!(self.matched().is_ok(), "the piece of an answer given up");
         if index >= usize::from(self.len) {
             return None;
         }
@@ -83,13 +114,16 @@ pub enum CallError {
     /// steps (see "The budget of a call" at
     /// [`Regex::find_batch`](crate::Regex::find_batch)).
     BudgetSpent,
-    /// The string passed its own budget of work, which its length and the
-    /// pattern fix, and the replacement for
+    /// The string was given up: it passed its own budget of work, which
+    /// its length and the pattern fix, and the replacement for
     /// [`Replacement::replace_every`](crate::Replacement::replace_every)
     /// (see "The budgets of a string" there and at
-    /// [`Regex::matches`](crate::Regex::matches)): no budget of a call
-    /// changes it, so the caller leaves the string to another way, such as
-    /// PostgreSQL's own function.
+    /// [`Regex::matches`](crate::Regex::matches)); or, for a pattern whose
+    /// bounds of a word read an `alnum` that holds characters past ASCII,
+    /// it holds a byte past ASCII and its search would walk it (see "The
+    /// strings given up" at [`Regex::find_batch`](crate::Regex::find_batch)).
+    /// No budget of a call changes either, so the caller leaves the string
+    /// to another way, such as PostgreSQL's own function.
     GaveUp,
 }
 
@@ -100,7 +134,9 @@ impl fmt::Display for CallError {
             CallError::TooFewSlots => "fewer slots of answers or of ends than strings",
             CallError::BufferTooSmall => "a buffer shorter than the replaced strings",
             CallError::BudgetSpent => "the call's budget of steps ran out",
-            CallError::GaveUp => "the string passed its own budget of work",
+            CallError::GaveUp => {
+                "the string was given up: past its own budget of work, or a byte past ASCII the bounds of a word cannot read"
+            }
         })
     }
 }
@@ -387,6 +423,10 @@ pub(crate) struct Engine {
     /// of a word: in a search that looks, the walk back takes a start only
     /// where a character begins or at the string's end ([`begins`]).
     inside: bool,
+    /// Whether a bound of a word reads an `alnum` past ASCII: a string
+    /// with a byte past ASCII is given up before its first walk
+    /// ([`ascii`]).
+    past_ascii: bool,
 }
 
 impl Node {
@@ -523,6 +563,7 @@ impl Engine {
             most: (0, 0),
             looks,
             inside,
+            past_ascii: parsed.past_ascii,
         };
         engine.most = engine.walks();
         Ok(engine)
@@ -556,10 +597,11 @@ impl Engine {
     }
 
     /// The steps of the walks to the ends a match adds to a string's
-    /// budget of them, and the concatenations of the tree.
+    /// budget of them, the concatenations of the tree, and the checks for
+    /// a byte past ASCII a search of every match makes, one at most.
     #[cfg(any(test, feature = "model"))]
-    pub(crate) fn every(&self) -> (u64, u64) {
-        (self.allowance, self.built().1)
+    pub(crate) fn every(&self) -> (u64, u64, u64) {
+        (self.allowance, self.built().1, u64::from(self.past_ascii))
     }
 
     /// The engine without the right sides forward, each division made
@@ -596,16 +638,18 @@ impl Engine {
         self
     }
 
-    /// The walks over a string at most, a scan of the literals counted as
-    /// one, and the passes over a string's words, two a concatenation:
-    /// the clearing of its piece's and the look down them for candidates.
+    /// The walks over a string at most, a scan of the literals or of the
+    /// bytes counted as one, and the passes over a string's words, two a
+    /// concatenation: the clearing of its piece's and the look down them
+    /// for candidates.
     pub(crate) fn walks(&self) -> (u64, u64) {
         let (automata, concats) = self.built();
-        // The check of the held literal, and the check at the start or
-        // the search of the candidates with their walks, within a budget
-        // of one walk.
+        // The check of the held literal, the check at the start or the
+        // search of the candidates with their walks, within a budget of
+        // one walk, and the check for a byte past ASCII.
         let scans = u64::from(self.held.is_some())
-            + u64::from(self.starts.is_some() || !self.prefix.is_empty());
+            + u64::from(self.starts.is_some() || !self.prefix.is_empty())
+            + u64::from(self.past_ascii);
         (automata + scans, 2 * concats)
     }
 
@@ -690,7 +734,12 @@ impl Engine {
         budget: &mut impl Budget,
     ) -> Result<Option<(usize, Option<usize>)>, CallError> {
         let length = hay.len();
+        let mut unchecked = LOOKS && self.past_ascii;
         if self.start {
+            // The walk from the start, or a division, follows.
+            if unchecked {
+                ascii(hay, budget)?;
+            }
             return Ok(Some((0, None)));
         }
         // No match starts before `from`: the candidates before it found
@@ -698,9 +747,22 @@ impl Engine {
         let mut from = from.into();
         if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
             // Within one walk of the string in steps.
-            match candidates::<LOOKS>(starts, whole, hay, from, &mut (length + 1), budget)? {
+            match candidates::<LOOKS>(
+                starts,
+                whole,
+                hay,
+                from,
+                &mut (length + 1),
+                unchecked,
+                budget,
+            )? {
                 Candidates::Found(found) => return Ok(found),
-                Candidates::Back(at) => from = at,
+                // Within a whole walk of the string, only after a walk
+                // of a candidate, and the check before it.
+                Candidates::Back(at) => {
+                    from = at;
+                    unchecked = false;
+                }
             }
         }
         // Walking down from the end to `from`, the last start seen is the
@@ -708,6 +770,9 @@ impl Engine {
         let Some(leftmost) = &self.leftmost else {
             return Ok(None);
         };
+        if unchecked {
+            ascii(hay, budget)?;
+        }
         let start = if LOOKS && self.inside {
             leftmost_start::<true, true>(leftmost, hay, from, budget)?
         } else {
@@ -883,7 +948,7 @@ impl Engine {
                 return Ok(None);
             }
             answer = first(hay, bits, budget)?;
-            if !answer.matched() {
+            if !answer.matched()? {
                 return Ok(None);
             }
         } else {
@@ -994,8 +1059,24 @@ impl Engine {
         let mut from = place;
         if !searching.marked {
             if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
-                match candidates::<LOOKS>(starts, whole, hay, place, &mut searching.within, budget)?
-                {
+                let unchecked = LOOKS && searching.unchecked;
+                let found = candidates::<LOOKS>(
+                    starts,
+                    whole,
+                    hay,
+                    place,
+                    &mut searching.within,
+                    unchecked,
+                    budget,
+                )?;
+                // Checked after the candidates: until the first walk,
+                // which they check before, `within` covers the string, so
+                // they give `Back` only after a walk, and with no walk no
+                // match and no later search.
+                if LOOKS {
+                    searching.unchecked = false;
+                }
+                match found {
                     Candidates::Found(found) => return Ok(found),
                     Candidates::Back(at) => from = at,
                 }
@@ -1003,6 +1084,10 @@ impl Engine {
             let Some(leftmost) = &self.leftmost else {
                 return Ok(None);
             };
+            if LOOKS && searching.unchecked {
+                searching.unchecked = false;
+                ascii(hay, budget)?;
+            }
             let words = &mut bits[from / 64..=length / 64];
             check(budget)?;
             words.fill(0);
@@ -1034,6 +1119,9 @@ pub(crate) struct Searching {
     marked: bool,
     /// Whether the literal every match holds, if any, was found.
     held: bool,
+    /// Whether the string's bytes are still to be checked for a byte past
+    /// ASCII before its first walk ([`ascii`]).
+    unchecked: bool,
 }
 
 /// What the next call of a string's search does.
@@ -1059,6 +1147,7 @@ impl Searching {
             walks: (length as u64 + 1).saturating_mul(engine.allowance),
             marked: false,
             held: false,
+            unchecked: engine.past_ascii,
         }
     }
 }
@@ -1083,6 +1172,25 @@ fn leftmost_start<const LOOKS: bool, const CHARACTERS: bool>(
         false
     })?;
     Ok(first)
+}
+
+/// The check of `hay`'s bytes for a byte past ASCII, made once a string,
+/// before its first walk, for a pattern that gives strings up, as a bound
+/// of a word that reads an `alnum` past ASCII cannot be read on bytes
+/// beside such a byte: [`CallError::GaveUp`] where the string holds one.
+/// The steps before the first walk read no bound. A unit of the call's
+/// `budget`, a step a byte up to the first byte past ASCII and one more,
+/// at most one more step than the string has bytes. Only a search that
+/// looks makes it, as only a pattern with a bound needs it.
+#[inline(always)]
+fn ascii(hay: &[u8], budget: &mut impl Budget) -> Result<(), CallError> {
+    budget.check()?;
+    let past = hay.iter().position(|byte| !byte.is_ascii());
+    budget.charge(past.unwrap_or(hay.len()) + 1);
+    if past.is_some() {
+        return Err(CallError::GaveUp);
+    }
+    Ok(())
 }
 
 /// Whether a character begins at `at` of `hay`, or `at` is its end: a
@@ -1230,7 +1338,9 @@ enum Candidates {
 }
 
 /// The candidates, the literals a match begins with, from `from` on, and
-/// their walks forward, within `within` steps, which they lessen.
+/// their walks forward, within `within` steps, which they lessen; where
+/// `unchecked`, the string's bytes are checked for a byte past ASCII
+/// ([`ascii`]) before the first walk.
 #[inline(always)]
 fn candidates<const LOOKS: bool>(
     starts: &Prefilter,
@@ -1238,6 +1348,7 @@ fn candidates<const LOOKS: bool>(
     hay: &[u8],
     mut from: usize,
     within: &mut usize,
+    mut unchecked: bool,
     budget: &mut impl Budget,
 ) -> Result<Candidates, CallError> {
     let length = hay.len();
@@ -1264,6 +1375,10 @@ fn candidates<const LOOKS: bool>(
         }
         budget.charge(span.start - from);
         *within -= span.start - from;
+        if LOOKS && unchecked {
+            unchecked = false;
+            ascii(hay, budget)?;
+        }
         let mut last = None;
         let ended =
             whole.forward_within::<LOOKS>(hay, span.start, length, within, budget, |end| {
@@ -1661,7 +1776,7 @@ mod tests {
             regex
                 .find_batch(&first, &mut scratch, &mut answers, &mut { u64::MAX })
                 .unwrap();
-            assert!(answers[1].matched(), "{pattern:?}");
+            assert_eq!(answers[1].matched(), Ok(true), "{pattern:?}");
             let second: [&[u8]; 2] = [matched.as_bytes(), refused.as_bytes()];
             regex
                 .find_batch(&second, &mut scratch, &mut answers, &mut { u64::MAX })
@@ -1766,7 +1881,7 @@ mod tests {
         let mut matches = regex.matches(hay, start, &mut scratch, &mut budget);
         let mut found = Vec::new();
         while let Some(answer) = matches.next_match().unwrap() {
-            assert!(answer.matched(), "a match given is a match");
+            assert_eq!(answer.matched(), Ok(true), "a match given is a match");
             found.push(answer.get(0).unwrap());
         }
         assert_eq!(matches.next_match(), Ok(None), "{pattern:?}");

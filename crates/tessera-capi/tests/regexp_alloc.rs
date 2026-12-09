@@ -134,34 +134,54 @@ fn mask(words: &mut [u64; 1]) -> Mask {
     }
 }
 
+/// The classes of `C`'s letters, digits and spaces: `alnum`, `alpha`,
+/// `digit`, `space` and `upper`, the codes 0, 1, 2, 7 and 8, by ranges of
+/// ASCII; and `alnum` with `é` besides, as a collation of Unicode holds
+/// it.
+const CLASSES: [[u32; 3]; 9] = [
+    [0, 0x30, 0x39],
+    [0, 0x41, 0x5A],
+    [0, 0x61, 0x7A],
+    [1, 0x41, 0x5A],
+    [1, 0x61, 0x7A],
+    [2, 0x30, 0x39],
+    [7, 0x09, 0x0D],
+    [7, 0x20, 0x20],
+    [8, 0x41, 0x5A],
+];
+const WIDE_ALNUM: [[u32; 3]; 4] = [
+    [0, 0x30, 0x39],
+    [0, 0x41, 0x5A],
+    [0, 0x61, 0x7A],
+    [0, 0xE9, 0xE9],
+];
+
 /// A pattern compiled by `tess_regex_compile`, or for a filter by
 /// `tess_regex_compile_filter` without a replacement, a value the caller
 /// frees, by `flags` and a description of the cases of ASCII under `C`
-/// and of its classes of letters, digits and spaces.
+/// and of the classes of [`CLASSES`].
 fn compile(pattern: &str, replacement: Option<&str>, flags: u32) -> *mut TessRegex {
+    compile_by(pattern, replacement, flags, &CLASSES, 0b1_1000_0111)
+}
+
+/// [`compile`] by the rows of classes `classes`, those `given` gives.
+fn compile_by(
+    pattern: &str,
+    replacement: Option<&str>,
+    flags: u32,
+    classes: &[[u32; 3]],
+    given: u32,
+) -> *mut TessRegex {
     let rows: Vec<[u32; 3]> = (0..=0x7f_u8)
         .map(|c| [c, c.to_ascii_lowercase(), c.to_ascii_uppercase()].map(u32::from))
         .collect();
-    // `alnum`, `alpha`, `digit`, `space` and `upper`, the codes 0, 1, 2, 7
-    // and 8, by ranges of ASCII.
-    let classes: [[u32; 3]; 9] = [
-        [0, 0x30, 0x39],
-        [0, 0x41, 0x5A],
-        [0, 0x61, 0x7A],
-        [1, 0x41, 0x5A],
-        [1, 0x61, 0x7A],
-        [2, 0x30, 0x39],
-        [7, 0x09, 0x0D],
-        [7, 0x20, 0x20],
-        [8, 0x41, 0x5A],
-    ];
     let collation = RegexCollation {
         struct_size: size_of::<RegexCollation>(),
         cases: rows.as_ptr(),
         ncases: rows.len(),
         classes: classes.as_ptr(),
         nclasses: classes.len(),
-        given: 0b1_1000_0111,
+        given,
     };
     let mut regex = ptr::null_mut();
     let mut memory = 0;
@@ -221,7 +241,7 @@ fn found_and_written(regex: *mut TessRegex) {
     each_form(|column, other| {
         let mut selection = [ALL];
         let (mut non_null_words, mut rest_words) = ([0_u64], [0_u64]);
-        let mut unfinished_words = [0_u64];
+        let (mut unfinished_words, mut given_up_words) = ([0_u64], [0_u64]);
         let mut scratch = [0_u64; 2];
         let mut length = 0;
         // SAFETY: a compiled value, local arguments, masks, scratch area
@@ -239,6 +259,7 @@ fn found_and_written(regex: *mut TessRegex) {
                 &mut mask(&mut non_null_words),
                 &mut mask(&mut rest_words),
                 &mut mask(&mut unfinished_words),
+                &mut mask(&mut given_up_words),
                 &raw mut status,
             )
         });
@@ -247,6 +268,7 @@ fn found_and_written(regex: *mut TessRegex) {
             (non_null_words[0], rest_words[0], unfinished_words[0]),
             (0b11101, other, 0)
         );
+        assert_eq!(given_up_words[0], 0);
         let mut answered = [0b11101 & !other];
         let mut buffer = vec![0_u8; length];
         let mut ends = [UNTOUCHED; 64];
@@ -441,6 +463,7 @@ fn filtered_and_matched(filter: *mut TessRegex, pieces: *mut TessRegex) {
         for (negate, kept) in [(false, matching), (true, 0b01000)] {
             let mut selection = [ALL];
             let (mut rest_words, mut unfinished_words) = ([0_u64], [0_u64]);
+            let mut given_up_words = [0_u64];
             // SAFETY: a compiled value, local arguments, masks, scratch
             // area and status.
             let code = quiet(|| unsafe {
@@ -455,6 +478,7 @@ fn filtered_and_matched(filter: *mut TessRegex, pieces: *mut TessRegex) {
                     usize::MAX,
                     &mut mask(&mut rest_words),
                     &mut mask(&mut unfinished_words),
+                    &mut mask(&mut given_up_words),
                     &raw mut status,
                 )
             });
@@ -463,10 +487,11 @@ fn filtered_and_matched(filter: *mut TessRegex, pieces: *mut TessRegex) {
                 (selection[0], rest_words[0], unfinished_words[0]),
                 (kept, other, 0)
             );
+            assert_eq!(given_up_words[0], 0);
         }
         let mut selection = [ALL];
         let (mut matched_words, mut rest_words) = ([0_u64], [0_u64]);
-        let mut unfinished_words = [0_u64];
+        let (mut unfinished_words, mut given_up_words) = ([0_u64], [0_u64]);
         let mut bounds = vec![UNTOUCHED; 128 * 2];
         let mut count = 0;
         // SAFETY: as above, with local slots and a place for the pieces.
@@ -485,6 +510,7 @@ fn filtered_and_matched(filter: *mut TessRegex, pieces: *mut TessRegex) {
                 &mut mask(&mut matched_words),
                 &mut mask(&mut rest_words),
                 &mut mask(&mut unfinished_words),
+                &mut mask(&mut given_up_words),
                 &raw mut status,
             )
         });
@@ -493,6 +519,7 @@ fn filtered_and_matched(filter: *mut TessRegex, pieces: *mut TessRegex) {
             (matched_words[0], rest_words[0], unfinished_words[0], count),
             (matching, other, 0, 2)
         );
+        assert_eq!(given_up_words[0], 0);
         assert_eq!(
             (&bounds[..4], &bounds[8..12]),
             (&[0, 4, 7, 22][..], &[0, 3, 6, 7][..])
@@ -506,6 +533,151 @@ fn filtered_and_matched(filter: *mut TessRegex, pieces: *mut TessRegex) {
     });
     // SAFETY: values of `compile`, the caller's, each freed once.
     unsafe {
+        tess_regex_free(filter);
+        tess_regex_free(pieces);
+    }
+}
+
+/// A word of rows given up past ASCII, `é photo` and `photo é` among `a
+/// photo`, `é x`, which lacks `photo`, and `x`, in the bytes form, found
+/// and written, filtered and matched by `\y(ph)oto\y` by an `alnum` that
+/// holds `é`: the rows with `é` that the search walks are given up, the
+/// others answered, and no call allocates.
+#[test]
+fn a_word_with_rows_given_up_without_memory() {
+    let strings: [&[u8]; 5] = [
+        "\u{e9} photo".as_bytes(),
+        b"a photo",
+        "\u{e9} x".as_bytes(),
+        "photo \u{e9}".as_bytes(),
+        b"x",
+    ];
+    let isnull = [false; 5];
+    let data = strings.map(<[u8]>::as_ptr);
+    let lengths = strings.map(|string| string.len() as u32);
+    let bytes = BytesColumn {
+        nrows: 5,
+        isnull: isnull.as_ptr(),
+        data: data.as_ptr(),
+        lengths: lengths.as_ptr(),
+        ..BytesColumn::EMPTY
+    };
+    let column = TextArg {
+        column: ptr::null(),
+        scalar: 0,
+        bytes: &bytes,
+    };
+    let pattern = r"\y(ph)oto\y";
+    let by_wide = |replacement| compile_by(pattern, replacement, REGEX_CLASSES, &WIDE_ALNUM, 1);
+    let (finder, filter, pieces) = (by_wide(Some(r"<\1>")), by_wide(None), by_wide(Some("")));
+    let mut status = Status::new();
+    let (given_up, answered) = (0b01001, 0b10110);
+    let mut scratch = [0_u64; 1];
+    let mut selection = [ALL];
+    let (mut non_nulls, mut rest) = ([0_u64], [0_u64]);
+    let (mut unfinished, mut gave_up) = ([0_u64], [0_u64]);
+    let mut length = 0;
+    // SAFETY: a compiled value, local arguments, masks, scratch area and
+    // status.
+    let code = quiet(|| unsafe {
+        tess_text_regexp_find(
+            finder,
+            &column,
+            &mask(&mut selection),
+            0,
+            scratch.as_mut_ptr(),
+            scratch.len(),
+            usize::MAX,
+            &raw mut length,
+            &mut mask(&mut non_nulls),
+            &mut mask(&mut rest),
+            &mut mask(&mut unfinished),
+            &mut mask(&mut gave_up),
+            &raw mut status,
+        )
+    });
+    assert_eq!(code, Code::Ok, "{}", status.message());
+    assert_eq!(
+        (non_nulls[0], rest[0], unfinished[0], gave_up[0]),
+        (ALL, 0, 0, given_up)
+    );
+    let mut rows = [answered];
+    let mut buffer = vec![0_u8; length];
+    let mut ends = [UNTOUCHED; 64];
+    // SAFETY: as above, with a local buffer and slots.
+    let code = quiet(|| unsafe {
+        tess_text_regexp_write(
+            finder,
+            &column,
+            &mask(&mut rows),
+            0,
+            usize::MAX,
+            length,
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            ends.as_mut_ptr(),
+            &raw mut status,
+        )
+    });
+    assert_eq!(code, Code::Ok, "{}", status.message());
+    assert_eq!(&buffer[..], "a <ph>\u{e9} xx".as_bytes());
+    for (negate, kept) in [(false, 0b00010), (true, 0b10100)] {
+        let mut selection = [ALL];
+        let (mut rest, mut unfinished, mut gave_up) = ([0_u64], [0_u64], [0_u64]);
+        // SAFETY: as above.
+        let code = quiet(|| unsafe {
+            tess_text_regexp_filter(
+                filter,
+                &column,
+                negate,
+                &mut mask(&mut selection),
+                0,
+                scratch.as_mut_ptr(),
+                scratch.len(),
+                usize::MAX,
+                &mut mask(&mut rest),
+                &mut mask(&mut unfinished),
+                &mut mask(&mut gave_up),
+                &raw mut status,
+            )
+        });
+        assert_eq!(code, Code::Ok, "{}", status.message());
+        assert_eq!(
+            (selection[0], unfinished[0], gave_up[0]),
+            (kept, 0, given_up)
+        );
+    }
+    let mut selection = [ALL];
+    let (mut matched, mut rest) = ([0_u64], [0_u64]);
+    let (mut unfinished, mut gave_up) = ([0_u64], [0_u64]);
+    let mut bounds = vec![UNTOUCHED; 128];
+    let mut count = 0;
+    // SAFETY: as above, with local slots and a place for the pieces.
+    let code = quiet(|| unsafe {
+        tess_text_regexp_match(
+            pieces,
+            &column,
+            &mask(&mut selection),
+            0,
+            scratch.as_mut_ptr(),
+            scratch.len(),
+            usize::MAX,
+            bounds.as_mut_ptr(),
+            bounds.len(),
+            &raw mut count,
+            &mut mask(&mut matched),
+            &mut mask(&mut rest),
+            &mut mask(&mut unfinished),
+            &mut mask(&mut gave_up),
+            &raw mut status,
+        )
+    });
+    assert_eq!(code, Code::Ok, "{}", status.message());
+    assert_eq!((matched[0], gave_up[0], count), (0b00010, given_up, 1));
+    assert_eq!(bounds[..4], [UNTOUCHED, UNTOUCHED, 2, 4]);
+    // SAFETY: values of `compile_by`, each freed once.
+    unsafe {
+        tess_regex_free(finder);
         tess_regex_free(filter);
         tess_regex_free(pieces);
     }
