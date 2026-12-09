@@ -3,12 +3,21 @@
 # ci.yml: the commit GREENGAGE_ASAN of greengage.env, built in the image
 # of Greengage's CI that GREENGAGE_7 names, by the script of Greengage's
 # own CI (compile_gpdb.bash), with the flags of its job under ASan:
-#   build-greengage-asan.sh <directory>
+#   build-greengage-asan.sh <directory> [poison|every-chunk]
+# every-chunk gives each chunk of palloc a malloc() block of its own
+# (ALLOCSET_MALLOC_EVERY_CHUNK of the pull request), so that ASan's
+# quarantine finds a chunk used after pfree even once its memory is
+# given out again.
 # Leaves <directory>/bin_gpdb.tar.gz, the installed core, which
 # greengage-container.sh unpacks in place of the image's own. Run from
 # the root of the repository.
 set -euo pipefail
 out=${1:?}
+case ${2:-poison} in
+poison) cppflags= ;;
+every-chunk) cppflags=' CPPFLAGS=-DALLOCSET_MALLOC_EVERY_CHUNK' ;;
+*) echo "unknown flavour $2" >&2; exit 1 ;;
+esac
 . .github/greengage.env
 image=ghcr.io/greengagedb/greengage/ggdb7_ubuntu24.04:$GREENGAGE_7
 src=$(mktemp -d)
@@ -26,7 +35,7 @@ docker run --rm \
 	-v "$src:/home/gpadmin/gpdb_src" \
 	-v "$src/src/test:/home/gpadmin/gpdb_src/src/test" \
 	-v "$out:/home/gpadmin/bin_gpdb_asan" \
-	-e CONFIGURE_FLAGS="--enable-debug-extensions --with-gssapi --enable-cassert --enable-debug --enable-asan" \
+	-e CONFIGURE_FLAGS="--enable-debug-extensions --with-gssapi --enable-cassert --enable-debug --enable-asan$cppflags" \
 	-e SKIP_UNITTESTS=1 \
 	-e OUTPUT_ARTIFACT_DIR=bin_gpdb_asan \
 	-w /home/gpadmin \

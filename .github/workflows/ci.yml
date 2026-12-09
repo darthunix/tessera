@@ -1158,13 +1158,24 @@ jobs:
   # suites of test/greengage. The sanitizers' options reach every process
   # of the cluster through the core's environment.d, which
   # greengage_path.sh reads for each command over ssh, and the reports go
-  # to a directory of their own, which must stay empty.
+  # to a directory of their own, which must stay empty. Two flavours: the
+  # core's poisoning of each chunk, and a malloc() block for each chunk
+  # (ALLOCSET_MALLOC_EVERY_CHUNK), judged by its reports alone, with a
+  # fault made on purpose that must be reported from a segment.
   greengage-asan:
-    name: Greengage 7 under ASan (ubuntu-24.04)
+    name: ${{ matrix.name }}
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavour: poison
+            name: Greengage 7 under ASan (ubuntu-24.04)
+          - flavour: every-chunk
+            name: Greengage 7 under ASan (ubuntu-24.04, a block for each chunk)
     env:
       GPADMIN: docker exec greengage sudo -i -u gpadmin
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
@@ -1190,10 +1201,10 @@ jobs:
         id: core
         with:
           path: ~/greengage-asan
-          key: greengage-asan-${{ steps.revision.outputs.asan }}-${{ hashFiles('.github/scripts/build-greengage-asan.sh', '.github/greengage.env') }}
+          key: greengage-asan-${{ matrix.flavour }}-${{ steps.revision.outputs.asan }}-${{ hashFiles('.github/scripts/build-greengage-asan.sh', '.github/greengage.env') }}
       - name: Greengage built with ASan
         if: steps.core.outputs.cache-hit != 'true'
-        run: .github/scripts/build-greengage-asan.sh "$HOME/greengage-asan"
+        run: .github/scripts/build-greengage-asan.sh "$HOME/greengage-asan" ${{ matrix.flavour }}
       - uses: actions/cache/save@v4
         if: steps.core.outputs.cache-hit != 'true'
         with:
@@ -1203,7 +1214,7 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
-          key: greengage-asan
+          key: greengage-asan-${{ matrix.flavour }}
       - name: A container of Greengage's image with the core built with ASan
         run: |
           . .github/greengage.env
@@ -1252,27 +1263,79 @@ jobs:
           $GPADMIN gpconfig -c autovacuum -v off
           $GPADMIN gpstop -ar
           $GPADMIN gpconfig -s shared_preload_libraries
-      # Every process of the cluster, started over ssh, has the options.
-      - name: The options in every server process
+      # Every postmaster of the cluster, started over ssh, has the options,
+      # and its children inherit them. A child's own /proc/<pid>/environ
+      # proves nothing: PostgreSQL pads the area of its arguments and
+      # environment for its title in ps, which a postmaster does not set.
+      - name: The options in every postmaster
         run: |
-          docker exec -e REPORTS greengage bash -c '
+          docker exec -u gpadmin -e REPORTS greengage bash -c '
             n=0
-            for pid in $(pgrep -x postgres); do
-              # A process that has exited since pgrep, such as a probe of FTS, is skipped.
-              env=$(tr "\0" "\n" 2>/dev/null < /proc/$pid/environ) && [ -n "$env" ] || continue
-              n=$((n + 1))
-              if ! grep -q "^ASAN_OPTIONS=.*log_path=$REPORTS/asan" <<< "$env"; then
-                echo "no options in $pid: $(tr "\0" " " < /proc/$pid/cmdline)"
+            for f in /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/*/*/postmaster.pid; do
+              pid=$(head -n 1 "$f")
+              if ! tr "\0" "\n" < /proc/$pid/environ | grep -q "^ASAN_OPTIONS=.*log_path=$REPORTS/asan"; then
+                echo "no options in the postmaster of $f"
                 exit 1
               fi
+              n=$((n + 1))
             done
-            echo "$n processes with the options"
-            [ "$n" -gt 0 ]'
+            echo "$n postmasters with the options"
+            [ "$n" -ge 4 ]'
       - name: Suites of test/greengage
+        if: matrix.flavour == 'poison'
         run: $GPADMIN env -u LD_PRELOAD make -C test/greengage installcheck
+      # A block for each chunk changes what code that counts its memory
+      # decides, such as when a node spills, so the suites' output may
+      # differ: they pass when they ran to their end with no failed
+      # assertion and no crash, and the next step finds no report.
+      # Without mirrors no segment is marked down, so a crash shows in
+      # the servers' logs alone.
+      - name: Suites of test/greengage, for the sanitizers' reports alone
+        if: matrix.flavour == 'every-chunk'
+        run: |
+          $GPADMIN env -u LD_PRELOAD make -C test/greengage installcheck 2>&1 | tee suites.log || true
+          if ! grep -qE '(All [0-9]+ tests passed|[0-9]+ of [0-9]+ tests failed)\.' suites.log; then
+            echo "the suites did not run to their end"
+            exit 1
+          fi
+          if docker exec greengage bash -c 'grep -lE "FailedAssertion|BadArgument|BadState|terminated by signal|PANIC" /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/*/*/log/*'; then
+            echo "a failed assertion or a crash in the servers' logs"
+            exit 1
+          fi
       - name: No report of the sanitizers
         run: |
           docker exec -e REPORTS greengage bash -c 'ls -la "$REPORTS"; [ -z "$(ls -A "$REPORTS")" ]'
+      # A green run could also mean that no report of a segment's process
+      # reaches $REPORTS: a fault made on purpose in the keys TessAgg
+      # keeps on the segments (value-kept-past-its-batch), which the
+      # suite memory reaches, must be reported by a process that its
+      # segment's postmaster then saw end by SIGABRT (abort_on_error).
+      # A key is read past its batch's reset, which with a block for each
+      # chunk has freed its chunk into ASan's quarantine; with the
+      # poisoning alone the next batch may have taken its memory again,
+      # and no report comes.
+      - name: A fault made on purpose, reported from a segment
+        if: matrix.flavour == 'every-chunk'
+        run: |
+          git apply .github/sanitizer-faults/value-kept-past-its-batch.patch
+          $GPADMIN $BUILD "$UBSAN_COPT"
+          $GPADMIN $BUILD "$UBSAN_COPT" install
+          $GPADMIN gpstop -ar
+          $GPADMIN env -u LD_PRELOAD timeout 20m make -C test/greengage installcheck REGRESS=memory || true
+          docker exec -e REPORTS greengage bash -c '
+            ls -la "$REPORTS"
+            for f in "$REPORTS"/asan.*; do
+              [ -e "$f" ] || continue
+              grep -m 1 "ERROR: AddressSanitizer" "$f"
+              grep -qE "ERROR: AddressSanitizer: (use-after-poison|heap-use-after-free)" "$f" || continue
+              if grep -l "(PID ${f##*.}) was terminated by signal 6" \
+                  /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/dbfast*/*/log/*; then
+                echo "reported from a segment: $f"
+                exit 0
+              fi
+            done
+            echo "no report of the fault from a segment"
+            exit 1'
       - name: The memory the cluster took at most
         if: always()
         run: |
@@ -1289,7 +1352,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: greengage-asan
+          name: greengage-asan-${{ matrix.flavour }}
           path: |
             test/greengage/regression.diffs
             test/greengage/results

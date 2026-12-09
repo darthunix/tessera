@@ -184,4 +184,16 @@ options reach every process of the cluster through the core's
 `etc/environment.d`, which `greengage_path.sh` reads for each command
 the cluster's tools run over ssh; their reports go to a directory of
 their own, which must stay empty. The job prints the most memory the
-cluster's container took.
+cluster's container took. A second flavour builds the core with a
+`malloc()` block for each chunk of palloc (`ALLOCSET_MALLOC_EVERY_CHUNK`
+of the same pull request), so that ASan's quarantine catches a chunk
+used after `pfree` even once its memory is given out again; it changes
+when a node counting its memory spills, so its suites pass on the
+sanitizers' reports, failed assertions and crashes alone. Last, that
+flavour makes a fault on purpose in the keys TessAgg keeps on the
+segments (`.github/sanitizer-faults/value-kept-past-its-batch.patch`),
+runs the suite `memory` and requires ASan's report of it from a
+segment's process, so that a run with no report cannot mean that the
+reports of the segments are lost. With the poisoning alone the fault
+is not always reported: the next batch may take the stale key's memory
+again first.
