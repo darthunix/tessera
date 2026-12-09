@@ -426,7 +426,9 @@ FROM (SELECT sum(v) > 9900000000000000 AS sum_v, count(n) > 183 AS count_n
 
 -- No rows on any segment, an InitPlan's bound leaving none when the
 -- query runs (a third of the rows, as planned): one row of empty
--- aggregates without groups, none with. Rows on one segment: the empty
+-- aggregates without groups, none with. Rows on one segment, of one
+-- value of agg_g's key, through an expression the core does not send to
+-- that segment alone: the query runs on every segment, and the empty
 -- partial values of the others merge with its own.
 \set q 'SELECT count(*), count(n), sum(v), sum(n), avg(n), min(k), bool_and(v > 0) FROM agg_t WHERE v > (SELECT max(v) FROM agg_t)'
 SET tessera.enable = off;
@@ -502,37 +504,40 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                                  ->  Custom Scan (TessHeapScan) on agg_t
 (19 rows)
 
-SELECT count(DISTINCT gp_segment_id) AS segments FROM agg_t WHERE k = 1;
- segments 
-----------
-        1
+SELECT count(*) AS rows, count(DISTINCT gp_segment_id) AS segments FROM agg_g WHERE g % 500 = 5;
+ rows | segments 
+------+----------
+  198 |        1
 (1 row)
 
-\set q 'SELECT count(*), count(n), sum(v), sum(n), sum(m), avg(n), min(k), bool_and(v > 0) FROM agg_t WHERE k = 1'
+\set q 'SELECT count(*), count(n), sum(v), sum(n), sum(m), avg(n), min(k), bool_and(v > 0) FROM agg_g WHERE g % 500 = 5'
 SET tessera.enable = off;
 :q;
- count | count |    sum     |                         sum                          |          sum          |                         avg                          | min | bool_and 
--------+-------+------------+------------------------------------------------------+-----------------------+------------------------------------------------------+-----+----------
-     1 |     1 | 1000000007 | 1000000000000000000000000000000.14285714285714285714 | 100000000000000000000 | 1000000000000000000000000000000.14285714285714285714 |   1 | t
+ count | count |       sum        |                            sum                             |    sum    |                           avg                            | min | bool_and 
+-------+-------+------------------+------------------------------------------------------------+-----------+----------------------------------------------------------+-----+----------
+   198 |   183 | 9870490069093430 | 9112915000000000000000000000001301845.00000000000057138571 | 1279272.2 | 49797349726775956284153005464487988.22404371584699765785 |   5 | t
 (1 row)
 
 SET tessera.enable = on;
 :q;
- count | count |    sum     |                         sum                          |          sum          |                         avg                          | min | bool_and 
--------+-------+------------+------------------------------------------------------+-----------------------+------------------------------------------------------+-----+----------
-     1 |     1 | 1000000007 | 1000000000000000000000000000000.14285714285714285714 | 100000000000000000000 | 1000000000000000000000000000000.14285714285714285714 |   1 | t
+ count | count |       sum        |                            sum                             |    sum    |                           avg                            | min | bool_and 
+-------+-------+------------------+------------------------------------------------------------+-----------+----------------------------------------------------------+-----+----------
+   198 |   183 | 9870490069093430 | 9112915000000000000000000000001301845.00000000000057138571 | 1279272.2 | 49797349726775956284153005464487988.22404371584699765785 |   5 | t
 (1 row)
 
 SELECT line FROM tess_plan(:'q') ORDER BY n;
-                            line                             
--------------------------------------------------------------
+                               line                                
+-------------------------------------------------------------------
  Custom Scan (TessAgg)
+   Partial Mode: Finalize
    ->  Custom Scan (TessPack)
-         ->  Gather Motion 1:1  (slice1; segments: 1)
-               ->  Custom Scan (TessFilter) on agg_t
-                     Batch Filter: (k = 1)
-                     ->  Custom Scan (TessHeapScan) on agg_t
-(6 rows)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessFilter) on agg_g
+                           Batch Filter: ((g % 500) = 5)
+                           ->  Custom Scan (TessHeapScan) on agg_g
+(9 rows)
 
 -- Spilled past the least statement_mem: 200000 groups of three rows in
 -- one stage after the Motion; 60000 groups of 20 rows in two stages,

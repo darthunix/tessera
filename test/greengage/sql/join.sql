@@ -7,7 +7,8 @@
 -- the join early; three tables; partitions the join's keys prune, and
 -- those the core's Partition Selector prunes; spilled to disk past
 -- statement_mem. Rows it writes to a table land on the segments the
--- table's distribution names. Each query runs with Tessera off, then on:
+-- table's distribution names; rows it deletes and updates are those the
+-- core's join finds; a catalog's rows. Each query runs with Tessera off, then on:
 -- the digest of its rows is the same, and the plan shows Tessera's nodes.
 SET optimizer = off;
 -- Statistics of every row, so that no plan depends on ANALYZE's sample.
@@ -284,3 +285,42 @@ SELECT count(*) AS misplaced FROM (
 	 SELECT gp_segment_id, k, ik, w FROM jout_core) UNION ALL
 	(SELECT gp_segment_id, k, ik, w FROM jout_core EXCEPT ALL
 	 SELECT gp_segment_id, k, ik, w FROM jout)) d;
+
+-- Rows deleted and updated through a join: the Explicit Redistribute
+-- Motion above it sends each row back to the segment that holds it, by
+-- the system columns the join carries; an update of the key of
+-- distribution splits each row into a deletion and an insertion, and
+-- each row may match one row only. Each table the same as the core's
+-- after, row by row and segment by segment. jdml_u is by the key of the
+-- join, which only the target's rows cross a Motion for; jdml_v, small,
+-- is sent to every segment. Only the rows of every seventh a match.
+CREATE TABLE jdml_on (k int, a int, b bigint) DISTRIBUTED BY (k);
+INSERT INTO jdml_on SELECT i, i % 100, i FROM generate_series(1, 20000) i;
+CREATE TABLE jdml_off AS SELECT * FROM jdml_on DISTRIBUTED BY (k);
+CREATE TABLE jdml_u (k int, a int, c int) DISTRIBUTED BY (a);
+INSERT INTO jdml_u SELECT i, i % 100, i % 100 % 7 FROM generate_series(1, 5000) i;
+CREATE TABLE jdml_v AS SELECT a, a % 7 AS c FROM generate_series(0, 99) a DISTRIBUTED BY (a);
+ANALYZE jdml_on;
+ANALYZE jdml_off;
+ANALYZE jdml_u;
+ANALYZE jdml_v;
+SELECT line FROM tess_plan('DELETE FROM jdml_on USING jdml_u u WHERE jdml_on.a = u.a AND u.c = 3 AND jdml_on.b < 100') ORDER BY n;
+SELECT line FROM tess_plan('UPDATE jdml_on SET b = jdml_on.b + 1000000 FROM jdml_u u WHERE jdml_on.a = u.a AND u.c = 3 AND jdml_on.b BETWEEN 100 AND 300') ORDER BY n;
+SELECT line FROM tess_plan('UPDATE jdml_on SET k = jdml_on.k + 100000 FROM jdml_v v WHERE jdml_on.a = v.a AND v.c = 3 AND jdml_on.b BETWEEN 300 AND 500') ORDER BY n;
+SET tessera.enable = on;
+DELETE FROM jdml_on USING jdml_u u WHERE jdml_on.a = u.a AND u.c = 3 AND jdml_on.b < 100;
+UPDATE jdml_on SET b = jdml_on.b + 1000000 FROM jdml_u u WHERE jdml_on.a = u.a AND u.c = 3 AND jdml_on.b BETWEEN 100 AND 300;
+UPDATE jdml_on SET k = jdml_on.k + 100000 FROM jdml_v v WHERE jdml_on.a = v.a AND v.c = 3 AND jdml_on.b BETWEEN 300 AND 500;
+SET tessera.enable = off;
+DELETE FROM jdml_off USING jdml_u u WHERE jdml_off.a = u.a AND u.c = 3 AND jdml_off.b < 100;
+UPDATE jdml_off SET b = jdml_off.b + 1000000 FROM jdml_u u WHERE jdml_off.a = u.a AND u.c = 3 AND jdml_off.b BETWEEN 100 AND 300;
+UPDATE jdml_off SET k = jdml_off.k + 100000 FROM jdml_v v WHERE jdml_off.a = v.a AND v.c = 3 AND jdml_off.b BETWEEN 300 AND 500;
+SELECT count(*) AS rows, count(*) FILTER (WHERE b > 1000000) AS updated,
+	count(*) FILTER (WHERE k > 100000) AS moved FROM jdml_on;
+SELECT count(*) AS differ FROM (
+	(SELECT gp_segment_id, * FROM jdml_on EXCEPT ALL SELECT gp_segment_id, * FROM jdml_off) UNION ALL
+	(SELECT gp_segment_id, * FROM jdml_off EXCEPT ALL SELECT gp_segment_id, * FROM jdml_on)) d;
+
+-- A catalog's rows joined with a table's.
+SELECT line FROM tess_plan('SELECT a.attname, count(*), sum(o.v) FROM jo o JOIN pg_attribute a ON a.attnum = o.b AND a.attrelid = ''jo''::regclass GROUP BY 1') ORDER BY n;
+SELECT tess_same_rows('SELECT a.attname, count(*), sum(o.v) FROM jo o JOIN pg_attribute a ON a.attnum = o.b AND a.attrelid = ''jo''::regclass GROUP BY 1');
