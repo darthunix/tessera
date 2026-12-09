@@ -120,6 +120,18 @@ suites recreate the database `contrib_regression`, create the extension
   workfiles per query, by size and by number, fail Tessera's queries as
   the core's, also in a cursor's reader processes; nothing left after
   an error or a query that completes.
+- `setop`: UNION without ALL as TessAgg over the Redistribute Motion
+  that brings the copies of a row together, or over the Append of
+  branches on one segment or on the coordinator: NULLs and duplicates,
+  three branches, an append-optimized, a replicated and a catalog's
+  one, a cast column, a query on one segment; an aggregate and a limit
+  above, a common table expression read twice, IN, INSERT, a UNION
+  within UNION ALL; in place of the core's Sort and Unique, with text
+  keys too, and spilled. The core keeps the set operations whose
+  columns it would look up below by expression, under ORDER BY, in
+  CREATE TABLE AS and a materialized view, and by its costs those of
+  one column or of text over its hashed grouping; also a branch's
+  constant column, a recursive union and a correlated subquery.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
