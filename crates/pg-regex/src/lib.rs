@@ -277,6 +277,14 @@ impl Regex {
             engine: self.engine.without_forwards(),
         }
     }
+
+    /// The pattern searched by the walks that look.
+    pub(crate) fn looking(self) -> Regex {
+        Regex {
+            parsed: self.parsed,
+            engine: self.engine.looking(),
+        }
+    }
 }
 
 impl Regex {
@@ -933,9 +941,46 @@ impl Regex {
 
     /// The search of [`find_batch`](Regex::find_batch) and of
     /// [`find_batch_from`](Regex::find_batch_from), each string from
-    /// `place`.
+    /// `place`: the search of a pattern that looks
+    /// ([`Engine::looks`](search::Engine::looks)) or of one that does not,
+    /// chosen once a call, before anything else the call does. The search
+    /// of a pattern that looks is a call out of line on a path marked cold,
+    /// so that the choice, a test and a branch, changes nothing in the
+    /// code of the search of a pattern that does not look.
     #[inline(always)]
     fn find_batch_at(
+        &self,
+        haystacks: &[&[u8]],
+        place: impl Place,
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+        budget: &mut u64,
+    ) -> Result<usize, CallError> {
+        if self.engine.looks() {
+            core::hint::cold_path();
+            return self.find_batch_looking(haystacks, place, scratch, answers, budget);
+        }
+        self.search_batch::<false>(haystacks, place, scratch, answers, budget)
+    }
+
+    /// [`search_batch`](Regex::search_batch) for a pattern that looks, out
+    /// of line.
+    #[inline(never)]
+    fn find_batch_looking(
+        &self,
+        haystacks: &[&[u8]],
+        place: impl Place,
+        scratch: &mut [u64],
+        answers: &mut [Captures],
+        budget: &mut u64,
+    ) -> Result<usize, CallError> {
+        self.search_batch::<true>(haystacks, place, scratch, answers, budget)
+    }
+
+    /// The search of [`find_batch_at`](Regex::find_batch_at) for a pattern
+    /// that `LOOKS` or for one that does not.
+    #[inline(always)]
+    fn search_batch<const LOOKS: bool>(
         &self,
         haystacks: &[&[u8]],
         place: impl Place,
@@ -964,16 +1009,16 @@ impl Regex {
                 .covers(haystacks.len() as u64, bytes, longest, left)
         });
         if covered {
-            return Ok(self.answer_covered(haystacks, place, scratch, answers, budget));
+            return Ok(self.answer_covered::<LOOKS>(haystacks, place, scratch, answers, budget));
         }
-        Ok(self.answer_each(haystacks, place, scratch, answers, budget))
+        Ok(self.answer_each::<LOOKS>(haystacks, place, scratch, answers, budget))
     }
 
     /// The answers of `haystacks` in order, each from `place`, within
     /// `budget`, and the count of the strings answered: the loop of
     /// [`find_batch`](Regex::find_batch), its arguments checked.
     #[inline(always)]
-    fn answer_each(
+    fn answer_each<const LOOKS: bool>(
         &self,
         haystacks: &[&[u8]],
         place: impl Place,
@@ -992,7 +1037,7 @@ impl Regex {
             // The only error of a string is the budget's.
             let Ok(found) = self
                 .engine
-                .find_each(hay, place, scratch, held, answer, budget)
+                .find_each::<LOOKS, _, _>(hay, place, scratch, held, answer, budget)
             else {
                 return answered;
             };
@@ -1009,7 +1054,7 @@ impl Regex {
     /// work of the batch, no unit checked, out of line: two copies of the
     /// search in one function would keep the walks' values on the stack.
     #[inline(never)]
-    fn answer_covered(
+    fn answer_covered<const LOOKS: bool>(
         &self,
         haystacks: &[&[u8]],
         place: impl Place,
@@ -1018,7 +1063,7 @@ impl Regex {
         budget: &mut u64,
     ) -> usize {
         let mut covered = Covered(*budget);
-        let answered = self.answer_each(haystacks, place, scratch, answers, &mut covered);
+        let answered = self.answer_each::<LOOKS>(haystacks, place, scratch, answers, &mut covered);
         *budget = covered.0;
         answered
     }
@@ -1293,8 +1338,30 @@ impl Matches<'_> {
     /// [`CallError::GaveUp`] when the string passes its own budget. After
     /// an error, or after the last match, every later call gives the same.
     pub fn next_match(&mut self) -> Result<Option<Captures>, CallError> {
+        // Chosen once a call, the search of a pattern that looks a call
+        // out of line on a path marked cold, so that the choice, a test
+        // and a branch, changes nothing in the code of the search of a
+        // pattern that does not look.
+        if self.regex.engine.looks() {
+            core::hint::cold_path();
+            return self.next_looking();
+        }
+        self.next_of::<false>()
+    }
+
+    /// [`next_of`](Matches::next_of) for a pattern that looks
+    /// ([`Engine::looks`](search::Engine::looks)), out of line.
+    #[inline(never)]
+    fn next_looking(&mut self) -> Result<Option<Captures>, CallError> {
+        self.next_of::<true>()
+    }
+
+    /// The next match by the search of a pattern that `LOOKS` or of one
+    /// that does not.
+    #[inline(always)]
+    fn next_of<const LOOKS: bool>(&mut self) -> Result<Option<Captures>, CallError> {
         let regex = self.regex;
-        regex.engine.next_match(
+        regex.engine.next_match::<LOOKS>(
             self.hay,
             &mut self.searching,
             self.scratch,

@@ -564,7 +564,8 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
     /// The crate gives the model's answer, which is PostgreSQL's rule,
-    /// with the right sides' automata forward and without them.
+    /// with the right sides' automata forward and without them, and by the
+    /// walks that look as by those that do not.
     #[test]
     fn the_crate_answers_as_the_model(
         pattern in pattern(ATOMS),
@@ -577,10 +578,12 @@ proptest! {
         let model = Model::new(&pattern).expect("the model takes what the crate takes");
         let replacing = crate::Replacement::new(&replacement);
         let two_walks = regex.clone().without_forwards();
+        let looking = regex.clone().looking();
         for text in &texts {
             let found = model.find(text);
             prop_assert_eq!(answer(&regex, text), found.clone(), "{:?} on {:?}", pattern, text);
             prop_assert_eq!(answer(&two_walks, text), found.clone(), "{:?} by two walks on {:?}", pattern, text);
+            prop_assert_eq!(answer(&looking, text), found.clone(), "{:?} looking on {:?}", pattern, text);
             prop_assert_eq!(
                 replaced(&regex, &replacing, text),
                 Model::replaced(text, found.as_deref(), &replacement),
@@ -640,7 +643,7 @@ proptest! {
         .concat();
         let mut bits = vec![0; Regex::scratch_words(passing.len())];
         let mut passed = crate::Captures::default();
-        prop_assert_ne!(regex.engine.find(&passing, crate::search::First, &mut bits, true, &mut passed, &mut { u64::MAX }), Ok(Some(true)));
+        prop_assert_ne!(regex.engine.find::<false>(&passing, crate::search::First, &mut bits, true, &mut passed, &mut { u64::MAX }), Ok(Some(true)));
         let mut texts = vec![passing; 16 * first];
         texts.extend(drawn.into_iter().map(String::into_bytes));
         let haystacks: Vec<&[u8]> = texts.iter().map(Vec::as_slice).collect();
@@ -759,7 +762,7 @@ proptest! {
     /// Every match the crate gives from a start, from the first character
     /// to two past the last, is the model's, which is PostgreSQL's loop
     /// of `regexp_replace` with the flag `g`, with the right sides'
-    /// automata forward and without them.
+    /// automata forward and without them, and by the walks that look.
     #[test]
     fn every_match_as_the_model(
         pattern in pattern(ATOMS),
@@ -771,7 +774,8 @@ proptest! {
         };
         let model = Model::new(&pattern).expect("the model takes what the crate takes");
         let two_walks = regex.clone().without_forwards();
-        every_as_the_model(&[regex, two_walks], &model, &pattern, &texts, &replacement)?;
+        let looking = regex.clone().looking();
+        every_as_the_model(&[regex, two_walks, looking], &model, &pattern, &texts, &replacement)?;
     }
 
     /// Compiled without groups, every match is the model's too, and so is
@@ -940,7 +944,8 @@ proptest! {
     /// first character to two past the last of the longest string, is the
     /// model's first match from it, which is PostgreSQL's, and the first
     /// that `matches` gives, with the right sides' automata forward and
-    /// without them, within the bounds and the budgets of a call.
+    /// without them and by the walks that look, within the bounds and the
+    /// budgets of a call.
     #[test]
     fn the_first_match_from_a_start_as_the_model(
         pattern in pattern(ATOMS),
@@ -955,7 +960,8 @@ proptest! {
         let most = drawn.iter().map(|text| text.chars().count()).max().unwrap_or(0);
         let start = start % (most + 3);
         let two_walks = regex.clone().without_forwards();
-        first_from_as_the_model(&[regex, two_walks], &model, &pattern, &drawn, start, &cuts)?;
+        let looking = regex.clone().looking();
+        first_from_as_the_model(&[regex, two_walks, looking], &model, &pattern, &drawn, start, &cuts)?;
     }
 
     /// Compiled without groups, the first match from a start is the

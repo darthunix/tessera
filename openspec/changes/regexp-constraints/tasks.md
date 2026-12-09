@@ -47,7 +47,7 @@
       every string of `bench_regexp_scripts` holding a character past
       ASCII, and none holding `photo`, by a query each, their counts
       written into the pull request; no count
-- [ ] 2.2 The walks given their neighbours, with no new form taken.
+- [x] 2.2 The walks given their neighbours, with no new form taken.
       First the diagnosis that the roadmap's entry `pg-regex-boundary`
       asks of a sixth departure, for the whole change, the changes of
       the crate's API of tasks 2.5 and 2.6 among it, written into the
