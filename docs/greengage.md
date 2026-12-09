@@ -78,6 +78,11 @@ suites recreate the database `contrib_regression`, create the extension
   value on the segments, in the processes of a query's further slices
   too, which start with the synchronized settings alone; `SET LOCAL`
   and its end; `tessera.enable` deciding the plan.
+- `scan`: Tessera's scan of heap tables and its filter over heap and
+  compressed append-optimized ones, by key, at random and replicated;
+  text in every form of varlena; rows deleted and updated; rows
+  through a Motion; an error on a segment; partitions pruned when
+  planned, at the start of a generic plan and by an InitPlan's value.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
