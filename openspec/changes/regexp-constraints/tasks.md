@@ -486,7 +486,7 @@
       no pin of the gate; `cargo public-api -p pg-regex -sss` against
       the snapshot as this task changes it; the strict Miri as in 2.5;
       `make installcheck` on master, 19 and 18
-- [ ] 2.7 The live comparison. The generator of `compare` in
+- [x] 2.7 The live comparison. The generator of `compare` in
       `tools/pg-regex-check/src/compare.rs` draws the constraints under
       the C locale with the restrictions of the property tests: a
       constraint a part of its own, never followed by a quantifier, and

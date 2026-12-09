@@ -41,11 +41,28 @@
 //! apart among those of their strings, and they and the list written by
 //! hand with classes are compiled with the classes derived as the corpus
 //! derives them, among the characters compared, under the run's
-//! collation. The run's line counts, among the patterns taken, those
-//! drawn with classes among their atoms, whether a class came among them
-//! or not, and apart those that name a class of the collation, by an
+//! collation. The patterns drawn hold the anchors and the bounds of a
+//! word as parts of their own, never quantified; a pattern with a bound,
+//! drawn or of the list written by hand with its bounds, is compiled with
+//! those classes and judged by their `alnum`: taken, a drawn one but for
+//! a limit, and every string of ASCII compared where its characters of
+//! ASCII are the letters and digits; an answer given up only for a
+//! string with a character past ASCII where it holds more; and refused as
+//! a form, for that reason, where its characters of ASCII differ. A
+//! search of every match may also give a string up past its own budget,
+//! but only after a match. Any other answer given up, a fixed pattern
+//! refused, a drawn one refused as a form, or a pattern with a bound read
+//! otherwise than its `alnum` asks, fails the run. The run's line counts
+//! the patterns, fixed and drawn, and those refused, drawn ones for a
+//! limit and those whose bounds their `alnum` refuses; among those taken,
+//! those drawn with classes among their atoms, whether a class came among
+//! them or not, and apart those that name a class of the collation, by an
 //! escape or a name other than the four PostgreSQL fixes, the list with
-//! classes among them. `--icu-locale` asks in a database whose collation
+//! classes among them, and those that read a bound; the strings compared,
+//! those given up among them; and the answers given up past ASCII, apart
+//! from the searches of every match given up past their own budget, the
+//! replacements of every match among both. `--icu-locale` asks in a
+//! database whose collation
 //! is that locale's; `--libc-locale`
 //! asks under a collation of libc made for that locale, as `tr_TR.UTF-8`,
 //! whose data differ between machines, and skips the run where the

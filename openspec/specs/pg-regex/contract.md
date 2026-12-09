@@ -43,6 +43,7 @@ collation's facts gives PostgreSQL's answers everywhere.
   `crates/pg-regex/tests/corpus.rs::the_world_of_every_match`;
   `crates/pg-regex/tests/corpus.rs::the_worlds_of_case`;
   `crates/pg-regex/tests/corpus.rs::the_worlds_of_classes`;
+  `crates/pg-regex/tests/corpus.rs::the_world_of_constraints`;
   `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
   `.github/workflows/ci.yml::-p pg-regex-check -- compare`
 
