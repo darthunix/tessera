@@ -2363,7 +2363,9 @@ unique_templates(PlannerInfo *root, RelOptInfo *output_rel, const SetOperationSt
  * operation the core puts a sort and a limit, or the Append, SetOp or
  * aggregate of another, which read its columns by position, where the
  * node's plan shows its first branch's targets in place of the set
- * operation's columns (tess_plan_setop_columns); one the core projected to
+ * operation's columns (tess_plan_setop_columns); in the Greenplum family
+ * a Motion above may look them up by expression, and there the set
+ * operation stays the core's (setop_columns_searched); one the core projected to
  * another's column types stays the core's (setop_projected), and so do the
  * operations of a recursive union, whose worktable rescans them. Once, the
  * parallel stack over the branches' partial Append: the node's partial
