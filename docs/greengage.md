@@ -113,6 +113,13 @@ suites recreate the database `contrib_regression`, create the extension
   grouped TessAgg and starts it again; an inner side read again with no
   parameter changed; a common table expression shared and not; a
   recursive query; generic plans run again for other parameters.
+- `memory`: Tessera's temporary files, workfiles of Greengage's manager,
+  counted on every segment and the coordinator: held by an open cursor
+  and gone when it closes, at the end of its transaction, at a rollback
+  to a savepoint, at a cancel and in an exception block; the limits of
+  workfiles per query, by size and by number, fail Tessera's queries as
+  the core's, also in a cursor's reader processes; nothing left after
+  an error or a query that completes.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
