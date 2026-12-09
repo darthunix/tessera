@@ -156,6 +156,12 @@ suites recreate the database `contrib_regression`, create the extension
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
+Their plans rest on the statistics they make of every row, so they
+expect `autovacuum` off (`gpconfig -c autovacuum -v off`, then
+`gpstop -ar`): Greengage's autovacuum analyzes user tables and
+catalogs on the coordinator, from a sample, and a suite's table counts
+as changed when the counts of its inserts reach the statistics
+collector after the suite's own ANALYZE.
 
 ## In CI
 
@@ -165,8 +171,8 @@ for that commit, whose core has assertions. In a container of it the
 modules are built with warnings as errors, once with the release
 kernels and once with the debug ones, and the suites run on a demo
 cluster of three primaries without mirrors, in the locale
-`en_US.UTF-8`, with Tessera preloaded. A failed run keeps the
-differences and the servers' logs as an artifact.
+`en_US.UTF-8`, with Tessera preloaded and autovacuum off. A failed run
+keeps the differences and the servers' logs as an artifact.
 
 The job `greengage-asan` runs them under AddressSanitizer: Greengage
 built with `--enable-asan` at the commit `GREENGAGE_ASAN` of

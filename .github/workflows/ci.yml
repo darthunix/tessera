@@ -1136,6 +1136,8 @@ jobs:
         run: |
           $GPADMIN make -C /home/gpadmin/gpdb_src/gpAux/gpdemo create-demo-cluster WITH_MIRRORS=false
           $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+          # The suites' plans rest on the statistics they make (docs/greengage.md).
+          $GPADMIN gpconfig -c autovacuum -v off
           $GPADMIN gpstop -ar
           $GPADMIN gpconfig -s shared_preload_libraries
       - name: Suites of test/greengage
@@ -1261,6 +1263,8 @@ jobs:
         run: |
           $GPADMIN make -C /home/gpadmin/gpdb_src/gpAux/gpdemo create-demo-cluster WITH_MIRRORS=false
           $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+          # The suites' plans rest on the statistics they make (docs/greengage.md).
+          $GPADMIN gpconfig -c autovacuum -v off
           $GPADMIN gpstop -ar
           $GPADMIN gpconfig -s shared_preload_libraries
       # Every process of the cluster, started over ssh, has the options.
