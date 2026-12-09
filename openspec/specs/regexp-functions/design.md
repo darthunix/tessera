@@ -2106,8 +2106,11 @@ row of a taken pattern that the core's function may still compute:
 - the patterns read without regard to case whose cases Tessera does not
   give the crate, every row of them (see "The patterns whose cases
   Tessera does not give" below);
-- the strings the crate gives up, past their own budget of work, or as
-  strings that a whole budget of a call does not finish alone;
+- the strings the crate gives up, past their own budget of work, as
+  strings that a whole budget of a call does not finish alone, or as
+  strings that hold a character past ASCII, for a pattern whose bounds
+  of a word read a class of words the crate does not know past ASCII
+  (see "The strings given up past ASCII" below);
 - the words whose results pass one allocation: the rows of a word of
   `regexp_replace` from the call whose results bring the word's past
   it;
@@ -2127,11 +2130,11 @@ against the core's function and reads the rows the crate computed and
 the calls the word took: the crate keeps the rows of the earlier calls,
 and the core's function computes those from the call that brings the
 word's results past the limit. So the rule's check names a review of
-the conditions in `kernels/regexp.c` that send a word, or its rows from
-a call on, to the core's function. It says that neither keeps a count,
-that no test reaches the rows sent for a string too long, and that the
-kernels' test reaches those sent for results past one allocation by the
-fall of the rows the crate computed.
+the conditions in `kernels/regexp.c` that send a word, its rows from a
+call on, or rows of it one at a time, to the core's function. It says
+that neither keeps a count, that no test reaches the rows sent for a
+string too long, and that the kernels' test reaches those sent for
+results past one allocation by the fall of the rows the crate computed.
 
 The review's words once said other than the code does. It was: the
 review read the conditions that send a whole word to the core's
@@ -2286,6 +2289,88 @@ its classes. The rule's check gained the kernels' test of the classes,
 `tessera_test_kernels_module_regexp_classes(:'kernels_module')`, which
 reads the rows the crate computed under each collation it names, by
 release, so a row that reaches the core in another way fails it.
+
+### The strings given up past ASCII
+
+A **bound of a word**, `\y`, `\Y`, `\m`, `\M`, `[[:<:]]` or
+`[[:>:]]`, matches the empty place between a character of a word and
+one that is not, or the start or the end of the string. PostgreSQL's
+characters of a word are the class `alnum` of the call's collation and
+`_`. The automata of `regex-automata`, which `pg-regex` builds on, read
+a bound on bytes: their characters of a word are the ASCII letters,
+digits and `_`, and no setting takes a caller's set. So the crate reads
+a bound exactly where every character beside it is of ASCII. Under a
+collation of the C character type, whose `alnum` holds no character
+past ASCII, that is every bound. Under another collation, whose `alnum`
+may hold letters past ASCII, as `é` under `pg_c_utf8`, a bound beside
+such a character could be read wrong.
+
+So the crate takes the bounds under every collation, and gives up a
+string that holds a byte past ASCII where its search would walk it:
+the walks are the first steps that can read a bound, and a string of
+ASCII alone has neighbours of ASCII at every bound. A string the
+search answers before any walk, by the literals every match needs, has
+no match under any class of words, and the crate gives it that answer.
+Which strings with a character past ASCII it answers so it does not
+promise, as its searches of the literals are not made for every string
+of a batch. The step gives the rows given up to the core's function, a
+row at a time, and counts them among the strings given up, as it does
+for the strings past their own budget: the find, the filter and the
+match, as the find from a start does, set them in a mask of rows given
+up. A string is given up so wherever such a character stands, also far
+from any bound: `фото photo` is given up by `\yphoto\y`, while a string
+in another script without `photo` is answered.
+
+It was: the crate gave up a string only past its own budget of work,
+or as one that a whole budget of a call did not finish alone, and it
+refused every bound of a word, so the rule named those two. It will
+be: the crate gives up also the strings that hold a character past
+ASCII, for a pattern whose bounds of a word read a class of words it
+does not know past ASCII, an `alnum` that holds characters past ASCII
+or that its caller gives over ASCII alone, and the rule names them.
+Until the crate takes a bound of a word, it gives up no string so, and
+the review of the rule finds the masks of rows given up of the find
+from a start alone.
+
+Why the words change: under a collation whose class of words goes
+past ASCII, the step sends to the core's function rows of a pattern
+the crate takes, the strings it gives up past ASCII, and the rule's
+check by an agent, which reports each condition that sends a taken
+pattern's rows to the core and fails on one the rule does not name,
+would fail on them. The words of before cannot hold once the crate
+takes a bound under such a collation.
+
+What it costs: such a row is computed by the core's function, at the
+core's price, after a check of its bytes and a call of the crate. Over
+a column in another script, every row that holds the pattern's literals
+is given up, and every row of a pattern with no literal the crate
+searches, as `\y[0-9]+\y`; the rows without the literals the crate
+answers where it makes its search of them. `\yphoto\y` answers every
+row without `photo`, as every match begins with `photo` and the crate
+searches the literals a match begins with in every string.
+
+What is kept: the rule's purpose, that a fault cannot leave a taken
+pattern's rows to the core unseen. The new kind is named, counted by
+the step among the strings given up, and read by a test of the kernels'
+module that checks every row against the core's function and the count
+of the rows given up, which joins the rule's checks when it comes; the
+review reads the masks of rows given up in each call that has one.
+
+Refused:
+
+- **The bounds of a word under the C character type alone.** The rule
+  would keep its words, but under `pg_c_utf8`, ICU and libc for a
+  language every row of a pattern with a bound would stay the core's,
+  also the rows of ASCII alone.
+- **A kind of its own in the list**, apart from the strings past their
+  own budget: more words for the same handling, as the step gives both
+  to the core's function and counts them together.
+- **The bounds read exactly beside a character past ASCII**, by an
+  automaton of the crate's own that removes each bound into the classes
+  beside it, as PostgreSQL's compiler does: no string would be given up
+  so, but it needs automata of the crate's own in place of
+  `regex-automata`'s for every pattern with a bound, far more work than
+  the rows it would keep.
 
 ## The stack before compiling
 
