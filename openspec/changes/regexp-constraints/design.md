@@ -1852,7 +1852,8 @@ capability's design.
 - `tools/pg-regex-check/src/forms.rs`, `corpus.rs`, `hand.rs`,
   `compare.rs`; `count.rs`, the strings given up of its calls, packed as
   the C entry points pack them, and the classes over ASCII alone of a
-  pattern whose bounds alone read `alnum`.
+  pattern whose bounds alone read `alnum`, which `classes.rs` cuts from a
+  file of classes and `main.rs` gives it.
 - `kernels/regexp.c`: the scan of a bound, the classes over ASCII
   alone, the rows given up of every call given to the core.
 - `test/tessera_kernels_module_test.c`, `test/sql/kernels_module.sql`,

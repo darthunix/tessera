@@ -386,8 +386,8 @@ impl Model {
     }
 
     /// Whether the crate may give `text` up: a pattern whose bounds of a
-    /// word read an `alnum` that holds characters past ASCII, and a string
-    /// with a byte past ASCII. The model reads a character of a word as an
+    /// word read an `alnum` that holds characters past ASCII, or that is
+    /// given over ASCII alone, and a string with a byte past ASCII. The model reads a character of a word as an
     /// ASCII letter, a digit or `_` alone, so its answers of such a string
     /// are not PostgreSQL's; the crate's are given up or no match.
     #[must_use]

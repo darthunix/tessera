@@ -119,8 +119,9 @@ pub enum CallError {
     /// [`Replacement::replace_every`](crate::Replacement::replace_every)
     /// (see "The budgets of a string" there and at
     /// [`Regex::matches`](crate::Regex::matches)); or, for a pattern whose
-    /// bounds of a word read an `alnum` that holds characters past ASCII,
-    /// it holds a byte past ASCII and its search would walk it (see "The
+    /// bounds of a word read an `alnum` that holds characters past ASCII or
+    /// is given over ASCII alone, it holds a byte past ASCII and its search
+    /// would walk it (see "The
     /// strings given up" at [`Regex::find_batch`](crate::Regex::find_batch)).
     /// No budget of a call changes either, so the caller leaves the string
     /// to another way, such as PostgreSQL's own function.

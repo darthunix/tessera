@@ -485,7 +485,13 @@ time:
   `TESS_REGEX_CLASS_ROWS_MAX`, ascending by the class and then by the
   first character, the ranges of a class apart, and the word `given`, a
   bit for each class the rows give; a pattern that names a class
-  `given` lacks is refused. Each table is read only while compiling.
+  `given` lacks is refused. It holds `TESS_REGEX_CLASSES_ASCII` too
+  where the table gives `alnum` over U+0000 to U+007F alone: the crate
+  reads it for the bounds of a word alone, and refuses a pattern that
+  reads it past ASCII, as `\w` does; the bit without
+  `TESS_REGEX_CLASSES`, without `alnum` in `given`, or with a row of
+  `alnum` past U+007F fails the call, and the description has no field
+  of it. Each table is read only while compiling.
   Without `TESS_REGEX_CLASSES` no field after `ncases` is read, and a
   pattern that names a class whose characters depend on the collation
   is refused; without a bit, `collation` is not read and may be NULL.
@@ -504,8 +510,9 @@ time:
   characters and the 128 of ASCII with their cases under the call's
   collation; and `TESS_REGEX_CLASSES`, at a second try, for a pattern
   that names a class whose characters depend on the collation, with a
-  table of the classes it names built for that compiling alone, as the
-  paragraphs after this list say.
+  table of the classes it names built for that compiling alone, and
+  `TESS_REGEX_CLASSES_ASCII` beside it for a bound of a word outside the
+  C character type, as the paragraphs after this list say.
 - `tess_regex_compile_filter(pattern, pattern_len, flags, collation,
   regex, memory, status)`: the pattern compiled for a filter, its
   groups read as groups that do not capture, as the core compiles the
@@ -671,21 +678,27 @@ Under a collation of the C character type, as `"C"`, `"POSIX"` and
 after an odd run of backslashes or `[:<:]` and `[:>:]`, and names
 `alnum` for it, which the step builds over ASCII alone, one turn of
 its probe, as for any class there; the crate then takes the bound and
-reads every row. Under any other collation the scan names nothing for a
-bound, so the crate refuses a bound alone with no probe, and the core's
-function computes the rows. A pattern that names beside a bound a form
-that reads `alnum` whole, `\w`, `\W`, `[[:alnum:]]` or `[[:word:]]`, as
-`\y\w+\y`, gets `alnum` whole, which holds characters past ASCII there,
-and the crate takes it: it reads every row of ASCII alone, and gives up
+reads every row. Under any other collation the scan names `alnum` over
+ASCII alone for a bound, with no probe over Unicode: the step builds it
+over U+0001 to U+007F, one turn of its probe, and compiles with the bit
+`TESS_REGEX_CLASSES_ASCII`, by which the crate reads the class for the
+bounds alone and refuses a pattern that reads it past ASCII. A pattern
+that names beside a bound a form that reads `alnum` whole, `\w`, `\W`,
+`[[:alnum:]]` or `[[:word:]]`, as `\y\w+\y`, gets `alnum` whole, probed
+as any class there, which holds characters past ASCII. Either way the
+crate takes the bound: it reads every row of ASCII alone, and gives up
 a row with a character past ASCII where its search would walk it, as
-its bounds cannot read beside such a character. The find, the filter
-and the match set the rows given up in their mask `given_up`, which
-holds only rows before the call's first row not finished, and the step
-gives them to the core's function a row at a time, counted among the
-strings given up. Which rows with a character past ASCII the crate
-answers before a walk, with no match, and which it gives up, it does
-not promise: a row that lacks a literal every match begins with is
-answered by the search of that literal, as `фото` by `\yphoto\w*\y`.
+its bounds cannot read beside such a character. On PostgreSQL 18 under
+a collation of ICU, whose classes the step does not build, the crate
+refuses a bound, and the core's function computes the rows. The find,
+the filter and the match set the rows given up in their mask
+`given_up`, which holds only rows before the call's first row not
+finished, and the step gives them to the core's function a row at a
+time, counted among the strings given up. Which rows with a character
+past ASCII the crate answers before a walk, with no match, and which it
+gives up, it does not promise: a row that lacks a literal every match
+begins with is answered by the search of that literal, as `фото` by
+`\yphoto\w*\y`.
 
 The crate reads the classes `\d`, `\s`, `\w` and their complements,
 alone and inside a bracket expression, and `[:name:]` inside one.

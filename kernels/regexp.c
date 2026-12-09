@@ -31,13 +31,14 @@
  * collation, built once a compiling (regex_cases), on PostgreSQL 18 by a
  * copy of its strategies. A pattern that names a class whose characters
  * depend on the collation, \d, \s, \w, their complements or [:name:] of
- * one of the nine, or, under a collation of the C character type, a bound
- * of a word, which reads alnum, as a scan of its bytes finds
- * (regex_classes_named), is compiled first with no class, and, where the
- * crate refuses it so, again by the characters of the classes it names
- * under the call's collation, built once a compiling by the core's test
- * of one character over every character (regex_classes), on PostgreSQL 18
- * by a copy of its strategies, and given neither on 18 under ICU nor past
+ * one of the nine, or a bound of a word, which reads alnum, as a scan of
+ * its bytes finds (regex_classes_named), is compiled first with no class,
+ * and, where the crate refuses it so, again by the characters of the
+ * classes it names under the call's collation, built once a compiling by
+ * the core's test of one character over every character, or alnum over
+ * ASCII alone for a bound outside the C character type, with the bit
+ * TESS_REGEX_CLASSES_ASCII (regex_classes), on PostgreSQL 18 by a copy of
+ * its strategies, and given neither on 18 under ICU nor past
  * REGEXP_CLASS_RANGES ranges, where the crate refuses the pattern. Then,
  * for each word of 64
  * rows, regexp_replace finds into the compiled value and writes the results
@@ -624,6 +625,13 @@ typedef uint32 RegexClass[3];
 /* The characters of a class tested between two turns of the loop "regexp class". */
 #define REGEXP_CLASS_BLOCK 65536
 
+/*
+ * A bit of the classes named past the nine: alnum, whose bit is named too,
+ * named for a bound of a word alone outside the C character type, built
+ * over ASCII alone (regex_classes_named, regex_classes).
+ */
+#define REGEXP_ALNUM_ASCII (1 << (TESS_REGEX_CLASS_UPPER + 1))
+
 #if PG_VERSION_NUM < 190000
 /*
  * The nine classes of 18's static table of ASCII, pg_char_properties, as
@@ -762,16 +770,18 @@ class_test(int class, pg_wchar c, pg_locale_t locale)
  *
  * A bound of a word reads alnum, whose characters and _ are those of a
  * word: the escapes \y, \Y, \m and \M after an odd run of backslashes, and
- * [:<:] and [:>:], the inside of [[:<:]] and [[:>:]], name alnum under a
- * collation of the C character type, ctype_c, where regex_classes probes
- * it over ASCII alone, a turn of the loop "regexp class", and gives it
- * whole. Elsewhere they name nothing yet, so that the crate refuses a
- * bound alone with no probe of alnum over Unicode; the other classes a
- * pattern names are probed as for any pattern, alnum among them for a \w,
- * \W, [:alnum:] or [:word:] beside a bound, as in \y\w+\y, which the
- * crate then takes, its bound read on ASCII and a string with a character
- * past ASCII given up where its search would walk it, for the core's
- * function. The crate's test of alnum, not this scan, scopes the bounds.
+ * [:<:] and [:>:], the inside of [[:<:]] and [[:>:]], name alnum. Under a
+ * collation of the C character type, ctype_c, regex_classes probes it over
+ * ASCII alone, a turn of the loop "regexp class", as every class there,
+ * and gives it whole. Elsewhere, unless the pattern names alnum by a \w,
+ * \W, [:alnum:] or [:word:], which read it whole, they name it over ASCII
+ * alone too, REGEXP_ALNUM_ASCII beside its bit, with no probe of alnum
+ * over Unicode: the crate reads it for the bounds alone, by the bit
+ * TESS_REGEX_CLASSES_ASCII. Either way the crate takes the bound, read on
+ * ASCII, and where alnum may hold characters past ASCII, given whole past
+ * it or over ASCII alone, gives up a string with a character past ASCII
+ * where its search would walk it, for the core's function. The crate's
+ * test of alnum, not this scan, scopes the bounds.
  */
 static uint32
 regex_classes_named(const char *pattern, int pattern_len, bool icase, bool ctype_c)
@@ -788,8 +798,10 @@ regex_classes_named(const char *pattern, int pattern_len, bool icase, bool ctype
 		{"upper", TESS_REGEX_CLASS_UPPER}, {"word", TESS_REGEX_CLASS_ALNUM},
 	};
 	const uint32 cased = 1 << TESS_REGEX_CLASS_UPPER | 1 << TESS_REGEX_CLASS_LOWER;
+	const uint32 alnum = 1 << TESS_REGEX_CLASS_ALNUM;
 	uint32		named = 0;
 	bool		escaped = false;
+	bool		bound = false;
 
 	for (int at = 0; at < pattern_len; at++)
 	{
@@ -801,10 +813,10 @@ regex_classes_named(const char *pattern, int pattern_len, bool icase, bool ctype
 			else if (pattern[at] == 's' || pattern[at] == 'S')
 				named |= 1 << TESS_REGEX_CLASS_SPACE;
 			else if (pattern[at] == 'w' || pattern[at] == 'W')
-				named |= 1 << TESS_REGEX_CLASS_ALNUM;
-			else if (ctype_c && (pattern[at] == 'y' || pattern[at] == 'Y' ||
-								 pattern[at] == 'm' || pattern[at] == 'M'))
-				named |= 1 << TESS_REGEX_CLASS_ALNUM;
+				named |= alnum;
+			else if (pattern[at] == 'y' || pattern[at] == 'Y' || pattern[at] == 'm' ||
+					 pattern[at] == 'M')
+				bound = true;
 		}
 		else if (pattern[at] == '\\')
 			escaped = true;
@@ -819,13 +831,15 @@ regex_classes_named(const char *pattern, int pattern_len, bool icase, bool ctype
 					memcmp(pattern + at + 2 + len, ":]", 2) == 0)
 					named |= 1 << names[k].class;
 			}
-			if (ctype_c && pattern_len - at >= 5 &&
+			if (pattern_len - at >= 5 &&
 				(memcmp(pattern + at, "[:<:]", 5) == 0 || memcmp(pattern + at, "[:>:]", 5) == 0))
-				named |= 1 << TESS_REGEX_CLASS_ALNUM;
+				bound = true;
 		}
 	}
 	if (icase && (named & cased) != 0)
 		named = (named & ~cased) | 1 << TESS_REGEX_CLASS_ALPHA;
+	if (bound)
+		named |= ctype_c || (named & alnum) != 0 ? alnum : alnum | REGEXP_ALNUM_ASCII;
 	return named;
 }
 
@@ -836,15 +850,17 @@ regex_classes_named(const char *pattern, int pattern_len, bool icase, bool ctype
  * core's test of one character (class_test), over every Unicode scalar
  * value but U+0000, which no text holds, or over U+0001 to U+007F under the
  * C character type, where the core's own probe stops and its test holds
- * nothing past; as the ranges of the characters the test holds, made in
- * one pass that closes a range where the test says no or the surrogates
- * come, the rows ascending by the class and then by the first character,
- * as TessRegexCollation takes them. A turn of the loop "regexp class"
- * comes before each REGEXP_CLASS_BLOCK characters of a class, so that a
- * cancel waits for one block. A class of more than `ranges` ranges, which
- * the step gives as REGEXP_CLASS_RANGES and a test lower, is not given,
- * nor are its rows, so that the crate refuses a pattern that names it.
- * The rows are made in context, *nrows of them,
+ * nothing past, and for alnum named over ASCII alone, REGEXP_ALNUM_ASCII,
+ * one turn, which the caller gives with the bit TESS_REGEX_CLASSES_ASCII
+ * as a class known over ASCII alone; as the ranges of the characters the
+ * test holds, made in one pass that closes a range where the test says no
+ * or the surrogates come, the rows ascending by the class and then by the
+ * first character, as TessRegexCollation takes them. A turn of the loop
+ * "regexp class" comes before each REGEXP_CLASS_BLOCK characters of a
+ * class, so that a cancel waits for one block. A class of more than
+ * `ranges` ranges, which the step gives as REGEXP_CLASS_RANGES and a test
+ * lower, is not given, nor are its rows, so that the crate refuses a
+ * pattern that names it. The rows are made in context, *nrows of them,
  * and *given the classes they give; the caller frees them once the
  * pattern is compiled. False, with no rows, where Tessera gives the crate
  * no class of the collation: on PostgreSQL 18 under ICU (class_test).
@@ -863,18 +879,21 @@ regex_classes(Oid collation, uint32 named, Size ranges, MemoryContext context, R
 		return false;
 #endif
 	Assert(ranges >= 1 && ranges <= REGEXP_CLASS_RANGES);
-	table = MemoryContextAlloc(context, pg_popcount32(named) * ranges * sizeof(RegexClass));
+	table = MemoryContextAlloc(context, pg_popcount32(named & ~REGEXP_ALNUM_ASCII) * ranges *
+							   sizeof(RegexClass));
 	*given = 0;
 	for (int class = TESS_REGEX_CLASS_ALNUM; class <= TESS_REGEX_CLASS_UPPER; class++)
 	{
 		Size		first = n;
 		bool		past = false;
+		pg_wchar	top = class == TESS_REGEX_CLASS_ALNUM && (named & REGEXP_ALNUM_ASCII) != 0 ?
+			0x7F : last;
 
 		if ((named >> class & 1) == 0)
 			continue;
-		for (pg_wchar block = 0; block <= last && !past; block += REGEXP_CLASS_BLOCK)
+		for (pg_wchar block = 0; block <= top && !past; block += REGEXP_CLASS_BLOCK)
 		{
-			pg_wchar	end = Min(last, block + REGEXP_CLASS_BLOCK - 1);
+			pg_wchar	end = Min(top, block + REGEXP_CLASS_BLOCK - 1);
 
 			tess_loop_turn("regexp class");
 			for (pg_wchar c = Max(block, 1); c <= end; c++)
@@ -1065,12 +1084,14 @@ regex_try(const RegexEntry *entry, uint32 flags, const TessRegexCollation *colla
  * one that does; then, only where that is refused and Tessera gives the
  * collation's classes, by the table of the classes it names under the
  * entry's collation (regex_classes), whose probe runs with the entry
- * still without a value. Only the last try's outcome is stored and
- * counted. The tables are made in context and freed once compiled, so the
- * compiled value keeps nothing of them, and a cancel or an error of the
- * probe, at its last turn too, leaves the entry and the counts as they
- * were, for a later call to compile it. The value is compiled first and stored after, with no call
- * between that can fail, so a failure leaks nothing.
+ * still without a value, with TESS_REGEX_CLASSES_ASCII where alnum is
+ * built over ASCII alone for a bound. Only the last try's outcome is
+ * stored and counted. The tables are made in context and freed once
+ * compiled, so the compiled value keeps nothing of them, and a cancel or
+ * an error of the probe, at its last turn too, leaves the entry and the
+ * counts as they were, for a later call to compile it. The value is
+ * compiled first and stored after, with no call between that can fail, so
+ * a failure leaks nothing.
  */
 static TessStatusCode
 regex_compile(RegexEntry *entry, MemoryContext context, TessStatus *status)
@@ -1117,7 +1138,12 @@ regex_compile(RegexEntry *entry, MemoryContext context, TessStatus *status)
 		/* A cancel marked at the probe's last turn, before the try it would keep. */
 		CHECK_FOR_INTERRUPTS();
 		collation.classes = (const uint32 (*)[3]) classes;
-		code = regex_try(entry, flags | TESS_REGEX_CLASSES, &collation, &regex, &memory, status);
+		flags |= TESS_REGEX_CLASSES;
+		/* alnum built over ASCII alone, for the bounds alone. */
+		if ((named & REGEXP_ALNUM_ASCII) != 0 &&
+			(collation.given & 1 << TESS_REGEX_CLASS_ALNUM) != 0)
+			flags |= TESS_REGEX_CLASSES_ASCII;
+		code = regex_try(entry, flags, &collation, &regex, &memory, status);
 		pfree(classes);
 	}
 	if (cases != NULL)

@@ -148,7 +148,9 @@ pub enum Class {
 ///
 /// A class given with no range holds no character. A class not given
 /// refuses a pattern that reads it, so that its caller leaves the pattern
-/// to PostgreSQL. `Classes::new()`, the default, gives none.
+/// to PostgreSQL. A class given over ASCII alone, by
+/// [`with_ascii`](Classes::with_ascii), is read by the bounds of a word
+/// alone. `Classes::new()`, the default, gives none.
 ///
 /// # Examples
 ///
@@ -168,13 +170,18 @@ pub enum Class {
 pub struct Classes<'a> {
     /// The ranges of each class given, by its place in [`Class`].
     given: [Option<&'a [(char, char)]>; 9],
+    /// Whether each class is given over ASCII alone, by its place.
+    ascii: [bool; 9],
 }
 
 impl<'a> Classes<'a> {
     /// No class given.
     #[must_use]
     pub const fn new() -> Classes<'a> {
-        Classes { given: [None; 9] }
+        Classes {
+            given: [None; 9],
+            ascii: [false; 9],
+        }
     }
 
     /// These classes with `class` given as the characters of `ranges`, in
@@ -186,15 +193,71 @@ impl<'a> Classes<'a> {
         let apart = ranges.iter().all(|&(first, last)| first <= last)
             && ranges.is_sorted_by(|before, after| before.1 < after.0);
         apart.then(|| {
-            let mut given = self.given;
-            given[class as usize] = Some(ranges);
-            Classes { given }
+            let mut classes = self;
+            classes.given[class as usize] = Some(ranges);
+            classes.ascii[class as usize] = false;
+            classes
         })
+    }
+
+    /// These classes with `class` given as the characters of `ranges` over
+    /// ASCII alone, U+0000 to U+007F, in place of any given for it before;
+    /// or none where a range passes U+007F, or where
+    /// [`with`](Classes::with) refuses the ranges.
+    ///
+    /// A class given so holds the characters of `ranges` among those of
+    /// ASCII, and says nothing past them: its caller did not read the
+    /// collation's class there, which may hold more. A class given by
+    /// `with` is the collation's whole class, which any form reads. This
+    /// one is read by the bounds of a word alone, `\y`, `\Y`, `\m`, `\M`,
+    /// `[[:<:]]` and `[[:>:]]` for `alnum`, which read it on the bytes of
+    /// the string (see "The bounds of a word" at
+    /// [`Regex::with_options`]): a pattern whose bounds read `alnum` so
+    /// gives up a string with a byte past ASCII where its search would walk
+    /// it, as for an `alnum` that holds characters past ASCII. Every other
+    /// form that reads the class reads it past ASCII, as `\w`, `\W` and
+    /// `[[:alnum:]]` read `alnum`, and refuses the pattern, so that a class
+    /// known over ASCII alone is never read as a whole one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pg_regex::{CallError, Class, Classes, Options, Regex};
+    ///
+    /// // `alnum` over ASCII alone, for a bound of a word.
+    /// let ascii = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+    /// let words = Classes::new().with_ascii(Class::Alnum, &ascii).ok_or("past ASCII")?;
+    /// let photo = Regex::with_options(r"\yphoto\y", Options::new().classes(words))?;
+    /// let mut scratch = [0; Regex::scratch_words(16)];
+    /// let found = photo.find(b"a photo", &mut scratch, &mut { u64::MAX })?;
+    /// assert_eq!(found.get(0), Some(2..7));
+    /// let given_up = photo.find("é photo".as_bytes(), &mut scratch, &mut { u64::MAX });
+    /// assert_eq!(given_up, Err(CallError::GaveUp));
+    ///
+    /// // `\w` would read `alnum` past ASCII: refused.
+    /// assert!(Regex::with_options(r"\y\w+\y", Options::new().classes(words)).is_err());
+    ///
+    /// // A range past U+007F: none.
+    /// assert!(Classes::new().with_ascii(Class::Alnum, &[('a', 'é')]).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn with_ascii(self, class: Class, ranges: &'a [(char, char)]) -> Option<Classes<'a>> {
+        // The ranges ascend apart, so the last ends past the others.
+        let within = ranges.last().is_none_or(|&(_, last)| last.is_ascii());
+        let mut classes = self.with(class, ranges).filter(|_| within)?;
+        classes.ascii[class as usize] = true;
+        Some(classes)
     }
 
     /// The ranges of `class`, none where it is not given.
     pub(crate) fn of(self, class: Class) -> Option<&'a [(char, char)]> {
         self.given[class as usize]
+    }
+
+    /// Whether `class` is given over ASCII alone.
+    pub(crate) fn over_ascii(self, class: Class) -> bool {
+        self.ascii[class as usize]
     }
 }
 
@@ -662,7 +725,10 @@ impl Regex {
     /// closes the bracket expression.
     ///
     /// A pattern that reads a class its [`Classes`] do not give is
-    /// refused, so that its caller leaves it to PostgreSQL. Refused too,
+    /// refused, so that its caller leaves it to PostgreSQL, and so is one
+    /// that reads by a form above a class given over ASCII alone, by
+    /// [`Classes::with_ascii`], which the bounds of a word alone read, as
+    /// each of these forms reads its class past ASCII too. Refused too,
     /// as by `new`: a class at an end of a range, as `[\w-z]` or `[a-\d]`,
     /// PostgreSQL's error; any other name, as `[[:foo:]]`, and `[:<:]` and
     /// `[:>:]` inside a larger bracket expression, as `[[:<:]a]`,
@@ -692,9 +758,11 @@ impl Regex {
     /// compared as characters, so `0-4` and `5-9` are the digits. Where
     /// `alnum` holds no character past ASCII, as under a collation of the C
     /// character type, every bound is read exactly. Where it holds some, as
-    /// under the collations of Unicode's classes, a bound is exact over
-    /// strings of ASCII alone, and a string with a byte past ASCII is given
-    /// up where its search would walk it (see "The strings given up" at
+    /// under the collations of Unicode's classes, or is given over ASCII
+    /// alone, by [`Classes::with_ascii`], so that the crate does not know it
+    /// past ASCII, a bound is exact over strings of ASCII alone, and a
+    /// string with a byte past ASCII is given up where its search would
+    /// walk it (see "The strings given up" at
     /// [`find_batch`](Regex::find_batch)). Elsewhere the crate refuses the
     /// bound, so that its caller leaves the pattern to PostgreSQL: where
     /// `alnum` is not given, as by `new` and `new_without_groups`, and where
@@ -748,8 +816,9 @@ impl Regex {
     /// cases the rows lack is read, or its `\` where it is written as an
     /// escape, or where a range that holds one begins; and
     /// [`RefusalKind::Form`] at the `\` of a class escape or the `[` of a
-    /// `[:name:]` whose class is not given, and at the `\` or the first
-    /// `[` of a bound of a word refused for its `alnum`.
+    /// `[:name:]` whose class is not given or is given over ASCII alone,
+    /// and at the `\` or the first `[` of a bound of a word refused for its
+    /// `alnum`.
     ///
     /// # Examples
     ///
@@ -931,8 +1000,9 @@ impl Regex {
     /// # The strings given up
     ///
     /// A pattern whose bounds of a word read an `alnum` that holds
-    /// characters past ASCII (see "The bounds of a word" at
-    /// [`with_options`](Regex::with_options)) cannot read a bound beside a
+    /// characters past ASCII, or that is given over ASCII alone (see "The
+    /// bounds of a word" at [`with_options`](Regex::with_options)), cannot
+    /// read a bound beside a
     /// byte past ASCII. So the search checks a string's bytes for one just
     /// before its first walk of an automaton, the first step that can read
     /// a bound, and gives the string up where it holds one: its slot gets

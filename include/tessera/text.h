@@ -166,11 +166,18 @@ typedef struct TessRegex TessRegex;
  * The bits of the flags of tess_regex_compile and tess_regex_compile_filter:
  * TESS_REGEX_CASE_INSENSITIVE compiles a pattern without regard to case, by
  * the table of cases of a TessRegexCollation, and TESS_REGEX_CLASSES by the
- * characters of the classes its table of classes gives. They combine; a
- * flags word with any other bit fails the call.
+ * characters of the classes its table of classes gives.
+ * TESS_REGEX_CLASSES_ASCII, set beside TESS_REGEX_CLASSES, says that the
+ * table gives alnum over U+0000 to U+007F alone, as Tessera gives it for a
+ * bound of a word outside the C character type: the crate reads it for the
+ * bounds of a word alone, gives up a string with a character past ASCII
+ * where its search would walk it, and refuses a pattern that reads alnum
+ * past ASCII, as \w does; the description has no field of it. They
+ * combine; a flags word with any other bit fails the call.
  */
 #define TESS_REGEX_CASE_INSENSITIVE 0x1
 #define TESS_REGEX_CLASSES 0x2
+#define TESS_REGEX_CLASSES_ASCII 0x4
 
 /*
  * The classes of a row of a table of classes, whose characters PostgreSQL
@@ -245,15 +252,18 @@ typedef struct TessRegexCollation
  * only while compiling; without TESS_REGEX_CLASSES no field after ncases is
  * read, and a pattern that names a class whose characters depend on the
  * collation is refused; with no bit, collation is not read and may be
- * NULL. Another bit; with a bit a collation that is NULL, not aligned or
- * smaller than TESS_REGEX_COLLATION_MIN_SIZE, or with TESS_REGEX_CLASSES
- * than TESS_REGEX_COLLATION_CLASSES_SIZE; with TESS_REGEX_CASE_INSENSITIVE
- * a count past TESS_REGEX_CASES_MAX, a table NULL or not aligned for a
- * count above 0 or a value that is not a Unicode scalar value; with
- * TESS_REGEX_CLASSES a bit of given past the nine classes, a count past
+ * NULL. Another bit; TESS_REGEX_CLASSES_ASCII without TESS_REGEX_CLASSES;
+ * with a bit a collation that is NULL, not aligned or smaller than
+ * TESS_REGEX_COLLATION_MIN_SIZE, or with TESS_REGEX_CLASSES than
+ * TESS_REGEX_COLLATION_CLASSES_SIZE; with TESS_REGEX_CASE_INSENSITIVE a
+ * count past TESS_REGEX_CASES_MAX, a table NULL or not aligned for a count
+ * above 0 or a value that is not a Unicode scalar value; with
+ * TESS_REGEX_CLASSES a bit of given past the nine classes, with
+ * TESS_REGEX_CLASSES_ASCII a given without alnum, a count past
  * TESS_REGEX_CLASS_ROWS_MAX, a table NULL or not aligned for a count above
- * 0, a row of a class given does not hold or a row that is not a range of
- * Unicode scalar values; and rows of cases out of order, and rows of
+ * 0, a row of a class given does not hold, a row that is not a range of
+ * Unicode scalar values or, with TESS_REGEX_CLASSES_ASCII, a row of alnum
+ * past U+007F; and rows of cases out of order, and rows of
  * classes out of order or ranges of a class that overlap, fail the call in
  * this order, which then writes and keeps nothing. A count is checked
  * before any row is read, and a row's class against the nine before it is
