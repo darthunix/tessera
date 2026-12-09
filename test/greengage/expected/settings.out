@@ -5,7 +5,6 @@
 -- off no node of Tessera is planned.
 SET optimizer = off;
 \set ECHO none
-psql:sql/include/helpers.sql:43: NOTICE:  function tess_segment_settings() does not exist, skipping
 -- The suites expect a cluster of three primaries.
 SELECT count(DISTINCT segment) AS segments FROM tess_segment_settings();
  segments 
