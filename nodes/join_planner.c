@@ -1954,7 +1954,8 @@ several_levels(RelOptInfo *rel, List *partitioned_rels)
 {
 	int			tables = 0;
 
-	foreach_node(List, tree, partitioned_rels)
+	/* Lists of integers (T_IntList), which castNode(List) would reject. */
+	foreach_ptr(List, tree, partitioned_rels)
 		tables += list_length(tree);
 	return rel == NULL || rel->part_scheme == NULL || tables != 1;
 }
