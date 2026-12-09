@@ -63,16 +63,18 @@ make_limit_path(PlannerInfo *root, LimitPath *limit)
 	TessPathConfig config = TESS_STRUCT_INITIALIZER(TessPathConfig);
 	Path	   *child;
 
+#if TESS_PG_MAJOR < 18
 	/*
-	 * Over a set operation whose sides give a constant, as those of
-	 * INTERSECT and EXCEPT on PostgreSQL 12 give their flag past the
-	 * columns: the node would map that column through the plan below,
-	 * where TessAgg gives it as NULL. The core's limit reads its child's
-	 * columns by position.
+	 * Over INTERSECT or EXCEPT of PostgreSQL 12, whose rows carry their
+	 * side's flag past the set operation's columns: the node would map that
+	 * column through the plan below, where TessAgg gives it as NULL. The
+	 * core's limit reads its child's columns by position. (Over the core's
+	 * SetOp the node's limit is not worth its pack either.)
 	 */
-	if (tess_plan_has_setop_columns((Node *) limit->subpath->pathtarget->exprs) &&
-		tess_path_setop_constant(limit->subpath))
+	if (root->parse->setOperations != NULL &&
+		castNode(SetOperationStmt, root->parse->setOperations)->op != SETOP_UNION)
 		return NULL;
+#endif
 	child = tess_batch_input_path(root, limit->subpath);
 	if (child == NULL || !worth_limiting(child))
 		return NULL;
