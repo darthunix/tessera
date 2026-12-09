@@ -343,34 +343,16 @@ impl GroupReader {
             return Err(broken("a column without its window"));
         };
         let (count, words) = held_size(held);
-        // Every row held asked from the first, as the wrapper asks a
-        // window (dense rows as many as those held start at the first):
-        // the values are made straight into the outputs, whose places are
-        // then the rows' own.
-        let whole = work.dense.is_some() && n == count;
         let made = slot.making.values(
             reader,
             &held.window,
             &work.asked[..words],
-            if whole {
-                &mut values[..n]
-            } else {
-                &mut work.values[..count.max(1)]
-            },
+            &mut work.values[..count.max(1)],
             &mut work.nulls[..words],
         );
         if let Err(error) = made {
             work.fill_order(n);
             return Err(among_asked(error, &work.order));
-        }
-        if whole {
-            for (i, (value, null)) in values[..n].iter_mut().zip(&mut isnull[..n]).enumerate() {
-                *null = work.nulls[i / 64] >> (i % 64) & 1 == 1;
-                if *null {
-                    *value = 0;
-                }
-            }
-            return Ok(read);
         }
         if let Some(first) = work.dense {
             // The dense case: rows that follow each other, all asked.

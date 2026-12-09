@@ -591,7 +591,11 @@ against a read row by row, keeps the reading right whoever changes it.
     the wrapper asks a window, has the values made straight into the
     caller's array. Expected: Q3 and Q21 with Tessera off within 2 per
     cent of their base's cycles in both pairs, no query of the set
-    worse.
+    worse. Counted: Q3 and Q21 with Tessera off kept their excess, 4
+    to 5 and 2 to 4 per cent of cycles at the same instructions, so the
+    second copy was not its cause; Q3, Q4 and Q7 with Tessera on took
+    1.3 per cent more instructions and 2.5 to 4 per cent more cycles.
+    The way was undone.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 
