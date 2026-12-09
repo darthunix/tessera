@@ -83,6 +83,12 @@ suites recreate the database `contrib_regression`, create the extension
   text in every form of varlena; rows deleted and updated; rows
   through a Motion; an error on a segment; partitions pruned when
   planned, at the start of a generic plan and by an InitPlan's value.
+- `agg`: aggregation in two stages, the partial values crossing the
+  Motion, and in one on the segment of each group; the aggregates left
+  to the core in two stages; DISTINCT, grouping sets, HAVING; no rows,
+  on every segment or on some; spills in one stage and in two; rows
+  written to tables by key, by another column and replicated, each on
+  the segment the core puts it.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
