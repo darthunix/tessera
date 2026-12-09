@@ -83,15 +83,20 @@ collation of ICU, whose test of a class Tessera does not build there.
 The crate takes the anchors `^`, `$`, `\A` and `\Z` anywhere in a
 pattern: beside a `|`, as the trim `^\s+|\s+$`, inside a group, as
 `(^|/)x`, and alone, as `^$`. It takes the bounds of a word, `\y`,
-`\Y`, `\m`, `\M`, `[[:<:]]` and `[[:>:]]`, under a collation of the C
-character type, as `"C"`, `"POSIX"` and `ucs_basic`, whose characters
-of a word are the letters, the digits and `_` of ASCII. Under any other
-collation a bound beside a form that reads `alnum` whole, `\w`, `\W`,
-`[[:alnum:]]` or `[[:word:]]`, as `\y\w+\y`, is taken too: the crate
-computes the rows of ASCII alone, and gives the rows with a character
-past ASCII that its search would walk to the core's function, a row at
-a time. A bound with no such form beside it leaves the batch's rows to
-the core's function there, as the flags `n`, `p` and `w` do.
+`\Y`, `\m`, `\M`, `[[:<:]]` and `[[:>:]]`, under every deterministic
+collation. Under a collation of the C character type, as `"C"`,
+`"POSIX"` and `ucs_basic`, whose characters of a word are the letters,
+the digits and `_` of ASCII, it computes every row. Under any other
+collation it computes the rows of ASCII alone, and gives the rows with
+a character past ASCII that its search would walk to the core's
+function, a row at a time, as `\yphoto\y` gives up `фото photo`. So
+does a bound beside a form that reads `alnum` whole, `\w`, `\W`,
+`[[:alnum:]]` or `[[:word:]]`, as `\y\w+\y`. A bound leaves the batch's
+rows to the core's function on PostgreSQL 18 under a collation of ICU,
+whose classes Tessera does not build there, and under a collation whose
+`alnum` among the characters of ASCII is not exactly the letters and
+the digits, which no provider known here has; so do the flags `n`, `p`
+and `w` everywhere.
 
 ## Aggregation
 

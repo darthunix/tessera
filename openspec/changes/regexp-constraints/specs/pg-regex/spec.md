@@ -366,7 +366,12 @@ answer given up, and SHALL give the error of a string given up for it.
   what the reference apart from the engine says, and every other
   string answered no match; the check of the bytes is a unit of the
   budget; the patterns of the last group give no string up
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/tests.rs::strings_given_up_past_ascii`;
+  `crates/pg-regex/src/tests.rs::bounds_by_an_alnum_over_ascii`;
+  `crates/pg-regex/src/properties.rs::bounds_past_ascii_as_the_model`;
+  `crates/pg-regex/src/properties.rs::bounds_over_ascii_as_the_model`;
+  `crates/pg-regex/src/count.rs::a_budget_of_the_check_past_ascii`
 
 ### Requirement: The first match of a batch from a start
 For a compiled [`Regex`](../../../crates/pg-regex/src/lib.rs), a batch
@@ -531,7 +536,8 @@ states.
   those characters given over ASCII alone
 - **THEN** each of the first is refused as a form, at the `\` or the `[`
   of its first bound, and each of the last is taken
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/src/tests.rs::bounds_refused_and_taken`
 
 #### Scenario: Constraints as the model, no memory, no panic
 - **WHEN** patterns of the forms with anchors and bounds, drawn at

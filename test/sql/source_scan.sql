@@ -1139,6 +1139,7 @@ SELECT tessera_test_scan_source_asks();
 DROP FUNCTION source_class_queries();
 -- spec: regexp-functions/Filters, matches and replacements with anchors
 -- spec: regexp-functions/The core's errors of a constraint
+-- spec: regexp-functions/Constraints under the default and libc
 -- Anchors anywhere read s and n in the bytes form: ~, !~ and
 -- regexp_like, regexp_match and its subscript, substring and
 -- regexp_replace without flags and with g, i, a start and a count, by
@@ -1147,6 +1148,9 @@ DROP FUNCTION source_class_queries();
 -- computed first over the table of one row, so that the crate computes
 -- the source's rows; the rows kept and the groups are the heap's, and the
 -- crate's count of rows grows over each query under "C" and pg_c_utf8.
+-- Then ~ and regexp_replace with g of ^\s+|\s+$ under source_lc, the
+-- collation of libc for a language, its count of rows growing over each,
+-- and under the default collation.
 -- Then the core's errors of a constraint over the source, with Tessera on
 -- and then off: ^*, \y+, a\z and [[:<:]a], which a subquery gives, by
 -- regexp_replace and ~ at the first row, and ^* as a constant pattern of
@@ -1165,6 +1169,12 @@ LANGUAGE sql AS $f$ SELECT ARRAY[
 EXPLAIN (COSTS OFF) SELECT a FROM ft_bytes WHERE s COLLATE "C" ~ '^[0-9]+|x+$';
 SELECT source_ci_same(ARRAY['"C"', 'pg_c_utf8'], source_anchor_queries(), true);
 SELECT source_ci_same(ARRAY['"POSIX"', 'ucs_basic', '"und-x-icu"'], source_anchor_queries(), false);
+SELECT source_ci_same(ARRAY['source_lc'], ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '^\s+|\s+$' GROUP BY 1$q$,
+    $q$SELECT regexp_replace(n COLLATE %1$s, '^\s+|\s+$', '', 'g'), count(*) FROM ft_bytes GROUP BY 1$q$], true);
+SELECT source_ci_same(ARRAY['"default"'], ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '^\s+|\s+$' GROUP BY 1$q$,
+    $q$SELECT regexp_replace(n COLLATE %1$s, '^\s+|\s+$', '', 'g'), count(*) FROM ft_bytes GROUP BY 1$q$], false);
 SELECT pattern, source_error(format('SELECT regexp_replace(s, (SELECT %L), ''x''), count(*) FROM ft_bytes GROUP BY 1', pattern)) AS replaced,
        source_error(format('SELECT count(*) FROM ft_bytes WHERE s ~ (SELECT %L)', pattern)) AS filtered
 FROM unnest(ARRAY['^*', '\y+', 'a\z', '[[:<:]a]']) AS pattern;
@@ -1178,19 +1188,23 @@ RESET tessera.enable;
 SELECT tessera_test_scan_source_asks();
 DROP FUNCTION source_anchor_queries();
 -- spec: regexp-functions/Filters, matches and replacements with bounds of a word
+-- spec: regexp-functions/Constraints under the default and libc
 -- Bounds of a word read s and n in the bytes form: ~, !~ and
 -- regexp_like, regexp_match and its subscript, substring and
 -- regexp_replace without flags and with g and a start, by \y1[0-9]x,
 -- x\Y, \m1\M, [[:<:]]4, \y([0-9])\y, \y([0-9]+)x*\y, [0-9][[:>:]], \yx, \y,
--- \Y and \y[0-9] from a start of 2, under "C", "POSIX" and ucs_basic, of
--- the C character type, where the crate takes a bound; and \y\w+\y and
--- \y(\w+)\y under pg_c_utf8 and "und-x-icu", whose alnum, given whole for
--- \w, goes past ASCII, over the source's strings of ASCII alone, which the
--- crate computes. Each query is computed first over the table of one row,
--- so that the crate computes the source's rows; the rows kept and the
--- groups are the heap's, and the crate's count of rows grows over each
--- query but under "und-x-icu", which PostgreSQL 18 leaves to the core. No
--- Datum value is asked.
+-- \Y and \y[0-9] from a start of 2, under "C", "POSIX", ucs_basic,
+-- pg_c_utf8 and "und-x-icu", the last two not of the C character type,
+-- whose alnum is given over ASCII alone for a bound alone; then \y\w+\y
+-- and \y(\w+)\y under pg_c_utf8 and "und-x-icu", whose alnum, given whole
+-- for \w, goes past ASCII; and ~ and regexp_replace with g of \y1[0-9]x
+-- under source_lc, never of the C character type, and the default
+-- collation; over the source's strings of ASCII alone, which the crate
+-- computes. Each query is computed first over the table of one row, so
+-- that the crate computes the source's rows; the rows kept and the groups
+-- are the heap's, and the crate's count of rows grows over each query but
+-- under "und-x-icu", which PostgreSQL 18 leaves to the core, and the
+-- default collation, which the machine sets. No Datum value is asked.
 CREATE FUNCTION source_bound_queries() RETURNS text[]
 LANGUAGE sql AS $f$ SELECT ARRAY[
     $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '\y1[0-9]x' AND s COLLATE %1$s !~ 'x\Y'
@@ -1203,7 +1217,14 @@ LANGUAGE sql AS $f$ SELECT ARRAY[
        regexp_replace(n COLLATE %1$s, '\Y', '.', 'g'), regexp_replace(n COLLATE %1$s, '\y[0-9]', '#', 2, 0),
        count(*) FROM ft_bytes GROUP BY 1, 2, 3, 4$q$] $f$;
 EXPLAIN (COSTS OFF) SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE "C" ~ '\y1[0-9]x' GROUP BY 1;
-SELECT source_ci_same(ARRAY['"C"', '"POSIX"', 'ucs_basic'], source_bound_queries(), true);
+SELECT source_ci_same(ARRAY['"C"', '"POSIX"', 'ucs_basic', 'pg_c_utf8'], source_bound_queries(), true);
+SELECT source_ci_same(ARRAY['"und-x-icu"'], source_bound_queries(), false);
+SELECT source_ci_same(ARRAY['source_lc'], ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '\y1[0-9]x' GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '\y1[0-9]x', '<\&>', 'g'), count(*) FROM ft_bytes GROUP BY 1$q$], true);
+SELECT source_ci_same(ARRAY['"default"'], ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '\y1[0-9]x' GROUP BY 1$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '\y1[0-9]x', '<\&>', 'g'), count(*) FROM ft_bytes GROUP BY 1$q$], false);
 SELECT tessera_test_scan_source_asks();
 DROP FUNCTION source_bound_queries();
 CREATE FUNCTION source_word_queries() RETURNS text[]

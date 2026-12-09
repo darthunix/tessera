@@ -23,8 +23,8 @@ use pg_regex::{CallError, Captures, Cases, Class, Classes, Options, Regex, Repla
 use proptest::prelude::*;
 use tessera_capi::c::{
     BytesColumn, Code, DatumColumn, Mask, REGEX_CASE_INSENSITIVE, REGEX_CASES_MAX,
-    REGEX_CLASS_ROWS_MAX, REGEX_CLASSES, RegexCollation, Status, TessRegex, TextArg,
-    tess_regex_compile, tess_regex_compile_filter, tess_regex_free, tess_text_compare,
+    REGEX_CLASS_ROWS_MAX, REGEX_CLASSES, REGEX_CLASSES_ASCII, RegexCollation, Status, TessRegex,
+    TextArg, tess_regex_compile, tess_regex_compile_filter, tess_regex_free, tess_text_compare,
     tess_text_lengths, tess_text_like, tess_text_pieces, tess_text_regexp_filter,
     tess_text_regexp_find, tess_text_regexp_find_from, tess_text_regexp_match,
     tess_text_regexp_write, tess_text_regexp_write_from, tess_text_sort_words,
@@ -2280,7 +2280,7 @@ fn a_word_without_regard_to_case() {
     }
 }
 
-/// A bit of the flags other than the two defined; with the bit, no
+/// A bit of the flags other than the three defined; with the bit, no
 /// description, one not aligned, one too short, also a lone size, whose
 /// fields after it a read would show under Miri, a count past the most
 /// over a table of the most, which a read of a row past it would show, a
@@ -2350,10 +2350,10 @@ fn a_flag_or_a_table_refused() {
     // A dangling pointer, misaligned for the description.
     let unread = ptr::without_provenance::<RegexCollation>(1);
     for (flags, collation, what) in [
-        (0x4, &raw const ascii, "unknown flag"),
+        (0x8, &raw const ascii, "unknown flag"),
         (flag | 0x8000_0000, &raw const ascii, "unknown flag"),
-        (0x4, ptr::null(), "unknown flag"),
-        (0x4, unread, "unknown flag"),
+        (0x8, ptr::null(), "unknown flag"),
+        (0x8, unread, "unknown flag"),
         (flag, ptr::null(), "null description"),
         (flag, skewed, "description of a collation not aligned"),
         (flag, &raw const short, "smaller"),
@@ -2655,10 +2655,16 @@ fn a_word_with_classes() {
 /// range before the order; and with the flag of case, a case's value and
 /// the count of cases before `given` and a class row, a class row before
 /// the order of cases, and the order of cases before that of classes.
-/// With the bit, a table that does not give a
+/// With the bit of `alnum` over ASCII alone too: `given` without `alnum`,
+/// before the rows, though its rows are there, and a row of `alnum` past
+/// U+007F fail the call, and so does that bit without the bit of classes,
+/// also with the flag of case, and with no description, failing by the
+/// bit before the description is read. With the bit, a table that does not give a
 /// class the pattern names: refused, a null value and no memory, and the
 /// call succeeds; a table of no rows, null, with the nine given, and one
-/// of the most rows are taken.
+/// of the most rows are taken. With both bits, `\w+`, which reads `alnum`
+/// past ASCII, is refused, and `\yx\y` and `\y\d+`, whose `digit` is
+/// whole, taken.
 #[test]
 fn classes_refused() {
     let flag = REGEX_CLASSES;
@@ -2793,7 +2799,29 @@ fn classes_refused() {
     let order_and_class = in_both(&case_disorder, class_nine, 0x1ff);
     let order_and_order = in_both(&case_disorder, class_disorder, 0x1ff);
     let value_and_class = in_both(&case_surrogate, class_nine, 0x1ff);
+    // `alnum` over ASCII alone: not given, and a row of it to `é`.
+    let ascii = REGEX_CLASSES | REGEX_CLASSES_ASCII;
+    let no_alnum = given(0x1ff & !1);
+    let alnum_past = changed(2, [0, 0x61, 0xE9]);
+    let alnum_past = with_classes(&[], &alnum_past);
     for (flags, collation, what) in [
+        (
+            REGEX_CLASSES_ASCII,
+            &raw const c,
+            "alnum over ASCII alone without the classes",
+        ),
+        (
+            REGEX_CLASSES_ASCII | REGEX_CASE_INSENSITIVE,
+            &raw const c,
+            "alnum over ASCII alone without the classes",
+        ),
+        (
+            REGEX_CLASSES_ASCII,
+            ptr::null(),
+            "alnum over ASCII alone without the classes",
+        ),
+        (ascii, &raw const no_alnum, "alnum over ASCII alone, which"),
+        (ascii, &raw const alnum_past, "alnum past U+007F"),
         (both, &raw const value_and_given, "not a character"),
         (both, &raw const count_and_given, "4129 cases"),
         (both, &raw const order_and_class, "the class 9,"),
@@ -2872,6 +2900,12 @@ fn classes_refused() {
             let (compiled, memory) = compile_as(pattern.as_bytes(), replacement, flag, collation);
             assert_eq!(!compiled.0.is_null(), taken, "{pattern}");
             assert_eq!(memory > 0, taken, "{pattern}");
+        }
+        for (pattern, taken) in [(r"\w+", false), (r"\yx\y", true), (r"\y\d+", true)] {
+            let (compiled, memory) =
+                compile_as(pattern.as_bytes(), replacement, ascii, &raw const c);
+            assert_eq!(!compiled.0.is_null(), taken, "{pattern} over ASCII alone");
+            assert_eq!(memory > 0, taken, "{pattern} over ASCII alone");
         }
     }
 }
@@ -2987,7 +3021,8 @@ fn q29() -> &'static str {
 /// its write, within no bound and within the budgets that end in the
 /// sizing of `an photo` and of `x y` ([`photos_found_and_written`]), and
 /// the filter, also negated, and the match with no bound
-/// ([`photos_filtered_and_matched`]).
+/// ([`photos_filtered_and_matched`]), by an `alnum` that holds `é` and by
+/// one given over ASCII alone, with both bits.
 #[test]
 fn regexp_calls_within_a_budget() {
     let q29 = q29();
@@ -3093,9 +3128,11 @@ fn regexp_calls_within_a_budget() {
             }
         }
     }
-    let photos = Photos::new();
-    photos_found_and_written(&photos, None);
-    photos_filtered_and_matched(&photos);
+    for ascii in [false, true] {
+        let photos = Photos::new(ascii);
+        photos_found_and_written(&photos, None);
+        photos_filtered_and_matched(&photos);
+    }
 }
 
 /// The rows of the word of `photo`: rows of strings with `é` and `photo`
@@ -3118,10 +3155,11 @@ const PHOTOS: [Option<&str>; 8] = [
 const PHOTO_COMPRESSED: usize = 7;
 
 /// The word of [`PHOTOS`] in both forms, and the pattern `\y(ph)oto\y`
-/// compiled by classes whose `alnum` holds `é`, a table of a few rows that
-/// the compiling only checks, as the automata of a bound read the bytes
-/// of a word of ASCII: for a filter, with an empty replacement and with
-/// `<\1>`; and the crate's patterns of the same.
+/// compiled by classes whose `alnum` holds `é`, or, `ascii`, by the
+/// classes of `C` with both bits, `alnum` given over ASCII alone, a table
+/// of a few rows that the compiling only checks, as the automata of a
+/// bound read the bytes of a word of ASCII: for a filter, with an empty
+/// replacement and with `<\1>`; and the crate's patterns of the same.
 struct Photos {
     forms: Forms,
     values: Vec<u64>,
@@ -3135,7 +3173,7 @@ struct Photos {
 }
 
 impl Photos {
-    fn new() -> Self {
+    fn new(ascii: bool) -> Self {
         let strings: Vec<Option<Vec<u8>>> = PHOTOS
             .iter()
             .map(|string| string.map(|string| string.as_bytes().to_vec()))
@@ -3148,15 +3186,19 @@ impl Photos {
         let mut compressed = Strings(Vec::new());
         let mut values = forms.values.clone();
         values[PHOTO_COMPRESSED] = compressed.compressed();
-        let ranges = class_ranges(true);
+        let ranges = class_ranges(!ascii);
         let rows = class_rows(&ranges);
         let collation = with_classes(&[], &rows);
+        let flags = REGEX_CLASSES | if ascii { REGEX_CLASSES_ASCII } else { 0 };
         let pattern = br"\y(ph)oto\y";
-        let (filter, _) = compile_as(pattern, None, REGEX_CLASSES, &raw const collation);
-        let (matcher, _) = compile_as(pattern, Some(b""), REGEX_CLASSES, &raw const collation);
-        let (replacer, _) =
-            compile_as(pattern, Some(br"<\1>"), REGEX_CLASSES, &raw const collation);
-        let options = Options::new().classes(crate_classes(&ranges));
+        let (filter, _) = compile_as(pattern, None, flags, &raw const collation);
+        let (matcher, _) = compile_as(pattern, Some(b""), flags, &raw const collation);
+        let (replacer, _) = compile_as(pattern, Some(br"<\1>"), flags, &raw const collation);
+        let mut classes = crate_classes(&ranges);
+        if ascii {
+            classes = classes.with_ascii(Class::Alnum, &ranges[0]).unwrap();
+        }
+        let options = Options::new().classes(classes);
         let pattern = r"\y(ph)oto\y";
         Photos {
             forms,
@@ -3485,7 +3527,7 @@ fn photos_filtered_and_matched(photos: &Photos) {
 /// give.
 #[test]
 fn a_sizing_that_ends_before_a_row_given_up() {
-    let photos = Photos::new();
+    let photos = Photos::new(false);
     let samples = ["photo x", "an photo", "x y", "\u{e9} photo"];
     let strings: Vec<Option<Vec<u8>>> = samples
         .iter()
@@ -3563,7 +3605,7 @@ fn word_given_up_late() -> Vec<Option<Vec<u8>>> {
 /// the write, kept or not by the filter, its bounds by the match.
 #[test]
 fn a_word_of_64_with_rows_given_up_late() {
-    let photos = Photos::new();
+    let photos = Photos::new(false);
     let strings = word_given_up_late();
     let forms = Forms::new(&strings, &[false; 64], &[true; 64]);
     let (datums, bytes) = (forms.datums(), forms.bytes());
@@ -4041,7 +4083,7 @@ fn regexp_from_a_start_given_up_and_not_finished() {
             }
         }
     }
-    let photos = Photos::new();
+    let photos = Photos::new(false);
     for start in [0, 1] {
         for n in [0, 1, 2] {
             photos_found_and_written(&photos, Some((start, n)));

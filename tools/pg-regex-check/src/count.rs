@@ -299,6 +299,13 @@ pub struct Calls<'a> {
     /// The collation and its classes, by which the patterns are compiled;
     /// with no class given without them.
     pub classes: Option<(&'a str, Classes<'a>)>,
+    /// The same classes but `alnum` over ASCII alone, by
+    /// `Classes::with_ascii`, as the step gives it for a bound of a word
+    /// outside the C character type, by which a pattern whose bounds alone
+    /// read `alnum` is compiled; none where the classes' `alnum` holds no
+    /// character past ASCII, as under the C character type, where the
+    /// step gives it whole.
+    pub ascii: Option<Classes<'a>>,
 }
 
 impl Calls<'_> {
@@ -316,7 +323,8 @@ impl Calls<'_> {
     }
 
     /// The words that say how the patterns are read: without regard to
-    /// case, and by the classes of a collation.
+    /// case, and by the classes of a collation, `alnum` over ASCII alone
+    /// for the bounds alone where it is given so.
     fn reading(&self) -> String {
         let case = self.cases.map_or(String::new(), |(collation, _)| {
             format!(", without regard to case under {collation}")
@@ -324,7 +332,12 @@ impl Calls<'_> {
         let classes = self.classes.map_or(String::new(), |(collation, _)| {
             format!(", by the classes of {collation}")
         });
-        format!("{case}{classes}")
+        let ascii = if self.ascii.is_some() {
+            ", alnum over ASCII alone where a pattern's bounds alone read it"
+        } else {
+            ""
+        };
+        format!("{case}{classes}{ascii}")
     }
 
     /// The cases the patterns are compiled by, none with regard to case.
@@ -332,21 +345,29 @@ impl Calls<'_> {
         self.cases.map(|(_, cases)| cases)
     }
 
-    /// How the patterns are compiled: as a filter's where no replacement
-    /// is, by the cases and the classes given.
-    fn options(&self) -> Options<'_> {
-        options(
+    /// How `pattern` is compiled: as a filter's where no replacement is,
+    /// by the cases and the classes given, `alnum` over ASCII alone where
+    /// it is given so and the pattern reads it by no form but its bounds.
+    /// A pattern that reads it by another form, as `\w`, is refused so,
+    /// and the step names `alnum` whole for it; the others read it by
+    /// their bounds alone, or not at all, which is the same either way.
+    fn options(&self, pattern: &str) -> Options<'_> {
+        let options = options(
             self.replacement.is_none(),
             self.cases(),
             self.classes.map(|(_, classes)| classes),
-        )
+        );
+        let over_ascii = self.ascii.map(|ascii| options.classes(ascii));
+        over_ascii
+            .filter(|&over_ascii| Regex::with_options(pattern, over_ascii).is_ok())
+            .unwrap_or(options)
     }
 
-    /// The tries of a pattern's compiling as the step makes them, each
-    /// with the words that name it: with classes, its first try with no
-    /// class given, then the try with them; without, the one try.
-    fn tries(&self) -> Vec<(Options<'_>, &'static str)> {
-        let mut tries = vec![(self.options(), "")];
+    /// The tries of compiling `pattern` as the step makes them, each with
+    /// the words that name it: with classes, its first try with no class
+    /// given, then the try with them; without, the one try.
+    fn tries(&self, pattern: &str) -> Vec<(Options<'_>, &'static str)> {
+        let mut tries = vec![(self.options(pattern), "")];
         if self.classes.is_some() {
             let first = options(self.replacement.is_none(), self.cases(), None);
             tries.insert(0, (first, ", the step's first try, with no class given"));
@@ -989,7 +1010,7 @@ pub fn run(
             );
             let replacing = replacement.map(Replacement::new);
             for pattern in patterns {
-                let regex = regex(pattern, calls.options())?;
+                let regex = regex(pattern, calls.options(pattern))?;
                 let form = Form {
                     regex: &regex,
                     replacing: replacing.as_ref(),
@@ -1038,7 +1059,7 @@ pub fn run(
     let size = |part: &[&[u8]]| part.iter().map(|hay| hay.len()).sum::<usize>();
     let replacing = replacement.map(Replacement::new);
     for pattern in patterns {
-        let regex = regex(pattern, calls.options())?;
+        let regex = regex(pattern, calls.options(pattern))?;
         let form = Form {
             regex: &regex,
             replacing: replacing.as_ref(),
@@ -1332,9 +1353,8 @@ pub fn compile(patterns: &[String], calls: &Calls) -> Result<()> {
     let by = replacement.map_or("as a filter".into(), |replacement| {
         format!("by {replacement:?}")
     });
-    let tries = calls.tries();
     for pattern in patterns {
-        for &(options, which) in &tries {
+        for (options, which) in calls.tries(pattern) {
             let (first, readings, retries) =
                 compilings(&counters, pattern, options, replacement, started)?;
             let what = format!("{by}{which}, {}", outcome(pattern, options));
@@ -1937,6 +1957,7 @@ mod tests {
             budget: None,
             cases: None,
             classes: classes.map(|classes| ("pg_c_utf8", classes)),
+            ascii: None,
         }
     }
 
@@ -1949,10 +1970,64 @@ mod tests {
         let given = crate::classes::given(&file.classes).unwrap();
         let mut scratch = vec![0; Regex::scratch_words(8)];
         for filter in [false, true] {
-            let word = regex(r"\w", by_classes(filter, Some(given)).options()).unwrap();
+            let word = regex(r"\w", by_classes(filter, Some(given)).options(r"\w")).unwrap();
             let found = word.find("é".as_bytes(), &mut scratch, &mut { u64::MAX });
             assert_eq!(found.unwrap().get(0), Some(0..2), "{filter}");
-            assert!(regex(r"\w", by_classes(filter, None).options()).is_err());
+            assert!(regex(r"\w", by_classes(filter, None).options(r"\w")).is_err());
+        }
+    }
+
+    /// The readings of a pattern with bounds of a word: `alnum` over ASCII
+    /// alone is the letters and digits of ASCII of the file of
+    /// `pg_c_utf8`, and none of an `alnum` of ASCII alone, as of `C`. Given
+    /// so beside the classes of `C`, with the groups and as a filter,
+    /// `\yphoto\y`, whose bounds alone read `alnum`, is compiled by it and
+    /// gives up `é photo`, which the classes of `C` alone answer, while
+    /// `\y\w+\y`, which reads `alnum` past ASCII, is compiled by the classes
+    /// of `C` and answers it; the line of the classes says so.
+    #[test]
+    fn alnum_over_ascii_for_the_bounds_alone() {
+        let file = classes_of_pg_c_utf8();
+        let letters = vec![('0', '9'), ('A', 'Z'), ('a', 'z')];
+        let alnum = crate::classes::alnum_over_ascii(&file.classes).unwrap();
+        assert_eq!(alnum, letters);
+        assert_eq!(
+            crate::classes::alnum_over_ascii(&[("alnum", letters.clone())]),
+            None
+        );
+        let c = Classes::new()
+            .with(pg_regex::Class::Alnum, &letters)
+            .unwrap();
+        let ascii = Classes::new()
+            .with_ascii(pg_regex::Class::Alnum, &alnum)
+            .unwrap();
+        let mut scratch = vec![0; Regex::scratch_words(16)];
+        let hay = "é photo".as_bytes();
+        for filter in [false, true] {
+            let alone = by_classes(filter, Some(c));
+            let calls = Calls {
+                ascii: Some(ascii),
+                ..by_classes(filter, Some(c))
+            };
+            let photo = r"\yphoto\y";
+            let found = regex(photo, alone.options(photo))
+                .unwrap()
+                .find(hay, &mut scratch, &mut { u64::MAX });
+            assert_eq!(found.unwrap().get(0), Some(3..8), "{filter}");
+            let found = regex(photo, calls.options(photo))
+                .unwrap()
+                .find(hay, &mut scratch, &mut { u64::MAX });
+            assert_eq!(found, Err(CallError::GaveUp), "{filter}");
+            let words = r"\y\w+\y";
+            let found = regex(words, calls.options(words))
+                .unwrap()
+                .find(hay, &mut scratch, &mut { u64::MAX });
+            assert_eq!(found.unwrap().get(0), Some(3..8), "{filter}");
+            assert_eq!(
+                calls.reading(),
+                ", by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it"
+            );
+            assert_eq!(alone.reading(), ", by the classes of pg_c_utf8");
         }
     }
 
@@ -1964,7 +2039,7 @@ mod tests {
         let file = classes_of_pg_c_utf8();
         let given = crate::classes::given(&file.classes).unwrap();
         let with = by_classes(false, Some(given));
-        let tries = with.tries();
+        let tries = with.tries(r"\w");
         let taken: Vec<(bool, &str)> = tries
             .iter()
             .map(|&(options, which)| (Regex::with_options(r"\w", options).is_ok(), which))
@@ -1977,7 +2052,7 @@ mod tests {
             ]
         );
         let without = by_classes(false, None);
-        let tries = without.tries();
+        let tries = without.tries("a+");
         assert_eq!(tries.len(), 1);
         assert!(Regex::with_options("a+", tries[0].0).is_ok());
         assert_eq!(tries[0].1, "");

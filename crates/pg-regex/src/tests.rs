@@ -175,6 +175,10 @@ const FOR_GROUPS: [&str; 3] = [
 /// The reason of a refusal for a class whose characters are not given.
 const NOT_GIVEN: &str = "a class whose characters are not given";
 
+/// The reason of a refusal for a class given over ASCII alone that a
+/// form reads past it.
+const OVER_ASCII_READ: &str = "a class given over ASCII alone read past it";
+
 /// The reasons of a refusal of a bound of a word: its characters, those
 /// of `alnum`, not given; and given, but other than the letters and
 /// digits among the characters of ASCII.
@@ -850,7 +854,10 @@ fn the_bounds_of_a_word() {
 /// plus one. Ranges that touch, as `0-4` and `5-9`, are the same
 /// characters as one range, and taken; so is an `alnum` that holds
 /// characters past ASCII too, as those of `pg_c_utf8`, `pg_unicode_fast`
-/// and `und-x-icu` do, whose pattern gives strings up past ASCII.
+/// and `und-x-icu` do, and one of the letters and digits given over ASCII
+/// alone, whose pattern gives strings up past ASCII; but an `alnum` given
+/// over ASCII alone whose characters are other is refused as one given
+/// whole.
 #[test]
 fn bounds_refused_and_taken() {
     let alnum = |ranges: &'static [(char, char)]| -> Options<'static> {
@@ -895,6 +902,19 @@ fn bounds_refused_and_taken() {
             let regex = Regex::with_options(pattern, alnum(past)).expect("taken");
             assert!(regex.parsed.past_ascii, "{pattern:?} by {past:?}");
         }
+        let letters = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+        let over_ascii = |ranges: &[(char, char)]| {
+            let classes = Classes::new().with_ascii(Class::Alnum, ranges);
+            Regex::with_options(pattern, Options::new().classes(classes.expect("ASCII")))
+        };
+        let regex = over_ascii(&letters).expect("taken");
+        assert!(regex.parsed.past_ascii, "{pattern:?} over ASCII alone");
+        let refusal = over_ascii(&[('0', '9'), ('A', 'Z'), ('a', 'y')]).expect_err("refused");
+        assert_eq!(
+            verdict(refusal),
+            (RefusalKind::Form, place, BOUND_NOT_ASCII),
+            "{pattern:?} over ASCII alone"
+        );
         for collation in ["pg_c_utf8", "pg_unicode_fast", "und-x-icu"] {
             let classes = classes_of(collation);
             let given = Classes::new()
@@ -973,21 +993,30 @@ fn calls_over(regex: &Regex, haystacks: &[&str]) -> Calls {
 }
 
 /// `\yphoto\y`, `\m[a-z]+\M` and `(^|/)\y[a-z]+`, with their groups and
-/// without, by the classes of `pg_c_utf8`, whose `alnum` goes past ASCII:
+/// without, by the classes of `pg_c_utf8`, whose `alnum` goes past ASCII,
+/// and by an `alnum` of the letters and digits given over ASCII alone:
 /// every call gives each string of ASCII the answer it gives by the
 /// classes of `C`; and gives up each string with `é`, `中` or `𝟘` that its
 /// search would walk, or answers it with no match, PostgreSQL's answer,
 /// alike by every call. `é photo` and `x/é` are given up, the first by
 /// every pattern, as each search walks it; `é x`, which lacks `photo`, is
-/// answered by `\yphoto\y`'s search of its literal. The sizing and the
-/// write of an answer given up fail with the error of a string given up,
-/// and those of the answers kept, packed, write the strings `C`'s answers
-/// give. By the classes of `C`, and `(^|/)[a-z]+` by those of
-/// `pg_c_utf8`, which has no bound, no string is given up.
+/// answered by `\yphoto\y`'s search of its literal. Within every budget
+/// from none up to the whole work, the batch answers its strings from the
+/// first as with no bound. The sizing and the write of an answer given up
+/// fail with the error of a string given up, and those of the answers
+/// kept, packed, write the strings `C`'s answers give, the sizing within
+/// every budget up to its whole sizing the strings from the first. By the classes of `C`, and `(^|/)[a-z]+` by those of
+/// `pg_c_utf8` and by `alnum` over ASCII alone, which has no bound, no
+/// string is given up.
 #[test]
 fn strings_given_up_past_ascii() {
     let unicode = classes_of("pg_c_utf8");
     let c = c_classes();
+    let alnum = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+    let over_ascii = Classes::new()
+        .with_ascii(Class::Alnum, &alnum)
+        .expect("within ASCII");
+    let wide_classes = [given_of(&unicode), over_ascii];
     let haystacks = [
         "a photo",
         "photos",
@@ -1007,8 +1036,11 @@ fn strings_given_up_past_ascii() {
         Regex::with_options(pattern, options).expect("taken")
     };
     for pattern in [r"\yphoto\y", r"\m[a-z]+\M", r"(^|/)\y[a-z]+"] {
-        for without_groups in [false, true] {
-            let wide = compiled(pattern, without_groups, given_of(&unicode));
+        let readings = [false, true]
+            .into_iter()
+            .flat_map(|without_groups| wide_classes.map(|wide| (without_groups, wide)));
+        for (without_groups, wide) in readings {
+            let wide = compiled(pattern, without_groups, wide);
             let ascii = compiled(pattern, without_groups, given(&c));
             let (by_wide, by_ascii) = (
                 calls_over(&wide, &haystacks),
@@ -1049,8 +1081,21 @@ fn strings_given_up_past_ascii() {
             let bytes: Vec<&[u8]> = haystacks.iter().map(|hay| hay.as_bytes()).collect();
             let mut scratch = [0; Regex::scratch_words(64)];
             let mut answers = vec![Captures::default(); bytes.len()];
-            wide.find_batch(&bytes, &mut scratch, &mut answers, &mut { u64::MAX })
+            let mut left = u64::MAX;
+            wide.find_batch(&bytes, &mut scratch, &mut answers, &mut left)
                 .expect("room enough");
+            // Within every budget from none up to the whole work, the
+            // strings answered from the first, given up or not, as with no
+            // bound, and all within the whole.
+            let work = u64::MAX - left;
+            let mut within = vec![Captures::default(); bytes.len()];
+            for budget in 0..=work {
+                let answered = wide
+                    .find_batch(&bytes, &mut scratch, &mut within, &mut { budget })
+                    .expect("room enough");
+                assert_eq!(within[..answered], answers[..answered], "{pattern:?}");
+                assert!(answered == bytes.len() || budget < work, "{pattern:?}");
+            }
             let marked = Replacement::new(r"<\&>");
             assert_eq!(
                 marked.length(&bytes, &answers, &mut { u64::MAX }),
@@ -1068,10 +1113,29 @@ fn strings_given_up_past_ascii() {
                 .zip(&answers)
                 .filter(|(_, answer)| answer.matched().is_ok())
                 .unzip();
+            let mut left = u64::MAX;
             let (length, sized) = marked
-                .length(&kept, &answers, &mut { u64::MAX })
+                .length(&kept, &answers, &mut left)
                 .expect("no answer given up");
             assert_eq!(sized, kept.len());
+            // The sizing of the answers kept within every budget up to its
+            // whole: the lengths of the strings sized from the first.
+            let lengths: Vec<usize> = kept
+                .iter()
+                .zip(&answers)
+                .map(|(hay, answer)| {
+                    let one = marked.length(&[hay], &[*answer], &mut { u64::MAX });
+                    one.expect("no answer given up").0
+                })
+                .collect();
+            let sizing = u64::MAX - left;
+            for budget in 0..=sizing {
+                let (part, sized) = marked
+                    .length(&kept, &answers, &mut { budget })
+                    .expect("no answer given up");
+                assert_eq!(part, lengths[..sized].iter().sum::<usize>(), "{pattern:?}");
+                assert!(sized == kept.len() || budget < sizing, "{pattern:?}");
+            }
             marked
                 .write(&kept, &answers, length, &mut buffer, &mut ends, &mut {
                     u64::MAX
@@ -1111,10 +1175,71 @@ fn strings_given_up_past_ascii() {
             }
         }
     }
-    let plain = compiled(r"(^|/)[a-z]+", false, given_of(&unicode));
-    assert!(!plain.parsed.past_ascii);
-    for calls in calls_over(&plain, &haystacks) {
-        assert!(calls.0.is_ok() && calls.1.is_ok() && calls.3.is_ok() && calls.4.is_ok());
+    for wide in wide_classes {
+        let plain = compiled(r"(^|/)[a-z]+", false, wide);
+        assert!(!plain.parsed.past_ascii);
+        for calls in calls_over(&plain, &haystacks) {
+            assert!(calls.0.is_ok() && calls.1.is_ok() && calls.3.is_ok() && calls.4.is_ok());
+        }
+    }
+}
+
+/// `\yphoto\y` and `\y[0-9]+\y`, with their groups and without them, by
+/// the classes of `C` but an `alnum` given over ASCII alone, as Tessera
+/// gives it for a bound outside the C character type: every call gives
+/// each string of ASCII the answer of the classes of `C`; gives up a
+/// string with `é` and `photo`, or `é` and a digit, as each search walks
+/// it; and gives a string with `é` and neither no match, or gives it up,
+/// alike by every call.
+#[test]
+fn bounds_by_an_alnum_over_ascii() {
+    let c = c_classes();
+    let alnum = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+    let over_ascii = given(&c)
+        .with_ascii(Class::Alnum, &alnum)
+        .expect("within ASCII");
+    let ascii = [
+        "a photo",
+        "photos 12",
+        "photo_1 2photo 34",
+        "x-12.5",
+        "",
+        "_",
+    ];
+    let up = (
+        Err(CallError::GaveUp),
+        Err(CallError::GaveUp),
+        Err(CallError::GaveUp),
+        Err(CallError::GaveUp),
+        Err(CallError::GaveUp),
+    );
+    for (pattern, given_up) in [(r"\yphoto\y", "é photo"), (r"\y[0-9]+\y", "é 12")] {
+        for without_groups in [false, true] {
+            let options = Options::new().without_groups(without_groups);
+            let by_ascii = Regex::with_options(pattern, options.classes(over_ascii));
+            let by_ascii = by_ascii.expect("taken");
+            let by_c = Regex::with_options(pattern, options.classes(given(&c))).expect("taken");
+            assert!(by_ascii.parsed.past_ascii && !by_c.parsed.past_ascii);
+            assert_eq!(
+                calls_over(&by_ascii, &ascii),
+                calls_over(&by_c, &ascii),
+                "{pattern:?}"
+            );
+            let calls = calls_over(&by_ascii, &[given_up, "é x"]);
+            assert_eq!(calls[0], up, "{pattern:?} on {given_up:?}");
+            let none = (
+                Ok(None),
+                Ok(None),
+                Ok(None),
+                Ok(Vec::new()),
+                Ok("é x".into()),
+            );
+            assert!(
+                calls[1] == up || calls[1] == none,
+                "{pattern:?}: {:?}",
+                calls[1]
+            );
+        }
     }
 }
 
@@ -1763,7 +1888,9 @@ fn found_in(
 
 /// Ranges that end before they start, out of order or that overlap are
 /// refused; ranges that touch are apart; a class given again is given
-/// anew.
+/// anew. Over ASCII alone, ranges within U+007F are taken, up to U+007F
+/// itself, and a range past it refused, as are ranges out of order; a
+/// class given over ASCII alone and then whole is whole, and the mirror.
 #[test]
 fn classes_ascending_and_apart() {
     let with = |ranges: &[(char, char)]| Classes::new().with(Class::Alpha, ranges).is_some();
@@ -1789,6 +1916,32 @@ fn classes_ascending_and_apart() {
     // Each class is its own: digits given leave the others not given.
     assert_eq!(classes.of(Class::Digit), Some(&digits[..]));
     assert_eq!(classes.of(Class::Alnum), None);
+    let ascii = |ranges: &[(char, char)]| {
+        Classes::new()
+            .with_ascii(Class::Alnum, ranges)
+            .is_some_and(|classes| classes.over_ascii(Class::Alnum))
+    };
+    assert!(ascii(&[]));
+    assert!(ascii(&[('0', '9'), ('A', 'Z'), ('a', 'z')]));
+    assert!(ascii(&[('\0', '\x7f')]));
+    assert!(!ascii(&[('0', '9'), ('a', '\u{80}')]));
+    assert!(!ascii(&[('0', '9'), ('é', 'é')]));
+    assert!(!ascii(&[('a', 'z'), ('0', '9')]));
+    // Over ASCII alone, then whole, and the mirror; the others whole.
+    let alnum = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+    let whole = Classes::new()
+        .with_ascii(Class::Alnum, &alnum)
+        .and_then(|classes| classes.with(Class::Alnum, &alnum))
+        .and_then(|classes| classes.with(Class::Digit, &digits))
+        .expect("ascending and apart");
+    assert!(!whole.over_ascii(Class::Alnum) && !whole.over_ascii(Class::Digit));
+    assert!(Regex::with_options(r"\w", Options::new().classes(whole)).is_ok());
+    let over_ascii = whole
+        .with_ascii(Class::Alnum, &alnum)
+        .expect("within ASCII");
+    assert!(over_ascii.over_ascii(Class::Alnum) && !over_ascii.over_ascii(Class::Digit));
+    assert!(Regex::with_options(r"\w", Options::new().classes(over_ascii)).is_err());
+    assert!(Regex::with_options(r"\d", Options::new().classes(over_ascii)).is_ok());
 }
 
 /// `\d`, `\s` and `\w` alone are their classes, `\w` with `_`, and `\D`,
@@ -2165,6 +2318,36 @@ fn refusals_with_classes() {
             (RefusalKind::Form, place, reason),
             "{pattern:?}"
         );
+    }
+    // `alnum` given over ASCII alone, which a bound alone reads: refused
+    // where a form reads it past ASCII, with its groups and without them,
+    // with regard to case and without it; read by a bound, taken.
+    let alnum = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+    let over_ascii = given(&c)
+        .with_ascii(Class::Alnum, &alnum)
+        .expect("within ASCII");
+    let rows = rows("", ascii);
+    let plain = Options::new().classes(over_ascii);
+    let cased = plain.case_insensitive(Cases::new(&rows).expect("ascending"));
+    for options in [plain, cased, plain.without_groups(true)] {
+        for (pattern, place) in [
+            (r"\w", 0),
+            (r"a\W+", 1),
+            ("[[:alnum:]]", 1),
+            (r"[^\w]", 2),
+            ("x[[:word:]_]", 2),
+            (r"\y\w+\y", 2),
+        ] {
+            let refusal = Regex::with_options(pattern, options).expect_err("refused");
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Form, place, OVER_ASCII_READ),
+                "{pattern:?}"
+            );
+        }
+        for pattern in [r"\yphoto\y", r"\m[a-z]+\M", r"[[:<:]]\d", r"\Y\s"] {
+            assert!(Regex::with_options(pattern, options).is_ok(), "{pattern:?}");
+        }
     }
     // A class not given, after the reasons met before it.
     let digits = [('0', '9')];

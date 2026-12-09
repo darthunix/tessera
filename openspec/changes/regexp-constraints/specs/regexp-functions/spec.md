@@ -56,11 +56,17 @@ states.
 
 #### Scenario: Constraints under the default and libc
 - **WHEN** queries filter by `~` and compute `regexp_replace` with `g`
-  by `^\s+|\s+$` and `\yphoto\y` under the database's default collation
-  and a collation of libc for a language that the suite makes where the
-  machine has one
-- **THEN** their results are those of the core
-- **Verified by:** pending
+  by `^\s+|\s+$` and a bound of a word, `\yphoto\y`, or `\y1[0-9]x` over
+  a source's strings of digits and `x`, under the database's default
+  collation and a collation of libc for a language that the suite makes
+  where the machine has one
+- **THEN** their results are those of the core, and under the collation
+  of libc the crate computes rows of each query
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Constraints under the
+  default and libc`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Constraints under
+  the default and libc`
 
 #### Scenario: The rows the crate computes with constraints
 - **WHEN** the kernels' test module calls, over its column of 200 rows
@@ -288,7 +294,8 @@ slot                  holds
   rows given up, are neither kept by the filter, negated or not, nor
   among the rows that match, and have no bounds written; `фото` is
   given up or gets no match; every other row gets the crate's answer
-- **Verified by:** pending
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_calls_within_a_budget`
 
 #### Scenario: A filter and a match past the budget
 - **WHEN** a test filters, also negated, and matches a word of Q29's

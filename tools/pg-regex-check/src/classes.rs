@@ -62,6 +62,22 @@ pub fn given<'a>(classes: &'a [NamedClass<'_>]) -> Result<Classes<'a>> {
         })
 }
 
+/// The ranges of `alnum` among `classes` within ASCII, as the step builds
+/// it over U+0001 to U+007F for a bound of a word outside the C character
+/// type; none where `alnum` holds no character past ASCII, as under the C
+/// character type, where the step gives it whole, or is not among them.
+pub fn alnum_over_ascii(classes: &[NamedClass<'_>]) -> Option<Vec<(char, char)>> {
+    let (_, alnum) = classes.iter().find(|(name, _)| *name == "alnum")?;
+    let past = alnum.last().is_some_and(|&(_, last)| !last.is_ascii());
+    past.then(|| {
+        alnum
+            .iter()
+            .filter(|(first, _)| first.is_ascii())
+            .map(|&(first, last)| (first, last.min('\x7f')))
+            .collect()
+    })
+}
+
 /// The characters of `kept`, which ascend strictly, as ranges of
 /// consecutive code points, ascending and apart: an error where they do
 /// not ascend.

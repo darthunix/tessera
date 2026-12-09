@@ -419,7 +419,7 @@
       commit, the crate's, the C API's, the step's and the tool's, about
       300 lines by estimate, stays under the 500 of CONTRIBUTING.md;
       past it, the commit says why it is not split
-- [ ] 2.6 The bounds alone under every collation, once 2.5 is merged:
+- [x] 2.6 The bounds alone under every collation, once 2.5 is merged:
       the class over ASCII alone, said by the bit alone, as the
       maintainer decided on 2026-12-09.
       - The crate: `Classes::with_ascii`, whose ranges lie within

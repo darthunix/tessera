@@ -56,6 +56,7 @@ StaticAssertDecl(TESS_REGEX_CASES_MAX == 4128, "at most 4 128 rows");
 StaticAssertDecl(TESS_REGEX_CLASS_ROWS_MAX == 36864, "at most 36 864 rows");
 StaticAssertDecl(TESS_REGEX_CASE_INSENSITIVE == 0x1, "the flag is bit 0");
 StaticAssertDecl(TESS_REGEX_CLASSES == 0x2, "the classes are bit 1");
+StaticAssertDecl(TESS_REGEX_CLASSES_ASCII == 0x4, "alnum over ASCII alone is bit 2");
 StaticAssertDecl(TESS_REGEX_CLASS_ALNUM == 0 && TESS_REGEX_CLASS_ALPHA == 1 &&
 				 TESS_REGEX_CLASS_DIGIT == 2 && TESS_REGEX_CLASS_GRAPH == 3 &&
 				 TESS_REGEX_CLASS_LOWER == 4 && TESS_REGEX_CLASS_PRINT == 5 &&

@@ -255,8 +255,9 @@ pub(crate) struct Parsed {
     /// The groups that capture.
     pub(crate) groups: u32,
     /// Whether a bound of a word reads an `alnum` that holds characters
-    /// past ASCII, which the automata cannot read: a string with a byte
-    /// past ASCII is given up where its search would walk it.
+    /// past ASCII, or that is given over ASCII alone, which the automata
+    /// cannot read: a string with a byte past ASCII is given up where its
+    /// search would walk it.
     pub(crate) past_ascii: bool,
 }
 
@@ -295,7 +296,8 @@ struct Parser<'a> {
     ranges: usize,
     /// Whether a class was named, by an escape or a name.
     named: bool,
-    /// Whether a bound of a word read an `alnum` past ASCII.
+    /// Whether a bound of a word read an `alnum` past ASCII, or given over
+    /// ASCII alone.
     past_ascii: bool,
 }
 
@@ -673,10 +675,11 @@ impl Parser<'_> {
     /// digits and no other. PostgreSQL's characters of a word are `alnum`
     /// and `_`, and the automata's bytes of a word ASCII's letters, digits
     /// and `_`, every byte past ASCII none, so the two agree on every
-    /// string of ASCII; where `alnum` holds characters past ASCII too, the
-    /// pattern gives up a string with a byte past ASCII where its search
-    /// would walk it. The characters of ASCII are compared as characters,
-    /// not as the ranges given, so `0-4` and `5-9` are the digits.
+    /// string of ASCII; where `alnum` holds characters past ASCII too, or
+    /// is given over ASCII alone, so that it may hold some, the pattern
+    /// gives up a string with a byte past ASCII where its search would walk
+    /// it. The characters of ASCII are compared as characters, not as the
+    /// ranges given, so `0-4` and `5-9` are the digits.
     fn words_of_ascii(&mut self, place: usize) -> Result<(), Refusal> {
         let alnum = self
             .classes
@@ -692,7 +695,8 @@ impl Parser<'_> {
                 "a bound of a word whose characters of ASCII are not the letters and digits",
             ));
         }
-        self.past_ascii |= alnum.last().is_some_and(|&(_, last)| !last.is_ascii());
+        self.past_ascii |= self.classes.over_ascii(Class::Alnum)
+            || alnum.last().is_some_and(|&(_, last)| !last.is_ascii());
         Ok(())
     }
 
@@ -749,9 +753,13 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// The ranges of `class`, read at `place`, or the refusal of a class
-    /// not given.
+    /// The ranges of `class`, read at `place` by a form that reads it past
+    /// ASCII too, or the refusal of a class not given, or given over ASCII
+    /// alone, which the bounds of a word alone read.
     fn given(&self, place: usize, class: Class) -> Result<&[(char, char)], Refusal> {
+        if self.classes.over_ascii(class) {
+            return Err(form(place, "a class given over ASCII alone read past it"));
+        }
         self.classes
             .of(class)
             .ok_or_else(|| form(place, "a class whose characters are not given"))

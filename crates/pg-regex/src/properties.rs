@@ -84,6 +84,13 @@ const WORD_ATOMS: &[&str] = &[
     r"\w", r"\W", "[a-c]", "[^a]",
 ];
 
+/// [`WORD_ATOMS`] but `\w` and `\W`, which read `alnum` past ASCII, for
+/// the patterns drawn by an `alnum` given over ASCII alone.
+const BOUND_ATOMS: &[&str] = &[
+    r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]", "a", "b", "5", "_", " ", "é", "中", ".",
+    "[a-c]", "[^a]",
+];
+
 /// The characters of the strings drawn with the bounds of a word: ASCII
 /// letters, a digit, `_` and a space, and characters of two to four bytes.
 const WORD_CHARS: [char; 9] = ['a', 'b', 'c', '5', '_', ' ', 'é', '中', '😀'];
@@ -1224,14 +1231,17 @@ proptest! {
 }
 
 /// The checks of a pattern with the bounds of a word compiled as
-/// `options` say, its `alnum` holding characters past ASCII: its first
-/// match, every match from a drawn start, every match replaced from it,
-/// and the first match of the batch from the first text's start, by the
-/// crate and by the model. A string of ASCII alone, or any string of a
-/// pattern that gives none up, which holds no bound, gets the model's
-/// answers from every call. A string with a byte past ASCII is given up,
-/// with `CallError::GaveUp`, or answered with no match, PostgreSQL's
-/// answer, by each call, as the check before its first walk decides it.
+/// `options` say, its `alnum` holding characters past ASCII or given over
+/// ASCII alone, as both callers draw it: its first match, every match
+/// from a drawn start, every match replaced from it, and the first match
+/// of the batch from the first text's start, by the crate and by the
+/// model. Which strings may be given up is told by the drawn pattern, not
+/// by the crate: a string of ASCII alone, or any string of a pattern that
+/// holds no bound of [`BOUNDS`], gets the model's answers from every
+/// call, and the crate checks no string's bytes for it. A string with a
+/// byte past ASCII of a pattern with a bound is given up, with
+/// `CallError::GaveUp`, or answered with no match, PostgreSQL's answer, by
+/// each call, as the check before its first walk decides it.
 fn past_ascii_as_the_model(
     pattern: &str,
     options: Options<'_>,
@@ -1245,7 +1255,9 @@ fn past_ascii_as_the_model(
         Model::with_options(pattern, options).expect("the model takes what the crate takes");
     let replacing = crate::Replacement::new(replacement);
     let place = |text: &str, start: usize| start % (text.chars().count() + 2);
-    let exact = |text: &str| text.is_ascii() || !regex.parsed.past_ascii;
+    let bounded = BOUNDS.iter().any(|bound| pattern.contains(bound));
+    prop_assert_eq!(regex.parsed.past_ascii, bounded, "{:?}", pattern);
+    let exact = |text: &str| text.is_ascii() || !bounded;
     for (text, start) in texts {
         let start = place(text, *start);
         let at = format!("{pattern:?} on {text:?} from {start}");
@@ -1339,6 +1351,34 @@ proptest! {
         classes[0].1.extend(words);
         let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
         let mut options = Options::new().without_groups(without_groups).classes(given(&classes));
+        if case.is_some() {
+            options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
+        }
+        past_ascii_as_the_model(&pattern, options, &texts, &replacement)?;
+    }
+
+    /// With the bounds of a word by the classes of `C` but an `alnum` of
+    /// the letters and digits given over ASCII alone, as Tessera gives it
+    /// for a bound outside the C character type, and no form that reads it
+    /// past ASCII, with its groups or without, with regard to case or
+    /// without it: the same as by an `alnum` that holds characters past
+    /// ASCII.
+    #[test]
+    fn bounds_over_ascii_as_the_model(
+        (pattern, without_groups) in prop_oneof![
+            pattern(BOUND_ATOMS).prop_map(|pattern| (pattern, false)),
+            tested(BOUND_ATOMS).prop_map(|pattern| (pattern, true)),
+        ],
+        case in prop::option::of(mapping()),
+        texts in prop::collection::vec((word_text_or_ascii(), any::<usize>()), 1..4),
+        replacement in replacement(),
+    ) {
+        let classes = c_classes();
+        let over_ascii = given(&classes)
+            .with_ascii(Class::Alnum, &classes[0].1)
+            .expect("within ASCII");
+        let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
+        let mut options = Options::new().without_groups(without_groups).classes(over_ascii);
         if case.is_some() {
             options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
         }

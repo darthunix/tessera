@@ -34,6 +34,7 @@ pub struct pg_regex::Classes<'a>
 impl<'a> pg_regex::Classes<'a>
 pub const fn pg_regex::Classes<'a>::new() -> pg_regex::Classes<'a>
 pub fn pg_regex::Classes<'a>::with(self, class: pg_regex::Class, ranges: &'a [(char, char)]) -> core::option::Option<pg_regex::Classes<'a>>
+pub fn pg_regex::Classes<'a>::with_ascii(self, class: pg_regex::Class, ranges: &'a [(char, char)]) -> core::option::Option<pg_regex::Classes<'a>>
 pub struct pg_regex::Matches<'a>
 impl pg_regex::Matches<'_>
 pub fn pg_regex::Matches<'_>::next_match(&mut self) -> core::result::Result<core::option::Option<pg_regex::Captures>, pg_regex::CallError>

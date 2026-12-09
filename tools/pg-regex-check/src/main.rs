@@ -131,7 +131,13 @@
 //! `count --classes <file>`, beside each mode of `count` and beside
 //! `--cases`, compiles the patterns by `Regex::with_options` and the
 //! classes of a collation that a run of `classes` wrote to the file,
-//! which is read before any count. A file in any form but the one
+//! which is read before any count; where the file's `alnum` holds
+//! characters past ASCII, a pattern whose bounds of a word alone read it
+//! is compiled with `alnum` over ASCII alone, by `Classes::with_ascii`, as
+//! Tessera's step gives it; the count picks it by a try and the step by a
+//! scan, which gives `alnum` whole to a pattern it over-reads, as
+//! `\ya[:alnum:]`, so `--compile` reads a little less of the class there.
+//! A file in any form but the one
 //! `classes` writes, its nine classes in their order, each ascending and
 //! apart, is refused, and so are `--cases` and `--classes` of two
 //! collations. `cargo pg-regex-check classes k.txt --collation
@@ -525,10 +531,16 @@ fn main() -> Result<()> {
                 None => None,
             };
             let named = classes.as_deref().map(classes::read).transpose()?;
+            let alnum = named
+                .as_ref()
+                .and_then(|file| classes::alnum_over_ascii(&file.classes));
             let classes = match &named {
                 Some(file) => Some((file.collation.as_str(), classes::given(&file.classes)?)),
                 None => None,
             };
+            let ascii = classes
+                .zip(alnum.as_deref())
+                .and_then(|((_, given), alnum)| given.with_ascii(pg_regex::Class::Alnum, alnum));
             if let (Some((cased, _)), Some((classed, _))) = (cases, classes)
                 && cased != classed
             {
@@ -549,6 +561,7 @@ fn main() -> Result<()> {
                 budget,
                 cases,
                 classes,
+                ascii,
             };
             // The file is there unless `--compile` or `--copy` is, which
             // take none.

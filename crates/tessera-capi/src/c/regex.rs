@@ -16,7 +16,8 @@
 //! to case, or, with the flag [`REGEX_CASE_INSENSITIVE`], without it, by
 //! the table of cases of a [`RegexCollation`], and, with the flag
 //! [`REGEX_CLASSES`], by the characters of the classes its table of classes
-//! gives, each read only while compiling.
+//! gives, `alnum` over ASCII alone with [`REGEX_CLASSES_ASCII`] too, each
+//! read only while compiling.
 //! A word of `regexp_replace` is then computed in two calls.
 //! [`tess_text_regexp_find`] puts the answer of
 //! each string into the compiled value and gives the bytes of all the
@@ -75,9 +76,19 @@ pub const REGEX_CASE_INSENSITIVE: u32 = 0x1;
 /// The bit of the flags of [`tess_regex_compile`] and
 /// [`tess_regex_compile_filter`] that compiles a pattern by the classes of
 /// the table of classes (`TESS_REGEX_CLASSES`). With
-/// [`REGEX_CASE_INSENSITIVE`], the two bits a call takes; every other bit
-/// is refused.
+/// [`REGEX_CASE_INSENSITIVE`] and [`REGEX_CLASSES_ASCII`], the three bits a
+/// call takes; every other bit is refused.
 pub const REGEX_CLASSES: u32 = 0x2;
+
+/// The bit of the flags of [`tess_regex_compile`] and
+/// [`tess_regex_compile_filter`], set beside [`REGEX_CLASSES`], that says
+/// the table gives `alnum` over U+0000 to U+007F alone
+/// (`TESS_REGEX_CLASSES_ASCII`): the class is read by
+/// [`Classes::with_ascii`], for the bounds of a word alone, and a pattern
+/// that reads it past ASCII, as `\w` does, is refused. The bit without
+/// [`REGEX_CLASSES`], without `alnum` in `given`, or with a row of `alnum`
+/// past U+007F fails the call; the description has no field of it.
+pub const REGEX_CLASSES_ASCII: u32 = 0x4;
 
 /// The most rows of a table of cases (`TESS_REGEX_CASES_MAX`): the
 /// characters of a pattern of [`LONGEST`] bytes and the 128 of ASCII.
@@ -153,6 +164,8 @@ struct Facts {
 struct ClassRows {
     /// The classes given, a bit a code.
     given: u32,
+    /// `alnum` given over ASCII alone, with [`REGEX_CLASSES_ASCII`].
+    ascii: bool,
     /// The code of each row, below 9.
     codes: Vec<usize>,
     /// The range of each row, its first character not after its last.
@@ -161,11 +174,12 @@ struct ClassRows {
 
 /// The rows of the tables that `flags` ask `collation` for: none for no
 /// bit, and no description read then, and no field after `ncases` read
-/// without [`REGEX_CLASSES`]. Fails, in this order, on another bit, and
-/// with a bit on a description that is missing, not aligned or smaller
-/// than the fields the bits read; then on the cases, as [`case_rows`]
-/// reads them, and on the classes, as [`class_rows`] reads them. The
-/// order of the rows of either is left to [`options`], after.
+/// without [`REGEX_CLASSES`]. Fails, in this order, on another bit, on
+/// [`REGEX_CLASSES_ASCII`] without [`REGEX_CLASSES`], and with a bit on a
+/// description that is missing, not aligned or smaller than the fields
+/// the bits read; then on the cases, as [`case_rows`] reads them, and on
+/// the classes, as [`class_rows`] reads them. The order of the rows of
+/// either is left to [`options`], after.
 ///
 /// # Safety
 ///
@@ -174,8 +188,12 @@ struct ClassRows {
 /// most, point to that many rows.
 unsafe fn facts(flags: u32, collation: *const RegexCollation) -> Result<Facts> {
     ensure!(
-        flags & !(REGEX_CASE_INSENSITIVE | REGEX_CLASSES) == 0,
+        flags & !(REGEX_CASE_INSENSITIVE | REGEX_CLASSES | REGEX_CLASSES_ASCII) == 0,
         "an unknown flag of a pattern: {flags:#x}"
+    );
+    ensure!(
+        flags & REGEX_CLASSES != 0 || flags & REGEX_CLASSES_ASCII == 0,
+        "alnum over ASCII alone without the classes: {flags:#x}"
     );
     if flags == 0 {
         return Ok(Facts::default());
@@ -205,7 +223,7 @@ unsafe fn facts(flags: u32, collation: *const RegexCollation) -> Result<Facts> {
                 .then(|| case_rows(collation))
                 .transpose()?,
             classes: (flags & REGEX_CLASSES != 0)
-                .then(|| class_rows(collation))
+                .then(|| class_rows(collation, flags & REGEX_CLASSES_ASCII != 0))
                 .transpose()?,
         })
     }
@@ -250,20 +268,22 @@ unsafe fn case_rows(collation: *const RegexCollation) -> Result<Vec<(char, char,
         .context("a case that is not a character of Unicode")
 }
 
-/// The rows of the table of classes of `collation`. Fails, in this order,
-/// on a bit of `given` past the nine classes, a count past
-/// [`REGEX_CLASS_ROWS_MAX`], or a table missing or not aligned for a count
-/// above 0, all before any row is read; then on a row of a class `given`
-/// does not hold, its class checked against the nine before it is a shift
-/// or an index, and on a row that is not a range of Unicode scalar values,
-/// a row at a time. The order of the rows is left to [`classes`], after.
+/// The rows of the table of classes of `collation`, with `ascii` its
+/// `alnum` over ASCII alone. Fails, in this order, on a bit of `given`
+/// past the nine classes, with `ascii` on `given` without `alnum`, on a
+/// count past [`REGEX_CLASS_ROWS_MAX`], or a table missing or not aligned
+/// for a count above 0, all before any row is read; then on a row of a
+/// class `given` does not hold, its class checked against the nine before
+/// it is a shift or an index, on a row that is not a range of Unicode
+/// scalar values, and with `ascii` on a row of `alnum` past U+007F, a row
+/// at a time. The order of the rows is left to [`classes`], after.
 ///
 /// # Safety
 ///
 /// `collation` must point to a description of at least
 /// [`RegexCollation::CLASSES_SIZE`] bytes, whose `classes`, for an
 /// `nclasses` within the most, point to that many rows.
-unsafe fn class_rows(collation: *const RegexCollation) -> Result<ClassRows> {
+unsafe fn class_rows(collation: *const RegexCollation, ascii: bool) -> Result<ClassRows> {
     // SAFETY: the caller's contract.
     let (table, count, given) = unsafe {
         (
@@ -275,6 +295,10 @@ unsafe fn class_rows(collation: *const RegexCollation) -> Result<ClassRows> {
     ensure!(
         given >> CLASSES.len() == 0,
         "a class given past the nine: {given:#x}"
+    );
+    ensure!(
+        !ascii || given & 1 == 1,
+        "alnum over ASCII alone, which given does not hold"
     );
     ensure!(
         count <= REGEX_CLASS_ROWS_MAX,
@@ -290,6 +314,7 @@ unsafe fn class_rows(collation: *const RegexCollation) -> Result<ClassRows> {
     };
     let mut read = ClassRows {
         given,
+        ascii,
         codes: Vec::with_capacity(count),
         ranges: Vec::with_capacity(count),
     };
@@ -305,6 +330,10 @@ unsafe fn class_rows(collation: *const RegexCollation) -> Result<ClassRows> {
             (Some(first), Some(last)) if first <= last => (first, last),
             _ => bail!("a row of classes that is not a range of characters of Unicode"),
         };
+        ensure!(
+            !ascii || code != 0 || range.1.is_ascii(),
+            "a row of alnum past U+007F, given over ASCII alone"
+        );
         read.codes.push(code);
         read.ranges.push(range);
     }
@@ -312,8 +341,9 @@ unsafe fn class_rows(collation: *const RegexCollation) -> Result<ClassRows> {
 }
 
 /// The crate's [`Classes`] of `rows`: each class given with its rows'
-/// ranges. Fails on rows that do not ascend by their class, or whose
-/// ranges of a class do not ascend apart.
+/// ranges, `alnum` over ASCII alone where the rows say so. Fails on rows
+/// that do not ascend by their class, or whose ranges of a class do not
+/// ascend apart.
 fn classes(rows: &ClassRows) -> Result<Classes<'_>> {
     ensure!(rows.codes.is_sorted(), "rows of classes out of order");
     CLASSES
@@ -323,7 +353,12 @@ fn classes(rows: &ClassRows) -> Result<Classes<'_>> {
         .try_fold(Classes::new(), |classes, (code, &class)| {
             let first = rows.codes.partition_point(|&row| row < code);
             let end = rows.codes.partition_point(|&row| row <= code);
-            classes.with(class, &rows.ranges[first..end])
+            let ranges = &rows.ranges[first..end];
+            if rows.ascii && class == Class::Alnum {
+                classes.with_ascii(class, ranges)
+            } else {
+                classes.with(class, ranges)
+            }
         })
         .context("ranges of a class out of order")
 }

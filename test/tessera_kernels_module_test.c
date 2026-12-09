@@ -1123,6 +1123,27 @@ init_regexp_column(RegexpColumn *c)
 #define REGEXP_COMPUTED 154
 
 /*
+ * The rows of REGEXP_COMPUTED of column c whose string holds a byte past
+ * ASCII, which a pattern whose bounds of a word read alnum past ASCII, or
+ * over ASCII alone, gives up where its search walks them.
+ */
+static int
+regexp_past_ascii(const RegexpColumn *c)
+{
+	int			past_ascii = 0;
+
+	for (int row = 0; row < REGEXP_ROWS; row++)
+	{
+		bool		past = false;
+
+		for (uint32 at = 0; row % 7 != 3 && !c->isnull[row] && at < c->lengths[row]; at++)
+			past |= (unsigned char) c->data[row][at] >= 0x80;
+		past_ascii += past;
+	}
+	return past_ascii;
+}
+
+/*
  * The core's function of a match, regexp_match_no_flags or
  * textregexsubstr, over a string and a pattern, its result NULL without a
  * match, which DirectFunctionCall would take for a fault.
@@ -3277,12 +3298,16 @@ tessera_test_kernels_module_class_turn(const char *name, const void *private_dat
  * Two calls of the filter of pattern under collation, the first making its
  * entry, whose rows the core computes, the second compiling it: the crate
  * takes it, or with taken false refuses it, after `turns` turns of the loop
- * "regexp class", 0 where the first try settles it with no probe. The
- * counts' moves into moved.
+ * "regexp class", 0 where the first try settles it with no probe. Taken,
+ * the crate computes `computed` rows, or with exact false at least those,
+ * and gives up the others of REGEXP_COMPUTED, which the count of strings
+ * given up counts; refused, the core computes every row and none is given
+ * up. The counts' moves into moved.
  */
 static void
 regexp_class_compiled(const TessFunction *filter, const RegexpColumn *c, Oid collation,
-					  const char *pattern, bool taken, int32 turns, int64 *moved)
+					  const char *pattern, bool taken, int32 turns, int64 computed, bool exact,
+					  int64 *moved)
 {
 	Datum		scalars[2] = {0, CStringGetTextDatum(pattern)};
 	int64		before[REGEXP_COUNTS];
@@ -3297,10 +3322,14 @@ regexp_class_compiled(const TessFunction *filter, const RegexpColumn *c, Oid col
 	for (int k = 0; k < REGEXP_COUNTS; k++)
 		moved[k] = after[k] - before[k];
 	if (moved[REGEXP_COMPILED] != (taken ? 1 : 0) || moved[REGEXP_REFUSED] != (taken ? 0 : 1) ||
-		rows != (taken ? REGEXP_COMPUTED : 0) || class_turns != turns)
+		(taken ? rows < computed || (exact && rows != computed) : rows != 0) ||
+		class_turns != turns)
 		elog(ERROR, "regexp test: %s compiled %lld, refused %lld, %lld rows by the crate, %d turns "
 			 "of a probe, not %d", pattern, (long long) moved[REGEXP_COMPILED],
 			 (long long) moved[REGEXP_REFUSED], (long long) rows, class_turns, turns);
+	if (moved[REGEXP_GIVEN_UP] != (taken ? REGEXP_COMPUTED - rows : 0))
+		elog(ERROR, "regexp test: %s gave up %lld strings, and the crate computed %lld rows of %d",
+			 pattern, (long long) moved[REGEXP_GIVEN_UP], (long long) rows, REGEXP_COMPUTED);
 }
 
 /*
@@ -3383,7 +3412,14 @@ regexp_class_cancel(const TessFunction *filter, const RegexpColumn *c, Oid colla
  * two, after twice as many; a back reference, which the crate refuses
  * whatever the classes, before \\\d, an escape after an odd run of
  * backslashes, after the probe of digit, and before \\d, after an even
- * run, with no probe. Then [0-9]\d*, its entry pushed out, is cancelled at
+ * run, with no probe. A bound alone, \y, names alnum over ASCII alone
+ * under pg_c_utf8, one turn, and the crate computes the rows of ASCII
+ * alone, giving up the others, as it searches no literal before its walk;
+ * under "C" alnum whole, one turn, and the crate computes every row; and
+ * \y\d+ under pg_c_utf8 probes digit and alnum over ASCII alone, one turn
+ * more, the crate computing the rows of ASCII alone at least and giving
+ * up the others, as which rows past ASCII it answers before a walk it
+ * does not promise. Then [0-9]\d*, its entry pushed out, is cancelled at
  * the first turn of its probe and compiled at the next call, the counts of
  * entries, memory, compiled and refused patterns those of its first
  * compiling; [1-9]\d* is cancelled at the last turn, and so is [0-9]\d*
@@ -3397,6 +3433,7 @@ regexp_class_tries(const char *module, const RegexpColumn *c)
 	REGEXP_REFUSED};
 	const TessFunction *filter = regexp_filter_function(F_TEXTREGEXEQ);
 	Oid			utf8 = regexp_case_collation("pg_c_utf8", NULL);
+	int64		ascii = REGEXP_COMPUTED - regexp_past_ascii(c);
 	int			pid = MyProcPid;
 	int64		one[REGEXP_COUNTS];
 	int64		moved[REGEXP_COUNTS];
@@ -3406,11 +3443,19 @@ regexp_class_tries(const char *module, const RegexpColumn *c)
 	InjectionPointDetach("tessera-loop");
 	InjectionPointAttach("tessera-loop", module_from_pkglib(module),
 						 "tessera_test_kernels_module_class_turn", &pid, sizeof(pid));
-	regexp_class_compiled(filter, c, utf8, "[:alpha:]x", true, 0, moved);
-	regexp_class_compiled(filter, c, utf8, "[0-9]\\d*", true, REGEXP_CLASS_TURNS, one);
-	regexp_class_compiled(filter, c, utf8, "\\d+\\s", true, 2 * REGEXP_CLASS_TURNS, moved);
-	regexp_class_compiled(filter, c, utf8, "([a-z])\\1\\\\\\d", false, REGEXP_CLASS_TURNS, moved);
-	regexp_class_compiled(filter, c, utf8, "([a-z])\\1\\\\d", false, 0, moved);
+	regexp_class_compiled(filter, c, utf8, "[:alpha:]x", true, 0, REGEXP_COMPUTED, true, moved);
+	regexp_class_compiled(filter, c, utf8, "[0-9]\\d*", true, REGEXP_CLASS_TURNS, REGEXP_COMPUTED,
+						  true, one);
+	regexp_class_compiled(filter, c, utf8, "\\d+\\s", true, 2 * REGEXP_CLASS_TURNS,
+						  REGEXP_COMPUTED, true, moved);
+	regexp_class_compiled(filter, c, utf8, "([a-z])\\1\\\\\\d", false, REGEXP_CLASS_TURNS,
+						  REGEXP_COMPUTED, true, moved);
+	regexp_class_compiled(filter, c, utf8, "([a-z])\\1\\\\d", false, 0, REGEXP_COMPUTED, true,
+						  moved);
+	regexp_class_compiled(filter, c, utf8, "\\y", true, 1, ascii, true, moved);
+	regexp_class_compiled(filter, c, C_COLLATION_OID, "\\y", true, 1, REGEXP_COMPUTED, true, moved);
+	regexp_class_compiled(filter, c, utf8, "\\y\\d+", true, REGEXP_CLASS_TURNS + 1, ascii, false,
+						  moved);
 	/* [0-9]\d*'s entry pushed out by another's at a bound of a byte. */
 	regexp_bound(1);
 	regexp_call(filter, c, false, "regexp classes: pushed out", NULL);
@@ -3588,26 +3633,27 @@ tessera_test_kernels_module_regexp_class_ranges(PG_FUNCTION_ARGS)
 
 /*
  * The scenario "The rows the crate computes with constraints" of
- * regexp-functions, its anchors, its bounds of a word under "C", and the
- * bound beside \w under pg_c_utf8, and a case of the rule "The crate
- * computes a taken pattern" of its contract.
+ * regexp-functions, its anchors and its bounds of a word under "C" and
+ * pg_c_utf8, and a case of the rule "The crate computes a taken pattern"
+ * of its contract.
  * Over the column of the test whose rows 8, 18, ... hold strings with white
  * space at both ends, at one and inside alone, tabs among it, paths, lists
  * of numbers, words beside _ and digits, and characters past ASCII, U+00A0
  * at both ends among them, which \s holds under pg_c_utf8 alone, under "C"
  * and pg_c_utf8, and with the setting at 1: the step of each filter, of
  * regexp_match, its subscript and substring, and of regexp_replace without
- * flags and with g, with ^\s+|\s+$, (^|/)[a-z]+, ([0-9]+)(,|$) and ^$, with
- * \y\w+\y, and under "C" alone with \y[a-z]+\y and \yphoto\y, is called
- * once over the Datum values, whose rows the core computes first, then in
- * the bytes form and as Datum values, every row against the core's function
- * under the collation: the crate computes every row, and gives none up, but
- * for \y\w+\y under pg_c_utf8, whose alnum, given whole for \w, goes past
- * ASCII: the crate computes every row of ASCII alone, and gives up each
- * other, as its search walks each, which the core's function computes and
- * the counts of strings given up count. The bounds alone wait under
- * pg_c_utf8 for alnum given over ASCII alone. A collation missing is left
- * out, but in CI (regexp_case_collation).
+ * flags and with g, with ^\s+|\s+$, (^|/)[a-z]+, ([0-9]+)(,|$) and ^$, and
+ * with \y\w+\y, \y[a-z]+\y and \yphoto\y, is called once over the Datum
+ * values, whose rows the core computes first, then in the bytes form and
+ * as Datum values, every row against the core's function under the
+ * collation: the crate computes every row, and gives none up, but for the
+ * bounds under pg_c_utf8, whose alnum, given whole for \w, goes
+ * past ASCII, and is given over ASCII alone for \y[a-z]+\y and \yphoto\y:
+ * the crate computes every row of ASCII alone, and computes each other as
+ * no match or gives it up, which the core's function computes and the
+ * counts of strings given up count; \y\w+\y gives up each, as its search
+ * walks each. A collation missing is left out, but in CI
+ * (regexp_case_collation).
  */
 Datum
 tessera_test_kernels_module_regexp_constraints(PG_FUNCTION_ARGS)
@@ -3618,11 +3664,11 @@ tessera_test_kernels_module_regexp_constraints(PG_FUNCTION_ARGS)
 	"photos photo_1 2photo", "\xc3\xa9photo\xc3\xa9 x"};
 	static const char *const collations[] = {"C", "pg_c_utf8"};
 
-	/* The anchors, then the bounds of a word, those after \y\w+\y under "C" alone. */
+	/* The anchors, then the bounds of a word. */
 	static const char *const patterns[] = {"^\\s+|\\s+$", "(^|/)[a-z]+", "([0-9]+)(,|$)", "^$",
 	"\\y\\w+\\y", "\\y[a-z]+\\y", "\\yphoto\\y"};
 	const int	anchors = 4;
-	int			past_ascii = 0;
+	int			past_ascii;
 	static const Oid filters[] = {F_TEXTREGEXEQ, F_TEXTREGEXNE, F_BPCHARREGEXEQ,
 	F_BPCHARREGEXNE, F_REGEXP_LIKE_TEXT_TEXT};
 	const TessFunction *match = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT);
@@ -3641,30 +3687,23 @@ tessera_test_kernels_module_regexp_constraints(PG_FUNCTION_ARGS)
 		c.data[row] = VARDATA(value);
 		c.lengths[row] = VARSIZE(value) - VARHDRSZ;
 	}
-	/* The rows the crate computes whose string holds a byte past ASCII. */
-	for (int row = 0; row < REGEXP_ROWS; row++)
-	{
-		bool		past = false;
-
-		for (uint32 at = 0; row % 7 != 3 && !c.isnull[row] && at < c.lengths[row]; at++)
-			past |= (unsigned char) c.data[row][at] >= 0x80;
-		past_ascii += past;
-	}
+	past_ascii = regexp_past_ascii(&c);
 	for (int k = 0; k < lengthof(collations); k++)
 	{
 		Oid			collation = regexp_case_collation(collations[k], NULL);
 
 		if (!OidIsValid(collation))
 			continue;
-		for (int p = 0; p < (k == 0 ? lengthof(patterns) : anchors + 1); p++)
+		for (int p = 0; p < lengthof(patterns); p++)
 		{
-			/* \y\w+\y under pg_c_utf8 gives up every row past ASCII. */
-			int			given_up = k == 1 && p == anchors ? past_ascii : 0;
+			/* The rows a bound under pg_c_utf8 may give up, \y\w+\y each. */
+			int			past = k == 1 && p >= anchors ? past_ascii : 0;
 			Datum		scalars[4] = {0, CStringGetTextDatum(patterns[p]),
 			CStringGetTextDatum("<\\&>"), CStringGetTextDatum("g")};
 			int64		before[REGEXP_COUNTS];
 			int64		after[REGEXP_COUNTS];
 			int64		rows = 0;
+			int64		given_up;
 			int			calls = 0;
 
 			/* The core's first rows of each entry, then the crate's. */
@@ -3687,11 +3726,11 @@ tessera_test_kernels_module_regexp_constraints(PG_FUNCTION_ARGS)
 				calls += lengthof(filters) + 5;
 			}
 			regexp_counts(after);
-			if (rows != calls * (REGEXP_COMPUTED - given_up) ||
-				after[REGEXP_GIVEN_UP] - before[REGEXP_GIVEN_UP] != calls * given_up)
+			given_up = after[REGEXP_GIVEN_UP] - before[REGEXP_GIVEN_UP];
+			if (rows + given_up != calls * REGEXP_COMPUTED || given_up > calls * past ||
+				(p == anchors && given_up != calls * past))
 				elog(ERROR, "regexp test: under %s, %s: %lld rows by the crate of %d calls, %lld given up",
-					 collations[k], patterns[p], (long long) rows, calls,
-					 (long long) (after[REGEXP_GIVEN_UP] - before[REGEXP_GIVEN_UP]));
+					 collations[k], patterns[p], (long long) rows, calls, (long long) given_up);
 		}
 	}
 	PG_RETURN_BOOL(true);
