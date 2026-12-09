@@ -89,6 +89,13 @@ suites recreate the database `contrib_regression`, create the extension
   on every segment or on some; spills in one stage and in two; rows
   written to tables by key, by another column and replicated, each on
   the segment the core puts it.
+- `join`: every type of join with the Motions the core places for it,
+  by key, broadcast, replicated, together on the distribution key and
+  at random; keys with NULLs, of two columns and of text; residual
+  clauses; an empty side, the outer one behind a Motion left unread; a
+  LIMIT above the join; three tables; partitions the join's keys prune
+  and those the core's Partition Selector prunes; a spill; rows written
+  by another column.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
