@@ -2209,8 +2209,10 @@ create_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel,
 #endif
 }
 
-/* Set operations of two inputs (PostgreSQL 18); before, they stay the core's. */
-#if TESS_PG_MAJOR >= 18
+/*
+ * Set operations: of two inputs in PostgreSQL 18; in the Greenplum family
+ * of PostgreSQL 12 UNION only, over its Motion.
+ */
 /* The relations of a set operation's leaves, the tree's whole in the top one. */
 static Relids
 setop_leaves(Node *node, Relids leaves)
@@ -2255,6 +2257,7 @@ setop_projected(RelOptInfo *rel)
 	return false;
 }
 
+#if TESS_PARALLEL_QUERY
 /*
  * The partial Append of a UNION's branches, as the core builds it for its
  * Gather (generate_union_paths), which keeps it nowhere else: the first
@@ -2303,6 +2306,57 @@ union_partial_append(PlannerInfo *root, RelOptInfo *rel, AppendPath *append)
 									   NULL, workers, enable_parallel_append, -1);
 #endif
 }
+#endif
+
+#if TESS_MPP
+/*
+ * Whether the core searches the set operation's columns among the targets
+ * of the plan below it by expression, where the node's plan shows its
+ * first branch's: the Motion that merges the rows of an ORDER BY, the
+ * Motion that distributes the rows of CREATE TABLE AS or of a
+ * materialized view. The set operation is the core's there.
+ */
+static bool
+setop_columns_searched(PlannerInfo *root)
+{
+	return root->parse->sortClause != NIL ||
+		root->parse->parentStmtType == PARENTSTMTTYPE_CTAS ||
+		root->parse->parentStmtType == PARENTSTMTTYPE_REFRESH_MATVIEW;
+}
+
+/*
+ * The core's Sort and Unique of a UNION's rows, which it takes in place of
+ * hashing when their table would pass work_mem (choose_hashed_setop): a
+ * hashed aggregate path over its input below the sort, for the node to
+ * group the rows in place, spilling past its memory. NIL where the columns
+ * do not hash or hashing is off.
+ */
+static List *
+unique_templates(PlannerInfo *root, RelOptInfo *output_rel, const SetOperationStmt *top)
+{
+	List	   *templates = NIL;
+
+	if (!enable_hashagg || !grouping_is_hashable(top->groupClauses))
+		return NIL;
+	foreach_ptr(Path, path, output_rel->pathlist)
+	{
+		UpperUniquePath *unique = (UpperUniquePath *) path;
+		Path	   *input;
+
+		if (!IsA(path, UpperUniquePath))
+			continue;
+		input = unique->subpath;
+		while (IsA(input, SortPath))
+			input = ((SortPath *) input)->subpath;
+		templates = lappend(templates,
+							create_agg_path(root, output_rel, input,
+											unique->path.pathtarget, AGG_HASHED,
+											AGGSPLIT_SIMPLE, false, top->groupClauses,
+											NIL, NULL, unique->path.rows));
+	}
+	return templates;
+}
+#endif
 
 /*
  * UNION without ALL is grouping of the branches' rows by every column: the
@@ -2324,30 +2378,58 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 	SetOperationStmt *top;
 	List	   *keys;
 	List	   *tlist;
+	List	   *templates;
 	List	   *paths = NIL;
+#if TESS_PARALLEL_QUERY
 	bool		stacked = false;
+#endif
 
 	if (root->parse->setOperations == NULL || root->hasRecursion ||
 		IS_DUMMY_REL(output_rel))
 		return;
+#if TESS_MPP
+	if (setop_columns_searched(root))
+		return;
+#endif
 	top = setop_of(root->parse->setOperations, output_rel->relids);
 	if (top == NULL || setop_projected(output_rel))
 		return;
 	if (top->op != SETOP_UNION)
 	{
+#if TESS_PG_MAJOR >= 18
 		create_nonunion_paths(root, output_rel);
+#endif
 		return;
 	}
+	templates = aggregate_templates(output_rel->pathlist, AGG_HASHED, AGGSPLIT_SIMPLE);
+#if TESS_MPP
+	templates = list_concat(templates, unique_templates(root, output_rel, top));
+#endif
 	/* add_path frees a core path the node's dominates: the node's are made first. */
-	foreach_ptr(AggPath, agg, aggregate_templates(output_rel->pathlist,
-												  AGG_HASHED, AGGSPLIT_SIMPLE))
+	foreach_ptr(AggPath, template, templates)
 	{
 		CustomPath *path;
+		AggPath		own = *template;
+		AggPath    *agg = &own;
 		Path	   *branches = agg->subpath;
+		bool		gathered = false;
 
+		/* The core's grouping may stand in another relation (make_union_unique). */
+		own.path.parent = output_rel;
+#if TESS_MPP
+		/* A correlated subquery's, which runs where its outer query does. */
+		if (CdbPathLocus_IsOuterQuery(agg->path.locus))
+			continue;
+		/* The Redistribute Motion that brings the copies of a row together. */
+		if (IsA(branches, CdbMotionPath))
+			branches = ((CdbMotionPath *) branches)->subpath;
+#endif
 		/* The partial Append under the core's Gather. */
 		if (IsA(branches, GatherPath))
+		{
 			branches = ((GatherPath *) branches)->subpath;
+			gathered = true;
+		}
 		keys = agg->path.pathtarget->exprs;
 		if (!IsA(branches, AppendPath) || keys == NIL ||
 			tess_path_setop_constant(branches) ||
@@ -2368,10 +2450,11 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		}
 		if (keys == NIL)
 			continue;
+#if TESS_PARALLEL_QUERY
 		if (!stacked)
 		{
 			/* Under the core's Gather, or as the core would build it. */
-			Path	   *partial_append = branches != agg->subpath ? branches :
+			Path	   *partial_append = gathered ? branches :
 				union_partial_append(root, output_rel, (AppendPath *) branches);
 
 			stacked = true;
@@ -2391,7 +2474,8 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 					paths = lappend(paths, path);
 			}
 		}
-		if (branches != agg->subpath)
+#endif
+		if (gathered)
 			continue;
 		tlist = add_to_flat_tlist(NIL, keys);
 		path = make_agg_path(root, agg, tlist, list_length(keys), 0, NULL);
@@ -2401,7 +2485,6 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 	foreach_ptr(CustomPath, path, paths)
 		add_path(output_rel, &path->path);
 }
-#endif
 
 /*
  * A key's equality for the private data: 0 for a word key, else its type's
@@ -2839,9 +2922,7 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
 	}
 	if (stage == UPPERREL_SETOP)
 	{
-#if TESS_PG_MAJOR >= 18
 		create_setop_paths(root, output_rel);
-#endif
 		return;
 	}
 	if (stage != UPPERREL_GROUP_AGG ||

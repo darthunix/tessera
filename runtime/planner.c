@@ -320,6 +320,11 @@ tess_path_setop_constant(const Path *path)
 {
 	if (path == NULL)
 		return false;
+#if TESS_MPP
+	/* A Motion gives its input's targets: the branch's, or the operation's. */
+	while (IsA(path, CdbMotionPath))
+		path = ((const CdbMotionPath *) path)->subpath;
+#endif
 	if (path->pathtarget == NULL ||
 		!tess_plan_has_setop_columns((Node *) path->pathtarget->exprs))
 	{

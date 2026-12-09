@@ -77,6 +77,37 @@ BEGIN
 END
 $$;
 
+-- The rows of a query in any order, with Tessera on, then off: their
+-- count when they are the same rows, each as many times. As
+-- tess_same_order, for a query whose order is open: the digest sums a
+-- hash of each row.
+CREATE OR REPLACE FUNCTION tess_same_rows(query text)
+RETURNS text
+LANGUAGE plpgsql
+SET optimizer = off
+AS $$
+DECLARE
+	r			record;
+	pass		text;
+	rows		bigint[] := '{0, 0}';
+	digest		numeric[] := '{0, 0}';
+	i			int := 0;
+BEGIN
+	FOREACH pass IN ARRAY ARRAY['on', 'off'] LOOP
+		i := i + 1;
+		PERFORM set_config('tessera.enable', pass, true);
+		FOR r IN EXECUTE query LOOP
+			rows[i] := rows[i] + 1;
+			digest[i] := digest[i] + hashtextextended(r::text, 0);
+		END LOOP;
+	END LOOP;
+	IF rows[1] = rows[2] AND digest[1] = digest[2] THEN
+		RETURN rows[1] || ' rows';
+	END IF;
+	RETURN format('MISMATCH: %s rows with Tessera, %s without', rows[1], rows[2]);
+END
+$$;
+
 -- The settings of Tessera as every segment has them, and whether the
 -- process that read them is its writer, which runs a query's first slice
 -- there, or a reader of a further slice.
