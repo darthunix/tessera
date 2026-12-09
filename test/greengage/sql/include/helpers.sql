@@ -44,16 +44,30 @@ BEGIN
 END
 $$;
 
+-- Tessera's nodes in the plan of a query, as tess_plan makes it, by
+-- name, each once: 'by TessAgg, TessPack', or 'by the core' without any.
+-- A comparison of the rows with Tessera on and off names them, so that
+-- it shows which nodes it checks.
+CREATE OR REPLACE FUNCTION tess_nodes(query text)
+RETURNS text
+LANGUAGE sql
+AS $$
+	SELECT coalesce('by ' || string_agg(DISTINCT m[1], ', ' ORDER BY m[1]), 'by the core')
+	FROM tess_plan(query) p, regexp_matches(p.line, 'Custom Scan \((Tess\w+)\)', 'g') m
+$$;
+
 -- The rows of a query in the order they come, with Tessera on, then
--- off: their count when they are the same, row by row. The query runs
--- as a statement of its own, through a loop, so that the rows come as a
--- client gets them, merged by the Gather Motion; the digest chains them
--- in that order. Whatever the session has, tessera.enable is as before
--- when the function returns.
+-- off: their count when they are the same, row by row, and Tessera's
+-- nodes in its plan (tess_nodes). The query runs as a statement of its
+-- own, through a loop, so that the rows come as a client gets them,
+-- merged by the Gather Motion; the digest chains them in that order.
+-- Whatever the session has, tessera.enable is as before when the
+-- function returns.
 CREATE OR REPLACE FUNCTION tess_same_order(query text)
 RETURNS text
 LANGUAGE plpgsql
 SET optimizer = off
+SET tessera.enable = on
 AS $$
 DECLARE
 	r			record;
@@ -71,20 +85,21 @@ BEGIN
 		END LOOP;
 	END LOOP;
 	IF rows[1] = rows[2] AND digest[1] = digest[2] THEN
-		RETURN rows[1] || ' rows';
+		RETURN rows[1] || ' rows ' || tess_nodes(query);
 	END IF;
 	RETURN format('MISMATCH: %s rows with Tessera, %s without', rows[1], rows[2]);
 END
 $$;
 
 -- The rows of a query in any order, with Tessera on, then off: their
--- count when they are the same rows, each as many times. As
--- tess_same_order, for a query whose order is open: the digest sums a
--- hash of each row.
+-- count when they are the same rows, each as many times, and Tessera's
+-- nodes in its plan. As tess_same_order, for a query whose order is
+-- open: the digest sums a hash of each row.
 CREATE OR REPLACE FUNCTION tess_same_rows(query text)
 RETURNS text
 LANGUAGE plpgsql
 SET optimizer = off
+SET tessera.enable = on
 AS $$
 DECLARE
 	r			record;
@@ -102,7 +117,7 @@ BEGIN
 		END LOOP;
 	END LOOP;
 	IF rows[1] = rows[2] AND digest[1] = digest[2] THEN
-		RETURN rows[1] || ' rows';
+		RETURN rows[1] || ' rows ' || tess_nodes(query);
 	END IF;
 	RETURN format('MISMATCH: %s rows with Tessera, %s without', rows[1], rows[2]);
 END
