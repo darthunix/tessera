@@ -2,10 +2,11 @@
 # Make a container of Greengage's CI image ready for the job greengage of
 # ci.yml; run as root inside it:
 #   DEV_UID=... DEV_GID=... CARGO_HOME=... RUSTUP_HOME=... WORKSPACE=... \
-#     greengage-container.sh
+#     [GREENGAGE_TARBALL=...] greengage-container.sh
 # The user gpadmin gets the runner's UID and GID, as it writes the mounted
 # workspace and the Rust cache, a key that ssh to this host accepts, as
-# the cluster's tools need, and the core unpacked to its prefix. Its login
+# the cluster's tools need, and the core unpacked to its prefix: the
+# image's own, or the one GREENGAGE_TARBALL names. Its login
 # shell starts in the workspace, with the runner's Rust toolchain, the
 # core's environment and, once it is made, the demo cluster's. The
 # image's own scripts give gpadmin a UID of their choosing, so this one
@@ -22,7 +23,7 @@ chown "$DEV_UID:$DEV_GID" /home/gpadmin
 chown -R "$DEV_UID:$DEV_GID" "$DEMO"
 
 mkdir -p "$GPHOME"
-tar -xzf /home/gpadmin/bin_gpdb/bin_gpdb.tar.gz -C "$GPHOME"
+tar -xzf "${GREENGAGE_TARBALL:-/home/gpadmin/bin_gpdb/bin_gpdb.tar.gz}" -C "$GPHOME"
 chown -R "$DEV_UID:$DEV_GID" "$GPHOME"
 
 cat > /home/gpadmin/.bash_profile <<PROFILE

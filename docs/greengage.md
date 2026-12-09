@@ -167,3 +167,15 @@ kernels and once with the debug ones, and the suites run on a demo
 cluster of three primaries without mirrors, in the locale
 `en_US.UTF-8`, with Tessera preloaded. A failed run keeps the
 differences and the servers' logs as an artifact.
+
+The job `greengage-asan` runs them under AddressSanitizer: Greengage
+built with `--enable-asan` at the commit `GREENGAGE_ASAN` of
+`.github/greengage.env` (the head of Greengage's pull request 773,
+whose palloc poisons each chunk to its exact size), in the same image,
+and kept in CI's cache by that commit. Tessera's C is built with
+UndefinedBehaviorSanitizer too, its Rust with ASan. The sanitizers'
+options reach every process of the cluster through the core's
+`etc/environment.d`, which `greengage_path.sh` reads for each command
+the cluster's tools run over ssh; their reports go to a directory of
+their own, which must stay empty. The job prints the most memory the
+cluster's container took.
