@@ -378,7 +378,8 @@ input where the byte beside it decides.
   load and a branch at the end of a walk of a pattern with a
   constraint, as `\yphoto`, which so no longer ends its walks as today.
 
-Then each walk over `hay[begin..end]`:
+Then each walk over `hay[begin..end]`, in the search of a pattern that
+holds a constraint:
 
 - **starts** in the start state of the byte `hay[begin - 1]`, or of
   none where `begin` is 0, where the walker looks behind. The walker
@@ -417,6 +418,27 @@ possible starts of the literals; the walk of the whole pattern to the
 last end and the check of a match tied by both anchors; the left side
 forward, the right side back and the right side forward of each
 division, the third automata among them.
+
+**The copy of the search.** The first count of the controls passed the
+threshold of instructions: `regexp_substring_host` took 2.7 per cent
+more and `regexp_match_piece` 2.2 per cent more. So task 2.2 made the
+copy. The search is generic over whether its pattern holds a
+constraint, `LOOKS`, from a call down to each walk. A pattern holds
+one where its expression holds an assertion, which the engine notes
+when it is built. Each call chooses once, before anything else it
+does: `find_batch`, `find_batch_from` and `Matches::next_match` test
+the engine's note, and the search of a pattern that holds a constraint
+is a call out of line, on a path marked cold. The walks of the other
+copy test no field of the walker: they start in its first start state
+and end on the end of the input, as before this change. The walker
+keeps three start states, not four, so that the compiler lays them
+after the automaton and the first lies where the one start state lay.
+Read by the disassembly against the base, every function of the copy
+for a pattern without a constraint is the base's, instruction for
+instruction: the search of a batch that the budget covers, the
+searches apart, the divisions and the walk back to the leftmost start.
+What the choice adds is a test of the note at the start of each call,
+and a few moves the compiler places otherwise in those three calls.
 
 **The settled states.** A state is settled where every rest of valid
 UTF-8 matches from it, so that a walk to the last end, or to the end of
@@ -1766,6 +1788,11 @@ capability's design.
   instructions, the guards within 5 per cent; past one, the copy of the
   search for the walkers that look, chosen once a call, with no new
   stop.
+- 2026-12-09, after task 2.2's second count: the controls' cycles
+  taken as the count gave them, `regexp_host` and `regexp_like_q29`
+  some 1.5 per cent above the base by their medians beside
+  instructions equal to the base's or fewer in every control and the
+  copy's machine code the base's, as the place of the code; no stop.
 
 ## Files
 

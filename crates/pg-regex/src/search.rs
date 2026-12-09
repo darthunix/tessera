@@ -378,6 +378,10 @@ pub(crate) struct Engine {
     /// The most walks of a string and passes over its words a search of
     /// it takes ([`walks`](Engine::walks)), for [`covers`](Engine::covers).
     most: (u64, u64),
+    /// Whether the pattern holds a constraint, so that a walker may look
+    /// at the bytes beside its piece: its calls search by the walks that
+    /// look ([`looks`](Engine::looks)).
+    looks: bool,
 }
 
 impl Node {
@@ -414,6 +418,7 @@ impl Engine {
         let building = BUILDING / automata(parsed, tree).max(1);
         let mut budget = MEMORY;
         let expression = hir(&parsed.node);
+        let looks = !expression.properties().look_set().is_empty();
         let whole = if forward {
             Some(Walker::build(
                 &expression,
@@ -507,6 +512,7 @@ impl Engine {
             allowance: 4 * parsed.node.size().min(16) + 4,
             charged: MEMORY - budget,
             most: (0, 0),
+            looks,
         };
         engine.most = engine.walks();
         Ok(engine)
@@ -571,6 +577,15 @@ impl Engine {
         self
     }
 
+    /// The engine searched by the walks that look, as for a pattern that
+    /// holds a constraint: for a pattern that holds none the answers are
+    /// the same.
+    #[cfg(test)]
+    pub(crate) fn looking(mut self) -> Engine {
+        self.looks = true;
+        self
+    }
+
     /// The walks over a string at most, a scan of the literals counted as
     /// one, and the passes over a string's words, two a concatenation:
     /// the clearing of its piece's and the look down them for candidates.
@@ -582,6 +597,17 @@ impl Engine {
         let scans = u64::from(self.held.is_some())
             + u64::from(self.starts.is_some() || !self.prefix.is_empty());
         (automata + scans, 2 * concats)
+    }
+
+    /// Whether the pattern holds a constraint, which a walker may read by
+    /// the bytes beside its piece. A call chooses its search by it once:
+    /// the walks of a search that looks, `LOOKS`, test what each walker
+    /// looks at and give it those bytes; those of any other search test
+    /// nothing, as for walkers that look at nothing, and serve only a
+    /// pattern that holds no constraint.
+    #[inline]
+    pub(crate) fn looks(&self) -> bool {
+        self.looks
     }
 
     /// Whether `budget` covers the most work the searches of `strings`
@@ -611,7 +637,7 @@ impl Engine {
     /// strings, which then holds the character, its walks kept four of
     /// their values on the stack, a load each a byte.
     #[inline(always)]
-    pub(crate) fn find_each<B: Budget, P: Place>(
+    pub(crate) fn find_each<const LOOKS: bool, B: Budget, P: Place>(
         &self,
         hay: &[u8],
         place: P,
@@ -621,18 +647,18 @@ impl Engine {
         budget: &mut B,
     ) -> Result<Option<bool>, CallError> {
         if B::CHECKED {
-            return self.find_apart(hay, place, bits, held, answer, budget);
+            return self.find_apart::<LOOKS, B, P>(hay, place, bits, held, answer, budget);
         }
         if P::APART {
-            return self.find_apart(hay, place, bits, held, answer, budget);
+            return self.find_apart::<LOOKS, B, P>(hay, place, bits, held, answer, budget);
         }
-        self.find(hay, place, bits, held, answer, budget)
+        self.find::<LOOKS>(hay, place, bits, held, answer, budget)
     }
 
     /// [`find`](Engine::find) out of line, for
     /// [`find_each`](Engine::find_each).
     #[inline(never)]
-    fn find_apart<B: Budget, P: Place>(
+    fn find_apart<const LOOKS: bool, B: Budget, P: Place>(
         &self,
         hay: &[u8],
         place: P,
@@ -641,13 +667,13 @@ impl Engine {
         answer: &mut Captures,
         budget: &mut B,
     ) -> Result<Option<bool>, CallError> {
-        self.find(hay, place, bits, held, answer, budget)
+        self.find::<LOOKS>(hay, place, bits, held, answer, budget)
     }
 
     /// The match's start at or after the byte `from`, and its end where the
     /// walk that found the start gave it; none without a match. With `^`,
     /// `from` is 0.
-    fn start(
+    fn start<const LOOKS: bool>(
         &self,
         hay: &[u8],
         from: impl Into<usize>,
@@ -662,7 +688,7 @@ impl Engine {
         let mut from = from.into();
         if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
             // Within one walk of the string in steps.
-            match candidates(starts, whole, hay, from, &mut (length + 1), budget)? {
+            match candidates::<LOOKS>(starts, whole, hay, from, &mut (length + 1), budget)? {
                 Candidates::Found(found) => return Ok(found),
                 Candidates::Back(at) => from = at,
             }
@@ -672,7 +698,7 @@ impl Engine {
         let Some(leftmost) = &self.leftmost else {
             return Ok(None);
         };
-        Ok(leftmost_start(leftmost, hay, from, budget)?.map(|start| (start, None)))
+        Ok(leftmost_start::<LOOKS>(leftmost, hay, from, budget)?.map(|start| (start, None)))
     }
 
     /// Writes the answer for one string into `answer`, its first match
@@ -683,7 +709,7 @@ impl Engine {
     /// comparison at the start, made only before it, refused the string.
     /// [`CallError::BudgetSpent`] when the budget runs out first, the
     /// answer then of no meaning.
-    pub(crate) fn find(
+    pub(crate) fn find<const LOOKS: bool>(
         &self,
         hay: &[u8],
         place: impl Place,
@@ -692,6 +718,10 @@ impl Engine {
         answer: &mut Captures,
         budget: &mut impl Budget,
     ) -> Result<Option<bool>, CallError> {
+        debug_assert!(
+            LOOKS || !self.looks,
+            "a pattern that holds a constraint searched by the walks that look"
+        );
         let length = hay.len();
         let Some(at) = place.of(self, hay, budget)? else {
             *answer = Captures::default();
@@ -721,14 +751,14 @@ impl Engine {
         } else {
             None
         };
-        self.answer(hay, at, bits, answer, budget)?;
+        self.answer::<LOOKS>(hay, at, bits, answer, budget)?;
         Ok(checked)
     }
 
     /// Writes the answer for one string from the byte `from` once its
     /// literals are found.
     #[inline]
-    fn answer(
+    fn answer<const LOOKS: bool>(
         &self,
         hay: &[u8],
         from: impl Into<usize>,
@@ -738,7 +768,7 @@ impl Engine {
     ) -> Result<(), CallError> {
         *answer = Captures::default();
         let length = hay.len();
-        let Some((start, known)) = self.start(hay, from, budget)? else {
+        let Some((start, known)) = self.start::<LOOKS>(hay, from, budget)? else {
             return Ok(());
         };
         let end = match (known, &self.whole, self.end) {
@@ -748,7 +778,9 @@ impl Engine {
             (None, None, _) => length,
             (None, Some(whole), true) => {
                 let mut matched = false;
-                whole.forward_to_end(hay, 0, length, budget, |end| matched |= end == length)?;
+                whole.forward_to_end::<LOOKS>(hay, 0, length, budget, |end| {
+                    matched |= end == length;
+                })?;
                 if !matched {
                     return Ok(());
                 }
@@ -756,7 +788,8 @@ impl Engine {
             }
             (None, Some(whole), false) => {
                 let mut last = None;
-                whole.forward_to_end(hay, start, length, budget, |end| last = Some(end))?;
+                whole
+                    .forward_to_end::<LOOKS>(hay, start, length, budget, |end| last = Some(end))?;
                 let Some(end) = last else {
                     return Ok(());
                 };
@@ -765,7 +798,7 @@ impl Engine {
         };
         answer.len = self.reported;
         answer.set(0, start, end);
-        if !divide(&self.root, hay, start, end, bits, answer, budget)? {
+        if !divide::<LOOKS>(&self.root, hay, start, end, bits, answer, budget)? {
             *answer = Captures::default();
         }
         Ok(())
@@ -778,7 +811,7 @@ impl Engine {
     /// that [`find`](Engine::find) keeps `find_batch` as its one caller,
     /// which inlines it. After an error or the last match, every later call
     /// gives the same.
-    pub(crate) fn next_match(
+    pub(crate) fn next_match<const LOOKS: bool>(
         &self,
         hay: &[u8],
         searching: &mut Searching,
@@ -786,7 +819,7 @@ impl Engine {
         budget: &mut u64,
         first: impl FnOnce(&[u8], &mut [u64], &mut u64) -> Result<Captures, CallError>,
     ) -> Result<Option<Captures>, CallError> {
-        let found = self.next_of(hay, searching, bits, budget, first);
+        let found = self.next_of::<LOOKS>(hay, searching, bits, budget, first);
         match found {
             Err(error) => searching.next = Next::Failed(error),
             Ok(None) => searching.next = Next::Done,
@@ -796,7 +829,7 @@ impl Engine {
     }
 
     /// The next match and the place of the search after it.
-    fn next_of(
+    fn next_of<const LOOKS: bool>(
         &self,
         hay: &[u8],
         searching: &mut Searching,
@@ -804,6 +837,10 @@ impl Engine {
         budget: &mut u64,
         first: impl FnOnce(&[u8], &mut [u64], &mut u64) -> Result<Captures, CallError>,
     ) -> Result<Option<Captures>, CallError> {
+        debug_assert!(
+            LOOKS || !self.looks,
+            "a pattern that holds a constraint searched by the walks that look"
+        );
         let length = hay.len();
         let place = match searching.next {
             Next::Failed(error) => return Err(error),
@@ -835,7 +872,9 @@ impl Engine {
                 return Ok(None);
             }
         } else {
-            let Some((start, end)) = self.bounds_from(hay, place, searching, bits, budget)? else {
+            let Some((start, end)) =
+                self.bounds_from::<LOOKS>(hay, place, searching, bits, budget)?
+            else {
                 return Ok(None);
             };
             answer.len = self.reported;
@@ -845,7 +884,7 @@ impl Engine {
             // lie in the word of the end and after it: that word is kept
             // whole, as no search reads its bits below the end.
             let kept = bits[end / 64];
-            let divided = divide(&self.root, hay, start, end, bits, &mut answer, budget);
+            let divided = divide::<LOOKS>(&self.root, hay, start, end, bits, &mut answer, budget);
             bits[end / 64] = kept;
             if !divided? {
                 return Ok(None);
@@ -876,7 +915,7 @@ impl Engine {
 
     /// The leftmost match at or after `place` and the longest there, for
     /// a pattern without `^`; none without a match.
-    fn bounds_from(
+    fn bounds_from<const LOOKS: bool>(
         &self,
         hay: &[u8],
         place: usize,
@@ -898,7 +937,7 @@ impl Engine {
             }
             searching.held = true;
         }
-        let Some(start) = self.start_from(hay, place, searching, bits, budget)? else {
+        let Some(start) = self.start_from::<LOOKS>(hay, place, searching, bits, budget)? else {
             return Ok(None);
         };
         let end = match (start, &self.whole) {
@@ -907,8 +946,8 @@ impl Engine {
             ((_, None), None) => length,
             ((start, None), Some(whole)) => {
                 let mut last = None;
-                let steps =
-                    whole.forward_to_end(hay, start, length, budget, |end| last = Some(end))?;
+                let steps = whole
+                    .forward_to_end::<LOOKS>(hay, start, length, budget, |end| last = Some(end))?;
                 searching.walks = searching
                     .walks
                     .checked_sub(steps as u64)
@@ -928,7 +967,7 @@ impl Engine {
     /// end, the candidates give the start, within one walk of the string
     /// over all its searches; that walk is made once, and marks in `bits`
     /// every start from the place of the search that needs it on.
-    fn start_from(
+    fn start_from<const LOOKS: bool>(
         &self,
         hay: &[u8],
         place: usize,
@@ -940,7 +979,8 @@ impl Engine {
         let mut from = place;
         if !searching.marked {
             if let (false, Some(starts), Some(whole)) = (self.end, &self.starts, &self.whole) {
-                match candidates(starts, whole, hay, place, &mut searching.within, budget)? {
+                match candidates::<LOOKS>(starts, whole, hay, place, &mut searching.within, budget)?
+                {
                     Candidates::Found(found) => return Ok(found),
                     Candidates::Back(at) => from = at,
                 }
@@ -952,7 +992,7 @@ impl Engine {
             check(budget)?;
             words.fill(0);
             charge_words(budget, words.len());
-            leftmost.backward(hay, from, length, budget, |start| {
+            leftmost.backward::<LOOKS>(hay, from, length, budget, |start| {
                 bits[start / 64] |= 1 << (start % 64);
                 false
             })?;
@@ -1010,14 +1050,14 @@ impl Searching {
 /// of line: the search that would inline it holds the walk's values on
 /// the stack, two loads a byte more.
 #[inline(never)]
-fn leftmost_start(
+fn leftmost_start<const LOOKS: bool>(
     leftmost: &Walker,
     hay: &[u8],
     from: usize,
     budget: &mut impl Budget,
 ) -> Result<Option<usize>, CallError> {
     let mut first = None;
-    leftmost.backward(hay, from, hay.len(), budget, |start| {
+    leftmost.backward::<LOOKS>(hay, from, hay.len(), budget, |start| {
         first = Some(start);
         false
     })?;
@@ -1161,7 +1201,7 @@ enum Candidates {
 /// The candidates, the literals a match begins with, from `from` on, and
 /// their walks forward, within `within` steps, which they lessen.
 #[inline(always)]
-fn candidates(
+fn candidates<const LOOKS: bool>(
     starts: &Prefilter,
     whole: &Walker,
     hay: &[u8],
@@ -1194,9 +1234,10 @@ fn candidates(
         budget.charge(span.start - from);
         *within -= span.start - from;
         let mut last = None;
-        let ended = whole.forward_within(hay, span.start, length, within, budget, |end| {
-            last = Some(end);
-        })?;
+        let ended =
+            whole.forward_within::<LOOKS>(hay, span.start, length, within, budget, |end| {
+                last = Some(end);
+            })?;
         match (ended, last) {
             (true, Some(end)) => return Ok(Candidates::Found(Some((span.start, Some(end))))),
             // The leftmost start, as no candidate before it matched; its
@@ -1213,7 +1254,7 @@ fn candidates(
 /// when a concatenation finds no place, so that the piece does not match.
 /// Each concatenation's clearing of its words, its walks and its looks
 /// down the words are units of the call's `budget`.
-fn divide(
+fn divide<const LOOKS: bool>(
     node: &Node,
     hay: &[u8],
     begin: usize,
@@ -1226,7 +1267,7 @@ fn divide(
         Node::Plain => Ok(true),
         Node::Capture(group, inner) => {
             captures.set(*group, begin, end);
-            divide(inner, hay, begin, end, bits, captures, budget)
+            divide::<LOOKS>(inner, hay, begin, end, bits, captures, budget)
         }
         Node::Concat {
             left,
@@ -1244,15 +1285,17 @@ fn divide(
             let sides = (&**left_forward, &**right_backward);
             let place = match right_forward.as_deref() {
                 Some(right_forward) => {
-                    in_order(sides, right_forward, hay, begin, end, bits, budget)?
+                    in_order::<LOOKS>(sides, right_forward, hay, begin, end, bits, budget)?
                 }
-                None => by_two_walks(sides, hay, begin, end, bits, budget)?,
+                None => by_two_walks::<LOOKS>(sides, hay, begin, end, bits, budget)?,
             };
             let Some(middle) = place else {
                 return Ok(false);
             };
-            Ok(divide(left, hay, begin, middle, bits, captures, budget)?
-                && divide(right, hay, middle, end, bits, captures, budget)?)
+            Ok(
+                divide::<LOOKS>(left, hay, begin, middle, bits, captures, budget)?
+                    && divide::<LOOKS>(right, hay, middle, end, bits, captures, budget)?,
+            )
         }
     }
 }
@@ -1267,7 +1310,7 @@ const START: usize = 4;
 /// from the last down the first after which the right side matches the
 /// rest, the walks within one walk of the piece; past it, the largest
 /// start of the right side back from the end that is a candidate.
-fn in_order(
+fn in_order<const LOOKS: bool>(
     (left_forward, right_backward): (&Walker, &Walker),
     right_forward: &Walker,
     hay: &[u8],
@@ -1277,7 +1320,7 @@ fn in_order(
     budget: &mut impl Budget,
 ) -> Result<Option<usize>, CallError> {
     let mut last = None;
-    left_forward.forward(hay, begin, end, budget, |middle| {
+    left_forward.forward::<LOOKS>(hay, begin, end, budget, |middle| {
         bits[middle / 64] |= 1 << (middle % 64);
         last = Some(middle);
     })?;
@@ -1290,12 +1333,13 @@ fn in_order(
     loop {
         within = within.saturating_sub(START);
         let mut matched = false;
-        let walked = right_forward.forward_within(hay, middle, end, &mut within, budget, |at| {
-            matched |= at == end;
-        })?;
+        let walked =
+            right_forward.forward_within::<LOOKS>(hay, middle, end, &mut within, budget, |at| {
+                matched |= at == end;
+            })?;
         if !walked {
             let mut found = None;
-            right_backward.backward(hay, begin, end, budget, |at| {
+            right_backward.backward::<LOOKS>(hay, begin, end, budget, |at| {
                 let candidate = bits[at / 64] >> (at % 64) & 1 == 1;
                 if candidate {
                     found = Some(at);
@@ -1317,7 +1361,7 @@ fn in_order(
 /// The place of a concatenation in `begin..end` where its right side has
 /// no automaton forward: the starts of the right side, back from the end,
 /// then the last end of the left side among them, two walks of the piece.
-fn by_two_walks(
+fn by_two_walks<const LOOKS: bool>(
     (left_forward, right_backward): (&Walker, &Walker),
     hay: &[u8],
     begin: usize,
@@ -1325,12 +1369,12 @@ fn by_two_walks(
     bits: &mut [u64],
     budget: &mut impl Budget,
 ) -> Result<Option<usize>, CallError> {
-    right_backward.backward(hay, begin, end, budget, |middle| {
+    right_backward.backward::<LOOKS>(hay, begin, end, budget, |middle| {
         bits[middle / 64] |= 1 << (middle % 64);
         false
     })?;
     let mut chosen = None;
-    left_forward.forward(hay, begin, end, budget, |middle| {
+    left_forward.forward::<LOOKS>(hay, begin, end, budget, |middle| {
         if bits[middle / 64] >> (middle % 64) & 1 == 1 {
             chosen = Some(middle);
         }
@@ -1427,6 +1471,24 @@ mod tests {
         let steps = (1_u64 << 33) + 7;
         let ((), count) = crate::count::counted(|| charge_steps(&mut budget, steps));
         assert_eq!((count.steps, u64::MAX - budget), (steps, steps));
+    }
+
+    /// A pattern without a constraint, whatever its anchors, groups,
+    /// classes and branches, searches by the walks that look at nothing.
+    #[test]
+    fn a_pattern_without_a_constraint_looks_at_nothing() {
+        for pattern in [
+            "^(a)(b)$",
+            "^abc(x+)y",
+            "google(x)",
+            "(a)b$",
+            "[^a]|b*",
+            "x(,|y)",
+        ] {
+            let parsed = parse(pattern).unwrap();
+            let engine = Engine::build(&parsed, &tree(&parsed.node)).unwrap();
+            assert!(!engine.looks(), "{pattern}");
+        }
     }
 
     /// The memory a building charged is that of its automata, the bits
