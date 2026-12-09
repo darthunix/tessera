@@ -64,8 +64,16 @@ const REGEXP_COLLATIONS: [&str; 5] = ["C", "pg_c_utf8", "lc", "und-x-icu", "tr"]
 /// class's characters from the collation: of ASCII alone under C, and
 /// beyond it under the others, whose classes differ over the edges of
 /// text, spaces, digits and a numeral beyond ASCII. Where case does not
-/// matter, `[[:upper:]]` is `[[:alpha:]]`.
-const REGEXP_PATTERNS: [&str; 29] = [
+/// matter, `[[:upper:]]` is `[[:alpha:]]`. Last, constraints: anchors
+/// beside a `|` outside every group, inside a group and in a quantified
+/// group, which read no fact of a collation; and bounds of a word, which
+/// read `alnum`: whole under C, where the crate computes every row, and
+/// over ASCII alone under the others, where it computes the strings of
+/// ASCII and gives a string past ASCII up to the core's function where
+/// its search would walk it. On PostgreSQL 18 under ICU the step gives
+/// the crate no class, so the core's function computes every pattern of
+/// classes and of bounds there, and every call without regard to case.
+const REGEXP_PATTERNS: [&str; 36] = [
     "a",
     "x*",
     "qq",
@@ -95,6 +103,13 @@ const REGEXP_PATTERNS: [&str; 29] = [
     "[^[:alnum:]]",
     r"[\w.-]+",
     "[[:upper:]]",
+    "^ +| +$",
+    "(^|p)p",
+    "e(,|$)",
+    "^a|e$",
+    r"\yapp",
+    r"\m[a-z]+\M",
+    "(?:^a)*p",
 ];
 /// The replacements of `regexp_replace`: plain text, a group, the match,
 /// two groups, and a backslash.
@@ -1502,8 +1517,9 @@ mod tests {
     }
 
     /// Each call of a regular expression in the outputs, the conditions
-    /// and the partitions of `queries`, as a filter, a match or a
-    /// replacement: its kind, its argument and its pattern.
+    /// and the partitions of `queries`, as a filter, a match of
+    /// `regexp_match`, a `substring` by a pattern or a replacement: its
+    /// kind, its argument and its pattern.
     fn regexp_calls(queries: &[Query]) -> Vec<(&'static str, &Expr, &Expr)> {
         fn calls<'e>(expr: &'e Expr, out: &mut Vec<(&'static str, &'e Expr, &'e Expr)>) {
             let call = match expr {
@@ -1518,7 +1534,7 @@ mod tests {
                 Expr::Call {
                     name: "substring",
                     args,
-                } if args.len() == 2 => Some(("match", &args[0], &args[1])),
+                } if args.len() == 2 => Some(("substring", &args[0], &args[1])),
                 Expr::Call {
                     name: "regexp_like",
                     args,
@@ -1710,12 +1726,44 @@ mod tests {
         }
     }
 
-    /// Each pattern of classes is drawn in `regexp_replace`, in a match and
-    /// in a filter, and each of the three takes a pattern of classes under
-    /// each collation of the regular expressions. The pattern and the
-    /// collation are drawn apart, so their pairs are not asserted. The
-    /// patterns and the collations are written here, not read from the
-    /// lists they guard.
+    /// Asserts that each of `patterns` is drawn among 8000 queries of
+    /// `seed` in `regexp_replace`, in `regexp_match`, in `substring` and
+    /// in a filter, and that each of the four takes one of `patterns`
+    /// under each collation of the regular expressions. A `substring` of
+    /// the patterns under one collation comes about once in a thousand
+    /// queries: at 4000 the classes drew none under one collation. The
+    /// pattern and the collation are drawn apart, so their pairs are not
+    /// asserted.
+    /// The patterns and the collations are written by the callers and
+    /// here, not read from the lists they guard.
+    fn assert_drawn(seed: u8, patterns: &[&str], what: &str) {
+        let mut runner = runner(seed);
+        let queries: Vec<Query> = (0..8000)
+            .map(|_| query().new_tree(&mut runner).unwrap().current())
+            .collect();
+        let drawn = regexp_calls(&queries);
+        let patterns: Vec<Expr> = patterns.iter().map(|p| Expr::literal(quote(p))).collect();
+        for kind in ["replace", "match", "substring", "filter"] {
+            let of_kind = || drawn.iter().filter(|(k, ..)| *k == kind);
+            for wanted in &patterns {
+                assert!(
+                    of_kind().any(|(_, _, pattern)| *pattern == wanted),
+                    "{wanted:?} in a {kind}"
+                );
+            }
+            for collation in ["C", "pg_c_utf8", "lc", "und-x-icu", "tr"] {
+                assert!(
+                    of_kind().any(|(_, arg, pattern)| patterns.contains(pattern)
+                        && matches!(arg, Expr::Collate { collation: c, .. } if *c == collation)),
+                    "{what} in a {kind} under {collation}"
+                );
+            }
+        }
+    }
+
+    /// Each pattern of classes is drawn in `regexp_replace`, in
+    /// `regexp_match`, in `substring` and in a filter, each of the four
+    /// under each collation of the regular expressions.
     #[test]
     fn class_patterns_are_drawn() {
         let classes = [
@@ -1726,29 +1774,26 @@ mod tests {
             "[^[:alnum:]]",
             r"[\w.-]+",
             "[[:upper:]]",
-        ]
-        .map(|pattern| Expr::literal(quote(pattern)));
-        let mut runner = runner(23);
-        let queries: Vec<Query> = (0..2000)
-            .map(|_| query().new_tree(&mut runner).unwrap().current())
-            .collect();
-        let drawn = regexp_calls(&queries);
-        for kind in ["replace", "match", "filter"] {
-            let of_kind = || drawn.iter().filter(|(k, ..)| *k == kind);
-            for class in &classes {
-                assert!(
-                    of_kind().any(|(_, _, pattern)| *pattern == class),
-                    "{class:?} in a {kind}"
-                );
-            }
-            for collation in ["C", "pg_c_utf8", "lc", "und-x-icu", "tr"] {
-                assert!(
-                    of_kind().any(|(_, arg, pattern)| classes.contains(pattern)
-                        && matches!(arg, Expr::Collate { collation: c, .. } if *c == collation)),
-                    "a class in a {kind} under {collation}"
-                );
-            }
-        }
+        ];
+        assert_drawn(23, &classes, "a class");
+    }
+
+    /// Each pattern of constraints, anchors and bounds of a word, is drawn
+    /// in `regexp_replace`, in `regexp_match`, in `substring` and in a
+    /// filter, each of the four under each collation of the regular
+    /// expressions.
+    #[test]
+    fn constraint_patterns_are_drawn() {
+        let constraints = [
+            "^ +| +$",
+            "(^|p)p",
+            "e(,|$)",
+            "^a|e$",
+            r"\yapp",
+            r"\m[a-z]+\M",
+            "(?:^a)*p",
+        ];
+        assert_drawn(29, &constraints, "a constraint");
     }
 
     /// The calls of regular expressions whose case may not matter are
