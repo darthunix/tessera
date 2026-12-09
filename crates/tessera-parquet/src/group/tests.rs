@@ -389,6 +389,50 @@ fn dictionaries_are_numbered_anew_in_each_group() {
     }
 }
 
+/// Every row held asked from the first, as the wrapper asks a window,
+/// made straight into the outputs: each row's value, or a word of 0 for a
+/// NULL row, a sampled group's rows too; a run from a later row and one
+/// that stops short are made as before.
+#[test]
+fn a_whole_window_is_made_into_the_outputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 300, 300, 70, false);
+    let need = [u64::MAX; 4];
+    let selection = [0x5555_5555_5555_5555u64; 5];
+    for (selected, first, n) in [
+        (false, 0, 200),
+        (false, 3, 197),
+        (false, 0, 150),
+        (true, 0, 100),
+    ] {
+        let mut group = reader(&file, 200);
+        group.start(0, selected.then_some(&selection[..])).unwrap();
+        let places: Vec<u16> = (0..200).filter(|r| !selected || r % 2 == 0).collect();
+        let rows = if selected {
+            Rows {
+                window: 0,
+                len: 200,
+                places: Places::Each(&places),
+                need: &need,
+            }
+        } else {
+            run(0, 200, first, n, &need)
+        };
+        let mut values = vec![7u64; n];
+        let mut isnull = vec![false; n];
+        group.values(0, &rows, &mut values, &mut isnull).unwrap();
+        for i in 0..n {
+            let row = if selected {
+                usize::from(places[i])
+            } else {
+                first + i
+            };
+            assert_eq!(isnull[i], number(row).is_none(), "row {row}");
+            assert_eq!(values[i], number(row).map_or(0, |v| v as u64), "row {row}");
+        }
+    }
+}
+
 /// Rows asked across a word of the rows held, as places that rise and as
 /// a run, then one row of the next window: the text sized is that row's
 /// alone, as an ask leaves no row asked for the next.
