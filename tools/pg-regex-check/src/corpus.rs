@@ -12,8 +12,8 @@ use postgres::Client;
 
 use crate::classes;
 use crate::forms::{
-    answers_world, case_world, class_world, recognize, recognize_without_groups, replacement_world,
-    tests_world,
+    answers_world, case_world, class_world, constraints_world, recognize, recognize_without_groups,
+    replacement_world, tests_world,
 };
 use crate::hand;
 
@@ -62,6 +62,11 @@ pub const EVERY_LENGTH: usize = 3;
 /// The starts every match of the world is replaced from, counted in
 /// characters from 1; it is searched from every start.
 const EVERY_STARTS: [i32; 2] = [1, 2];
+/// The characters of the strings of the world of constraints: a
+/// character of a word, one of none, and one past ASCII.
+pub const CONSTRAINT_ALPHABET: &[&str] = &["a", " ", "é"];
+/// The longest string of the world of constraints, in characters.
+pub const CONSTRAINT_LENGTH: usize = 3;
 /// The strings of a world of case of one character.
 pub const CASE_LETTERS: &[&str] = &[
     "a", "A", "é", "É", "s", "S", "ſ", "k", "\u{212A}", "ǅ", "ǆ", "Ǆ", "σ", "ς", "Σ",
@@ -414,9 +419,13 @@ fn header(what: &str, lines: &[String]) -> String {
     text
 }
 
-/// The lines that name a world's tokens and its length.
+/// The lines that name a world's tokens and its length, a space among the
+/// tokens written `\s`, as they are apart by spaces.
 fn world(tokens: &[&str], length: usize) -> Vec<String> {
-    let tokens: Vec<String> = tokens.iter().map(|token| escape(token)).collect();
+    let tokens: Vec<String> = tokens
+        .iter()
+        .map(|token| escape(token).replace(' ', "\\s"))
+        .collect();
     vec![
         format!("tokens {}", tokens.join(" ")),
         format!("length {length}"),
@@ -440,6 +449,7 @@ pub fn write(client: &mut Client, out: &Path) -> Result<()> {
         ("tests.txt", tests_file(client)?),
         ("replacements.txt", replacements_file(client)?),
         ("every-match.txt", every_file(client)?),
+        ("constraints.txt", constraints_file(client)?),
         ("hand.txt", hand_file(client)?),
         ("case-c.txt", case_file(client, hand::COLLATIONS[0])?),
         (
@@ -652,15 +662,68 @@ fn every_file(client: &mut Client) -> Result<String> {
     Ok(text)
 }
 
+/// `constraints.txt`: for each pattern of the world of constraints, asked
+/// under the database's collation, `C`, a line `match`, the pattern, then
+/// the match and the groups on each string of the world, in the order of
+/// [`strings`]; a line `every`, the pattern, then every match of each
+/// string from the first character and from the second, the starts of a
+/// string side by side; and a line `replace`, the pattern, then the string
+/// `regexp_replace` returns for each with every match from the first
+/// character replaced by `[\&]`; joined by tabs.
+fn constraints_file(client: &mut Client) -> Result<String> {
+    let strings = strings(CONSTRAINT_ALPHABET, CONSTRAINT_LENGTH);
+    let cases: Vec<(String, i32)> = strings
+        .iter()
+        .flat_map(|string| EVERY_STARTS.map(|start| (string.clone(), start)))
+        .collect();
+    let from: Vec<(String, i32)> = strings.iter().map(|s| (s.clone(), 1)).collect();
+    let mut text = header(
+        "the match, every match from two starts and the strings with every match replaced, of every pattern of the world of constraints on every string",
+        &world(CONSTRAINT_ALPHABET, CONSTRAINT_LENGTH),
+    );
+    for pattern in constraints_world() {
+        let Some(groups) = recognize(&pattern, false) else {
+            bail!("{pattern:?} of the world is not of its forms");
+        };
+        let lines = [
+            (
+                "match",
+                answers(client, &pattern, groups, &strings, Asked::PLAIN)?,
+            ),
+            (
+                "every",
+                every_answers(client, &pattern, groups, &cases, Asked::PLAIN)?,
+            ),
+            (
+                "replace",
+                replaced_every(client, &pattern, r"[\&]", &from, Asked::PLAIN)?
+                    .iter()
+                    .map(|string| escape(string))
+                    .collect(),
+            ),
+        ];
+        for (kind, fields) in lines {
+            write!(text, "{kind}\t{}", escape(&pattern))?;
+            for field in fields {
+                text.push('\t');
+                text.push_str(&field);
+            }
+            text.push('\n');
+        }
+    }
+    Ok(text)
+}
+
 /// `hand.txt`: the list written by hand. A line `refuse`, then a pattern
 /// that must be refused; a line `match`, then a pattern, a string and the
 /// answer; a line `replace`, then a pattern, a string, a replacement and
 /// the replaced string; a line `test`, then a pattern taken only without
 /// its groups, a string and the bounds of the match, asked as for
-/// `tests.txt`; a line `every`, then a pattern, a string, a start and
-/// every match, as `every-match.txt` writes them; a line
-/// `replace-every`, then a pattern, a string, a start, a replacement and
-/// the string with every match from the start replaced. Then, under each
+/// `tests.txt`; a line `every`, then a pattern of the forms with the
+/// classes of `C`, a string, a start and every match, as `every-match.txt`
+/// writes them; a line `replace-every`, then such a pattern, a string, a
+/// start, a replacement of [`hand::EVERY`] or [`hand::EVERY_MORE`] and the
+/// string with every match from the start replaced. Then, under each
 /// collation of [`hand::COLLATIONS`], without regard to case: a line
 /// `cases` for each row of the cases derived among the characters of the
 /// list without regard to case and of ASCII, the collation and the row as
@@ -728,8 +791,8 @@ fn hand_file(client: &mut Client) -> Result<String> {
         }
     }
     for (pattern, cases) in hand::every() {
-        let Some(groups) = recognize(pattern, false) else {
-            bail!("{pattern:?} of the list is not of the forms");
+        let Some(groups) = recognize(pattern, true) else {
+            bail!("{pattern:?} of the list is not of the forms with classes");
         };
         let answers = every_answers(client, pattern, groups, &cases, Asked::PLAIN)?;
         for ((string, start), answer) in cases.iter().zip(&answers) {
@@ -740,7 +803,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
                 escape(string)
             )?;
         }
-        for replacement in hand::EVERY {
+        for replacement in hand::EVERY.iter().chain(hand::EVERY_MORE) {
             let replaced = replaced_every(client, pattern, replacement, &cases, Asked::PLAIN)?;
             for ((string, start), result) in cases.iter().zip(&replaced) {
                 writeln!(

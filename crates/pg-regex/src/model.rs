@@ -7,7 +7,7 @@
 //! concatenation. It is slow, and needs memory for its tables; it is not
 //! part of the crate's API.
 
-use crate::parse::{Node, Parsed, parse, parse_with, parse_without_groups};
+use crate::parse::{Constraint, Node, Parsed, parse, parse_with, parse_without_groups};
 use crate::{Options, Refusal};
 
 /// For each boundary of a character in the string, the boundaries a part
@@ -185,6 +185,17 @@ fn relation(node: &Node, text: &Text) -> Relation {
                 Some(max) => least.then(&once.or(&Relation::identity(points)).power(max - min)),
             }
         }
+        // The empty piece at the boundary of the whole string where the
+        // constraint holds, whatever the place a search begins.
+        Node::Constraint(constraint) => {
+            let mut out = Relation::empty(points);
+            let at = match constraint {
+                Constraint::Start => 0,
+                Constraint::End => points - 1,
+            };
+            out.set(at, at);
+            out
+        }
     }
 }
 
@@ -197,7 +208,7 @@ fn holds_group(node: &Node) -> bool {
         } => true,
         Node::Group { node, .. } | Node::Repeat { node, .. } => holds_group(node),
         Node::Concat(parts) | Node::Alt(parts) => parts.iter().any(holds_group),
-        Node::Char(_) | Node::Any | Node::Class { .. } => false,
+        Node::Char(_) | Node::Any | Node::Class { .. } | Node::Constraint(_) => false,
     }
 }
 
@@ -504,7 +515,9 @@ mod tests {
     use std::collections::HashMap;
 
     use super::Model;
+    use crate::Options;
     use crate::corpus_reader::{answer, corpus, every_answer, start, strings, unescape, world};
+    use crate::properties::{c_classes, given};
 
     /// The model against PostgreSQL's answers over the world of answers.
     #[test]
@@ -595,9 +608,11 @@ mod tests {
     /// The model against PostgreSQL's answers over the list written by
     /// hand, each string matched once for its answer and its replacements,
     /// the patterns taken only for a test, without their groups, and the
-    /// ones searched for every match from a start.
+    /// ones searched for every match from a start, by the classes of `C`.
     #[test]
     fn the_list_written_by_hand() {
+        let c = c_classes();
+        let of_c = Options::new().classes(given(&c));
         type Found = Option<Vec<Option<(usize, usize)>>>;
         let mut found: HashMap<(String, String), Found> = HashMap::new();
         let mut find = |pattern: &str, text: &str| -> Found {
@@ -651,13 +666,15 @@ mod tests {
                 }
                 ["every", pattern, text, from, expected] => {
                     let (pattern, text) = (unescape(pattern), unescape(text));
-                    let model = Model::new(&pattern).expect("a pattern of the forms");
+                    let model =
+                        Model::with_options(&pattern, of_c).expect("a pattern of the forms");
                     let found = every_answer(&model.matches(&text, start(from)));
                     assert_eq!(found, *expected, "{pattern:?} on {text:?} from {from}");
                 }
                 ["replace-every", pattern, text, from, replacement, expected] => {
                     let (pattern, text) = (unescape(pattern), unescape(text));
-                    let model = Model::new(&pattern).expect("a pattern of the forms");
+                    let model =
+                        Model::with_options(&pattern, of_c).expect("a pattern of the forms");
                     let replaced = model.replace_every(&text, start(from), &unescape(replacement));
                     assert_eq!(
                         replaced,

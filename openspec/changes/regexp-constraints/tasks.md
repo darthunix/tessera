@@ -111,7 +111,7 @@
       call, so that the walks of a pattern that looks at nothing are the
       base's, and counts the controls again; past a threshold of the
       disassembly or of the counts after it, a stop for the maintainer
-- [ ] 2.3 The anchors, once 2.2 is merged; from this commit the step
+- [x] 2.3 The anchors, once 2.2 is merged; from this commit the step
       computes their rows, so it brings their checks in SQL too.
       - The crate: in `crates/pg-regex/src/parse.rs`, `^`, `$`, `\A` and
         `\Z` read as nodes of a constraint anywhere a part may stand;

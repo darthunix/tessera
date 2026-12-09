@@ -23,7 +23,10 @@
 //! the recognizer of the forms with no class given and with the classes of
 //! the collation given, which the crate's tests compile by `Regex::new`
 //! and by `Regex::with_options` with the classes of `C` from the world of
-//! classes under `C`. Each file of a world of classes stays under 1.5 MB,
+//! classes under `C`. The world of constraints, and the list written by
+//! hand of every match, are asked under the database's collation, `C`, and
+//! compiled by the crate's tests with the classes of `C`. Each file of a
+//! world of classes stays under 1.5 MB,
 //! which `cargo publish --dry-run -p pg-regex` shows among the package's
 //! files.
 //!

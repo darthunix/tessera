@@ -446,9 +446,10 @@ impl Replacement {
     /// them; the replacement of each match, read for that match as for the
     /// first; the bytes between the matches; and the bytes after the last.
     /// The matches are those [`Regex::matches`](crate::Regex::matches)
-    /// gives, on its terms and over `scratch`, the call's only room. A
-    /// string with no match from the start, as from a start past its end,
-    /// is given whole.
+    /// gives, on its terms and over `scratch`, the call's only room: an
+    /// anchor reads the whole string, also before the start, so `^`
+    /// replaces nothing from a start past 0. A string with no match from
+    /// the start, as from a start past its end, is given whole.
     ///
     /// The call takes no memory and writes no buffer. A caller that keeps
     /// the string calls it twice: once to count the bytes of the pieces,

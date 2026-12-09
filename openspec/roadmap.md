@@ -4288,6 +4288,21 @@ Remarks of finished plan items that the plan neither closes nor
 schedules, and findings of closed changes without a decision. Each
 becomes an entry, joins one, or is dropped.
 
+- **The gate's refusals by the measure pass 90 ms**
+  (`regexp-constraints`). A timed run of the gate
+  `the_classes_of_unicode` on 2026-12-09 found 38 cases past 90 ms
+  under each of `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, as many
+  at the base of the change as on its branch, their times within 5 per
+  cent of each other: the refusals by the measure of `\w{1,10}$` to
+  `\w{1,12}$` and their kin, up to 156 ms, and the refusals of
+  `[^[:alpha:]]{1,4}` and `[^[:alnum:]]{1,4}` once shrunk, 90 to 97 ms.
+  The calibration of `regexp-class-escapes` left no case past 90 ms on
+  a quiet machine; this run's load was about 5, and it may have run on
+  the slower cores. A refusal by the measure comes before any
+  automaton, so 150 ms for one is a question of its own. Suggested:
+  time the gate again on a quiet machine on the fastest cores, and if
+  the cases stay past 90 ms, find where such a refusal spends its time.
+
 - **The filter of keys met twice asks memory for one line of its two**
   (`agg-count-floor`). A unit is two blocks of 64 bytes; the asks of a
   batch fetch the line of the first block. An add of a hash already

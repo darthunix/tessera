@@ -1793,6 +1793,10 @@ capability's design.
   some 1.5 per cent above the base by their medians beside
   instructions equal to the base's or fewer in every control and the
   copy's machine code the base's, as the place of the code; no stop.
+- 2026-12-09, after task 2.3's timed gate: no new pattern past 90 ms,
+  the slowest `(?:^|x)\w{1,4}` at 82.5 ms; the 38 cases past 90 ms in
+  that run, the same within 5 per cent at the base, a finding in the
+  roadmap's "Not placed", not a stop of this change.
 
 ## Files
 

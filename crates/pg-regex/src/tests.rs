@@ -10,7 +10,7 @@ use regex_syntax::utf8::Utf8Sequences;
 
 use crate::automata::{MEMORY, NOTES, Way, hir, nfa, shrunk};
 use crate::parse::{
-    MAX_CHARS, MAX_MEASURE, MAX_RANGES, MAX_SIZE, Node, PAST_MEASURE, Parsed, parse,
+    Constraint, MAX_CHARS, MAX_MEASURE, MAX_RANGES, MAX_SIZE, Node, PAST_MEASURE, Parsed, parse,
     parse_unmeasured, parse_with, parse_without_groups,
 };
 use crate::properties::{ascii, c_classes, given, rows, simple, turkish};
@@ -102,6 +102,29 @@ const FORMS: &[&str] = &[
     "[-[:xdigit:]]",
     "[[:blank:]-]",
     "[a[:xdigit:]_]",
+    // The anchors anywhere, alone, twice, where they never match, and in
+    // a quantified group that does not capture.
+    "^",
+    "$",
+    "^$",
+    "^|a",
+    "a|$",
+    "^^a",
+    "a$$",
+    "^a|b",
+    "a|b$",
+    "^a|b$",
+    "a^b",
+    "a$b",
+    "(^|/)x",
+    "x(,|$)",
+    "(^|/)x$",
+    "(^a)",
+    r"\Aa\Z",
+    r"\A|\Z",
+    "(?:^a)*b",
+    "(?:$|a)+",
+    "(?:^){2}x",
 ];
 
 #[test]
@@ -130,6 +153,7 @@ fn forms_taken_without_groups() {
         "(?:(a))?",
         "(b){1}",
         "^(a|(b))*$",
+        "(^)+x",
         forty.as_str(),
     ]) {
         match Regex::new_without_groups(pattern) {
@@ -164,20 +188,21 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
     let unclosed_group = "a group not closed";
     let unopened = "a ) without its (";
     let empty = "an empty branch";
-    let around_nothing = "an anchor around nothing";
-    let inside = "an anchor inside the pattern";
+    let after_constraint = "a quantifier after a constraint";
     let group = "a group the forms leave out";
     let character = "a character the forms leave out";
     let not_given = NOT_GIVEN;
     vec![
         ("", 0, "the empty pattern"),
-        ("^", 1, around_nothing),
-        ("$", 0, around_nothing),
-        ("^$", 1, around_nothing),
-        ("^|a", 1, around_nothing),
-        ("a|$", 2, around_nothing),
-        ("^a|b", 2, "^ with a | outside a group"),
-        ("a|b$", 3, "$ with a | outside a group"),
+        ("^*", 1, after_constraint),
+        ("$?", 1, after_constraint),
+        ("a^+", 2, after_constraint),
+        ("^{2}", 1, after_constraint),
+        ("^{x", 1, after_constraint),
+        (r"\A*", 2, after_constraint),
+        (r"x\Z{1,}", 3, after_constraint),
+        ("(?:a|$*)", 6, after_constraint),
+        ("(^)+", 3, quantified),
         ("(a)|b", 3, bar_over),
         ("(?:(a)|b)", 6, bar_over),
         ("((a)|b)", 4, bar_over),
@@ -197,7 +222,7 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         ("a*{2}", 2, quantifier_after),
         ("*a", 0, nothing_before),
         ("{1}", 0, nothing_before),
-        ("^*", 1, nothing_before),
+        ("(*)", 1, nothing_before),
         ("***=a", 0, nothing_before),
         ("{", 0, nothing_before),
         ("a{01}", 1, bound),
@@ -220,8 +245,8 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         (r"\x41", 0, escape),
         (r"\y", 0, escape),
         (r"\B", 0, escape),
-        (r"\A", 0, escape),
-        (r"\Z", 0, escape),
+        (r"\b", 0, escape),
+        (r"a\z", 1, escape),
         (r"\m", 0, escape),
         (r"a\é", 1, escape),
         (r"\ü", 0, escape),
@@ -243,6 +268,8 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         (r"[\n]", 1, member),
         (r"[\]]", 1, member),
         (r"[\y]", 1, member),
+        (r"[\A]", 1, member),
+        (r"[a\Z]", 2, member),
         ("[\\", 1, member),
         ("[A-z]", 1, range),
         ("[z-a]", 1, range),
@@ -287,12 +314,6 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         ("(?i)a", 0, group),
         ("(?#x)a", 0, group),
         ("^(?i)a", 1, group),
-        ("a^b", 1, inside),
-        ("a$b", 1, inside),
-        ("(a$)", 2, inside),
-        ("(?:a$)", 4, inside),
-        ("^^a", 1, inside),
-        ("a$$", 1, inside),
         ("]", 0, character),
         ("}", 0, character),
     ]
@@ -308,8 +329,8 @@ fn forms_refused() {
         );
     }
     assert_eq!(
-        refused("^a|b").to_string(),
-        "^ with a | outside a group at byte 2 of the pattern"
+        refused("a^*").to_string(),
+        "a quantifier after a constraint at byte 2 of the pattern"
     );
 }
 
@@ -419,6 +440,11 @@ fn limits() {
     assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 1));
     let refusal = refused(&format!("{}(b){{1}}", "a".repeat(996)));
     assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 999));
+    let refusal = refused(&format!("a$+{long}"));
+    assert_eq!(
+        verdict(refusal),
+        (RefusalKind::Form, 2, "a quantifier after a constraint")
+    );
 
     let deep = format!("{}a{}", "(?:".repeat(16), ")".repeat(16));
     assert!(Regex::new(&deep).is_ok());
@@ -442,8 +468,15 @@ fn limits() {
     assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Limit, 101));
 
     // At the limit of size; tied to the start, so that no automaton walks
-    // back over any bytes before the pattern.
+    // back over any bytes before the pattern. The flags count nothing in
+    // the size, and a constraint elsewhere counts one, as written.
     assert!(Regex::new("^(?:a{100}){100}").is_ok());
+    assert!(Regex::new(r"\A(?:a{100}){100}").is_ok());
+    assert_eq!(
+        verdict(refused("^^(?:a{100}){100}")),
+        (RefusalKind::Limit, 0, "a size past 10 000")
+    );
+    assert_eq!(parse("^^a$$").unwrap().node.size(), 3);
     assert!(Regex::new("(?:a{50}){100}(?:b{50}){100}$").is_ok());
     // Unanchored, the automaton that finds the leftmost start passes the
     // bound of memory in its building; and a pattern whose automaton of
@@ -620,6 +653,117 @@ fn anchors_and_escapes() {
     assert!(parsed.start && parsed.end);
     assert_eq!(parsed.node, Node::Char('a'));
     assert_eq!(parse(r"\t").unwrap().node, Node::Char('\t'));
+}
+
+/// The anchored patterns of the list written by hand parse as they did
+/// before the crate took constraints elsewhere: a `^` first and a `$` last
+/// are the flags, and the parsed pattern is that of the pattern between
+/// them; `\A` and `\Z` in their places read the same. Every other anchor
+/// is a node: the flags are taken first `start`, then `end`, each where
+/// what is left is not empty.
+#[test]
+fn the_flags_of_anchored_patterns() {
+    for pattern in [
+        r"^https?://(?:www\.)?([^/]+)/.*$",
+        r"^https?://([^/]+)",
+        "^(?:a|b)$",
+        "^a?(?:ab)?((b*)(b*))$",
+        "^(.*)a*ba*$",
+        "^x(.*)(y[a-z]{30})$",
+        "^a[^é]*$",
+        "^a.?.?",
+        "^(a{255})(a*)$",
+        "^(a)b$",
+        "(a*)(b*)$",
+        "b*$",
+        r"a\$",
+        r"a\\$",
+    ] {
+        let start = pattern.starts_with('^');
+        let body = pattern.strip_prefix('^').unwrap_or(pattern);
+        // A `$` after one `\` is escaped, after two it is not.
+        let end = body.ends_with('$') && (body.ends_with(r"\\$") || !body.ends_with(r"\$"));
+        let body = if end { &body[..body.len() - 1] } else { body };
+        let parsed = parse(pattern).unwrap();
+        assert_eq!(
+            (parsed.start, parsed.end, &parsed.node),
+            (start, end, &parse(body).unwrap().node),
+            "{pattern:?}"
+        );
+        let spelled = format!(
+            "{}{body}{}",
+            if start { r"\A" } else { "" },
+            if end { r"\Z" } else { "" }
+        );
+        assert_eq!(parse(&spelled), Ok(parsed), "{spelled:?}");
+    }
+    let start = || Node::Constraint(Constraint::Start);
+    let end = || Node::Constraint(Constraint::End);
+    let captured = |node: Node| Node::Group {
+        capture: Some(1),
+        node: Box::new(node),
+    };
+    let start_a = || Node::Concat(vec![start(), Node::Char('a')]);
+    for (pattern, flags, node) in [
+        ("^", (false, false), start()),
+        ("$", (false, false), end()),
+        ("^^a", (true, false), start_a()),
+        (
+            "a$$",
+            (false, true),
+            Node::Concat(vec![Node::Char('a'), end()]),
+        ),
+        ("^$", (true, false), end()),
+        (r"\A\Z", (true, false), end()),
+        (
+            "(^|/)x$",
+            (false, true),
+            Node::Concat(vec![
+                captured(Node::Alt(vec![start(), Node::Char('/')])),
+                Node::Char('x'),
+            ]),
+        ),
+        (
+            "^a|b",
+            (false, false),
+            Node::Alt(vec![start_a(), Node::Char('b')]),
+        ),
+        ("(^a)", (false, false), captured(start_a())),
+    ] {
+        let parsed = parse(pattern).unwrap();
+        assert_eq!(
+            (parsed.start, parsed.end, parsed.node),
+            (flags.0, flags.1, node),
+            "{pattern:?}"
+        );
+    }
+}
+
+/// A quantified part that holds a constraint is taken where the forms
+/// take any group that does not capture; a quantifier right after a
+/// constraint is refused at the quantifier.
+#[test]
+fn quantified_constraints() {
+    for pattern in ["(?:^a)*b", "(?:$|a)+", r"(?:\A){2}x", "x(?:^)?"] {
+        assert!(Regex::new(pattern).is_ok(), "{pattern:?}");
+    }
+    assert_eq!(
+        verdict(refused("(^)+x")),
+        (RefusalKind::Form, 3, "a quantified group that captures")
+    );
+    assert_eq!(
+        Regex::new_without_groups("(^)+x").map(|regex| regex.groups()),
+        Ok(0)
+    );
+    for (pattern, place) in [("^*", 1), ("x$?", 2), (r"\Z{0}", 2), ("(?:a|^+)", 6)] {
+        for refusal in [refused(pattern), refused_without_groups(pattern)] {
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Form, place, "a quantifier after a constraint"),
+                "{pattern:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -801,6 +945,20 @@ fn trees() {
     assert_eq!(
         tree_of("^(a)b$"),
         concat(capture(1, plain("a")), plain("b"))
+    );
+    // A constraint elsewhere is a plain leaf of the plain run of its
+    // branch, as PostgreSQL's `parseqatom` puts it there.
+    assert_eq!(
+        tree_of("x^(a)"),
+        concat(plain("x^"), capture(1, plain("a")))
+    );
+    assert_eq!(
+        tree_of("(^|/)x"),
+        concat(capture(1, plain("^|/")), plain("x"))
+    );
+    assert_eq!(
+        tree_of("(a)$b"),
+        concat(capture(1, plain("a")), plain("$b"))
     );
     // Without groups, a pattern is one plain part, which no division
     // walks.
@@ -1891,7 +2049,7 @@ fn uncaptured(node: Node) -> Node {
 /// The groups that capture in `node`.
 fn captured(node: &Node) -> u32 {
     match node {
-        Node::Char(_) | Node::Any | Node::Class { .. } => 0,
+        Node::Char(_) | Node::Any | Node::Class { .. } | Node::Constraint(_) => 0,
         Node::Concat(nodes) | Node::Alt(nodes) => nodes.iter().map(captured).sum(),
         Node::Group { capture, node } => u32::from(capture.is_some()) + captured(node),
         Node::Repeat { node, .. } => captured(node),
@@ -2146,7 +2304,7 @@ const CANDIDATES: [(&str, Weighing); 4] = [
 /// crate's: the complement and the sequences by `regex-syntax`.
 fn weighed(node: &Node, by: Weighing) -> u64 {
     match node {
-        Node::Char(_) | Node::Any => 1,
+        Node::Char(_) | Node::Any | Node::Constraint(_) => 1,
         Node::Class { ranges, negated } if by.utf8 => {
             let mut class = ClassUnicode::new(
                 ranges
@@ -2180,7 +2338,8 @@ fn weighed(node: &Node, by: Weighing) -> u64 {
 
 /// The patterns of the gate, parsed by hand as the parser will read them
 /// by `classes`, with their groups or, as a filter, without them: each
-/// named as written, `^` first and `$` last its anchors.
+/// named as written, `^` first and `$` last its flags but around a `|`
+/// outside every group, every other anchor a node.
 fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Parsed)> {
     let set = |name: &str| -> Ranges {
         match name {
@@ -2457,6 +2616,46 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
             Node::Concat(vec![repeat(w(), 1, Some(4)), repeat(w(), 0, Some(3))]),
         ),
     ]);
+    // Constraints beside the classes, as assertions of the automata: a
+    // word after the start or a space, before a space or the end, the
+    // trim, a segment after the start or a `/`, and near the limits.
+    let start = || Node::Constraint(Constraint::Start);
+    let end = || Node::Constraint(Constraint::End);
+    let start_or = |other: Node| uncaptured(Node::Alt(vec![start(), other]));
+    gate.extend([
+        (
+            r"(?:^|\s)(\w+)".into(),
+            Node::Concat(vec![start_or(class("space")), group(1, plus(w()))]),
+        ),
+        (
+            r"(\w+)(?:\s|$)".into(),
+            Node::Concat(vec![
+                group(1, plus(w())),
+                uncaptured(Node::Alt(vec![class("space"), end()])),
+            ]),
+        ),
+        (
+            r"^\s+|\s+$".into(),
+            Node::Alt(vec![
+                Node::Concat(vec![start(), plus(class("space"))]),
+                Node::Concat(vec![plus(class("space")), end()]),
+            ]),
+        ),
+        (
+            r"(^|/)(\w+)/".into(),
+            Node::Concat(vec![
+                group(1, Node::Alt(vec![start(), Node::Char('/')])),
+                group(2, plus(w())),
+                Node::Char('/'),
+            ]),
+        ),
+    ]);
+    for n in [4, 5] {
+        gate.push((
+            format!(r"(?:^|x)\w{{1,{n}}}"),
+            Node::Concat(vec![start_or(Node::Char('x')), repeat(w(), 1, Some(n))]),
+        ));
+    }
     // Evidence only: patterns of `.`, which name no class and which the
     // measure leaves out; sixteen `.` and a space, an input of the fuzz
     // target, among them.
@@ -2524,9 +2723,11 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
     ]);
     gate.into_iter()
         .map(|(name, node)| {
+            // A `|` outside every group leaves the anchors nodes.
+            let flags = !matches!(node, Node::Alt(_));
             let parsed = Parsed {
-                start: name.starts_with('^'),
-                end: name.ends_with('$'),
+                start: flags && name.starts_with('^'),
+                end: flags && name.ends_with('$'),
                 groups: captured(&node),
                 node,
             };
@@ -2560,7 +2761,7 @@ fn the_gate(classes: &BTreeMap<String, Ranges>, groups: bool) -> Vec<(String, Pa
 #[test]
 #[cfg_attr(
     debug_assertions,
-    ignore = "1 242 cases, run in a build that optimizes"
+    ignore = "1 278 cases, run in a build that optimizes"
 )]
 fn the_classes_of_unicode() {
     // One try a case, so that the checks pay one compiling of each.

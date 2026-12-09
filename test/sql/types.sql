@@ -1354,6 +1354,99 @@ SELECT types_ci_same(ARRAY['"default"', 'types_lc'], ARRAY[
     $q$SELECT regexp_replace(u COLLATE %1$s, '\s+|[[:punct:]]', '', 'g') AS k, count(*) FROM types_re_classes GROUP BY 1$q$], false);
 DROP FUNCTION types_class_queries();
 DROP TABLE types_re_classes;
+-- spec: regexp-functions/Filters, matches and replacements with anchors
+-- Anchors anywhere in batches over Datum values, Tessera on against off,
+-- over the 3000 rows with URLs, whose rows of no URL hold instead words
+-- between spaces, strings with spaces and tabs at both ends, at one and
+-- inside alone, numbers apart by commas, and characters past ASCII,
+-- U+00A0 at both ends among them, which \s holds under pg_c_utf8; NULL
+-- rows, empty strings and the long compressed value. Each query is
+-- computed first over the same rows, so that the crate computes the rows
+-- of its second run, which a build with assertions compares with the
+-- core's function under the call's collation a row at a time. The
+-- filters ~, !~ and regexp_like, regexp_match and its subscript,
+-- substring, and regexp_replace without flags and with g, i, a start and
+-- a count, by ^\s+|\s+$, (^|/)[a-z]+, ([0-9]+)(,|$), ^a|b, ^$ and
+-- \Ahttps?://([^/]+)\Z, under "C", "POSIX", ucs_basic, pg_c_utf8 and
+-- "und-x-icu"; the crate's count of rows grows over each query under "C"
+-- and pg_c_utf8, the same on every machine and release. Then the trim of
+-- '  a  ' under "C" by the crate, a.
+CREATE TABLE types_re_anchors AS
+SELECT id, CASE WHEN id % 11 = 3
+                THEN (ARRAY['  a  ', '  a b  ', E'\tx/y \t', '  lead', 'trail  ', 'in side',
+                            '12,34,', 'b,a', '  Été  ', E'\u00A0nbsp\u00A0'])[id % 10 + 1]
+                ELSE u END AS u
+FROM types_re;
+ANALYZE types_re_anchors;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re_anchors WHERE u COLLATE pg_c_utf8 ~ '^\s+|\s+$' AND regexp_like(u COLLATE pg_c_utf8, '(^|/)[a-z]+');
+EXPLAIN (COSTS OFF) SELECT regexp_match(u COLLATE "C", '([0-9]+)(,|$)') AS k, regexp_replace(u COLLATE "C", '^\s+|\s+$', '', 'g') AS r, count(*) FROM types_re_anchors GROUP BY 1, 2;
+CREATE FUNCTION types_anchor_queries() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT id FROM types_re_anchors WHERE u COLLATE %1$s ~ '^\s+|\s+$'$q$,
+    $q$SELECT id FROM types_re_anchors WHERE u COLLATE %1$s !~ '(^|/)[a-z]+'$q$,
+    $q$SELECT id FROM types_re_anchors WHERE regexp_like(u COLLATE %1$s, '([0-9]+)(,|$)')$q$,
+    $q$SELECT id FROM types_re_anchors WHERE u COLLATE %1$s ~ '^a|b'$q$,
+    $q$SELECT id FROM types_re_anchors WHERE u COLLATE %1$s ~ '^$'$q$,
+    $q$SELECT regexp_match(u COLLATE %1$s, '(^|/)([a-z]+)') AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT (regexp_match(u COLLATE %1$s, '([0-9]+)(,|$)'))[1] AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT substring(u COLLATE %1$s FROM '\Ahttps?://([^/]+)\Z') AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '^\s+|\s+$', '') AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '^\s+|\s+$', '', 'g') AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '(^|/)[a-z]+', '#', 'gi') AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '([0-9]+)(,|$)', '<\1>', 2, 0) AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '^a|b', '_', 1, 2) AS k, count(*) FROM types_re_anchors GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '^$', 'empty') AS k, count(*) FROM types_re_anchors GROUP BY 1$q$] $f$;
+SELECT types_ci_same(ARRAY['"C"', 'pg_c_utf8'], types_anchor_queries(), true);
+SELECT types_ci_same(ARRAY['"POSIX"', 'ucs_basic', '"und-x-icu"'], types_anchor_queries(), false);
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT DISTINCT regexp_replace(u COLLATE "C", '^\s+|\s+$', '', 'g') AS trimmed FROM types_re_anchors WHERE u = '  a  ';
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+DROP FUNCTION types_anchor_queries();
+DROP TABLE types_re_anchors;
+-- spec: regexp-functions/The core's errors of a constraint
+-- The core's errors of a constraint, with Tessera on and then off, a
+-- line a statement: regexp_replace and a filter by ~ with ^*, \y+, a\z
+-- and [[:<:]a], which a subquery gives, raise the core's error and its
+-- SQLSTATE at the first row, and none over a table of no row; ^* as a
+-- constant pattern of ~, which the core's planner compiles for its
+-- estimate of the rows kept, raises it over a table of no row too, on and
+-- off alike.
+CREATE FUNCTION types_error(query text) RETURNS text
+LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE query;
+    RETURN 'no error';
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE || ' ' || SQLERRM;
+END $$;
+CREATE FUNCTION types_constraint_errors() RETURNS SETOF text
+LANGUAGE plpgsql AS $$
+DECLARE
+    pattern text;
+    tab text;
+    shape text;
+    query text;
+BEGIN
+    FOREACH pattern IN ARRAY ARRAY['^*', '\y+', 'a\z', '[[:<:]a]'] LOOP
+        FOREACH tab IN ARRAY ARRAY['types_re', 'types_re_none'] LOOP
+            FOREACH shape IN ARRAY ARRAY[
+                'SELECT regexp_replace(u, (SELECT %1$L), ''x'') AS k, count(*) FROM %2$s GROUP BY 1',
+                'SELECT count(*) FROM %2$s WHERE u ~ (SELECT %1$L)'] LOOP
+                query := format(shape, pattern, tab);
+                RETURN NEXT query || ': ' || types_error(query);
+            END LOOP;
+        END LOOP;
+    END LOOP;
+    query := 'SELECT count(*) FROM types_re_none WHERE u ~ ''^*''';
+    RETURN NEXT query || ': ' || types_error(query);
+END $$;
+SELECT explain_neutral($$SELECT regexp_replace(u, (SELECT '^*'), 'x') AS k, count(*) FROM types_re GROUP BY 1$$, 'COSTS OFF');
+SELECT types_constraint_errors();
+SET tessera.enable = off;
+SELECT types_constraint_errors();
+RESET tessera.enable;
+DROP FUNCTION types_constraint_errors();
+DROP FUNCTION types_error(text);
 DROP FUNCTION types_ci_same(text[], text[], bool);
 DROP FUNCTION types_ci_filters();
 DROP COLLATION types_lc;

@@ -373,6 +373,77 @@ fn the_world_of_every_match() {
     assert_eq!(replaced, 4 * searched);
 }
 
+/// The crate against PostgreSQL over the world of constraints, each
+/// pattern compiled by the classes of `C`, with its groups and without
+/// them: the match and the groups, and the match alone without them;
+/// every match from the first and the second character, and the first of
+/// them by a batch from each; and the strings with every match from the
+/// first character replaced by `[\&]`, both ways. No match begins or ends
+/// between the bytes of `é`, as the answers are in bytes of characters.
+#[test]
+fn the_world_of_constraints() {
+    let lines = corpus("constraints.txt");
+    let (tokens, length, body) = world(&lines);
+    let texts = strings(&tokens, length);
+    assert_eq!(texts.len(), 40);
+    let cases: Vec<(&String, usize)> = texts
+        .iter()
+        .flat_map(|text| [(text, 0), (text, 1)])
+        .collect();
+    let c = class_world("classes-c.txt");
+    let mut counts = HashMap::<&str, usize>::new();
+    for line in body {
+        let mut fields = line.split('\t');
+        let kind = fields.next().expect("a kind");
+        let pattern = unescape(fields.next().expect("a pattern"));
+        let (regex, test) = both(&pattern, Options::new().classes(given(&c.classes)));
+        let fields: Vec<&str> = fields.collect();
+        match kind {
+            "match" => {
+                assert_eq!(fields.len(), texts.len(), "{pattern:?}");
+                for (text, expected) in texts.iter().zip(&fields) {
+                    assert_eq!(found(&regex, text), *expected, "{pattern:?} on {text:?}");
+                    assert_eq!(
+                        found(&test, text),
+                        the_match(expected),
+                        "{pattern:?} on {text:?}"
+                    );
+                }
+            }
+            "every" => {
+                assert_eq!(fields.len(), cases.len(), "{pattern:?}");
+                for (&(text, start), expected) in cases.iter().zip(&fields) {
+                    assert_eq!(
+                        every(&regex, text, start),
+                        *expected,
+                        "{pattern:?} on {text:?} from {start}"
+                    );
+                }
+                first_from(&regex, &pattern, &cases, &fields);
+            }
+            "replace" => {
+                assert_eq!(fields.len(), texts.len(), "{pattern:?}");
+                for (text, expected) in texts.iter().zip(&fields) {
+                    let expected = unescape(expected);
+                    for compiled in [&regex, &test] {
+                        assert_eq!(
+                            replaced_every(compiled, r"[\&]", text, 0),
+                            expected,
+                            "{pattern:?} on {text:?}"
+                        );
+                    }
+                }
+            }
+            other => panic!("a bad kind {other:?}"),
+        }
+        *counts.entry(kind).or_default() += 1;
+    }
+    // Each pattern each way, the world whole.
+    let patterns = counts["match"];
+    assert!(patterns > 500, "{patterns}");
+    assert_eq!((counts["every"], counts["replace"]), (patterns, patterns));
+}
+
 /// A character of a file of the corpus, written as a code point in hex.
 fn code_point(field: &str) -> char {
     u32::from_str_radix(field, 16)
@@ -718,8 +789,9 @@ fn hand_classes(
 /// strings, and their matches without the groups too; the ones taken only
 /// for a test of a match are refused by `Regex::new` and taken that way,
 /// with PostgreSQL's matches, and every other refused pattern is refused
-/// that way too; the ones searched for every match from a start give
-/// PostgreSQL's matches and strings with every match replaced; and,
+/// that way too; the ones searched for every match from a start, by the
+/// classes of `C`, give PostgreSQL's matches and strings with every match
+/// replaced; and,
 /// without regard to case under each collation by the cases derived from
 /// it, the ones taken give PostgreSQL's matches with the flag `i`, both
 /// ways, and strings with every match replaced, and the one refused is;
@@ -774,6 +846,9 @@ fn the_list_written_by_hand() {
         .into_iter()
         .map(|(collation, rows)| (collation, class_ranges(rows.into_iter())))
         .collect();
+    // The list of every match, by the classes of `C`.
+    let c = class_world("classes-c.txt");
+    let of_c = Options::new().classes(given(&c.classes));
     let mut limited = HashSet::new();
     let mut searched = 0;
     let mut insensitive = HashMap::<&str, usize>::new();
@@ -837,8 +912,8 @@ fn the_list_written_by_hand() {
                 );
             }
             "every" => {
-                let regex =
-                    Regex::new(&pattern).unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
+                let regex = Regex::with_options(&pattern, of_c)
+                    .unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
                 let text = unescape(fields.next().expect("a string"));
                 let start = start(fields.next().expect("a start"));
                 let expected = fields.next().expect("every match");
@@ -850,8 +925,8 @@ fn the_list_written_by_hand() {
                 searched += 1;
             }
             "replace-every" => {
-                let regex =
-                    Regex::new(&pattern).unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
+                let regex = Regex::with_options(&pattern, of_c)
+                    .unwrap_or_else(|refusal| panic!("{pattern:?}: {refusal}"));
                 let text = unescape(fields.next().expect("a string"));
                 let start = start(fields.next().expect("a start"));
                 let replacement = unescape(fields.next().expect("a replacement"));

@@ -902,11 +902,11 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
         }
         report.patterns += 1;
     }
-    // The list written by hand of every match, which the crate must take,
-    // from its own starts.
+    // The list written by hand of every match, which the crate must take
+    // with the classes of the run's collation, from its own starts.
     for (pattern, cases) in hand::every() {
-        let regex = match Regex::new(pattern) {
-            Ok(regex) if Some(regex.groups()) == recognize(pattern, false) => regex,
+        let regex = match Regex::with_options(pattern, Options::new().classes(given)) {
+            Ok(regex) if Some(regex.groups()) == recognize(pattern, true) => regex,
             Ok(_) => bail!("the crate counts the groups of {pattern:?} apart from the forms"),
             Err(refusal) => bail!("the crate refuses {pattern:?}: {refusal}"),
         };

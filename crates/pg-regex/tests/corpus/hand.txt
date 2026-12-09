@@ -1,9 +1,11 @@
 # PostgreSQL's answers for pg-regex: the list written by hand.
 # Written by tools/pg-regex-check (cargo pg-regex-check corpus); do not edit.
 refuse	\-
-refuse	^a|b
-refuse	a|b$
-refuse	^a|b$
+refuse	^*
+refuse	\\A*
+refuse	[\\A]
+refuse	[\\Z]
+refuse	(^)+x
 refuse	(a)|b
 refuse	(a)*
 refuse	a*?
@@ -14,8 +16,6 @@ refuse	\\y
 refuse	(?=a)
 refuse	(?i)a
 refuse	***=a
-refuse	a^b
-refuse	a$b
 refuse	a{01}
 match	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a	0,19;11,17
 match	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/	0,15;8,14
@@ -4307,6 +4307,1566 @@ replace	(a*)((?:ab)*)(b*)	aab	x\\	x\\
 replace	(a*)((?:ab)*)(b*)	abab	x\\	x\\
 replace	(a*)((?:ab)*)(b*)	bbb	x\\	x\\
 replace	(a*)((?:ab)*)(b*)	aabb	x\\	x\\
+match	^a|b	a	0,1
+match	^a|b	b	0,1
+match	^a|b	ab	0,1
+match	^a|b	ba	0,1
+match	^a|b	/b	1,2
+match	^a|b	xa	-
+match	^a|b	\-	-
+replace	^a|b	a	\\1	\-
+replace	^a|b	b	\\1	\-
+replace	^a|b	ab	\\1	b
+replace	^a|b	ba	\\1	a
+replace	^a|b	/b	\\1	/
+replace	^a|b	xa	\\1	xa
+replace	^a|b	\-	\\1	\-
+replace	^a|b	a	\\2\\1	\-
+replace	^a|b	b	\\2\\1	\-
+replace	^a|b	ab	\\2\\1	b
+replace	^a|b	ba	\\2\\1	a
+replace	^a|b	/b	\\2\\1	/
+replace	^a|b	xa	\\2\\1	xa
+replace	^a|b	\-	\\2\\1	\-
+replace	^a|b	a	[\\&]	[a]
+replace	^a|b	b	[\\&]	[b]
+replace	^a|b	ab	[\\&]	[a]b
+replace	^a|b	ba	[\\&]	[b]a
+replace	^a|b	/b	[\\&]	/[b]
+replace	^a|b	xa	[\\&]	xa
+replace	^a|b	\-	[\\&]	\-
+replace	^a|b	a	\\&\\&	aa
+replace	^a|b	b	\\&\\&	bb
+replace	^a|b	ab	\\&\\&	aab
+replace	^a|b	ba	\\&\\&	bba
+replace	^a|b	/b	\\&\\&	/bb
+replace	^a|b	xa	\\&\\&	xa
+replace	^a|b	\-	\\&\\&	\-
+replace	^a|b	a	\\\\	\\
+replace	^a|b	b	\\\\	\\
+replace	^a|b	ab	\\\\	\\b
+replace	^a|b	ba	\\\\	\\a
+replace	^a|b	/b	\\\\	/\\
+replace	^a|b	xa	\\\\	xa
+replace	^a|b	\-	\\\\	\-
+replace	^a|b	a	\\\\1	\\1
+replace	^a|b	b	\\\\1	\\1
+replace	^a|b	ab	\\\\1	\\1b
+replace	^a|b	ba	\\\\1	\\1a
+replace	^a|b	/b	\\\\1	/\\1
+replace	^a|b	xa	\\\\1	xa
+replace	^a|b	\-	\\\\1	\-
+replace	^a|b	a	\\0	\\0
+replace	^a|b	b	\\0	\\0
+replace	^a|b	ab	\\0	\\0b
+replace	^a|b	ba	\\0	\\0a
+replace	^a|b	/b	\\0	/\\0
+replace	^a|b	xa	\\0	xa
+replace	^a|b	\-	\\0	\-
+replace	^a|b	a	\\9	\-
+replace	^a|b	b	\\9	\-
+replace	^a|b	ab	\\9	b
+replace	^a|b	ba	\\9	a
+replace	^a|b	/b	\\9	/
+replace	^a|b	xa	\\9	xa
+replace	^a|b	\-	\\9	\-
+replace	^a|b	a	\\10	0
+replace	^a|b	b	\\10	0
+replace	^a|b	ab	\\10	0b
+replace	^a|b	ba	\\10	0a
+replace	^a|b	/b	\\10	/0
+replace	^a|b	xa	\\10	xa
+replace	^a|b	\-	\\10	\-
+replace	^a|b	a	\\x	\\x
+replace	^a|b	b	\\x	\\x
+replace	^a|b	ab	\\x	\\xb
+replace	^a|b	ba	\\x	\\xa
+replace	^a|b	/b	\\x	/\\x
+replace	^a|b	xa	\\x	xa
+replace	^a|b	\-	\\x	\-
+replace	^a|b	a	\\é	\\é
+replace	^a|b	b	\\é	\\é
+replace	^a|b	ab	\\é	\\éb
+replace	^a|b	ba	\\é	\\éa
+replace	^a|b	/b	\\é	/\\é
+replace	^a|b	xa	\\é	xa
+replace	^a|b	\-	\\é	\-
+replace	^a|b	a	x\\	x\\
+replace	^a|b	b	x\\	x\\
+replace	^a|b	ab	x\\	x\\b
+replace	^a|b	ba	x\\	x\\a
+replace	^a|b	/b	x\\	/x\\
+replace	^a|b	xa	x\\	xa
+replace	^a|b	\-	x\\	\-
+match	a|b$	a	0,1
+match	a|b$	b	0,1
+match	a|b$	ba	1,2
+match	a|b$	bb	1,2
+match	a|b$	b/	-
+match	a|b$	xa	1,2
+match	a|b$	\-	-
+replace	a|b$	a	\\1	\-
+replace	a|b$	b	\\1	\-
+replace	a|b$	ba	\\1	b
+replace	a|b$	bb	\\1	b
+replace	a|b$	b/	\\1	b/
+replace	a|b$	xa	\\1	x
+replace	a|b$	\-	\\1	\-
+replace	a|b$	a	\\2\\1	\-
+replace	a|b$	b	\\2\\1	\-
+replace	a|b$	ba	\\2\\1	b
+replace	a|b$	bb	\\2\\1	b
+replace	a|b$	b/	\\2\\1	b/
+replace	a|b$	xa	\\2\\1	x
+replace	a|b$	\-	\\2\\1	\-
+replace	a|b$	a	[\\&]	[a]
+replace	a|b$	b	[\\&]	[b]
+replace	a|b$	ba	[\\&]	b[a]
+replace	a|b$	bb	[\\&]	b[b]
+replace	a|b$	b/	[\\&]	b/
+replace	a|b$	xa	[\\&]	x[a]
+replace	a|b$	\-	[\\&]	\-
+replace	a|b$	a	\\&\\&	aa
+replace	a|b$	b	\\&\\&	bb
+replace	a|b$	ba	\\&\\&	baa
+replace	a|b$	bb	\\&\\&	bbb
+replace	a|b$	b/	\\&\\&	b/
+replace	a|b$	xa	\\&\\&	xaa
+replace	a|b$	\-	\\&\\&	\-
+replace	a|b$	a	\\\\	\\
+replace	a|b$	b	\\\\	\\
+replace	a|b$	ba	\\\\	b\\
+replace	a|b$	bb	\\\\	b\\
+replace	a|b$	b/	\\\\	b/
+replace	a|b$	xa	\\\\	x\\
+replace	a|b$	\-	\\\\	\-
+replace	a|b$	a	\\\\1	\\1
+replace	a|b$	b	\\\\1	\\1
+replace	a|b$	ba	\\\\1	b\\1
+replace	a|b$	bb	\\\\1	b\\1
+replace	a|b$	b/	\\\\1	b/
+replace	a|b$	xa	\\\\1	x\\1
+replace	a|b$	\-	\\\\1	\-
+replace	a|b$	a	\\0	\\0
+replace	a|b$	b	\\0	\\0
+replace	a|b$	ba	\\0	b\\0
+replace	a|b$	bb	\\0	b\\0
+replace	a|b$	b/	\\0	b/
+replace	a|b$	xa	\\0	x\\0
+replace	a|b$	\-	\\0	\-
+replace	a|b$	a	\\9	\-
+replace	a|b$	b	\\9	\-
+replace	a|b$	ba	\\9	b
+replace	a|b$	bb	\\9	b
+replace	a|b$	b/	\\9	b/
+replace	a|b$	xa	\\9	x
+replace	a|b$	\-	\\9	\-
+replace	a|b$	a	\\10	0
+replace	a|b$	b	\\10	0
+replace	a|b$	ba	\\10	b0
+replace	a|b$	bb	\\10	b0
+replace	a|b$	b/	\\10	b/
+replace	a|b$	xa	\\10	x0
+replace	a|b$	\-	\\10	\-
+replace	a|b$	a	\\x	\\x
+replace	a|b$	b	\\x	\\x
+replace	a|b$	ba	\\x	b\\x
+replace	a|b$	bb	\\x	b\\x
+replace	a|b$	b/	\\x	b/
+replace	a|b$	xa	\\x	x\\x
+replace	a|b$	\-	\\x	\-
+replace	a|b$	a	\\é	\\é
+replace	a|b$	b	\\é	\\é
+replace	a|b$	ba	\\é	b\\é
+replace	a|b$	bb	\\é	b\\é
+replace	a|b$	b/	\\é	b/
+replace	a|b$	xa	\\é	x\\é
+replace	a|b$	\-	\\é	\-
+replace	a|b$	a	x\\	x\\
+replace	a|b$	b	x\\	x\\
+replace	a|b$	ba	x\\	bx\\
+replace	a|b$	bb	x\\	bx\\
+replace	a|b$	b/	x\\	b/
+replace	a|b$	xa	x\\	xx\\
+replace	a|b$	\-	x\\	\-
+match	^a|b$	ab	0,1
+match	^a|b$	ba	-
+match	^a|b$	xax	-
+match	^a|b$	xb	1,2
+match	^a|b$	a	0,1
+match	^a|b$	\-	-
+replace	^a|b$	ab	\\1	b
+replace	^a|b$	ba	\\1	ba
+replace	^a|b$	xax	\\1	xax
+replace	^a|b$	xb	\\1	x
+replace	^a|b$	a	\\1	\-
+replace	^a|b$	\-	\\1	\-
+replace	^a|b$	ab	\\2\\1	b
+replace	^a|b$	ba	\\2\\1	ba
+replace	^a|b$	xax	\\2\\1	xax
+replace	^a|b$	xb	\\2\\1	x
+replace	^a|b$	a	\\2\\1	\-
+replace	^a|b$	\-	\\2\\1	\-
+replace	^a|b$	ab	[\\&]	[a]b
+replace	^a|b$	ba	[\\&]	ba
+replace	^a|b$	xax	[\\&]	xax
+replace	^a|b$	xb	[\\&]	x[b]
+replace	^a|b$	a	[\\&]	[a]
+replace	^a|b$	\-	[\\&]	\-
+replace	^a|b$	ab	\\&\\&	aab
+replace	^a|b$	ba	\\&\\&	ba
+replace	^a|b$	xax	\\&\\&	xax
+replace	^a|b$	xb	\\&\\&	xbb
+replace	^a|b$	a	\\&\\&	aa
+replace	^a|b$	\-	\\&\\&	\-
+replace	^a|b$	ab	\\\\	\\b
+replace	^a|b$	ba	\\\\	ba
+replace	^a|b$	xax	\\\\	xax
+replace	^a|b$	xb	\\\\	x\\
+replace	^a|b$	a	\\\\	\\
+replace	^a|b$	\-	\\\\	\-
+replace	^a|b$	ab	\\\\1	\\1b
+replace	^a|b$	ba	\\\\1	ba
+replace	^a|b$	xax	\\\\1	xax
+replace	^a|b$	xb	\\\\1	x\\1
+replace	^a|b$	a	\\\\1	\\1
+replace	^a|b$	\-	\\\\1	\-
+replace	^a|b$	ab	\\0	\\0b
+replace	^a|b$	ba	\\0	ba
+replace	^a|b$	xax	\\0	xax
+replace	^a|b$	xb	\\0	x\\0
+replace	^a|b$	a	\\0	\\0
+replace	^a|b$	\-	\\0	\-
+replace	^a|b$	ab	\\9	b
+replace	^a|b$	ba	\\9	ba
+replace	^a|b$	xax	\\9	xax
+replace	^a|b$	xb	\\9	x
+replace	^a|b$	a	\\9	\-
+replace	^a|b$	\-	\\9	\-
+replace	^a|b$	ab	\\10	0b
+replace	^a|b$	ba	\\10	ba
+replace	^a|b$	xax	\\10	xax
+replace	^a|b$	xb	\\10	x0
+replace	^a|b$	a	\\10	0
+replace	^a|b$	\-	\\10	\-
+replace	^a|b$	ab	\\x	\\xb
+replace	^a|b$	ba	\\x	ba
+replace	^a|b$	xax	\\x	xax
+replace	^a|b$	xb	\\x	x\\x
+replace	^a|b$	a	\\x	\\x
+replace	^a|b$	\-	\\x	\-
+replace	^a|b$	ab	\\é	\\éb
+replace	^a|b$	ba	\\é	ba
+replace	^a|b$	xax	\\é	xax
+replace	^a|b$	xb	\\é	x\\é
+replace	^a|b$	a	\\é	\\é
+replace	^a|b$	\-	\\é	\-
+replace	^a|b$	ab	x\\	x\\b
+replace	^a|b$	ba	x\\	ba
+replace	^a|b$	xax	x\\	xax
+replace	^a|b$	xb	x\\	xx\\
+replace	^a|b$	a	x\\	x\\
+replace	^a|b$	\-	x\\	\-
+match	a^b	ab	-
+match	a^b	b	-
+match	a^b	a^b	-
+match	a^b	\-	-
+replace	a^b	ab	\\1	ab
+replace	a^b	b	\\1	b
+replace	a^b	a^b	\\1	a^b
+replace	a^b	\-	\\1	\-
+replace	a^b	ab	\\2\\1	ab
+replace	a^b	b	\\2\\1	b
+replace	a^b	a^b	\\2\\1	a^b
+replace	a^b	\-	\\2\\1	\-
+replace	a^b	ab	[\\&]	ab
+replace	a^b	b	[\\&]	b
+replace	a^b	a^b	[\\&]	a^b
+replace	a^b	\-	[\\&]	\-
+replace	a^b	ab	\\&\\&	ab
+replace	a^b	b	\\&\\&	b
+replace	a^b	a^b	\\&\\&	a^b
+replace	a^b	\-	\\&\\&	\-
+replace	a^b	ab	\\\\	ab
+replace	a^b	b	\\\\	b
+replace	a^b	a^b	\\\\	a^b
+replace	a^b	\-	\\\\	\-
+replace	a^b	ab	\\\\1	ab
+replace	a^b	b	\\\\1	b
+replace	a^b	a^b	\\\\1	a^b
+replace	a^b	\-	\\\\1	\-
+replace	a^b	ab	\\0	ab
+replace	a^b	b	\\0	b
+replace	a^b	a^b	\\0	a^b
+replace	a^b	\-	\\0	\-
+replace	a^b	ab	\\9	ab
+replace	a^b	b	\\9	b
+replace	a^b	a^b	\\9	a^b
+replace	a^b	\-	\\9	\-
+replace	a^b	ab	\\10	ab
+replace	a^b	b	\\10	b
+replace	a^b	a^b	\\10	a^b
+replace	a^b	\-	\\10	\-
+replace	a^b	ab	\\x	ab
+replace	a^b	b	\\x	b
+replace	a^b	a^b	\\x	a^b
+replace	a^b	\-	\\x	\-
+replace	a^b	ab	\\é	ab
+replace	a^b	b	\\é	b
+replace	a^b	a^b	\\é	a^b
+replace	a^b	\-	\\é	\-
+replace	a^b	ab	x\\	ab
+replace	a^b	b	x\\	b
+replace	a^b	a^b	x\\	a^b
+replace	a^b	\-	x\\	\-
+match	a$b	ab	-
+match	a$b	a	-
+match	a$b	a$b	-
+match	a$b	\-	-
+replace	a$b	ab	\\1	ab
+replace	a$b	a	\\1	a
+replace	a$b	a$b	\\1	a$b
+replace	a$b	\-	\\1	\-
+replace	a$b	ab	\\2\\1	ab
+replace	a$b	a	\\2\\1	a
+replace	a$b	a$b	\\2\\1	a$b
+replace	a$b	\-	\\2\\1	\-
+replace	a$b	ab	[\\&]	ab
+replace	a$b	a	[\\&]	a
+replace	a$b	a$b	[\\&]	a$b
+replace	a$b	\-	[\\&]	\-
+replace	a$b	ab	\\&\\&	ab
+replace	a$b	a	\\&\\&	a
+replace	a$b	a$b	\\&\\&	a$b
+replace	a$b	\-	\\&\\&	\-
+replace	a$b	ab	\\\\	ab
+replace	a$b	a	\\\\	a
+replace	a$b	a$b	\\\\	a$b
+replace	a$b	\-	\\\\	\-
+replace	a$b	ab	\\\\1	ab
+replace	a$b	a	\\\\1	a
+replace	a$b	a$b	\\\\1	a$b
+replace	a$b	\-	\\\\1	\-
+replace	a$b	ab	\\0	ab
+replace	a$b	a	\\0	a
+replace	a$b	a$b	\\0	a$b
+replace	a$b	\-	\\0	\-
+replace	a$b	ab	\\9	ab
+replace	a$b	a	\\9	a
+replace	a$b	a$b	\\9	a$b
+replace	a$b	\-	\\9	\-
+replace	a$b	ab	\\10	ab
+replace	a$b	a	\\10	a
+replace	a$b	a$b	\\10	a$b
+replace	a$b	\-	\\10	\-
+replace	a$b	ab	\\x	ab
+replace	a$b	a	\\x	a
+replace	a$b	a$b	\\x	a$b
+replace	a$b	\-	\\x	\-
+replace	a$b	ab	\\é	ab
+replace	a$b	a	\\é	a
+replace	a$b	a$b	\\é	a$b
+replace	a$b	\-	\\é	\-
+replace	a$b	ab	x\\	ab
+replace	a$b	a	x\\	a
+replace	a$b	a$b	x\\	a$b
+replace	a$b	\-	x\\	\-
+match	^$	\-	0,0
+match	^$	a	-
+match	^$	\n	-
+replace	^$	\-	\\1	\-
+replace	^$	a	\\1	a
+replace	^$	\n	\\1	\n
+replace	^$	\-	\\2\\1	\-
+replace	^$	a	\\2\\1	a
+replace	^$	\n	\\2\\1	\n
+replace	^$	\-	[\\&]	[]
+replace	^$	a	[\\&]	a
+replace	^$	\n	[\\&]	\n
+replace	^$	\-	\\&\\&	\-
+replace	^$	a	\\&\\&	a
+replace	^$	\n	\\&\\&	\n
+replace	^$	\-	\\\\	\\
+replace	^$	a	\\\\	a
+replace	^$	\n	\\\\	\n
+replace	^$	\-	\\\\1	\\1
+replace	^$	a	\\\\1	a
+replace	^$	\n	\\\\1	\n
+replace	^$	\-	\\0	\\0
+replace	^$	a	\\0	a
+replace	^$	\n	\\0	\n
+replace	^$	\-	\\9	\-
+replace	^$	a	\\9	a
+replace	^$	\n	\\9	\n
+replace	^$	\-	\\10	0
+replace	^$	a	\\10	a
+replace	^$	\n	\\10	\n
+replace	^$	\-	\\x	\\x
+replace	^$	a	\\x	a
+replace	^$	\n	\\x	\n
+replace	^$	\-	\\é	\\é
+replace	^$	a	\\é	a
+replace	^$	\n	\\é	\n
+replace	^$	\-	x\\	x\\
+replace	^$	a	x\\	a
+replace	^$	\n	x\\	\n
+match	^^a	a	0,1
+match	^^a	aa	0,1
+match	^^a	ba	-
+match	^^a	\-	-
+replace	^^a	a	\\1	\-
+replace	^^a	aa	\\1	a
+replace	^^a	ba	\\1	ba
+replace	^^a	\-	\\1	\-
+replace	^^a	a	\\2\\1	\-
+replace	^^a	aa	\\2\\1	a
+replace	^^a	ba	\\2\\1	ba
+replace	^^a	\-	\\2\\1	\-
+replace	^^a	a	[\\&]	[a]
+replace	^^a	aa	[\\&]	[a]a
+replace	^^a	ba	[\\&]	ba
+replace	^^a	\-	[\\&]	\-
+replace	^^a	a	\\&\\&	aa
+replace	^^a	aa	\\&\\&	aaa
+replace	^^a	ba	\\&\\&	ba
+replace	^^a	\-	\\&\\&	\-
+replace	^^a	a	\\\\	\\
+replace	^^a	aa	\\\\	\\a
+replace	^^a	ba	\\\\	ba
+replace	^^a	\-	\\\\	\-
+replace	^^a	a	\\\\1	\\1
+replace	^^a	aa	\\\\1	\\1a
+replace	^^a	ba	\\\\1	ba
+replace	^^a	\-	\\\\1	\-
+replace	^^a	a	\\0	\\0
+replace	^^a	aa	\\0	\\0a
+replace	^^a	ba	\\0	ba
+replace	^^a	\-	\\0	\-
+replace	^^a	a	\\9	\-
+replace	^^a	aa	\\9	a
+replace	^^a	ba	\\9	ba
+replace	^^a	\-	\\9	\-
+replace	^^a	a	\\10	0
+replace	^^a	aa	\\10	0a
+replace	^^a	ba	\\10	ba
+replace	^^a	\-	\\10	\-
+replace	^^a	a	\\x	\\x
+replace	^^a	aa	\\x	\\xa
+replace	^^a	ba	\\x	ba
+replace	^^a	\-	\\x	\-
+replace	^^a	a	\\é	\\é
+replace	^^a	aa	\\é	\\éa
+replace	^^a	ba	\\é	ba
+replace	^^a	\-	\\é	\-
+replace	^^a	a	x\\	x\\
+replace	^^a	aa	x\\	x\\a
+replace	^^a	ba	x\\	ba
+replace	^^a	\-	x\\	\-
+match	a$$	a	0,1
+match	a$$	aa	1,2
+match	a$$	ab	-
+match	a$$	\-	-
+replace	a$$	a	\\1	\-
+replace	a$$	aa	\\1	a
+replace	a$$	ab	\\1	ab
+replace	a$$	\-	\\1	\-
+replace	a$$	a	\\2\\1	\-
+replace	a$$	aa	\\2\\1	a
+replace	a$$	ab	\\2\\1	ab
+replace	a$$	\-	\\2\\1	\-
+replace	a$$	a	[\\&]	[a]
+replace	a$$	aa	[\\&]	a[a]
+replace	a$$	ab	[\\&]	ab
+replace	a$$	\-	[\\&]	\-
+replace	a$$	a	\\&\\&	aa
+replace	a$$	aa	\\&\\&	aaa
+replace	a$$	ab	\\&\\&	ab
+replace	a$$	\-	\\&\\&	\-
+replace	a$$	a	\\\\	\\
+replace	a$$	aa	\\\\	a\\
+replace	a$$	ab	\\\\	ab
+replace	a$$	\-	\\\\	\-
+replace	a$$	a	\\\\1	\\1
+replace	a$$	aa	\\\\1	a\\1
+replace	a$$	ab	\\\\1	ab
+replace	a$$	\-	\\\\1	\-
+replace	a$$	a	\\0	\\0
+replace	a$$	aa	\\0	a\\0
+replace	a$$	ab	\\0	ab
+replace	a$$	\-	\\0	\-
+replace	a$$	a	\\9	\-
+replace	a$$	aa	\\9	a
+replace	a$$	ab	\\9	ab
+replace	a$$	\-	\\9	\-
+replace	a$$	a	\\10	0
+replace	a$$	aa	\\10	a0
+replace	a$$	ab	\\10	ab
+replace	a$$	\-	\\10	\-
+replace	a$$	a	\\x	\\x
+replace	a$$	aa	\\x	a\\x
+replace	a$$	ab	\\x	ab
+replace	a$$	\-	\\x	\-
+replace	a$$	a	\\é	\\é
+replace	a$$	aa	\\é	a\\é
+replace	a$$	ab	\\é	ab
+replace	a$$	\-	\\é	\-
+replace	a$$	a	x\\	x\\
+replace	a$$	aa	x\\	ax\\
+replace	a$$	ab	x\\	ab
+replace	a$$	\-	x\\	\-
+match	(^|/)x	x	0,1;0,0
+match	(^|/)x	/x	0,2;0,1
+match	(^|/)x	ax	-
+match	(^|/)x	a/x	1,3;1,2
+match	(^|/)x	xx	0,1;0,0
+match	(^|/)x	//x	1,3;1,2
+match	(^|/)x	\-	-
+replace	(^|/)x	x	\\1	\-
+replace	(^|/)x	/x	\\1	/
+replace	(^|/)x	ax	\\1	ax
+replace	(^|/)x	a/x	\\1	a/
+replace	(^|/)x	xx	\\1	x
+replace	(^|/)x	//x	\\1	//
+replace	(^|/)x	\-	\\1	\-
+replace	(^|/)x	x	\\2\\1	\-
+replace	(^|/)x	/x	\\2\\1	/
+replace	(^|/)x	ax	\\2\\1	ax
+replace	(^|/)x	a/x	\\2\\1	a/
+replace	(^|/)x	xx	\\2\\1	x
+replace	(^|/)x	//x	\\2\\1	//
+replace	(^|/)x	\-	\\2\\1	\-
+replace	(^|/)x	x	[\\&]	[x]
+replace	(^|/)x	/x	[\\&]	[/x]
+replace	(^|/)x	ax	[\\&]	ax
+replace	(^|/)x	a/x	[\\&]	a[/x]
+replace	(^|/)x	xx	[\\&]	[x]x
+replace	(^|/)x	//x	[\\&]	/[/x]
+replace	(^|/)x	\-	[\\&]	\-
+replace	(^|/)x	x	\\&\\&	xx
+replace	(^|/)x	/x	\\&\\&	/x/x
+replace	(^|/)x	ax	\\&\\&	ax
+replace	(^|/)x	a/x	\\&\\&	a/x/x
+replace	(^|/)x	xx	\\&\\&	xxx
+replace	(^|/)x	//x	\\&\\&	//x/x
+replace	(^|/)x	\-	\\&\\&	\-
+replace	(^|/)x	x	\\\\	\\
+replace	(^|/)x	/x	\\\\	\\
+replace	(^|/)x	ax	\\\\	ax
+replace	(^|/)x	a/x	\\\\	a\\
+replace	(^|/)x	xx	\\\\	\\x
+replace	(^|/)x	//x	\\\\	/\\
+replace	(^|/)x	\-	\\\\	\-
+replace	(^|/)x	x	\\\\1	\\1
+replace	(^|/)x	/x	\\\\1	\\1
+replace	(^|/)x	ax	\\\\1	ax
+replace	(^|/)x	a/x	\\\\1	a\\1
+replace	(^|/)x	xx	\\\\1	\\1x
+replace	(^|/)x	//x	\\\\1	/\\1
+replace	(^|/)x	\-	\\\\1	\-
+replace	(^|/)x	x	\\0	\\0
+replace	(^|/)x	/x	\\0	\\0
+replace	(^|/)x	ax	\\0	ax
+replace	(^|/)x	a/x	\\0	a\\0
+replace	(^|/)x	xx	\\0	\\0x
+replace	(^|/)x	//x	\\0	/\\0
+replace	(^|/)x	\-	\\0	\-
+replace	(^|/)x	x	\\9	\-
+replace	(^|/)x	/x	\\9	\-
+replace	(^|/)x	ax	\\9	ax
+replace	(^|/)x	a/x	\\9	a
+replace	(^|/)x	xx	\\9	x
+replace	(^|/)x	//x	\\9	/
+replace	(^|/)x	\-	\\9	\-
+replace	(^|/)x	x	\\10	0
+replace	(^|/)x	/x	\\10	/0
+replace	(^|/)x	ax	\\10	ax
+replace	(^|/)x	a/x	\\10	a/0
+replace	(^|/)x	xx	\\10	0x
+replace	(^|/)x	//x	\\10	//0
+replace	(^|/)x	\-	\\10	\-
+replace	(^|/)x	x	\\x	\\x
+replace	(^|/)x	/x	\\x	\\x
+replace	(^|/)x	ax	\\x	ax
+replace	(^|/)x	a/x	\\x	a\\x
+replace	(^|/)x	xx	\\x	\\xx
+replace	(^|/)x	//x	\\x	/\\x
+replace	(^|/)x	\-	\\x	\-
+replace	(^|/)x	x	\\é	\\é
+replace	(^|/)x	/x	\\é	\\é
+replace	(^|/)x	ax	\\é	ax
+replace	(^|/)x	a/x	\\é	a\\é
+replace	(^|/)x	xx	\\é	\\éx
+replace	(^|/)x	//x	\\é	/\\é
+replace	(^|/)x	\-	\\é	\-
+replace	(^|/)x	x	x\\	x\\
+replace	(^|/)x	/x	x\\	x\\
+replace	(^|/)x	ax	x\\	ax
+replace	(^|/)x	a/x	x\\	ax\\
+replace	(^|/)x	xx	x\\	x\\x
+replace	(^|/)x	//x	x\\	/x\\
+replace	(^|/)x	\-	x\\	\-
+match	x(,|$)	x	0,1;1,1
+match	x(,|$)	x,	0,2;1,2
+match	x(,|$)	xa	-
+match	x(,|$)	ax,b	1,3;2,3
+match	x(,|$)	x,x	0,2;1,2
+match	x(,|$)	\-	-
+replace	x(,|$)	x	\\1	\-
+replace	x(,|$)	x,	\\1	,
+replace	x(,|$)	xa	\\1	xa
+replace	x(,|$)	ax,b	\\1	a,b
+replace	x(,|$)	x,x	\\1	,x
+replace	x(,|$)	\-	\\1	\-
+replace	x(,|$)	x	\\2\\1	\-
+replace	x(,|$)	x,	\\2\\1	,
+replace	x(,|$)	xa	\\2\\1	xa
+replace	x(,|$)	ax,b	\\2\\1	a,b
+replace	x(,|$)	x,x	\\2\\1	,x
+replace	x(,|$)	\-	\\2\\1	\-
+replace	x(,|$)	x	[\\&]	[x]
+replace	x(,|$)	x,	[\\&]	[x,]
+replace	x(,|$)	xa	[\\&]	xa
+replace	x(,|$)	ax,b	[\\&]	a[x,]b
+replace	x(,|$)	x,x	[\\&]	[x,]x
+replace	x(,|$)	\-	[\\&]	\-
+replace	x(,|$)	x	\\&\\&	xx
+replace	x(,|$)	x,	\\&\\&	x,x,
+replace	x(,|$)	xa	\\&\\&	xa
+replace	x(,|$)	ax,b	\\&\\&	ax,x,b
+replace	x(,|$)	x,x	\\&\\&	x,x,x
+replace	x(,|$)	\-	\\&\\&	\-
+replace	x(,|$)	x	\\\\	\\
+replace	x(,|$)	x,	\\\\	\\
+replace	x(,|$)	xa	\\\\	xa
+replace	x(,|$)	ax,b	\\\\	a\\b
+replace	x(,|$)	x,x	\\\\	\\x
+replace	x(,|$)	\-	\\\\	\-
+replace	x(,|$)	x	\\\\1	\\1
+replace	x(,|$)	x,	\\\\1	\\1
+replace	x(,|$)	xa	\\\\1	xa
+replace	x(,|$)	ax,b	\\\\1	a\\1b
+replace	x(,|$)	x,x	\\\\1	\\1x
+replace	x(,|$)	\-	\\\\1	\-
+replace	x(,|$)	x	\\0	\\0
+replace	x(,|$)	x,	\\0	\\0
+replace	x(,|$)	xa	\\0	xa
+replace	x(,|$)	ax,b	\\0	a\\0b
+replace	x(,|$)	x,x	\\0	\\0x
+replace	x(,|$)	\-	\\0	\-
+replace	x(,|$)	x	\\9	\-
+replace	x(,|$)	x,	\\9	\-
+replace	x(,|$)	xa	\\9	xa
+replace	x(,|$)	ax,b	\\9	ab
+replace	x(,|$)	x,x	\\9	x
+replace	x(,|$)	\-	\\9	\-
+replace	x(,|$)	x	\\10	0
+replace	x(,|$)	x,	\\10	,0
+replace	x(,|$)	xa	\\10	xa
+replace	x(,|$)	ax,b	\\10	a,0b
+replace	x(,|$)	x,x	\\10	,0x
+replace	x(,|$)	\-	\\10	\-
+replace	x(,|$)	x	\\x	\\x
+replace	x(,|$)	x,	\\x	\\x
+replace	x(,|$)	xa	\\x	xa
+replace	x(,|$)	ax,b	\\x	a\\xb
+replace	x(,|$)	x,x	\\x	\\xx
+replace	x(,|$)	\-	\\x	\-
+replace	x(,|$)	x	\\é	\\é
+replace	x(,|$)	x,	\\é	\\é
+replace	x(,|$)	xa	\\é	xa
+replace	x(,|$)	ax,b	\\é	a\\éb
+replace	x(,|$)	x,x	\\é	\\éx
+replace	x(,|$)	\-	\\é	\-
+replace	x(,|$)	x	x\\	x\\
+replace	x(,|$)	x,	x\\	x\\
+replace	x(,|$)	xa	x\\	xa
+replace	x(,|$)	ax,b	x\\	ax\\b
+replace	x(,|$)	x,x	x\\	x\\x
+replace	x(,|$)	\-	x\\	\-
+match	(^|/)x$	x	0,1;0,0
+match	(^|/)x$	/x	0,2;0,1
+match	(^|/)x$	a/x	1,3;1,2
+match	(^|/)x$	ax	-
+match	(^|/)x$	x/	-
+match	(^|/)x$	/x/x	2,4;2,3
+replace	(^|/)x$	x	\\1	\-
+replace	(^|/)x$	/x	\\1	/
+replace	(^|/)x$	a/x	\\1	a/
+replace	(^|/)x$	ax	\\1	ax
+replace	(^|/)x$	x/	\\1	x/
+replace	(^|/)x$	/x/x	\\1	/x/
+replace	(^|/)x$	x	\\2\\1	\-
+replace	(^|/)x$	/x	\\2\\1	/
+replace	(^|/)x$	a/x	\\2\\1	a/
+replace	(^|/)x$	ax	\\2\\1	ax
+replace	(^|/)x$	x/	\\2\\1	x/
+replace	(^|/)x$	/x/x	\\2\\1	/x/
+replace	(^|/)x$	x	[\\&]	[x]
+replace	(^|/)x$	/x	[\\&]	[/x]
+replace	(^|/)x$	a/x	[\\&]	a[/x]
+replace	(^|/)x$	ax	[\\&]	ax
+replace	(^|/)x$	x/	[\\&]	x/
+replace	(^|/)x$	/x/x	[\\&]	/x[/x]
+replace	(^|/)x$	x	\\&\\&	xx
+replace	(^|/)x$	/x	\\&\\&	/x/x
+replace	(^|/)x$	a/x	\\&\\&	a/x/x
+replace	(^|/)x$	ax	\\&\\&	ax
+replace	(^|/)x$	x/	\\&\\&	x/
+replace	(^|/)x$	/x/x	\\&\\&	/x/x/x
+replace	(^|/)x$	x	\\\\	\\
+replace	(^|/)x$	/x	\\\\	\\
+replace	(^|/)x$	a/x	\\\\	a\\
+replace	(^|/)x$	ax	\\\\	ax
+replace	(^|/)x$	x/	\\\\	x/
+replace	(^|/)x$	/x/x	\\\\	/x\\
+replace	(^|/)x$	x	\\\\1	\\1
+replace	(^|/)x$	/x	\\\\1	\\1
+replace	(^|/)x$	a/x	\\\\1	a\\1
+replace	(^|/)x$	ax	\\\\1	ax
+replace	(^|/)x$	x/	\\\\1	x/
+replace	(^|/)x$	/x/x	\\\\1	/x\\1
+replace	(^|/)x$	x	\\0	\\0
+replace	(^|/)x$	/x	\\0	\\0
+replace	(^|/)x$	a/x	\\0	a\\0
+replace	(^|/)x$	ax	\\0	ax
+replace	(^|/)x$	x/	\\0	x/
+replace	(^|/)x$	/x/x	\\0	/x\\0
+replace	(^|/)x$	x	\\9	\-
+replace	(^|/)x$	/x	\\9	\-
+replace	(^|/)x$	a/x	\\9	a
+replace	(^|/)x$	ax	\\9	ax
+replace	(^|/)x$	x/	\\9	x/
+replace	(^|/)x$	/x/x	\\9	/x
+replace	(^|/)x$	x	\\10	0
+replace	(^|/)x$	/x	\\10	/0
+replace	(^|/)x$	a/x	\\10	a/0
+replace	(^|/)x$	ax	\\10	ax
+replace	(^|/)x$	x/	\\10	x/
+replace	(^|/)x$	/x/x	\\10	/x/0
+replace	(^|/)x$	x	\\x	\\x
+replace	(^|/)x$	/x	\\x	\\x
+replace	(^|/)x$	a/x	\\x	a\\x
+replace	(^|/)x$	ax	\\x	ax
+replace	(^|/)x$	x/	\\x	x/
+replace	(^|/)x$	/x/x	\\x	/x\\x
+replace	(^|/)x$	x	\\é	\\é
+replace	(^|/)x$	/x	\\é	\\é
+replace	(^|/)x$	a/x	\\é	a\\é
+replace	(^|/)x$	ax	\\é	ax
+replace	(^|/)x$	x/	\\é	x/
+replace	(^|/)x$	/x/x	\\é	/x\\é
+replace	(^|/)x$	x	x\\	x\\
+replace	(^|/)x$	/x	x\\	x\\
+replace	(^|/)x$	a/x	x\\	ax\\
+replace	(^|/)x$	ax	x\\	ax
+replace	(^|/)x$	x/	x\\	x/
+replace	(^|/)x$	/x/x	x\\	/xx\\
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	0,19;11,17
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	0,15;8,14
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	0,13;7,11
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	0,9;7,8
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	0,21;12,17
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	-
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	-
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	-
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	-
+match	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	0,33;7,24
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\1	ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\1	ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\1	www.
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\1	x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\1	www.x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\1	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\1	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\1	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\1	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\1	пример.рф
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\2\\1	ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\2\\1	ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\2\\1	www.
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\2\\1	x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\2\\1	www.x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\2\\1	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\2\\1	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\2\\1	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\2\\1	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\2\\1	пример.рф
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	[\\&]	[http://www.ex.com/a]
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	[\\&]	[https://ex.com/]
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	[\\&]	[http://www./x]
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	[\\&]	[http://x/]
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	[\\&]	[https://www.www.x/y/z]
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	[\\&]	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	[\\&]	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	[\\&]	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	[\\&]	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	[\\&]	[http://пример.рф/путь]
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\&\\&	http://www.ex.com/ahttp://www.ex.com/a
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\&\\&	https://ex.com/https://ex.com/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\&\\&	http://www./xhttp://www./x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\&\\&	http://x/http://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\&\\&	https://www.www.x/y/zhttps://www.www.x/y/z
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\&\\&	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\&\\&	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\&\\&	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\&\\&	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\&\\&	http://пример.рф/путьhttp://пример.рф/путь
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\\\	\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\\\	\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\\\	\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\\\	\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\\\	\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\\\	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\\\	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\\\	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\\\	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\\\	\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\\\1	\\1
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\\\1	\\1
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\\\1	\\1
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\\\1	\\1
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\\\1	\\1
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\\\1	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\\\1	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\\\1	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\\\1	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\\\1	\\1
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\0	\\0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\0	\\0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\0	\\0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\0	\\0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\0	\\0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\0	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\0	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\0	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\0	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\0	\\0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\9	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\9	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\9	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\9	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\9	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\9	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\9	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\9	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\9	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\9	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\10	ex.com0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\10	ex.com0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\10	www.0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\10	x0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\10	www.x0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\10	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\10	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\10	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\10	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\10	пример.рф0
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\x	\\x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\x	\\x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\x	\\x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\x	\\x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\x	\\x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\x	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\x	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\x	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\x	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\x	\\x
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	\\é	\\é
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	\\é	\\é
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	\\é	\\é
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	\\é	\\é
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	\\é	\\é
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	\\é	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	\\é	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	\\é	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	\\é	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	\\é	\\é
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www.ex.com/a	x\\	x\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://ex.com/	x\\	x\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://www./x	x\\	x\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://x/	x\\	x\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	https://www.www.x/y/z	x\\	x\\
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	ftp://x/	x\\	ftp://x/
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://ex.com	x\\	http://ex.com
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http:///	x\\	http:///
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	\-	x\\	\-
+replace	\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z	http://пример.рф/путь	x\\	x\\
+match	\\A(a*)	\-	0,0;0,0
+match	\\A(a*)	a	0,1;0,1
+match	\\A(a*)	b	0,0;0,0
+match	\\A(a*)	ab	0,1;0,1
+match	\\A(a*)	ba	0,0;0,0
+match	\\A(a*)	abb	0,1;0,1
+match	\\A(a*)	aab	0,2;0,2
+match	\\A(a*)	abab	0,1;0,1
+match	\\A(a*)	bbb	0,0;0,0
+match	\\A(a*)	aabb	0,2;0,2
+replace	\\A(a*)	\-	\\1	\-
+replace	\\A(a*)	a	\\1	a
+replace	\\A(a*)	b	\\1	b
+replace	\\A(a*)	ab	\\1	ab
+replace	\\A(a*)	ba	\\1	ba
+replace	\\A(a*)	abb	\\1	abb
+replace	\\A(a*)	aab	\\1	aab
+replace	\\A(a*)	abab	\\1	abab
+replace	\\A(a*)	bbb	\\1	bbb
+replace	\\A(a*)	aabb	\\1	aabb
+replace	\\A(a*)	\-	\\2\\1	\-
+replace	\\A(a*)	a	\\2\\1	a
+replace	\\A(a*)	b	\\2\\1	b
+replace	\\A(a*)	ab	\\2\\1	ab
+replace	\\A(a*)	ba	\\2\\1	ba
+replace	\\A(a*)	abb	\\2\\1	abb
+replace	\\A(a*)	aab	\\2\\1	aab
+replace	\\A(a*)	abab	\\2\\1	abab
+replace	\\A(a*)	bbb	\\2\\1	bbb
+replace	\\A(a*)	aabb	\\2\\1	aabb
+replace	\\A(a*)	\-	[\\&]	[]
+replace	\\A(a*)	a	[\\&]	[a]
+replace	\\A(a*)	b	[\\&]	[]b
+replace	\\A(a*)	ab	[\\&]	[a]b
+replace	\\A(a*)	ba	[\\&]	[]ba
+replace	\\A(a*)	abb	[\\&]	[a]bb
+replace	\\A(a*)	aab	[\\&]	[aa]b
+replace	\\A(a*)	abab	[\\&]	[a]bab
+replace	\\A(a*)	bbb	[\\&]	[]bbb
+replace	\\A(a*)	aabb	[\\&]	[aa]bb
+replace	\\A(a*)	\-	\\&\\&	\-
+replace	\\A(a*)	a	\\&\\&	aa
+replace	\\A(a*)	b	\\&\\&	b
+replace	\\A(a*)	ab	\\&\\&	aab
+replace	\\A(a*)	ba	\\&\\&	ba
+replace	\\A(a*)	abb	\\&\\&	aabb
+replace	\\A(a*)	aab	\\&\\&	aaaab
+replace	\\A(a*)	abab	\\&\\&	aabab
+replace	\\A(a*)	bbb	\\&\\&	bbb
+replace	\\A(a*)	aabb	\\&\\&	aaaabb
+replace	\\A(a*)	\-	\\\\	\\
+replace	\\A(a*)	a	\\\\	\\
+replace	\\A(a*)	b	\\\\	\\b
+replace	\\A(a*)	ab	\\\\	\\b
+replace	\\A(a*)	ba	\\\\	\\ba
+replace	\\A(a*)	abb	\\\\	\\bb
+replace	\\A(a*)	aab	\\\\	\\b
+replace	\\A(a*)	abab	\\\\	\\bab
+replace	\\A(a*)	bbb	\\\\	\\bbb
+replace	\\A(a*)	aabb	\\\\	\\bb
+replace	\\A(a*)	\-	\\\\1	\\1
+replace	\\A(a*)	a	\\\\1	\\1
+replace	\\A(a*)	b	\\\\1	\\1b
+replace	\\A(a*)	ab	\\\\1	\\1b
+replace	\\A(a*)	ba	\\\\1	\\1ba
+replace	\\A(a*)	abb	\\\\1	\\1bb
+replace	\\A(a*)	aab	\\\\1	\\1b
+replace	\\A(a*)	abab	\\\\1	\\1bab
+replace	\\A(a*)	bbb	\\\\1	\\1bbb
+replace	\\A(a*)	aabb	\\\\1	\\1bb
+replace	\\A(a*)	\-	\\0	\\0
+replace	\\A(a*)	a	\\0	\\0
+replace	\\A(a*)	b	\\0	\\0b
+replace	\\A(a*)	ab	\\0	\\0b
+replace	\\A(a*)	ba	\\0	\\0ba
+replace	\\A(a*)	abb	\\0	\\0bb
+replace	\\A(a*)	aab	\\0	\\0b
+replace	\\A(a*)	abab	\\0	\\0bab
+replace	\\A(a*)	bbb	\\0	\\0bbb
+replace	\\A(a*)	aabb	\\0	\\0bb
+replace	\\A(a*)	\-	\\9	\-
+replace	\\A(a*)	a	\\9	\-
+replace	\\A(a*)	b	\\9	b
+replace	\\A(a*)	ab	\\9	b
+replace	\\A(a*)	ba	\\9	ba
+replace	\\A(a*)	abb	\\9	bb
+replace	\\A(a*)	aab	\\9	b
+replace	\\A(a*)	abab	\\9	bab
+replace	\\A(a*)	bbb	\\9	bbb
+replace	\\A(a*)	aabb	\\9	bb
+replace	\\A(a*)	\-	\\10	0
+replace	\\A(a*)	a	\\10	a0
+replace	\\A(a*)	b	\\10	0b
+replace	\\A(a*)	ab	\\10	a0b
+replace	\\A(a*)	ba	\\10	0ba
+replace	\\A(a*)	abb	\\10	a0bb
+replace	\\A(a*)	aab	\\10	aa0b
+replace	\\A(a*)	abab	\\10	a0bab
+replace	\\A(a*)	bbb	\\10	0bbb
+replace	\\A(a*)	aabb	\\10	aa0bb
+replace	\\A(a*)	\-	\\x	\\x
+replace	\\A(a*)	a	\\x	\\x
+replace	\\A(a*)	b	\\x	\\xb
+replace	\\A(a*)	ab	\\x	\\xb
+replace	\\A(a*)	ba	\\x	\\xba
+replace	\\A(a*)	abb	\\x	\\xbb
+replace	\\A(a*)	aab	\\x	\\xb
+replace	\\A(a*)	abab	\\x	\\xbab
+replace	\\A(a*)	bbb	\\x	\\xbbb
+replace	\\A(a*)	aabb	\\x	\\xbb
+replace	\\A(a*)	\-	\\é	\\é
+replace	\\A(a*)	a	\\é	\\é
+replace	\\A(a*)	b	\\é	\\éb
+replace	\\A(a*)	ab	\\é	\\éb
+replace	\\A(a*)	ba	\\é	\\éba
+replace	\\A(a*)	abb	\\é	\\ébb
+replace	\\A(a*)	aab	\\é	\\éb
+replace	\\A(a*)	abab	\\é	\\ébab
+replace	\\A(a*)	bbb	\\é	\\ébbb
+replace	\\A(a*)	aabb	\\é	\\ébb
+replace	\\A(a*)	\-	x\\	x\\
+replace	\\A(a*)	a	x\\	x\\
+replace	\\A(a*)	b	x\\	x\\b
+replace	\\A(a*)	ab	x\\	x\\b
+replace	\\A(a*)	ba	x\\	x\\ba
+replace	\\A(a*)	abb	x\\	x\\bb
+replace	\\A(a*)	aab	x\\	x\\b
+replace	\\A(a*)	abab	x\\	x\\bab
+replace	\\A(a*)	bbb	x\\	x\\bbb
+replace	\\A(a*)	aabb	x\\	x\\bb
+match	(a*)\\Z	\-	0,0;0,0
+match	(a*)\\Z	a	0,1;0,1
+match	(a*)\\Z	b	1,1;1,1
+match	(a*)\\Z	ab	2,2;2,2
+match	(a*)\\Z	ba	1,2;1,2
+match	(a*)\\Z	abb	3,3;3,3
+match	(a*)\\Z	aab	3,3;3,3
+match	(a*)\\Z	abab	4,4;4,4
+match	(a*)\\Z	bbb	3,3;3,3
+match	(a*)\\Z	aabb	4,4;4,4
+replace	(a*)\\Z	\-	\\1	\-
+replace	(a*)\\Z	a	\\1	a
+replace	(a*)\\Z	b	\\1	b
+replace	(a*)\\Z	ab	\\1	ab
+replace	(a*)\\Z	ba	\\1	ba
+replace	(a*)\\Z	abb	\\1	abb
+replace	(a*)\\Z	aab	\\1	aab
+replace	(a*)\\Z	abab	\\1	abab
+replace	(a*)\\Z	bbb	\\1	bbb
+replace	(a*)\\Z	aabb	\\1	aabb
+replace	(a*)\\Z	\-	\\2\\1	\-
+replace	(a*)\\Z	a	\\2\\1	a
+replace	(a*)\\Z	b	\\2\\1	b
+replace	(a*)\\Z	ab	\\2\\1	ab
+replace	(a*)\\Z	ba	\\2\\1	ba
+replace	(a*)\\Z	abb	\\2\\1	abb
+replace	(a*)\\Z	aab	\\2\\1	aab
+replace	(a*)\\Z	abab	\\2\\1	abab
+replace	(a*)\\Z	bbb	\\2\\1	bbb
+replace	(a*)\\Z	aabb	\\2\\1	aabb
+replace	(a*)\\Z	\-	[\\&]	[]
+replace	(a*)\\Z	a	[\\&]	[a]
+replace	(a*)\\Z	b	[\\&]	b[]
+replace	(a*)\\Z	ab	[\\&]	ab[]
+replace	(a*)\\Z	ba	[\\&]	b[a]
+replace	(a*)\\Z	abb	[\\&]	abb[]
+replace	(a*)\\Z	aab	[\\&]	aab[]
+replace	(a*)\\Z	abab	[\\&]	abab[]
+replace	(a*)\\Z	bbb	[\\&]	bbb[]
+replace	(a*)\\Z	aabb	[\\&]	aabb[]
+replace	(a*)\\Z	\-	\\&\\&	\-
+replace	(a*)\\Z	a	\\&\\&	aa
+replace	(a*)\\Z	b	\\&\\&	b
+replace	(a*)\\Z	ab	\\&\\&	ab
+replace	(a*)\\Z	ba	\\&\\&	baa
+replace	(a*)\\Z	abb	\\&\\&	abb
+replace	(a*)\\Z	aab	\\&\\&	aab
+replace	(a*)\\Z	abab	\\&\\&	abab
+replace	(a*)\\Z	bbb	\\&\\&	bbb
+replace	(a*)\\Z	aabb	\\&\\&	aabb
+replace	(a*)\\Z	\-	\\\\	\\
+replace	(a*)\\Z	a	\\\\	\\
+replace	(a*)\\Z	b	\\\\	b\\
+replace	(a*)\\Z	ab	\\\\	ab\\
+replace	(a*)\\Z	ba	\\\\	b\\
+replace	(a*)\\Z	abb	\\\\	abb\\
+replace	(a*)\\Z	aab	\\\\	aab\\
+replace	(a*)\\Z	abab	\\\\	abab\\
+replace	(a*)\\Z	bbb	\\\\	bbb\\
+replace	(a*)\\Z	aabb	\\\\	aabb\\
+replace	(a*)\\Z	\-	\\\\1	\\1
+replace	(a*)\\Z	a	\\\\1	\\1
+replace	(a*)\\Z	b	\\\\1	b\\1
+replace	(a*)\\Z	ab	\\\\1	ab\\1
+replace	(a*)\\Z	ba	\\\\1	b\\1
+replace	(a*)\\Z	abb	\\\\1	abb\\1
+replace	(a*)\\Z	aab	\\\\1	aab\\1
+replace	(a*)\\Z	abab	\\\\1	abab\\1
+replace	(a*)\\Z	bbb	\\\\1	bbb\\1
+replace	(a*)\\Z	aabb	\\\\1	aabb\\1
+replace	(a*)\\Z	\-	\\0	\\0
+replace	(a*)\\Z	a	\\0	\\0
+replace	(a*)\\Z	b	\\0	b\\0
+replace	(a*)\\Z	ab	\\0	ab\\0
+replace	(a*)\\Z	ba	\\0	b\\0
+replace	(a*)\\Z	abb	\\0	abb\\0
+replace	(a*)\\Z	aab	\\0	aab\\0
+replace	(a*)\\Z	abab	\\0	abab\\0
+replace	(a*)\\Z	bbb	\\0	bbb\\0
+replace	(a*)\\Z	aabb	\\0	aabb\\0
+replace	(a*)\\Z	\-	\\9	\-
+replace	(a*)\\Z	a	\\9	\-
+replace	(a*)\\Z	b	\\9	b
+replace	(a*)\\Z	ab	\\9	ab
+replace	(a*)\\Z	ba	\\9	b
+replace	(a*)\\Z	abb	\\9	abb
+replace	(a*)\\Z	aab	\\9	aab
+replace	(a*)\\Z	abab	\\9	abab
+replace	(a*)\\Z	bbb	\\9	bbb
+replace	(a*)\\Z	aabb	\\9	aabb
+replace	(a*)\\Z	\-	\\10	0
+replace	(a*)\\Z	a	\\10	a0
+replace	(a*)\\Z	b	\\10	b0
+replace	(a*)\\Z	ab	\\10	ab0
+replace	(a*)\\Z	ba	\\10	ba0
+replace	(a*)\\Z	abb	\\10	abb0
+replace	(a*)\\Z	aab	\\10	aab0
+replace	(a*)\\Z	abab	\\10	abab0
+replace	(a*)\\Z	bbb	\\10	bbb0
+replace	(a*)\\Z	aabb	\\10	aabb0
+replace	(a*)\\Z	\-	\\x	\\x
+replace	(a*)\\Z	a	\\x	\\x
+replace	(a*)\\Z	b	\\x	b\\x
+replace	(a*)\\Z	ab	\\x	ab\\x
+replace	(a*)\\Z	ba	\\x	b\\x
+replace	(a*)\\Z	abb	\\x	abb\\x
+replace	(a*)\\Z	aab	\\x	aab\\x
+replace	(a*)\\Z	abab	\\x	abab\\x
+replace	(a*)\\Z	bbb	\\x	bbb\\x
+replace	(a*)\\Z	aabb	\\x	aabb\\x
+replace	(a*)\\Z	\-	\\é	\\é
+replace	(a*)\\Z	a	\\é	\\é
+replace	(a*)\\Z	b	\\é	b\\é
+replace	(a*)\\Z	ab	\\é	ab\\é
+replace	(a*)\\Z	ba	\\é	b\\é
+replace	(a*)\\Z	abb	\\é	abb\\é
+replace	(a*)\\Z	aab	\\é	aab\\é
+replace	(a*)\\Z	abab	\\é	abab\\é
+replace	(a*)\\Z	bbb	\\é	bbb\\é
+replace	(a*)\\Z	aabb	\\é	aabb\\é
+replace	(a*)\\Z	\-	x\\	x\\
+replace	(a*)\\Z	a	x\\	x\\
+replace	(a*)\\Z	b	x\\	bx\\
+replace	(a*)\\Z	ab	x\\	abx\\
+replace	(a*)\\Z	ba	x\\	bx\\
+replace	(a*)\\Z	abb	x\\	abbx\\
+replace	(a*)\\Z	aab	x\\	aabx\\
+replace	(a*)\\Z	abab	x\\	ababx\\
+replace	(a*)\\Z	bbb	x\\	bbbx\\
+replace	(a*)\\Z	aabb	x\\	aabbx\\
+match	\\A|b\\Z	\-	0,0
+match	\\A|b\\Z	a	0,0
+match	\\A|b\\Z	b	0,1
+match	\\A|b\\Z	ab	0,0
+match	\\A|b\\Z	ba	0,0
+match	\\A|b\\Z	abb	0,0
+match	\\A|b\\Z	aab	0,0
+match	\\A|b\\Z	abab	0,0
+match	\\A|b\\Z	bbb	0,0
+match	\\A|b\\Z	aabb	0,0
+replace	\\A|b\\Z	\-	\\1	\-
+replace	\\A|b\\Z	a	\\1	a
+replace	\\A|b\\Z	b	\\1	\-
+replace	\\A|b\\Z	ab	\\1	ab
+replace	\\A|b\\Z	ba	\\1	ba
+replace	\\A|b\\Z	abb	\\1	abb
+replace	\\A|b\\Z	aab	\\1	aab
+replace	\\A|b\\Z	abab	\\1	abab
+replace	\\A|b\\Z	bbb	\\1	bbb
+replace	\\A|b\\Z	aabb	\\1	aabb
+replace	\\A|b\\Z	\-	\\2\\1	\-
+replace	\\A|b\\Z	a	\\2\\1	a
+replace	\\A|b\\Z	b	\\2\\1	\-
+replace	\\A|b\\Z	ab	\\2\\1	ab
+replace	\\A|b\\Z	ba	\\2\\1	ba
+replace	\\A|b\\Z	abb	\\2\\1	abb
+replace	\\A|b\\Z	aab	\\2\\1	aab
+replace	\\A|b\\Z	abab	\\2\\1	abab
+replace	\\A|b\\Z	bbb	\\2\\1	bbb
+replace	\\A|b\\Z	aabb	\\2\\1	aabb
+replace	\\A|b\\Z	\-	[\\&]	[]
+replace	\\A|b\\Z	a	[\\&]	[]a
+replace	\\A|b\\Z	b	[\\&]	[b]
+replace	\\A|b\\Z	ab	[\\&]	[]ab
+replace	\\A|b\\Z	ba	[\\&]	[]ba
+replace	\\A|b\\Z	abb	[\\&]	[]abb
+replace	\\A|b\\Z	aab	[\\&]	[]aab
+replace	\\A|b\\Z	abab	[\\&]	[]abab
+replace	\\A|b\\Z	bbb	[\\&]	[]bbb
+replace	\\A|b\\Z	aabb	[\\&]	[]aabb
+replace	\\A|b\\Z	\-	\\&\\&	\-
+replace	\\A|b\\Z	a	\\&\\&	a
+replace	\\A|b\\Z	b	\\&\\&	bb
+replace	\\A|b\\Z	ab	\\&\\&	ab
+replace	\\A|b\\Z	ba	\\&\\&	ba
+replace	\\A|b\\Z	abb	\\&\\&	abb
+replace	\\A|b\\Z	aab	\\&\\&	aab
+replace	\\A|b\\Z	abab	\\&\\&	abab
+replace	\\A|b\\Z	bbb	\\&\\&	bbb
+replace	\\A|b\\Z	aabb	\\&\\&	aabb
+replace	\\A|b\\Z	\-	\\\\	\\
+replace	\\A|b\\Z	a	\\\\	\\a
+replace	\\A|b\\Z	b	\\\\	\\
+replace	\\A|b\\Z	ab	\\\\	\\ab
+replace	\\A|b\\Z	ba	\\\\	\\ba
+replace	\\A|b\\Z	abb	\\\\	\\abb
+replace	\\A|b\\Z	aab	\\\\	\\aab
+replace	\\A|b\\Z	abab	\\\\	\\abab
+replace	\\A|b\\Z	bbb	\\\\	\\bbb
+replace	\\A|b\\Z	aabb	\\\\	\\aabb
+replace	\\A|b\\Z	\-	\\\\1	\\1
+replace	\\A|b\\Z	a	\\\\1	\\1a
+replace	\\A|b\\Z	b	\\\\1	\\1
+replace	\\A|b\\Z	ab	\\\\1	\\1ab
+replace	\\A|b\\Z	ba	\\\\1	\\1ba
+replace	\\A|b\\Z	abb	\\\\1	\\1abb
+replace	\\A|b\\Z	aab	\\\\1	\\1aab
+replace	\\A|b\\Z	abab	\\\\1	\\1abab
+replace	\\A|b\\Z	bbb	\\\\1	\\1bbb
+replace	\\A|b\\Z	aabb	\\\\1	\\1aabb
+replace	\\A|b\\Z	\-	\\0	\\0
+replace	\\A|b\\Z	a	\\0	\\0a
+replace	\\A|b\\Z	b	\\0	\\0
+replace	\\A|b\\Z	ab	\\0	\\0ab
+replace	\\A|b\\Z	ba	\\0	\\0ba
+replace	\\A|b\\Z	abb	\\0	\\0abb
+replace	\\A|b\\Z	aab	\\0	\\0aab
+replace	\\A|b\\Z	abab	\\0	\\0abab
+replace	\\A|b\\Z	bbb	\\0	\\0bbb
+replace	\\A|b\\Z	aabb	\\0	\\0aabb
+replace	\\A|b\\Z	\-	\\9	\-
+replace	\\A|b\\Z	a	\\9	a
+replace	\\A|b\\Z	b	\\9	\-
+replace	\\A|b\\Z	ab	\\9	ab
+replace	\\A|b\\Z	ba	\\9	ba
+replace	\\A|b\\Z	abb	\\9	abb
+replace	\\A|b\\Z	aab	\\9	aab
+replace	\\A|b\\Z	abab	\\9	abab
+replace	\\A|b\\Z	bbb	\\9	bbb
+replace	\\A|b\\Z	aabb	\\9	aabb
+replace	\\A|b\\Z	\-	\\10	0
+replace	\\A|b\\Z	a	\\10	0a
+replace	\\A|b\\Z	b	\\10	0
+replace	\\A|b\\Z	ab	\\10	0ab
+replace	\\A|b\\Z	ba	\\10	0ba
+replace	\\A|b\\Z	abb	\\10	0abb
+replace	\\A|b\\Z	aab	\\10	0aab
+replace	\\A|b\\Z	abab	\\10	0abab
+replace	\\A|b\\Z	bbb	\\10	0bbb
+replace	\\A|b\\Z	aabb	\\10	0aabb
+replace	\\A|b\\Z	\-	\\x	\\x
+replace	\\A|b\\Z	a	\\x	\\xa
+replace	\\A|b\\Z	b	\\x	\\x
+replace	\\A|b\\Z	ab	\\x	\\xab
+replace	\\A|b\\Z	ba	\\x	\\xba
+replace	\\A|b\\Z	abb	\\x	\\xabb
+replace	\\A|b\\Z	aab	\\x	\\xaab
+replace	\\A|b\\Z	abab	\\x	\\xabab
+replace	\\A|b\\Z	bbb	\\x	\\xbbb
+replace	\\A|b\\Z	aabb	\\x	\\xaabb
+replace	\\A|b\\Z	\-	\\é	\\é
+replace	\\A|b\\Z	a	\\é	\\éa
+replace	\\A|b\\Z	b	\\é	\\é
+replace	\\A|b\\Z	ab	\\é	\\éab
+replace	\\A|b\\Z	ba	\\é	\\éba
+replace	\\A|b\\Z	abb	\\é	\\éabb
+replace	\\A|b\\Z	aab	\\é	\\éaab
+replace	\\A|b\\Z	abab	\\é	\\éabab
+replace	\\A|b\\Z	bbb	\\é	\\ébbb
+replace	\\A|b\\Z	aabb	\\é	\\éaabb
+replace	\\A|b\\Z	\-	x\\	x\\
+replace	\\A|b\\Z	a	x\\	x\\a
+replace	\\A|b\\Z	b	x\\	x\\
+replace	\\A|b\\Z	ab	x\\	x\\ab
+replace	\\A|b\\Z	ba	x\\	x\\ba
+replace	\\A|b\\Z	abb	x\\	x\\abb
+replace	\\A|b\\Z	aab	x\\	x\\aab
+replace	\\A|b\\Z	abab	x\\	x\\abab
+replace	\\A|b\\Z	bbb	x\\	x\\bbb
+replace	\\A|b\\Z	aabb	x\\	x\\aabb
+match	^\\A(a)$\\Z	a	0,1;0,1
+match	^\\A(a)$\\Z	aa	-
+match	^\\A(a)$\\Z	\-	-
+replace	^\\A(a)$\\Z	a	\\1	a
+replace	^\\A(a)$\\Z	aa	\\1	aa
+replace	^\\A(a)$\\Z	\-	\\1	\-
+replace	^\\A(a)$\\Z	a	\\2\\1	a
+replace	^\\A(a)$\\Z	aa	\\2\\1	aa
+replace	^\\A(a)$\\Z	\-	\\2\\1	\-
+replace	^\\A(a)$\\Z	a	[\\&]	[a]
+replace	^\\A(a)$\\Z	aa	[\\&]	aa
+replace	^\\A(a)$\\Z	\-	[\\&]	\-
+replace	^\\A(a)$\\Z	a	\\&\\&	aa
+replace	^\\A(a)$\\Z	aa	\\&\\&	aa
+replace	^\\A(a)$\\Z	\-	\\&\\&	\-
+replace	^\\A(a)$\\Z	a	\\\\	\\
+replace	^\\A(a)$\\Z	aa	\\\\	aa
+replace	^\\A(a)$\\Z	\-	\\\\	\-
+replace	^\\A(a)$\\Z	a	\\\\1	\\1
+replace	^\\A(a)$\\Z	aa	\\\\1	aa
+replace	^\\A(a)$\\Z	\-	\\\\1	\-
+replace	^\\A(a)$\\Z	a	\\0	\\0
+replace	^\\A(a)$\\Z	aa	\\0	aa
+replace	^\\A(a)$\\Z	\-	\\0	\-
+replace	^\\A(a)$\\Z	a	\\9	\-
+replace	^\\A(a)$\\Z	aa	\\9	aa
+replace	^\\A(a)$\\Z	\-	\\9	\-
+replace	^\\A(a)$\\Z	a	\\10	a0
+replace	^\\A(a)$\\Z	aa	\\10	aa
+replace	^\\A(a)$\\Z	\-	\\10	\-
+replace	^\\A(a)$\\Z	a	\\x	\\x
+replace	^\\A(a)$\\Z	aa	\\x	aa
+replace	^\\A(a)$\\Z	\-	\\x	\-
+replace	^\\A(a)$\\Z	a	\\é	\\é
+replace	^\\A(a)$\\Z	aa	\\é	aa
+replace	^\\A(a)$\\Z	\-	\\é	\-
+replace	^\\A(a)$\\Z	a	x\\	x\\
+replace	^\\A(a)$\\Z	aa	x\\	aa
+replace	^\\A(a)$\\Z	\-	x\\	\-
+match	(^|a)(b?)	ab	0,2;0,1;1,2
+match	(^|a)(b?)	b	0,1;0,0;0,1
+match	(^|a)(b?)	aab	0,1;0,1;1,1
+replace	(^|a)(b?)	ab	\\1	a
+replace	(^|a)(b?)	b	\\1	\-
+replace	(^|a)(b?)	aab	\\1	aab
+replace	(^|a)(b?)	ab	\\2\\1	ba
+replace	(^|a)(b?)	b	\\2\\1	b
+replace	(^|a)(b?)	aab	\\2\\1	aab
+replace	(^|a)(b?)	ab	[\\&]	[ab]
+replace	(^|a)(b?)	b	[\\&]	[b]
+replace	(^|a)(b?)	aab	[\\&]	[a]ab
+replace	(^|a)(b?)	ab	\\&\\&	abab
+replace	(^|a)(b?)	b	\\&\\&	bb
+replace	(^|a)(b?)	aab	\\&\\&	aaab
+replace	(^|a)(b?)	ab	\\\\	\\
+replace	(^|a)(b?)	b	\\\\	\\
+replace	(^|a)(b?)	aab	\\\\	\\ab
+replace	(^|a)(b?)	ab	\\\\1	\\1
+replace	(^|a)(b?)	b	\\\\1	\\1
+replace	(^|a)(b?)	aab	\\\\1	\\1ab
+replace	(^|a)(b?)	ab	\\0	\\0
+replace	(^|a)(b?)	b	\\0	\\0
+replace	(^|a)(b?)	aab	\\0	\\0ab
+replace	(^|a)(b?)	ab	\\9	\-
+replace	(^|a)(b?)	b	\\9	\-
+replace	(^|a)(b?)	aab	\\9	ab
+replace	(^|a)(b?)	ab	\\10	a0
+replace	(^|a)(b?)	b	\\10	0
+replace	(^|a)(b?)	aab	\\10	a0ab
+replace	(^|a)(b?)	ab	\\x	\\x
+replace	(^|a)(b?)	b	\\x	\\x
+replace	(^|a)(b?)	aab	\\x	\\xab
+replace	(^|a)(b?)	ab	\\é	\\é
+replace	(^|a)(b?)	b	\\é	\\é
+replace	(^|a)(b?)	aab	\\é	\\éab
+replace	(^|a)(b?)	ab	x\\	x\\
+replace	(^|a)(b?)	b	x\\	x\\
+replace	(^|a)(b?)	aab	x\\	x\\ab
+match	(a|^)b	xab	1,3;1,2
+match	(a|^)b	b	0,1;0,0
+match	(a|^)b	ab	0,2;0,1
+replace	(a|^)b	xab	\\1	xa
+replace	(a|^)b	b	\\1	\-
+replace	(a|^)b	ab	\\1	a
+replace	(a|^)b	xab	\\2\\1	xa
+replace	(a|^)b	b	\\2\\1	\-
+replace	(a|^)b	ab	\\2\\1	a
+replace	(a|^)b	xab	[\\&]	x[ab]
+replace	(a|^)b	b	[\\&]	[b]
+replace	(a|^)b	ab	[\\&]	[ab]
+replace	(a|^)b	xab	\\&\\&	xabab
+replace	(a|^)b	b	\\&\\&	bb
+replace	(a|^)b	ab	\\&\\&	abab
+replace	(a|^)b	xab	\\\\	x\\
+replace	(a|^)b	b	\\\\	\\
+replace	(a|^)b	ab	\\\\	\\
+replace	(a|^)b	xab	\\\\1	x\\1
+replace	(a|^)b	b	\\\\1	\\1
+replace	(a|^)b	ab	\\\\1	\\1
+replace	(a|^)b	xab	\\0	x\\0
+replace	(a|^)b	b	\\0	\\0
+replace	(a|^)b	ab	\\0	\\0
+replace	(a|^)b	xab	\\9	x
+replace	(a|^)b	b	\\9	\-
+replace	(a|^)b	ab	\\9	\-
+replace	(a|^)b	xab	\\10	xa0
+replace	(a|^)b	b	\\10	0
+replace	(a|^)b	ab	\\10	a0
+replace	(a|^)b	xab	\\x	x\\x
+replace	(a|^)b	b	\\x	\\x
+replace	(a|^)b	ab	\\x	\\x
+replace	(a|^)b	xab	\\é	x\\é
+replace	(a|^)b	b	\\é	\\é
+replace	(a|^)b	ab	\\é	\\é
+replace	(a|^)b	xab	x\\	xx\\
+replace	(a|^)b	b	x\\	x\\
+replace	(a|^)b	ab	x\\	x\\
+match	(ab$c?|a)(b*)	abx	0,2;0,1;1,2
+match	(ab$c?|a)(b*)	ab	0,2;0,2;2,2
+match	(ab$c?|a)(b*)	abc	0,2;0,1;1,2
+match	(ab$c?|a)(b*)	abcb	0,2;0,1;1,2
+match	(ab$c?|a)(b*)	a	0,1;0,1;1,1
+replace	(ab$c?|a)(b*)	abx	\\1	ax
+replace	(ab$c?|a)(b*)	ab	\\1	ab
+replace	(ab$c?|a)(b*)	abc	\\1	ac
+replace	(ab$c?|a)(b*)	abcb	\\1	acb
+replace	(ab$c?|a)(b*)	a	\\1	a
+replace	(ab$c?|a)(b*)	abx	\\2\\1	bax
+replace	(ab$c?|a)(b*)	ab	\\2\\1	ab
+replace	(ab$c?|a)(b*)	abc	\\2\\1	bac
+replace	(ab$c?|a)(b*)	abcb	\\2\\1	bacb
+replace	(ab$c?|a)(b*)	a	\\2\\1	a
+replace	(ab$c?|a)(b*)	abx	[\\&]	[ab]x
+replace	(ab$c?|a)(b*)	ab	[\\&]	[ab]
+replace	(ab$c?|a)(b*)	abc	[\\&]	[ab]c
+replace	(ab$c?|a)(b*)	abcb	[\\&]	[ab]cb
+replace	(ab$c?|a)(b*)	a	[\\&]	[a]
+replace	(ab$c?|a)(b*)	abx	\\&\\&	ababx
+replace	(ab$c?|a)(b*)	ab	\\&\\&	abab
+replace	(ab$c?|a)(b*)	abc	\\&\\&	ababc
+replace	(ab$c?|a)(b*)	abcb	\\&\\&	ababcb
+replace	(ab$c?|a)(b*)	a	\\&\\&	aa
+replace	(ab$c?|a)(b*)	abx	\\\\	\\x
+replace	(ab$c?|a)(b*)	ab	\\\\	\\
+replace	(ab$c?|a)(b*)	abc	\\\\	\\c
+replace	(ab$c?|a)(b*)	abcb	\\\\	\\cb
+replace	(ab$c?|a)(b*)	a	\\\\	\\
+replace	(ab$c?|a)(b*)	abx	\\\\1	\\1x
+replace	(ab$c?|a)(b*)	ab	\\\\1	\\1
+replace	(ab$c?|a)(b*)	abc	\\\\1	\\1c
+replace	(ab$c?|a)(b*)	abcb	\\\\1	\\1cb
+replace	(ab$c?|a)(b*)	a	\\\\1	\\1
+replace	(ab$c?|a)(b*)	abx	\\0	\\0x
+replace	(ab$c?|a)(b*)	ab	\\0	\\0
+replace	(ab$c?|a)(b*)	abc	\\0	\\0c
+replace	(ab$c?|a)(b*)	abcb	\\0	\\0cb
+replace	(ab$c?|a)(b*)	a	\\0	\\0
+replace	(ab$c?|a)(b*)	abx	\\9	x
+replace	(ab$c?|a)(b*)	ab	\\9	\-
+replace	(ab$c?|a)(b*)	abc	\\9	c
+replace	(ab$c?|a)(b*)	abcb	\\9	cb
+replace	(ab$c?|a)(b*)	a	\\9	\-
+replace	(ab$c?|a)(b*)	abx	\\10	a0x
+replace	(ab$c?|a)(b*)	ab	\\10	ab0
+replace	(ab$c?|a)(b*)	abc	\\10	a0c
+replace	(ab$c?|a)(b*)	abcb	\\10	a0cb
+replace	(ab$c?|a)(b*)	a	\\10	a0
+replace	(ab$c?|a)(b*)	abx	\\x	\\xx
+replace	(ab$c?|a)(b*)	ab	\\x	\\x
+replace	(ab$c?|a)(b*)	abc	\\x	\\xc
+replace	(ab$c?|a)(b*)	abcb	\\x	\\xcb
+replace	(ab$c?|a)(b*)	a	\\x	\\x
+replace	(ab$c?|a)(b*)	abx	\\é	\\éx
+replace	(ab$c?|a)(b*)	ab	\\é	\\é
+replace	(ab$c?|a)(b*)	abc	\\é	\\éc
+replace	(ab$c?|a)(b*)	abcb	\\é	\\écb
+replace	(ab$c?|a)(b*)	a	\\é	\\é
+replace	(ab$c?|a)(b*)	abx	x\\	x\\x
+replace	(ab$c?|a)(b*)	ab	x\\	x\\
+replace	(ab$c?|a)(b*)	abc	x\\	x\\c
+replace	(ab$c?|a)(b*)	abcb	x\\	x\\cb
+replace	(ab$c?|a)(b*)	a	x\\	x\\
+match	(?:^a)*b	ab	0,2
+match	(?:^a)*b	aab	2,3
+match	(?:^a)*b	b	0,1
+match	(?:^a)*b	xab	2,3
+replace	(?:^a)*b	ab	\\1	\-
+replace	(?:^a)*b	aab	\\1	aa
+replace	(?:^a)*b	b	\\1	\-
+replace	(?:^a)*b	xab	\\1	xa
+replace	(?:^a)*b	ab	\\2\\1	\-
+replace	(?:^a)*b	aab	\\2\\1	aa
+replace	(?:^a)*b	b	\\2\\1	\-
+replace	(?:^a)*b	xab	\\2\\1	xa
+replace	(?:^a)*b	ab	[\\&]	[ab]
+replace	(?:^a)*b	aab	[\\&]	aa[b]
+replace	(?:^a)*b	b	[\\&]	[b]
+replace	(?:^a)*b	xab	[\\&]	xa[b]
+replace	(?:^a)*b	ab	\\&\\&	abab
+replace	(?:^a)*b	aab	\\&\\&	aabb
+replace	(?:^a)*b	b	\\&\\&	bb
+replace	(?:^a)*b	xab	\\&\\&	xabb
+replace	(?:^a)*b	ab	\\\\	\\
+replace	(?:^a)*b	aab	\\\\	aa\\
+replace	(?:^a)*b	b	\\\\	\\
+replace	(?:^a)*b	xab	\\\\	xa\\
+replace	(?:^a)*b	ab	\\\\1	\\1
+replace	(?:^a)*b	aab	\\\\1	aa\\1
+replace	(?:^a)*b	b	\\\\1	\\1
+replace	(?:^a)*b	xab	\\\\1	xa\\1
+replace	(?:^a)*b	ab	\\0	\\0
+replace	(?:^a)*b	aab	\\0	aa\\0
+replace	(?:^a)*b	b	\\0	\\0
+replace	(?:^a)*b	xab	\\0	xa\\0
+replace	(?:^a)*b	ab	\\9	\-
+replace	(?:^a)*b	aab	\\9	aa
+replace	(?:^a)*b	b	\\9	\-
+replace	(?:^a)*b	xab	\\9	xa
+replace	(?:^a)*b	ab	\\10	0
+replace	(?:^a)*b	aab	\\10	aa0
+replace	(?:^a)*b	b	\\10	0
+replace	(?:^a)*b	xab	\\10	xa0
+replace	(?:^a)*b	ab	\\x	\\x
+replace	(?:^a)*b	aab	\\x	aa\\x
+replace	(?:^a)*b	b	\\x	\\x
+replace	(?:^a)*b	xab	\\x	xa\\x
+replace	(?:^a)*b	ab	\\é	\\é
+replace	(?:^a)*b	aab	\\é	aa\\é
+replace	(?:^a)*b	b	\\é	\\é
+replace	(?:^a)*b	xab	\\é	xa\\é
+replace	(?:^a)*b	ab	x\\	x\\
+replace	(?:^a)*b	aab	x\\	aax\\
+replace	(?:^a)*b	b	x\\	x\\
+replace	(?:^a)*b	xab	x\\	xax\\
+match	x(?:$|y)+	x	0,1
+match	x(?:$|y)+	xy	0,2
+match	x(?:$|y)+	xyy	0,3
+match	x(?:$|y)+	xa	-
+replace	x(?:$|y)+	x	\\1	\-
+replace	x(?:$|y)+	xy	\\1	\-
+replace	x(?:$|y)+	xyy	\\1	\-
+replace	x(?:$|y)+	xa	\\1	xa
+replace	x(?:$|y)+	x	\\2\\1	\-
+replace	x(?:$|y)+	xy	\\2\\1	\-
+replace	x(?:$|y)+	xyy	\\2\\1	\-
+replace	x(?:$|y)+	xa	\\2\\1	xa
+replace	x(?:$|y)+	x	[\\&]	[x]
+replace	x(?:$|y)+	xy	[\\&]	[xy]
+replace	x(?:$|y)+	xyy	[\\&]	[xyy]
+replace	x(?:$|y)+	xa	[\\&]	xa
+replace	x(?:$|y)+	x	\\&\\&	xx
+replace	x(?:$|y)+	xy	\\&\\&	xyxy
+replace	x(?:$|y)+	xyy	\\&\\&	xyyxyy
+replace	x(?:$|y)+	xa	\\&\\&	xa
+replace	x(?:$|y)+	x	\\\\	\\
+replace	x(?:$|y)+	xy	\\\\	\\
+replace	x(?:$|y)+	xyy	\\\\	\\
+replace	x(?:$|y)+	xa	\\\\	xa
+replace	x(?:$|y)+	x	\\\\1	\\1
+replace	x(?:$|y)+	xy	\\\\1	\\1
+replace	x(?:$|y)+	xyy	\\\\1	\\1
+replace	x(?:$|y)+	xa	\\\\1	xa
+replace	x(?:$|y)+	x	\\0	\\0
+replace	x(?:$|y)+	xy	\\0	\\0
+replace	x(?:$|y)+	xyy	\\0	\\0
+replace	x(?:$|y)+	xa	\\0	xa
+replace	x(?:$|y)+	x	\\9	\-
+replace	x(?:$|y)+	xy	\\9	\-
+replace	x(?:$|y)+	xyy	\\9	\-
+replace	x(?:$|y)+	xa	\\9	xa
+replace	x(?:$|y)+	x	\\10	0
+replace	x(?:$|y)+	xy	\\10	0
+replace	x(?:$|y)+	xyy	\\10	0
+replace	x(?:$|y)+	xa	\\10	xa
+replace	x(?:$|y)+	x	\\x	\\x
+replace	x(?:$|y)+	xy	\\x	\\x
+replace	x(?:$|y)+	xyy	\\x	\\x
+replace	x(?:$|y)+	xa	\\x	xa
+replace	x(?:$|y)+	x	\\é	\\é
+replace	x(?:$|y)+	xy	\\é	\\é
+replace	x(?:$|y)+	xyy	\\é	\\é
+replace	x(?:$|y)+	xa	\\é	xa
+replace	x(?:$|y)+	x	x\\	x\\
+replace	x(?:$|y)+	xy	x\\	x\\
+replace	x(?:$|y)+	xyy	x\\	x\\
+replace	x(?:$|y)+	xa	x\\	xa
 test	^https?://(www\\.)?([^/]+)/	http://www.ex.com/a	0,18
 test	^https?://(www\\.)?([^/]+)/	https://ex.com/	0,15
 test	^https?://(www\\.)?([^/]+)/	http://www./x	0,12
@@ -4345,6 +5905,10 @@ test	(a)*	aab	0,2
 test	(a)*	abab	0,1
 test	(a)*	bbb	0,0
 test	(a)*	aabb	0,2
+test	(^)+x	x	0,1
+test	(^)+x	ax	-
+test	(^)+x	xx	0,1
+test	(^)+x	\-	-
 test	(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	-
 test	(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	0,40
 test	(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)	baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	1,41
@@ -4384,6 +5948,30 @@ replace-every	(.)(.?)	é€😀	2	<\\1>	é<€>
 replace-every	(.)(.?)	é€😀	3	<\\1>	é€<😀>
 replace-every	(.)(.?)	é€😀	4	<\\1>	é€😀
 replace-every	(.)(.?)	é€😀	5	<\\1>	é€😀
+replace-every	(.)(.?)	aé€😀b	1	\-	\-
+replace-every	(.)(.?)	aé€😀b	2	\-	a
+replace-every	(.)(.?)	aé€😀b	3	\-	aé
+replace-every	(.)(.?)	aé€😀b	4	\-	aé€
+replace-every	(.)(.?)	aé€😀b	5	\-	aé€😀
+replace-every	(.)(.?)	aé€😀b	6	\-	aé€😀b
+replace-every	(.)(.?)	aé€😀b	7	\-	aé€😀b
+replace-every	(.)(.?)	é€😀	1	\-	\-
+replace-every	(.)(.?)	é€😀	2	\-	é
+replace-every	(.)(.?)	é€😀	3	\-	é€
+replace-every	(.)(.?)	é€😀	4	\-	é€😀
+replace-every	(.)(.?)	é€😀	5	\-	é€😀
+replace-every	(.)(.?)	aé€😀b	1	;	;;;
+replace-every	(.)(.?)	aé€😀b	2	;	a;;
+replace-every	(.)(.?)	aé€😀b	3	;	aé;;
+replace-every	(.)(.?)	aé€😀b	4	;	aé€;
+replace-every	(.)(.?)	aé€😀b	5	;	aé€😀;
+replace-every	(.)(.?)	aé€😀b	6	;	aé€😀b
+replace-every	(.)(.?)	aé€😀b	7	;	aé€😀b
+replace-every	(.)(.?)	é€😀	1	;	;;
+replace-every	(.)(.?)	é€😀	2	;	é;
+replace-every	(.)(.?)	é€😀	3	;	é€;
+replace-every	(.)(.?)	é€😀	4	;	é€😀
+replace-every	(.)(.?)	é€😀	5	;	é€😀
 every	([^a]+)	aé€a😀b	1	1,6;1,6 7,12;7,12
 every	([^a]+)	aé€a😀b	2	1,6;1,6 7,12;7,12
 every	([^a]+)	aé€a😀b	3	3,6;3,6 7,12;7,12
@@ -4408,6 +5996,22 @@ replace-every	([^a]+)	aé€a😀b	5	<\\1>	aé€a<😀b>
 replace-every	([^a]+)	aé€a😀b	6	<\\1>	aé€a😀<b>
 replace-every	([^a]+)	aé€a😀b	7	<\\1>	aé€a😀b
 replace-every	([^a]+)	aé€a😀b	8	<\\1>	aé€a😀b
+replace-every	([^a]+)	aé€a😀b	1	\-	aa
+replace-every	([^a]+)	aé€a😀b	2	\-	aa
+replace-every	([^a]+)	aé€a😀b	3	\-	aéa
+replace-every	([^a]+)	aé€a😀b	4	\-	aé€a
+replace-every	([^a]+)	aé€a😀b	5	\-	aé€a
+replace-every	([^a]+)	aé€a😀b	6	\-	aé€a😀
+replace-every	([^a]+)	aé€a😀b	7	\-	aé€a😀b
+replace-every	([^a]+)	aé€a😀b	8	\-	aé€a😀b
+replace-every	([^a]+)	aé€a😀b	1	;	a;a;
+replace-every	([^a]+)	aé€a😀b	2	;	a;a;
+replace-every	([^a]+)	aé€a😀b	3	;	aé;a;
+replace-every	([^a]+)	aé€a😀b	4	;	aé€a;
+replace-every	([^a]+)	aé€a😀b	5	;	aé€a;
+replace-every	([^a]+)	aé€a😀b	6	;	aé€a😀;
+replace-every	([^a]+)	aé€a😀b	7	;	aé€a😀b
+replace-every	([^a]+)	aé€a😀b	8	;	aé€a😀b
 every	(b*)	é€😀	1	0,0;0,0 2,2;2,2 5,5;5,5 9,9;9,9
 every	(b*)	é€😀	2	2,2;2,2 5,5;5,5 9,9;9,9
 every	(b*)	é€😀	3	5,5;5,5 9,9;9,9
@@ -4444,6 +6048,30 @@ replace-every	(b*)	aéb	4	<\\1>	aéb<>
 replace-every	(b*)	aéb	5	<\\1>	aéb
 replace-every	(b*)	\-	1	<\\1>	<>
 replace-every	(b*)	\-	2	<\\1>	\-
+replace-every	(b*)	é€😀	1	\-	é€😀
+replace-every	(b*)	é€😀	2	\-	é€😀
+replace-every	(b*)	é€😀	3	\-	é€😀
+replace-every	(b*)	é€😀	4	\-	é€😀
+replace-every	(b*)	é€😀	5	\-	é€😀
+replace-every	(b*)	aéb	1	\-	aé
+replace-every	(b*)	aéb	2	\-	aé
+replace-every	(b*)	aéb	3	\-	aé
+replace-every	(b*)	aéb	4	\-	aéb
+replace-every	(b*)	aéb	5	\-	aéb
+replace-every	(b*)	\-	1	\-	\-
+replace-every	(b*)	\-	2	\-	\-
+replace-every	(b*)	é€😀	1	;	;é;€;😀;
+replace-every	(b*)	é€😀	2	;	é;€;😀;
+replace-every	(b*)	é€😀	3	;	é€;😀;
+replace-every	(b*)	é€😀	4	;	é€😀;
+replace-every	(b*)	é€😀	5	;	é€😀
+replace-every	(b*)	aéb	1	;	;a;é;;
+replace-every	(b*)	aéb	2	;	a;é;;
+replace-every	(b*)	aéb	3	;	aé;;
+replace-every	(b*)	aéb	4	;	aéb;
+replace-every	(b*)	aéb	5	;	aéb
+replace-every	(b*)	\-	1	;	;
+replace-every	(b*)	\-	2	;	\-
 every	(é*)	aéé€é	1	0,0;0,0 1,5;1,5 5,5;5,5 8,10;8,10 10,10;10,10
 every	(é*)	aéé€é	2	1,5;1,5 5,5;5,5 8,10;8,10 10,10;10,10
 every	(é*)	aéé€é	3	3,5;3,5 5,5;5,5 8,10;8,10 10,10;10,10
@@ -4474,6 +6102,26 @@ replace-every	(é*)	aéé€é	7	<\\1>	aéé€é
 replace-every	(é*)	é	1	<\\1>	<é><>
 replace-every	(é*)	é	2	<\\1>	é<>
 replace-every	(é*)	é	3	<\\1>	é
+replace-every	(é*)	aéé€é	1	\-	a€
+replace-every	(é*)	aéé€é	2	\-	a€
+replace-every	(é*)	aéé€é	3	\-	aé€
+replace-every	(é*)	aéé€é	4	\-	aéé€
+replace-every	(é*)	aéé€é	5	\-	aéé€
+replace-every	(é*)	aéé€é	6	\-	aéé€é
+replace-every	(é*)	aéé€é	7	\-	aéé€é
+replace-every	(é*)	é	1	\-	\-
+replace-every	(é*)	é	2	\-	é
+replace-every	(é*)	é	3	\-	é
+replace-every	(é*)	aéé€é	1	;	;a;;€;;
+replace-every	(é*)	aéé€é	2	;	a;;€;;
+replace-every	(é*)	aéé€é	3	;	aé;;€;;
+replace-every	(é*)	aéé€é	4	;	aéé;€;;
+replace-every	(é*)	aéé€é	5	;	aéé€;;
+replace-every	(é*)	aéé€é	6	;	aéé€é;
+replace-every	(é*)	aéé€é	7	;	aéé€é
+replace-every	(é*)	é	1	;	;;
+replace-every	(é*)	é	2	;	é;
+replace-every	(é*)	é	3	;	é
 every	^(a*)	aab	1	0,2;0,2
 every	^(a*)	aab	2	-
 every	^(a*)	aab	3	-
@@ -4510,6 +6158,30 @@ replace-every	^(a*)	baa	4	<\\1>	baa
 replace-every	^(a*)	baa	5	<\\1>	baa
 replace-every	^(a*)	\-	1	<\\1>	<>
 replace-every	^(a*)	\-	2	<\\1>	\-
+replace-every	^(a*)	aab	1	\-	b
+replace-every	^(a*)	aab	2	\-	aab
+replace-every	^(a*)	aab	3	\-	aab
+replace-every	^(a*)	aab	4	\-	aab
+replace-every	^(a*)	aab	5	\-	aab
+replace-every	^(a*)	baa	1	\-	baa
+replace-every	^(a*)	baa	2	\-	baa
+replace-every	^(a*)	baa	3	\-	baa
+replace-every	^(a*)	baa	4	\-	baa
+replace-every	^(a*)	baa	5	\-	baa
+replace-every	^(a*)	\-	1	\-	\-
+replace-every	^(a*)	\-	2	\-	\-
+replace-every	^(a*)	aab	1	;	;b
+replace-every	^(a*)	aab	2	;	aab
+replace-every	^(a*)	aab	3	;	aab
+replace-every	^(a*)	aab	4	;	aab
+replace-every	^(a*)	aab	5	;	aab
+replace-every	^(a*)	baa	1	;	;baa
+replace-every	^(a*)	baa	2	;	baa
+replace-every	^(a*)	baa	3	;	baa
+replace-every	^(a*)	baa	4	;	baa
+replace-every	^(a*)	baa	5	;	baa
+replace-every	^(a*)	\-	1	;	;
+replace-every	^(a*)	\-	2	;	\-
 every	(a*)$	aab	1	3,3;3,3
 every	(a*)$	aab	2	3,3;3,3
 every	(a*)$	aab	3	3,3;3,3
@@ -4555,6 +6227,36 @@ replace-every	(a*)$	aéa	2	<\\1>	aé<a><>
 replace-every	(a*)$	aéa	3	<\\1>	aé<a><>
 replace-every	(a*)$	aéa	4	<\\1>	aéa<>
 replace-every	(a*)$	aéa	5	<\\1>	aéa
+replace-every	(a*)$	aab	1	\-	aab
+replace-every	(a*)$	aab	2	\-	aab
+replace-every	(a*)$	aab	3	\-	aab
+replace-every	(a*)$	aab	4	\-	aab
+replace-every	(a*)$	aab	5	\-	aab
+replace-every	(a*)$	baa	1	\-	b
+replace-every	(a*)$	baa	2	\-	b
+replace-every	(a*)$	baa	3	\-	ba
+replace-every	(a*)$	baa	4	\-	baa
+replace-every	(a*)$	baa	5	\-	baa
+replace-every	(a*)$	aéa	1	\-	aé
+replace-every	(a*)$	aéa	2	\-	aé
+replace-every	(a*)$	aéa	3	\-	aé
+replace-every	(a*)$	aéa	4	\-	aéa
+replace-every	(a*)$	aéa	5	\-	aéa
+replace-every	(a*)$	aab	1	;	aab;
+replace-every	(a*)$	aab	2	;	aab;
+replace-every	(a*)$	aab	3	;	aab;
+replace-every	(a*)$	aab	4	;	aab;
+replace-every	(a*)$	aab	5	;	aab
+replace-every	(a*)$	baa	1	;	b;;
+replace-every	(a*)$	baa	2	;	b;;
+replace-every	(a*)$	baa	3	;	ba;;
+replace-every	(a*)$	baa	4	;	baa;
+replace-every	(a*)$	baa	5	;	baa
+replace-every	(a*)$	aéa	1	;	aé;;
+replace-every	(a*)$	aéa	2	;	aé;;
+replace-every	(a*)$	aéa	3	;	aé;;
+replace-every	(a*)$	aéa	4	;	aéa;
+replace-every	(a*)$	aéa	5	;	aéa
 every	^(a*)(b*)$	aab	1	0,3;0,2;2,3
 every	^(a*)(b*)$	aab	2	-
 every	^(a*)(b*)$	aab	3	-
@@ -4588,6 +6290,28 @@ replace-every	^(a*)(b*)$	ab	3	<\\1>	ab
 replace-every	^(a*)(b*)$	ab	4	<\\1>	ab
 replace-every	^(a*)(b*)$	\-	1	<\\1>	<>
 replace-every	^(a*)(b*)$	\-	2	<\\1>	\-
+replace-every	^(a*)(b*)$	aab	1	\-	\-
+replace-every	^(a*)(b*)$	aab	2	\-	aab
+replace-every	^(a*)(b*)$	aab	3	\-	aab
+replace-every	^(a*)(b*)$	aab	4	\-	aab
+replace-every	^(a*)(b*)$	aab	5	\-	aab
+replace-every	^(a*)(b*)$	ab	1	\-	\-
+replace-every	^(a*)(b*)$	ab	2	\-	ab
+replace-every	^(a*)(b*)$	ab	3	\-	ab
+replace-every	^(a*)(b*)$	ab	4	\-	ab
+replace-every	^(a*)(b*)$	\-	1	\-	\-
+replace-every	^(a*)(b*)$	\-	2	\-	\-
+replace-every	^(a*)(b*)$	aab	1	;	;
+replace-every	^(a*)(b*)$	aab	2	;	aab
+replace-every	^(a*)(b*)$	aab	3	;	aab
+replace-every	^(a*)(b*)$	aab	4	;	aab
+replace-every	^(a*)(b*)$	aab	5	;	aab
+replace-every	^(a*)(b*)$	ab	1	;	;
+replace-every	^(a*)(b*)$	ab	2	;	ab
+replace-every	^(a*)(b*)$	ab	3	;	ab
+replace-every	^(a*)(b*)$	ab	4	;	ab
+replace-every	^(a*)(b*)$	\-	1	;	;
+replace-every	^(a*)(b*)$	\-	2	;	\-
 every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	1	0,36;11,17
 every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	2	-
 every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	21	-
@@ -4606,6 +6330,18 @@ replace-every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.or
 replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	1	<\\1>	<ex.com>
 replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	2	<\\1>	https://ex.com/x\nhttp://www.пример.рф/y
 replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	18	<\\1>	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	1	\-	\-
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	2	\-	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	21	\-	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	1	\-	\-
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	2	\-	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	18	\-	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	1	;	;
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	2	;	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	http://www.ex.com/a https://ex.org/b	21	;	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	1	;	;
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	2	;	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://(?:www\\.)?([^/]+)/.*$	https://ex.com/x\nhttp://www.пример.рф/y	18	;	https://ex.com/x\nhttp://www.пример.рф/y
 every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	1	0,17;7,17
 every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	2	-
 every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	21	-
@@ -4624,6 +6360,18 @@ replace-every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	21	<\\1>	ht
 replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	1	<\\1>	<ex.com>/x\nhttp://www.пример.рф/y
 replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	2	<\\1>	https://ex.com/x\nhttp://www.пример.рф/y
 replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	18	<\\1>	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	1	\-	/a https://ex.org/b
+replace-every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	2	\-	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	21	\-	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	1	\-	/x\nhttp://www.пример.рф/y
+replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	2	\-	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	18	\-	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	1	;	;/a https://ex.org/b
+replace-every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	2	;	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://([^/]+)	http://www.ex.com/a https://ex.org/b	21	;	http://www.ex.com/a https://ex.org/b
+replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	1	;	;/x\nhttp://www.пример.рф/y
+replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	2	;	https://ex.com/x\nhttp://www.пример.рф/y
+replace-every	^https?://([^/]+)	https://ex.com/x\nhttp://www.пример.рф/y	18	;	https://ex.com/x\nhttp://www.пример.рф/y
 every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	1	0,18;11,17 20,35;28,34
 every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	2	20,35;28,34
 every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	21	20,35;28,34
@@ -4642,6 +6390,18 @@ replace-every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	
 replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	1	<\\1>	<ex.com>x\n<пример.рф>y
 replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	2	<\\1>	https://ex.com/x\n<пример.рф>y
 replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	18	<\\1>	https://ex.com/x\n<пример.рф>y
+replace-every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	1	\-	a b
+replace-every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	2	\-	http://www.ex.com/a b
+replace-every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	21	\-	http://www.ex.com/a b
+replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	1	\-	x\ny
+replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	2	\-	https://ex.com/x\ny
+replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	18	\-	https://ex.com/x\ny
+replace-every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	1	;	;a ;b
+replace-every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	2	;	http://www.ex.com/a ;b
+replace-every	https?://(?:www\\.)?([^/]+)/	http://www.ex.com/a https://ex.org/b	21	;	http://www.ex.com/a ;b
+replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	1	;	;x\n;y
+replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	2	;	https://ex.com/x\n;y
+replace-every	https?://(?:www\\.)?([^/]+)/	https://ex.com/x\nhttp://www.пример.рф/y	18	;	https://ex.com/x\n;y
 every	([0-9]+)	a1b22c333	1	1,2;1,2 3,5;3,5 6,9;6,9
 every	([0-9]+)	a1b22c333	2	1,2;1,2 3,5;3,5 6,9;6,9
 every	([0-9]+)	a1b22c333	3	3,5;3,5 6,9;6,9
@@ -4711,6 +6471,52 @@ replace-every	([0-9]+)	abc	2	<\\1>	abc
 replace-every	([0-9]+)	abc	3	<\\1>	abc
 replace-every	([0-9]+)	abc	4	<\\1>	abc
 replace-every	([0-9]+)	abc	5	<\\1>	abc
+replace-every	([0-9]+)	a1b22c333	1	\-	abc
+replace-every	([0-9]+)	a1b22c333	2	\-	abc
+replace-every	([0-9]+)	a1b22c333	3	\-	a1bc
+replace-every	([0-9]+)	a1b22c333	4	\-	a1bc
+replace-every	([0-9]+)	a1b22c333	5	\-	a1b2c
+replace-every	([0-9]+)	a1b22c333	6	\-	a1b22c
+replace-every	([0-9]+)	a1b22c333	7	\-	a1b22c
+replace-every	([0-9]+)	a1b22c333	8	\-	a1b22c3
+replace-every	([0-9]+)	a1b22c333	9	\-	a1b22c33
+replace-every	([0-9]+)	a1b22c333	10	\-	a1b22c333
+replace-every	([0-9]+)	a1b22c333	11	\-	a1b22c333
+replace-every	([0-9]+)	12ab3	1	\-	ab
+replace-every	([0-9]+)	12ab3	2	\-	1ab
+replace-every	([0-9]+)	12ab3	3	\-	12ab
+replace-every	([0-9]+)	12ab3	4	\-	12ab
+replace-every	([0-9]+)	12ab3	5	\-	12ab
+replace-every	([0-9]+)	12ab3	6	\-	12ab3
+replace-every	([0-9]+)	12ab3	7	\-	12ab3
+replace-every	([0-9]+)	abc	1	\-	abc
+replace-every	([0-9]+)	abc	2	\-	abc
+replace-every	([0-9]+)	abc	3	\-	abc
+replace-every	([0-9]+)	abc	4	\-	abc
+replace-every	([0-9]+)	abc	5	\-	abc
+replace-every	([0-9]+)	a1b22c333	1	;	a;b;c;
+replace-every	([0-9]+)	a1b22c333	2	;	a;b;c;
+replace-every	([0-9]+)	a1b22c333	3	;	a1b;c;
+replace-every	([0-9]+)	a1b22c333	4	;	a1b;c;
+replace-every	([0-9]+)	a1b22c333	5	;	a1b2;c;
+replace-every	([0-9]+)	a1b22c333	6	;	a1b22c;
+replace-every	([0-9]+)	a1b22c333	7	;	a1b22c;
+replace-every	([0-9]+)	a1b22c333	8	;	a1b22c3;
+replace-every	([0-9]+)	a1b22c333	9	;	a1b22c33;
+replace-every	([0-9]+)	a1b22c333	10	;	a1b22c333
+replace-every	([0-9]+)	a1b22c333	11	;	a1b22c333
+replace-every	([0-9]+)	12ab3	1	;	;ab;
+replace-every	([0-9]+)	12ab3	2	;	1;ab;
+replace-every	([0-9]+)	12ab3	3	;	12ab;
+replace-every	([0-9]+)	12ab3	4	;	12ab;
+replace-every	([0-9]+)	12ab3	5	;	12ab;
+replace-every	([0-9]+)	12ab3	6	;	12ab3
+replace-every	([0-9]+)	12ab3	7	;	12ab3
+replace-every	([0-9]+)	abc	1	;	abc
+replace-every	([0-9]+)	abc	2	;	abc
+replace-every	([0-9]+)	abc	3	;	abc
+replace-every	([0-9]+)	abc	4	;	abc
+replace-every	([0-9]+)	abc	5	;	abc
 every	[0-9]{1,3}	a1b22c333d4444	1	1,2 3,5 6,9 10,13 13,14
 every	[0-9]{1,3}	a1b22c333d4444	2	1,2 3,5 6,9 10,13 13,14
 every	[0-9]{1,3}	a1b22c333d4444	3	3,5 6,9 10,13 13,14
@@ -4786,6 +6592,56 @@ replace-every	[0-9]{1,3}	1234567	6	<\\1>	12345<>
 replace-every	[0-9]{1,3}	1234567	7	<\\1>	123456<>
 replace-every	[0-9]{1,3}	1234567	8	<\\1>	1234567
 replace-every	[0-9]{1,3}	1234567	9	<\\1>	1234567
+replace-every	[0-9]{1,3}	a1b22c333d4444	1	\-	abcd
+replace-every	[0-9]{1,3}	a1b22c333d4444	2	\-	abcd
+replace-every	[0-9]{1,3}	a1b22c333d4444	3	\-	a1bcd
+replace-every	[0-9]{1,3}	a1b22c333d4444	4	\-	a1bcd
+replace-every	[0-9]{1,3}	a1b22c333d4444	5	\-	a1b2cd
+replace-every	[0-9]{1,3}	a1b22c333d4444	6	\-	a1b22cd
+replace-every	[0-9]{1,3}	a1b22c333d4444	7	\-	a1b22cd
+replace-every	[0-9]{1,3}	a1b22c333d4444	8	\-	a1b22c3d
+replace-every	[0-9]{1,3}	a1b22c333d4444	9	\-	a1b22c33d
+replace-every	[0-9]{1,3}	a1b22c333d4444	10	\-	a1b22c333d
+replace-every	[0-9]{1,3}	a1b22c333d4444	11	\-	a1b22c333d
+replace-every	[0-9]{1,3}	a1b22c333d4444	12	\-	a1b22c333d4
+replace-every	[0-9]{1,3}	a1b22c333d4444	13	\-	a1b22c333d44
+replace-every	[0-9]{1,3}	a1b22c333d4444	14	\-	a1b22c333d444
+replace-every	[0-9]{1,3}	a1b22c333d4444	15	\-	a1b22c333d4444
+replace-every	[0-9]{1,3}	a1b22c333d4444	16	\-	a1b22c333d4444
+replace-every	[0-9]{1,3}	1234567	1	\-	\-
+replace-every	[0-9]{1,3}	1234567	2	\-	1
+replace-every	[0-9]{1,3}	1234567	3	\-	12
+replace-every	[0-9]{1,3}	1234567	4	\-	123
+replace-every	[0-9]{1,3}	1234567	5	\-	1234
+replace-every	[0-9]{1,3}	1234567	6	\-	12345
+replace-every	[0-9]{1,3}	1234567	7	\-	123456
+replace-every	[0-9]{1,3}	1234567	8	\-	1234567
+replace-every	[0-9]{1,3}	1234567	9	\-	1234567
+replace-every	[0-9]{1,3}	a1b22c333d4444	1	;	a;b;c;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	2	;	a;b;c;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	3	;	a1b;c;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	4	;	a1b;c;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	5	;	a1b2;c;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	6	;	a1b22c;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	7	;	a1b22c;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	8	;	a1b22c3;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	9	;	a1b22c33;d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	10	;	a1b22c333d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	11	;	a1b22c333d;;
+replace-every	[0-9]{1,3}	a1b22c333d4444	12	;	a1b22c333d4;
+replace-every	[0-9]{1,3}	a1b22c333d4444	13	;	a1b22c333d44;
+replace-every	[0-9]{1,3}	a1b22c333d4444	14	;	a1b22c333d444;
+replace-every	[0-9]{1,3}	a1b22c333d4444	15	;	a1b22c333d4444
+replace-every	[0-9]{1,3}	a1b22c333d4444	16	;	a1b22c333d4444
+replace-every	[0-9]{1,3}	1234567	1	;	;;;
+replace-every	[0-9]{1,3}	1234567	2	;	1;;
+replace-every	[0-9]{1,3}	1234567	3	;	12;;
+replace-every	[0-9]{1,3}	1234567	4	;	123;;
+replace-every	[0-9]{1,3}	1234567	5	;	1234;
+replace-every	[0-9]{1,3}	1234567	6	;	12345;
+replace-every	[0-9]{1,3}	1234567	7	;	123456;
+replace-every	[0-9]{1,3}	1234567	8	;	1234567
+replace-every	[0-9]{1,3}	1234567	9	;	1234567
 every	([a-z]*)([0-9])	ab1c2d	1	0,3;0,2;2,3 3,5;3,4;4,5
 every	([a-z]*)([0-9])	ab1c2d	2	1,3;1,2;2,3 3,5;3,4;4,5
 every	([a-z]*)([0-9])	ab1c2d	3	2,3;2,2;2,3 3,5;3,4;4,5
@@ -4822,6 +6678,410 @@ replace-every	([a-z]*)([0-9])	12	1	<\\1>	<><>
 replace-every	([a-z]*)([0-9])	12	2	<\\1>	1<>
 replace-every	([a-z]*)([0-9])	12	3	<\\1>	12
 replace-every	([a-z]*)([0-9])	12	4	<\\1>	12
+replace-every	([a-z]*)([0-9])	ab1c2d	1	\-	d
+replace-every	([a-z]*)([0-9])	ab1c2d	2	\-	ad
+replace-every	([a-z]*)([0-9])	ab1c2d	3	\-	abd
+replace-every	([a-z]*)([0-9])	ab1c2d	4	\-	ab1d
+replace-every	([a-z]*)([0-9])	ab1c2d	5	\-	ab1cd
+replace-every	([a-z]*)([0-9])	ab1c2d	6	\-	ab1c2d
+replace-every	([a-z]*)([0-9])	ab1c2d	7	\-	ab1c2d
+replace-every	([a-z]*)([0-9])	ab1c2d	8	\-	ab1c2d
+replace-every	([a-z]*)([0-9])	12	1	\-	\-
+replace-every	([a-z]*)([0-9])	12	2	\-	1
+replace-every	([a-z]*)([0-9])	12	3	\-	12
+replace-every	([a-z]*)([0-9])	12	4	\-	12
+replace-every	([a-z]*)([0-9])	ab1c2d	1	;	;;d
+replace-every	([a-z]*)([0-9])	ab1c2d	2	;	a;;d
+replace-every	([a-z]*)([0-9])	ab1c2d	3	;	ab;;d
+replace-every	([a-z]*)([0-9])	ab1c2d	4	;	ab1;d
+replace-every	([a-z]*)([0-9])	ab1c2d	5	;	ab1c;d
+replace-every	([a-z]*)([0-9])	ab1c2d	6	;	ab1c2d
+replace-every	([a-z]*)([0-9])	ab1c2d	7	;	ab1c2d
+replace-every	([a-z]*)([0-9])	ab1c2d	8	;	ab1c2d
+replace-every	([a-z]*)([0-9])	12	1	;	;;
+replace-every	([a-z]*)([0-9])	12	2	;	1;
+replace-every	([a-z]*)([0-9])	12	3	;	12
+replace-every	([a-z]*)([0-9])	12	4	;	12
+every	^\\s+|\\s+$	  a  	1	0,2 3,5
+every	^\\s+|\\s+$	\t a b \t	1	0,2 5,7
+every	^\\s+|\\s+$	  a	1	0,2
+every	^\\s+|\\s+$	a  	1	1,3
+every	^\\s+|\\s+$	a b	1	-
+every	^\\s+|\\s+$	   	1	0,3
+every	^\\s+|\\s+$	\-	1	-
+every	^\\s+|\\s+$	ab	1	-
+every	^\\s+|\\s+$	 	1	0,1
+replace-every	^\\s+|\\s+$	  a  	1	[\\&]	[  ]a[  ]
+replace-every	^\\s+|\\s+$	\t a b \t	1	[\\&]	[\t ]a b[ \t]
+replace-every	^\\s+|\\s+$	  a	1	[\\&]	[  ]a
+replace-every	^\\s+|\\s+$	a  	1	[\\&]	a[  ]
+replace-every	^\\s+|\\s+$	a b	1	[\\&]	a b
+replace-every	^\\s+|\\s+$	   	1	[\\&]	[   ]
+replace-every	^\\s+|\\s+$	\-	1	[\\&]	\-
+replace-every	^\\s+|\\s+$	ab	1	[\\&]	ab
+replace-every	^\\s+|\\s+$	 	1	[\\&]	[ ]
+replace-every	^\\s+|\\s+$	  a  	1	<\\1>	<>a<>
+replace-every	^\\s+|\\s+$	\t a b \t	1	<\\1>	<>a b<>
+replace-every	^\\s+|\\s+$	  a	1	<\\1>	<>a
+replace-every	^\\s+|\\s+$	a  	1	<\\1>	a<>
+replace-every	^\\s+|\\s+$	a b	1	<\\1>	a b
+replace-every	^\\s+|\\s+$	   	1	<\\1>	<>
+replace-every	^\\s+|\\s+$	\-	1	<\\1>	\-
+replace-every	^\\s+|\\s+$	ab	1	<\\1>	ab
+replace-every	^\\s+|\\s+$	 	1	<\\1>	<>
+replace-every	^\\s+|\\s+$	  a  	1	\-	a
+replace-every	^\\s+|\\s+$	\t a b \t	1	\-	a b
+replace-every	^\\s+|\\s+$	  a	1	\-	a
+replace-every	^\\s+|\\s+$	a  	1	\-	a
+replace-every	^\\s+|\\s+$	a b	1	\-	a b
+replace-every	^\\s+|\\s+$	   	1	\-	\-
+replace-every	^\\s+|\\s+$	\-	1	\-	\-
+replace-every	^\\s+|\\s+$	ab	1	\-	ab
+replace-every	^\\s+|\\s+$	 	1	\-	\-
+replace-every	^\\s+|\\s+$	  a  	1	;	;a;
+replace-every	^\\s+|\\s+$	\t a b \t	1	;	;a b;
+replace-every	^\\s+|\\s+$	  a	1	;	;a
+replace-every	^\\s+|\\s+$	a  	1	;	a;
+replace-every	^\\s+|\\s+$	a b	1	;	a b
+replace-every	^\\s+|\\s+$	   	1	;	;
+replace-every	^\\s+|\\s+$	\-	1	;	\-
+replace-every	^\\s+|\\s+$	ab	1	;	ab
+replace-every	^\\s+|\\s+$	 	1	;	;
+every	^	abc	1	0,0
+every	^	abc	2	-
+every	^	abc	3	-
+every	^	abc	4	-
+every	^	abc	5	-
+every	^	\-	1	0,0
+every	^	\-	2	-
+every	^	é	1	0,0
+every	^	é	2	-
+every	^	é	3	-
+replace-every	^	abc	1	[\\&]	[]abc
+replace-every	^	abc	2	[\\&]	abc
+replace-every	^	abc	3	[\\&]	abc
+replace-every	^	abc	4	[\\&]	abc
+replace-every	^	abc	5	[\\&]	abc
+replace-every	^	\-	1	[\\&]	[]
+replace-every	^	\-	2	[\\&]	\-
+replace-every	^	é	1	[\\&]	[]é
+replace-every	^	é	2	[\\&]	é
+replace-every	^	é	3	[\\&]	é
+replace-every	^	abc	1	<\\1>	<>abc
+replace-every	^	abc	2	<\\1>	abc
+replace-every	^	abc	3	<\\1>	abc
+replace-every	^	abc	4	<\\1>	abc
+replace-every	^	abc	5	<\\1>	abc
+replace-every	^	\-	1	<\\1>	<>
+replace-every	^	\-	2	<\\1>	\-
+replace-every	^	é	1	<\\1>	<>é
+replace-every	^	é	2	<\\1>	é
+replace-every	^	é	3	<\\1>	é
+replace-every	^	abc	1	\-	abc
+replace-every	^	abc	2	\-	abc
+replace-every	^	abc	3	\-	abc
+replace-every	^	abc	4	\-	abc
+replace-every	^	abc	5	\-	abc
+replace-every	^	\-	1	\-	\-
+replace-every	^	\-	2	\-	\-
+replace-every	^	é	1	\-	é
+replace-every	^	é	2	\-	é
+replace-every	^	é	3	\-	é
+replace-every	^	abc	1	;	;abc
+replace-every	^	abc	2	;	abc
+replace-every	^	abc	3	;	abc
+replace-every	^	abc	4	;	abc
+replace-every	^	abc	5	;	abc
+replace-every	^	\-	1	;	;
+replace-every	^	\-	2	;	\-
+replace-every	^	é	1	;	;é
+replace-every	^	é	2	;	é
+replace-every	^	é	3	;	é
+every	$	abc	1	3,3
+every	$	abc	2	3,3
+every	$	abc	3	3,3
+every	$	abc	4	3,3
+every	$	abc	5	-
+every	$	\-	1	0,0
+every	$	\-	2	-
+every	$	é	1	2,2
+every	$	é	2	2,2
+every	$	é	3	-
+replace-every	$	abc	1	[\\&]	abc[]
+replace-every	$	abc	2	[\\&]	abc[]
+replace-every	$	abc	3	[\\&]	abc[]
+replace-every	$	abc	4	[\\&]	abc[]
+replace-every	$	abc	5	[\\&]	abc
+replace-every	$	\-	1	[\\&]	[]
+replace-every	$	\-	2	[\\&]	\-
+replace-every	$	é	1	[\\&]	é[]
+replace-every	$	é	2	[\\&]	é[]
+replace-every	$	é	3	[\\&]	é
+replace-every	$	abc	1	<\\1>	abc<>
+replace-every	$	abc	2	<\\1>	abc<>
+replace-every	$	abc	3	<\\1>	abc<>
+replace-every	$	abc	4	<\\1>	abc<>
+replace-every	$	abc	5	<\\1>	abc
+replace-every	$	\-	1	<\\1>	<>
+replace-every	$	\-	2	<\\1>	\-
+replace-every	$	é	1	<\\1>	é<>
+replace-every	$	é	2	<\\1>	é<>
+replace-every	$	é	3	<\\1>	é
+replace-every	$	abc	1	\-	abc
+replace-every	$	abc	2	\-	abc
+replace-every	$	abc	3	\-	abc
+replace-every	$	abc	4	\-	abc
+replace-every	$	abc	5	\-	abc
+replace-every	$	\-	1	\-	\-
+replace-every	$	\-	2	\-	\-
+replace-every	$	é	1	\-	é
+replace-every	$	é	2	\-	é
+replace-every	$	é	3	\-	é
+replace-every	$	abc	1	;	abc;
+replace-every	$	abc	2	;	abc;
+replace-every	$	abc	3	;	abc;
+replace-every	$	abc	4	;	abc;
+replace-every	$	abc	5	;	abc
+replace-every	$	\-	1	;	;
+replace-every	$	\-	2	;	\-
+replace-every	$	é	1	;	é;
+replace-every	$	é	2	;	é;
+replace-every	$	é	3	;	é
+every	^$	\-	1	0,0
+every	^$	\-	2	-
+every	^$	a	1	-
+every	^$	a	2	-
+every	^$	a	3	-
+replace-every	^$	\-	1	[\\&]	[]
+replace-every	^$	\-	2	[\\&]	\-
+replace-every	^$	a	1	[\\&]	a
+replace-every	^$	a	2	[\\&]	a
+replace-every	^$	a	3	[\\&]	a
+replace-every	^$	\-	1	<\\1>	<>
+replace-every	^$	\-	2	<\\1>	\-
+replace-every	^$	a	1	<\\1>	a
+replace-every	^$	a	2	<\\1>	a
+replace-every	^$	a	3	<\\1>	a
+replace-every	^$	\-	1	\-	\-
+replace-every	^$	\-	2	\-	\-
+replace-every	^$	a	1	\-	a
+replace-every	^$	a	2	\-	a
+replace-every	^$	a	3	\-	a
+replace-every	^$	\-	1	;	;
+replace-every	^$	\-	2	;	\-
+replace-every	^$	a	1	;	a
+replace-every	^$	a	2	;	a
+replace-every	^$	a	3	;	a
+every	^|$	AAA	1	0,0 3,3
+every	^|$	AAA	2	3,3
+every	^|$	AAA	3	3,3
+every	^|$	AAA	4	3,3
+every	^|$	AAA	5	-
+every	^|$	\-	1	0,0
+every	^|$	\-	2	-
+replace-every	^|$	AAA	1	[\\&]	[]AAA[]
+replace-every	^|$	AAA	2	[\\&]	AAA[]
+replace-every	^|$	AAA	3	[\\&]	AAA[]
+replace-every	^|$	AAA	4	[\\&]	AAA[]
+replace-every	^|$	AAA	5	[\\&]	AAA
+replace-every	^|$	\-	1	[\\&]	[]
+replace-every	^|$	\-	2	[\\&]	\-
+replace-every	^|$	AAA	1	<\\1>	<>AAA<>
+replace-every	^|$	AAA	2	<\\1>	AAA<>
+replace-every	^|$	AAA	3	<\\1>	AAA<>
+replace-every	^|$	AAA	4	<\\1>	AAA<>
+replace-every	^|$	AAA	5	<\\1>	AAA
+replace-every	^|$	\-	1	<\\1>	<>
+replace-every	^|$	\-	2	<\\1>	\-
+replace-every	^|$	AAA	1	\-	AAA
+replace-every	^|$	AAA	2	\-	AAA
+replace-every	^|$	AAA	3	\-	AAA
+replace-every	^|$	AAA	4	\-	AAA
+replace-every	^|$	AAA	5	\-	AAA
+replace-every	^|$	\-	1	\-	\-
+replace-every	^|$	\-	2	\-	\-
+replace-every	^|$	AAA	1	;	;AAA;
+replace-every	^|$	AAA	2	;	AAA;
+replace-every	^|$	AAA	3	;	AAA;
+replace-every	^|$	AAA	4	;	AAA;
+replace-every	^|$	AAA	5	;	AAA
+replace-every	^|$	\-	1	;	;
+replace-every	^|$	\-	2	;	\-
+every	\\A|\\Z	ab	1	0,0 2,2
+every	\\A|\\Z	ab	2	2,2
+every	\\A|\\Z	ab	3	2,2
+every	\\A|\\Z	ab	4	-
+replace-every	\\A|\\Z	ab	1	[\\&]	[]ab[]
+replace-every	\\A|\\Z	ab	2	[\\&]	ab[]
+replace-every	\\A|\\Z	ab	3	[\\&]	ab[]
+replace-every	\\A|\\Z	ab	4	[\\&]	ab
+replace-every	\\A|\\Z	ab	1	<\\1>	<>ab<>
+replace-every	\\A|\\Z	ab	2	<\\1>	ab<>
+replace-every	\\A|\\Z	ab	3	<\\1>	ab<>
+replace-every	\\A|\\Z	ab	4	<\\1>	ab
+replace-every	\\A|\\Z	ab	1	\-	ab
+replace-every	\\A|\\Z	ab	2	\-	ab
+replace-every	\\A|\\Z	ab	3	\-	ab
+replace-every	\\A|\\Z	ab	4	\-	ab
+replace-every	\\A|\\Z	ab	1	;	;ab;
+replace-every	\\A|\\Z	ab	2	;	ab;
+replace-every	\\A|\\Z	ab	3	;	ab;
+replace-every	\\A|\\Z	ab	4	;	ab
+every	^a|b	ab	1	0,1 1,2
+every	^a|b	ab	2	1,2
+every	^a|b	ab	3	-
+every	^a|b	ab	4	-
+every	^a|b	bab	1	0,1 2,3
+every	^a|b	bab	2	2,3
+every	^a|b	bab	3	2,3
+every	^a|b	bab	4	-
+every	^a|b	bab	5	-
+every	^a|b	aab	1	0,1 2,3
+every	^a|b	aab	2	2,3
+every	^a|b	aab	3	2,3
+every	^a|b	aab	4	-
+every	^a|b	aab	5	-
+replace-every	^a|b	ab	1	[\\&]	[a][b]
+replace-every	^a|b	ab	2	[\\&]	a[b]
+replace-every	^a|b	ab	3	[\\&]	ab
+replace-every	^a|b	ab	4	[\\&]	ab
+replace-every	^a|b	bab	1	[\\&]	[b]a[b]
+replace-every	^a|b	bab	2	[\\&]	ba[b]
+replace-every	^a|b	bab	3	[\\&]	ba[b]
+replace-every	^a|b	bab	4	[\\&]	bab
+replace-every	^a|b	bab	5	[\\&]	bab
+replace-every	^a|b	aab	1	[\\&]	[a]a[b]
+replace-every	^a|b	aab	2	[\\&]	aa[b]
+replace-every	^a|b	aab	3	[\\&]	aa[b]
+replace-every	^a|b	aab	4	[\\&]	aab
+replace-every	^a|b	aab	5	[\\&]	aab
+replace-every	^a|b	ab	1	<\\1>	<><>
+replace-every	^a|b	ab	2	<\\1>	a<>
+replace-every	^a|b	ab	3	<\\1>	ab
+replace-every	^a|b	ab	4	<\\1>	ab
+replace-every	^a|b	bab	1	<\\1>	<>a<>
+replace-every	^a|b	bab	2	<\\1>	ba<>
+replace-every	^a|b	bab	3	<\\1>	ba<>
+replace-every	^a|b	bab	4	<\\1>	bab
+replace-every	^a|b	bab	5	<\\1>	bab
+replace-every	^a|b	aab	1	<\\1>	<>a<>
+replace-every	^a|b	aab	2	<\\1>	aa<>
+replace-every	^a|b	aab	3	<\\1>	aa<>
+replace-every	^a|b	aab	4	<\\1>	aab
+replace-every	^a|b	aab	5	<\\1>	aab
+replace-every	^a|b	ab	1	\-	\-
+replace-every	^a|b	ab	2	\-	a
+replace-every	^a|b	ab	3	\-	ab
+replace-every	^a|b	ab	4	\-	ab
+replace-every	^a|b	bab	1	\-	a
+replace-every	^a|b	bab	2	\-	ba
+replace-every	^a|b	bab	3	\-	ba
+replace-every	^a|b	bab	4	\-	bab
+replace-every	^a|b	bab	5	\-	bab
+replace-every	^a|b	aab	1	\-	a
+replace-every	^a|b	aab	2	\-	aa
+replace-every	^a|b	aab	3	\-	aa
+replace-every	^a|b	aab	4	\-	aab
+replace-every	^a|b	aab	5	\-	aab
+replace-every	^a|b	ab	1	;	;;
+replace-every	^a|b	ab	2	;	a;
+replace-every	^a|b	ab	3	;	ab
+replace-every	^a|b	ab	4	;	ab
+replace-every	^a|b	bab	1	;	;a;
+replace-every	^a|b	bab	2	;	ba;
+replace-every	^a|b	bab	3	;	ba;
+replace-every	^a|b	bab	4	;	bab
+replace-every	^a|b	bab	5	;	bab
+replace-every	^a|b	aab	1	;	;a;
+replace-every	^a|b	aab	2	;	aa;
+replace-every	^a|b	aab	3	;	aa;
+replace-every	^a|b	aab	4	;	aab
+replace-every	^a|b	aab	5	;	aab
+every	^a	aaa	1	0,1
+every	^a	aXa	2	-
+replace-every	^a	aaa	1	[\\&]	[a]aa
+replace-every	^a	aXa	2	[\\&]	aXa
+replace-every	^a	aaa	1	<\\1>	<>aa
+replace-every	^a	aXa	2	<\\1>	aXa
+replace-every	^a	aaa	1	\-	aa
+replace-every	^a	aXa	2	\-	aXa
+replace-every	^a	aaa	1	;	;aa
+replace-every	^a	aXa	2	;	aXa
+every	^b	ab	2	-
+replace-every	^b	ab	2	[\\&]	ab
+replace-every	^b	ab	2	<\\1>	ab
+replace-every	^b	ab	2	\-	ab
+replace-every	^b	ab	2	;	ab
+every	(^|/)x	x/x	1	0,1;0,0 1,3;1,2
+every	(^|/)x	x/x	2	1,3;1,2
+every	(^|/)x	x/x	3	-
+every	(^|/)x	x/x	4	-
+every	(^|/)x	x/x	5	-
+every	(^|/)x	/x/x	1	0,2;0,1 2,4;2,3
+every	(^|/)x	/x/x	2	2,4;2,3
+every	(^|/)x	/x/x	3	2,4;2,3
+every	(^|/)x	/x/x	4	-
+every	(^|/)x	/x/x	5	-
+every	(^|/)x	/x/x	6	-
+replace-every	(^|/)x	x/x	1	[\\&]	[x][/x]
+replace-every	(^|/)x	x/x	2	[\\&]	x[/x]
+replace-every	(^|/)x	x/x	3	[\\&]	x/x
+replace-every	(^|/)x	x/x	4	[\\&]	x/x
+replace-every	(^|/)x	x/x	5	[\\&]	x/x
+replace-every	(^|/)x	/x/x	1	[\\&]	[/x][/x]
+replace-every	(^|/)x	/x/x	2	[\\&]	/x[/x]
+replace-every	(^|/)x	/x/x	3	[\\&]	/x[/x]
+replace-every	(^|/)x	/x/x	4	[\\&]	/x/x
+replace-every	(^|/)x	/x/x	5	[\\&]	/x/x
+replace-every	(^|/)x	/x/x	6	[\\&]	/x/x
+replace-every	(^|/)x	x/x	1	<\\1>	<></>
+replace-every	(^|/)x	x/x	2	<\\1>	x</>
+replace-every	(^|/)x	x/x	3	<\\1>	x/x
+replace-every	(^|/)x	x/x	4	<\\1>	x/x
+replace-every	(^|/)x	x/x	5	<\\1>	x/x
+replace-every	(^|/)x	/x/x	1	<\\1>	</></>
+replace-every	(^|/)x	/x/x	2	<\\1>	/x</>
+replace-every	(^|/)x	/x/x	3	<\\1>	/x</>
+replace-every	(^|/)x	/x/x	4	<\\1>	/x/x
+replace-every	(^|/)x	/x/x	5	<\\1>	/x/x
+replace-every	(^|/)x	/x/x	6	<\\1>	/x/x
+replace-every	(^|/)x	x/x	1	\-	\-
+replace-every	(^|/)x	x/x	2	\-	x
+replace-every	(^|/)x	x/x	3	\-	x/x
+replace-every	(^|/)x	x/x	4	\-	x/x
+replace-every	(^|/)x	x/x	5	\-	x/x
+replace-every	(^|/)x	/x/x	1	\-	\-
+replace-every	(^|/)x	/x/x	2	\-	/x
+replace-every	(^|/)x	/x/x	3	\-	/x
+replace-every	(^|/)x	/x/x	4	\-	/x/x
+replace-every	(^|/)x	/x/x	5	\-	/x/x
+replace-every	(^|/)x	/x/x	6	\-	/x/x
+replace-every	(^|/)x	x/x	1	;	;;
+replace-every	(^|/)x	x/x	2	;	x;
+replace-every	(^|/)x	x/x	3	;	x/x
+replace-every	(^|/)x	x/x	4	;	x/x
+replace-every	(^|/)x	x/x	5	;	x/x
+replace-every	(^|/)x	/x/x	1	;	;;
+replace-every	(^|/)x	/x/x	2	;	/x;
+replace-every	(^|/)x	/x/x	3	;	/x;
+replace-every	(^|/)x	/x/x	4	;	/x/x
+replace-every	(^|/)x	/x/x	5	;	/x/x
+replace-every	(^|/)x	/x/x	6	;	/x/x
+every	x*^\\w+	abab	3	-
+replace-every	x*^\\w+	abab	3	[\\&]	abab
+replace-every	x*^\\w+	abab	3	<\\1>	abab
+replace-every	x*^\\w+	abab	3	\-	abab
+replace-every	x*^\\w+	abab	3	;	abab
+every	(,|$)	a,b,	1	1,2;1,2 3,4;3,4 4,4;4,4
+every	(,|$)	a,b	1	1,2;1,2 3,3;3,3
+replace-every	(,|$)	a,b,	1	[\\&]	a[,]b[,][]
+replace-every	(,|$)	a,b	1	[\\&]	a[,]b[]
+replace-every	(,|$)	a,b,	1	<\\1>	a<,>b<,><>
+replace-every	(,|$)	a,b	1	<\\1>	a<,>b<>
+replace-every	(,|$)	a,b,	1	\-	ab
+replace-every	(,|$)	a,b	1	\-	ab
+replace-every	(,|$)	a,b,	1	;	a;b;;
+replace-every	(,|$)	a,b	1	;	a;b;
 cases	C	0001	0001	0001
 cases	C	0002	0002	0002
 cases	C	0003	0003	0003

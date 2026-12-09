@@ -145,8 +145,18 @@ fn a_call_takes_no_memory() {
             r"(\W+)(\w*)$",
             "[[:upper:]][[:lower:]]+",
             "[^[:alnum:][:blank:]]",
+            // Anchors anywhere, whose walks read the bytes beside them.
+            r"^\s+|\s+$",
+            r"(^|/)(\w+)",
+            "x(,|$)",
         ],
-        &[r"(\d)+", "[[:punct:]]|(\\s)", r"(www\.)?\w+"],
+        &[
+            r"(\d)+",
+            "[[:punct:]]|(\\s)",
+            r"(www\.)?\w+",
+            r"(^)+\w",
+            "(?:^a)*b",
+        ],
         true,
     ));
     for (regex, loose) in &regexes {
@@ -365,8 +375,18 @@ fn every_match_takes_no_memory() {
         false,
     );
     regexes.extend(four_ways(
-        &[r"\d+", r"\w*", "[[:alpha:]]+", r"(\S)(\s)", r"x\W*z|x"],
-        &[r"(\d|\s)+", r"(\w)|(\D)"],
+        &[
+            r"\d+",
+            r"\w*",
+            "[[:alpha:]]+",
+            r"(\S)(\s)",
+            r"x\W*z|x",
+            r"^\s+|\s+$",
+            r"(^|/)\w+",
+            "(,|$)",
+            "^|$",
+        ],
+        &[r"(\d|\s)+", r"(\w)|(\D)", r"(^)+\w"],
         true,
     ));
     let replacement = Replacement::new(r"[\1\&\\x]");

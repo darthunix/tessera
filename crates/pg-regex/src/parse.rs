@@ -98,6 +98,20 @@ enum Escape {
     Char(char),
     /// A class, or its complement where the flag says so.
     Class(&'static Named, bool),
+    /// `\A` or `\Z`, the start or the end of the string.
+    Constraint(Constraint),
+}
+
+/// A constraint: a part that matches the empty piece at a place where it
+/// holds, read on the whole string, whatever the place a search begins.
+/// Without the flags `n`, `p` and `w`, which the crate does not take,
+/// `^` is `\A` and `$` is `\Z`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Constraint {
+    /// `^` or `\A`: the start of the string.
+    Start,
+    /// `$` or `\Z`: the end of the string.
+    End,
 }
 
 /// The class of the escape `\c`, and whether it is complemented: `\d`,
@@ -137,13 +151,15 @@ pub(crate) enum Node {
         min: u32,
         max: Option<u32>,
     },
+    /// A constraint, zero-width; never quantified alone.
+    Constraint(Constraint),
 }
 
 impl Node {
     /// The bytes of memory the part holds beside itself.
     pub(crate) fn memory_usage(&self) -> usize {
         match self {
-            Node::Char(_) | Node::Any => 0,
+            Node::Char(_) | Node::Any | Node::Constraint(_) => 0,
             Node::Class { ranges, .. } => size_of_val(ranges.as_slice()),
             Node::Concat(nodes) | Node::Alt(nodes) => {
                 size_of_val(nodes.as_slice()) + nodes.iter().map(Node::memory_usage).sum::<usize>()
@@ -157,7 +173,7 @@ impl Node {
     /// Whether a group that captures lies in this part.
     pub(crate) fn captures(&self) -> bool {
         match self {
-            Node::Char(_) | Node::Any | Node::Class { .. } => false,
+            Node::Char(_) | Node::Any | Node::Class { .. } | Node::Constraint(_) => false,
             Node::Concat(nodes) | Node::Alt(nodes) => nodes.iter().any(Node::captures),
             Node::Group { capture, node } => capture.is_some() || node.captures(),
             Node::Repeat { node, .. } => node.captures(),
@@ -167,7 +183,7 @@ impl Node {
     /// The size of the part, its counts written out, saturating.
     pub(crate) fn size(&self) -> u64 {
         match self {
-            Node::Char(_) | Node::Any | Node::Class { .. } => 1,
+            Node::Char(_) | Node::Any | Node::Class { .. } | Node::Constraint(_) => 1,
             Node::Concat(nodes) | Node::Alt(nodes) => nodes
                 .iter()
                 .fold(0, |sum, node| sum.saturating_add(node.size())),
@@ -186,7 +202,7 @@ impl Node {
     /// [`Regex::new`](crate::Regex::new) defines it with its limits.
     pub(crate) fn measure(&self) -> u64 {
         match self {
-            Node::Char(_) | Node::Any => 1,
+            Node::Char(_) | Node::Any | Node::Constraint(_) => 1,
             Node::Class { ranges, negated } => {
                 let sequences = if *negated {
                     sequences(&complement(ranges))
@@ -218,11 +234,11 @@ pub(crate) fn sequences(ranges: &[(char, char)]) -> u64 {
 /// A parsed pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Parsed {
-    /// The pattern without its anchors.
+    /// The pattern without the constraints its flags stand for.
     pub(crate) node: Node,
-    /// Whether `^` ties the match to the string's start.
+    /// Whether a `^` or `\A` first ties the match to the string's start.
     pub(crate) start: bool,
-    /// Whether `$` ties the match to the string's end.
+    /// Whether a `$` or `\Z` last ties the match to the string's end.
     pub(crate) end: bool,
     /// The groups that capture.
     pub(crate) groups: u32,
@@ -251,8 +267,6 @@ struct Parser<'a> {
     /// The levels of parentheses open, the whole pattern's first; it is
     /// never popped.
     levels: Vec<Level>,
-    /// Whether the pattern began with `^`.
-    start: bool,
     /// Whether a `(` not followed by `?:` is a group that captures; else
     /// it is read as `(?:`.
     capturing: bool,
@@ -318,35 +332,61 @@ pub(crate) fn parse_unmeasured(
         at: 0,
         groups: 0,
         levels: vec![Level::default()],
-        start: false,
         capturing: !options.without_groups,
         cases: options.cases,
         classes: options.classes,
         ranges: 0,
         named: false,
     };
-    if parser.peek()? == Some('^') {
-        parser.at += 1;
-        parser.start = true;
-        if matches!(parser.peek()?, None | Some('|')) {
-            return Err(form(parser.place(), "an anchor around nothing"));
-        }
-    }
-    let (node, end) = parser.alternation()?;
+    let node = parser.alternation()?;
     if parser.peek()?.is_some() {
         // Only a `)` stops the whole pattern's alternation early.
         return Err(form(parser.place(), "a ) without its ("));
     }
+    let (node, start, end) = flags(node);
     if node.size() > MAX_SIZE {
         return Err(limit(0, "a size past 10 000"));
     }
     let parsed = Parsed {
         node,
-        start: parser.start,
+        start,
         end,
         groups: parser.groups,
     };
     Ok((parsed, parser.named))
+}
+
+/// The flags of a parsed pattern and what is left of it: `start` where
+/// the first part of a concatenation on top is the start of the string
+/// and the parts after it are not empty, then `end` where the last part
+/// is the end of the string and the parts before it are not empty, each
+/// taken out. So a pattern of the anchors' two places of old, `^` or `\A`
+/// first and `$` or `\Z` last, with no `|` outside a group, around a
+/// pattern that is not empty, keeps its flags and its parsed pattern, and
+/// `^$` is `start` and a node `$`.
+fn flags(node: Node) -> (Node, bool, bool) {
+    let Node::Concat(mut parts) = node else {
+        return (node, false, false);
+    };
+    // A concatenation holds two parts at least, so one is left after the
+    // first.
+    let start = parts.first() == Some(&Node::Constraint(Constraint::Start));
+    if start {
+        parts.remove(0);
+    }
+    let end = parts.len() > 1 && parts.last() == Some(&Node::Constraint(Constraint::End));
+    if end {
+        parts.pop();
+    }
+    let node = match <[Node; 1]>::try_from(parts) {
+        Ok([only]) => only,
+        Err(mut parts) => {
+            // Kept for the pattern's life: no room past its parts.
+            parts.shrink_to_fit();
+            Node::Concat(parts)
+        }
+    };
+    (node, start, end)
 }
 
 impl Parser<'_> {
@@ -386,14 +426,12 @@ impl Parser<'_> {
         self.levels.last().is_some_and(|level| level.capture)
     }
 
-    /// Branches of `|` up to a `)` or the end, and whether a `$` ended
-    /// the whole pattern.
-    fn alternation(&mut self) -> Result<(Node, bool), Refusal> {
+    /// Branches of `|` up to a `)` or the end.
+    fn alternation(&mut self) -> Result<Node, Refusal> {
         let mut branches = Vec::new();
         loop {
-            let (branch, end) = self.branch()?;
-            branches.push(branch);
-            if end || self.peek()? != Some('|') {
+            branches.push(self.branch()?);
+            if self.peek()? != Some('|') {
                 let node = match branches.pop() {
                     Some(only) if branches.is_empty() => only,
                     Some(last) => {
@@ -405,12 +443,9 @@ impl Parser<'_> {
                     }
                     None => return Err(form(self.place(), "an empty branch")),
                 };
-                return Ok((node, end));
+                return Ok(node);
             }
             let place = self.place();
-            if self.levels.len() == 1 && self.start {
-                return Err(form(place, "^ with a | outside a group"));
-            }
             if self.level_captures() {
                 return Err(form(place, "a | over a group that captures"));
             }
@@ -421,30 +456,11 @@ impl Parser<'_> {
         }
     }
 
-    /// Parts up to a `|`, a `)` or the end, and whether a `$` ended the
-    /// whole pattern. A `$` is the end anchor when it is the pattern's
-    /// last character and outside every group; one after a `\` was read
-    /// by the escape.
-    fn branch(&mut self) -> Result<(Node, bool), Refusal> {
+    /// Parts up to a `|`, a `)` or the end.
+    fn branch(&mut self) -> Result<Node, Refusal> {
         let mut parts = Vec::new();
-        let mut end = false;
-        loop {
-            match self.peek()? {
-                None | Some('|' | ')') => break,
-                Some('$') if self.at + 1 == self.chars.len() && self.levels.len() == 1 => {
-                    let place = self.place();
-                    if parts.is_empty() {
-                        return Err(form(place, "an anchor around nothing"));
-                    }
-                    if self.levels.first().is_some_and(|level| level.bar) {
-                        return Err(form(place, "$ with a | outside a group"));
-                    }
-                    self.at += 1;
-                    end = true;
-                    break;
-                }
-                Some(_) => parts.push(self.piece()?),
-            }
+        while !matches!(self.peek()?, None | Some('|' | ')')) {
+            parts.push(self.piece()?);
         }
         let node = match parts.pop() {
             Some(only) if parts.is_empty() => only,
@@ -455,7 +471,7 @@ impl Parser<'_> {
             }
             None => return Err(self.empty_branch()?),
         };
-        Ok((node, end))
+        Ok(node)
     }
 
     /// The refusal of an empty branch, by what ends it.
@@ -480,6 +496,13 @@ impl Parser<'_> {
         // is read.
         if atom.captures() && matches!(self.peek()?, Some('?' | '*' | '+' | '{')) {
             return Err(form(place, "a quantified group that captures"));
+        }
+        // PostgreSQL's error, "quantifier operand invalid"; a group that
+        // holds a constraint may be quantified.
+        if matches!(atom, Node::Constraint(_))
+            && matches!(self.peek()?, Some('?' | '*' | '+' | '{'))
+        {
+            return Err(form(place, "a quantifier after a constraint"));
         }
         let Some((min, max)) = self.quantifier()? else {
             return Ok(atom);
@@ -556,8 +579,8 @@ impl Parser<'_> {
         (digits > 0).then_some(Ok(value))
     }
 
-    /// One atom: a character, an escape, `.`, a bracket expression or a
-    /// group.
+    /// One atom: a character, an escape, `.`, a bracket expression, a
+    /// group or an anchor.
     fn atom(&mut self) -> Result<Node, Refusal> {
         let place = self.place();
         let Some(c) = self.bump()? else {
@@ -566,6 +589,7 @@ impl Parser<'_> {
         match c {
             '\\' => match self.escape(place)? {
                 Escape::Char(c) => self.plain(place, c),
+                Escape::Constraint(constraint) => Ok(Node::Constraint(constraint)),
                 Escape::Class(named, complemented) => {
                     let mut ranges = Vec::new();
                     self.class(place, named, complemented, &mut ranges)?;
@@ -575,7 +599,8 @@ impl Parser<'_> {
             '.' => Ok(Node::Any),
             '[' => self.bracket(place),
             '(' => self.group(place),
-            '^' | '$' => Err(form(place, "an anchor inside the pattern")),
+            '^' => Ok(Node::Constraint(Constraint::Start)),
+            '$' => Ok(Node::Constraint(Constraint::End)),
             '*' | '+' | '?' | '{' => Err(form(place, "a quantifier with nothing before it")),
             ']' | '}' => Err(form(place, "a character the forms leave out")),
             c => self.plain(place, c),
@@ -610,9 +635,11 @@ impl Parser<'_> {
         })
     }
 
-    /// The character or the class after a `\`.
+    /// The character, the class or the anchor after a `\`.
     fn escape(&mut self, place: usize) -> Result<Escape, Refusal> {
         let c = match self.bump()? {
+            Some('A') => return Ok(Escape::Constraint(Constraint::Start)),
+            Some('Z') => return Ok(Escape::Constraint(Constraint::End)),
             Some('n') => '\n',
             Some('r') => '\r',
             Some('t') => '\t',
@@ -852,7 +879,7 @@ impl Parser<'_> {
             open: place,
             ..Level::default()
         });
-        let (node, _) = self.alternation()?;
+        let node = self.alternation()?;
         self.levels.pop();
         if self.bump()? != Some(')') {
             return Err(form(place, "a group not closed"));
