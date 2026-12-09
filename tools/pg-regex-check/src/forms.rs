@@ -27,7 +27,7 @@ const COLLATION_NAMES: &[&str] = &[
 /// so, as `Regex::with_options` takes them, else with none, as
 /// `Regex::new` reads a pattern.
 pub fn recognize(pattern: &str, classes: bool) -> Option<usize> {
-    read(pattern, true, classes)
+    read(pattern, true, classes).map(|reading| reading.groups)
 }
 
 /// Whether `pattern` is made of the forms the crate takes for a test of
@@ -36,6 +36,25 @@ pub fn recognize(pattern: &str, classes: bool) -> Option<usize> {
 /// with the classes of the collation given where `classes` says so.
 pub fn recognize_without_groups(pattern: &str, classes: bool) -> bool {
     read(pattern, false, classes).is_some()
+}
+
+/// What a pattern of the forms reads of a collation, beside its groups.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    /// How many groups capture in it.
+    pub groups: usize,
+    /// Whether it names a class of the collation, by an escape or a name
+    /// other than those PostgreSQL fixes.
+    pub named: bool,
+    /// Whether it reads a bound of a word, which reads the collation's
+    /// `alnum`.
+    pub bound: bool,
+}
+
+/// What `pattern` reads of a collation, where it is of the forms with
+/// the classes of the collation given; none where it is not.
+pub fn reads(pattern: &str) -> Option<Reading> {
+    read(pattern, true, true)
 }
 
 /// The recognizer: with `capture` false, a `(` not followed by `?:` is
@@ -48,23 +67,23 @@ pub fn recognize_without_groups(pattern: &str, classes: bool) -> bool {
 /// constraint, an anchor, `^`, `$`, `\A` or `\Z`, or a bound
 /// of a word, `\y`, `\Y`, `\m`, `\M`, `[[:<:]]` or `[[:>:]]`, is an atom
 /// anywhere, never followed by a quantifier.
-fn read(pattern: &str, capture: bool, classes: bool) -> Option<usize> {
+fn read(pattern: &str, capture: bool, classes: bool) -> Option<Reading> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut reader = Reader {
         chars: &chars,
         at: 0,
-        groups: 0,
+        reading: Reading::default(),
         capture,
         classes,
     };
     reader.alternation()?;
-    (reader.at == chars.len()).then_some(reader.groups)
+    (reader.at == chars.len()).then_some(reader.reading)
 }
 
 struct Reader<'c> {
     chars: &'c [char],
     at: usize,
-    groups: usize,
+    reading: Reading,
     /// Whether a `(` not followed by `?:` captures.
     capture: bool,
     /// Whether the classes of the collation are given.
@@ -187,7 +206,7 @@ impl Reader<'_> {
                     self.at += 2;
                     false
                 } else {
-                    self.groups += usize::from(self.capture);
+                    self.reading.groups += usize::from(self.capture);
                     self.capture
                 };
                 let inside = self.alternation()?;
@@ -199,16 +218,20 @@ impl Reader<'_> {
             }
             '[' if self.word_bracket(0) => {
                 self.at += 6;
+                self.reading.bound = true;
                 self.classes.then_some(false)
             }
             '[' => self.bracket().then_some(false),
             '\\' => {
                 let next = self.peek()?;
                 self.at += 1;
+                let class = CLASS_ESCAPES.contains(&next);
+                let bound = matches!(next, 'y' | 'Y' | 'm' | 'M');
+                self.reading.named |= class;
+                self.reading.bound |= bound;
                 let taken = matches!(next, 'n' | 'r' | 't' | 'A' | 'Z')
                     || (next.is_ascii() && !next.is_ascii_alphanumeric())
-                    || (self.classes && CLASS_ESCAPES.contains(&next))
-                    || (self.classes && matches!(next, 'y' | 'Y' | 'm' | 'M'));
+                    || (self.classes && (class || bound));
                 taken.then_some(false)
             }
             '.' | '^' | '$' => Some(false),
@@ -244,6 +267,7 @@ impl Reader<'_> {
                     if !(self.classes && escape.is_some_and(|e| CLASS_ESCAPES.contains(&e))) {
                         return false;
                     }
+                    self.reading.named = true;
                     Member::Class
                 }
                 '[' if self.class_name() => Member::Class,
@@ -282,10 +306,11 @@ impl Reader<'_> {
             return false;
         };
         let name: String = rest[..end].iter().collect();
-        let taken = FIXED_NAMES.contains(&name.as_str())
-            || (self.classes && COLLATION_NAMES.contains(&name.as_str()));
+        let named = COLLATION_NAMES.contains(&name.as_str());
+        let taken = FIXED_NAMES.contains(&name.as_str()) || (self.classes && named);
         if taken {
             self.at += end + 3;
+            self.reading.named |= named;
         }
         taken
     }
@@ -993,6 +1018,30 @@ mod tests {
             assert!(recognize(pattern, true).is_none(), "{pattern:?}");
             assert!(!recognize_without_groups(pattern, true), "{pattern:?}");
         }
+    }
+
+    /// What a pattern reads of a collation: a class it names by an escape
+    /// or a name of the collation's, not by one PostgreSQL fixes, and a
+    /// bound of a word by each of its spellings, not an escaped `\`.
+    #[test]
+    fn what_a_pattern_reads() {
+        let read = |pattern: &str| reads(pattern).map(|r| (r.groups, r.named, r.bound));
+        assert_eq!(read("(a)^b$"), Some((1, false, false)));
+        assert_eq!(read(r"\d"), Some((0, true, false)));
+        assert_eq!(read(r"[a\w]"), Some((0, true, false)));
+        assert_eq!(read("[[:alpha:]]"), Some((0, true, false)));
+        assert_eq!(read("[[:xdigit:]]"), Some((0, false, false)));
+        for bound in [r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]"] {
+            assert_eq!(
+                read(&format!("(a){bound}")),
+                Some((1, false, true)),
+                "{bound}"
+            );
+        }
+        assert_eq!(read(r"\y\w+"), Some((0, true, true)));
+        assert_eq!(read(r"\\y"), Some((0, false, false)));
+        assert_eq!(read(r"\y*"), None);
+        assert_eq!(read(r"[\y]"), None);
     }
 
     #[test]

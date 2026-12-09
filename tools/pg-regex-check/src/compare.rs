@@ -20,6 +20,36 @@
 //! them. Every pattern is compiled without its groups too, its match
 //! compared.
 //!
+//! The patterns drawn hold constraints as the crate's property tests draw
+//! them: the anchors and the bounds of a word, each a part of its own and
+//! never followed by a quantifier, inside groups and beside a `|`, a
+//! group that holds one quantified only where it captures nothing. A
+//! pattern that reads a bound, drawn or of the list written by hand, is
+//! compiled with the classes derived, and judged by the `alnum` derived,
+//! [`Words`], not by the collation's name: where its characters of ASCII
+//! are the letters and digits, the crate must take it, a drawn one but
+//! for a limit, and answer every string of ASCII alone; where it holds
+//! characters past ASCII too, an answer of a string that holds one, a
+//! first match or a search of every match, is either given up, and
+//! counted, or answered and compared; where its characters of ASCII
+//! differ, the crate must refuse it as a form, for that reason. An answer
+//! given up otherwise is a difference: a first match has no budget of its
+//! own, and a search of every match gives a string up past its own budget
+//! only after a match, [`GiveUp`], counted apart.
+//!
+//! The run fails on any difference, and on a refusal where the pattern is
+//! fixed, where a drawn one is refused as a form, and where a pattern with
+//! a bound is refused otherwise than the words ask, or taken where they
+//! ask a refusal. Its line counts the patterns, fixed and drawn; those the
+//! crate refused, drawn ones for a limit and those whose bounds the words
+//! refuse; among those taken, those drawn with classes, those that name a
+//! class of the collation, those that read a bound, those too complex for
+//! PostgreSQL and those compared without regard to case; the strings
+//! compared, those whose answers were given up among them; the answers
+//! given up past ASCII, first matches with their groups and without,
+//! searches of every match and their replacements; and the searches of
+//! every match, and their replacements, given up past their own budget.
+//!
 //! Before its draws, [`gate`] keeps the gate of the crate's classes of
 //! Unicode, its test `the_classes_of_unicode`, on the server compared: the
 //! test's patterns, compiled by the classes the server gives, taken or
@@ -30,7 +60,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use pg_regex::{CallError, Captures, Cases, Options, RefusalKind, Regex, Replacement};
+use pg_regex::{CallError, Captures, Cases, Options, Refusal, RefusalKind, Regex, Replacement};
 use postgres::Client;
 use tessera_pgtool::run::splitmix;
 
@@ -39,7 +69,7 @@ use crate::corpus::{
     Asked, CLASS_COLLATIONS, Verdict, answers, class_characters, derived_cases, every_answers,
     replaced_every, verdicts, verdicts_function,
 };
-use crate::forms::{CLASS_ATOMS, recognize};
+use crate::forms::{CLASS_ATOMS, Reading, reads, recognize};
 use crate::gate::{THE_GATE, spelled};
 use crate::hand::{self, EVERY, REPLACEMENTS};
 
@@ -101,6 +131,12 @@ const ATOMS: &[&str] = &[
     "İ",
     "ı",
 ];
+/// The constraints, each drawn as a part of its own and never followed by
+/// a quantifier, as PostgreSQL rejects one so: the anchors, and the
+/// bounds of a word, which read the collation's `alnum`.
+const CONSTRAINTS: &[&str] = &[
+    "^", "$", r"\A", r"\Z", r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]",
+];
 /// The quantifiers, none most often.
 const QUANTIFIERS: &[&str] = &[
     "", "", "", "", "?", "*", "+", "{0}", "{1}", "{2}", "{1,}", "{0,2}",
@@ -158,7 +194,7 @@ impl Draw {
     }
 
     /// A pattern: anchors or not around parts, or two or three branches
-    /// of a `|` outside every group, with no anchor and no group in them.
+    /// of a `|` outside every group, with no group that captures in them.
     fn pattern(&mut self, bounds: &Bounds) -> String {
         if self.below(8) == 0 {
             return self.branches(bounds, 0);
@@ -211,6 +247,10 @@ impl Draw {
                     text.push(')');
                     text.push_str(self.pick(QUANTIFIERS));
                 }
+                // A constraint, one time in eight: a part of its own,
+                // never quantified, which a group around it may be where it
+                // captures nothing.
+                _ if self.below(8) == 0 => text.push_str(self.pick(CONSTRAINTS)),
                 _ => {
                     text.push_str(self.pick_classed(ATOMS, CLASS_ATOMS));
                     text.push_str(self.pick(QUANTIFIERS));
@@ -280,11 +320,144 @@ struct Report {
     drawn_with_classes: usize,
     /// Patterns that name a class of the collation.
     naming_a_class: usize,
+    /// Patterns that read a bound of a word.
+    reading_a_bound: usize,
     refused: usize,
     too_complex: Vec<String>,
     strings: usize,
-    given_up: usize,
+    /// Answers given up past ASCII where a bound allows it: first
+    /// matches, with their groups and without, searches of every match and
+    /// their replacements.
+    past_ascii: usize,
+    /// Searches of every match, and their replacements, given up past the
+    /// search's own budget after a match.
+    past_budget: usize,
     differences: Vec<String>,
+}
+
+impl Report {
+    /// Counts an answer of `string` given up past ASCII, `what` naming it:
+    /// a difference unless the string holds a character past ASCII and
+    /// `past_ascii` says that the pattern's bounds read an `alnum` past
+    /// ASCII. A first match has no budget of its own, so this is the one
+    /// reason it is given up with no bound of the call's budget.
+    fn given_up_past_ascii(&mut self, past_ascii: bool, string: &str, what: String) {
+        if past_ascii && !string.is_ascii() {
+            self.past_ascii += 1;
+        } else {
+            self.differences
+                .push(format!("{what}: given up by the crate"));
+        }
+    }
+
+    /// Counts a search of every match of `string` given up, by its kind,
+    /// `what` naming it.
+    fn given_up_every(&mut self, kind: GiveUp, past_ascii: bool, string: &str, what: String) {
+        match kind {
+            GiveUp::PastAscii => self.given_up_past_ascii(past_ascii, string, what),
+            GiveUp::Budget => self.past_budget += 1,
+        }
+    }
+}
+
+/// Why a search of every match gave a string up, by what it found first.
+/// By the rustdoc of `Regex::matches`, a string is given up past ASCII at
+/// the first search that would walk it, after steps that answer no match,
+/// so with no match found; and past the search's own budget only after a
+/// match, as that budget is charged only by the walks from the matches'
+/// starts, and the first, at most the string's bytes and a step, is
+/// within `(n + 1) * (4 * min(s, 16) + 4)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GiveUp {
+    PastAscii,
+    Budget,
+}
+
+impl GiveUp {
+    /// The kind of a search given up after it found `found` matches.
+    fn after(found: usize) -> GiveUp {
+        if found == 0 {
+            GiveUp::PastAscii
+        } else {
+            GiveUp::Budget
+        }
+    }
+}
+
+/// The crate's reason for a bound of a word where `alnum` is not given.
+const NOT_GIVEN: &str = "a bound of a word whose characters are not given";
+/// The crate's reason for a bound of a word where the characters of ASCII
+/// of `alnum` are not the letters and digits.
+const NOT_LETTERS: &str =
+    "a bound of a word whose characters of ASCII are not the letters and digits";
+
+/// What the crate must do with a pattern that reads a bound of a word, by
+/// the `alnum` a run derived among the characters compared, not by the
+/// collation's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Words {
+    /// The reason of the refusal the crate must give a pattern that reads
+    /// a bound: none where the characters of ASCII of `alnum` are the
+    /// letters and digits, so that the crate takes it.
+    refusal: Option<&'static str>,
+    /// It holds a character past ASCII: the crate may give up a string
+    /// that holds one.
+    past: bool,
+}
+
+impl Words {
+    /// The words of `classes`, by their `alnum`.
+    fn of(classes: &[NamedClass<'_>]) -> Words {
+        let Some((_, alnum)) = classes.iter().find(|(name, _)| *name == "alnum") else {
+            return Words {
+                refusal: Some(NOT_GIVEN),
+                past: false,
+            };
+        };
+        let ascii: String = alnum
+            .iter()
+            .flat_map(|&(first, last)| first..=last.min('\x7f'))
+            .collect();
+        let letters = ascii == "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        Words {
+            refusal: (!letters).then_some(NOT_LETTERS),
+            past: alnum.iter().any(|&(_, last)| !last.is_ascii()),
+        }
+    }
+
+    /// How a pattern that reads as `reading` is compiled and judged,
+    /// `with_classes` whether its draw or its list gives it the classes:
+    /// whether with the classes derived, as a bound reads them and no
+    /// other; and whether the crate may give up a string with a character
+    /// past ASCII, as its bounds read an `alnum` past ASCII.
+    fn read(self, reading: Reading, with_classes: bool) -> (bool, bool) {
+        (with_classes || reading.bound, reading.bound && self.past)
+    }
+}
+
+/// Whether `compiled`, the crate's reading of `pattern`, is the refusal
+/// `words` ask of a pattern that reads a bound of a word, as `bound` says:
+/// a refusal of a form, for the reason of `words`, where the `alnum`
+/// derived does not hold among the characters of ASCII the letters and
+/// digits, which no core known here derives. An error where the crate
+/// takes such a pattern or refuses it otherwise; false for every other
+/// pattern, which is judged as any other.
+fn refused_by_words(
+    pattern: &str,
+    bound: bool,
+    words: Words,
+    compiled: &Result<Regex, Refusal>,
+) -> Result<bool> {
+    let Some(reason) = words.refusal.filter(|_| bound) else {
+        return Ok(false);
+    };
+    match compiled {
+        Err(refusal) if refusal.kind() == RefusalKind::Form && refusal.reason() == reason => {
+            Ok(true)
+        }
+        Err(refusal) => bail!("the crate refuses {pattern:?}, not as {reason:?}: {refusal}"),
+        Ok(_) => bail!("the crate takes {pattern:?}, whose bounds read {reason:?}"),
+    }
 }
 
 /// An answer as `answers` writes one: `-` without a match, else the
@@ -370,7 +543,9 @@ fn replaced_all(
 /// Compares the crate's answers and replaced strings for one pattern it
 /// takes, compiled as `options` say, with PostgreSQL's, asked as `asked`
 /// says, and its match without the groups; and its every match of each
-/// string from a start drawn from 1 to two past its characters.
+/// string from a start drawn from 1 to two past its characters. A first
+/// match given up is counted, and a difference unless `past_ascii` and
+/// the string holds a character past ASCII.
 #[allow(clippy::too_many_arguments, reason = "the parts of one comparison")]
 fn compare_one(
     client: &mut Client,
@@ -381,6 +556,7 @@ fn compare_one(
     draw: &mut Draw,
     report: &mut Report,
     asked: Asked,
+    past_ascii: bool,
 ) -> Result<()> {
     let expected = answers(client, pattern, regex.groups(), strings, asked)?;
     let haystacks: Vec<&[u8]> = strings.iter().map(|string| string.as_bytes()).collect();
@@ -393,7 +569,8 @@ fn compare_one(
     for ((string, expected), found) in strings.iter().zip(&expected).zip(&found) {
         // A string given up is PostgreSQL's to answer, and counted.
         if found.matched().is_err() {
-            report.given_up += 1;
+            let what = format!("{pattern:?} on {string:?}{}", case(asked));
+            report.given_up_past_ascii(past_ascii, string, what);
             continue;
         }
         let found = written(found, regex.groups());
@@ -413,7 +590,8 @@ fn compare_one(
             test.find_batch(&haystacks, &mut scratch, &mut matched, &mut budget)?;
             for ((string, expected), matched) in strings.iter().zip(&expected).zip(&matched) {
                 if matched.matched().is_err() {
-                    report.given_up += 1;
+                    let what = format!("{pattern:?} on {string:?} without groups{}", case(asked));
+                    report.given_up_past_ascii(past_ascii, string, what);
                     continue;
                 }
                 let expected = expected.split(';').next().unwrap_or_default();
@@ -478,7 +656,7 @@ fn compare_one(
             Ok((string.clone(), i32::try_from(start)?))
         })
         .collect::<Result<_>>()?;
-    compare_every(client, pattern, regex, &cases, report, asked)?;
+    compare_every(client, pattern, regex, &cases, report, asked, past_ascii)?;
     report.strings += strings.len();
     Ok(())
 }
@@ -497,7 +675,13 @@ fn case(asked: Asked) -> &'static str {
 /// start counted in characters from 1, and its strings with every match
 /// from the start replaced, with PostgreSQL's. The matches the crate
 /// gives before it gives a string up are compared with PostgreSQL's
-/// first ones, and the string given up is counted.
+/// first ones, and the string given up is counted by its kind,
+/// [`GiveUp`]: past ASCII, a difference unless `past_ascii` and the
+/// string holds a character past ASCII; past the search's own budget. A
+/// replacement is given up as its search of every match was, as its
+/// matches are the search's and the few parts of [`EVERY`] never pass
+/// its own budget; given up otherwise, a difference.
+#[allow(clippy::too_many_arguments, reason = "the parts of one comparison")]
 fn compare_every(
     client: &mut Client,
     pattern: &str,
@@ -505,6 +689,7 @@ fn compare_every(
     cases: &[(String, i32)],
     report: &mut Report,
     asked: Asked,
+    past_ascii: bool,
 ) -> Result<()> {
     let longest = cases
         .iter()
@@ -513,10 +698,19 @@ fn compare_every(
         .unwrap_or(0);
     let mut scratch = vec![0; Regex::scratch_words(longest)];
     let expected = every_answers(client, pattern, regex.groups(), cases, asked)?;
+    let mut kinds = Vec::with_capacity(cases.len());
     for ((string, start), expected) in cases.iter().zip(&expected) {
         let from = usize::try_from(start - 1)?;
         let (found, given_up) = every_written(regex, string, from, &mut scratch)?;
-        report.given_up += usize::from(given_up);
+        let kind = given_up.then(|| GiveUp::after(found.len()));
+        if let Some(kind) = kind {
+            let what = format!(
+                "{pattern:?} on {string:?} from {start}, every match{}",
+                case(asked)
+            );
+            report.given_up_every(kind, past_ascii, string, what);
+        }
+        kinds.push(kind);
         if !agrees(expected, &found, given_up) {
             let up = if given_up { ", then given up" } else { "" };
             report.differences.push(format!(
@@ -529,7 +723,7 @@ fn compare_every(
     for replacement in EVERY {
         let replacing = Replacement::new(replacement);
         let expected = replaced_every(client, pattern, replacement, cases, asked)?;
-        for ((string, start), expected) in cases.iter().zip(&expected) {
+        for (((string, start), expected), kind) in cases.iter().zip(&expected).zip(&kinds) {
             let from = usize::try_from(start - 1)?;
             let mut ours = Vec::new();
             let piece = |piece: &[u8]| ours.extend_from_slice(piece);
@@ -543,7 +737,16 @@ fn compare_every(
             ) {
                 Ok(()) => {}
                 Err(CallError::GaveUp) => {
-                    report.given_up += 1;
+                    let what = format!(
+                        "{pattern:?} on {string:?} from {start} by {replacement:?}, every match{}",
+                        case(asked)
+                    );
+                    match kind {
+                        Some(kind) => report.given_up_every(*kind, past_ascii, string, what),
+                        None => report.differences.push(format!(
+                            "{what}: given up by the crate, where its search of every match was not"
+                        )),
+                    }
                     continue;
                 }
                 Err(error) => return Err(error.into()),
@@ -821,6 +1024,8 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
     cases.extend(
         hand::with_classes()
             .into_iter()
+            .chain(hand::bounds())
+            .chain(hand::bounds_past_ascii())
             .map(|(pattern, strings, insensitive)| {
                 (pattern.to_string(), strings, insensitive, true)
             }),
@@ -856,17 +1061,22 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
     };
     let derived = classes::derived(client, collation, &characters)?;
     let given = classes::given(&derived)?;
+    let words = Words::of(&derived);
 
     let mut report = Report::default();
     let mut taken = Vec::new();
     for (index, (pattern, strings, insensitive, with_classes)) in cases.iter().enumerate() {
         let is_fixed = index < fixed;
+        // A bound of a word is read by the classes derived, as the crate
+        // takes a bound by no other.
+        let reading = reads(pattern).unwrap_or_default();
+        let (classed, past_ascii) = words.read(reading, *with_classes);
         let mut options = if *insensitive {
             Options::new().case_insensitive(table)
         } else {
             Options::new()
         };
-        if *with_classes {
+        if classed {
             options = options.classes(given);
         }
         let asked = Asked {
@@ -877,16 +1087,28 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
         // apart from the crate's parser: the crate may refuse a drawn one
         // for a limit alone, and must count its groups as the recognizer
         // does.
-        let Some(groups) = recognize(pattern, *with_classes) else {
+        let Some(groups) = recognize(pattern, classed) else {
             bail!("{pattern:?} is not of the forms: a fault of the draw");
         };
-        match Regex::with_options(pattern, options) {
+        let compiled = Regex::with_options(pattern, options);
+        if refused_by_words(pattern, reading.bound, words, &compiled)? {
+            report.refused += 1;
+            continue;
+        }
+        match compiled {
             Ok(regex) if regex.groups() == groups => {
                 report.drawn_with_classes += usize::from(*with_classes && !is_fixed);
-                // Of the forms with classes only, as the four classes
-                // PostgreSQL fixes are of them with none.
-                report.naming_a_class += usize::from(recognize(pattern, false).is_none());
-                taken.push((pattern.clone(), strings, regex, is_fixed, options, asked));
+                report.naming_a_class += usize::from(reading.named);
+                report.reading_a_bound += usize::from(reading.bound);
+                taken.push((
+                    pattern.clone(),
+                    strings,
+                    regex,
+                    is_fixed,
+                    options,
+                    asked,
+                    past_ascii,
+                ));
             }
             Ok(regex) => bail!(
                 "the crate counts {} groups in {pattern:?}, the forms {groups}",
@@ -901,9 +1123,9 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
     let patterns: Vec<String> = taken.iter().map(|(pattern, ..)| pattern.clone()).collect();
     let flags: Vec<&str> = taken
         .iter()
-        .map(|(.., asked)| if asked.case_insensitive { "i" } else { "" })
+        .map(|(.., asked, _)| if asked.case_insensitive { "i" } else { "" })
         .collect();
-    for ((pattern, strings, regex, is_fixed, options, asked), verdict) in
+    for ((pattern, strings, regex, is_fixed, options, asked, past_ascii), verdict) in
         taken.iter().zip(verdicts(client, &patterns, &flags)?)
     {
         match verdict {
@@ -917,6 +1139,7 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
                     &mut draw,
                     &mut report,
                     *asked,
+                    *past_ascii,
                 )?;
                 report.case_insensitive += usize::from(asked.case_insensitive);
             }
@@ -928,10 +1151,18 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
         }
         report.patterns += 1;
     }
-    // The list written by hand of every match, which the crate must take
-    // with the classes of the run's collation, from its own starts.
-    for (pattern, cases) in hand::every() {
-        let regex = match Regex::with_options(pattern, Options::new().classes(given)) {
+    // The list written by hand of every match, with its bounds, which the
+    // crate must take with the classes of the run's collation, but where
+    // the words ask a refusal, from its own starts.
+    for (pattern, cases) in hand::every().into_iter().chain(hand::every_bound()) {
+        let reading = reads(pattern).unwrap_or_default();
+        let (_, past_ascii) = words.read(reading, true);
+        let compiled = Regex::with_options(pattern, Options::new().classes(given));
+        if refused_by_words(pattern, reading.bound, words, &compiled)? {
+            report.refused += 1;
+            continue;
+        }
+        let regex = match compiled {
             Ok(regex) if Some(regex.groups()) == recognize(pattern, true) => regex,
             Ok(_) => bail!("the crate counts the groups of {pattern:?} apart from the forms"),
             Err(refusal) => bail!("the crate refuses {pattern:?}: {refusal}"),
@@ -940,22 +1171,32 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
             collation,
             case_insensitive: false,
         };
-        compare_every(client, pattern, &regex, &cases, &mut report, asked)?;
+        compare_every(
+            client,
+            pattern,
+            &regex,
+            &cases,
+            &mut report,
+            asked,
+            past_ascii,
+        )?;
         report.strings += cases.len();
     }
 
     println!(
-        "seed {} under {label}: {} patterns, {} refused by the crate; {} taken, of which {} drawn with classes among their atoms, {} naming a class of the collation, {} too complex for PostgreSQL and {} compared without regard to case; {} strings compared, {} searches of every match given up by the crate, {} differences",
+        "seed {} under {label}: {} patterns, {} refused by the crate; {} taken, of which {} drawn with classes among their atoms, {} naming a class of the collation, {} reading a bound of a word, {} too complex for PostgreSQL and {} compared without regard to case; {} strings compared; given up by the crate: {} answers past ASCII, where a bound allows it, and {} searches of every match past their own budget, the replacements of every match among both; {} differences",
         bounds.seed,
         cases.len(),
         report.refused,
         report.patterns,
         report.drawn_with_classes,
         report.naming_a_class,
+        report.reading_a_bound,
         report.too_complex.len(),
         report.case_insensitive,
         report.strings,
-        report.given_up,
+        report.past_ascii,
+        report.past_budget,
         report.differences.len()
     );
     for pattern in &report.too_complex {
@@ -977,7 +1218,116 @@ pub fn run(client: &mut Client, bounds: &Bounds, collation: &str, label: &str) -
 mod tests {
     use super::*;
 
-    /// The draw makes mostly patterns the crate takes, with groups, and
+    /// Classes of ASCII alone, `alnum` its letters and digits, as the
+    /// classes derived under `C` among characters of ASCII.
+    fn ascii_classes() -> Vec<NamedClass<'static>> {
+        vec![
+            ("alnum", vec![('0', '9'), ('A', 'Z'), ('a', 'z')]),
+            ("alpha", vec![('A', 'Z'), ('a', 'z')]),
+            ("digit", vec![('0', '9')]),
+            ("graph", vec![('!', '~')]),
+            ("lower", vec![('a', 'z')]),
+            ("print", vec![(' ', '~')]),
+            ("punct", vec![('!', '/')]),
+            ("space", vec![(' ', ' ')]),
+            ("upper", vec![('A', 'Z')]),
+        ]
+    }
+
+    /// The constraints the draw is to make, written apart from
+    /// [`CONSTRAINTS`], so that one left out of it is missed.
+    const DRAWN: [&str; 10] = [
+        "^", "$", r"\A", r"\Z", r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]",
+    ];
+
+    /// Where the constraints of a drawn pattern stand, outside bracket
+    /// expressions.
+    #[derive(Default)]
+    struct Places {
+        /// How many of each of [`DRAWN`], but a `^` first and a `$` last,
+        /// which the draw also puts around a whole pattern.
+        counts: [usize; DRAWN.len()],
+        /// One lies in a quantified group that captures nothing.
+        quantified: bool,
+        /// One lies in a group that captures.
+        captured: bool,
+        /// One lies at the top of a pattern with a `|` there.
+        beside_a_bar: bool,
+    }
+
+    /// The places of the constraints of `pattern`, a drawn one.
+    fn places(pattern: &str) -> Places {
+        let chars: Vec<char> = pattern.chars().collect();
+        let mut places = Places::default();
+        // The groups open: whether each captures, and holds a constraint.
+        let mut open: Vec<(bool, bool)> = Vec::new();
+        let (mut top, mut bar) = (false, false);
+        let mut at = 0;
+        while at < chars.len() {
+            let rest: String = chars[at..].iter().collect();
+            if let Some(kind) = DRAWN.iter().position(|c| rest.starts_with(c)) {
+                let around = (at == 0 && kind == 0) || rest == "$";
+                if !around {
+                    places.counts[kind] += 1;
+                    top |= open.is_empty();
+                    places.captured |= open.iter().any(|&(captures, _)| captures);
+                    open.iter_mut().for_each(|group| group.1 = true);
+                }
+                at += DRAWN[kind].chars().count();
+                continue;
+            }
+            match chars[at] {
+                '\\' => at += 2,
+                // To the `]` that closes it, past an escape and a class.
+                '[' => {
+                    at += 1 + usize::from(chars.get(at + 1) == Some(&'^'));
+                    while chars[at] != ']' {
+                        at += match (chars[at], chars.get(at + 1)) {
+                            ('\\', _) => 2,
+                            ('[', Some(':')) => {
+                                3 + chars[at + 2..].iter().position(|&c| c == ']').unwrap()
+                            }
+                            _ => 1,
+                        };
+                    }
+                    at += 1;
+                }
+                '(' => {
+                    let captures = chars.get(at + 1) != Some(&'?');
+                    open.push((captures, false));
+                    at += if captures { 1 } else { 3 };
+                }
+                ')' => {
+                    let (captures, holds) = open.pop().unwrap();
+                    at += 1;
+                    places.quantified |=
+                        holds && !captures && matches!(chars.get(at), Some('?' | '*' | '+' | '{'));
+                }
+                '|' => {
+                    bar |= open.is_empty();
+                    at += 1;
+                }
+                _ => at += 1,
+            }
+        }
+        places.beside_a_bar = top && bar;
+        places
+    }
+
+    #[test]
+    fn the_places_of_constraints() {
+        let found = places(r"^a\y(?:[^a]$)*(\Y[[:alpha:]^]|b)$");
+        assert_eq!(found.counts, [0, 1, 0, 0, 1, 1, 0, 0, 0, 0]);
+        assert!(found.quantified && found.captured && !found.beside_a_bar);
+        let found = places("[[:<:]]a|(b)[[:>:]]^");
+        assert_eq!(found.counts, [1, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
+        assert!(!found.quantified && !found.captured && found.beside_a_bar);
+    }
+
+    /// The draw makes mostly patterns the crate takes, with groups and
+    /// with every constraint, inside a quantified group that captures
+    /// nothing, inside a group that captures and beside a `|` at the top,
+    /// a bound of a word among them taken by the classes of ASCII; and
     /// strings of every width of character.
     #[test]
     fn the_draw_reaches_what_it_is_for() {
@@ -990,13 +1340,31 @@ mod tests {
             depth: 3,
             parts: 3,
         };
+        let ascii = ascii_classes();
+        let classes = Options::new().classes(classes::given(&ascii).unwrap());
         let mut draw = Draw::new(bounds.seed);
-        let mut taken = 0;
-        let mut deep = 0;
+        let (mut taken, mut deep, mut bound) = (0, 0, 0);
+        let mut counts = [0; DRAWN.len()];
+        let (mut quantified, mut captured, mut beside_a_bar) = (0, 0, 0);
         for _ in 0..bounds.patterns {
             let pattern = draw.pattern(&bounds);
-            assert!(recognize(&pattern, false).is_some(), "{pattern:?}");
-            match Regex::new(&pattern) {
+            let reading = reads(&pattern).unwrap_or_else(|| panic!("{pattern:?}"));
+            assert!(!reading.named, "{pattern:?}");
+            assert!(recognize(&pattern, reading.bound).is_some(), "{pattern:?}");
+            let found = places(&pattern);
+            for (count, found) in counts.iter_mut().zip(found.counts) {
+                *count += found;
+            }
+            quantified += usize::from(found.quantified);
+            captured += usize::from(found.captured);
+            beside_a_bar += usize::from(found.beside_a_bar);
+            bound += usize::from(reading.bound);
+            let options = if reading.bound {
+                classes
+            } else {
+                Options::new()
+            };
+            match Regex::with_options(&pattern, options) {
                 Ok(regex) => {
                     taken += 1;
                     deep += usize::from(regex.groups() == 3);
@@ -1006,6 +1374,13 @@ mod tests {
         }
         assert!(taken > 900, "{taken} taken");
         assert!(deep > 50, "{deep} of three groups");
+        for (constraint, count) in DRAWN.iter().zip(counts) {
+            assert!(count > 20, "{constraint} drawn {count} times");
+        }
+        assert!(quantified > 20, "{quantified} in a quantified group");
+        assert!(captured > 20, "{captured} in a group that captures");
+        assert!(beside_a_bar > 20, "{beside_a_bar} beside a | at the top");
+        assert!(bound > 200, "{bound} with a bound of a word");
         let text: String = (0..100).map(|_| draw.string(12)).collect();
         assert!(text.contains('😀') && text.contains('€') && text.contains('é'));
         assert!(!text.contains('٣'), "a character of classes without them");
@@ -1025,28 +1400,15 @@ mod tests {
             depth: 3,
             parts: 3,
         };
-        let digits = [('0', '9')];
-        let alnum = [('0', '9'), ('A', 'Z'), ('a', 'z')];
-        let named = [
-            ("alnum", alnum.to_vec()),
-            ("alpha", vec![('A', 'Z'), ('a', 'z')]),
-            ("digit", digits.to_vec()),
-            ("graph", vec![('!', '~')]),
-            ("lower", vec![('a', 'z')]),
-            ("print", vec![(' ', '~')]),
-            ("punct", vec![('!', '/')]),
-            ("space", vec![(' ', ' ')]),
-            ("upper", vec![('A', 'Z')]),
-        ];
+        let named = ascii_classes();
         let options = Options::new().classes(classes::given(&named).unwrap());
         let mut draw = Draw::new(bounds.seed);
         draw.classes = true;
         let (mut taken, mut classed) = (0, 0);
         for _ in 0..bounds.patterns {
             let pattern = draw.pattern(&bounds);
-            assert!(recognize(&pattern, true).is_some(), "{pattern:?}");
-            let names = recognize(&pattern, false).is_none();
-            classed += usize::from(names);
+            let reading = reads(&pattern).unwrap_or_else(|| panic!("{pattern:?}"));
+            classed += usize::from(reading.named);
             match Regex::with_options(&pattern, options) {
                 Ok(_) => taken += 1,
                 Err(refusal) => assert_eq!(refusal.kind(), RefusalKind::Limit, "{pattern:?}"),
@@ -1070,6 +1432,114 @@ mod tests {
                 "{pattern:?}"
             );
         }
+    }
+
+    /// The words by the `alnum` derived, not by a collation's name: taken
+    /// where its characters of ASCII are the letters and digits, given as
+    /// ranges that touch too, and refused where one is missing or one
+    /// more, or where `alnum` is not given; past ASCII where a character
+    /// past it is among them. A pattern with a bound is compiled with the
+    /// classes, and may give a string up past ASCII only where they are
+    /// past ASCII; where they are not taken, it must be refused as a form
+    /// for their reason; any other is judged as before.
+    #[test]
+    fn the_words_by_the_alnum_derived() {
+        let words =
+            |alnum: &[(char, char)]| Words::of(&[("digit", vec![]), ("alnum", alnum.into())]);
+        let ascii = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+        let c = Words {
+            refusal: None,
+            past: false,
+        };
+        assert_eq!(words(&ascii), c);
+        assert_eq!(Words::of(&ascii_classes()), c);
+        let touching = [('0', '4'), ('5', '9'), ('A', 'Z'), ('a', 'z')];
+        assert_eq!(words(&touching), c);
+        let past = [('0', '9'), ('A', 'Z'), ('a', 'z'), ('ª', 'ª'), ('é', 'é')];
+        let unicode = Words {
+            refusal: None,
+            past: true,
+        };
+        assert_eq!(words(&past), unicode);
+        let fewer = [('0', '9'), ('A', 'Z'), ('a', 'y'), ('é', 'é')];
+        let more = [('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')];
+        let other = Words {
+            refusal: Some(NOT_LETTERS),
+            past: false,
+        };
+        assert_eq!(
+            words(&fewer),
+            Words {
+                refusal: Some(NOT_LETTERS),
+                past: true
+            }
+        );
+        assert_eq!(words(&more), other);
+        let missing = Words {
+            refusal: Some(NOT_GIVEN),
+            past: false,
+        };
+        assert_eq!(Words::of(&[]), missing);
+
+        // Compiled with the classes where drawn so or where a bound reads
+        // them; given up past ASCII only by a bound of words past ASCII.
+        let bound = Reading {
+            bound: true,
+            ..Reading::default()
+        };
+        let plain = Reading::default();
+        assert_eq!(unicode.read(bound, false), (true, true));
+        assert_eq!(unicode.read(plain, true), (true, false));
+        assert_eq!(unicode.read(plain, false), (false, false));
+        assert_eq!(c.read(bound, false), (true, false));
+
+        // The refusal of the form for the words' reason, and no other.
+        let words_of = |alnum: &[(char, char)]| {
+            Regex::with_options(
+                r"\y",
+                Options::new().classes(classes::given(&[("alnum", alnum.to_vec())]).unwrap()),
+            )
+        };
+        let not_letters = words_of(&more);
+        let not_given = Regex::new(r"\y");
+        let taken = Regex::new("a");
+        assert!(refused_by_words(r"\y", true, other, &not_letters).unwrap());
+        assert!(refused_by_words(r"\y", true, missing, &not_given).unwrap());
+        assert!(refused_by_words(r"\y", true, other, &not_given).is_err());
+        assert!(refused_by_words(r"\y", true, missing, &not_letters).is_err());
+        assert!(refused_by_words("a**", true, other, &Regex::new("a**")).is_err());
+        assert!(refused_by_words(r"\y", true, other, &taken).is_err());
+        assert!(!refused_by_words(r"\y", true, c, &taken).unwrap());
+        assert!(!refused_by_words(r"\y", true, unicode, &words_of(&past)).unwrap());
+        assert!(!refused_by_words("a", false, other, &taken).unwrap());
+    }
+
+    /// An answer given up past ASCII is counted where the pattern's bounds
+    /// read an `alnum` past ASCII and the string holds a character past
+    /// ASCII, else a difference; a search of every match given up with no
+    /// match found is so, and one given up after a match is counted past
+    /// its budget.
+    #[test]
+    fn the_answers_given_up() {
+        let mut report = Report::default();
+        report.given_up_past_ascii(true, "é a", "past".into());
+        assert!(report.differences.is_empty());
+        report.given_up_past_ascii(true, "a b", "ascii".into());
+        report.given_up_past_ascii(false, "é a", "no bound".into());
+        assert_eq!(GiveUp::after(0), GiveUp::PastAscii);
+        assert_eq!(GiveUp::after(1), GiveUp::Budget);
+        report.given_up_every(GiveUp::PastAscii, true, "é", "every".into());
+        report.given_up_every(GiveUp::PastAscii, true, "a", "every ascii".into());
+        report.given_up_every(GiveUp::Budget, false, "a", "budget".into());
+        assert_eq!((report.past_ascii, report.past_budget), (2, 1));
+        assert_eq!(
+            report.differences,
+            [
+                "ascii: given up by the crate",
+                "no bound: given up by the crate",
+                "every ascii: given up by the crate"
+            ]
+        );
     }
 
     /// The matches before a string given up are kept, and compared with

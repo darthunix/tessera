@@ -499,7 +499,8 @@ states.
   `(^)+x` matching `x` alone
 - **Verified by:**
   `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
-  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`
 
 #### Scenario: Bounds by hand, from a place, and past the corpus
 - **WHEN** a list written by hand is matched by the classes of `C`:
@@ -512,9 +513,9 @@ states.
   and `(ab\yc?|a)(b*)` over `abx`, whose bound a part that may be empty
   precedes or follows; `(?:\y)?a` with every match replaced; the same
   without regard to case; and patterns with bounds drawn past the
-  corpus are matched by the crate and by a running PostgreSQL of each
-  supported release, under `C` and, over strings of ASCII, under the
-  collations of Unicode's classes the machine has
+  corpus are matched by the crate and by a running PostgreSQL, of each
+  supported release under `C`, and of the core's development branch,
+  over strings of ASCII, under a collation of ICU and two of libc
 - **THEN** the answers are PostgreSQL's: for `abab`, `Xab` from the
   first character, and `abab` from the second, where the search begins
   at `b`, which `a` precedes, and its later candidate `ab`, at the third
@@ -523,7 +524,10 @@ states.
   `{a,b}` for `(ab\yc?|a)(b*)` over `abx`
 - **Verified by:**
   `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
-  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`;
+  `.github/workflows/ci.yml::-p pg-regex-check -- compare`;
+  `.github/workflows/nightly.yml::--icu-locale en-US`;
+  `.github/workflows/nightly.yml::--libc-locale tr_TR.UTF-8`
 
 #### Scenario: Bounds refused, and taken
 - **WHEN** `\y`, `\m` and `[[:<:]]` are compiled by `Regex::new`, by
