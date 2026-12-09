@@ -817,6 +817,78 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_
                                        ->  Custom Scan (TessHeapScan) on st_b
 (13 rows)
 
+-- So with UNIONs for sides, whose flag the core puts over them.
+SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) EXCEPT (SELECT a, b FROM st_b UNION SELECT b, a FROM st_r) LIMIT 5 OFFSET 90000') ORDER BY n;
+                                            line                                            
+--------------------------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Limit
+               ->  Custom Scan (TessAgg)
+                     ->  Custom Scan (TessPack)
+                           ->  HashAggregate
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                       Hash Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".b
+                                       ->  Append
+                                             ->  Subquery Scan on "*SELECT* 1"
+                                                   ->  Custom Scan (TessHeapScan) on st_a
+                                             ->  Subquery Scan on "*SELECT* 2"
+                                                   ->  Seq Scan on st_ao
+                     ->  Custom Scan (TessPack)
+                           ->  HashAggregate
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                       Hash Key: (("*SELECT* 3".a)::bigint), "*SELECT* 3".b
+                                       ->  Append
+                                             ->  Subquery Scan on "*SELECT* 3"
+                                                   ->  Custom Scan (TessHeapScan) on st_b
+                                             ->  Result
+                                                   ->  Custom Scan (TessHeapScan) on st_r
+(22 rows)
+
+(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) EXCEPT (SELECT a, b FROM st_b UNION SELECT b, a FROM st_r) LIMIT 5 OFFSET 90000;
+ a | b 
+---+---
+(0 rows)
+
+SELECT tess_same_rows('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) EXCEPT (SELECT a, b FROM st_b UNION SELECT b, a FROM st_r) LIMIT 100000');
+               tess_same_rows               
+--------------------------------------------
+ 10 rows by TessAgg, TessHeapScan, TessPack
+(1 row)
+
+-- A UNION over an INTERSECT, whose flag the core takes off below it:
+-- TessLimit over the node's UNION.
+SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b INTERSECT SELECT a, b FROM st_ao) LIMIT 100000') ORDER BY n;
+                                                    line                                                    
+------------------------------------------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Custom Scan (TessLimit)
+               ->  Custom Scan (TessAgg)
+                     ->  Custom Scan (TessPack)
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: st_a.a, st_a.b
+                                 ->  Append
+                                       ->  Custom Scan (TessHeapScan) on st_a
+                                       ->  Result
+                                             ->  HashSetOp Intersect
+                                                   ->  Append
+                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                               Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                                                               ->  Subquery Scan on "*SELECT* 2"
+                                                                     ->  Custom Scan (TessHeapScan) on st_b
+                                                         ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                               Hash Key: "*SELECT* 3".a, "*SELECT* 3".b
+                                                               ->  Subquery Scan on "*SELECT* 3"
+                                                                     ->  Seq Scan on st_ao
+(20 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b INTERSECT SELECT a, b FROM st_ao) LIMIT 100000');
+                      tess_same_rows                      
+----------------------------------------------------------
+ 12053 rows by TessAgg, TessHeapScan, TessLimit, TessPack
+(1 row)
+
 -- Within other set operations: a UNION over INTERSECT the node's, as
 -- the flag past the columns is no column of its, the INTERSECT its
 -- first branch too, cast; EXCEPT of EXCEPT and INTERSECT or EXCEPT of

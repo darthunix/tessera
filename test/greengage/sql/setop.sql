@@ -156,6 +156,14 @@ DROP TABLE st_ins;
 SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b LIMIT 5 OFFSET 9000') ORDER BY n;
 SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b LIMIT 5 OFFSET 9000;
 SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b LIMIT 5') ORDER BY n;
+-- So with UNIONs for sides, whose flag the core puts over them.
+SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) EXCEPT (SELECT a, b FROM st_b UNION SELECT b, a FROM st_r) LIMIT 5 OFFSET 90000') ORDER BY n;
+(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) EXCEPT (SELECT a, b FROM st_b UNION SELECT b, a FROM st_r) LIMIT 5 OFFSET 90000;
+SELECT tess_same_rows('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) EXCEPT (SELECT a, b FROM st_b UNION SELECT b, a FROM st_r) LIMIT 100000');
+-- A UNION over an INTERSECT, whose flag the core takes off below it:
+-- TessLimit over the node's UNION.
+SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b INTERSECT SELECT a, b FROM st_ao) LIMIT 100000') ORDER BY n;
+SELECT tess_same_rows('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b INTERSECT SELECT a, b FROM st_ao) LIMIT 100000');
 -- Within other set operations: a UNION over INTERSECT the node's, as
 -- the flag past the columns is no column of its, the INTERSECT its
 -- first branch too, cast; EXCEPT of EXCEPT and INTERSECT or EXCEPT of
