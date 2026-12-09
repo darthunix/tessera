@@ -153,6 +153,11 @@ suites recreate the database `contrib_regression`, create the extension
   core keeps them under ORDER BY, CREATE TABLE AS and a smaller limit
   (by its costs), with text over its hashed SetOp and a side's constant
   column, and in a correlated subquery.
+- `regexp`: the kernels of regular expressions on the segments, as the
+  core's: filters by `~`, `!~` and `~*`, `regexp_replace` and
+  `regexp_match`, with classes of characters and their escapes, under
+  the database's default collation, "C" and another of libc, over
+  Latin, Greek and Cyrillic letters.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
