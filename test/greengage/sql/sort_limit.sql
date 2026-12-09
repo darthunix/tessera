@@ -148,6 +148,12 @@ SELECT tess_same_order('SELECT o.k, o.c, r.b FROM sl_t o JOIN sl_rep r ON o.k = 
 SELECT line FROM tess_plan('SELECT * FROM sl_p WHERE d < ''2020-04-01'' ORDER BY d, k') ORDER BY n;
 SELECT tess_same_order('SELECT * FROM sl_p WHERE d < ''2020-04-01'' ORDER BY d, k');
 SELECT tess_same_order('SELECT * FROM sl_p ORDER BY v DESC, d, k LIMIT 25');
+-- A set operation the planner does not make one relation of: UNION ALL
+-- of int and bigint. The Motion above the sort finds its keys among the
+-- sort's targets as the set operation's columns, which a node of
+-- Tessera's shows as its first branch's: the sort stays the core's.
+SELECT line FROM tess_plan('SELECT a, k FROM sl_t UNION ALL SELECT b, k FROM sl_rep ORDER BY 1, 2') ORDER BY n;
+SELECT tess_same_order('SELECT a, k FROM sl_t UNION ALL SELECT b, k FROM sl_rep ORDER BY 1, 2');
 
 -- Spilled past a statement_mem of 3 MB: 300000 rows of 200 bytes, about
 -- 20 MB on each segment, sorted in runs on disk and merged; text under

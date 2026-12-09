@@ -233,6 +233,18 @@ tess_batch_input_path(PlannerInfo *root, Path *path)
 	return &wrapped->path;
 }
 
+/*
+ * A set operation's column: a Var of varno 0; in the Greenplum family of
+ * OUTER_VAR, which prepunion.c alone makes before setrefs (for its
+ * EXPLAIN).
+ */
+static bool
+setop_column(const Var *var)
+{
+	return var->varlevelsup == 0 &&
+		(var->varno == 0 || (TESS_MPP && var->varno == OUTER_VAR));
+}
+
 static Node *
 setop_columns_mutator(Node *node, void *context)
 {
@@ -240,7 +252,7 @@ setop_columns_mutator(Node *node, void *context)
 
 	if (node == NULL)
 		return NULL;
-	if (IsA(node, Var) && ((Var *) node)->varno == 0 && ((Var *) node)->varlevelsup == 0)
+	if (IsA(node, Var) && setop_column((Var *) node))
 	{
 		Var		   *var = (Var *) node;
 
@@ -265,7 +277,7 @@ setop_columns_walker(Node *node, void *context)
 	if (node == NULL)
 		return false;
 	if (IsA(node, Var))
-		return ((Var *) node)->varno == 0 && ((Var *) node)->varlevelsup == 0;
+		return setop_column((Var *) node);
 	return expression_tree_walker(node, setop_columns_walker, context);
 }
 
