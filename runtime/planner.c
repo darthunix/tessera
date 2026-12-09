@@ -303,20 +303,25 @@ first_child(const Plan *plan)
 	return plan->lefttree;
 }
 
-/* Whether a target list holds a Const or a Param, which setrefs keeps. */
+/*
+ * Whether the first ncolumns targets of a list (all for -1) hold a Const or
+ * a Param, which setrefs keeps.
+ */
 static bool
-constant_targets(List *exprs)
+constant_targets(List *exprs, int ncolumns)
 {
 	foreach_ptr(Node, expr, exprs)
 	{
+		if (foreach_current_index(expr) == ncolumns)
+			break;
 		if (IsA(expr, Const) || IsA(expr, Param))
 			return true;
 	}
 	return false;
 }
 
-bool
-tess_path_setop_constant(const Path *path)
+static bool
+setop_constant(const Path *path, int ncolumns)
 {
 	if (path == NULL)
 		return false;
@@ -330,62 +335,75 @@ tess_path_setop_constant(const Path *path)
 	{
 		/* A branch: its targets are the set operation's columns. */
 		if (IsA(path, SubqueryScanPath) &&
-			constant_targets(((const SubqueryScanPath *) path)->subpath->pathtarget->exprs))
+			constant_targets(((const SubqueryScanPath *) path)->subpath->pathtarget->exprs,
+							 ncolumns))
 			return true;
-		return path->pathtarget != NULL && constant_targets(path->pathtarget->exprs);
+		return path->pathtarget != NULL && constant_targets(path->pathtarget->exprs, ncolumns);
 	}
 	switch (nodeTag(path))
 	{
 		case T_AppendPath:
 			foreach_ptr(Path, child, ((const AppendPath *) path)->subpaths)
 			{
-				if (tess_path_setop_constant(child))
+				if (setop_constant(child, ncolumns))
 					return true;
 			}
 			return false;
 		case T_MergeAppendPath:
 			foreach_ptr(Path, child, ((const MergeAppendPath *) path)->subpaths)
 			{
-				if (tess_path_setop_constant(child))
+				if (setop_constant(child, ncolumns))
 					return true;
 			}
 			return false;
 		case T_SetOpPath:
 #if TESS_PG_MAJOR < 18
 			/* Before PostgreSQL 18 a set operation reads one appended input. */
-			return tess_path_setop_constant(((const SetOpPath *) path)->subpath);
+			return setop_constant(((const SetOpPath *) path)->subpath, ncolumns);
 #else
-			return tess_path_setop_constant(((const SetOpPath *) path)->leftpath) ||
-				tess_path_setop_constant(((const SetOpPath *) path)->rightpath);
+			return setop_constant(((const SetOpPath *) path)->leftpath, ncolumns) ||
+				setop_constant(((const SetOpPath *) path)->rightpath, ncolumns);
 #endif
 		case T_CustomPath:
 			foreach_ptr(Path, child, ((const CustomPath *) path)->custom_paths)
 			{
-				if (tess_path_setop_constant(child))
+				if (setop_constant(child, ncolumns))
 					return true;
 			}
 			return false;
 		case T_AggPath:
-			return tess_path_setop_constant(((const AggPath *) path)->subpath);
+			return setop_constant(((const AggPath *) path)->subpath, ncolumns);
 		case T_SortPath:
 #if TESS_PG_MAJOR >= 13
 		case T_IncrementalSortPath:
 #endif
-			return tess_path_setop_constant(((const SortPath *) path)->subpath);
+			return setop_constant(((const SortPath *) path)->subpath, ncolumns);
 		case T_UniquePath:
-			return tess_path_setop_constant(((const UniquePath *) path)->subpath);
+			return setop_constant(((const UniquePath *) path)->subpath, ncolumns);
 		case T_GatherPath:
-			return tess_path_setop_constant(((const GatherPath *) path)->subpath);
+			return setop_constant(((const GatherPath *) path)->subpath, ncolumns);
 		case T_GatherMergePath:
-			return tess_path_setop_constant(((const GatherMergePath *) path)->subpath);
+			return setop_constant(((const GatherMergePath *) path)->subpath, ncolumns);
 		case T_LimitPath:
-			return tess_path_setop_constant(((const LimitPath *) path)->subpath);
+			return setop_constant(((const LimitPath *) path)->subpath, ncolumns);
 		case T_ProjectionPath:
-			return tess_path_setop_constant(((const ProjectionPath *) path)->subpath);
+			return setop_constant(((const ProjectionPath *) path)->subpath, ncolumns);
 		default:
 			/* A path of the columns whose branches are not known here. */
 			return true;
 	}
+}
+
+bool
+tess_path_setop_constant(const Path *path)
+{
+	return setop_constant(path, -1);
+}
+
+bool
+tess_path_setop_constant_columns(const Path *path, int ncolumns)
+{
+	return setop_constant(path, ncolumns);
 }
 
 Node *
