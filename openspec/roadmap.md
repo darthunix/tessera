@@ -395,34 +395,49 @@ collation in a process. A finding of the count of the change
 
 ### regexp-constraints
 
-`^` and `$` inside a pattern, `\A` and `\Z`, and the bounds of a word.
+`^` and `$` inside a pattern, `\A` and `\Z`, and the bounds of a word;
+it is the change `regexp-constraints`.
 
 - **What:** The crate takes `^` and `$` anywhere in a pattern and
   beside a `|` outside every group, as `^ +| +$`, `(^|/)x` and
-  `(,|$)`; `\A` and `\Z`; and the bounds of a word, `\y`, `\Y`, `\m`,
-  `\M`, `[[:<:]]` and `[[:>:]]`, where the call's collation is `C` or
-  `POSIX`.
+  `(,|$)`; `\A` and `\Z`; a quantified group that holds one and
+  captures nothing, as `(?:^a)*`; and the bounds of a word, `\y`, `\Y`,
+  `\m`, `\M`, `[[:<:]]` and `[[:>:]]`, under every deterministic
+  collation whose class `alnum` holds among the characters of ASCII
+  the letters and the digits. Its automata read a bound on bytes, so
+  where `alnum` holds or may hold characters past ASCII, a string with
+  a byte past ASCII is given up where the crate's search would walk it,
+  and the core's function computes its row; under the C character type
+  none is given up. The calls of the first match say which strings
+  they gave up: `Captures::matched` gives `Result<bool, CallError>`, and
+  the C entry points of the find, the filter and the match a mask of
+  the rows given up, their answers kept packed. Outside the C character
+  type the step gives the crate `alnum` over the characters of ASCII
+  alone, one turn of its probe, by `Classes::with_ascii` and a bit of
+  the flags of compiling, `TESS_REGEX_CLASSES_ASCII`. Each walk of an
+  automaton over a piece of a string is given the bytes beside the
+  piece, so that a constraint at an end of it sees its true neighbours.
 - **Why:** Asked by the maintainer on 2026-12-03 with
   `regexp-class-escapes`: a trim by
   `regexp_replace(s, '^\s+|\s+$', '', 'g')`, which also needs the
   classes and the flag `g`, and a word found by `s ~ '\yword\y'`.
 - **Known:** The automata of `regex-automata` know the start and the
   end of the text and the bounds of a word of ASCII characters, not of
-  a word beyond ASCII. A walk over a piece inside a string, as the
-  walks of a division, then needs the bytes beside the piece: the one
-  before it for its start state, and the one after it in place of the
-  end of the input. Under `C` and `POSIX` the characters of a word are
-  those of `\w` there, ASCII letters, digits and `_`, and the bounds of
-  a word meet the contract's rule as the classes do; under another
-  collation the bounds of a word read the class `alnum` and `_` of the
-  call's collation, which `Classes` gives the crate for a collation's
-  characters of a word since `regexp-class-escapes`: the step builds
-  `alnum` by the core's test of one character, once a compiling, where
-  a pattern names it, and the crate reads `word` as `alnum` and `_`; the
-  step's scan of a pattern's classes would ask `alnum` for the bounds of
-  a word too. The collation of a call is reached in one place of
-  `kernels/regexp.c` since `regexp-case-insensitive`. The contract's
-  forecast does not name these constraints.
+  a word beyond ASCII, and no setting takes a caller's set of the
+  characters of a word: so the strings given up, which the maintainer
+  chose on 2026-12-09 over the bounds under the C character type alone
+  and over an automaton of the crate's own that removes each bound into
+  the classes beside it. Which strings with a byte past ASCII the crate
+  answers before a walk, by its searches of the literals, it does not
+  promise. The change departs from the forecast of pg-regex's contract,
+  which names no constraint: its sixth departure over the boundary of
+  `pg-regex-boundary`, whose diagnosis the crate's first task makes;
+  regexp-functions' rule "The crate computes a taken pattern" widens
+  its words for the strings given up past ASCII, by a pull request of
+  contracts and designs alone. The budget gains a kind of unit, the
+  check of a string's bytes, as the maintainer allowed on 2026-12-04.
+  The flags `n`, `p` and `w` stay with the core. The change brings a
+  measurement plan, as it changes how every walk starts and ends.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
