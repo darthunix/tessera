@@ -13,8 +13,9 @@
 -- tessera.enable on, whatever the session has: its nodes and Motions in
 -- their places, and the lines that say how a node stands among them, the
 -- stage of an aggregate, the type of a join, the keys of a Motion, the
--- head of an InitPlan or a SubPlan, the clauses of a filter, row by row
--- or in batches, and the partitions pruned at start. With run, the
+-- head of an InitPlan or a SubPlan, the clauses of a filter or a join's
+-- residual ones, row by row or in batches, and the partitions pruned at
+-- start. With run, the
 -- query runs: a node no segment ran says so. Called as SELECT line FROM
 -- tess_plan(...) ORDER BY n, on one line, so that the comparison keeps
 -- the lines' order.
@@ -32,7 +33,7 @@ BEGIN
 		CASE WHEN run THEN 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) '
 			ELSE 'EXPLAIN (COSTS off) ' END || query LOOP
 		IF n = 0 OR plan_line ~ '^\s*->  ' OR plan_line ~ '^\s*(InitPlan|SubPlan) ' OR
-			plan_line ~ '^\s+(Partial Mode|Join Type|Hash Key|Merge Key|Filter|Batch Filter|Subplans Removed):' THEN
+			plan_line ~ '^\s+(Partial Mode|Join Type|Hash Key|Merge Key|Filter|Batch Filter|Join Filter|Batch Join Filter|Subplans Removed):' THEN
 			n := n + 1;
 			line := rtrim(regexp_replace(plan_line, ' \(actual rows=\d+ loops=\d+\)', ''));
 			RETURN NEXT;
