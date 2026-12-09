@@ -79,7 +79,10 @@ A query is a typed tree, drawn by proptest:
   `ı`, `İ` and `ſ`, whose cases are `ſ` and `S` but not `s`; of
   classes, escapes and names, alone, negated and in a bracket
   expression: `\s+`, `\w+`, `\D`, `[[:alpha:]]+`, `[^[:alnum:]]`,
-  `[\w.-]+` and `[[:upper:]]`; and `***:\d+`, whose director `***:`
+  `[\w.-]+` and `[[:upper:]]`; of constraints: anchors beside a `|`
+  outside every group, `^ +| +$` and `^a|e$`, inside a group, `(^|p)p`
+  and `e(,|$)`, and in a quantified group, `(?:^a)*p`, and bounds of a
+  word, `\yapp` and `\m[a-z]+\M`; and `***:\d+`, whose director `***:`
   the crate refuses, so that the core's function computes it. The
   replacements are plain text, a group (`\1`), the match (`\&`), two
   groups, and a backslash. Its four forms are drawn alike: of three
@@ -137,9 +140,20 @@ A query is a typed tree, drawn by proptest:
   core's function computes before the crate compiles, a call under a
   parent that is no batch function, and an output of a query compared
   without its order, which the wrapper (below) puts inside the core's
-  `q::text`. The draws of LIKE, of the comparisons and of the keys keep
-  their own collations, the nondeterministic `nd` among them, which
-  the core refuses for a regular expression. A result of a regular
+  `q::text`. The crate computes the drawn anchors under each of the
+  five collations, as an anchor reads no fact of a collation, but a
+  call without regard to case on PostgreSQL 18 under `und-x-icu`,
+  which the core's function computes, as every such call there. A
+  bound of a word reads the collation's `alnum`: under `C`, whose
+  `alnum` is of ASCII alone, the crate computes every row; under the
+  four others Tessera gives it `alnum` over ASCII alone, and the crate
+  computes the strings of ASCII and gives a string with a character
+  past ASCII up to the core's function where its search would walk it,
+  as `\yapp` over `apple café`. On PostgreSQL 18 under `und-x-icu` the
+  core's function computes the bounds, as it computes the classes
+  there. The draws of LIKE, of the comparisons and of the keys keep
+  their own collations, the nondeterministic `nd` among them, which the
+  core refuses for a regular expression. A result of a regular
   expression carries the collation of its argument into what uses it,
   as PostgreSQL derives it: `upper`, a grouping, an order, min and max
   or LIKE over `regexp_replace(t COLLATE "tr", 'a', '#')` run under
@@ -303,11 +317,12 @@ seed goes into
 `seeds.txt`, whose seeds run first in every run, so that a fixed finding
 stays fixed. A seed draws the same queries only from the same generator:
 every new choice changes the random stream, as the calls without regard
-to case and their collations did, and then the patterns of classes and
-the characters of the edges of text they tell apart, and a kept seed
-then draws other queries than those that found its finding. So a change
-to the generator rechecks those seeds by hand, and the lasting record
-of a fixed finding is its shrunk query, added as a case to a suite.
+to case and their collations did, then the patterns of classes and the
+characters of the edges of text they tell apart, and then the patterns
+of constraints, and a kept seed then draws other queries than those
+that found its finding. So a change to the generator rechecks those
+seeds by hand, and the lasting record of a fixed finding is its shrunk
+query, added as a case to a suite.
 
 ## What ran
 

@@ -511,7 +511,7 @@
       en-US` and with `--libc-locale` under the machine's libc
       collations; `cargo test --locked -p pg-regex-check`; `make
       rust-check`; `.github/scripts/check-specs.sh`
-- [ ] 2.8 `tessera-crosscheck` draws the design's seven patterns of
+- [x] 2.8 `tessera-crosscheck` draws the design's seven patterns of
       constraints in `regexp_replace`, the matches and the filters,
       under `REGEXP_COLLATIONS`, in
       `tools/tessera-crosscheck/src/generate.rs`, with the comment of
