@@ -31,13 +31,15 @@
  * collation, built once a compiling (regex_cases), on PostgreSQL 18 by a
  * copy of its strategies. A pattern that names a class whose characters
  * depend on the collation, \d, \s, \w, their complements or [:name:] of
- * one of the nine, as a scan of its bytes finds (regex_classes_named), is
- * compiled first with no class, and, where the crate refuses it so, again
- * by the characters of the classes it names under the call's collation,
- * built once a compiling by the core's test of one character over every
- * character (regex_classes), on PostgreSQL 18 by a copy of its strategies,
- * and given neither on 18 under ICU nor past REGEXP_CLASS_RANGES ranges,
- * where the crate refuses the pattern. Then, for each word of 64
+ * one of the nine, or, under a collation of the C character type, a bound
+ * of a word, which reads alnum, as a scan of its bytes finds
+ * (regex_classes_named), is compiled first with no class, and, where the
+ * crate refuses it so, again by the characters of the classes it names
+ * under the call's collation, built once a compiling by the core's test
+ * of one character over every character (regex_classes), on PostgreSQL 18
+ * by a copy of its strategies, and given neither on 18 under ICU nor past
+ * REGEXP_CLASS_RANGES ranges, where the crate refuses the pattern. Then,
+ * for each word of 64
  * rows, regexp_replace finds into the compiled value and writes the results
  * into a buffer, copied here into text values of the call's context: the
  * first match from the string's start by the find of today, any other
@@ -753,9 +755,21 @@ class_test(int class, pg_wchar c, pg_locale_t locale)
  * bracket expression, as in [:alpha:]x, names its class too: the first
  * try, with no class, takes such a pattern (regex_compile). No class the
  * pattern names is missed, each being written out in its bytes.
+ *
+ * A bound of a word reads alnum, whose characters and _ are those of a
+ * word: the escapes \y, \Y, \m and \M after an odd run of backslashes, and
+ * [:<:] and [:>:], the inside of [[:<:]] and [[:>:]], name alnum under a
+ * collation of the C character type, ctype_c, where regex_classes probes
+ * it over ASCII alone, a turn of the loop "regexp class", and gives it
+ * whole. Elsewhere they name nothing yet, as the crate takes a bound only
+ * where alnum holds no character past ASCII, so that it refuses the bound
+ * with no probe; the other classes a pattern names are probed as for any
+ * pattern, alnum among them for a \w beside a bound, which the crate then
+ * refuses too. The crate's test of alnum, not this scan, scopes the
+ * bounds.
  */
 static uint32
-regex_classes_named(const char *pattern, int pattern_len, bool icase)
+regex_classes_named(const char *pattern, int pattern_len, bool icase, bool ctype_c)
 {
 	static const struct
 	{
@@ -783,10 +797,14 @@ regex_classes_named(const char *pattern, int pattern_len, bool icase)
 				named |= 1 << TESS_REGEX_CLASS_SPACE;
 			else if (pattern[at] == 'w' || pattern[at] == 'W')
 				named |= 1 << TESS_REGEX_CLASS_ALNUM;
+			else if (ctype_c && (pattern[at] == 'y' || pattern[at] == 'Y' ||
+								 pattern[at] == 'm' || pattern[at] == 'M'))
+				named |= 1 << TESS_REGEX_CLASS_ALNUM;
 		}
 		else if (pattern[at] == '\\')
 			escaped = true;
 		else if (pattern[at] == '[' && at + 1 < pattern_len && pattern[at + 1] == ':')
+		{
 			for (int k = 0; k < lengthof(names); k++)
 			{
 				int			len = strlen(names[k].name);
@@ -796,6 +814,10 @@ regex_classes_named(const char *pattern, int pattern_len, bool icase)
 					memcmp(pattern + at + 2 + len, ":]", 2) == 0)
 					named |= 1 << names[k].class;
 			}
+			if (ctype_c && pattern_len - at >= 5 &&
+				(memcmp(pattern + at, "[:<:]", 5) == 0 || memcmp(pattern + at, "[:>:]", 5) == 0))
+				named |= 1 << TESS_REGEX_CLASS_ALNUM;
+		}
 	}
 	if (icase && (named & cased) != 0)
 		named = (named & ~cased) | 1 << TESS_REGEX_CLASS_ALPHA;
@@ -1051,8 +1073,9 @@ regex_compile(RegexEntry *entry, MemoryContext context, TessStatus *status)
 	TessRegexCollation collation = {.struct_size = sizeof(TessRegexCollation)};
 	RegexCase  *cases = NULL;
 	RegexClass *classes = NULL;
+	pg_locale_t locale = pg_newlocale_from_collation(entry->key.collation);
 	uint32		named = regex_classes_named(entry->key.pattern, entry->key.pattern_len,
-											entry->key.icase);
+											entry->key.icase, locale->ctype_is_c);
 	uint32		flags = 0;
 	TessRegex  *regex;
 	Size		memory;

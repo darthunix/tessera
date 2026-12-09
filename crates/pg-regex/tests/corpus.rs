@@ -797,8 +797,8 @@ fn hand_classes(
 /// ways, and strings with every match replaced, and the one refused is;
 /// and, with the classes of each collation, derived from it, and its
 /// cases where without regard to case, the ones taken give PostgreSQL's
-/// matches, both ways, and strings with every match replaced, and the
-/// ones refused are, every way.
+/// matches, both ways, and strings with every match replaced, the bounds
+/// of a word under `C` among them, and the ones refused are, every way.
 #[test]
 fn the_list_written_by_hand() {
     let lines = corpus("hand.txt");
@@ -947,21 +947,23 @@ fn the_list_written_by_hand() {
     // Under each collation of the list with classes: the ranges of its
     // classes among the list's characters; 149 strings of the patterns
     // with regard to case, and 28 of `upper` and `lower` without it, each
-    // matched once and replaced twice; and the six refused.
+    // matched once and replaced twice, and under `C` 56 and 19 more of the
+    // bounds of a word; and the ten refused.
     let mut each = HashMap::new();
-    for (collation, ranges) in [
-        ("C", 16),
-        ("pg_c_utf8", 118),
-        ("pg_unicode_fast", 130),
-        ("und-x-icu", 124),
+    for (collation, ranges, bounds) in [
+        ("C", 16, (56, 19)),
+        ("pg_c_utf8", 118, (0, 0)),
+        ("pg_unicode_fast", 130, (0, 0)),
+        ("und-x-icu", 124, (0, 0)),
     ] {
+        let (cased, insensitive) = (149 + bounds.0, 28 + bounds.1);
         for (kind, count) in [
             ("classes", ranges),
-            ("match-c", 149),
-            ("match-ci", 28),
-            ("replace-c", 2 * 149),
-            ("replace-ci", 2 * 28),
-            ("refuse-c", 6),
+            ("match-c", cased),
+            ("match-ci", insensitive),
+            ("replace-c", 2 * cased),
+            ("replace-ci", 2 * insensitive),
+            ("refuse-c", 10),
         ] {
             each.insert((kind, collation), count);
         }

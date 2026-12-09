@@ -26,8 +26,8 @@ pub const CHARACTERS: &[&str] = &[
 pub const CHARACTERS_LENGTH: usize = 4;
 /// The second world of refusals: every pattern of up to five of these
 /// tokens, which make the longer forms whole: groups that do not
-/// capture, bounds with a comma, ranges, a class escape and a name of a
-/// class of the collation, and the misuses of each.
+/// capture, bounds with a comma, ranges, a class escape, a name of a
+/// class of the collation and a bound of a word, and the misuses of each.
 pub const TOKENS: &[&str] = &[
     "a",
     "(",
@@ -45,6 +45,7 @@ pub const TOKENS: &[&str] = &[
     "$",
     r"\d",
     "[[:alpha:]]",
+    r"\y",
 ];
 pub const TOKENS_LENGTH: usize = 5;
 /// The characters of the strings of the world of answers.
@@ -682,7 +683,7 @@ fn constraints_file(client: &mut Client) -> Result<String> {
         &world(CONSTRAINT_ALPHABET, CONSTRAINT_LENGTH),
     );
     for pattern in constraints_world() {
-        let Some(groups) = recognize(&pattern, false) else {
+        let Some(groups) = recognize(&pattern, true) else {
             bail!("{pattern:?} of the world is not of its forms");
         };
         let lines = [
@@ -720,10 +721,12 @@ fn constraints_file(client: &mut Client) -> Result<String> {
 /// the replaced string; a line `test`, then a pattern taken only without
 /// its groups, a string and the bounds of the match, asked as for
 /// `tests.txt`; a line `every`, then a pattern of the forms with the
-/// classes of `C`, a string, a start and every match, as `every-match.txt`
-/// writes them; a line `replace-every`, then such a pattern, a string, a
-/// start, a replacement of [`hand::EVERY`] or [`hand::EVERY_MORE`] and the
-/// string with every match from the start replaced. Then, under each
+/// classes of `C`, of [`hand::every`] or [`hand::every_bound`], a string,
+/// a start and every match, as `every-match.txt` writes them; a line
+/// `replace-every`, then such a pattern, a string, a start, a replacement
+/// of [`hand::EVERY`] or [`hand::EVERY_MORE`], or of [`hand::EVERY_BOUND`]
+/// for a bound, and the string with every match from the start replaced.
+/// Then, under each
 /// collation of [`hand::COLLATIONS`], without regard to case: a line
 /// `cases` for each row of the cases derived among the characters of the
 /// list without regard to case and of ASCII, the collation and the row as
@@ -744,6 +747,8 @@ fn constraints_file(client: &mut Client) -> Result<String> {
 /// the collation, a pattern, a string, a replacement and the string with
 /// every match replaced, as with the flag `g`; and a line `refuse-c`,
 /// then the collation and a pattern the crate refuses with its classes.
+/// Under `C` alone, the lines `match-c`, `match-ci`, `replace-c` and
+/// `replace-ci` of [`hand::bounds`] too.
 fn hand_file(client: &mut Client) -> Result<String> {
     let mut text = header("the list written by hand", &[]);
     for pattern in hand::REFUSED {
@@ -790,7 +795,11 @@ fn hand_file(client: &mut Client) -> Result<String> {
             )?;
         }
     }
-    for (pattern, cases) in hand::every() {
+    let every = hand::every().into_iter().map(|every| (every, &[][..]));
+    let bound = hand::every_bound()
+        .into_iter()
+        .map(|every| (every, hand::EVERY_BOUND));
+    for ((pattern, cases), more) in every.chain(bound) {
         let Some(groups) = recognize(pattern, true) else {
             bail!("{pattern:?} of the list is not of the forms with classes");
         };
@@ -803,7 +812,7 @@ fn hand_file(client: &mut Client) -> Result<String> {
                 escape(string)
             )?;
         }
-        for replacement in hand::EVERY.iter().chain(hand::EVERY_MORE) {
+        for replacement in hand::EVERY.iter().chain(hand::EVERY_MORE).chain(more) {
             let replaced = replaced_every(client, pattern, replacement, &cases, Asked::PLAIN)?;
             for ((string, start), result) in cases.iter().zip(&replaced) {
                 writeln!(
@@ -893,7 +902,13 @@ fn hand_file(client: &mut Client) -> Result<String> {
         for row in classes::rows(&classes::derived(client, collation, &characters)?) {
             writeln!(text, "classes\t{collation}\t{row}")?;
         }
-        for (pattern, strings, case_insensitive) in &list {
+        // The bounds of a word with the classes of `C` alone.
+        let bounds = if collation == CLASS_COLLATIONS[0].0 {
+            hand::bounds()
+        } else {
+            Vec::new()
+        };
+        for (pattern, strings, case_insensitive) in list.iter().chain(&bounds) {
             let Some(groups) = recognize(pattern, true) else {
                 bail!("{pattern:?} of the list is not of the forms with classes");
             };

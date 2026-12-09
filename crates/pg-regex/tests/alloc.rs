@@ -149,6 +149,10 @@ fn a_call_takes_no_memory() {
             r"^\s+|\s+$",
             r"(^|/)(\w+)",
             "x(,|$)",
+            // The bounds of a word, by the classes of `C`.
+            r"\yexample\y",
+            r"(\w+)\M",
+            r"[[:<:]]w\Y",
         ],
         &[
             r"(\d)+",
@@ -156,6 +160,7 @@ fn a_call_takes_no_memory() {
             r"(www\.)?\w+",
             r"(^)+\w",
             "(?:^a)*b",
+            r"(\y\w)+",
         ],
         true,
     ));
@@ -385,8 +390,13 @@ fn every_match_takes_no_memory() {
             r"(^|/)\w+",
             "(,|$)",
             "^|$",
+            // The bounds of a word, `\Y` between the bytes of a character
+            // among them.
+            r"\y\w+\y",
+            r"\Y",
+            r"[[:<:]]\w",
         ],
-        &[r"(\d|\s)+", r"(\w)|(\D)", r"(^)+\w"],
+        &[r"(\d|\s)+", r"(\w)|(\D)", r"(^)+\w", r"(\Y.)+"],
         true,
     ));
     let replacement = Replacement::new(r"[\1\&\\x]");

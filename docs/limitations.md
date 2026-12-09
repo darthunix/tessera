@@ -82,9 +82,12 @@ the collation, all but `ascii`, `blank`, `cntrl` and `xdigit`, under a
 collation of ICU, whose test of a class Tessera does not build there.
 The crate takes the anchors `^`, `$`, `\A` and `\Z` anywhere in a
 pattern: beside a `|`, as the trim `^\s+|\s+$`, inside a group, as
-`(^|/)x`, and alone, as `^$`. The bounds of a word, `\y`, `\Y`, `\m`,
-`\M`, `[[:<:]]` and `[[:>:]]`, leave the batch's rows to the core's
-function, a row at a time, as the flags `n`, `p` and `w` do.
+`(^|/)x`, and alone, as `^$`. It takes the bounds of a word, `\y`,
+`\Y`, `\m`, `\M`, `[[:<:]]` and `[[:>:]]`, under a collation of the C
+character type, as `"C"`, `"POSIX"` and `ucs_basic`, whose characters
+of a word are the letters, the digits and `_` of ASCII. Under any other
+collation they leave the batch's rows to the core's function, a row at
+a time, as the flags `n`, `p` and `w` do.
 
 ## Aggregation
 

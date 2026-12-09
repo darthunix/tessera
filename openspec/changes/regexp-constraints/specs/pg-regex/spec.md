@@ -516,7 +516,9 @@ states.
   character, has `b` before it, so no bound; for `ab ab`, `X X` and
   `ab X`; `abab` unchanged by `x*\y\w+` from the third character; and
   `{a,b}` for `(ab\yc?|a)(b*)` over `abx`
-- **Verified by:** pending
+- **Verified by:**
+  `crates/pg-regex/tests/corpus.rs::the_list_written_by_hand`;
+  `.github/workflows/ci.yml::diff -ru crates/pg-regex/tests/corpus`
 
 #### Scenario: Bounds refused, and taken
 - **WHEN** `\y`, `\m` and `[[:<:]]` are compiled by `Regex::new`, by
@@ -552,6 +554,9 @@ states.
   `crates/pg-regex/src/properties.rs::the_first_match_from_a_start_as_the_model`;
   `crates/pg-regex/src/properties.rs::case_as_the_model_with_groups`;
   `crates/pg-regex/src/properties.rs::classes_as_the_model_without_groups`;
+  `crates/pg-regex/src/properties.rs::bounds_as_the_model_with_groups`;
+  `crates/pg-regex/src/properties.rs::bounds_as_the_model_without_groups`;
+  `crates/pg-regex/src/tests.rs::a_bound_by_other_classes`;
   `crates/pg-regex/tests/alloc.rs::a_call_takes_no_memory`;
   `crates/pg-regex/tests/alloc.rs::every_match_takes_no_memory`;
   `.github/workflows/ci.yml::-p pg-regex --test alloc`;

@@ -262,7 +262,6 @@ pub const REFUSED: &[&str] = &[
     r"(a)\1",
     r"\d+",
     "[[:alpha:]]",
-    r"\y",
     "(?=a)",
     "(?i)a",
     "***=a",
@@ -467,17 +466,94 @@ pub fn with_classes() -> Vec<(&'static str, Vec<String>, bool)> {
 }
 
 /// The patterns that must be refused with the classes of a collation
-/// given: a name PostgreSQL does not know, the bounds of a word, a
-/// collating element, an equivalence class, and a class at an end of a
-/// range, PostgreSQL's error.
+/// given: a name PostgreSQL does not know, a bound of a word inside a
+/// larger bracket expression, a collating element, an equivalence class,
+/// and a class at an end of a range, PostgreSQL's errors; a bound of a
+/// word quantified, PostgreSQL's error, and its escape in a bracket
+/// expression.
 pub const CLASSES_REFUSED: &[&str] = &[
     "[[:foo:]]",
-    "[[:<:]]",
+    "[[:<:]a]",
     "[[.a.]]",
     "[[=a=]]",
     r"[\w-z]",
     r"[a-\d]",
+    r"\y*",
+    "[[:>:]]+",
+    r"[\y]",
+    r"[\m]",
 ];
+
+/// The patterns with the bounds of a word matched with the classes of
+/// `C` alone, whose `alnum` is the letters and digits of ASCII, as the
+/// crate takes a bound by no other: each with its strings and whether it
+/// is matched without regard to case. `\yword\y` over a word alone, at
+/// the start and the end of a sentence, inside a longer word and beside
+/// `_`, a digit and `é`; the start and the end of a word; `\Y` between
+/// letters, between spaces and beside `é`, inside which it would hold on
+/// bytes; a bound an empty part follows; a quantified group of a bound;
+/// and `\y` alone, every match of which the list replaces.
+pub fn bounds() -> Vec<(&'static str, Vec<String>, bool)> {
+    let words = || {
+        strings(&[
+            "word",
+            "a word here",
+            "word.",
+            "the last word",
+            "words",
+            "sword",
+            "word_x",
+            "_word",
+            "word1",
+            "2word",
+            "éwordé",
+            "é word é",
+            "WORD",
+            "",
+        ])
+    };
+    vec![
+        (r"\yword\y", words(), false),
+        (
+            r"\m\w+\M",
+            strings(&["ab cd", " a_1 ", "é", "xé y", ""]),
+            false,
+        ),
+        (
+            "[[:<:]]a",
+            strings(&["a", "ba", " a", "éa", "_a", "1a"]),
+            false,
+        ),
+        (
+            "a[[:>:]]",
+            strings(&["a", "ab", "a ", "aé", "a_", "a1"]),
+            false,
+        ),
+        (
+            r"\Y",
+            strings(&["é", "aé", "éa", "ab", "a b", " ", ""]),
+            false,
+        ),
+        (
+            r"a\Yb|\s\Y\s",
+            strings(&["ab", "a b", "x  y", "aé b"]),
+            false,
+        ),
+        (
+            r"(ab\yc?|a)(b*)",
+            strings(&["abx", "ab", "abc", "ab c", "abé"]),
+            false,
+        ),
+        (r"(?:\y)?a", strings(&["a", "ba", " a", "éa"]), false),
+        (r"\y", strings(&["", " ", "a", "ab cd", "é"]), false),
+        (r"\yword\y", words(), true),
+        (
+            "[[:<:]]A[[:>:]]",
+            strings(&["a", "A", "ba", "a b", "Aé"]),
+            true,
+        ),
+    ]
+}
 
 /// The replacements of every match of the patterns with classes: a space,
 /// as `\s+` makes one of a run of spaces, and the match in brackets.
@@ -498,6 +574,10 @@ pub const EVERY: &[&str] = &[r"[\&]", r"<\1>"];
 /// as the trim removes each match, and `;`, as a list's last field is
 /// closed.
 pub const EVERY_MORE: &[&str] = &["", ";"];
+
+/// The replacement of every match of [`every_bound`] beside those of
+/// [`every`], as the statements of PostgreSQL's answers write it.
+pub const EVERY_BOUND: &[&str] = &["X"];
 
 /// The patterns searched for every match, compiled with the classes of
 /// `C`, each with strings and the starts each string is searched from,
@@ -582,6 +662,28 @@ pub fn every() -> Vec<(&'static str, Vec<(String, i32)>)> {
     ]
 }
 
+/// The patterns with the bounds of a word searched for every match,
+/// compiled with the classes of `C` alone, as [`bounds`]: every match of
+/// `\yab` over `abab` and `ab ab` from the first and the second character,
+/// a bound read on the character before the place of a search; `x*\y\w+`
+/// from the third character of `abab`, an empty part before the bound;
+/// `\y` and `\Y` from every start, `\Y` beside and inside `é`; and a
+/// quantified group of a bound.
+pub fn every_bound() -> Vec<(&'static str, Vec<(String, i32)>)> {
+    let all = |list: &[&str]| every_start(&strings(list));
+    let ab: Vec<(String, i32)> = ["abab", "ab ab"]
+        .into_iter()
+        .flat_map(|s| [1, 2].map(|start| (s.to_string(), start)))
+        .collect();
+    vec![
+        (r"\yab", ab),
+        (r"x*\y\w+", from(&["abab", "ab ab"], 3)),
+        (r"\y", all(&["ab cd", "é a"])),
+        (r"\Y", all(&["aé", "é", "ab", " é "])),
+        (r"(?:\y)?a", all(&["aba a"])),
+    ]
+}
+
 /// Each of `list` searched from `start`.
 fn from(list: &[&str], start: i32) -> Vec<(String, i32)> {
     list.iter()
@@ -630,6 +732,12 @@ mod tests {
         for pattern in CLASSES_REFUSED {
             assert!(recognize(pattern, true).is_none(), "{pattern:?}");
             assert!(!recognize_without_groups(pattern, true), "{pattern:?}");
+        }
+        // The bounds, of the forms with the classes of `C` alone.
+        let bounds = bounds().into_iter().map(|(pattern, ..)| pattern);
+        for pattern in bounds.chain(every_bound().into_iter().map(|(pattern, _)| pattern)) {
+            assert!(recognize(pattern, false).is_none(), "{pattern:?}");
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
         }
     }
 }

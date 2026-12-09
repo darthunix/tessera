@@ -1177,6 +1177,31 @@ SELECT source_error('SELECT count(*) FROM ft_bytes WHERE s ~ ''^*''') AS constan
 RESET tessera.enable;
 SELECT tessera_test_scan_source_asks();
 DROP FUNCTION source_anchor_queries();
+-- spec: regexp-functions/Filters, matches and replacements with bounds of a word
+-- Bounds of a word read s and n in the bytes form: ~, !~ and
+-- regexp_like, regexp_match and its subscript, substring and
+-- regexp_replace without flags and with g and a start, by \y1[0-9]x,
+-- x\Y, \m1\M, [[:<:]]4, \y([0-9])\y, \y([0-9]+)x*\y, [0-9][[:>:]], \yx, \y,
+-- \Y and \y[0-9] from a start of 2, under "C", "POSIX" and ucs_basic, of
+-- the C character type, where the crate takes a bound. Each query is
+-- computed first over the table of one row, so that the crate computes the
+-- source's rows; the rows kept and the groups are the heap's, and the
+-- crate's count of rows grows over each query. No Datum value is asked.
+CREATE FUNCTION source_bound_queries() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE %1$s ~ '\y1[0-9]x' AND s COLLATE %1$s !~ 'x\Y'
+       GROUP BY 1$q$,
+    $q$SELECT length(s), count(*) FROM ft_bytes WHERE regexp_like(n COLLATE %1$s, '\m1\M')
+       OR s COLLATE %1$s ~ '[[:<:]]4' GROUP BY 1$q$,
+    $q$SELECT regexp_match(n COLLATE %1$s, '\y([0-9])\y'), (regexp_match(s COLLATE %1$s, '\y([0-9]+)x*\y'))[1],
+       substring(n COLLATE %1$s FROM '[0-9][[:>:]]'), count(*) FROM ft_bytes GROUP BY 1, 2, 3$q$,
+    $q$SELECT regexp_replace(s COLLATE %1$s, '\yx', '<\&>'), regexp_replace(n COLLATE %1$s, '\y', '-', 'g'),
+       regexp_replace(n COLLATE %1$s, '\Y', '.', 'g'), regexp_replace(n COLLATE %1$s, '\y[0-9]', '#', 2, 0),
+       count(*) FROM ft_bytes GROUP BY 1, 2, 3, 4$q$] $f$;
+EXPLAIN (COSTS OFF) SELECT length(s), count(*) FROM ft_bytes WHERE s COLLATE "C" ~ '\y1[0-9]x' GROUP BY 1;
+SELECT source_ci_same(ARRAY['"C"', '"POSIX"', 'ucs_basic'], source_bound_queries(), true);
+SELECT tessera_test_scan_source_asks();
+DROP FUNCTION source_bound_queries();
 DROP FUNCTION source_ci_same(text[], text[], bool);
 DROP FUNCTION source_ci_filters();
 DROP COLLATION source_lc;

@@ -173,6 +173,14 @@ const FOR_GROUPS: [&str; 3] = [
 /// The reason of a refusal for a class whose characters are not given.
 const NOT_GIVEN: &str = "a class whose characters are not given";
 
+/// The reasons of a refusal of a bound of a word: its characters, those
+/// of `alnum`, not given; given, but other than the letters and digits
+/// among the characters of ASCII; and given with characters past ASCII.
+const BOUND_NOT_GIVEN: &str = "a bound of a word whose characters are not given";
+const BOUND_NOT_ASCII: &str =
+    "a bound of a word whose characters of ASCII are not the letters and digits";
+const BOUND_PAST_ASCII: &str = "a bound of a word whose characters go past ASCII";
+
 /// Patterns not of the forms, each with the place and the reason of its
 /// refusal.
 fn refusals() -> Vec<(&'static str, usize, &'static str)> {
@@ -243,11 +251,14 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         (r"\1", 0, escape),
         (r"\0", 0, escape),
         (r"\x41", 0, escape),
-        (r"\y", 0, escape),
+        (r"\y", 0, BOUND_NOT_GIVEN),
+        (r"a\Y", 1, BOUND_NOT_GIVEN),
+        (r"\y+", 0, BOUND_NOT_GIVEN),
         (r"\B", 0, escape),
         (r"\b", 0, escape),
         (r"a\z", 1, escape),
-        (r"\m", 0, escape),
+        (r"\m", 0, BOUND_NOT_GIVEN),
+        (r"(?:a|\M)", 5, BOUND_NOT_GIVEN),
         (r"a\é", 1, escape),
         (r"\ü", 0, escape),
         ("a\\", 1, "a \\ at the end"),
@@ -258,8 +269,11 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         ("[[:alpha:]", 1, not_given),
         ("[a[]", 2, member),
         ("[[:foo:]]", 1, member),
-        ("[[:<:]]", 1, member),
-        ("[[:>:]]", 1, member),
+        ("[[:<:]]", 0, BOUND_NOT_GIVEN),
+        ("a[[:>:]]", 1, BOUND_NOT_GIVEN),
+        ("[[:<:]a]", 1, member),
+        ("[^[:>:]]", 2, member),
+        ("[[:<:]", 1, member),
         ("[[.a.]]", 1, member),
         ("[[=a=]]", 1, member),
         ("[[:alpha]", 1, member),
@@ -268,6 +282,8 @@ fn refusals() -> Vec<(&'static str, usize, &'static str)> {
         (r"[\n]", 1, member),
         (r"[\]]", 1, member),
         (r"[\y]", 1, member),
+        (r"[a\m]", 2, member),
+        (r"[\Y]", 1, member),
         (r"[\A]", 1, member),
         (r"[a\Z]", 2, member),
         ("[\\", 1, member),
@@ -764,6 +780,146 @@ fn quantified_constraints() {
             );
         }
     }
+}
+
+/// The bounds of a word by the classes of `C`: each a node of a
+/// constraint, with its groups and without them, with regard to case and
+/// without it, `[[:<:]]` and `[[:>:]]` only as a whole bracket expression;
+/// a quantifier right after one refused at the quantifier, and a group
+/// that does not capture around one quantified.
+#[test]
+fn the_bounds_of_a_word() {
+    let c = c_classes();
+    let of_c = Options::new().classes(given(&c));
+    let rows = rows("", ascii);
+    let readings = [
+        of_c,
+        of_c.without_groups(true),
+        of_c.case_insensitive(Cases::new(&rows).expect("rows ascending")),
+    ];
+    for (pattern, constraint) in [
+        (r"\y", Constraint::Bound),
+        (r"\Y", Constraint::NotBound),
+        (r"\m", Constraint::WordStart),
+        (r"\M", Constraint::WordEnd),
+        ("[[:<:]]", Constraint::WordStart),
+        ("[[:>:]]", Constraint::WordEnd),
+    ] {
+        for options in readings {
+            let parsed = parse_with(pattern, options).expect("taken");
+            assert_eq!(parsed.node, Node::Constraint(constraint), "{pattern:?}");
+            let parsed = parse_with(&format!("{pattern}5{pattern}"), options).expect("taken");
+            assert_eq!(
+                (parsed.start, parsed.end, parsed.node),
+                (
+                    false,
+                    false,
+                    Node::Concat(vec![
+                        Node::Constraint(constraint),
+                        Node::Char('5'),
+                        Node::Constraint(constraint)
+                    ])
+                ),
+                "{pattern:?}"
+            );
+        }
+    }
+    for pattern in [r"(?:\y)?a", r"(?:\ya|b)*", "(?:[[:<:]]a){2}", r"\m\w+\M"] {
+        assert!(Regex::with_options(pattern, of_c).is_ok(), "{pattern:?}");
+    }
+    for (pattern, place) in [
+        (r"\y+", 2),
+        (r"a\M*", 3),
+        ("[[:<:]]?", 7),
+        (r"(?:a|\Y{2})", 7),
+    ] {
+        assert_eq!(
+            verdict(refused_with(pattern, of_c)),
+            (RefusalKind::Form, place, "a quantifier after a constraint"),
+            "{pattern:?}"
+        );
+    }
+    let regex = Regex::with_options(r"\yphoto\y", of_c).expect("taken");
+    assert_eq!(found_in(&regex, "photos, a photo_1 photo.").0, Some(18..23));
+}
+
+/// A bound of a word is refused at its `\` or its `[` where the class
+/// `alnum` is not given, as by `Regex::new`; where it is given but its
+/// characters of ASCII are not the letters and digits, empty, less one or
+/// plus one; and, as the crate gives up no string yet, where it holds a
+/// character past ASCII. Ranges that touch, as `0-4` and `5-9`, are the
+/// same characters as one range, and taken.
+#[test]
+fn bounds_refused_and_taken() {
+    let alnum = |ranges: &'static [(char, char)]| -> Options<'static> {
+        let classes = Classes::new()
+            .with(Class::Alnum, ranges)
+            .expect("ascending and apart");
+        Options::new().classes(classes)
+    };
+    let patterns = [(r"\y", 0), (r"a\m", 1), ("x[[:<:]]", 1), (r"\Ma\M", 0)];
+    for (pattern, place) in patterns {
+        let not_given = (RefusalKind::Form, place, BOUND_NOT_GIVEN);
+        assert_eq!(verdict(refused(pattern)), not_given, "{pattern:?}");
+        let refusal = refused_without_groups(pattern);
+        assert_eq!(verdict(refusal), not_given, "{pattern:?}");
+        let digits = [('0', '9')];
+        let classes = Classes::new().with(Class::Digit, &digits).expect("apart");
+        let refusal = refused_with(pattern, Options::new().classes(classes));
+        assert_eq!(verdict(refusal), not_given, "{pattern:?}");
+        for (ranges, reason) in [
+            (&[][..], BOUND_NOT_ASCII),
+            (&[('0', '9'), ('A', 'Z'), ('a', 'y')], BOUND_NOT_ASCII),
+            (
+                &[('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')],
+                BOUND_NOT_ASCII,
+            ),
+            (
+                &[('0', '9'), ('A', 'Z'), ('a', 'z'), ('é', 'é')],
+                BOUND_PAST_ASCII,
+            ),
+            (
+                &[('0', '9'), ('A', 'Z'), ('a', 'z'), ('ª', 'ª')],
+                BOUND_PAST_ASCII,
+            ),
+        ] {
+            let refusal = refused_with(pattern, alnum(ranges));
+            assert_eq!(
+                verdict(refusal),
+                (RefusalKind::Form, place, reason),
+                "{pattern:?} by {ranges:?}"
+            );
+        }
+        let touching = &[('0', '4'), ('5', '9'), ('A', 'Z'), ('a', 'm'), ('n', 'z')];
+        assert!(Regex::with_options(pattern, alnum(touching)).is_ok());
+    }
+}
+
+/// `\y` by the classes the fuzz target draws from an empty replacement,
+/// each given with no character: `alnum` holds none of the letters and
+/// digits, so the bound is refused, where the classes of `C` take it.
+#[test]
+fn a_bound_by_other_classes() {
+    let none: [Vec<(char, char)>; 9] = Default::default();
+    let classes = [
+        Class::Alnum,
+        Class::Alpha,
+        Class::Digit,
+        Class::Graph,
+        Class::Lower,
+        Class::Print,
+        Class::Punct,
+        Class::Space,
+        Class::Upper,
+    ]
+    .into_iter()
+    .zip(&none)
+    .fold(Classes::new(), |classes, (class, ranges)| {
+        classes.with(class, ranges).expect("apart")
+    });
+    let refusal = refused_with(r"\y", Options::new().classes(classes));
+    assert_eq!(verdict(refusal), (RefusalKind::Form, 0, BOUND_NOT_ASCII));
+    assert!(Regex::with_options(r"\y", Options::new().classes(given(&c_classes()))).is_ok());
 }
 
 #[test]
@@ -1489,7 +1645,7 @@ fn class_escapes() {
         class_of(&[('\0', '\u{4dff}'), ('\u{e000}', char::MAX)], false)
     );
     // The other escapes of a letter stay refused, alone and inside.
-    for (pattern, place) in [(r"\x", 0), (r"\y", 0), (r"[\x]", 1), (r"[\n]", 1)] {
+    for (pattern, place) in [(r"\x", 0), (r"\B", 0), (r"[\x]", 1), (r"[\n]", 1)] {
         let refusal = Regex::with_options(pattern, options).expect_err("refused");
         assert_eq!(refusal.kind(), RefusalKind::Form, "{pattern:?}");
         assert_eq!(refusal.place(), place, "{pattern:?}");
@@ -1735,7 +1891,8 @@ fn classes_given_empty() {
 }
 
 /// With the classes of `C`, every pattern refused for another reason than
-/// a class not given is refused at the same place for the same reason,
+/// a class or the characters of a bound of a word not given is refused at
+/// the same place for the same reason,
 /// with its groups and without them, with regard to case and without it:
 /// a class at an end of a range, another name, `[.`, `[=` and any other
 /// `\` in a bracket expression among them; a class not given is refused
@@ -1744,7 +1901,7 @@ fn classes_given_empty() {
 fn refusals_with_classes() {
     let c = c_classes();
     for (pattern, place, reason) in refusals() {
-        if reason == NOT_GIVEN {
+        if reason == NOT_GIVEN || reason == BOUND_NOT_GIVEN {
             continue;
         }
         let rows = rows(pattern, ascii);

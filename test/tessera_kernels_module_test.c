@@ -3588,28 +3588,35 @@ tessera_test_kernels_module_regexp_class_ranges(PG_FUNCTION_ARGS)
 
 /*
  * The scenario "The rows the crate computes with constraints" of
- * regexp-functions, its anchors, and a case of the rule "The crate computes
- * a taken pattern" of its contract. Over the column of the test whose rows
- * 8, 18, ... hold strings with white space at both ends, at one and inside
- * alone, tabs among it, paths, lists of numbers and characters past ASCII,
- * U+00A0 at both ends among them, which \s holds under pg_c_utf8 alone,
- * under "C" and pg_c_utf8, and with the setting at 1: the step of each
- * filter, of regexp_match, its subscript and substring, and of
- * regexp_replace without flags and with g, with ^\s+|\s+$, (^|/)[a-z]+,
- * ([0-9]+)(,|$) and ^$, is called once over the Datum values, whose rows
- * the core computes first, then in the bytes form and as Datum values,
- * every row against the core's function under the collation: the crate
- * computes every row, and gives none up. A collation missing is left out,
- * but in CI (regexp_case_collation).
+ * regexp-functions, its anchors and its bounds of a word under "C", and a
+ * case of the rule "The crate computes a taken pattern" of its contract.
+ * Over the column of the test whose rows 8, 18, ... hold strings with white
+ * space at both ends, at one and inside alone, tabs among it, paths, lists
+ * of numbers, words beside _ and digits, and characters past ASCII, U+00A0
+ * at both ends among them, which \s holds under pg_c_utf8 alone, under "C"
+ * and pg_c_utf8, and with the setting at 1: the step of each filter, of
+ * regexp_match, its subscript and substring, and of regexp_replace without
+ * flags and with g, with ^\s+|\s+$, (^|/)[a-z]+, ([0-9]+)(,|$) and ^$, and
+ * under "C" alone with \y\w+\y, \y[a-z]+\y and \yphoto\y, is called once
+ * over the Datum values, whose rows the core computes first, then in the
+ * bytes form and as Datum values, every row against the core's function
+ * under the collation: the crate computes every row, and gives none up. The
+ * bounds wait under pg_c_utf8 for the crate to give up a string past ASCII.
+ * A collation missing is left out, but in CI (regexp_case_collation).
  */
 Datum
 tessera_test_kernels_module_regexp_constraints(PG_FUNCTION_ARGS)
 {
-	/* Été and two spaces; U+00A0, nbsp and U+00A0. */
+	/* Été and two spaces; U+00A0, nbsp and U+00A0; éphotoé and x. */
 	static const char *const words[] = {"  a b  ", "\tx/y \t", "  lead", "trail  ", "in side",
-		"/usr/bin/x", "12,34,", "5", "\xc3\x89t\xc3\xa9  ", "\xc2\xa0nbsp\xc2\xa0"};
+		"/usr/bin/x", "12,34,", "5", "\xc3\x89t\xc3\xa9  ", "\xc2\xa0nbsp\xc2\xa0", "a photo.",
+	"photos photo_1 2photo", "\xc3\xa9photo\xc3\xa9 x"};
 	static const char *const collations[] = {"C", "pg_c_utf8"};
-	static const char *const patterns[] = {"^\\s+|\\s+$", "(^|/)[a-z]+", "([0-9]+)(,|$)", "^$"};
+
+	/* The anchors, then the bounds of a word, under "C" alone. */
+	static const char *const patterns[] = {"^\\s+|\\s+$", "(^|/)[a-z]+", "([0-9]+)(,|$)", "^$",
+	"\\y\\w+\\y", "\\y[a-z]+\\y", "\\yphoto\\y"};
+	const int	anchors = 4;
 	static const Oid filters[] = {F_TEXTREGEXEQ, F_TEXTREGEXNE, F_BPCHARREGEXEQ,
 	F_BPCHARREGEXNE, F_REGEXP_LIKE_TEXT_TEXT};
 	const TessFunction *match = regexp_match_function(F_REGEXP_MATCH_TEXT_TEXT);
@@ -3634,7 +3641,7 @@ tessera_test_kernels_module_regexp_constraints(PG_FUNCTION_ARGS)
 
 		if (!OidIsValid(collation))
 			continue;
-		for (int p = 0; p < lengthof(patterns); p++)
+		for (int p = 0; p < (k == 0 ? lengthof(patterns) : anchors); p++)
 		{
 			Datum		scalars[4] = {0, CStringGetTextDatum(patterns[p]),
 			CStringGetTextDatum("<\\&>"), CStringGetTextDatum("g")};

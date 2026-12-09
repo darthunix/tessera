@@ -222,6 +222,13 @@ exclude_globs = [
 # pattern, or by memchr of its first byte: both give the piece's first
 # place, and only the time tells them apart, so the arm of the searcher
 # gone is named.
+# pg-regex's walk back takes a start only where a character begins for a
+# pattern with `\Y`, and the search tests `LOOKS && self.inside` for it,
+# so that the search of a pattern that looks at nothing keeps its code
+# (Engine::start and Engine::start_from). Turned to ||, it takes the
+# starts so for every pattern that looks, whose starts but those of `\Y`
+# lie where a character begins anyway: the same matches, and only the
+# time tells them apart.
 exclude_re = [
     "<impl [a-z:]*Debug for ",
     "<impl Iterator for Ones>::next",
@@ -320,6 +327,7 @@ exclude_re = [
     "tessera-parquet/src/values\\.rs:[0-9]+:[0-9]+: replace recycle -> ",
     "tessera-parquet/src/values\\.rs:(655:47: replace \\* with /|656:19: replace < with >|659:(56|78): replace < with >|659:(64|86): replace \\|\\| with &&) in cheaper_check$",
     "replace <impl Word for AtomicU64>::load -> u64 with 0$",
+    "pg-regex/src/search\\.rs:[0-9]+:[0-9]+: replace && with \\|\\| in Engine::start(_from)?$",
     "relhash/src/table/pass\\.rs:26:45: replace - with \\+$",
 ]
 

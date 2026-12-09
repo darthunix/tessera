@@ -73,9 +73,25 @@ const NINE: [Class; 9] = [
 /// The constraints of the patterns drawn, each a part of its own.
 const CONSTRAINTS: &[&str] = &["^", "$", r"\A", r"\Z"];
 
-/// An atom of `atoms` with no group, its quantifier, or none; or, one
-/// time in seven, a constraint, never followed by a quantifier, which the
-/// groups around it may have where they capture nothing.
+/// The bounds of a word, atoms of [`WORD_ATOMS`] never quantified.
+const BOUNDS: &[&str] = &[r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]"];
+
+/// The atoms of the patterns drawn with the bounds of a word by the
+/// classes of `C`: the bounds, characters of a word and of none, of one to
+/// four bytes, and classes of words.
+const WORD_ATOMS: &[&str] = &[
+    r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]", "a", "b", "5", "_", " ", "é", "中", ".",
+    r"\w", r"\W", "[a-c]", "[^a]",
+];
+
+/// The characters of the strings drawn with the bounds of a word: ASCII
+/// letters, a digit, `_` and a space, and characters of two to four bytes.
+const WORD_CHARS: [char; 9] = ['a', 'b', 'c', '5', '_', ' ', 'é', '中', '😀'];
+
+/// An atom of `atoms` with no group, its quantifier, or none, a bound of
+/// a word among them never quantified; or, one time in seven, a
+/// constraint, never followed by a quantifier, which the groups around it
+/// may have where they capture nothing.
 fn piece(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
     let atom = prop::sample::select(atoms);
     let quantifier = prop_oneof![
@@ -89,7 +105,10 @@ fn piece(atoms: &'static [&'static str]) -> impl Strategy<Value = String> {
         Just("{1,}"),
     ];
     prop_oneof![
-        6 => (atom, quantifier).prop_map(|(atom, quantifier)| format!("{atom}{quantifier}")),
+        6 => (atom, quantifier).prop_map(|(atom, quantifier)| {
+            let quantifier = if BOUNDS.contains(&atom) { "" } else { quantifier };
+            format!("{atom}{quantifier}")
+        }),
         1 => prop::sample::select(CONSTRAINTS).prop_map(str::to_string),
     ]
 }
@@ -333,6 +352,12 @@ fn drawn_classes() -> impl Strategy<Value = Vec<(Class, Vec<(char, char)>)>> {
 /// them.
 fn class_text() -> impl Strategy<Value = String> {
     prop::collection::vec(prop::sample::select(CLASS_CHARS.to_vec()), 0..48)
+        .prop_map(|chars| chars.into_iter().collect())
+}
+
+/// A string of [`WORD_CHARS`].
+fn word_text() -> impl Strategy<Value = String> {
+    prop::collection::vec(prop::sample::select(WORD_CHARS.to_vec()), 0..48)
         .prop_map(|chars| chars.into_iter().collect())
 }
 
@@ -1130,6 +1155,52 @@ proptest! {
     ) {
         let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
         let mut options = Options::new().without_groups(true).classes(given(&classes));
+        if case.is_some() {
+            options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
+        }
+        options_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// With the bounds of a word, by the classes of `C`, with regard to
+    /// case or without it by the rows of a drawn mapping, the crate gives
+    /// the model's first match, every match, the strings replaced and the
+    /// first match from a start, over strings of letters, digits, `_`,
+    /// spaces and characters of two to four bytes, with the right sides'
+    /// automata forward and without them.
+    #[test]
+    fn bounds_as_the_model_with_groups(
+        pattern in pattern(WORD_ATOMS),
+        case in prop::option::of(mapping()),
+        texts in prop::collection::vec((word_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let c = c_classes();
+        let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
+        let mut options = Options::new().classes(given(&c));
+        if case.is_some() {
+            options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
+        }
+        options_as_the_model(&pattern, options, &texts, &replacement, &cuts)?;
+    }
+
+    /// With the bounds of a word and without its groups, the crate gives
+    /// the model's answers too.
+    #[test]
+    fn bounds_as_the_model_without_groups(
+        pattern in tested(WORD_ATOMS),
+        case in prop::option::of(mapping()),
+        texts in prop::collection::vec((word_text(), any::<usize>()), 1..4),
+        replacement in replacement(),
+        cuts in prop::collection::vec(any::<u64>(), 4),
+    ) {
+        let c = c_classes();
+        let rows = case.map(|case| rows(&pattern, case)).unwrap_or_default();
+        let mut options = Options::new().without_groups(true).classes(given(&c));
         if case.is_some() {
             options = options.case_insensitive(Cases::new(&rows).expect("rows ascending"));
         }
