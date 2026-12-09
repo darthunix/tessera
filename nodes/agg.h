@@ -188,7 +188,8 @@ typedef struct TessAggState
 	 * side's. The group being put out, of the walk's current ones, and the
 	 * copies of it still to go (-1 before they are counted). The rows of
 	 * the left side read since it started: without any, the right side is
-	 * not read, as the core's SetOp does not read its inner input.
+	 * not read, as the core's SetOp of PostgreSQL 18 does not read its
+	 * inner input (that of PostgreSQL 12 reads its one input whole).
 	 */
 	int			setop;
 	int			side;

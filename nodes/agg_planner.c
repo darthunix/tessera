@@ -90,9 +90,7 @@ static const CustomPathMethods agg_path_methods = {
 
 static Node *aggregate_argument(const Aggref *agg);
 static bool key_eqop(Node *key, List *clauses, int *eqop);
-#if TESS_PG_MAJOR >= 18
 static void create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel);
-#endif
 
 /*
  * The kind of a supported aggregate, or -1: the node knows how to combine
@@ -2211,7 +2209,7 @@ create_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel,
 
 /*
  * Set operations: of two inputs in PostgreSQL 18; in the Greenplum family
- * of PostgreSQL 12 UNION only, over its Motion.
+ * of PostgreSQL 12, over the Motions it puts below them.
  */
 /* The relations of a set operation's leaves, the tree's whole in the top one. */
 static Relids
@@ -2396,9 +2394,7 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		return;
 	if (top->op != SETOP_UNION)
 	{
-#if TESS_PG_MAJOR >= 18
 		create_nonunion_paths(root, output_rel);
-#endif
 		return;
 	}
 	templates = aggregate_templates(output_rel->pathlist, AGG_HASHED, AGGSPLIT_SIMPLE);
@@ -2432,7 +2428,7 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		}
 		keys = agg->path.pathtarget->exprs;
 		if (!IsA(branches, AppendPath) || keys == NIL ||
-			tess_path_setop_constant(branches) ||
+			tess_path_setop_constant_columns(branches, list_length(keys)) ||
 			list_length(keys) > TESS_TABLE_MAX_KEYS ||
 			list_length(agg->groupClause) != list_length(keys))
 			continue;
@@ -2521,15 +2517,17 @@ key_eqop(Node *key, List *clauses, int *eqop)
  * grouping one with the command in its place.
  */
 
-#if TESS_PG_MAJOR >= 18
 static void
 create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel)
 {
-	foreach_ptr(Path, candidate, list_copy(output_rel->pathlist))
+	List	   *paths = NIL;
+
+	foreach_ptr(Path, candidate, output_rel->pathlist)
 	{
 		SetOpPath  *setop;
 		TessPathConfig config = TESS_STRUCT_INITIALIZER(TessPathConfig);
 		List	   *keys;
+		List	   *clauses;
 		List	   *data;
 		Path	   *left;
 		Path	   *right;
@@ -2540,11 +2538,42 @@ create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		if (!IsA(candidate, SetOpPath))
 			continue;
 		setop = (SetOpPath *) candidate;
+#if TESS_PG_MAJOR >= 18
+		clauses = setop->groupList;
 		keys = setop->path.pathtarget->exprs;
-		if (keys == NIL || tess_path_setop_constant(&setop->path) ||
+		left = setop->leftpath;
+		right = setop->rightpath;
+#else
+		{
+			Path	   *input = setop->subpath;
+
+			/*
+			 * PostgreSQL 12 reads both sides from one Append, in the order
+			 * its SetOp counts them (INTERSECT's smaller side first), each
+			 * with its flag column after the set operation's, which the
+			 * SetOp's targets keep last: the keys are the columns before it.
+			 * A correlated subquery's set operation, which runs where its
+			 * outer row is, stays the core's.
+			 */
+			if (CdbPathLocus_IsOuterQuery(setop->path.locus))
+				continue;
+			while (IsA(input, SortPath))
+				input = ((SortPath *) input)->subpath;
+			if (!IsA(input, AppendPath) || list_length(((AppendPath *) input)->subpaths) != 2)
+				continue;
+			clauses = setop->distinctList;
+			keys = list_truncate(list_copy(setop->path.pathtarget->exprs),
+								 list_length(clauses));
+			left = linitial(((AppendPath *) input)->subpaths);
+			right = lsecond(((AppendPath *) input)->subpaths);
+		}
+#endif
+		if (keys == NIL ||
+			tess_path_setop_constant_columns(&setop->path, list_length(keys)) ||
 			list_length(keys) > TESS_TABLE_MAX_KEYS ||
-			list_length(setop->groupList) != list_length(keys))
+			list_length(clauses) != list_length(keys))
 			continue;
+		own = setop->path.total_cost - left->total_cost - right->total_cost;
 		data = list_make4_int(list_length(keys),
 							  (int) Min(setop->numGroups, (double) PG_INT32_MAX),
 							  (int) setop->cmd, 0);
@@ -2552,7 +2581,7 @@ create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		{
 			int			eqop;
 
-			if (!key_eqop(key, setop->groupList, &eqop))
+			if (!key_eqop(key, clauses, &eqop))
 			{
 				data = NIL;
 				break;
@@ -2563,8 +2592,6 @@ create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		if (data == NIL)
 			continue;
 		data = lappend_int(data, 0);
-		left = setop->leftpath;
-		right = setop->rightpath;
 		/* Sorts the core put below for its sorted SetOp: hashing needs none. */
 		while (IsA(left, SortPath) || IsA(left, IncrementalSortPath))
 			left = ((SortPath *) left)->subpath;
@@ -2582,8 +2609,6 @@ create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		 * (plan 5.13, step 5).
 		 * All of it before the first row, as the groups are made first.
 		 */
-		own = setop->path.total_cost - setop->leftpath->total_cost -
-			setop->rightpath->total_cost;
 		template = setop->path;
 		template.total_cost = left->total_cost + right->total_cost +
 			Max(own, 0) * (dictionary ? tess_setop_dictionary_share : tess_setop_word_share);
@@ -2596,10 +2621,12 @@ create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		config.flags = TESS_CHILD_ROWS_ONLY;
 		config.expressions = add_to_flat_tlist(NIL, keys);
 		config.node_data = (Node *) data;
-		add_path(output_rel, &tess_path_create(&config)->path);
+		paths = lappend(paths, tess_path_create(&config));
 	}
+	/* add_path may free a core path the loop still reads: the node's after. */
+	foreach_ptr(CustomPath, path, paths)
+		add_path(output_rel, &path->path);
 }
-#endif
 
 /*
  * The node's path in place of each of the core's plain aggregate paths
@@ -3369,13 +3396,35 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	tess_path_get_info(best_path, &info);
 	if (!tess_plan_child(best_path, custom_plans, 0, &child))
 		elog(ERROR, "TessAgg expected a batch child");
-	/* Over a set operation's rows: its columns are the child's targets. */
-	tlist = (List *) tess_plan_setop_columns((Node *) tlist, child.plan);
-	info.expressions = (List *) tess_plan_setop_columns((Node *) info.expressions, child.plan);
 	path_data = (List *) info.node_data;
 	nkeys = linitial_int(path_data);
 	setop = lthird_int(path_data);
 	flags = lfourth_int(path_data);
+	/*
+	 * INTERSECT or EXCEPT of PostgreSQL 12: past the keys, the sides' flag,
+	 * which nothing above reads (the set operation is its query's, under a
+	 * Motion, a limit or the client): a NULL of the node's.
+	 */
+	if (setop >= 0)
+	{
+		List	   *targets = NIL;
+
+		foreach_node(TargetEntry, entry, tlist)
+		{
+			if (foreach_current_index(entry) >= nkeys)
+			{
+				entry = flatCopyTargetEntry(entry);
+				entry->expr = (Expr *) makeNullConst(exprType((Node *) entry->expr),
+													 exprTypmod((Node *) entry->expr),
+													 exprCollation((Node *) entry->expr));
+			}
+			targets = lappend(targets, entry);
+		}
+		tlist = targets;
+	}
+	/* Over a set operation's rows: its columns are the child's targets. */
+	tlist = (List *) tess_plan_setop_columns((Node *) tlist, child.plan);
+	info.expressions = (List *) tess_plan_setop_columns((Node *) info.expressions, child.plan);
 	/* INTERSECT or EXCEPT: the command, and two children. */
 	if (setop >= 0)
 	{

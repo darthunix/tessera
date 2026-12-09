@@ -61,8 +61,19 @@ static CustomPath *
 make_limit_path(PlannerInfo *root, LimitPath *limit)
 {
 	TessPathConfig config = TESS_STRUCT_INITIALIZER(TessPathConfig);
-	Path	   *child = tess_batch_input_path(root, limit->subpath);
+	Path	   *child;
 
+	/*
+	 * Over a set operation whose sides give a constant, as those of
+	 * INTERSECT and EXCEPT on PostgreSQL 12 give their flag past the
+	 * columns: the node would map that column through the plan below,
+	 * where TessAgg gives it as NULL. The core's limit reads its child's
+	 * columns by position.
+	 */
+	if (tess_plan_has_setop_columns((Node *) limit->subpath->pathtarget->exprs) &&
+		tess_path_setop_constant(limit->subpath))
+		return NULL;
+	child = tess_batch_input_path(root, limit->subpath);
 	if (child == NULL || !worth_limiting(child))
 		return NULL;
 	config.template_path = &limit->path;

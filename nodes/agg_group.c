@@ -1351,14 +1351,17 @@ agg_group_drain(TessAggState *state)
 		batch = tess_input_next(state->input);
 		/*
 		 * INTERSECT or EXCEPT: the right side after the left. An empty left
-		 * side makes no group, and its right side is not read, as the
-		 * core's SetOp does not read its inner input: an error the right
-		 * side's rows would raise is not raised either.
+		 * side makes no group, and in PostgreSQL 18 its right side is not
+		 * read, as the core's SetOp does not read its inner input: an error
+		 * the right side's rows would raise is not raised either. That of
+		 * PostgreSQL 12 reads its appended input whole, and so the node.
 		 */
 		if (batch == NULL && state->setop >= 0 && state->side == 0)
 		{
+#if TESS_PG_MAJOR >= 18
 			if (state->setop_left_rows == 0)
 				break;
+#endif
 			agg_setop_side(state, 1);
 			continue;
 		}

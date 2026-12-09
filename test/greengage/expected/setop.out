@@ -2,9 +2,11 @@
 -- branches' rows by every column: TessAgg groups them where the core's
 -- HashAggregate would, over the Redistribute Motion that brings the
 -- copies of a row to one segment, or over the Append of branches that
--- are on every segment alike. Each query runs with Tessera on and off,
--- and the rows are compared in any order (tess_same_rows); the plans
--- show the first branch's columns in place of the set operation's.
+-- are on every segment alike. INTERSECT and EXCEPT: TessAgg in place
+-- of the core's SetOp, over its two sides. Each query runs with
+-- Tessera on and off, and the rows are compared in any order
+-- (tess_same_rows); the plans show the first branch's columns in place
+-- of the set operation's.
 SET optimizer = off;
 -- Statistics of every row, so that no plan depends on ANALYZE's sample.
 SET default_statistics_target = 10000;
@@ -481,6 +483,548 @@ SELECT tess_same_rows('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a 
  39 rows
 (1 row)
 
+-- INTERSECT and EXCEPT, with ALL or not: both sides grouped by every
+-- column, the left side's rows first, each group counting its rows of
+-- either side. The core reads the two from one Append, each with a flag
+-- column past the set operation's, a constant, which the node's plan
+-- gives as NULL: nothing above reads it.
+EXPLAIN (COSTS off, VERBOSE) SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b;
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: "*SELECT* 1".a, "*SELECT* 1".b, NULL::integer
+   ->  Custom Scan (TessAgg)
+         Output: "*SELECT* 1".a, "*SELECT* 1".b, NULL::integer
+         Group Key: "*SELECT* 1".a, "*SELECT* 1".b
+         Set Operation: Intersect
+         ->  Custom Scan (TessPack)
+               Output: "*SELECT* 1".a, "*SELECT* 1".b, 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Output: "*SELECT* 1".a, "*SELECT* 1".b, 0
+                     Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                     ->  Subquery Scan on "*SELECT* 1"
+                           Output: "*SELECT* 1".a, "*SELECT* 1".b, 0
+                           ->  Custom Scan (TessHeapScan) on public.st_a
+                                 Output: st_a.a, st_a.b
+         ->  Custom Scan (TessPack)
+               Output: "*SELECT* 2".a, "*SELECT* 2".b, 1
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Output: "*SELECT* 2".a, "*SELECT* 2".b, 1
+                     Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                     ->  Subquery Scan on "*SELECT* 2"
+                           Output: "*SELECT* 2".a, "*SELECT* 2".b, 1
+                           ->  Custom Scan (TessHeapScan) on public.st_b
+                                 Output: st_b.a, st_b.b
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(26 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b');
+ tess_same_rows 
+----------------
+ 2040 rows
+(1 row)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT ALL SELECT a, b FROM st_b');
+ tess_same_rows 
+----------------
+ 5282 rows
+(1 row)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b');
+ tess_same_rows 
+----------------
+ 11 rows
+(1 row)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT ALL SELECT a, b FROM st_b');
+ tess_same_rows 
+----------------
+ 24718 rows
+(1 row)
+
+SELECT tess_same_rows('SELECT b, a FROM st_b EXCEPT ALL SELECT b, a FROM st_a');
+ tess_same_rows 
+----------------
+ 24718 rows
+(1 row)
+
+-- An append-optimized side; replicated sides, gathered to the
+-- coordinator; a catalog's side beside a gathered one; a function's
+-- side, cast, which the core reads first as the smaller of INTERSECT;
+-- a smaller right side, which it reads first too.
+SELECT line FROM tess_plan('SELECT k, a FROM st_a EXCEPT ALL SELECT k, a FROM st_ao') ORDER BY n;
+                               line                               
+------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 1".k, "*SELECT* 1".a
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_a
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 2".k, "*SELECT* 2".a
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Seq Scan on st_ao
+(12 rows)
+
+SELECT tess_same_rows('SELECT k, a FROM st_a EXCEPT ALL SELECT k, a FROM st_ao');
+ tess_same_rows 
+----------------
+ 20992 rows
+(1 row)
+
+SELECT line FROM tess_plan('SELECT a, b FROM st_r INTERSECT ALL SELECT b, a FROM st_r') ORDER BY n;
+                               line                                
+-------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 1:1  (slice1; segments: 1)
+               ->  Subquery Scan on "*SELECT* 1"
+                     ->  Custom Scan (TessHeapScan) on st_r
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 1:1  (slice2; segments: 1)
+               ->  Subquery Scan on "*SELECT* 2"
+                     ->  Custom Scan (TessHeapScan) on st_r st_r_1
+(9 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_r INTERSECT ALL SELECT b, a FROM st_r');
+ tess_same_rows 
+----------------
+ 111 rows
+(1 row)
+
+SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT attnum::int, attlen::bigint FROM pg_attribute WHERE attrelid = ''st_a''::regclass') ORDER BY n;
+                                        line                                        
+------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Subquery Scan on "*SELECT* 1"
+                     ->  Custom Scan (TessHeapScan) on st_a
+   ->  Custom Scan (TessPack)
+         ->  Subquery Scan on "*SELECT* 2"
+               ->  Index Scan using pg_attribute_relid_attnum_index on pg_attribute
+(8 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT attnum::int, attlen::bigint FROM pg_attribute WHERE attrelid = ''st_a''::regclass');
+ tess_same_rows 
+----------------
+ 2051 rows
+(1 row)
+
+SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT g, g FROM generate_series(1, 40) g') ORDER BY n;
+                                    line                                    
+----------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                     Hash Key: "*SELECT* 2".g, (("*SELECT* 2".g_1)::bigint)
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Function Scan on generate_series g
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_a
+(12 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT SELECT g, g FROM generate_series(1, 40) g');
+ tess_same_rows 
+----------------
+ 40 rows
+(1 row)
+
+SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b WHERE a < 100') ORDER BY n;
+                                  line                                  
+------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Custom Scan (TessFilter) on st_b
+                                 Batch Filter: (st_b.a < 100)
+                                 ->  Custom Scan (TessHeapScan) on st_b
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_a
+(14 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b WHERE a < 100');
+ tess_same_rows 
+----------------
+ 198 rows
+(1 row)
+
+-- Text: the core's grouping costs less (below, under a small work_mem,
+-- the node's). A side's constant column: the core's.
+SELECT line FROM tess_plan('SELECT t, a FROM st_a INTERSECT SELECT t, a FROM st_b') ORDER BY n;
+                               line                               
+------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  HashSetOp Intersect
+         ->  Append
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 1".t, "*SELECT* 1".a
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_a
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 2".t, "*SELECT* 2".a
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Custom Scan (TessHeapScan) on st_b
+(11 rows)
+
+SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, 7 FROM st_b') ORDER BY n;
+                               line                               
+------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  HashSetOp Except
+         ->  Append
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_a
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 2".a, ((7)::bigint)
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Custom Scan (TessHeapScan) on st_b
+(11 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT a, 7 FROM st_b');
+ tess_same_rows 
+----------------
+ 2030 rows
+(1 row)
+
+-- An empty left side: the core's SetOp reads its one input whole, the
+-- right side's rows too, and so the node, with the error they raise in
+-- its own process, on the coordinator.
+SELECT line FROM tess_plan('SELECT attnum::int, attlen::int FROM pg_attribute WHERE attrelid = 0 EXCEPT ALL SELECT g + 2147483647, g FROM generate_series(1, 300) g') ORDER BY n;
+                                        line                                        
+------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   ->  Custom Scan (TessPack)
+         ->  Subquery Scan on "*SELECT* 1"
+               ->  Index Scan using pg_attribute_relid_attnum_index on pg_attribute
+   ->  Custom Scan (TessPack)
+         ->  Subquery Scan on "*SELECT* 2"
+               ->  Function Scan on generate_series g
+(7 rows)
+
+SELECT attnum::int, attlen::int FROM pg_attribute WHERE attrelid = 0 EXCEPT ALL SELECT g + 2147483647, g FROM generate_series(1, 300) g;
+ERROR:  integer out of range
+SELECT tess_same_rows('SELECT a, b FROM st_a WHERE k < 0 INTERSECT SELECT a, b FROM st_b');
+ tess_same_rows 
+----------------
+ 0 rows
+(1 row)
+
+-- Above: an aggregate; IN; INSERT into a table of another key. A limit
+-- past the rows the core expects: the segments' limit the core's, which
+-- reads the node's columns by position. Under a smaller limit, the
+-- core's SetOp, whose first row the core costs as if it came at once.
+SELECT line FROM tess_plan('SELECT count(*), sum(a), sum(b) FROM (SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b) s') ORDER BY n;
+                                              line                                              
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Subquery Scan on s
+                                 ->  Custom Scan (TessAgg)
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                   Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                                                   ->  Subquery Scan on "*SELECT* 1"
+                                                         ->  Custom Scan (TessHeapScan) on st_a
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                                                   ->  Subquery Scan on "*SELECT* 2"
+                                                         ->  Custom Scan (TessHeapScan) on st_b
+(19 rows)
+
+SELECT tess_same_rows('SELECT count(*), sum(a), sum(b) FROM (SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b) s');
+ tess_same_rows 
+----------------
+ 1 rows
+(1 row)
+
+SELECT tess_same_rows('SELECT count(*) FROM st_r WHERE (a, b) IN (SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b)');
+ tess_same_rows 
+----------------
+ 1 rows
+(1 row)
+
+CREATE TABLE st_ins (a int, b bigint) DISTRIBUTED BY (b);
+INSERT INTO st_ins SELECT a, b FROM st_a EXCEPT ALL SELECT a, b FROM st_b;
+SELECT count(*), sum(a), sum(b) FROM st_ins;
+ count |   sum    |  sum   
+-------+----------+--------
+ 24718 | 12041227 | 593274
+(1 row)
+
+DROP TABLE st_ins;
+SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b LIMIT 5 OFFSET 9000') ORDER BY n;
+                                     line                                     
+------------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Limit
+               ->  Custom Scan (TessAgg)
+                     ->  Custom Scan (TessPack)
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                                 ->  Subquery Scan on "*SELECT* 1"
+                                       ->  Custom Scan (TessHeapScan) on st_a
+                     ->  Custom Scan (TessPack)
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                                 ->  Subquery Scan on "*SELECT* 2"
+                                       ->  Custom Scan (TessHeapScan) on st_b
+(14 rows)
+
+SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b LIMIT 5 OFFSET 9000;
+ a | b 
+---+---
+(0 rows)
+
+SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b LIMIT 5') ORDER BY n;
+                                     line                                     
+------------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Limit
+               ->  HashSetOp Intersect
+                     ->  Append
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                                 ->  Subquery Scan on "*SELECT* 1"
+                                       ->  Custom Scan (TessHeapScan) on st_a
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                                 ->  Subquery Scan on "*SELECT* 2"
+                                       ->  Custom Scan (TessHeapScan) on st_b
+(13 rows)
+
+-- Within other set operations: a UNION over INTERSECT the node's, as
+-- the flag past the columns is no column of its, the INTERSECT its
+-- first branch too, cast; EXCEPT of EXCEPT and INTERSECT or EXCEPT of
+-- UNION, whose inner one the core projects, the node's outside it.
+SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b INTERSECT SELECT a, b FROM st_ao)') ORDER BY n;
+                                              line                                              
+------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: st_a.a, st_a.b
+                     ->  Append
+                           ->  Custom Scan (TessHeapScan) on st_a
+                           ->  Result
+                                 ->  HashSetOp Intersect
+                                       ->  Append
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                                                   ->  Subquery Scan on "*SELECT* 2"
+                                                         ->  Custom Scan (TessHeapScan) on st_b
+                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                   Hash Key: "*SELECT* 3".a, "*SELECT* 3".b
+                                                   ->  Subquery Scan on "*SELECT* 3"
+                                                         ->  Seq Scan on st_ao
+(18 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b INTERSECT SELECT a, b FROM st_ao)');
+ tess_same_rows 
+----------------
+ 12053 rows
+(1 row)
+
+SELECT line FROM tess_plan('(SELECT a, k FROM st_a INTERSECT SELECT a, k FROM st_ao) UNION SELECT b, k FROM st_b') ORDER BY n;
+                                                  line                                                  
+--------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".k
+                     ->  Append
+                           ->  Result
+                                 ->  HashSetOp Intersect
+                                       ->  Append
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".k
+                                                   ->  Subquery Scan on "*SELECT* 1"
+                                                         ->  Custom Scan (TessHeapScan) on st_a
+                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                   Hash Key: (("*SELECT* 2".a)::bigint), "*SELECT* 2".k
+                                                   ->  Subquery Scan on "*SELECT* 2"
+                                                         ->  Seq Scan on st_ao
+                           ->  Custom Scan (TessHeapScan) on st_b
+(18 rows)
+
+SELECT tess_same_rows('(SELECT a, k FROM st_a INTERSECT SELECT a, k FROM st_ao) UNION SELECT b, k FROM st_b');
+ tess_same_rows 
+----------------
+ 38887 rows
+(1 row)
+
+SELECT line FROM tess_plan('(SELECT a, k FROM st_a UNION SELECT a, k FROM st_ao) EXCEPT SELECT b, k FROM st_b') ORDER BY n;
+                                      line                                      
+--------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  HashAggregate
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".k
+                           ->  Append
+                                 ->  Subquery Scan on "*SELECT* 1"
+                                       ->  Custom Scan (TessHeapScan) on st_a
+                                 ->  Subquery Scan on "*SELECT* 2"
+                                       ->  Seq Scan on st_ao
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 3".b, "*SELECT* 3".k
+                     ->  Subquery Scan on "*SELECT* 3"
+                           ->  Custom Scan (TessHeapScan) on st_b
+(16 rows)
+
+SELECT tess_same_rows('(SELECT a, k FROM st_a UNION SELECT a, k FROM st_ao) EXCEPT SELECT b, k FROM st_b');
+ tess_same_rows 
+----------------
+ 50329 rows
+(1 row)
+
+SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b EXCEPT SELECT b, a FROM st_r') ORDER BY n;
+                                               line                                               
+--------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".b
+                     ->  Result
+                           ->  HashSetOp Except
+                                 ->  Append
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: (("*SELECT* 1".a)::bigint), "*SELECT* 1".b
+                                             ->  Subquery Scan on "*SELECT* 1"
+                                                   ->  Custom Scan (TessHeapScan) on st_a
+                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                             Hash Key: (("*SELECT* 2".a)::bigint), "*SELECT* 2".b
+                                             ->  Subquery Scan on "*SELECT* 2"
+                                                   ->  Custom Scan (TessHeapScan) on st_b
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 1:3  (slice5; segments: 1)
+                     Hash Key: "*SELECT* 3".b, (("*SELECT* 3".a)::bigint)
+                     ->  Subquery Scan on "*SELECT* 3"
+                           ->  Custom Scan (TessHeapScan) on st_r
+(21 rows)
+
+SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b EXCEPT SELECT b, a FROM st_r');
+ tess_same_rows 
+----------------
+ 10 rows
+(1 row)
+
+SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) INTERSECT ALL SELECT a, b FROM st_b') ORDER BY n;
+                                  line                                  
+------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 3".a, "*SELECT* 3".b
+                     ->  Subquery Scan on "*SELECT* 3"
+                           ->  Custom Scan (TessHeapScan) on st_b
+         ->  Custom Scan (TessPack)
+               ->  HashAggregate
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: st_a.a, st_a.b
+                           ->  Append
+                                 ->  Custom Scan (TessHeapScan) on st_a
+                                 ->  Seq Scan on st_ao
+(14 rows)
+
+SELECT tess_same_rows('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) INTERSECT ALL SELECT a, b FROM st_b');
+ tess_same_rows 
+----------------
+ 12042 rows
+(1 row)
+
+-- The core's under ORDER BY and CREATE TABLE AS, and in a correlated
+-- subquery.
+SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b ORDER BY a, b') ORDER BY n;
+                                  line                                  
+------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Merge Key: "*SELECT* 1".a, "*SELECT* 1".b
+   ->  Sort
+         Sort Key: "*SELECT* 1".a, "*SELECT* 1".b
+         ->  HashSetOp Except
+               ->  Append
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: "*SELECT* 1".a, "*SELECT* 1".b
+                           ->  Subquery Scan on "*SELECT* 1"
+                                 ->  Custom Scan (TessHeapScan) on st_a
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: "*SELECT* 2".a, "*SELECT* 2".b
+                           ->  Subquery Scan on "*SELECT* 2"
+                                 ->  Custom Scan (TessHeapScan) on st_b
+(14 rows)
+
+CREATE TABLE st_c AS SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b DISTRIBUTED BY (b);
+SELECT count(*), sum(a), sum(b) FROM st_c;
+ count |  sum   |  sum  
+-------+--------+-------
+  2040 | 994047 | 25717
+(1 row)
+
+DROP TABLE st_c;
+SELECT line FROM tess_plan('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a WHERE a = o.k EXCEPT SELECT a, b FROM st_b WHERE a = o.k) s) FROM st_r o WHERE o.k < 40') ORDER BY n;
+                                                  line                                                  
+--------------------------------------------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (TessFilter) on st_r o
+         Batch Filter: (o.k < 40)
+         ->  Custom Scan (TessHeapScan) on st_r o
+         SubPlan 1
+           ->  Custom Scan (TessAgg)
+                 ->  Custom Scan (TessPack)
+                       ->  Subquery Scan on s
+                             ->  HashSetOp Except
+                                   ->  Append
+                                         ->  Subquery Scan on "*SELECT* 1"
+                                               ->  Result
+                                                     Filter: (st_a.a = o.k)
+                                                     ->  Materialize
+                                                           ->  Gather Motion 3:1  (slice2; segments: 3)
+                                                                 ->  Custom Scan (TessHeapScan) on st_a
+                                         ->  Subquery Scan on "*SELECT* 2"
+                                               ->  Result
+                                                     Filter: (st_b.a = o.k)
+                                                     ->  Materialize
+                                                           ->  Gather Motion 3:1  (slice3; segments: 3)
+                                                                 ->  Custom Scan (TessHeapScan) on st_b
+(22 rows)
+
+SELECT tess_same_rows('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a WHERE a = o.k EXCEPT SELECT a, b FROM st_b WHERE a = o.k) s) FROM st_r o WHERE o.k < 40');
+ tess_same_rows 
+----------------
+ 39 rows
+(1 row)
+
 -- More groups than the core's table may hold in work_mem: the core
 -- sorts the rows and keeps the first of each group, the node groups
 -- them in place of the Sort and the Unique; text too, through its
@@ -544,6 +1088,79 @@ SELECT tess_same_rows('SELECT t, a FROM st_a UNION SELECT t, a FROM st_b');
  11200 rows
 (1 row)
 
+-- INTERSECT and EXCEPT: in place of the core's sorted SetOp; text at a
+-- smaller work_mem, which the core's sorts too. With hashing off, UNION
+-- the core's; INTERSECT and EXCEPT the node's, which takes the core's
+-- sorted SetOp as PostgreSQL 18's does.
+SET tessera.enable = off;
+EXPLAIN (COSTS off) SELECT k, k % 7 FROM st_big EXCEPT ALL SELECT k * 2, k % 7 FROM st_big;
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  SetOp Except All
+         ->  Sort
+               Sort Key: "*SELECT* 1".k, "*SELECT* 1"."?column?"
+               ->  Append
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: "*SELECT* 1".k, "*SELECT* 1"."?column?"
+                           ->  Subquery Scan on "*SELECT* 1"
+                                 ->  Seq Scan on st_big
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: "*SELECT* 2"."?column?", "*SELECT* 2"."?column?_1"
+                           ->  Subquery Scan on "*SELECT* 2"
+                                 ->  Seq Scan on st_big st_big_1
+ Optimizer: Postgres-based planner
+(14 rows)
+
+SET tessera.enable = on;
+SELECT line FROM tess_plan('SELECT k, k % 7 FROM st_big EXCEPT ALL SELECT k * 2, k % 7 FROM st_big') ORDER BY n;
+                                       line                                       
+----------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 1".k, "*SELECT* 1"."?column?"
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_big
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 2"."?column?", "*SELECT* 2"."?column?_1"
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Custom Scan (TessHeapScan) on st_big st_big_1
+(12 rows)
+
+SELECT tess_same_rows('SELECT k, k % 7 FROM st_big EXCEPT ALL SELECT k * 2, k % 7 FROM st_big');
+ tess_same_rows 
+----------------
+ 278572 rows
+(1 row)
+
+SET work_mem = '64kB';
+SELECT line FROM tess_plan('SELECT t, a FROM st_a INTERSECT SELECT t, a FROM st_b') ORDER BY n;
+                               line                               
+------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 1".t, "*SELECT* 1".a
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_a
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 2".t, "*SELECT* 2".a
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Custom Scan (TessHeapScan) on st_b
+(12 rows)
+
+SELECT tess_same_rows('SELECT t, a FROM st_a INTERSECT SELECT t, a FROM st_b');
+ tess_same_rows 
+----------------
+ 1500 rows
+(1 row)
+
+SET work_mem = '1MB';
 SET enable_hashagg = off;
 SELECT line FROM tess_plan('SELECT k FROM st_big UNION SELECT k / 2 FROM st_big') ORDER BY n;
                                     line                                     
@@ -558,6 +1175,23 @@ SELECT line FROM tess_plan('SELECT k FROM st_big UNION SELECT k / 2 FROM st_big'
                            ->  Custom Scan (TessHeapScan) on st_big
                            ->  Custom Scan (TessHeapScan) on st_big st_big_1
 (9 rows)
+
+SELECT line FROM tess_plan('SELECT k, k % 7 FROM st_big EXCEPT ALL SELECT k * 2, k % 7 FROM st_big') ORDER BY n;
+                                       line                                       
+----------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: "*SELECT* 1".k, "*SELECT* 1"."?column?"
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Custom Scan (TessHeapScan) on st_big
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: "*SELECT* 2"."?column?", "*SELECT* 2"."?column?_1"
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Custom Scan (TessHeapScan) on st_big st_big_1
+(12 rows)
 
 RESET enable_hashagg;
 -- Spilled at a statement_mem of 3 MB: about 100000 groups a segment.
@@ -590,9 +1224,41 @@ SELECT line FROM tess_plan('SELECT count(*) FROM (SELECT k FROM st_big UNION SEL
                                                          ->  Custom Scan (TessHeapScan) on st_big st_big_1
 (15 rows)
 
+SELECT tess_same_rows('SELECT k, k % 7 FROM st_big INTERSECT ALL SELECT k / 2, k / 2 % 7 FROM st_big');
+ tess_same_rows 
+----------------
+ 150000 rows
+(1 row)
+
+SELECT line FROM tess_plan('SELECT count(*) FROM (SELECT k, k % 7 FROM st_big INTERSECT ALL SELECT k / 2, k / 2 % 7 FROM st_big) s') ORDER BY n;
+                                                      line                                                      
+----------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Subquery Scan on s
+                                 ->  Custom Scan (TessAgg)
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                   Hash Key: "*SELECT* 1".k, "*SELECT* 1"."?column?"
+                                                   ->  Subquery Scan on "*SELECT* 1"
+                                                         ->  Custom Scan (TessHeapScan) on st_big
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: "*SELECT* 2"."?column?", "*SELECT* 2"."?column?_1"
+                                                   ->  Subquery Scan on "*SELECT* 2"
+                                                         ->  Custom Scan (TessHeapScan) on st_big st_big_1
+(19 rows)
+
 SET temp_file_limit = 0;
 SELECT count(*) FROM (SELECT k FROM st_big UNION SELECT k / 2 FROM st_big) s;
 ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=49136)
+SELECT count(*) FROM (SELECT k, k % 7 FROM st_big INTERSECT ALL SELECT k / 2, k / 2 % 7 FROM st_big) s;
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=25174)
 RESET temp_file_limit;
 RESET statement_mem;
 RESET work_mem;

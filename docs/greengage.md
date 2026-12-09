@@ -132,6 +132,16 @@ suites recreate the database `contrib_regression`, create the extension
   CREATE TABLE AS and a materialized view, and by its costs those of
   one column or of text over its hashed grouping; also a branch's
   constant column, a recursive union and a correlated subquery.
+  INTERSECT and EXCEPT, with ALL or not, as TessAgg over the core's two
+  sides with their flag column, in place of its hashed and sorted
+  SetOp: sides redistributed, append-optimized, replicated, a catalog's
+  and a function's, the smaller first; an empty left side, whose right
+  side is read, as the core's; an aggregate, IN, INSERT and a limit
+  past the rows above, the segments' limit the core's; within UNION, and
+  around a set operation the core keeps; text keys and spilled. The
+  core keeps them under ORDER BY, CREATE TABLE AS and a smaller limit
+  (by its costs), with text over its hashed SetOp and a side's constant
+  column, and in a correlated subquery.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.

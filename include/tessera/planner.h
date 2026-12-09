@@ -248,6 +248,13 @@ extern bool tess_plan_has_setop_columns(Node *node);
  */
 extern bool tess_path_setop_constant(const Path *path);
 
+/*
+ * As tess_path_setop_constant, of the first ncolumns columns alone: past
+ * them a branch of INTERSECT or EXCEPT on PostgreSQL 12 gives its side's
+ * flag, a Const by design that no key reads.
+ */
+extern bool tess_path_setop_constant_columns(const Path *path, int ncolumns);
+
 /* The layout of a plan built here; the map is allocated for the caller. */
 extern void tess_plan_get_layout(const Plan *plan, TessLayout *result);
 
