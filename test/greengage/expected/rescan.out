@@ -1,0 +1,577 @@
+-- Tessera's nodes read again, on the segments and the coordinator.
+-- Greengage runs a correlated subquery as a SubPlan whose clauses with
+-- the outer row's parameters stand in a Result over a Materialize, which
+-- keeps the rows under it: the nodes above it, TessAgg, TessSort,
+-- TessLimit and TessPack, are read again for every outer row with a
+-- changed parameter, and must make their rows anew. A nested loop in a
+-- SubPlan stops the nodes under it when it ends, and the next outer row
+-- starts them again. A nested loop without a Materialize reads its inner
+-- Tessera nodes again with no parameter changed. Also: a common table
+-- expression read twice, a recursive one, and one plan run again for
+-- other parameters. Each query runs with Tessera off, then on: the
+-- digest of its rows is the same; the plan shows Tessera's nodes and how
+-- many times they ran.
+SET optimizer = off;
+-- Statistics of every row, so that no plan depends on ANALYZE's sample.
+SET default_statistics_target = 10000;
+\set ECHO none
+-- rs_t: 2000 rows, replicated: a of 100 values with NULLs, b of 7, c
+-- text, v. rs_o: 60 outer rows, replicated, so that a query of both runs
+-- on one segment, which the plans count the runs of: a with NULLs, and
+-- values below 1, below every a of rs_t, which leave a range empty. rs_d: the same
+-- rows by k, so that a SubPlan's inner rows come by a Broadcast Motion.
+-- rs_td: rs_t's rows by k.
+CREATE TABLE rs_t (k int, a int, b int, c text, v bigint) DISTRIBUTED REPLICATED;
+INSERT INTO rs_t
+SELECT i, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 100 END, i % 7, md5(i::text), i * 7919 % 10007
+FROM generate_series(1, 2000) i;
+CREATE TABLE rs_o (k int, a int, b int) DISTRIBUTED REPLICATED;
+INSERT INTO rs_o
+SELECT i, CASE WHEN i % 11 = 0 THEN NULL ELSE i * 37 % 100 - 3 END, i % 7
+FROM generate_series(1, 60) i;
+CREATE TABLE rs_d AS SELECT * FROM rs_o DISTRIBUTED BY (k);
+CREATE TABLE rs_td AS SELECT * FROM rs_t DISTRIBUTED BY (k);
+ANALYZE rs_t;
+ANALYZE rs_o;
+ANALYZE rs_d;
+ANALYZE rs_td;
+-- An aggregate of the rows in a range below the outer row's a: TessAgg and
+-- TessPack read again for each of the 60 outer rows, with a NULL
+-- parameter and empty ranges among them. The SubPlans run on the
+-- coordinator, which computes the digest of their values.
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT count(*) + coalesce(sum(r.v), 0) FROM rs_t r WHERE r.a > o.a - 20 AND r.a < o.a) AS x FROM rs_o o) s'
+SET tessera.enable = off;
+:q;
+ count |     sum     
+-------+-------------
+    60 | 10772695957
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum     
+-------+-------------
+    60 | 10772695957
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                    line                                    
+----------------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice2; segments: 1)
+         ->  Custom Scan (TessHeapScan) on rs_o o
+   SubPlan 1
+     ->  Custom Scan (TessAgg) (loops=60)
+           ->  Custom Scan (TessPack) (loops=60)
+                 ->  Result (loops=60)
+                       Filter: ((r.a < o.a) AND (r.a > (o.a - 20)))
+                       ->  Materialize (loops=61)
+                             ->  Gather Motion 1:1  (slice1; segments: 1)
+                                   ->  Custom Scan (TessHeapScan) on rs_t r
+(11 rows)
+
+-- The same with the outer rows on the segments, which run the SubPlans,
+-- the inner rows sent to each by a Broadcast Motion.
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT count(*) + coalesce(sum(r.v), 0) FROM rs_t r WHERE r.a > o.a - 20 AND r.a < o.a) AS x FROM rs_d o) s'
+SET tessera.enable = off;
+:q;
+ count |     sum     
+-------+-------------
+    60 | 10772695957
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum     
+-------+-------------
+    60 | 10772695957
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                          line                                           
+-----------------------------------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Custom Scan (TessHeapScan) on rs_d o
+               SubPlan 1
+                 ->  Custom Scan (TessAgg) (loops=24)
+                       ->  Custom Scan (TessPack) (loops=24)
+                             ->  Result (loops=24)
+                                   Filter: ((r.a < o.a) AND (r.a > (o.a - 20)))
+                                   ->  Materialize (loops=25)
+                                         ->  Broadcast Motion 1:3  (slice2; segments: 1)
+                                               ->  Custom Scan (TessHeapScan) on rs_t r
+(12 rows)
+
+-- The first row in an order, then the second and third, of the rows
+-- below the outer row's a: TessSort sorts anew for each, and TessLimit
+-- takes its counts anew. Then a limit from the outer row itself.
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT r.k FROM rs_t r WHERE r.a < o.a ORDER BY r.c DESC, r.k LIMIT 1) AS x FROM rs_o o) s'
+SET tessera.enable = off;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -4801341031
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -4801341031
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                       line                                       
+----------------------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice2; segments: 1)
+         ->  Custom Scan (TessHeapScan) on rs_o o
+   SubPlan 1
+     ->  Custom Scan (TessLimit) (loops=60)
+           ->  Custom Scan (TessSort) (loops=60)
+                 Sort Key: r.c DESC, r.k
+                 ->  Custom Scan (TessPack) (loops=60)
+                       ->  Result (loops=60)
+                             Filter: (r.a < o.a)
+                             ->  Materialize (loops=61)
+                                   ->  Gather Motion 1:1  (slice1; segments: 1)
+                                         ->  Custom Scan (TessHeapScan) on rs_t r
+(13 rows)
+
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT sum(hashtext(t.k::text)::bigint) FROM (SELECT r.k FROM rs_t r WHERE r.a < o.a ORDER BY r.b, r.k OFFSET 1 LIMIT 2) t) AS x FROM rs_o o) s'
+SET tessera.enable = off;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -1820304572
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -1820304572
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                                line                                                
+----------------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice2; segments: 1)
+         ->  Custom Scan (TessHeapScan) on rs_o o
+   SubPlan 1
+     ->  Custom Scan (TessAgg) (loops=60)
+           ->  Custom Scan (TessPack) (loops=60)
+                 ->  Subquery Scan on t (never executed)
+                       ->  Custom Scan (TessLimit) (loops=60)
+                             ->  Custom Scan (TessSort) (loops=60)
+                                   Sort Key: r.b, r.k
+                                   ->  Custom Scan (TessPack) (loops=60)
+                                         ->  Result (loops=60)
+                                               Filter: (r.a < o.a)
+                                               ->  Materialize (loops=60)
+                                                     ->  Gather Motion 1:1  (slice1; segments: 1)
+                                                           ->  Custom Scan (TessHeapScan) on rs_t r
+(16 rows)
+
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT sum(t.v) FROM (SELECT r.v FROM rs_t r WHERE r.b = o.b ORDER BY r.v, r.k LIMIT o.k) t) AS x FROM rs_o o) s'
+SET tessera.enable = off;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -3662413983
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -3662413983
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                                line                                                
+----------------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice2; segments: 1)
+         ->  Custom Scan (TessHeapScan) on rs_o o
+   SubPlan 1
+     ->  Custom Scan (TessAgg) (loops=60)
+           ->  Custom Scan (TessPack) (loops=60)
+                 ->  Subquery Scan on t (never executed)
+                       ->  Custom Scan (TessLimit) (loops=60)
+                             ->  Custom Scan (TessSort) (loops=60)
+                                   Sort Key: r.v, r.k
+                                   ->  Custom Scan (TessPack) (loops=60)
+                                         ->  Result (loops=60)
+                                               Filter: (r.b = o.b)
+                                               ->  Materialize (loops=60)
+                                                     ->  Gather Motion 1:1  (slice1; segments: 1)
+                                                           ->  Custom Scan (TessHeapScan) on rs_t r
+(16 rows)
+
+-- The parameter's clause above the limit: TessLimit and TessSort read
+-- again for every outer row with no parameter changed, their rows the
+-- same each time.
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT count(*) + coalesce(sum(g.v), 0) FROM (SELECT r.k, r.v FROM rs_t r ORDER BY r.c, r.k LIMIT 50) g WHERE g.v > o.k * 100) AS x FROM rs_o o) s'
+SET tessera.enable = off;
+:q;
+ count |     sum      
+-------+--------------
+    60 | -16281646112
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum      
+-------+--------------
+    60 | -16281646112
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                             line                                             
+----------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice2; segments: 1)
+         ->  Custom Scan (TessHeapScan) on rs_o o
+   SubPlan 1
+     ->  Custom Scan (TessAgg) (loops=60)
+           ->  Custom Scan (TessPack) (loops=60)
+                 ->  Result (loops=60)
+                       Filter: (r.v > (o.k * 100))
+                       ->  Custom Scan (TessLimit) (loops=60)
+                             ->  Custom Scan (TessSort) (loops=60)
+                                   Sort Key: r.c, r.k
+                                   ->  Custom Scan (TessPack)
+                                         ->  Materialize (loops=2)
+                                               ->  Gather Motion 1:1  (slice1; segments: 1)
+                                                     ->  Custom Scan (TessHeapScan) on rs_t r
+(15 rows)
+
+-- A nested loop in a SubPlan, whose outer side is a grouped TessAgg
+-- under the parameter's clause: read to its end, the loop stops the
+-- nodes under it, and each outer row starts them again with no
+-- parameter changed, the groups made anew. The clause keeps a part of
+-- the groups that differs from row to row.
+SET enable_nestloop = on;
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+SET enable_material = off;
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT count(*) + coalesce(sum(r.v + g.n), 0) FROM (SELECT a, max(k) AS m, count(*) AS n FROM rs_t GROUP BY a) g JOIN rs_t r ON r.a = g.a AND r.k < 300 WHERE g.m > 1800 + o.k * 3) AS x FROM rs_o o) s'
+SET tessera.enable = off;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -6678509725
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum     
+-------+-------------
+    60 | -6678509725
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                            line                                            
+--------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice3; segments: 1)
+         ->  Custom Scan (TessHeapScan) on rs_o o
+   SubPlan 1
+     ->  Custom Scan (TessAgg) (loops=60)
+           ->  Custom Scan (TessPack) (loops=60)
+                 ->  Nested Loop (loops=60)
+                       Join Filter: (rs_t.a = r.a)
+                       ->  Result (loops=60)
+                             Filter: ((max(rs_t.k)) > (1800 + (o.k * 3)))
+                             ->  Custom Scan (TessAgg) (loops=60)
+                                   ->  Custom Scan (TessPack) (loops=60)
+                                         ->  Materialize (loops=61)
+                                               ->  Gather Motion 1:1  (slice1; segments: 1)
+                                                     ->  Custom Scan (TessHeapScan) on rs_t
+                       ->  Materialize (loops=4723)
+                             ->  Gather Motion 1:1  (slice2; segments: 1)
+                                   ->  Custom Scan (TessFilter) on rs_t r
+                                         Batch Filter: (r.k < 300)
+                                         ->  Custom Scan (TessHeapScan) on rs_t r
+(20 rows)
+
+-- A nested loop without a Materialize: the inner Tessera nodes read
+-- again for every outer row, with no parameter changed.
+\set q 'SELECT count(*), sum(hashtext((g.a, g.c, o.k)::text)::bigint) FROM (SELECT a, count(*) AS c FROM rs_t GROUP BY a) g JOIN rs_o o ON g.a < o.a AND o.k <= 40'
+SET tessera.enable = off;
+:q;
+ count |     sum     
+-------+-------------
+  1887 | 14882709731
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum     
+-------+-------------
+  1887 | 14882709731
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                   line                                   
+--------------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice1; segments: 1)
+         ->  Nested Loop
+               Join Filter: (rs_t.a < o.a)
+               ->  Custom Scan (TessAgg)
+                     ->  Custom Scan (TessHeapScan) on rs_t
+               ->  Custom Scan (TessFilter) on rs_o o (loops=101)
+                     Batch Filter: (o.k <= 40)
+                     ->  Custom Scan (TessHeapScan) on rs_o o (loops=101)
+(9 rows)
+
+RESET enable_nestloop;
+RESET enable_hashjoin;
+RESET enable_mergejoin;
+RESET enable_material;
+-- A common table expression read twice: shared, its producer runs once
+-- and both readers take its rows; not shared, it is planned twice.
+\set q 'WITH c AS (SELECT a, count(*) AS n, sum(v) AS s FROM rs_td GROUP BY a) SELECT count(*), sum(hashtext((x.a, x.n, y.s)::text)::bigint) FROM c x JOIN c y ON x.a = y.a + 1'
+SET gp_cte_sharing = on;
+SET tessera.enable = off;
+:q;
+ count |     sum      
+-------+--------------
+    99 | -18194681741
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum      
+-------+--------------
+    99 | -18194681741
+(1 row)
+
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+                                                 line                                                  
+-------------------------------------------------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Hash Join
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: (y.a + 1)
+                           ->  Subquery Scan on y
+                                 ->  Shared Scan (share slice:id 2:0)
+                     ->  Hash
+                           ->  Subquery Scan on x
+                                 ->  Shared Scan (share slice:id 1:0)
+                                       ->  Custom Scan (TessAgg)
+                                             Partial Mode: Finalize
+                                             ->  Custom Scan (TessPack)
+                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                         Hash Key: rs_td.a
+                                                         ->  Custom Scan (TessAgg)
+                                                               Partial Mode: Partial
+                                                               ->  Custom Scan (TessHeapScan) on rs_td
+(19 rows)
+
+SET gp_cte_sharing = off;
+SET tessera.enable = off;
+:q;
+ count |     sum      
+-------+--------------
+    99 | -18194681741
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum      
+-------+--------------
+    99 | -18194681741
+(1 row)
+
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+                                                  line                                                   
+---------------------------------------------------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Hash Join
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: (y.a + 1)
+                           ->  Subquery Scan on y
+                                 ->  Custom Scan (TessAgg)
+                                       Partial Mode: Finalize
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: rs_td.a
+                                                   ->  Custom Scan (TessAgg)
+                                                         Partial Mode: Partial
+                                                         ->  Custom Scan (TessHeapScan) on rs_td
+                     ->  Hash
+                           ->  Subquery Scan on x
+                                 ->  Custom Scan (TessAgg)
+                                       Partial Mode: Finalize
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                   Hash Key: rs_td_1.a
+                                                   ->  Custom Scan (TessAgg)
+                                                         Partial Mode: Partial
+                                                         ->  Custom Scan (TessHeapScan) on rs_td rs_td_1
+(25 rows)
+
+RESET gp_cte_sharing;
+-- A recursive query, whose recursive term's SubPlan aggregates anew at
+-- every step.
+\set q 'WITH RECURSIVE w(n, s) AS (SELECT 1, 0::bigint UNION ALL SELECT w.n + 1, w.s + (SELECT (count(*) + coalesce(sum(r.v), 0))::bigint FROM rs_t r WHERE r.a < w.n * 10) FROM w WHERE w.n < 12) SELECT count(*), sum(hashtext((n, s)::text)::bigint) FROM w'
+SET tessera.enable = off;
+:q;
+ count |    sum     
+-------+------------
+    12 | 1832404148
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |    sum     
+-------+------------
+    12 | 1832404148
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                             line                                             
+----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   ->  Custom Scan (TessPack)
+         ->  Recursive Union
+               ->  Result
+               ->  WorkTable Scan on w w_1 (loops=12)
+                     Filter: (n < 12)
+                     SubPlan 1
+                       ->  Custom Scan (TessAgg) (loops=11)
+                             ->  Custom Scan (TessPack) (loops=11)
+                                   ->  Result (loops=11)
+                                         Filter: (r.a < (w_1.n * 10))
+                                         ->  Materialize (loops=12)
+                                               ->  Gather Motion 1:1  (slice1; segments: 1)
+                                                     ->  Custom Scan (TessHeapScan) on rs_t r
+(14 rows)
+
+-- One plan run again for other parameters: a generic plan of an
+-- aggregation and of a join, run three times. A cached plan keeps the
+-- setting it was planned with: prepared anew after each change.
+SET plan_cache_mode = force_generic_plan;
+SET tessera.enable = on;
+PREPARE rs_agg(int, int) AS SELECT count(*), sum(v), min(c) FROM rs_td WHERE a BETWEEN $1 AND $2;
+PREPARE rs_join(int) AS SELECT count(*), sum(hashtext((o.k, r.k)::text)::bigint) FROM rs_d o JOIN rs_t r ON r.a = o.a WHERE r.b = $1;
+SELECT line FROM tess_plan('EXECUTE rs_agg(10, 20)') ORDER BY n;
+                               line                                
+-------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessFilter) on rs_td
+                           Batch Filter: ((a >= $1) AND (a <= $2))
+                           ->  Custom Scan (TessHeapScan) on rs_td
+(9 rows)
+
+SELECT line FROM tess_plan('EXECUTE rs_join(3)') ORDER BY n;
+                                   line                                   
+--------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessHashJoin)
+                           ->  Custom Scan (TessFilter) on rs_t r
+                                 Batch Filter: (r.b = $1)
+                                 ->  Custom Scan (TessHeapScan) on rs_t r
+                           ->  Custom Scan (TessHeapScan) on rs_d o
+(11 rows)
+
+EXECUTE rs_agg(10, 20);
+ count |   sum   |               min                
+-------+---------+----------------------------------
+   203 | 1021661 | 00ac8ed3b4327bdd4ebbebcb2ba10a00
+(1 row)
+
+EXECUTE rs_agg(50, 49);
+ count | sum | min 
+-------+-----+-----
+     0 |     | 
+(1 row)
+
+EXECUTE rs_agg(0, 99);
+ count |   sum   |               min                
+-------+---------+----------------------------------
+  1847 | 9250859 | 0004d0b59e19461ff126e3a08a814c33
+(1 row)
+
+EXECUTE rs_join(3);
+ count |    sum     
+-------+------------
+   140 | 1673866984
+(1 row)
+
+EXECUTE rs_join(0);
+ count |     sum      
+-------+--------------
+   144 | -24958663871
+(1 row)
+
+EXECUTE rs_join(7);
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+DEALLOCATE rs_agg;
+DEALLOCATE rs_join;
+SET tessera.enable = off;
+PREPARE rs_agg(int, int) AS SELECT count(*), sum(v), min(c) FROM rs_td WHERE a BETWEEN $1 AND $2;
+PREPARE rs_join(int) AS SELECT count(*), sum(hashtext((o.k, r.k)::text)::bigint) FROM rs_d o JOIN rs_t r ON r.a = o.a WHERE r.b = $1;
+EXECUTE rs_agg(10, 20);
+ count |   sum   |               min                
+-------+---------+----------------------------------
+   203 | 1021661 | 00ac8ed3b4327bdd4ebbebcb2ba10a00
+(1 row)
+
+EXECUTE rs_agg(50, 49);
+ count | sum | min 
+-------+-----+-----
+     0 |     | 
+(1 row)
+
+EXECUTE rs_agg(0, 99);
+ count |   sum   |               min                
+-------+---------+----------------------------------
+  1847 | 9250859 | 0004d0b59e19461ff126e3a08a814c33
+(1 row)
+
+EXECUTE rs_join(3);
+ count |    sum     
+-------+------------
+   140 | 1673866984
+(1 row)
+
+EXECUTE rs_join(0);
+ count |     sum      
+-------+--------------
+   144 | -24958663871
+(1 row)
+
+EXECUTE rs_join(7);
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+DEALLOCATE rs_agg;
+DEALLOCATE rs_join;
+RESET plan_cache_mode;

@@ -104,6 +104,15 @@ suites recreate the database `contrib_regression`, create the extension
   segment, a replicated table, a sort on the coordinator, sorts above an
   aggregation, a join and partitions; a sort spilled to disk, and its
   top-N kept in memory; cursors, read in parts and kept past a commit.
+- `rescan`: Tessera's nodes read again. In a correlated SubPlan, on the
+  coordinator and on the segments, TessAgg, TessSort, TessLimit and
+  TessPack over the Materialize that Greengage puts under the outer
+  row's clauses, with a parameter that changes, NULL and empty ranges,
+  and a limit from the outer row; TessSort and TessLimit read again
+  under the parameter's clause; a nested loop in a SubPlan that stops a
+  grouped TessAgg and starts it again; an inner side read again with no
+  parameter changed; a common table expression shared and not; a
+  recursive query; generic plans run again for other parameters.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
