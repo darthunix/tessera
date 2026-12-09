@@ -46,9 +46,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION SELECT a, b FROM st_b') 
 (8 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a UNION SELECT a, b FROM st_b');
- tess_same_rows 
-----------------
- 12053 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 12053 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- Three branches, one Append: one append-optimized, one replicated,
@@ -71,9 +71,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao U
 (12 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao UNION SELECT b, a FROM st_r');
- tess_same_rows 
-----------------
- 13108 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 13108 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- One column: the core's grouping costs less than the node's batches of
@@ -91,9 +91,9 @@ SELECT line FROM tess_plan('SELECT a FROM st_a UNION SELECT a FROM st_b') ORDER 
 (7 rows)
 
 SELECT tess_same_rows('SELECT a FROM st_a UNION SELECT a FROM st_b');
- tess_same_rows 
-----------------
- 1501 rows
+      tess_same_rows       
+---------------------------
+ 1501 rows by TessHeapScan
 (1 row)
 
 -- Branches of int and bigint: the first branch casts its column.
@@ -112,9 +112,9 @@ SELECT line FROM tess_plan('SELECT a, k FROM st_a UNION SELECT b, k FROM st_b') 
 (9 rows)
 
 SELECT tess_same_rows('SELECT a, k FROM st_a UNION SELECT b, k FROM st_b');
- tess_same_rows 
-----------------
- 59540 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 59540 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- Replicated branches: the rows of one segment, grouped there.
@@ -132,9 +132,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_r UNION SELECT b, a FROM st_r') 
 (8 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_r UNION SELECT b, a FROM st_r');
- tess_same_rows 
-----------------
- 2309 rows
+                tess_same_rows                
+----------------------------------------------
+ 2309 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- Text, through the node's dictionary: the core's grouping costs less
@@ -152,9 +152,9 @@ SELECT line FROM tess_plan('SELECT t FROM st_a UNION SELECT t FROM st_b') ORDER 
 (7 rows)
 
 SELECT tess_same_rows('SELECT t FROM st_a UNION SELECT t FROM st_b');
- tess_same_rows 
-----------------
- 700 rows
+      tess_same_rows      
+--------------------------
+ 700 rows by TessHeapScan
 (1 row)
 
 -- A branch's constant column: the core's (see test/sql/union.sql).
@@ -171,9 +171,9 @@ SELECT line FROM tess_plan('SELECT a, 1 FROM st_a UNION SELECT a, 2 FROM st_b') 
 (7 rows)
 
 SELECT tess_same_rows('SELECT a, 1 FROM st_a UNION SELECT a, 2 FROM st_b');
- tess_same_rows 
-----------------
- 2502 rows
+      tess_same_rows       
+---------------------------
+ 2502 rows by TessHeapScan
 (1 row)
 
 -- A catalog's branch: the rows of the other gathered, grouped on the
@@ -192,9 +192,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a WHERE a < 5 UNION SELECT attnu
 (8 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a WHERE a < 5 UNION SELECT attnum::int, attlen::bigint FROM pg_attribute WHERE attrelid = ''st_a''::regclass');
- tess_same_rows 
-----------------
- 21 rows
+                     tess_same_rows                     
+--------------------------------------------------------
+ 21 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
 -- Read on one segment, by the key of distribution in both branches.
@@ -216,9 +216,9 @@ SELECT line FROM tess_plan('SELECT k, a FROM st_a WHERE k = 7 UNION SELECT k, b:
 (12 rows)
 
 SELECT tess_same_rows('SELECT k, a FROM st_a WHERE k = 7 UNION SELECT k, b::int FROM st_a WHERE k = 7');
- tess_same_rows 
-----------------
- 1 rows
+                    tess_same_rows                     
+-------------------------------------------------------
+ 1 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
 -- Above: an aggregate over a UNION in a subquery; a limit with no order.
@@ -242,9 +242,9 @@ SELECT line FROM tess_plan('SELECT count(*), sum(a), sum(b) FROM (SELECT a, b FR
 (14 rows)
 
 SELECT tess_same_rows('SELECT count(*), sum(a), sum(b) FROM (SELECT a, b FROM st_a UNION SELECT a, b FROM st_b) s');
- tess_same_rows 
-----------------
- 1 rows
+              tess_same_rows               
+-------------------------------------------
+ 1 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION SELECT a, b FROM st_b LIMIT 10') ORDER BY n;
@@ -305,9 +305,9 @@ SELECT line FROM tess_plan('WITH w AS (SELECT a, b FROM st_a UNION SELECT a, b F
 (29 rows)
 
 SELECT tess_same_rows('WITH w AS (SELECT a, b FROM st_a UNION SELECT a, b FROM st_b) SELECT count(*) FROM w x JOIN w y ON x.a = y.b');
- tess_same_rows 
-----------------
- 1 rows
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT count(*) FROM st_r WHERE (a, b) IN (SELECT a, b FROM st_a UNION SELECT a, b FROM st_b)') ORDER BY n;
@@ -332,9 +332,9 @@ SELECT line FROM tess_plan('SELECT count(*) FROM st_r WHERE (a, b) IN (SELECT a,
 (16 rows)
 
 SELECT tess_same_rows('SELECT count(*) FROM st_r WHERE (a, b) IN (SELECT a, b FROM st_a UNION SELECT a, b FROM st_b)');
- tess_same_rows 
-----------------
- 1 rows
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
 (1 row)
 
 CREATE TABLE st_ins (a int, b bigint) DISTRIBUTED BY (b);
@@ -363,9 +363,9 @@ SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_b) 
 (10 rows)
 
 SELECT tess_same_rows('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_b) UNION ALL SELECT a, b FROM st_ao');
- tess_same_rows 
-----------------
- 42053 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 42053 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- The core's, where it looks the set operation's columns up among the
@@ -388,9 +388,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION SELECT a, b FROM st_b OR
 (10 rows)
 
 SELECT tess_same_order('SELECT a, b FROM st_a UNION SELECT a, b FROM st_b ORDER BY a, b');
- tess_same_order 
------------------
- 12053 rows
+      tess_same_order       
+----------------------------
+ 12053 rows by TessHeapScan
 (1 row)
 
 CREATE TABLE st_c AS SELECT a, b FROM st_a UNION SELECT a, b FROM st_b DISTRIBUTED BY (b);
@@ -447,9 +447,9 @@ SELECT line FROM tess_plan('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM 
 (20 rows)
 
 SELECT tess_same_rows('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_r WHERE a < o.k UNION SELECT b, a FROM st_r WHERE b < o.k) s) FROM st_r o WHERE o.k < 40');
- tess_same_rows 
-----------------
- 39 rows
+                     tess_same_rows                     
+--------------------------------------------------------
+ 39 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a WHERE a = o.k UNION SELECT a, b FROM st_b WHERE a = o.k) s) FROM st_r o WHERE o.k < 40') ORDER BY n;
@@ -478,9 +478,9 @@ SELECT line FROM tess_plan('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM 
 (20 rows)
 
 SELECT tess_same_rows('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a WHERE a = o.k UNION SELECT a, b FROM st_b WHERE a = o.k) s) FROM st_r o WHERE o.k < 40');
- tess_same_rows 
-----------------
- 39 rows
+                     tess_same_rows                     
+--------------------------------------------------------
+ 39 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
 -- INTERSECT and EXCEPT, with ALL or not: both sides grouped by every
@@ -520,33 +520,33 @@ EXPLAIN (COSTS off, VERBOSE) SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st
 (26 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b');
- tess_same_rows 
-----------------
- 2040 rows
+                tess_same_rows                
+----------------------------------------------
+ 2040 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT ALL SELECT a, b FROM st_b');
- tess_same_rows 
-----------------
- 5282 rows
+                tess_same_rows                
+----------------------------------------------
+ 5282 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b');
- tess_same_rows 
-----------------
- 11 rows
+               tess_same_rows               
+--------------------------------------------
+ 11 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT ALL SELECT a, b FROM st_b');
- tess_same_rows 
-----------------
- 24718 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 24718 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT tess_same_rows('SELECT b, a FROM st_b EXCEPT ALL SELECT b, a FROM st_a');
- tess_same_rows 
-----------------
- 24718 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 24718 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- An append-optimized side; replicated sides, gathered to the
@@ -571,9 +571,9 @@ SELECT line FROM tess_plan('SELECT k, a FROM st_a EXCEPT ALL SELECT k, a FROM st
 (12 rows)
 
 SELECT tess_same_rows('SELECT k, a FROM st_a EXCEPT ALL SELECT k, a FROM st_ao');
- tess_same_rows 
-----------------
- 20992 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 20992 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT a, b FROM st_r INTERSECT ALL SELECT b, a FROM st_r') ORDER BY n;
@@ -591,9 +591,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_r INTERSECT ALL SELECT b, a FROM
 (9 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_r INTERSECT ALL SELECT b, a FROM st_r');
- tess_same_rows 
-----------------
- 111 rows
+               tess_same_rows                
+---------------------------------------------
+ 111 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT attnum::int, attlen::bigint FROM pg_attribute WHERE attrelid = ''st_a''::regclass') ORDER BY n;
@@ -610,9 +610,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT attnum::int, att
 (8 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT attnum::int, attlen::bigint FROM pg_attribute WHERE attrelid = ''st_a''::regclass');
- tess_same_rows 
-----------------
- 2051 rows
+                tess_same_rows                
+----------------------------------------------
+ 2051 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT g, g FROM generate_series(1, 40) g') ORDER BY n;
@@ -633,9 +633,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT g, g FROM gen
 (12 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT SELECT g, g FROM generate_series(1, 40) g');
- tess_same_rows 
-----------------
- 40 rows
+               tess_same_rows               
+--------------------------------------------
+ 40 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b WHERE a < 100') ORDER BY n;
@@ -658,9 +658,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_
 (14 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b WHERE a < 100');
- tess_same_rows 
-----------------
- 198 rows
+                     tess_same_rows                      
+---------------------------------------------------------
+ 198 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
 -- Text: the core's grouping costs less (below, under a small work_mem,
@@ -698,9 +698,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, 7 FROM st_b')
 (11 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT a, 7 FROM st_b');
- tess_same_rows 
-----------------
- 2030 rows
+      tess_same_rows       
+---------------------------
+ 2030 rows by TessHeapScan
 (1 row)
 
 -- An empty left side: the core's SetOp reads its one input whole, the
@@ -721,9 +721,9 @@ SELECT line FROM tess_plan('SELECT attnum::int, attlen::int FROM pg_attribute WH
 SELECT attnum::int, attlen::int FROM pg_attribute WHERE attrelid = 0 EXCEPT ALL SELECT g + 2147483647, g FROM generate_series(1, 300) g;
 ERROR:  integer out of range
 SELECT tess_same_rows('SELECT a, b FROM st_a WHERE k < 0 INTERSECT SELECT a, b FROM st_b');
- tess_same_rows 
-----------------
- 0 rows
+                    tess_same_rows                     
+-------------------------------------------------------
+ 0 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
 -- Above: an aggregate; IN; INSERT into a table of another key. A limit
@@ -755,15 +755,15 @@ SELECT line FROM tess_plan('SELECT count(*), sum(a), sum(b) FROM (SELECT a, b FR
 (19 rows)
 
 SELECT tess_same_rows('SELECT count(*), sum(a), sum(b) FROM (SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b) s');
- tess_same_rows 
-----------------
- 1 rows
+              tess_same_rows               
+-------------------------------------------
+ 1 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT tess_same_rows('SELECT count(*) FROM st_r WHERE (a, b) IN (SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b)');
- tess_same_rows 
-----------------
- 1 rows
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
 (1 row)
 
 CREATE TABLE st_ins (a int, b bigint) DISTRIBUTED BY (b);
@@ -845,9 +845,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b I
 (18 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a UNION (SELECT a, b FROM st_b INTERSECT SELECT a, b FROM st_ao)');
- tess_same_rows 
-----------------
- 12053 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 12053 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('(SELECT a, k FROM st_a INTERSECT SELECT a, k FROM st_ao) UNION SELECT b, k FROM st_b') ORDER BY n;
@@ -874,9 +874,9 @@ SELECT line FROM tess_plan('(SELECT a, k FROM st_a INTERSECT SELECT a, k FROM st
 (18 rows)
 
 SELECT tess_same_rows('(SELECT a, k FROM st_a INTERSECT SELECT a, k FROM st_ao) UNION SELECT b, k FROM st_b');
- tess_same_rows 
-----------------
- 38887 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 38887 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('(SELECT a, k FROM st_a UNION SELECT a, k FROM st_ao) EXCEPT SELECT b, k FROM st_b') ORDER BY n;
@@ -901,9 +901,9 @@ SELECT line FROM tess_plan('(SELECT a, k FROM st_a UNION SELECT a, k FROM st_ao)
 (16 rows)
 
 SELECT tess_same_rows('(SELECT a, k FROM st_a UNION SELECT a, k FROM st_ao) EXCEPT SELECT b, k FROM st_b');
- tess_same_rows 
-----------------
- 50329 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 50329 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b EXCEPT SELECT b, a FROM st_r') ORDER BY n;
@@ -933,9 +933,9 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b E
 (21 rows)
 
 SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b EXCEPT SELECT b, a FROM st_r');
- tess_same_rows 
-----------------
- 10 rows
+               tess_same_rows               
+--------------------------------------------
+ 10 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) INTERSECT ALL SELECT a, b FROM st_b') ORDER BY n;
@@ -958,9 +958,9 @@ SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao)
 (14 rows)
 
 SELECT tess_same_rows('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) INTERSECT ALL SELECT a, b FROM st_b');
- tess_same_rows 
-----------------
- 12042 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 12042 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- The core's under ORDER BY and CREATE TABLE AS, and in a correlated
@@ -1020,9 +1020,9 @@ SELECT line FROM tess_plan('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM 
 (22 rows)
 
 SELECT tess_same_rows('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a WHERE a = o.k EXCEPT SELECT a, b FROM st_b WHERE a = o.k) s) FROM st_r o WHERE o.k < 40');
- tess_same_rows 
-----------------
- 39 rows
+                     tess_same_rows                     
+--------------------------------------------------------
+ 39 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
 -- More groups than the core's table may hold in work_mem: the core
@@ -1064,9 +1064,9 @@ SELECT line FROM tess_plan('SELECT k FROM st_big UNION SELECT k / 2 FROM st_big'
 (8 rows)
 
 SELECT tess_same_rows('SELECT k FROM st_big UNION SELECT k / 2 FROM st_big');
- tess_same_rows 
-----------------
- 300001 rows
+                 tess_same_rows                 
+------------------------------------------------
+ 300001 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT t, a FROM st_a UNION SELECT t, a FROM st_b') ORDER BY n;
@@ -1083,9 +1083,9 @@ SELECT line FROM tess_plan('SELECT t, a FROM st_a UNION SELECT t, a FROM st_b') 
 (8 rows)
 
 SELECT tess_same_rows('SELECT t, a FROM st_a UNION SELECT t, a FROM st_b');
- tess_same_rows 
-----------------
- 11200 rows
+                tess_same_rows                 
+-----------------------------------------------
+ 11200 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 -- INTERSECT and EXCEPT: in place of the core's sorted SetOp; text at a
@@ -1131,9 +1131,9 @@ SELECT line FROM tess_plan('SELECT k, k % 7 FROM st_big EXCEPT ALL SELECT k * 2,
 (12 rows)
 
 SELECT tess_same_rows('SELECT k, k % 7 FROM st_big EXCEPT ALL SELECT k * 2, k % 7 FROM st_big');
- tess_same_rows 
-----------------
- 278572 rows
+                 tess_same_rows                 
+------------------------------------------------
+ 278572 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SET work_mem = '64kB';
@@ -1155,9 +1155,9 @@ SELECT line FROM tess_plan('SELECT t, a FROM st_a INTERSECT SELECT t, a FROM st_
 (12 rows)
 
 SELECT tess_same_rows('SELECT t, a FROM st_a INTERSECT SELECT t, a FROM st_b');
- tess_same_rows 
-----------------
- 1500 rows
+                tess_same_rows                
+----------------------------------------------
+ 1500 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SET work_mem = '1MB';
@@ -1199,9 +1199,9 @@ RESET enable_hashagg;
 -- own, as temp_file_limit reaches no process of a cursor's slices.
 SET statement_mem = '3MB';
 SELECT tess_same_rows('SELECT k FROM st_big UNION SELECT k / 2 FROM st_big');
- tess_same_rows 
-----------------
- 300001 rows
+                 tess_same_rows                 
+------------------------------------------------
+ 300001 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT count(*) FROM (SELECT k FROM st_big UNION SELECT k / 2 FROM st_big) s') ORDER BY n;
@@ -1225,9 +1225,9 @@ SELECT line FROM tess_plan('SELECT count(*) FROM (SELECT k FROM st_big UNION SEL
 (15 rows)
 
 SELECT tess_same_rows('SELECT k, k % 7 FROM st_big INTERSECT ALL SELECT k / 2, k / 2 % 7 FROM st_big');
- tess_same_rows 
-----------------
- 150000 rows
+                 tess_same_rows                 
+------------------------------------------------
+ 150000 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SELECT line FROM tess_plan('SELECT count(*) FROM (SELECT k, k % 7 FROM st_big INTERSECT ALL SELECT k / 2, k / 2 % 7 FROM st_big) s') ORDER BY n;

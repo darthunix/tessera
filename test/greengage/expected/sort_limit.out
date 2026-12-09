@@ -60,60 +60,60 @@ SELECT line FROM tess_plan('SELECT * FROM sl_t ORDER BY a, k') ORDER BY n;
 (5 rows)
 
 SELECT tess_same_order('SELECT * FROM sl_t ORDER BY a, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 -- Keys of each kind, both directions and places of NULL: a merge that
 -- took them otherwise than the sort would reorder the rows.
 SELECT tess_same_order('SELECT k, a FROM sl_t ORDER BY a DESC NULLS LAST, k DESC');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, a, b FROM sl_t ORDER BY b, a DESC NULLS FIRST, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, c FROM sl_t ORDER BY c DESC NULLS FIRST, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, cc FROM sl_t ORDER BY cc, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, n FROM sl_t ORDER BY n DESC, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, f FROM sl_t ORDER BY f, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, d FROM sl_t ORDER BY d DESC, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 -- A key the query does not return, and a key computed from a column.
 SELECT tess_same_order('SELECT k FROM sl_t ORDER BY c, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 SELECT line FROM tess_plan('SELECT k, a * 3 % 7 FROM sl_t ORDER BY a * 3 % 7, k') ORDER BY n;
@@ -127,9 +127,9 @@ SELECT line FROM tess_plan('SELECT k, a * 3 % 7 FROM sl_t ORDER BY a * 3 % 7, k'
 (5 rows)
 
 SELECT tess_same_order('SELECT k, a * 3 % 7 FROM sl_t ORDER BY a * 3 % 7, k');
- tess_same_order 
------------------
- 100000 rows
+            tess_same_order            
+---------------------------------------
+ 100000 rows by TessHeapScan, TessSort
 (1 row)
 
 -- Append-optimized tables, read by TessPack.
@@ -145,15 +145,15 @@ SELECT line FROM tess_plan('SELECT * FROM sl_ao ORDER BY d DESC, k') ORDER BY n;
 (6 rows)
 
 SELECT tess_same_order('SELECT * FROM sl_ao ORDER BY d DESC, k');
- tess_same_order 
------------------
- 100000 rows
+          tess_same_order          
+-----------------------------------
+ 100000 rows by TessPack, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT * FROM sl_co ORDER BY n NULLS FIRST, cc, k');
- tess_same_order 
------------------
- 100000 rows
+          tess_same_order          
+-----------------------------------
+ 100000 rows by TessPack, TessSort
 (1 row)
 
 -- A limit: the core limits each segment's rows before the Gather Motion
@@ -174,51 +174,51 @@ SELECT line FROM tess_plan('SELECT * FROM sl_t ORDER BY b DESC, k LIMIT 100') OR
 (7 rows)
 
 SELECT tess_same_order('SELECT * FROM sl_t ORDER BY b DESC, k LIMIT 100');
- tess_same_order 
------------------
- 100 rows
+                tess_same_order                
+-----------------------------------------------
+ 100 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, a FROM sl_t ORDER BY a, k LIMIT 0');
- tess_same_order 
------------------
- 0 rows
+               tess_same_order               
+---------------------------------------------
+ 0 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, a FROM sl_t ORDER BY a, k LIMIT 1');
- tess_same_order 
------------------
- 1 rows
+               tess_same_order               
+---------------------------------------------
+ 1 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, c FROM sl_t ORDER BY c NULLS FIRST, k LIMIT 1000');
- tess_same_order 
------------------
- 1000 rows
+                tess_same_order                 
+------------------------------------------------
+ 1000 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, a FROM sl_t ORDER BY a DESC, k LIMIT 50000');
- tess_same_order 
------------------
- 50000 rows
+                 tess_same_order                 
+-------------------------------------------------
+ 50000 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, a FROM sl_t ORDER BY a, k LIMIT 200000');
- tess_same_order 
------------------
- 100000 rows
+                 tess_same_order                  
+--------------------------------------------------
+ 100000 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT k, cc FROM sl_t ORDER BY cc DESC, k OFFSET 50 LIMIT 100');
- tess_same_order 
------------------
- 100 rows
+                tess_same_order                
+-----------------------------------------------
+ 100 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT * FROM sl_co ORDER BY n NULLS FIRST, k LIMIT 7');
- tess_same_order 
------------------
- 7 rows
+             tess_same_order             
+-----------------------------------------
+ 7 rows by TessLimit, TessPack, TessSort
 (1 row)
 
 -- An offset alone: no limit on the segments, which sort every row.
@@ -234,9 +234,9 @@ SELECT line FROM tess_plan('SELECT k, c FROM sl_t ORDER BY c, k OFFSET 99990') O
 (6 rows)
 
 SELECT tess_same_order('SELECT k, c FROM sl_t ORDER BY c, k OFFSET 99990');
- tess_same_order 
------------------
- 10 rows
+          tess_same_order          
+-----------------------------------
+ 10 rows by TessHeapScan, TessSort
 (1 row)
 
 -- A first key of float8 under a limit: the core sorts, by design.
@@ -253,9 +253,9 @@ SELECT line FROM tess_plan('SELECT k, f FROM sl_t ORDER BY f, k LIMIT 10') ORDER
 (7 rows)
 
 SELECT tess_same_order('SELECT k, f FROM sl_t ORDER BY f, k LIMIT 10');
- tess_same_order 
------------------
- 10 rows
+     tess_same_order     
+-------------------------
+ 10 rows by TessHeapScan
 (1 row)
 
 -- A volatile column, computed above the sort: the core's limit stays,
@@ -274,9 +274,9 @@ SELECT line FROM tess_plan('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k L
 (8 rows)
 
 SELECT tess_same_order('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k LIMIT 10');
- tess_same_order 
------------------
- 10 rows
+          tess_same_order          
+-----------------------------------
+ 10 rows by TessHeapScan, TessSort
 (1 row)
 
 -- A limit and an offset from the parameters of a generic plan, which
@@ -389,9 +389,9 @@ SELECT line FROM tess_plan('SELECT k, a FROM sl_t WHERE k = 42 ORDER BY a, k LIM
 (9 rows)
 
 SELECT tess_same_order('SELECT k, a FROM sl_t WHERE k = 42 ORDER BY a, k LIMIT 5');
- tess_same_order 
------------------
- 1 rows
+                     tess_same_order                     
+---------------------------------------------------------
+ 1 rows by TessFilter, TessHeapScan, TessLimit, TessSort
 (1 row)
 
 -- A replicated table, sorted on one segment: the limit stands there
@@ -408,15 +408,15 @@ SELECT line FROM tess_plan('SELECT * FROM sl_rep ORDER BY c, k LIMIT 10') ORDER 
 (6 rows)
 
 SELECT tess_same_order('SELECT * FROM sl_rep ORDER BY c, k LIMIT 10');
- tess_same_order 
------------------
- 10 rows
+               tess_same_order                
+----------------------------------------------
+ 10 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT * FROM sl_rep ORDER BY a NULLS FIRST, b DESC, k');
- tess_same_order 
------------------
- 2000 rows
+           tess_same_order           
+-------------------------------------
+ 2000 rows by TessHeapScan, TessSort
 (1 row)
 
 -- A sort on the coordinator, of rows a limit gathered there; and the
@@ -437,9 +437,9 @@ SELECT line FROM tess_plan('SELECT * FROM (SELECT k, a, c FROM sl_t ORDER BY k L
 (10 rows)
 
 SELECT tess_same_order('SELECT * FROM (SELECT k, a, c FROM sl_t ORDER BY k LIMIT 1000) s ORDER BY c, k');
- tess_same_order 
------------------
- 1000 rows
+                     tess_same_order                      
+----------------------------------------------------------
+ 1000 rows by TessHeapScan, TessLimit, TessPack, TessSort
 (1 row)
 
 SET tessera.enable = on;
@@ -555,9 +555,9 @@ SELECT line FROM tess_plan('SELECT a, count(*), sum(n) FROM sl_t GROUP BY a ORDE
 (12 rows)
 
 SELECT tess_same_order('SELECT a, count(*), sum(n) FROM sl_t GROUP BY a ORDER BY a');
- tess_same_order 
------------------
- 51 rows
+                   tess_same_order                    
+------------------------------------------------------
+ 51 rows by TessAgg, TessHeapScan, TessPack, TessSort
 (1 row)
 
 SELECT line FROM tess_plan('SELECT o.k, o.c, r.b FROM sl_t o JOIN sl_rep r ON o.k = r.k ORDER BY o.c, o.k') ORDER BY n;
@@ -573,9 +573,9 @@ SELECT line FROM tess_plan('SELECT o.k, o.c, r.b FROM sl_t o JOIN sl_rep r ON o.
 (7 rows)
 
 SELECT tess_same_order('SELECT o.k, o.c, r.b FROM sl_t o JOIN sl_rep r ON o.k = r.k ORDER BY o.c, o.k');
- tess_same_order 
------------------
- 2000 rows
+                  tess_same_order                  
+---------------------------------------------------
+ 2000 rows by TessHashJoin, TessHeapScan, TessSort
 (1 row)
 
 SELECT line FROM tess_plan('SELECT * FROM sl_p WHERE d < ''2020-04-01'' ORDER BY d, k') ORDER BY n;
@@ -599,15 +599,15 @@ SELECT line FROM tess_plan('SELECT * FROM sl_p WHERE d < ''2020-04-01'' ORDER BY
 (15 rows)
 
 SELECT tess_same_order('SELECT * FROM sl_p WHERE d < ''2020-04-01'' ORDER BY d, k');
- tess_same_order 
------------------
- 13650 rows
+                            tess_same_order                             
+------------------------------------------------------------------------
+ 13650 rows by TessAppend, TessFilter, TessHeapScan, TessPack, TessSort
 (1 row)
 
 SELECT tess_same_order('SELECT * FROM sl_p ORDER BY v DESC, d, k LIMIT 25');
- tess_same_order 
------------------
- 25 rows
+                          tess_same_order                           
+--------------------------------------------------------------------
+ 25 rows by TessAppend, TessHeapScan, TessLimit, TessPack, TessSort
 (1 row)
 
 -- A set operation the planner does not make one relation of: UNION ALL
@@ -629,9 +629,9 @@ SELECT line FROM tess_plan('SELECT a, k FROM sl_t UNION ALL SELECT b, k FROM sl_
 (9 rows)
 
 SELECT tess_same_order('SELECT a, k FROM sl_t UNION ALL SELECT b, k FROM sl_rep ORDER BY 1, 2');
- tess_same_order 
------------------
- 102000 rows
+       tess_same_order       
+-----------------------------
+ 102000 rows by TessHeapScan
 (1 row)
 
 -- Spilled past a statement_mem of 3 MB: 300000 rows of 200 bytes, about
@@ -653,9 +653,9 @@ SELECT line FROM tess_plan('SELECT * FROM sl_big ORDER BY t, k') ORDER BY n;
 (5 rows)
 
 SELECT tess_same_order('SELECT * FROM sl_big ORDER BY t, k');
- tess_same_order 
------------------
- 300000 rows
+            tess_same_order            
+---------------------------------------
+ 300000 rows by TessHeapScan, TessSort
 (1 row)
 
 -- With no temporary file allowed, the query fails: it spills. A query of
