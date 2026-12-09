@@ -322,11 +322,41 @@ query down, and where it can, does it speed one up.
   the first word, `substring(s FROM '^\W*(\w+)')`, under `pg_c_utf8`,
   whose walks cross Unicode's letters, beside the same under `C`, whose
   `\w` is of ASCII and whose walk runs further, to the first letter of
-  ASCII. The family needs a PostgreSQL built with ICU: each case's
-  statements are prepared before the choice of cases, so a run of any
-  group reads `und-x-icu`. Guards of a pattern the crate `pg-regex` refuses,
-  which the core's function computes in every mode: the director `***:`,
-  which says the rest is an advanced expression, as it is by default,
+  ASCII. Constraints, which match no character but look at a place
+  between two (`regexp_trim_*`, `regexp_word_bound*`,
+  `regexp_word_absent`, `regexp_anchor_branch`, `regexp_slash_www`,
+  `regexp_q29_az`), each case naming its collation but `regexp_q29_az`,
+  beside a twin: the same work by patterns `pg-regex` takes, or the
+  same case under `C`. Over the family's table `bench_regexp_padded`,
+  `bench_regexp`'s short strings as `p` and its URLs as `v`, each with
+  none to three spaces before it and none to three after by its row's
+  number, so that 15 strings in 16 have a run to trim, and no tab: the
+  trim by `'^\s+|\s+$'` with `g` under `C`, over the short strings
+  (`regexp_trim_g`) and over the URLs (`regexp_trim_url_g`), each
+  beside the same strings by two calls each tied to an end, `'^\s+'`
+  and then `'\s+$'` (`regexp_trim_twice`, `regexp_trim_url_twice`);
+  and the trim of the short strings under `pg_c_utf8`, whose `\s` holds
+  Unicode's white space (`regexp_trim_utf8_g`), beside the same under
+  `C`. The bounds of a word: `\yphoto\y` by `~` over the URLs under `C`
+  (`regexp_word_bound`), beside `regexp_word`, `photo`, and under
+  `pg_c_utf8` (`regexp_word_bound_utf8`), whose `alnum` goes past
+  ASCII, beside the same under `C`; and over `bench_regexp_scripts`,
+  whose strings each hold a character past ASCII, under `pg_c_utf8`:
+  `\y[0-9]+\y` (`regexp_word_bound_scripts`), a pattern with no literal
+  the crate searches, and `\yphoto\y` (`regexp_word_bound_absent`),
+  which no string holds, beside `photo` by `~` over the same strings
+  (`regexp_word_absent`). An anchor in a group,
+  `regexp_replace(u, '(^|/)www\.', '\1')` under `C`
+  (`regexp_anchor_branch`), beside `'/www\.'` written as `'/'`
+  (`regexp_slash_www`), the same strings, as no URL begins with
+  `www.`. And query 29's key by `\A` and `\Z`, the anchors of the
+  string whatever the flags (`regexp_q29_az`), beside `regexp_q29`,
+  the same pattern parsed. The family needs a PostgreSQL built with
+  ICU: each case's statements are prepared before the choice of cases,
+  so a run of any group reads `und-x-icu`. Guards of a pattern the
+  crate `pg-regex` refuses, which the core's function computes in
+  every mode: the director `***:`, which says the rest is an advanced
+  expression, as it is by default,
   before `[0-9]+` in `regexp_replace` (`guard_refused`) and before
   `[0-9]{3}` in a filter by `~` (`guard_filter_refused`), so that the
   core does the work of the same pattern; no entry of the roadmap takes

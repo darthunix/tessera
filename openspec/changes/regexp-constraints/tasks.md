@@ -28,7 +28,7 @@
 
 ## 2. The constraints
 
-- [ ] 2.1 `bench/pg/regexp.sql` gains the design's thirteen cases, each
+- [x] 2.1 `bench/pg/regexp.sql` gains the design's thirteen cases, each
       naming its collation but `regexp_q29_az`, and makes once the table
       `bench_regexp_padded`, `bench_regexp`'s `x` and `u` with none to
       three spaces before and after, with no tab; their names join the

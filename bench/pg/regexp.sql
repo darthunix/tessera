@@ -8,10 +8,13 @@
 -- beside a twin: read with case, or under another collation or pattern;
 -- classes of characters, \d, \s, \w and named classes, each case naming
 -- its collation, as a class's characters follow it, beside a twin: the
--- same characters written out, or the same case under "C"; and guards
--- whose pattern the crate pg-regex refuses, or whose flags Tessera leaves
--- to the core, which the core's function computes in every mode. A
--- ratio below one is the win. A whole run at the default repetitions
+-- same characters written out, or the same case under "C"; constraints,
+-- ^ and $ beside a | or in a group, \A and \Z and the bounds of a word,
+-- each case naming its collation but regexp_q29_az, beside a twin: the
+-- same work by patterns the crate takes, or the same case under "C"; and
+-- guards whose pattern the crate pg-regex refuses, or whose flags Tessera
+-- leaves to the core, which the core's function computes in every mode.
+-- A ratio below one is the win. A whole run at the default repetitions
 -- passes five minutes: a count runs the family by groups of cases (CASES
 -- of run.sh), each within five minutes, and a whole run needs fewer
 -- repetitions.
@@ -105,6 +108,18 @@ FROM generate_series(1, 200000) AS g,
                      ARRAY[' ', ', ', ' — ', '; ', ': ', ' «', '» ', '. ', ' - ', '! '] AS p,
                      ARRAY['«', '(', '¿', '— '] AS l) AS lists;
 VACUUM (ANALYZE) bench_regexp_spaces, bench_regexp_scripts;
+
+-- The table of the cases of constraints, made once: bench_regexp's x as
+-- p and its URL u as v, each with none to three spaces before it and
+-- none to three after, by its row's number, so that 15 strings in 16
+-- have a run to trim; no tab, so that \copy writes the strings as they
+-- are.
+CREATE TABLE IF NOT EXISTS bench_regexp_padded AS
+SELECT repeat(' ', (n % 4)::int) || x || repeat(' ', (n / 4 % 4)::int) AS p,
+       repeat(' ', (n % 4)::int) || u || repeat(' ', (n / 4 % 4)::int) AS v
+FROM (SELECT u, x, row_number() OVER (ORDER BY u COLLATE "C", x COLLATE "C") AS n
+      FROM bench_regexp) AS r;
+VACUUM (ANALYZE) bench_regexp_padded;
 
 \ir reading.sql
 
@@ -346,6 +361,60 @@ SELECT pg_temp.measure_pair('regexp_class_word_scripts_c',
     $q$SELECT count(*) FROM (SELECT substring(s COLLATE "C" FROM '^\W*(\w+)') AS k,
                                     count(*)
                              FROM bench_regexp_scripts GROUP BY 1) AS g$q$, :repetitions);
+-- Constraints, each case naming its collation but regexp_q29_az, beside
+-- a twin: the same work by patterns the crate takes, or the same case
+-- under "C". The trim of white space at both ends by g, over the short
+-- strings with none to three spaces at each end, its twin
+-- regexp_trim_twice.
+SELECT pg_temp.measure_pair('regexp_trim_g',
+    $q$SELECT max(regexp_replace(p COLLATE "C", '^\s+|\s+$', '', 'g')) FROM bench_regexp_padded$q$, :repetitions);
+-- The same strings by two calls, each tied to an end, which the crate
+-- takes.
+SELECT pg_temp.measure_pair('regexp_trim_twice',
+    $q$SELECT max(regexp_replace(regexp_replace(p COLLATE "C", '^\s+', ''), '\s+$', '')) FROM bench_regexp_padded$q$, :repetitions);
+-- The same two over the URLs, the long strings, the trim's twin
+-- regexp_trim_url_twice.
+SELECT pg_temp.measure_pair('regexp_trim_url_g',
+    $q$SELECT max(regexp_replace(v COLLATE "C", '^\s+|\s+$', '', 'g')) FROM bench_regexp_padded$q$, :repetitions);
+SELECT pg_temp.measure_pair('regexp_trim_url_twice',
+    $q$SELECT max(regexp_replace(regexp_replace(v COLLATE "C", '^\s+', ''), '\s+$', '')) FROM bench_regexp_padded$q$, :repetitions);
+-- regexp_trim_g under pg_c_utf8, whose \s holds Unicode's white space,
+-- its twin regexp_trim_g.
+SELECT pg_temp.measure_pair('regexp_trim_utf8_g',
+    $q$SELECT max(regexp_replace(p COLLATE "pg_c_utf8", '^\s+|\s+$', '', 'g')) FROM bench_regexp_padded$q$, :repetitions);
+-- photo between bounds of a word over the URLs, its twin regexp_word.
+SELECT pg_temp.measure_pair('regexp_word_bound',
+    $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "C" ~ '\yphoto\y'$q$, :repetitions);
+-- The same under pg_c_utf8, whose alnum goes past ASCII, over URLs all
+-- of ASCII, its twin regexp_word_bound.
+SELECT pg_temp.measure_pair('regexp_word_bound_utf8',
+    $q$SELECT count(*) FROM bench_regexp WHERE u COLLATE "pg_c_utf8" ~ '\yphoto\y'$q$, :repetitions);
+-- A number between bounds of a word under pg_c_utf8, over strings that
+-- each hold characters past ASCII, by a pattern with no literal the
+-- crate searches.
+SELECT pg_temp.measure_pair('regexp_word_bound_scripts',
+    $q$SELECT count(*) FROM bench_regexp_scripts WHERE s COLLATE "pg_c_utf8" ~ '\y[0-9]+\y'$q$, :repetitions);
+-- photo between bounds over the same strings, none of which holds
+-- photo, its twin regexp_word_absent.
+SELECT pg_temp.measure_pair('regexp_word_bound_absent',
+    $q$SELECT count(*) FROM bench_regexp_scripts WHERE s COLLATE "pg_c_utf8" ~ '\yphoto\y'$q$, :repetitions);
+-- The same search of photo with no bound.
+SELECT pg_temp.measure_pair('regexp_word_absent',
+    $q$SELECT count(*) FROM bench_regexp_scripts WHERE s COLLATE "pg_c_utf8" ~ 'photo'$q$, :repetitions);
+-- An anchor in a group: www. at the start or after a /, its twin
+-- regexp_slash_www.
+SELECT pg_temp.measure_pair('regexp_anchor_branch',
+    $q$SELECT max(regexp_replace(u COLLATE "C", '(^|/)www\.', '\1')) FROM bench_regexp$q$, :repetitions);
+-- www. after a /: the same strings, as no URL begins with www.
+SELECT pg_temp.measure_pair('regexp_slash_www',
+    $q$SELECT max(regexp_replace(u COLLATE "C", '/www\.', '/')) FROM bench_regexp$q$, :repetitions);
+-- Query 29's key by \A and \Z, the anchors of the string whatever the
+-- flags, its twin regexp_q29, the same parsed pattern; like its twin, it
+-- names no collation.
+SELECT pg_temp.measure_pair('regexp_q29_az',
+    $q$SELECT count(*) FROM (SELECT regexp_replace(u, '\Ahttps?://(?:www\.)?([^/]+)/.*\Z', '\1') AS k,
+                                    count(*)
+                             FROM bench_regexp GROUP BY 1) AS g$q$, :repetitions);
 
 \copy timings TO 'timings.csv' CSV HEADER
 
@@ -377,7 +446,11 @@ FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 
                   'regexp_space_g', 'regexp_class_space_utf8_g', 'regexp_class_word_piece',
                   'regexp_class_word_utf8', 'regexp_class_word_icu', 'regexp_class_alpha_g',
                   'regexp_class_alpha_utf8_g', 'regexp_class_word_scripts',
-                  'regexp_class_word_scripts_c']) AS name
+                  'regexp_class_word_scripts_c', 'regexp_trim_g', 'regexp_trim_twice',
+                  'regexp_trim_url_g', 'regexp_trim_url_twice', 'regexp_trim_utf8_g',
+                  'regexp_word_bound', 'regexp_word_bound_utf8', 'regexp_word_bound_scripts',
+                  'regexp_word_bound_absent', 'regexp_word_absent', 'regexp_anchor_branch',
+                  'regexp_slash_www', 'regexp_q29_az']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 SET tessera.enable = off;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE off_%s', name)
@@ -394,7 +467,11 @@ FROM unnest(ARRAY['regexp_q29', 'regexp_host', 'regexp_digits', 'regexp_turns', 
                   'regexp_space_g', 'regexp_class_space_utf8_g', 'regexp_class_word_piece',
                   'regexp_class_word_utf8', 'regexp_class_word_icu', 'regexp_class_alpha_g',
                   'regexp_class_alpha_utf8_g', 'regexp_class_word_scripts',
-                  'regexp_class_word_scripts_c']) AS name
+                  'regexp_class_word_scripts_c', 'regexp_trim_g', 'regexp_trim_twice',
+                  'regexp_trim_url_g', 'regexp_trim_url_twice', 'regexp_trim_utf8_g',
+                  'regexp_word_bound', 'regexp_word_bound_utf8', 'regexp_word_bound_scripts',
+                  'regexp_word_bound_absent', 'regexp_word_absent', 'regexp_anchor_branch',
+                  'regexp_slash_www', 'regexp_q29_az']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 \o
 DEALLOCATE ALL;
