@@ -40,9 +40,11 @@ The kinds the step leaves to the core's function:
   mapping of one character it does not build there, and on every
   release where the mapping gives a case that is not a character of
   Unicode; every row of them;
-- the strings the crate gives up, past their own budget of work or as
+- the strings the crate gives up, past their own budget of work, as
   strings that a whole budget of a call, which the setting
-  `tessera.regexp_call_budget` gives, does not finish alone;
+  `tessera.regexp_call_budget` gives, does not finish alone, or as
+  strings that hold a character past ASCII, for a pattern whose bounds
+  of a word read a class of words the crate does not know past ASCII;
 - the words, up to 64 rows or one unpacked value, whose results pass
   one allocation;
 - the words with a string longer than the core takes, which end in the
@@ -57,19 +59,24 @@ The kinds the step leaves to the core's function:
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_case()`;
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_classes(:'kernels_module')`;
   agent review — read every condition of `kernels/regexp.c` that sends
-  a whole word of a taken pattern, or its rows from a call on, to the
-  core's function, also for a value unpacked as a column of its one
-  row, the comparison of builds with assertions aside, and report each
-  with the steps that hold it: a string longer than the core takes, in
-  the replacement, the match and the filter; results that pass one
-  allocation, in the replacement; and the marks of an entry without
-  regard to case left to the core, for its collation's provider on
-  PostgreSQL 18 and for a case not of Unicode on every release, in the
-  filter, the match and the replacement; report that neither of the
-  first two keeps a count, that no test reaches the rows sent for a
-  string too long, and that the kernels' test reaches the rows sent for
-  results past one allocation with a lowered limit,
-  `regexp_word_budget` of
+  a whole word of a taken pattern, its rows from a call on, or rows of
+  it one at a time, to the core's function, also for a value unpacked
+  as a column of its one row, the comparison of builds with assertions
+  aside, and report each with the steps that hold it: a string longer
+  than the core takes, in the replacement, the match and the filter;
+  results that pass one allocation, in the replacement; the marks of
+  an entry without regard to case left to the core, for its
+  collation's provider on PostgreSQL 18 and for a case not of Unicode
+  on every release, in the filter, the match and the replacement; the
+  row of a call's first string that a whole budget of a call does not
+  finish alone, counted as a string given up; and the rows a call of
+  the crate sets in its mask of rows given up, in the find from a
+  start and in the find, the filter and the match where their entry
+  points have such a mask, each given to the core's function and
+  counted as a string given up; report that neither of the first two
+  keeps a count, that no test reaches the rows sent for a string too
+  long, and that the kernels' test reaches the rows sent for results
+  past one allocation with a lowered limit, `regexp_word_budget` of
   `tessera_test_kernels_module_regexp_budget()`, by the fall of the
   rows the crate computed; a condition the rule does not name fails it
 
