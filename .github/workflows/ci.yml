@@ -1146,3 +1146,148 @@ jobs:
             test/greengage/results
             greengage-logs.tar.gz
           if-no-files-found: ignore
+
+  # Tessera on Greengage 7 under AddressSanitizer: the core built with
+  # --enable-asan at the commit GREENGAGE_ASAN of greengage.env, whose
+  # palloc poisons each chunk to its exact size, in the image of the job
+  # greengage (build-greengage-asan.sh), kept in the cache by its commit;
+  # Tessera's C with UBSan as well, its Rust with ASan; a demo cluster of
+  # three primaries without mirrors with Tessera preloaded, and the
+  # suites of test/greengage. The sanitizers' options reach every process
+  # of the cluster through the core's environment.d, which
+  # greengage_path.sh reads for each command over ssh, and the reports go
+  # to a directory of their own, which must stay empty.
+  greengage-asan:
+    name: Greengage 7 under ASan (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      GPADMIN: docker exec greengage sudo -i -u gpadmin
+      RUSTUP_TOOLCHAIN: nightly-2026-09-11
+      # The core's environment preloads ASan's runtime for its Python
+      # tools; Cargo and rustc run without it.
+      BUILD: env -u LD_PRELOAD RUSTUP_TOOLCHAIN=nightly-2026-09-11 make RUST_SANITIZER=address
+      UBSAN_COPT: COPT=-fsanitize=undefined -fno-sanitize-recover=all
+      REPORTS: /home/gpadmin/sanitizers
+    steps:
+      - uses: actions/checkout@v4
+      # The runners' kernels randomize mmap with more bits than ASan's
+      # shadow layout takes.
+      - name: Address space for ASan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Revision
+        id: revision
+        run: |
+          . .github/greengage.env
+          echo "asan=$GREENGAGE_ASAN" >> "$GITHUB_OUTPUT"
+      # Saved as soon as it is built, so that a failure later in the job
+      # does not build it again.
+      - uses: actions/cache/restore@v4
+        id: core
+        with:
+          path: ~/greengage-asan
+          key: greengage-asan-${{ steps.revision.outputs.asan }}-${{ hashFiles('.github/scripts/build-greengage-asan.sh', '.github/greengage.env') }}
+      - name: Greengage built with ASan
+        if: steps.core.outputs.cache-hit != 'true'
+        run: .github/scripts/build-greengage-asan.sh "$HOME/greengage-asan"
+      - uses: actions/cache/save@v4
+        if: steps.core.outputs.cache-hit != 'true'
+        with:
+          path: ~/greengage-asan
+          key: ${{ steps.core.outputs.cache-primary-key }}
+      - name: The pinned nightly
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: greengage-asan
+      - name: A container of Greengage's image with the core built with ASan
+        run: |
+          . .github/greengage.env
+          image=ghcr.io/greengagedb/greengage/ggdb7_ubuntu24.04:$GREENGAGE_7
+          docker pull -q "$image"
+          docker run -d --name greengage \
+            --sysctl 'kernel.sem=500 1024000 200 4096' \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            -v "$HOME/.cargo:$HOME/.cargo" \
+            -v "$HOME/.rustup:$HOME/.rustup" \
+            -v "$HOME/greengage-asan:/home/gpadmin/bin_gpdb_asan:ro" \
+            "$image" sleep infinity
+          docker exec -u root \
+            -e DEV_UID="$(id -u)" -e DEV_GID="$(id -g)" \
+            -e CARGO_HOME="$HOME/.cargo" -e RUSTUP_HOME="$HOME/.rustup" \
+            -e WORKSPACE="$GITHUB_WORKSPACE" \
+            -e GREENGAGE_TARBALL=/home/gpadmin/bin_gpdb_asan/bin_gpdb.tar.gz \
+            greengage "$GITHUB_WORKSPACE/.github/scripts/greengage-container.sh"
+          docker exec greengage bash -c 'nm -D /usr/local/greengage-db-devel/bin/postgres | grep -c __asan_report_load'
+          docker exec greengage ls /usr/local/greengage-db-devel/etc/environment.d
+      # After the core's 50-asan.conf, which only turns leaks off.
+      - name: The sanitizers' options for every process of the cluster
+        run: |
+          docker exec -u root -e REPORTS greengage bash -c '
+            install -d -o gpadmin -g "$(id -g gpadmin)" "$REPORTS"
+            printf "%s\n" \
+              "ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:print_stacktrace=1:detect_odr_violation=0:log_path=$REPORTS/asan" \
+              "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:abort_on_error=1:log_path=$REPORTS/ubsan" \
+              > /usr/local/greengage-db-devel/etc/environment.d/60-tessera.conf'
+      - name: Build and install Tessera
+        run: |
+          $GPADMIN $BUILD "$UBSAN_COPT"
+          $GPADMIN $BUILD "$UBSAN_COPT" install
+      # A library built without ASan would pass the suites unchecked.
+      - name: The Rust library carries ASan's checks
+        run: |
+          lib=$(echo target/network-varlena/*/release/libtessera_capi.a)
+          n=$(nm -u "$lib" | grep -c __asan_report_load || true)
+          echo "libtessera_capi.a: $n calls of ASan's report of a load"
+          [ "$n" -gt 0 ]
+      - name: A demo cluster with Tessera preloaded
+        run: |
+          $GPADMIN make -C /home/gpadmin/gpdb_src/gpAux/gpdemo create-demo-cluster WITH_MIRRORS=false
+          $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+          $GPADMIN gpstop -ar
+          $GPADMIN gpconfig -s shared_preload_libraries
+      # Every process of the cluster, started over ssh, has the options.
+      - name: The options in every server process
+        run: |
+          docker exec -e REPORTS greengage bash -c '
+            n=0
+            for pid in $(pgrep -x postgres); do
+              # A process that has exited since pgrep, such as a probe of FTS, is skipped.
+              env=$(tr "\0" "\n" 2>/dev/null < /proc/$pid/environ) && [ -n "$env" ] || continue
+              n=$((n + 1))
+              if ! grep -q "^ASAN_OPTIONS=.*log_path=$REPORTS/asan" <<< "$env"; then
+                echo "no options in $pid: $(tr "\0" " " < /proc/$pid/cmdline)"
+                exit 1
+              fi
+            done
+            echo "$n processes with the options"
+            [ "$n" -gt 0 ]'
+      - name: Suites of test/greengage
+        run: $GPADMIN env -u LD_PRELOAD make -C test/greengage installcheck
+      - name: No report of the sanitizers
+        run: |
+          docker exec -e REPORTS greengage bash -c 'ls -la "$REPORTS"; [ -z "$(ls -A "$REPORTS")" ]'
+      - name: The memory the cluster took at most
+        if: always()
+        run: |
+          docker exec greengage cat /sys/fs/cgroup/memory.peak || true
+          free -m
+      - name: Reports, differences and the servers' logs
+        if: failure()
+        run: |
+          docker exec -e REPORTS greengage bash -c 'head -n 80 "$REPORTS"/* 2>/dev/null | head -n 400' || true
+          cat test/greengage/regression.diffs 2>/dev/null || true
+          docker exec greengage bash -c 'grep -n -A30 -E "Unexpected internal error|FailedAssertion|TRAP:|PANIC|terminated by signal" /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/*/*/log/* | head -300' || true
+          docker exec -e REPORTS greengage bash -c 'cd /home/gpadmin && tar -czf - gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/*/*/log "$REPORTS"' > greengage-asan-logs.tar.gz || true
+      - name: The sanitizers' reports, the suites' results and the servers' logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: greengage-asan
+          path: |
+            test/greengage/regression.diffs
+            test/greengage/results
+            greengage-asan-logs.tar.gz
+          if-no-files-found: ignore
