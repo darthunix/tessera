@@ -76,17 +76,23 @@ suites recreate the database `contrib_regression`, create the extension
 - `orca`: the default of `tessera.enable` and the refusal of GPORCA;
 - `settings`: every one of Tessera's settings at the coordinator's
   value on the segments, in the processes of a query's further slices
-  too, which start with the synchronized settings alone; `SET LOCAL`
-  and its end; `tessera.enable` deciding the plan.
+  too, which start with the synchronized settings alone, and in those
+  the session started before, which take a setting with each query;
+  `SET LOCAL` and its end; `tessera.enable` deciding the plan.
 - `scan`: Tessera's scan of heap tables and its filter over heap and
-  compressed append-optimized ones, by key, at random and replicated;
+  compressed append-optimized ones, which TessPack reads itself where
+  the core's scan under it would only read their columns (that scan
+  never runs then; for system columns it does), by key, at random and
+  replicated;
   text in every form of varlena; rows deleted and updated; rows
-  through a Motion; an error on a segment; partitions pruned when
-  planned, at the start of a generic plan and by an InitPlan's value.
+  through a Motion; an error on a segment; system columns; partitions
+  pruned when planned, at the start of a generic plan and by an
+  InitPlan's value, and partitions whose columns lie in other orders.
 - `agg`: aggregation in two stages, the partial values crossing the
   Motion, and in one on the segment of each group; the aggregates left
   to the core in two stages; DISTINCT, grouping sets, HAVING; no rows,
-  on every segment or on some; spills in one stage and in two; rows
+  on every segment or on all but one, whose partial values merge with
+  the empty ones of the others; spills in one stage and in two; rows
   written to tables by key, by another column and replicated, each on
   the segment the core puts it.
 - `join`: every type of join with the Motions the core places for it,
@@ -95,7 +101,9 @@ suites recreate the database `contrib_regression`, create the extension
   clauses; an empty side, the outer one behind a Motion left unread; a
   LIMIT above the join; three tables; partitions the join's keys prune
   and those the core's Partition Selector prunes; a spill; rows written
-  by another column.
+  by another column; rows deleted and updated through the join, the
+  key of distribution too, each sent back to its segment; a catalog's
+  rows joined.
 - `sort_limit`: rows in the same order with Tessera on and off: TessSort
   on each segment under the Gather Motion that merges them, keys of
   every kind, both directions and places of NULL; the preliminary limit
@@ -103,7 +111,9 @@ suites recreate the database `contrib_regression`, create the extension
   from constants and a generic plan's parameters; a query sent to one
   segment, a replicated table, a sort on the coordinator, sorts above an
   aggregation, a join and partitions; a sort spilled to disk, and its
-  top-N kept in memory; cursors, read in parts and kept past a commit.
+  top-N kept in memory; cursors, read in parts and kept past a commit,
+  and their plans; the rows of a prepared statement and of a cursor in
+  their order. Each comparison names Tessera's nodes in its plan.
 - `rescan`: Tessera's nodes read again. In a correlated SubPlan, on the
   coordinator and on the segments, TessAgg, TessSort, TessLimit and
   TessPack over the Materialize that Greengage puts under the outer
@@ -111,7 +121,8 @@ suites recreate the database `contrib_regression`, create the extension
   and a limit from the outer row; TessSort and TessLimit read again
   under the parameter's clause; a nested loop in a SubPlan that stops a
   grouped TessAgg and starts it again; an inner side read again with no
-  parameter changed; a common table expression shared and not; a
+  parameter changed, TessPack over an append-optimized table too;
+  TessHashJoin in a SubPlan; a common table expression shared and not; a
   recursive query; generic plans run again for other parameters.
 - `memory`: Tessera's temporary files, workfiles of Greengage's manager,
   counted on every segment and the coordinator: held by an open cursor

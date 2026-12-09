@@ -127,12 +127,12 @@ $$;
 -- process that read them is its writer, which runs a query's first slice
 -- there, or a reader of a further slice.
 CREATE OR REPLACE FUNCTION tess_segment_settings()
-RETURNS TABLE (segment int, name text, setting text, writer bool)
+RETURNS TABLE (segment int, name text, setting text, writer bool, pid int)
 LANGUAGE plpgsql VOLATILE EXECUTE ON ALL SEGMENTS
 AS $$
 BEGIN
 	RETURN QUERY SELECT gp_execution_segment(), s.name::text, s.setting,
-		current_setting('gp_is_writer')::bool
+		current_setting('gp_is_writer')::bool, pg_backend_pid()
 		FROM pg_settings s WHERE s.name LIKE 'tessera.%';
 END
 $$;

@@ -6,7 +6,9 @@
 -- changed parameter, and must make their rows anew. A nested loop in a
 -- SubPlan stops the nodes under it when it ends, and the next outer row
 -- starts them again. A nested loop without a Materialize reads its inner
--- Tessera nodes again with no parameter changed. Also: a common table
+-- Tessera nodes again with no parameter changed, TessPack over an
+-- append-optimized table too, which it reads itself. TessHashJoin in a
+-- SubPlan, its outer side's rows changed. Also: a common table
 -- expression read twice, a recursive one, and one plan run again for
 -- other parameters. Each query runs with Tessera off, then on: the
 -- digest of its rows is the same; the plan shows Tessera's nodes and how
@@ -23,7 +25,8 @@ SET default_statistics_target = 10000;
 -- on one segment, which the plans count the runs of: a with NULLs, and
 -- values below 1, below every a of rs_t, which leave a range empty. rs_d: the same
 -- rows by k, so that a SubPlan's inner rows come by a Broadcast Motion.
--- rs_td: rs_t's rows by k.
+-- rs_td: rs_t's rows by k. rs_ao: rs_t's rows append-optimized,
+-- replicated.
 CREATE TABLE rs_t (k int, a int, b int, c text, v bigint) DISTRIBUTED REPLICATED;
 INSERT INTO rs_t
 SELECT i, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 100 END, i % 7, md5(i::text), i * 7919 % 10007
@@ -34,10 +37,12 @@ SELECT i, CASE WHEN i % 11 = 0 THEN NULL ELSE i * 37 % 100 - 3 END, i % 7
 FROM generate_series(1, 60) i;
 CREATE TABLE rs_d AS SELECT * FROM rs_o DISTRIBUTED BY (k);
 CREATE TABLE rs_td AS SELECT * FROM rs_t DISTRIBUTED BY (k);
+CREATE TABLE rs_ao WITH (appendoptimized = true) AS SELECT * FROM rs_t DISTRIBUTED REPLICATED;
 ANALYZE rs_t;
 ANALYZE rs_o;
 ANALYZE rs_d;
 ANALYZE rs_td;
+ANALYZE rs_ao;
 
 -- An aggregate of the rows in a range below the outer row's a: TessAgg and
 -- TessPack read again for each of the 60 outer rows, with a NULL
@@ -113,10 +118,25 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+\set q 'SELECT count(*), sum(hashtext((g.a, g.c, o.k)::text)::bigint) FROM (SELECT a, count(*) AS c FROM rs_t GROUP BY a) g JOIN rs_ao o ON g.a < o.a AND o.b <= 2 AND o.k <= 300'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
 RESET enable_nestloop;
 RESET enable_hashjoin;
 RESET enable_mergejoin;
 RESET enable_material;
+
+-- TessHashJoin in a SubPlan: the outer side's rows differ from row to
+-- row, the inner side's do not.
+\set q 'SELECT count(*), sum(hashtext(s::text)::bigint) FROM (SELECT o.k, (SELECT count(*) + coalesce(sum(r.v + d.v), 0) FROM rs_t r JOIN rs_td d ON r.k = d.k WHERE r.a < o.a) AS x FROM rs_o o) s'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
 
 -- A common table expression read twice: shared, its producer runs once
 -- and both readers take its rows; not shared, it is planned twice.

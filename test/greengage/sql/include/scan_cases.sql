@@ -1,5 +1,6 @@
 -- The cases of the suite scan over the table :t: each query with
--- Tessera off, then on, the same digest of its rows, and the plan.
+-- Tessera off, then on, the same digest of its rows, and the plan, run
+-- when :run is true, so that a node that does not run says so.
 
 -- Clauses the filter evaluates in batches: integers, a bigint, a date,
 -- a numeric.
@@ -8,7 +9,7 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 :q;
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
 
 -- Text in every form, row by row: a prefix, a range, a length, NULLs.
 \set q 'SELECT count(*), count(t), sum(octet_length(t)), sum(hashtext(s::text)::bigint) FROM (SELECT * FROM ' :t ' WHERE t LIKE ''x1%'' OR t COLLATE "C" BETWEEN ''y'' AND ''z'' OR octet_length(t) > 9000 OR t IS NULL) s'
@@ -16,7 +17,7 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 :q;
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
 
 -- A clause the filter evaluates row by row, beside numeric arithmetic
 -- in batches.
@@ -25,7 +26,7 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 :q;
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
 
 -- Rows through a Motion: aggregated in one stage, on the coordinator,
 -- over the rows of every column a Gather brings, text in every form.
@@ -35,5 +36,5 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 :q;
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
 RESET gp_enable_multiphase_agg;

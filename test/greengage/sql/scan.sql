@@ -1,10 +1,12 @@
 -- Tessera's scan of heap tables and its filter over heap and
--- append-optimized ones, by row with zstd and by column with RLE, whose
--- rows the core reads and TessPack packs: tables by key, at random and replicated; text in
+-- append-optimized ones, by row with zstd and by column with RLE, which
+-- TessPack reads itself where the core's scan under it would only read
+-- their columns: tables by key, at random and replicated; text in
 -- every form of varlena, whose headers Greengage writes in the network
 -- byte order; rows deleted and updated; rows through a Motion; an error
--- raised on a segment; partitions of every kind, pruned when planned,
--- at the start of a generic plan and by an InitPlan's value. Each query
+-- raised on a segment; system columns; partitions of every kind, pruned
+-- when planned, at the start of a generic plan and by an InitPlan's
+-- value, and of other orders of their columns. Each query
 -- runs with Tessera off, then on: the digest of its rows is the same, and
 -- the plan shows Tessera's nodes.
 SET optimizer = off;
@@ -68,12 +70,17 @@ FROM scan_h GROUP BY 1 ORDER BY 1;
 SELECT relname, pg_relation_size(reltoastrelid) > 0 AS toasted FROM pg_class
 WHERE relname IN ('scan_h', 'scan_ao') ORDER BY relname;
 
+\set run false
 \set t scan_h
 \i sql/include/scan_cases.sql
 \set t scan_r
 \i sql/include/scan_cases.sql
 \set t scan_rep
 \i sql/include/scan_cases.sql
+-- TessPack reads an append-optimized table itself, by Greengage's
+-- primitives, in each of these cases: the core's Seq Scan under it never
+-- runs.
+\set run true
 \set t scan_ao
 \i sql/include/scan_cases.sql
 \set t scan_co
@@ -153,3 +160,31 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+
+-- System columns: the segment of a row, its place and its table, which
+-- the core's scan reads under TessPack, of a heap table and of an
+-- append-optimized one, whose Seq Scan runs then.
+SELECT line FROM tess_plan('SELECT gp_segment_id, count(*), sum(v) FROM scan_h WHERE g < 50 GROUP BY 1') ORDER BY n;
+SELECT tess_same_rows('SELECT gp_segment_id, count(*), sum(v) FROM scan_h WHERE g < 50 GROUP BY 1');
+SELECT tess_same_rows('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_h WHERE g < 3');
+SELECT line FROM tess_plan('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_ao WHERE g < 3', run => true) ORDER BY n;
+SELECT tess_same_rows('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_ao WHERE g < 3');
+SELECT tess_same_rows('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_co WHERE g < 3');
+
+-- Partitions of other layouts of their columns: one with the column its
+-- parent dropped, one made after it, one attached with its columns in
+-- another order, one append-optimized in a third order.
+CREATE TABLE scan_l (k int, d int, junk int, v bigint) DISTRIBUTED BY (k)
+PARTITION BY RANGE (d);
+CREATE TABLE scan_l_1 PARTITION OF scan_l FOR VALUES FROM (0) TO (10);
+ALTER TABLE scan_l DROP COLUMN junk;
+CREATE TABLE scan_l_2 PARTITION OF scan_l FOR VALUES FROM (10) TO (20);
+CREATE TABLE scan_l_3 (v bigint, k int, d int) DISTRIBUTED BY (k);
+ALTER TABLE scan_l ATTACH PARTITION scan_l_3 FOR VALUES FROM (20) TO (30);
+CREATE TABLE scan_l_4 (d int, v bigint, k int) WITH (appendoptimized = true) DISTRIBUTED BY (k);
+ALTER TABLE scan_l ATTACH PARTITION scan_l_4 FOR VALUES FROM (30) TO (40);
+INSERT INTO scan_l SELECT i, i % 40, i * 7 FROM generate_series(1, 40000) i;
+ANALYZE scan_l;
+SELECT line FROM tess_plan('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1') ORDER BY n;
+SELECT tess_same_rows('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1');
+SELECT tess_same_rows('SELECT k, d, v FROM scan_l WHERE v % 11 = 1');

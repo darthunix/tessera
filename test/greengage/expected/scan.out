@@ -1,10 +1,12 @@
 -- Tessera's scan of heap tables and its filter over heap and
--- append-optimized ones, by row with zstd and by column with RLE, whose
--- rows the core reads and TessPack packs: tables by key, at random and replicated; text in
+-- append-optimized ones, by row with zstd and by column with RLE, which
+-- TessPack reads itself where the core's scan under it would only read
+-- their columns: tables by key, at random and replicated; text in
 -- every form of varlena, whose headers Greengage writes in the network
 -- byte order; rows deleted and updated; rows through a Motion; an error
--- raised on a segment; partitions of every kind, pruned when planned,
--- at the start of a generic plan and by an InitPlan's value. Each query
+-- raised on a segment; system columns; partitions of every kind, pruned
+-- when planned, at the start of a generic plan and by an InitPlan's
+-- value, and of other orders of their columns. Each query
 -- runs with Tessera off, then on: the digest of its rows is the same, and
 -- the plan shows Tessera's nodes.
 SET optimizer = off;
@@ -75,10 +77,12 @@ WHERE relname IN ('scan_h', 'scan_ao') ORDER BY relname;
  scan_h  | t
 (2 rows)
 
+\set run false
 \set t scan_h
 \i sql/include/scan_cases.sql
 -- The cases of the suite scan over the table :t: each query with
--- Tessera off, then on, the same digest of its rows, and the plan.
+-- Tessera off, then on, the same digest of its rows, and the plan, run
+-- when :run is true, so that a node that does not run says so.
 -- Clauses the filter evaluates in batches: integers, a bigint, a date,
 -- a numeric.
 \set q 'SELECT count(*), sum(v), sum(n), sum(hashtext(s::text)::bigint) FROM (SELECT * FROM ' :t ' WHERE k BETWEEN 700 AND 25000 AND v % 1000 > 100 AND d >= date ''2020-03-01'' AND g <> 42 AND n > 1e33) s'
@@ -96,7 +100,7 @@ SET tessera.enable = on;
  16535 | 215087758505615640 | 215087757000000000000000000000030726822.4285714285714286 | -232054527847
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                                                                          line                                                                                                                         
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -126,7 +130,7 @@ SET tessera.enable = on;
  15271 | 12543 | 28159682 | -166278351395
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                              line                                                                             
 --------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -157,7 +161,7 @@ SET tessera.enable = on;
   8744 | 391931394000000000000000000000055990199.1428571428571468 | -111778849290
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                        line                                                        
 -------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -190,7 +194,7 @@ SET tessera.enable = on;
   9091 |  8181 | 100717935643 | 136366365000000000000000000000019480909.28571428571428571429 | 136366365954565255 | 1813565
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                              line                             
 --------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -205,7 +209,8 @@ RESET gp_enable_multiphase_agg;
 \set t scan_r
 \i sql/include/scan_cases.sql
 -- The cases of the suite scan over the table :t: each query with
--- Tessera off, then on, the same digest of its rows, and the plan.
+-- Tessera off, then on, the same digest of its rows, and the plan, run
+-- when :run is true, so that a node that does not run says so.
 -- Clauses the filter evaluates in batches: integers, a bigint, a date,
 -- a numeric.
 \set q 'SELECT count(*), sum(v), sum(n), sum(hashtext(s::text)::bigint) FROM (SELECT * FROM ' :t ' WHERE k BETWEEN 700 AND 25000 AND v % 1000 > 100 AND d >= date ''2020-03-01'' AND g <> 42 AND n > 1e33) s'
@@ -223,7 +228,7 @@ SET tessera.enable = on;
  15814 | 205755945440292890 | 205755944000000000000000000000029393706.2857142857142857 | -266859974751
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                                                                          line                                                                                                                         
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -253,7 +258,7 @@ SET tessera.enable = on;
  14605 | 11996 | 26922648 | -217397749158
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                              line                                                                             
 --------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -284,7 +289,7 @@ SET tessera.enable = on;
   8347 | 374230686000000000000000000000053461526.5714285714285749 | -109196078330
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                        line                                                        
 -------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -317,7 +322,7 @@ SET tessera.enable = on;
   8696 |  7826 | 133255052538 | 130445130000000000000000000000018635018.57142857142857141429 | 130445130913116580 | 1734730
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                              line                             
 --------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -332,7 +337,8 @@ RESET gp_enable_multiphase_agg;
 \set t scan_rep
 \i sql/include/scan_cases.sql
 -- The cases of the suite scan over the table :t: each query with
--- Tessera off, then on, the same digest of its rows, and the plan.
+-- Tessera off, then on, the same digest of its rows, and the plan, run
+-- when :run is true, so that a node that does not run says so.
 -- Clauses the filter evaluates in batches: integers, a bigint, a date,
 -- a numeric.
 \set q 'SELECT count(*), sum(v), sum(n), sum(hashtext(s::text)::bigint) FROM (SELECT * FROM ' :t ' WHERE k BETWEEN 700 AND 25000 AND v % 1000 > 100 AND d >= date ''2020-03-01'' AND g <> 42 AND n > 1e33) s'
@@ -350,7 +356,7 @@ SET tessera.enable = on;
  16535 | 215087758505615640 | 215087757000000000000000000000030727402.4285714285714286 | -223177988328
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                                                                             line                                                                                                                            
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -377,7 +383,7 @@ SET tessera.enable = on;
  15271 | 12543 | 28159682 | -183837528230
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                           line                                                                          
 --------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -405,7 +411,7 @@ SET tessera.enable = on;
   8744 | 391931394000000000000000000000055991084.1428571428571468 | -116591146000
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                      line                                                      
 ---------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -435,7 +441,7 @@ SET tessera.enable = on;
   9091 |  8181 | 100717935643 | 136366365000000000000000000000019481222.28571428571428571429 | 136366365954565255 | 1813565
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                               line                              
 ----------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -447,10 +453,15 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 (6 rows)
 
 RESET gp_enable_multiphase_agg;
+-- TessPack reads an append-optimized table itself, by Greengage's
+-- primitives, in each of these cases: the core's Seq Scan under it never
+-- runs.
+\set run true
 \set t scan_ao
 \i sql/include/scan_cases.sql
 -- The cases of the suite scan over the table :t: each query with
--- Tessera off, then on, the same digest of its rows, and the plan.
+-- Tessera off, then on, the same digest of its rows, and the plan, run
+-- when :run is true, so that a node that does not run says so.
 -- Clauses the filter evaluates in batches: integers, a bigint, a date,
 -- a numeric.
 \set q 'SELECT count(*), sum(v), sum(n), sum(hashtext(s::text)::bigint) FROM (SELECT * FROM ' :t ' WHERE k BETWEEN 700 AND 25000 AND v % 1000 > 100 AND d >= date ''2020-03-01'' AND g <> 42 AND n > 1e33) s'
@@ -468,7 +479,7 @@ SET tessera.enable = on;
  15564 | 202484876417395387 | 202484875000000000000000000000028926410.7142857142857144 | -176429898274
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                                                                             line                                                                                                                            
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -480,7 +491,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                      ->  Custom Scan (TessFilter) on scan_ao
                            Batch Filter: ((scan_ao.k >= 700) AND (scan_ao.k <= 25000) AND (scan_ao.d >= '03-01-2020'::date) AND (scan_ao.g <> 42) AND (scan_ao.n > '1000000000000000000000000000000000'::numeric) AND ((scan_ao.v % '1000'::bigint) > 100))
                            ->  Custom Scan (TessPack)
-                                 ->  Seq Scan on scan_ao
+                                 ->  Seq Scan on scan_ao (never executed)
 (10 rows)
 
 -- Text in every form, row by row: a prefix, a range, a length, NULLs.
@@ -499,7 +510,7 @@ SET tessera.enable = on;
  14374 | 11806 | 26503021 | -140048507611
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                              line                                                                             
 --------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -511,7 +522,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                      ->  Custom Scan (TessFilter) on scan_ao
                            Filter: ((t ~~ 'x1%'::text) OR (((t)::text >= 'y'::text) AND ((t)::text <= 'z'::text)) OR (octet_length(t) > 9000) OR (t IS NULL))
                            ->  Custom Scan (TessPack)
-                                 ->  Seq Scan on scan_ao
+                                 ->  Seq Scan on scan_ao (never executed)
 (10 rows)
 
 -- A clause the filter evaluates row by row, beside numeric arithmetic
@@ -531,7 +542,7 @@ SET tessera.enable = on;
   8220 | 368026011000000000000000000000052575144.4285714285714299 | -100973027612
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                         line                                                        
 --------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -544,7 +555,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                            Filter: ((md5(COALESCE(t, '-'::text)))::text < '4'::text)
                            Batch Filter: ((scan_ao.n * '3'::numeric) > '30000000000000000000000000000000'::numeric)
                            ->  Custom Scan (TessPack)
-                                 ->  Seq Scan on scan_ao
+                                 ->  Seq Scan on scan_ao (never executed)
 (11 rows)
 
 -- Rows through a Motion: aggregated in one stage, on the coordinator,
@@ -565,23 +576,24 @@ SET tessera.enable = on;
   8556 |  7699 | 126157391413 | 128337690000000000000000000000018333955.71428571428571431429 | 128337690898364489 | 1706090
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
-                         line                          
--------------------------------------------------------
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
+                                line                                
+--------------------------------------------------------------------
  Custom Scan (TessAgg)
    ->  Custom Scan (TessPack)
          ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Custom Scan (TessFilter) on scan_ao
                      Batch Filter: ((k % 3) = 0)
                      ->  Custom Scan (TessPack)
-                           ->  Seq Scan on scan_ao
+                           ->  Seq Scan on scan_ao (never executed)
 (7 rows)
 
 RESET gp_enable_multiphase_agg;
 \set t scan_co
 \i sql/include/scan_cases.sql
 -- The cases of the suite scan over the table :t: each query with
--- Tessera off, then on, the same digest of its rows, and the plan.
+-- Tessera off, then on, the same digest of its rows, and the plan, run
+-- when :run is true, so that a node that does not run says so.
 -- Clauses the filter evaluates in batches: integers, a bigint, a date,
 -- a numeric.
 \set q 'SELECT count(*), sum(v), sum(n), sum(hashtext(s::text)::bigint) FROM (SELECT * FROM ' :t ' WHERE k BETWEEN 700 AND 25000 AND v % 1000 > 100 AND d >= date ''2020-03-01'' AND g <> 42 AND n > 1e33) s'
@@ -599,7 +611,7 @@ SET tessera.enable = on;
  16534 | 215069024505484502 | 215069023000000000000000000000030724146.1428571428571429 | -292959267675
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                                                                             line                                                                                                                            
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -611,7 +623,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                      ->  Custom Scan (TessFilter) on scan_co
                            Batch Filter: ((scan_co.k >= 700) AND (scan_co.k <= 25000) AND (scan_co.d >= '03-01-2020'::date) AND (scan_co.g <> 42) AND (scan_co.n > '1000000000000000000000000000000000'::numeric) AND ((scan_co.v % '1000'::bigint) > 100))
                            ->  Custom Scan (TessPack)
-                                 ->  Seq Scan on scan_co
+                                 ->  Seq Scan on scan_co (never executed)
 (10 rows)
 
 -- Text in every form, row by row: a prefix, a range, a length, NULLs.
@@ -630,7 +642,7 @@ SET tessera.enable = on;
  15271 | 12543 | 28159682 | -169235585702
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                                              line                                                                             
 --------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -642,7 +654,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                      ->  Custom Scan (TessFilter) on scan_co
                            Filter: ((t ~~ 'x1%'::text) OR (((t)::text >= 'y'::text) AND ((t)::text <= 'z'::text)) OR (octet_length(t) > 9000) OR (t IS NULL))
                            ->  Custom Scan (TessPack)
-                                 ->  Seq Scan on scan_co
+                                 ->  Seq Scan on scan_co (never executed)
 (10 rows)
 
 -- A clause the filter evaluates row by row, beside numeric arithmetic
@@ -662,7 +674,7 @@ SET tessera.enable = on;
   8744 | 391931394000000000000000000000055990199.1428571428571468 | -118719945541
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
                                                         line                                                        
 --------------------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
@@ -675,7 +687,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                            Filter: ((md5(COALESCE(t, '-'::text)))::text < '4'::text)
                            Batch Filter: ((scan_co.n * '3'::numeric) > '30000000000000000000000000000000'::numeric)
                            ->  Custom Scan (TessPack)
-                                 ->  Seq Scan on scan_co
+                                 ->  Seq Scan on scan_co (never executed)
 (11 rows)
 
 -- Rows through a Motion: aggregated in one stage, on the coordinator,
@@ -696,16 +708,16 @@ SET tessera.enable = on;
   9091 |  8181 | 100717935643 | 136366365000000000000000000000019480909.28571428571428571429 | 136366365954565255 | 1813565
 (1 row)
 
-SELECT line FROM tess_plan(:'q') ORDER BY n;
-                         line                          
--------------------------------------------------------
+SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
+                                line                                
+--------------------------------------------------------------------
  Custom Scan (TessAgg)
    ->  Custom Scan (TessPack)
          ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Custom Scan (TessFilter) on scan_co
                      Batch Filter: ((k % 3) = 0)
                      ->  Custom Scan (TessPack)
-                           ->  Seq Scan on scan_co
+                           ->  Seq Scan on scan_co (never executed)
 (7 rows)
 
 RESET gp_enable_multiphase_agg;
@@ -1018,4 +1030,113 @@ SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
                                  Batch Filter: ((scan_p_rest.d >= $0) AND (scan_p_rest.d <= $1))
                                  ->  Custom Scan (TessHeapScan) on scan_p_rest (never executed)
 (29 rows)
+
+-- System columns: the segment of a row, its place and its table, which
+-- the core's scan reads under TessPack, of a heap table and of an
+-- append-optimized one, whose Seq Scan runs then.
+SELECT line FROM tess_plan('SELECT gp_segment_id, count(*), sum(v) FROM scan_h WHERE g < 50 GROUP BY 1') ORDER BY n;
+                               line                               
+------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: gp_segment_id
+                     ->  Custom Scan (TessAgg)
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessFilter) on scan_h
+                                 Batch Filter: (g < 50)
+                                 ->  Custom Scan (TessPack)
+                                       ->  Seq Scan on scan_h
+(12 rows)
+
+SELECT tess_same_rows('SELECT gp_segment_id, count(*), sum(v) FROM scan_h WHERE g < 50 GROUP BY 1');
+             tess_same_rows              
+-----------------------------------------
+ 3 rows by TessAgg, TessFilter, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_h WHERE g < 3');
+          tess_same_rows          
+----------------------------------
+ 819 rows by TessFilter, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_ao WHERE g < 3', run => true) ORDER BY n;
+                   line                    
+-------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessFilter) on scan_ao
+         Batch Filter: (g < 3)
+         ->  Custom Scan (TessPack)
+               ->  Seq Scan on scan_ao
+(5 rows)
+
+SELECT tess_same_rows('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_ao WHERE g < 3');
+          tess_same_rows          
+----------------------------------
+ 771 rows by TessFilter, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT gp_segment_id, ctid, tableoid::regclass, k FROM scan_co WHERE g < 3');
+          tess_same_rows          
+----------------------------------
+ 804 rows by TessFilter, TessPack
+(1 row)
+
+-- Partitions of other layouts of their columns: one with the column its
+-- parent dropped, one made after it, one attached with its columns in
+-- another order, one append-optimized in a third order.
+CREATE TABLE scan_l (k int, d int, junk int, v bigint) DISTRIBUTED BY (k)
+PARTITION BY RANGE (d);
+CREATE TABLE scan_l_1 PARTITION OF scan_l FOR VALUES FROM (0) TO (10);
+NOTICE:  table has parent, setting distribution columns to match parent table
+ALTER TABLE scan_l DROP COLUMN junk;
+CREATE TABLE scan_l_2 PARTITION OF scan_l FOR VALUES FROM (10) TO (20);
+NOTICE:  table has parent, setting distribution columns to match parent table
+CREATE TABLE scan_l_3 (v bigint, k int, d int) DISTRIBUTED BY (k);
+ALTER TABLE scan_l ATTACH PARTITION scan_l_3 FOR VALUES FROM (20) TO (30);
+CREATE TABLE scan_l_4 (d int, v bigint, k int) WITH (appendoptimized = true) DISTRIBUTED BY (k);
+ALTER TABLE scan_l ATTACH PARTITION scan_l_4 FOR VALUES FROM (30) TO (40);
+INSERT INTO scan_l SELECT i, i % 40, i * 7 FROM generate_series(1, 40000) i;
+ANALYZE scan_l;
+SELECT line FROM tess_plan('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1') ORDER BY n;
+                                       line                                       
+----------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: ((scan_l.d % 3))
+                     ->  Custom Scan (TessAgg)
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessAppend)
+                                 ->  Custom Scan (TessFilter) on scan_l_1
+                                       Batch Filter: (scan_l_1.k > 10)
+                                       ->  Custom Scan (TessHeapScan) on scan_l_1
+                                 ->  Custom Scan (TessFilter) on scan_l_2
+                                       Batch Filter: (scan_l_2.k > 10)
+                                       ->  Custom Scan (TessHeapScan) on scan_l_2
+                                 ->  Custom Scan (TessFilter) on scan_l_3
+                                       Batch Filter: (scan_l_3.k > 10)
+                                       ->  Custom Scan (TessHeapScan) on scan_l_3
+                                 ->  Custom Scan (TessFilter) on scan_l_4
+                                       Batch Filter: (scan_l_4.k > 10)
+                                       ->  Custom Scan (TessPack)
+                                             ->  Seq Scan on scan_l_4
+(22 rows)
+
+SELECT tess_same_rows('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1');
+                          tess_same_rows                           
+-------------------------------------------------------------------
+ 3 rows by TessAgg, TessAppend, TessFilter, TessHeapScan, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT k, d, v FROM scan_l WHERE v % 11 = 1');
+                 tess_same_rows                  
+-------------------------------------------------
+ 3636 rows by TessFilter, TessHeapScan, TessPack
+(1 row)
 

@@ -99,18 +99,20 @@ SELECT line FROM tess_plan('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k L
 SELECT tess_same_order('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k LIMIT 10');
 -- A limit and an offset from the parameters of a generic plan, which
 -- TessLimit takes on the segments. A cached plan keeps the setting it was
--- planned with: prepared anew after each change.
+-- planned with: prepared anew after each change. The comment "order"
+-- keeps a result's rows in their order for gpdiff, which sorts those of
+-- a line without "select" first.
 SET plan_cache_mode = force_generic_plan;
 SET tessera.enable = on;
 PREPARE sl_q(int, int) AS SELECT k, a FROM sl_t ORDER BY a DESC NULLS FIRST, k OFFSET $1 LIMIT $2;
 SELECT line FROM tess_plan('EXECUTE sl_q(5, 10)') ORDER BY n;
-EXECUTE sl_q(5, 10);
-EXECUTE sl_q(0, 3);
+EXECUTE sl_q(5, 10); -- order 1,2
+EXECUTE sl_q(0, 3); -- order 1,2
 DEALLOCATE sl_q;
 SET tessera.enable = off;
 PREPARE sl_q(int, int) AS SELECT k, a FROM sl_t ORDER BY a DESC NULLS FIRST, k OFFSET $1 LIMIT $2;
-EXECUTE sl_q(5, 10);
-EXECUTE sl_q(0, 3);
+EXECUTE sl_q(5, 10); -- order 1,2
+EXECUTE sl_q(0, 3); -- order 1,2
 DEALLOCATE sl_q;
 RESET plan_cache_mode;
 -- A limit without an order: which rows is open, their number is not.
@@ -185,7 +187,7 @@ SELECT line FROM tess_plan('SELECT k FROM sl_big ORDER BY k DESC LIMIT 10') ORDE
 SELECT k FROM sl_big ORDER BY k DESC LIMIT 10;
 SET plan_cache_mode = force_generic_plan;
 PREPARE sl_top(int) AS SELECT k FROM sl_big ORDER BY k DESC LIMIT $1;
-EXECUTE sl_top(10);
+EXECUTE sl_top(10); -- order 1
 DEALLOCATE sl_top;
 RESET plan_cache_mode;
 SET tessera.enable = off;
@@ -195,35 +197,38 @@ RESET statement_mem;
 
 -- A cursor reads the rows in parts: the same rows with Tessera on and
 -- off, as many as each fetch asks for, after a move past many of them;
--- Greengage moves a cursor forward only.
+-- Greengage moves a cursor forward only. A cursor's plan is its own,
+-- planned for its first rows.
+SELECT line FROM tess_plan('DECLARE sl_c CURSOR FOR SELECT k, a FROM sl_t ORDER BY a DESC NULLS FIRST, k') ORDER BY n;
 BEGIN;
 SET LOCAL tessera.enable = on;
 DECLARE sl_c CURSOR FOR SELECT k, a FROM sl_t ORDER BY a DESC NULLS FIRST, k;
-FETCH 5 FROM sl_c;
+FETCH 5 FROM sl_c; -- order 1,2
 MOVE 30000 IN sl_c;
-FETCH 5 FROM sl_c;
+FETCH 5 FROM sl_c; -- order 1,2
 FETCH BACKWARD 1 FROM sl_c;
 ROLLBACK;
 BEGIN;
 SET LOCAL tessera.enable = off;
 DECLARE sl_c CURSOR FOR SELECT k, a FROM sl_t ORDER BY a DESC NULLS FIRST, k;
-FETCH 5 FROM sl_c;
+FETCH 5 FROM sl_c; -- order 1,2
 MOVE 30000 IN sl_c;
-FETCH 5 FROM sl_c;
+FETCH 5 FROM sl_c; -- order 1,2
 ROLLBACK;
 -- A cursor kept past its transaction, over a top-N: its rows are read
 -- after the commit.
+SELECT line FROM tess_plan('DECLARE sl_h CURSOR WITH HOLD FOR SELECT k, b FROM sl_t ORDER BY b DESC, k LIMIT 12') ORDER BY n;
 BEGIN;
 SET LOCAL tessera.enable = on;
 DECLARE sl_h CURSOR WITH HOLD FOR SELECT k, b FROM sl_t ORDER BY b DESC, k LIMIT 12;
 COMMIT;
-FETCH 4 FROM sl_h;
-FETCH ALL FROM sl_h;
+FETCH 4 FROM sl_h; -- order 1,2
+FETCH ALL FROM sl_h; -- order 1,2
 CLOSE sl_h;
 BEGIN;
 SET LOCAL tessera.enable = off;
 DECLARE sl_h CURSOR WITH HOLD FOR SELECT k, b FROM sl_t ORDER BY b DESC, k LIMIT 12;
 COMMIT;
-FETCH 4 FROM sl_h;
-FETCH ALL FROM sl_h;
+FETCH 4 FROM sl_h; -- order 1,2
+FETCH ALL FROM sl_h; -- order 1,2
 CLOSE sl_h;

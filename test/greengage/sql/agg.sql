@@ -129,7 +129,9 @@ FROM (SELECT sum(v) > 9900000000000000 AS sum_v, count(n) > 183 AS count_n
 
 -- No rows on any segment, an InitPlan's bound leaving none when the
 -- query runs (a third of the rows, as planned): one row of empty
--- aggregates without groups, none with. Rows on one segment: the empty
+-- aggregates without groups, none with. Rows on one segment, of one
+-- value of agg_g's key, through an expression the core does not send to
+-- that segment alone: the query runs on every segment, and the empty
 -- partial values of the others merge with its own.
 \set q 'SELECT count(*), count(n), sum(v), sum(n), avg(n), min(k), bool_and(v > 0) FROM agg_t WHERE v > (SELECT max(v) FROM agg_t)'
 SET tessera.enable = off;
@@ -143,8 +145,8 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
-SELECT count(DISTINCT gp_segment_id) AS segments FROM agg_t WHERE k = 1;
-\set q 'SELECT count(*), count(n), sum(v), sum(n), sum(m), avg(n), min(k), bool_and(v > 0) FROM agg_t WHERE k = 1'
+SELECT count(*) AS rows, count(DISTINCT gp_segment_id) AS segments FROM agg_g WHERE g % 500 = 5;
+\set q 'SELECT count(*), count(n), sum(v), sum(n), sum(m), avg(n), min(k), bool_and(v > 0) FROM agg_g WHERE g % 500 = 5'
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
