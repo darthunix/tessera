@@ -48,7 +48,11 @@ states.
   same collations, over rows of ASCII and rows with characters past
   ASCII
 - **THEN** their results are those of the core
-- **Verified by:** pending
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Filters, matches and
+  replacements with bounds of a word`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Filters, matches
+  and replacements with bounds of a word`
 
 #### Scenario: Constraints under the default and libc
 - **WHEN** queries filter by `~` and compute `regexp_replace` with `g`

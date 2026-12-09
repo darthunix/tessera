@@ -214,7 +214,7 @@
       PostgreSQL master with assertions and injection points;
       `.github/scripts/check-specs.sh`; the mutants of the diff,
       `mutants.toml`'s exclusions moved where the diff shifts them
-- [ ] 2.4 The bounds of a word under the C character type, once 2.3 is
+- [x] 2.4 The bounds of a word under the C character type, once 2.3 is
       merged; from this commit the step computes their rows under such a
       collation, so it brings their checks in SQL and the step's scan
       too. No string is given up yet: a bound is taken where `alnum` is

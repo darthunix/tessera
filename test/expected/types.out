@@ -3209,6 +3209,74 @@ SELECT regexp_crate_rows() > :crate_before AS crate_computed;
 
 DROP FUNCTION types_anchor_queries();
 DROP TABLE types_re_anchors;
+-- spec: regexp-functions/Filters, matches and replacements with bounds of a word
+-- Bounds of a word in batches over Datum values, Tessera on against off,
+-- over the 3000 rows with URLs, whose rows of no URL hold instead words
+-- beside spaces, punctuation, _, digits and characters past ASCII, as
+-- photo alone and inside photos, photo_1 and éphotoé, ab ab and abab;
+-- NULL rows, empty strings and the long compressed value. Each query is
+-- computed first over the same rows, so that the crate computes the rows
+-- of its second run, which a build with assertions compares with the
+-- core's function under the call's collation a row at a time. The filters
+-- ~, !~ and regexp_like, regexp_match and its subscript, substring, and
+-- regexp_replace without flags and with g, gi and a start of 2, by
+-- \yphoto\y, \m[a-z]+\M, [[:<:]]w, \Y, \y\w+\y and \yab, under "C", "POSIX" and
+-- ucs_basic, of the C character type, where the crate takes a bound: its
+-- count of rows grows over each query. Then \yab from the second
+-- character of ab ab and of abab under "C" by the crate, ab X and abab.
+CREATE TABLE types_re_bounds AS
+SELECT id, CASE WHEN id % 11 = 3
+                THEN (ARRAY['a photo', 'photos', 'photo_1', 'éphotoé', '2photo', 'photo.', 'ab ab',
+                            'abab', 'www wiki', 'Été photo', 'x-y_z 9', 'photo'])[id % 12 + 1]
+                ELSE u END AS u
+FROM types_re;
+ANALYZE types_re_bounds;
+EXPLAIN (COSTS OFF) SELECT id FROM types_re_bounds WHERE u COLLATE "C" ~ '\yphoto\y' AND regexp_like(u COLLATE "C", '[[:<:]]w');
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessFilter) on types_re_bounds
+   Batch Filter: (((u)::text ~ '\yphoto\y'::text) AND regexp_like((u)::text, '[[:<:]]w'::text))
+   ->  Custom Scan (TessHeapScan) on types_re_bounds
+(3 rows)
+
+CREATE FUNCTION types_bound_queries() RETURNS text[]
+LANGUAGE sql AS $f$ SELECT ARRAY[
+    $q$SELECT id FROM types_re_bounds WHERE u COLLATE %1$s ~ '\yphoto\y'$q$,
+    $q$SELECT id FROM types_re_bounds WHERE u COLLATE %1$s !~ '\m[a-z]+\M'$q$,
+    $q$SELECT id FROM types_re_bounds WHERE regexp_like(u COLLATE %1$s, '[[:<:]]w')$q$,
+    $q$SELECT id FROM types_re_bounds WHERE u COLLATE %1$s ~ 'o\Y'$q$,
+    $q$SELECT regexp_match(u COLLATE %1$s, '\y(\w+)\y') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT (regexp_match(u COLLATE %1$s, '\m([a-z]+)\M'))[1] AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT substring(u COLLATE %1$s FROM '[[:<:]]w\w*') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\yphoto\y', 'image') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\y\w+\y', '<\&>', 'g') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\Y', '.', 'g') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\yPHOTO\y', '#', 'gi') AS k, count(*) FROM types_re_bounds GROUP BY 1$q$,
+    $q$SELECT regexp_replace(u COLLATE %1$s, '\yab', 'X', 2, 0) AS k, count(*) FROM types_re_bounds GROUP BY 1$q$] $f$;
+SELECT types_ci_same(ARRAY['"C"', '"POSIX"', 'ucs_basic'], types_bound_queries(), true);
+         types_ci_same         
+-------------------------------
+ "C": same, by the crate
+ "POSIX": same, by the crate
+ ucs_basic: same, by the crate
+(3 rows)
+
+SELECT regexp_crate_rows() AS crate_before \gset
+SELECT DISTINCT u, regexp_replace(u COLLATE "C", '\yab', 'X', 2, 0) AS replaced FROM types_re_bounds WHERE u IN ('ab ab', 'abab') ORDER BY 1;
+   u   | replaced 
+-------+----------
+ ab ab | ab X
+ abab  | abab
+(2 rows)
+
+SELECT regexp_crate_rows() > :crate_before AS crate_computed;
+ crate_computed 
+----------------
+ t
+(1 row)
+
+DROP FUNCTION types_bound_queries();
+DROP TABLE types_re_bounds;
 -- spec: regexp-functions/The core's errors of a constraint
 -- The core's errors of a constraint, with Tessera on and then off, a
 -- line a statement: regexp_replace and a filter by ~ with ^*, \y+, a\z

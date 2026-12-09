@@ -15,7 +15,9 @@
 //! refused by classes for its form is refused with none; read without
 //! regard to case or by other classes, a pattern is taken and refused as
 //! by the classes of `C` with regard to case but for the bounds of memory
-//! of its automata and of its ranges; each answer of a batch is the
+//! of its automata and of its ranges, and, by other classes, for a bound
+//! of a word, refused where their `alnum` is not the letters and digits
+//! of ASCII; each answer of a batch is the
 //! string's alone, its bounds within the string, between characters over
 //! UTF-8, and each group's within its match; the work of a call stays
 //! within the bound the crate promises; the replaced strings fill the
@@ -154,6 +156,29 @@ fn apart(ranges: &[(char, char)]) -> bool {
         && ranges.windows(2).all(|pair| pair[0].1 < pair[1].0)
 }
 
+/// Whether `ranges`, sorted and joined where they overlap, hold the
+/// letters and the digits of ASCII and no other character, compared as
+/// characters: the `alnum` by which the crate takes a bound of a word.
+fn ascii_words(ranges: &[(char, char)]) -> bool {
+    let mut touching: Vec<(char, char)> = Vec::new();
+    for &(first, last) in ranges {
+        match touching.last_mut() {
+            Some(before) if u32::from(before.1) + 1 >= u32::from(first) => {
+                before.1 = before.1.max(last);
+            }
+            _ => touching.push((first, last)),
+        }
+    }
+    touching == [('0', '9'), ('A', 'Z'), ('a', 'z')]
+}
+
+/// Whether a refusal is of a bound of a word for its `alnum`.
+fn bound_refused(compiled: &Result<Regex, Refusal>) -> bool {
+    compiled.as_ref().is_err_and(|refusal| {
+        refusal.kind() == RefusalKind::Form && refusal.reason().starts_with("a bound of a word")
+    })
+}
+
 /// Whether a refusal is for a bound of memory, of the automata or of the
 /// ranges, the limits a pattern read without regard to case or by other
 /// classes may meet alone.
@@ -254,8 +279,14 @@ fuzz_target!(|data: &[u8]| {
         // Read without regard to case by rows that hold each character, or
         // by other classes each given, a pattern is taken and refused as by
         // the classes of `C` with regard to case, but for the bounds of
-        // memory of its automata and of its ranges.
+        // memory of its automata and of its ranges; and, by other classes
+        // whose `alnum` is not the letters and digits of ASCII, for a bound
+        // of a word, which the classes of `C` take.
+        let other_words = at == 3 && !ascii_words(&joined[0]);
         for (folded, plain) in [(compiled, by_c), (tested, by_c_tested)] {
+            if other_words && bound_refused(folded) {
+                continue;
+            }
             if at >= 2 && !past_memory(folded) && !past_memory(plain) {
                 assert_eq!(
                     folded.as_ref().map(Regex::groups).err(),

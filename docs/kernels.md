@@ -662,6 +662,20 @@ step gives them nothing: they look at the whole string, also before the
 place a search begins, so `^` never matches in a search from a start
 past the first character or after a match of `g`, as in the core.
 
+The bounds of a word, `\y`, `\Y`, `\m`, `\M`, `[[:<:]]` and `[[:>:]]`,
+read the class `alnum`: a character of a word is one of it or `_`. The
+crate reads a bound on the bytes of the string, so it takes one only
+where `alnum` is exactly the letters and the digits of ASCII. Under a
+collation of the C character type, as `"C"`, `"POSIX"` and
+`ucs_basic`, the step's scan of a pattern finds a bound, an escape
+after an odd run of backslashes or `[:<:]` and `[:>:]`, and names
+`alnum` for it, which the step builds over ASCII alone, one turn of
+its probe, as for any class there; the crate then takes the bound.
+Under any other collation the scan names nothing for a bound, so the
+crate refuses it with no probe, and the core's function computes the
+rows; a pattern that names `\w` beside a bound gets `alnum` whole, which
+holds characters past ASCII there, and is refused too.
+
 The crate reads the classes `\d`, `\s`, `\w` and their complements,
 alone and inside a bracket expression, and `[:name:]` inside one.
 `ascii`, `blank`, `cntrl` and `xdigit` are fixed, and the crate builds

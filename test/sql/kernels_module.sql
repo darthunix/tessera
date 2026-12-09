@@ -243,13 +243,15 @@ SELECT tessera_test_kernels_module_regexp_case() AS regexp_case \gset
 SELECT tessera_test_kernels_module_regexp_classes(:'kernels_module') AS regexp_classes \gset
 \echo :regexp_classes
 -- spec: regexp-functions/The rows the crate computes with constraints
--- With anchors, over the same column, whose strings hold white space at
--- both ends, at one and inside alone, paths, lists of numbers and
--- characters past ASCII, against the core's function under the collation
--- at every row: the step of each filter, of regexp_match, its subscript
--- and substring, and of regexp_replace without flags and with g, under
--- "C" and pg_c_utf8, by ^\s+|\s+$, (^|/)[a-z]+, ([0-9]+)(,|$) and ^$,
--- the crate computing every row and giving none up.
+-- With anchors and bounds of a word, over the same column, whose strings
+-- hold white space at both ends, at one and inside alone, paths, lists of
+-- numbers, words beside _ and digits, and characters past ASCII, against
+-- the core's function under the collation at every row: the step of each
+-- filter, of regexp_match, its subscript and substring, and of
+-- regexp_replace without flags and with g, under "C" and pg_c_utf8, by
+-- ^\s+|\s+$, (^|/)[a-z]+, ([0-9]+)(,|$) and ^$, and under "C" by \y\w+\y,
+-- \y[a-z]+\y and \yphoto\y, the crate computing every row and giving none
+-- up.
 SELECT tessera_test_kernels_module_regexp_constraints() AS regexp_constraints \gset
 \echo :regexp_constraints
 -- The builder alone, as the measurement plan counts it under pg_pmu: the

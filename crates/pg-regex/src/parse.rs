@@ -98,7 +98,8 @@ enum Escape {
     Char(char),
     /// A class, or its complement where the flag says so.
     Class(&'static Named, bool),
-    /// `\A` or `\Z`, the start or the end of the string.
+    /// A constraint: `\A` or `\Z`, the start or the end of the string, or
+    /// a bound of a word, `\y`, `\Y`, `\m` or `\M`.
     Constraint(Constraint),
 }
 
@@ -112,6 +113,17 @@ pub(crate) enum Constraint {
     Start,
     /// `$` or `\Z`: the end of the string.
     End,
+    /// `\y`: a bound of a word, where a character of a word and one of
+    /// none, or an end of the string, lie on its two sides.
+    Bound,
+    /// `\Y`: no bound of a word.
+    NotBound,
+    /// `\m` or `[[:<:]]`: the start of a word, none of its characters
+    /// before and one after.
+    WordStart,
+    /// `\M` or `[[:>:]]`: the end of a word, one of its characters before
+    /// and none after.
+    WordEnd,
 }
 
 /// The class of the escape `\c`, and whether it is complemented: `\d`,
@@ -580,7 +592,8 @@ impl Parser<'_> {
     }
 
     /// One atom: a character, an escape, `.`, a bracket expression, a
-    /// group or an anchor.
+    /// group or a constraint, `[[:<:]]` and `[[:>:]]` only as a whole
+    /// bracket expression, as PostgreSQL's lexer reads them.
     fn atom(&mut self) -> Result<Node, Refusal> {
         let place = self.place();
         let Some(c) = self.bump()? else {
@@ -589,7 +602,7 @@ impl Parser<'_> {
         match c {
             '\\' => match self.escape(place)? {
                 Escape::Char(c) => self.plain(place, c),
-                Escape::Constraint(constraint) => Ok(Node::Constraint(constraint)),
+                Escape::Constraint(constraint) => self.constraint(place, constraint),
                 Escape::Class(named, complemented) => {
                     let mut ranges = Vec::new();
                     self.class(place, named, complemented, &mut ranges)?;
@@ -597,6 +610,8 @@ impl Parser<'_> {
                 }
             },
             '.' => Ok(Node::Any),
+            '[' if self.follows("[:<:]]".chars())? => self.constraint(place, Constraint::WordStart),
+            '[' if self.follows("[:>:]]".chars())? => self.constraint(place, Constraint::WordEnd),
             '[' => self.bracket(place),
             '(' => self.group(place),
             '^' => Ok(Node::Constraint(Constraint::Start)),
@@ -635,11 +650,56 @@ impl Parser<'_> {
         })
     }
 
-    /// The character, the class or the anchor after a `\`.
+    /// The constraint `constraint` met at `place`: a bound of a word only
+    /// where its characters are the letters and the digits of ASCII
+    /// ([`words_of_ascii`](Parser::words_of_ascii)).
+    fn constraint(&self, place: usize, constraint: Constraint) -> Result<Node, Refusal> {
+        if !matches!(constraint, Constraint::Start | Constraint::End) {
+            self.words_of_ascii(place)?;
+        }
+        Ok(Node::Constraint(constraint))
+    }
+
+    /// Refuses a bound of a word met at `place` unless the class `alnum`
+    /// given is the letters and the digits of ASCII. PostgreSQL's
+    /// characters of a word are `alnum` and `_`, and the automata's bytes
+    /// of a word ASCII's letters, digits and `_`, every byte past ASCII
+    /// none, so the two agree where `alnum` holds no other character. The
+    /// characters of ASCII are compared as characters, not as the ranges
+    /// given, so `0-4` and `5-9` are the digits.
+    fn words_of_ascii(&self, place: usize) -> Result<(), Refusal> {
+        let alnum = self
+            .classes
+            .of(Class::Alnum)
+            .ok_or_else(|| form(place, "a bound of a word whose characters are not given"))?;
+        // The ranges ascend apart, so their characters of ASCII ascend.
+        let ascii = alnum
+            .iter()
+            .flat_map(|&(first, last)| first..=last.min('\x7f'));
+        if !ascii.eq(('\0'..='\x7f').filter(char::is_ascii_alphanumeric)) {
+            return Err(form(
+                place,
+                "a bound of a word whose characters of ASCII are not the letters and digits",
+            ));
+        }
+        if alnum.last().is_some_and(|&(_, last)| !last.is_ascii()) {
+            return Err(form(
+                place,
+                "a bound of a word whose characters go past ASCII",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The character, the class or the constraint after a `\`.
     fn escape(&mut self, place: usize) -> Result<Escape, Refusal> {
         let c = match self.bump()? {
             Some('A') => return Ok(Escape::Constraint(Constraint::Start)),
             Some('Z') => return Ok(Escape::Constraint(Constraint::End)),
+            Some('y') => return Ok(Escape::Constraint(Constraint::Bound)),
+            Some('Y') => return Ok(Escape::Constraint(Constraint::NotBound)),
+            Some('m') => return Ok(Escape::Constraint(Constraint::WordStart)),
+            Some('M') => return Ok(Escape::Constraint(Constraint::WordEnd)),
             Some('n') => '\n',
             Some('r') => '\r',
             Some('t') => '\t',

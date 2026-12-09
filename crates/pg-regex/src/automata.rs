@@ -78,8 +78,17 @@ pub(crate) fn hir(node: &Node) -> Hir {
             greedy: true,
             sub: Box::new(hir(node)),
         }),
-        Node::Constraint(Constraint::Start) => Hir::look(Look::Start),
-        Node::Constraint(Constraint::End) => Hir::look(Look::End),
+        // The bounds of a word read ASCII's bytes of a word, which the
+        // parser takes only where they are the collation's characters of
+        // a word.
+        Node::Constraint(constraint) => Hir::look(match constraint {
+            Constraint::Start => Look::Start,
+            Constraint::End => Look::End,
+            Constraint::Bound => Look::WordAscii,
+            Constraint::NotBound => Look::WordAsciiNegate,
+            Constraint::WordStart => Look::WordStartAscii,
+            Constraint::WordEnd => Look::WordEndAscii,
+        }),
     }
 }
 

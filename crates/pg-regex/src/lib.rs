@@ -336,7 +336,8 @@ impl Regex {
     ///
     /// Groups that capture are numbered from 1 in the order of their `(`.
     /// The classes whose characters depend on the collation, as `\d` or
-    /// `[[:alpha:]]`, are taken only where their caller gives them, by
+    /// `[[:alpha:]]`, and the bounds of a word, as `\y`, which read the
+    /// class `alnum`, are taken only where their caller gives them, by
     /// [`with_options`](Regex::with_options).
     ///
     /// # Limits
@@ -369,7 +370,8 @@ impl Regex {
     ///   long before it otherwise; the limit bounds the parser's work and
     ///   the memory of the parsed pattern whatever the measure;
     /// - a size above 10 000, where a character, a `.`, a bracket
-    ///   expression, a class escape and an anchor are of size one, but for
+    ///   expression, a class escape, an anchor and a bound of a word of
+    ///   [`with_options`](Regex::with_options) are of size one, but for
     ///   a `^` or `\A` first and a `$` or `\Z` last of a pattern with no
     ///   `|` outside a group, each of size none where the rest is not
     ///   empty, as the match is tied by them alone, a group, a
@@ -662,10 +664,37 @@ impl Regex {
     /// A pattern that reads a class its [`Classes`] do not give is
     /// refused, so that its caller leaves it to PostgreSQL. Refused too,
     /// as by `new`: a class at an end of a range, as `[\w-z]` or `[a-\d]`,
-    /// PostgreSQL's error; any other name, as `[[:foo:]]` or the bounds of
-    /// a word `[[:<:]]` and `[[:>:]]`; a collating element or an
-    /// equivalence class, as `[[.a.]]` or `[[=a=]]`; a `[` as a plain
-    /// member; and any other `\` inside a bracket expression, as `[\n]`.
+    /// PostgreSQL's error; any other name, as `[[:foo:]]`, and `[:<:]` and
+    /// `[:>:]` inside a larger bracket expression, as `[[:<:]a]`,
+    /// PostgreSQL's error; a collating element or an equivalence class, as
+    /// `[[.a.]]` or `[[=a=]]`; a `[` as a plain member; and any other `\`
+    /// inside a bracket expression, as `[\n]` or `[\y]`.
+    ///
+    /// # The bounds of a word
+    ///
+    /// With [`Options::classes`], the pattern also takes the bounds of a
+    /// word, constraints that match the empty piece where the characters
+    /// beside it, in the whole string, whatever the place a search begins,
+    /// are of a word or not: `\y`, a bound, a character of a word on one
+    /// side and none, or an end of the string, on the other; `\Y`, a place
+    /// that is no bound; `\m` and `[[:<:]]`, the start of a word, no
+    /// character of a word before and one after; and `\M` and `[[:>:]]`,
+    /// the end of a word, the mirror. `[[:<:]]` and `[[:>:]]` are taken
+    /// only as a whole bracket expression of seven characters. Like the
+    /// anchors, a bound is never followed by a quantifier, PostgreSQL's
+    /// error, though a group around one may have one, as `(?:\y)?a`. A
+    /// character of a word is one of the class `alnum` or `_`, as
+    /// PostgreSQL reads it whatever the case: `\y` reads `alnum` as `\w`
+    /// does. The crate reads a bound on the bytes of the string, so it
+    /// takes one only where the `alnum` its [`Classes`] give is exactly the
+    /// letters and the digits of ASCII, as under a collation of the C
+    /// character type, where every character past ASCII is no character of
+    /// a word: compared as characters, so `0-4` and `5-9` are the digits.
+    /// Elsewhere it refuses the bound, so that its caller leaves the
+    /// pattern to PostgreSQL: where `alnum` is not given, as by `new` and
+    /// `new_without_groups`, where its characters of ASCII are other than
+    /// the letters and the digits, and where it holds a character past
+    /// ASCII, as `alnum` does under the collations of Unicode's classes.
     /// The classes are read only while compiling: no code of the caller
     /// runs then, and the compiled pattern keeps nothing of them but the
     /// characters of the classes it reads, as its bracket expressions.
@@ -715,7 +744,8 @@ impl Regex {
     /// cases the rows lack is read, or its `\` where it is written as an
     /// escape, or where a range that holds one begins; and
     /// [`RefusalKind::Form`] at the `\` of a class escape or the `[` of a
-    /// `[:name:]` whose class is not given.
+    /// `[:name:]` whose class is not given, and at the `\` or the first
+    /// `[` of a bound of a word refused for its `alnum`.
     ///
     /// # Examples
     ///
@@ -756,6 +786,17 @@ impl Regex {
     /// // `\d` reads `digit`, which these classes do not give: refused.
     /// let refusal = Regex::with_options(r"\w\d", Options::new().classes(classes)).unwrap_err();
     /// assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 2));
+    ///
+    /// // A bound of a word by the letters and digits of ASCII, as under
+    /// // `C`: `photo` alone, not inside `photos`. By the `alnum` above,
+    /// // which holds `é`, refused at its `\`.
+    /// let ascii = [('0', '9'), ('A', 'Z'), ('a', 'z')];
+    /// let words = Classes::new().with(Class::Alnum, &ascii).ok_or("out of order")?;
+    /// let photo = Regex::with_options(r"\yphoto\y", Options::new().classes(words))?;
+    /// let found = photo.find(b"photos, a photo.", &mut scratch, &mut { u64::MAX })?;
+    /// assert_eq!(found.get(0), Some(10..15));
+    /// let refusal = Regex::with_options(r"\yphoto\y", Options::new().classes(classes)).unwrap_err();
+    /// assert_eq!((refusal.kind(), refusal.place()), (RefusalKind::Form, 0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_options(pattern: &str, options: Options<'_>) -> Result<Regex, Refusal> {

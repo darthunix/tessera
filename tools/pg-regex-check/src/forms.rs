@@ -40,8 +40,11 @@ pub fn recognize_without_groups(pattern: &str, classes: bool) -> bool {
 
 /// The recognizer: with `capture` false, a `(` not followed by `?:` is
 /// read as `(?:`; with `classes`, the class escapes and the names of the
-/// classes of the collation are forms. An anchor, `^`, `$`, `\A` or `\Z`,
-/// is an atom anywhere, never followed by a quantifier.
+/// classes of the collation are forms, and so are the bounds of a word,
+/// read with the classes of `C`, whose `alnum` is the letters and digits
+/// of ASCII. A constraint, an anchor, `^`, `$`, `\A` or `\Z`, or a bound
+/// of a word, `\y`, `\Y`, `\m`, `\M`, `[[:<:]]` or `[[:>:]]`, is an atom
+/// anywhere, never followed by a quantifier.
 fn read(pattern: &str, capture: bool, classes: bool) -> Option<usize> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut reader = Reader {
@@ -96,15 +99,17 @@ impl Reader<'_> {
         (pieces > 0).then_some(captures)
     }
 
-    /// An atom and an optional quantifier, none after an anchor: whether
-    /// a group that captures lies in it.
+    /// An atom and an optional quantifier, none after a constraint:
+    /// whether a group that captures lies in it.
     fn piece(&mut self) -> Option<bool> {
-        let anchor = matches!(self.peek(), Some('^' | '$'))
-            || (self.peek() == Some('\\')
-                && matches!(self.chars.get(self.at + 1), Some('A' | 'Z')));
+        let rest = &self.chars[self.at..];
+        let constraint = matches!(
+            rest,
+            ['^' | '$', ..] | ['\\', 'A' | 'Z' | 'y' | 'Y' | 'm' | 'M', ..]
+        ) || (rest.first() == Some(&'[') && self.word_bracket(1));
         let captures = self.atom()?;
         if self.quantifier()? {
-            if captures || anchor {
+            if captures || constraint {
                 return None;
             }
             if matches!(self.peek(), Some('?' | '*' | '+' | '{')) {
@@ -158,6 +163,14 @@ impl Reader<'_> {
         (value <= 255).then_some(value)
     }
 
+    /// Whether `[:<:]]` or `[:>:]]` follows `offset` characters on, the
+    /// rest of a bound of a word written as a whole bracket expression.
+    fn word_bracket(&self, offset: usize) -> bool {
+        let rest = self.chars.get(self.at + offset..).unwrap_or_default();
+        rest.starts_with(&['[', ':', '<', ':', ']', ']'])
+            || rest.starts_with(&['[', ':', '>', ':', ']', ']'])
+    }
+
     /// One atom: whether a group that captures lies in it.
     fn atom(&mut self) -> Option<bool> {
         let c = self.peek()?;
@@ -181,13 +194,18 @@ impl Reader<'_> {
                 self.at += 1;
                 Some(capture || inside)
             }
+            '[' if self.word_bracket(0) => {
+                self.at += 6;
+                self.classes.then_some(false)
+            }
             '[' => self.bracket().then_some(false),
             '\\' => {
                 let next = self.peek()?;
                 self.at += 1;
                 let taken = matches!(next, 'n' | 'r' | 't' | 'A' | 'Z')
                     || (next.is_ascii() && !next.is_ascii_alphanumeric())
-                    || (self.classes && CLASS_ESCAPES.contains(&next));
+                    || (self.classes && CLASS_ESCAPES.contains(&next))
+                    || (self.classes && matches!(next, 'y' | 'Y' | 'm' | 'M'));
                 taken.then_some(false)
             }
             '.' | '^' | '$' => Some(false),
@@ -578,6 +596,9 @@ pub fn class_world() -> Vec<String> {
 
 /// The anchors of the world of constraints.
 pub const ANCHORS: &[&str] = &["^", "$", r"\A", r"\Z"];
+/// The bounds of a word of the world of constraints, read with the
+/// classes of `C`.
+pub const BOUNDS: &[&str] = &[r"\y", r"\Y", r"\m", r"\M", "[[:<:]]", "[[:>:]]"];
 /// The atoms beside them: a letter, a space, any character, and a part
 /// that may be empty.
 const CONSTRAINT_ATOMS: &[&str] = &["a", " ", ".", "a*"];
@@ -590,7 +611,14 @@ const CONSTRAINT_ATOMS: &[&str] = &["a", " ", ".", "a*"];
 /// group between a constraint and a part, or two; a `|` inside a group
 /// that captures or not, of a constraint and a part, beside a part; and a
 /// group that does not capture holding a constraint, quantified, alone,
-/// before a part and after it.
+/// before a part and after it. Then the bounds' part, each pattern with a
+/// bound of [`BOUNDS`], read with the classes of `C`: one or two parts of
+/// the atoms and every constraint, a group around one or none; three
+/// parts of `a`, a space, `a*`, `\y` and `\Y`, a group around one or
+/// none; a `|` outside every group between a bound and a part, or two; a
+/// `|` inside a group of a bound and a part, beside a part; and a group
+/// that does not capture holding a bound, quantified, alone, before a
+/// part and after it.
 pub fn constraints_world() -> Vec<String> {
     let mut patterns = Vec::new();
     let around = |count: usize| {
@@ -630,14 +658,64 @@ pub fn constraints_world() -> Vec<String> {
             }
         }
     }
-    for body in ["^", "$", "^a", "a$", "^|a", "$|a", r"\Aa", r"a\Z"] {
-        for quantifier in ["?", "*", "+", "{2}"] {
-            let part = format!("(?:{body}){quantifier}");
-            patterns.push(part.clone());
-            patterns.push(format!("{part}a"));
-            patterns.push(format!("a{part}"));
+    let quantified = |patterns: &mut Vec<String>, bodies: &[&str]| {
+        for body in bodies {
+            for quantifier in ["?", "*", "+", "{2}"] {
+                let part = format!("(?:{body}){quantifier}");
+                patterns.push(part.clone());
+                patterns.push(format!("{part}a"));
+                patterns.push(format!("a{part}"));
+            }
+        }
+    };
+    quantified(
+        &mut patterns,
+        &["^", "$", "^a", "a$", "^|a", "$|a", r"\Aa", r"a\Z"],
+    );
+    let bound = |part: &str| BOUNDS.iter().any(|bound| part.contains(bound));
+    let parts: Vec<String> = parts
+        .into_iter()
+        .chain(BOUNDS.iter().map(|part| (*part).to_string()))
+        .collect();
+    for count in 1..=2 {
+        for sequence in sequences(&parts, count) {
+            if sequence.iter().any(|part| bound(part)) {
+                for groups in around(count) {
+                    patterns.push(render(&sequence, &groups, None));
+                }
+            }
         }
     }
+    let three: Vec<String> = ["a", " ", "a*", r"\y", r"\Y"].map(String::from).into();
+    for sequence in sequences(&three, 3) {
+        if sequence.iter().any(|part| bound(part)) {
+            for groups in around(3) {
+                patterns.push(render(&sequence, &groups, None));
+            }
+        }
+    }
+    let sides = [r"\y", r"\Y", r"\m", r"\M", "a", " ", r"\ya", r"a\y"];
+    for x in sides {
+        for y in sides {
+            if bound(x) || bound(y) {
+                patterns.push(format!("{x}|{y}"));
+            }
+        }
+    }
+    for x in BOUNDS {
+        for y in ["a", " ", "^", r"\y"] {
+            for z in ["a", "a*", " "] {
+                patterns.push(format!("({x}|{y}){z}"));
+                patterns.push(format!("{z}(?:{y}|{x})"));
+            }
+        }
+    }
+    quantified(
+        &mut patterns,
+        &[
+            r"\y", r"\Y", r"\m", r"\M", r"\ya", r"a\y", r"\y|a", "[[:<:]]a",
+        ],
+    );
     patterns
 }
 
@@ -858,14 +936,44 @@ mod tests {
         assert_eq!(recognize(r"(\d)(?:[[:alpha:]](\w))", true), Some(2));
         assert!(recognize(r"(\d)*", true).is_none());
         assert!(recognize_without_groups(r"(\d)*", true));
+        // The bounds of a word, read with the classes of `C`, constraints
+        // never quantified, a group around one quantified where it does
+        // not capture.
+        for pattern in [
+            r"\y",
+            r"\Y",
+            r"\m",
+            r"\M",
+            "[[:<:]]",
+            "[[:>:]]",
+            r"\yword\y",
+            r"\m\w+\M",
+            "a[[:>:]]|[[:<:]]b",
+            r"(?:\y)?a",
+            r"(\y|^)x",
+        ] {
+            assert!(recognize(pattern, false).is_none(), "{pattern:?}");
+            assert!(!recognize_without_groups(pattern, false), "{pattern:?}");
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
+            assert!(recognize_without_groups(pattern, true), "{pattern:?}");
+        }
+        assert!(recognize(r"(\y)+", true).is_none());
+        assert!(recognize_without_groups(r"(\y)+", true));
         for pattern in [
             r"\x",
-            r"\y",
+            r"\y+",
+            r"a\M?",
+            "[[:<:]]*",
+            r"\Y{2}",
+            "[[:<:]a]",
+            "[^[:<:]]",
+            "[[:<:]",
+            r"[\y]",
+            r"[\m]",
             r"[\n]",
             r"[\x]",
             r"[\]",
             "[[:foo:]]",
-            "[[:<:]]",
             "[[.a.]]",
             "[[=a=]]",
             "[[a]",
@@ -949,11 +1057,22 @@ mod tests {
         let seen: std::collections::HashSet<&str> = world.iter().map(String::as_str).collect();
         assert_eq!(seen.len(), world.len());
         for pattern in &world {
-            assert!(recognize(pattern, false).is_some(), "{pattern:?}");
+            assert!(recognize(pattern, true).is_some(), "{pattern:?}");
         }
         for pattern in [
             "^",
             r"\Z",
+            r"\y",
+            "[[:>:]]",
+            r"a*\Y",
+            r"(\m)a",
+            r"^[[:<:]]",
+            r"a \y",
+            r"\ya|a\y",
+            r"(\M| )a*",
+            r"a(?:\y|[[:<:]])",
+            r"(?:\y)?a",
+            r"a(?:[[:<:]]a){2}",
             "(^)a*",
             "a( )$",
             "^a*$",

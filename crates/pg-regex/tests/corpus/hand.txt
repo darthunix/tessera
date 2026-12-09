@@ -12,7 +12,6 @@ refuse	a*?
 refuse	(a)\\1
 refuse	\\d+
 refuse	[[:alpha:]]
-refuse	\\y
 refuse	(?=a)
 refuse	(?i)a
 refuse	***=a
@@ -7082,6 +7081,252 @@ replace-every	(,|$)	a,b,	1	\-	ab
 replace-every	(,|$)	a,b	1	\-	ab
 replace-every	(,|$)	a,b,	1	;	a;b;;
 replace-every	(,|$)	a,b	1	;	a;b;
+every	\\yab	abab	1	0,2
+every	\\yab	abab	2	-
+every	\\yab	ab ab	1	0,2 3,5
+every	\\yab	ab ab	2	3,5
+replace-every	\\yab	abab	1	[\\&]	[ab]ab
+replace-every	\\yab	abab	2	[\\&]	abab
+replace-every	\\yab	ab ab	1	[\\&]	[ab] [ab]
+replace-every	\\yab	ab ab	2	[\\&]	ab [ab]
+replace-every	\\yab	abab	1	<\\1>	<>ab
+replace-every	\\yab	abab	2	<\\1>	abab
+replace-every	\\yab	ab ab	1	<\\1>	<> <>
+replace-every	\\yab	ab ab	2	<\\1>	ab <>
+replace-every	\\yab	abab	1	\-	ab
+replace-every	\\yab	abab	2	\-	abab
+replace-every	\\yab	ab ab	1	\-	 
+replace-every	\\yab	ab ab	2	\-	ab 
+replace-every	\\yab	abab	1	;	;ab
+replace-every	\\yab	abab	2	;	abab
+replace-every	\\yab	ab ab	1	;	; ;
+replace-every	\\yab	ab ab	2	;	ab ;
+replace-every	\\yab	abab	1	X	Xab
+replace-every	\\yab	abab	2	X	abab
+replace-every	\\yab	ab ab	1	X	X X
+replace-every	\\yab	ab ab	2	X	ab X
+every	x*\\y\\w+	abab	3	-
+every	x*\\y\\w+	ab ab	3	3,5
+replace-every	x*\\y\\w+	abab	3	[\\&]	abab
+replace-every	x*\\y\\w+	ab ab	3	[\\&]	ab [ab]
+replace-every	x*\\y\\w+	abab	3	<\\1>	abab
+replace-every	x*\\y\\w+	ab ab	3	<\\1>	ab <>
+replace-every	x*\\y\\w+	abab	3	\-	abab
+replace-every	x*\\y\\w+	ab ab	3	\-	ab 
+replace-every	x*\\y\\w+	abab	3	;	abab
+replace-every	x*\\y\\w+	ab ab	3	;	ab ;
+replace-every	x*\\y\\w+	abab	3	X	abab
+replace-every	x*\\y\\w+	ab ab	3	X	ab X
+every	\\y	ab cd	1	0,0 2,2 3,3 5,5
+every	\\y	ab cd	2	2,2 3,3 5,5
+every	\\y	ab cd	3	2,2 3,3 5,5
+every	\\y	ab cd	4	3,3 5,5
+every	\\y	ab cd	5	5,5
+every	\\y	ab cd	6	5,5
+every	\\y	ab cd	7	-
+every	\\y	é a	1	3,3 4,4
+every	\\y	é a	2	3,3 4,4
+every	\\y	é a	3	3,3 4,4
+every	\\y	é a	4	4,4
+every	\\y	é a	5	-
+replace-every	\\y	ab cd	1	[\\&]	[]ab[] []cd[]
+replace-every	\\y	ab cd	2	[\\&]	ab[] []cd[]
+replace-every	\\y	ab cd	3	[\\&]	ab[] []cd[]
+replace-every	\\y	ab cd	4	[\\&]	ab []cd[]
+replace-every	\\y	ab cd	5	[\\&]	ab cd[]
+replace-every	\\y	ab cd	6	[\\&]	ab cd[]
+replace-every	\\y	ab cd	7	[\\&]	ab cd
+replace-every	\\y	é a	1	[\\&]	é []a[]
+replace-every	\\y	é a	2	[\\&]	é []a[]
+replace-every	\\y	é a	3	[\\&]	é []a[]
+replace-every	\\y	é a	4	[\\&]	é a[]
+replace-every	\\y	é a	5	[\\&]	é a
+replace-every	\\y	ab cd	1	<\\1>	<>ab<> <>cd<>
+replace-every	\\y	ab cd	2	<\\1>	ab<> <>cd<>
+replace-every	\\y	ab cd	3	<\\1>	ab<> <>cd<>
+replace-every	\\y	ab cd	4	<\\1>	ab <>cd<>
+replace-every	\\y	ab cd	5	<\\1>	ab cd<>
+replace-every	\\y	ab cd	6	<\\1>	ab cd<>
+replace-every	\\y	ab cd	7	<\\1>	ab cd
+replace-every	\\y	é a	1	<\\1>	é <>a<>
+replace-every	\\y	é a	2	<\\1>	é <>a<>
+replace-every	\\y	é a	3	<\\1>	é <>a<>
+replace-every	\\y	é a	4	<\\1>	é a<>
+replace-every	\\y	é a	5	<\\1>	é a
+replace-every	\\y	ab cd	1	\-	ab cd
+replace-every	\\y	ab cd	2	\-	ab cd
+replace-every	\\y	ab cd	3	\-	ab cd
+replace-every	\\y	ab cd	4	\-	ab cd
+replace-every	\\y	ab cd	5	\-	ab cd
+replace-every	\\y	ab cd	6	\-	ab cd
+replace-every	\\y	ab cd	7	\-	ab cd
+replace-every	\\y	é a	1	\-	é a
+replace-every	\\y	é a	2	\-	é a
+replace-every	\\y	é a	3	\-	é a
+replace-every	\\y	é a	4	\-	é a
+replace-every	\\y	é a	5	\-	é a
+replace-every	\\y	ab cd	1	;	;ab; ;cd;
+replace-every	\\y	ab cd	2	;	ab; ;cd;
+replace-every	\\y	ab cd	3	;	ab; ;cd;
+replace-every	\\y	ab cd	4	;	ab ;cd;
+replace-every	\\y	ab cd	5	;	ab cd;
+replace-every	\\y	ab cd	6	;	ab cd;
+replace-every	\\y	ab cd	7	;	ab cd
+replace-every	\\y	é a	1	;	é ;a;
+replace-every	\\y	é a	2	;	é ;a;
+replace-every	\\y	é a	3	;	é ;a;
+replace-every	\\y	é a	4	;	é a;
+replace-every	\\y	é a	5	;	é a
+replace-every	\\y	ab cd	1	X	XabX XcdX
+replace-every	\\y	ab cd	2	X	abX XcdX
+replace-every	\\y	ab cd	3	X	abX XcdX
+replace-every	\\y	ab cd	4	X	ab XcdX
+replace-every	\\y	ab cd	5	X	ab cdX
+replace-every	\\y	ab cd	6	X	ab cdX
+replace-every	\\y	ab cd	7	X	ab cd
+replace-every	\\y	é a	1	X	é XaX
+replace-every	\\y	é a	2	X	é XaX
+replace-every	\\y	é a	3	X	é XaX
+replace-every	\\y	é a	4	X	é aX
+replace-every	\\y	é a	5	X	é a
+every	\\Y	aé	1	3,3
+every	\\Y	aé	2	3,3
+every	\\Y	aé	3	3,3
+every	\\Y	aé	4	-
+every	\\Y	é	1	0,0 2,2
+every	\\Y	é	2	2,2
+every	\\Y	é	3	-
+every	\\Y	ab	1	1,1
+every	\\Y	ab	2	1,1
+every	\\Y	ab	3	-
+every	\\Y	ab	4	-
+every	\\Y	 é 	1	0,0 1,1 3,3 4,4
+every	\\Y	 é 	2	1,1 3,3 4,4
+every	\\Y	 é 	3	3,3 4,4
+every	\\Y	 é 	4	4,4
+every	\\Y	 é 	5	-
+replace-every	\\Y	aé	1	[\\&]	aé[]
+replace-every	\\Y	aé	2	[\\&]	aé[]
+replace-every	\\Y	aé	3	[\\&]	aé[]
+replace-every	\\Y	aé	4	[\\&]	aé
+replace-every	\\Y	é	1	[\\&]	[]é[]
+replace-every	\\Y	é	2	[\\&]	é[]
+replace-every	\\Y	é	3	[\\&]	é
+replace-every	\\Y	ab	1	[\\&]	a[]b
+replace-every	\\Y	ab	2	[\\&]	a[]b
+replace-every	\\Y	ab	3	[\\&]	ab
+replace-every	\\Y	ab	4	[\\&]	ab
+replace-every	\\Y	 é 	1	[\\&]	[] []é[] []
+replace-every	\\Y	 é 	2	[\\&]	 []é[] []
+replace-every	\\Y	 é 	3	[\\&]	 é[] []
+replace-every	\\Y	 é 	4	[\\&]	 é []
+replace-every	\\Y	 é 	5	[\\&]	 é 
+replace-every	\\Y	aé	1	<\\1>	aé<>
+replace-every	\\Y	aé	2	<\\1>	aé<>
+replace-every	\\Y	aé	3	<\\1>	aé<>
+replace-every	\\Y	aé	4	<\\1>	aé
+replace-every	\\Y	é	1	<\\1>	<>é<>
+replace-every	\\Y	é	2	<\\1>	é<>
+replace-every	\\Y	é	3	<\\1>	é
+replace-every	\\Y	ab	1	<\\1>	a<>b
+replace-every	\\Y	ab	2	<\\1>	a<>b
+replace-every	\\Y	ab	3	<\\1>	ab
+replace-every	\\Y	ab	4	<\\1>	ab
+replace-every	\\Y	 é 	1	<\\1>	<> <>é<> <>
+replace-every	\\Y	 é 	2	<\\1>	 <>é<> <>
+replace-every	\\Y	 é 	3	<\\1>	 é<> <>
+replace-every	\\Y	 é 	4	<\\1>	 é <>
+replace-every	\\Y	 é 	5	<\\1>	 é 
+replace-every	\\Y	aé	1	\-	aé
+replace-every	\\Y	aé	2	\-	aé
+replace-every	\\Y	aé	3	\-	aé
+replace-every	\\Y	aé	4	\-	aé
+replace-every	\\Y	é	1	\-	é
+replace-every	\\Y	é	2	\-	é
+replace-every	\\Y	é	3	\-	é
+replace-every	\\Y	ab	1	\-	ab
+replace-every	\\Y	ab	2	\-	ab
+replace-every	\\Y	ab	3	\-	ab
+replace-every	\\Y	ab	4	\-	ab
+replace-every	\\Y	 é 	1	\-	 é 
+replace-every	\\Y	 é 	2	\-	 é 
+replace-every	\\Y	 é 	3	\-	 é 
+replace-every	\\Y	 é 	4	\-	 é 
+replace-every	\\Y	 é 	5	\-	 é 
+replace-every	\\Y	aé	1	;	aé;
+replace-every	\\Y	aé	2	;	aé;
+replace-every	\\Y	aé	3	;	aé;
+replace-every	\\Y	aé	4	;	aé
+replace-every	\\Y	é	1	;	;é;
+replace-every	\\Y	é	2	;	é;
+replace-every	\\Y	é	3	;	é
+replace-every	\\Y	ab	1	;	a;b
+replace-every	\\Y	ab	2	;	a;b
+replace-every	\\Y	ab	3	;	ab
+replace-every	\\Y	ab	4	;	ab
+replace-every	\\Y	 é 	1	;	; ;é; ;
+replace-every	\\Y	 é 	2	;	 ;é; ;
+replace-every	\\Y	 é 	3	;	 é; ;
+replace-every	\\Y	 é 	4	;	 é ;
+replace-every	\\Y	 é 	5	;	 é 
+replace-every	\\Y	aé	1	X	aéX
+replace-every	\\Y	aé	2	X	aéX
+replace-every	\\Y	aé	3	X	aéX
+replace-every	\\Y	aé	4	X	aé
+replace-every	\\Y	é	1	X	XéX
+replace-every	\\Y	é	2	X	éX
+replace-every	\\Y	é	3	X	é
+replace-every	\\Y	ab	1	X	aXb
+replace-every	\\Y	ab	2	X	aXb
+replace-every	\\Y	ab	3	X	ab
+replace-every	\\Y	ab	4	X	ab
+replace-every	\\Y	 é 	1	X	X XéX X
+replace-every	\\Y	 é 	2	X	 XéX X
+replace-every	\\Y	 é 	3	X	 éX X
+replace-every	\\Y	 é 	4	X	 é X
+replace-every	\\Y	 é 	5	X	 é 
+every	(?:\\y)?a	aba a	1	0,1 2,3 4,5
+every	(?:\\y)?a	aba a	2	2,3 4,5
+every	(?:\\y)?a	aba a	3	2,3 4,5
+every	(?:\\y)?a	aba a	4	4,5
+every	(?:\\y)?a	aba a	5	4,5
+every	(?:\\y)?a	aba a	6	-
+every	(?:\\y)?a	aba a	7	-
+replace-every	(?:\\y)?a	aba a	1	[\\&]	[a]b[a] [a]
+replace-every	(?:\\y)?a	aba a	2	[\\&]	ab[a] [a]
+replace-every	(?:\\y)?a	aba a	3	[\\&]	ab[a] [a]
+replace-every	(?:\\y)?a	aba a	4	[\\&]	aba [a]
+replace-every	(?:\\y)?a	aba a	5	[\\&]	aba [a]
+replace-every	(?:\\y)?a	aba a	6	[\\&]	aba a
+replace-every	(?:\\y)?a	aba a	7	[\\&]	aba a
+replace-every	(?:\\y)?a	aba a	1	<\\1>	<>b<> <>
+replace-every	(?:\\y)?a	aba a	2	<\\1>	ab<> <>
+replace-every	(?:\\y)?a	aba a	3	<\\1>	ab<> <>
+replace-every	(?:\\y)?a	aba a	4	<\\1>	aba <>
+replace-every	(?:\\y)?a	aba a	5	<\\1>	aba <>
+replace-every	(?:\\y)?a	aba a	6	<\\1>	aba a
+replace-every	(?:\\y)?a	aba a	7	<\\1>	aba a
+replace-every	(?:\\y)?a	aba a	1	\-	b 
+replace-every	(?:\\y)?a	aba a	2	\-	ab 
+replace-every	(?:\\y)?a	aba a	3	\-	ab 
+replace-every	(?:\\y)?a	aba a	4	\-	aba 
+replace-every	(?:\\y)?a	aba a	5	\-	aba 
+replace-every	(?:\\y)?a	aba a	6	\-	aba a
+replace-every	(?:\\y)?a	aba a	7	\-	aba a
+replace-every	(?:\\y)?a	aba a	1	;	;b; ;
+replace-every	(?:\\y)?a	aba a	2	;	ab; ;
+replace-every	(?:\\y)?a	aba a	3	;	ab; ;
+replace-every	(?:\\y)?a	aba a	4	;	aba ;
+replace-every	(?:\\y)?a	aba a	5	;	aba ;
+replace-every	(?:\\y)?a	aba a	6	;	aba a
+replace-every	(?:\\y)?a	aba a	7	;	aba a
+replace-every	(?:\\y)?a	aba a	1	X	XbX X
+replace-every	(?:\\y)?a	aba a	2	X	abX X
+replace-every	(?:\\y)?a	aba a	3	X	abX X
+replace-every	(?:\\y)?a	aba a	4	X	aba X
+replace-every	(?:\\y)?a	aba a	5	X	aba X
+replace-every	(?:\\y)?a	aba a	6	X	aba a
+replace-every	(?:\\y)?a	aba a	7	X	aba a
 cases	C	0001	0001	0001
 cases	C	0002	0002	0002
 cases	C	0003	0003	0003
@@ -11395,12 +11640,241 @@ replace-c	C	[^[:alpha:]-]	Ⅷ	[\\&]	[Ⅷ]
 replace-c	C	[^[:alpha:]-]	5	[\\&]	[5]
 replace-c	C	[^[:alpha:]-]	 	[\\&]	[ ]
 replace-c	C	[^[:alpha:]-]	a-5	[\\&]	a-[5]
+match-c	C	\\yword\\y	word	0,4
+match-c	C	\\yword\\y	a word here	2,6
+match-c	C	\\yword\\y	word.	0,4
+match-c	C	\\yword\\y	the last word	9,13
+match-c	C	\\yword\\y	words	-
+match-c	C	\\yword\\y	sword	-
+match-c	C	\\yword\\y	word_x	-
+match-c	C	\\yword\\y	_word	-
+match-c	C	\\yword\\y	word1	-
+match-c	C	\\yword\\y	2word	-
+match-c	C	\\yword\\y	éwordé	2,6
+match-c	C	\\yword\\y	é word é	3,7
+match-c	C	\\yword\\y	WORD	-
+match-c	C	\\yword\\y	\-	-
+replace-c	C	\\yword\\y	word	 	 
+replace-c	C	\\yword\\y	a word here	 	a   here
+replace-c	C	\\yword\\y	word.	 	 .
+replace-c	C	\\yword\\y	the last word	 	the last  
+replace-c	C	\\yword\\y	words	 	words
+replace-c	C	\\yword\\y	sword	 	sword
+replace-c	C	\\yword\\y	word_x	 	word_x
+replace-c	C	\\yword\\y	_word	 	_word
+replace-c	C	\\yword\\y	word1	 	word1
+replace-c	C	\\yword\\y	2word	 	2word
+replace-c	C	\\yword\\y	éwordé	 	é é
+replace-c	C	\\yword\\y	é word é	 	é   é
+replace-c	C	\\yword\\y	WORD	 	WORD
+replace-c	C	\\yword\\y	\-	 	\-
+replace-c	C	\\yword\\y	word	[\\&]	[word]
+replace-c	C	\\yword\\y	a word here	[\\&]	a [word] here
+replace-c	C	\\yword\\y	word.	[\\&]	[word].
+replace-c	C	\\yword\\y	the last word	[\\&]	the last [word]
+replace-c	C	\\yword\\y	words	[\\&]	words
+replace-c	C	\\yword\\y	sword	[\\&]	sword
+replace-c	C	\\yword\\y	word_x	[\\&]	word_x
+replace-c	C	\\yword\\y	_word	[\\&]	_word
+replace-c	C	\\yword\\y	word1	[\\&]	word1
+replace-c	C	\\yword\\y	2word	[\\&]	2word
+replace-c	C	\\yword\\y	éwordé	[\\&]	é[word]é
+replace-c	C	\\yword\\y	é word é	[\\&]	é [word] é
+replace-c	C	\\yword\\y	WORD	[\\&]	WORD
+replace-c	C	\\yword\\y	\-	[\\&]	\-
+match-c	C	\\m\\w+\\M	ab cd	0,2
+match-c	C	\\m\\w+\\M	 a_1 	1,4
+match-c	C	\\m\\w+\\M	é	-
+match-c	C	\\m\\w+\\M	xé y	0,1
+match-c	C	\\m\\w+\\M	\-	-
+replace-c	C	\\m\\w+\\M	ab cd	 	   
+replace-c	C	\\m\\w+\\M	 a_1 	 	   
+replace-c	C	\\m\\w+\\M	é	 	é
+replace-c	C	\\m\\w+\\M	xé y	 	 é  
+replace-c	C	\\m\\w+\\M	\-	 	\-
+replace-c	C	\\m\\w+\\M	ab cd	[\\&]	[ab] [cd]
+replace-c	C	\\m\\w+\\M	 a_1 	[\\&]	 [a_1] 
+replace-c	C	\\m\\w+\\M	é	[\\&]	é
+replace-c	C	\\m\\w+\\M	xé y	[\\&]	[x]é [y]
+replace-c	C	\\m\\w+\\M	\-	[\\&]	\-
+match-c	C	[[:<:]]a	a	0,1
+match-c	C	[[:<:]]a	ba	-
+match-c	C	[[:<:]]a	 a	1,2
+match-c	C	[[:<:]]a	éa	2,3
+match-c	C	[[:<:]]a	_a	-
+match-c	C	[[:<:]]a	1a	-
+replace-c	C	[[:<:]]a	a	 	 
+replace-c	C	[[:<:]]a	ba	 	ba
+replace-c	C	[[:<:]]a	 a	 	  
+replace-c	C	[[:<:]]a	éa	 	é 
+replace-c	C	[[:<:]]a	_a	 	_a
+replace-c	C	[[:<:]]a	1a	 	1a
+replace-c	C	[[:<:]]a	a	[\\&]	[a]
+replace-c	C	[[:<:]]a	ba	[\\&]	ba
+replace-c	C	[[:<:]]a	 a	[\\&]	 [a]
+replace-c	C	[[:<:]]a	éa	[\\&]	é[a]
+replace-c	C	[[:<:]]a	_a	[\\&]	_a
+replace-c	C	[[:<:]]a	1a	[\\&]	1a
+match-c	C	a[[:>:]]	a	0,1
+match-c	C	a[[:>:]]	ab	-
+match-c	C	a[[:>:]]	a 	0,1
+match-c	C	a[[:>:]]	aé	0,1
+match-c	C	a[[:>:]]	a_	-
+match-c	C	a[[:>:]]	a1	-
+replace-c	C	a[[:>:]]	a	 	 
+replace-c	C	a[[:>:]]	ab	 	ab
+replace-c	C	a[[:>:]]	a 	 	  
+replace-c	C	a[[:>:]]	aé	 	 é
+replace-c	C	a[[:>:]]	a_	 	a_
+replace-c	C	a[[:>:]]	a1	 	a1
+replace-c	C	a[[:>:]]	a	[\\&]	[a]
+replace-c	C	a[[:>:]]	ab	[\\&]	ab
+replace-c	C	a[[:>:]]	a 	[\\&]	[a] 
+replace-c	C	a[[:>:]]	aé	[\\&]	[a]é
+replace-c	C	a[[:>:]]	a_	[\\&]	a_
+replace-c	C	a[[:>:]]	a1	[\\&]	a1
+match-c	C	\\Y	é	0,0
+match-c	C	\\Y	aé	3,3
+match-c	C	\\Y	éa	0,0
+match-c	C	\\Y	ab	1,1
+match-c	C	\\Y	a b	-
+match-c	C	\\Y	 	0,0
+match-c	C	\\Y	\-	0,0
+replace-c	C	\\Y	é	 	 é 
+replace-c	C	\\Y	aé	 	aé 
+replace-c	C	\\Y	éa	 	 éa
+replace-c	C	\\Y	ab	 	a b
+replace-c	C	\\Y	a b	 	a b
+replace-c	C	\\Y	 	 	   
+replace-c	C	\\Y	\-	 	 
+replace-c	C	\\Y	é	[\\&]	[]é[]
+replace-c	C	\\Y	aé	[\\&]	aé[]
+replace-c	C	\\Y	éa	[\\&]	[]éa
+replace-c	C	\\Y	ab	[\\&]	a[]b
+replace-c	C	\\Y	a b	[\\&]	a b
+replace-c	C	\\Y	 	[\\&]	[] []
+replace-c	C	\\Y	\-	[\\&]	[]
+match-c	C	a\\Yb|\\s\\Y\\s	ab	0,2
+match-c	C	a\\Yb|\\s\\Y\\s	a b	-
+match-c	C	a\\Yb|\\s\\Y\\s	x  y	1,3
+match-c	C	a\\Yb|\\s\\Y\\s	aé b	-
+replace-c	C	a\\Yb|\\s\\Y\\s	ab	 	 
+replace-c	C	a\\Yb|\\s\\Y\\s	a b	 	a b
+replace-c	C	a\\Yb|\\s\\Y\\s	x  y	 	x y
+replace-c	C	a\\Yb|\\s\\Y\\s	aé b	 	aé b
+replace-c	C	a\\Yb|\\s\\Y\\s	ab	[\\&]	[ab]
+replace-c	C	a\\Yb|\\s\\Y\\s	a b	[\\&]	a b
+replace-c	C	a\\Yb|\\s\\Y\\s	x  y	[\\&]	x[  ]y
+replace-c	C	a\\Yb|\\s\\Y\\s	aé b	[\\&]	aé b
+match-c	C	(ab\\yc?|a)(b*)	abx	0,2;0,1;1,2
+match-c	C	(ab\\yc?|a)(b*)	ab	0,2;0,2;2,2
+match-c	C	(ab\\yc?|a)(b*)	abc	0,2;0,1;1,2
+match-c	C	(ab\\yc?|a)(b*)	ab c	0,2;0,2;2,2
+match-c	C	(ab\\yc?|a)(b*)	abé	0,2;0,2;2,2
+replace-c	C	(ab\\yc?|a)(b*)	abx	 	 x
+replace-c	C	(ab\\yc?|a)(b*)	ab	 	 
+replace-c	C	(ab\\yc?|a)(b*)	abc	 	 c
+replace-c	C	(ab\\yc?|a)(b*)	ab c	 	  c
+replace-c	C	(ab\\yc?|a)(b*)	abé	 	 é
+replace-c	C	(ab\\yc?|a)(b*)	abx	[\\&]	[ab]x
+replace-c	C	(ab\\yc?|a)(b*)	ab	[\\&]	[ab]
+replace-c	C	(ab\\yc?|a)(b*)	abc	[\\&]	[ab]c
+replace-c	C	(ab\\yc?|a)(b*)	ab c	[\\&]	[ab] c
+replace-c	C	(ab\\yc?|a)(b*)	abé	[\\&]	[ab]é
+match-c	C	(?:\\y)?a	a	0,1
+match-c	C	(?:\\y)?a	ba	1,2
+match-c	C	(?:\\y)?a	 a	1,2
+match-c	C	(?:\\y)?a	éa	2,3
+replace-c	C	(?:\\y)?a	a	 	 
+replace-c	C	(?:\\y)?a	ba	 	b 
+replace-c	C	(?:\\y)?a	 a	 	  
+replace-c	C	(?:\\y)?a	éa	 	é 
+replace-c	C	(?:\\y)?a	a	[\\&]	[a]
+replace-c	C	(?:\\y)?a	ba	[\\&]	b[a]
+replace-c	C	(?:\\y)?a	 a	[\\&]	 [a]
+replace-c	C	(?:\\y)?a	éa	[\\&]	é[a]
+match-c	C	\\y	\-	-
+match-c	C	\\y	 	-
+match-c	C	\\y	a	0,0
+match-c	C	\\y	ab cd	0,0
+match-c	C	\\y	é	-
+replace-c	C	\\y	\-	 	\-
+replace-c	C	\\y	 	 	 
+replace-c	C	\\y	a	 	 a 
+replace-c	C	\\y	ab cd	 	 ab   cd 
+replace-c	C	\\y	é	 	é
+replace-c	C	\\y	\-	[\\&]	\-
+replace-c	C	\\y	 	[\\&]	 
+replace-c	C	\\y	a	[\\&]	[]a[]
+replace-c	C	\\y	ab cd	[\\&]	[]ab[] []cd[]
+replace-c	C	\\y	é	[\\&]	é
+match-ci	C	\\yword\\y	word	0,4
+match-ci	C	\\yword\\y	a word here	2,6
+match-ci	C	\\yword\\y	word.	0,4
+match-ci	C	\\yword\\y	the last word	9,13
+match-ci	C	\\yword\\y	words	-
+match-ci	C	\\yword\\y	sword	-
+match-ci	C	\\yword\\y	word_x	-
+match-ci	C	\\yword\\y	_word	-
+match-ci	C	\\yword\\y	word1	-
+match-ci	C	\\yword\\y	2word	-
+match-ci	C	\\yword\\y	éwordé	2,6
+match-ci	C	\\yword\\y	é word é	3,7
+match-ci	C	\\yword\\y	WORD	0,4
+match-ci	C	\\yword\\y	\-	-
+replace-ci	C	\\yword\\y	word	 	 
+replace-ci	C	\\yword\\y	a word here	 	a   here
+replace-ci	C	\\yword\\y	word.	 	 .
+replace-ci	C	\\yword\\y	the last word	 	the last  
+replace-ci	C	\\yword\\y	words	 	words
+replace-ci	C	\\yword\\y	sword	 	sword
+replace-ci	C	\\yword\\y	word_x	 	word_x
+replace-ci	C	\\yword\\y	_word	 	_word
+replace-ci	C	\\yword\\y	word1	 	word1
+replace-ci	C	\\yword\\y	2word	 	2word
+replace-ci	C	\\yword\\y	éwordé	 	é é
+replace-ci	C	\\yword\\y	é word é	 	é   é
+replace-ci	C	\\yword\\y	WORD	 	 
+replace-ci	C	\\yword\\y	\-	 	\-
+replace-ci	C	\\yword\\y	word	[\\&]	[word]
+replace-ci	C	\\yword\\y	a word here	[\\&]	a [word] here
+replace-ci	C	\\yword\\y	word.	[\\&]	[word].
+replace-ci	C	\\yword\\y	the last word	[\\&]	the last [word]
+replace-ci	C	\\yword\\y	words	[\\&]	words
+replace-ci	C	\\yword\\y	sword	[\\&]	sword
+replace-ci	C	\\yword\\y	word_x	[\\&]	word_x
+replace-ci	C	\\yword\\y	_word	[\\&]	_word
+replace-ci	C	\\yword\\y	word1	[\\&]	word1
+replace-ci	C	\\yword\\y	2word	[\\&]	2word
+replace-ci	C	\\yword\\y	éwordé	[\\&]	é[word]é
+replace-ci	C	\\yword\\y	é word é	[\\&]	é [word] é
+replace-ci	C	\\yword\\y	WORD	[\\&]	[WORD]
+replace-ci	C	\\yword\\y	\-	[\\&]	\-
+match-ci	C	[[:<:]]A[[:>:]]	a	0,1
+match-ci	C	[[:<:]]A[[:>:]]	A	0,1
+match-ci	C	[[:<:]]A[[:>:]]	ba	-
+match-ci	C	[[:<:]]A[[:>:]]	a b	0,1
+match-ci	C	[[:<:]]A[[:>:]]	Aé	0,1
+replace-ci	C	[[:<:]]A[[:>:]]	a	 	 
+replace-ci	C	[[:<:]]A[[:>:]]	A	 	 
+replace-ci	C	[[:<:]]A[[:>:]]	ba	 	ba
+replace-ci	C	[[:<:]]A[[:>:]]	a b	 	  b
+replace-ci	C	[[:<:]]A[[:>:]]	Aé	 	 é
+replace-ci	C	[[:<:]]A[[:>:]]	a	[\\&]	[a]
+replace-ci	C	[[:<:]]A[[:>:]]	A	[\\&]	[A]
+replace-ci	C	[[:<:]]A[[:>:]]	ba	[\\&]	ba
+replace-ci	C	[[:<:]]A[[:>:]]	a b	[\\&]	[a] b
+replace-ci	C	[[:<:]]A[[:>:]]	Aé	[\\&]	[A]é
 refuse-c	C	[[:foo:]]
-refuse-c	C	[[:<:]]
+refuse-c	C	[[:<:]a]
 refuse-c	C	[[.a.]]
 refuse-c	C	[[=a=]]
 refuse-c	C	[\\w-z]
 refuse-c	C	[a-\\d]
+refuse-c	C	\\y*
+refuse-c	C	[[:>:]]+
+refuse-c	C	[\\y]
+refuse-c	C	[\\m]
 cases-c	pg_c_utf8	0001	0001	0001
 cases-c	pg_c_utf8	0002	0002	0002
 cases-c	pg_c_utf8	0003	0003	0003
@@ -12217,11 +12691,15 @@ replace-c	pg_c_utf8	[^[:alpha:]-]	5	[\\&]	[5]
 replace-c	pg_c_utf8	[^[:alpha:]-]	 	[\\&]	[ ]
 replace-c	pg_c_utf8	[^[:alpha:]-]	a-5	[\\&]	a-[5]
 refuse-c	pg_c_utf8	[[:foo:]]
-refuse-c	pg_c_utf8	[[:<:]]
+refuse-c	pg_c_utf8	[[:<:]a]
 refuse-c	pg_c_utf8	[[.a.]]
 refuse-c	pg_c_utf8	[[=a=]]
 refuse-c	pg_c_utf8	[\\w-z]
 refuse-c	pg_c_utf8	[a-\\d]
+refuse-c	pg_c_utf8	\\y*
+refuse-c	pg_c_utf8	[[:>:]]+
+refuse-c	pg_c_utf8	[\\y]
+refuse-c	pg_c_utf8	[\\m]
 cases-c	pg_unicode_fast	0001	0001	0001
 cases-c	pg_unicode_fast	0002	0002	0002
 cases-c	pg_unicode_fast	0003	0003	0003
@@ -13050,11 +13528,15 @@ replace-c	pg_unicode_fast	[^[:alpha:]-]	5	[\\&]	[5]
 replace-c	pg_unicode_fast	[^[:alpha:]-]	 	[\\&]	[ ]
 replace-c	pg_unicode_fast	[^[:alpha:]-]	a-5	[\\&]	a-[5]
 refuse-c	pg_unicode_fast	[[:foo:]]
-refuse-c	pg_unicode_fast	[[:<:]]
+refuse-c	pg_unicode_fast	[[:<:]a]
 refuse-c	pg_unicode_fast	[[.a.]]
 refuse-c	pg_unicode_fast	[[=a=]]
 refuse-c	pg_unicode_fast	[\\w-z]
 refuse-c	pg_unicode_fast	[a-\\d]
+refuse-c	pg_unicode_fast	\\y*
+refuse-c	pg_unicode_fast	[[:>:]]+
+refuse-c	pg_unicode_fast	[\\y]
+refuse-c	pg_unicode_fast	[\\m]
 cases-c	und-x-icu	0001	0001	0001
 cases-c	und-x-icu	0002	0002	0002
 cases-c	und-x-icu	0003	0003	0003
@@ -13877,8 +14359,12 @@ replace-c	und-x-icu	[^[:alpha:]-]	5	[\\&]	[5]
 replace-c	und-x-icu	[^[:alpha:]-]	 	[\\&]	[ ]
 replace-c	und-x-icu	[^[:alpha:]-]	a-5	[\\&]	a-[5]
 refuse-c	und-x-icu	[[:foo:]]
-refuse-c	und-x-icu	[[:<:]]
+refuse-c	und-x-icu	[[:<:]a]
 refuse-c	und-x-icu	[[.a.]]
 refuse-c	und-x-icu	[[=a=]]
 refuse-c	und-x-icu	[\\w-z]
 refuse-c	und-x-icu	[a-\\d]
+refuse-c	und-x-icu	\\y*
+refuse-c	und-x-icu	[[:>:]]+
+refuse-c	und-x-icu	[\\y]
+refuse-c	und-x-icu	[\\m]

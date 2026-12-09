@@ -185,15 +185,31 @@ fn relation(node: &Node, text: &Text) -> Relation {
                 Some(max) => least.then(&once.or(&Relation::identity(points)).power(max - min)),
             }
         }
-        // The empty piece at the boundary of the whole string where the
-        // constraint holds, whatever the place a search begins.
+        // The empty piece at each boundary of the whole string where the
+        // constraint holds, whatever the place a search begins: a bound
+        // read on the characters before and after it, a character of a
+        // word an ASCII letter, a digit or `_`, as the parser takes no
+        // other, and an end of the string none.
         Node::Constraint(constraint) => {
             let mut out = Relation::empty(points);
-            let at = match constraint {
-                Constraint::Start => 0,
-                Constraint::End => points - 1,
+            let word = |at: Option<usize>| {
+                at.and_then(|at| text.chars.get(at))
+                    .is_some_and(|&c| c.is_ascii_alphanumeric() || c == '_')
             };
-            out.set(at, at);
+            for at in 0..points {
+                let (before, after) = (word(at.checked_sub(1)), word(Some(at)));
+                let holds = match constraint {
+                    Constraint::Start => at == 0,
+                    Constraint::End => at == points - 1,
+                    Constraint::Bound => before != after,
+                    Constraint::NotBound => before == after,
+                    Constraint::WordStart => !before && after,
+                    Constraint::WordEnd => before && !after,
+                };
+                if holds {
+                    out.set(at, at);
+                }
+            }
             out
         }
     }

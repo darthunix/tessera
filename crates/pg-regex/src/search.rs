@@ -7,7 +7,7 @@ use core::ops::Range;
 
 use regex_automata::Span;
 use regex_automata::util::prefilter::Prefilter;
-use regex_syntax::hir::Hir;
+use regex_syntax::hir::{Hir, Look};
 
 use crate::automata::{BUILDING, MEMORY, Walker, Way, any_bytes, hir};
 use crate::error::Refusal;
@@ -382,6 +382,11 @@ pub(crate) struct Engine {
     /// at the bytes beside its piece: its calls search by the walks that
     /// look ([`looks`](Engine::looks)).
     looks: bool,
+    /// Whether the pattern holds `\Y`, which alone of the forms matches
+    /// the empty piece between two bytes of a character, neither a byte
+    /// of a word: in a search that looks, the walk back takes a start only
+    /// where a character begins or at the string's end ([`begins`]).
+    inside: bool,
 }
 
 impl Node {
@@ -419,6 +424,10 @@ impl Engine {
         let mut budget = MEMORY;
         let expression = hir(&parsed.node);
         let looks = !expression.properties().look_set().is_empty();
+        let inside = expression
+            .properties()
+            .look_set()
+            .contains(Look::WordAsciiNegate);
         let whole = if forward {
             Some(Walker::build(
                 &expression,
@@ -513,6 +522,7 @@ impl Engine {
             charged: MEMORY - budget,
             most: (0, 0),
             looks,
+            inside,
         };
         engine.most = engine.walks();
         Ok(engine)
@@ -698,7 +708,12 @@ impl Engine {
         let Some(leftmost) = &self.leftmost else {
             return Ok(None);
         };
-        Ok(leftmost_start::<LOOKS>(leftmost, hay, from, budget)?.map(|start| (start, None)))
+        let start = if LOOKS && self.inside {
+            leftmost_start::<true, true>(leftmost, hay, from, budget)?
+        } else {
+            leftmost_start::<LOOKS, false>(leftmost, hay, from, budget)?
+        };
+        Ok(start.map(|start| (start, None)))
     }
 
     /// Writes the answer for one string into `answer`, its first match
@@ -992,8 +1007,11 @@ impl Engine {
             check(budget)?;
             words.fill(0);
             charge_words(budget, words.len());
+            let characters = LOOKS && self.inside;
             leftmost.backward::<LOOKS>(hay, from, length, budget, |start| {
-                bits[start / 64] |= 1 << (start % 64);
+                if !characters || begins(hay, start) {
+                    bits[start / 64] |= 1 << (start % 64);
+                }
                 false
             })?;
             searching.marked = true;
@@ -1046,11 +1064,12 @@ impl Searching {
 }
 
 /// The leftmost start of a match in `hay` at or after `from`, the last
-/// start the walk back from the string's end sees; none without one. Out
-/// of line: the search that would inline it holds the walk's values on
-/// the stack, two loads a byte more.
+/// start the walk back from the string's end sees, where a character
+/// begins ([`begins`]) for a pattern with `\Y`, `CHARACTERS`; none without
+/// one. Out of line: the search that would inline it holds the walk's
+/// values on the stack, two loads a byte more.
 #[inline(never)]
-fn leftmost_start<const LOOKS: bool>(
+fn leftmost_start<const LOOKS: bool, const CHARACTERS: bool>(
     leftmost: &Walker,
     hay: &[u8],
     from: usize,
@@ -1058,10 +1077,22 @@ fn leftmost_start<const LOOKS: bool>(
 ) -> Result<Option<usize>, CallError> {
     let mut first = None;
     leftmost.backward::<LOOKS>(hay, from, hay.len(), budget, |start| {
-        first = Some(start);
+        if !CHARACTERS || begins(hay, start) {
+            first = Some(start);
+        }
         false
     })?;
     Ok(first)
+}
+
+/// Whether a character begins at `at` of `hay`, or `at` is its end: a
+/// match starts there. The walk back reads bytes, so it sees the empty
+/// match of `\Y` between two bytes of a character too, which PostgreSQL,
+/// whose places are characters, never sees; every other part reads whole
+/// characters, and every other constraint holds beside a byte of a word
+/// or an end of the string alone.
+fn begins(hay: &[u8], at: usize) -> bool {
+    hay.get(at).is_none_or(|&byte| byte & 0xc0 != 0x80)
 }
 
 /// Where the search of each string of a batch begins: its first byte, for
@@ -1740,6 +1771,58 @@ mod tests {
         }
         assert_eq!(matches.next_match(), Ok(None), "{pattern:?}");
         found
+    }
+
+    /// `\Y` holds between the two bytes of `é`, neither a byte of a word,
+    /// which the walk back reads; but a match starts where a character
+    /// begins or at the string's end, as PostgreSQL's places are
+    /// characters: the first match from the second character of `aé`, and
+    /// every match of it, is the empty piece at its end, not inside `é`;
+    /// as are the first match of `\Y` from that character by a batch and
+    /// every match of `\Y$`.
+    #[test]
+    #[allow(
+        clippy::single_range_in_vec_init,
+        reason = "the bounds of one match, not a range of values"
+    )]
+    fn the_starts_of_no_bound_at_characters() {
+        let c = crate::properties::c_classes();
+        let options = crate::Options::new().classes(crate::properties::given(&c));
+        let every_of = |pattern: &str, hay: &str, start: usize| {
+            let regex = crate::Regex::with_options(pattern, options).unwrap();
+            let mut scratch = vec![u64::MAX; crate::Regex::scratch_words(hay.len())];
+            let mut budget = u64::MAX;
+            let mut matches = regex.matches(hay.as_bytes(), start, &mut scratch, &mut budget);
+            let mut found = Vec::new();
+            while let Some(answer) = matches.next_match().unwrap() {
+                found.push(answer.get(0).unwrap());
+            }
+            found
+        };
+        assert_eq!(every_of(r"\Y", "aé", 0), [3..3]);
+        assert_eq!(every_of(r"\Y", "aé", 1), [3..3]);
+        assert_eq!(every_of(r"\Y", "é", 0), [0..0, 2..2]);
+        assert_eq!(every_of(r"\Y$", "aé€", 1), [6..6]);
+        assert!(every_of(r"x?\Y", "a€b", 0).is_empty());
+        assert!(every_of(r"a\Y", "aé", 0).is_empty());
+        let regex = crate::Regex::with_options(r"\Y", options).unwrap();
+        let haystacks: [&[u8]; 3] = ["aé".as_bytes(), "a€".as_bytes(), b"ab"];
+        let mut scratch = [u64::MAX; 1];
+        let mut answers = [crate::Captures::default(); 3];
+        let found =
+            regex.find_batch_from(&haystacks, 1, &mut scratch, &mut answers, &mut { u64::MAX });
+        assert_eq!(found, Ok(3));
+        assert_eq!(
+            answers.map(|answer| answer.get(0)),
+            [Some(3..3), Some(4..4), Some(1..1)]
+        );
+        let mut answers = [crate::Captures::default(); 1];
+        regex
+            .find_batch(&["€".as_bytes()], &mut scratch, &mut answers, &mut {
+                u64::MAX
+            })
+            .unwrap();
+        assert_eq!(answers[0].get(0), Some(0..0));
     }
 
     /// A start counts characters: on characters of two to four bytes,
