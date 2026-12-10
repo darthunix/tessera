@@ -97,6 +97,40 @@ make_limit_path(PlannerInfo *root, LimitPath *limit)
 
 #if TESS_MPP
 /*
+ * The node's limit below a projection it cannot stand over, as a
+ * volatile column computed above a sort makes, which would keep the
+ * bound from the sort: the projection over the node's limit computes the
+ * limit's rows alone, as it did. A preliminary limit has no offset, whose
+ * rows the projection would compute too; a projection that filters rows
+ * stays above. NULL when the node cannot stand in for the limit.
+ */
+static Path *
+limit_below_projection(PlannerInfo *root, LimitPath *limit)
+{
+	ProjectionPath *projection = (ProjectionPath *) limit->subpath;
+	ProjectionPath *copy;
+	LimitPath  *below;
+	CustomPath *node;
+
+	if (limit->limitOffset != NULL || projection->cdb_restrict_clauses != NIL)
+		return NULL;
+	below = makeNode(LimitPath);
+	*below = *limit;
+	below->subpath = projection->subpath;
+	below->path.pathtarget = projection->subpath->pathtarget;
+	node = make_limit_path(root, below);
+	if (node == NULL)
+		return NULL;
+	copy = makeNode(ProjectionPath);
+	*copy = *projection;
+	copy->subpath = &node->path;
+	copy->path.rows = node->path.rows;
+	copy->path.startup_cost = node->path.startup_cost;
+	copy->path.total_cost = node->path.total_cost;
+	return &copy->path;
+}
+
+/*
  * The Greenplum family limits rows on each segment before a Gather Motion, with
  * a preliminary limit of offset + count rows, and again above it: the
  * final relation's path is a chain of Motion and Limit paths over the
@@ -137,9 +171,13 @@ with_preliminary_limit(PlannerInfo *root, Path *path, bool under_motion)
 			copy->subpath = below;
 			return &copy->path;
 		}
-		if (!under_motion || (node = make_limit_path(root, limit)) == NULL)
+		if (!under_motion)
 			return NULL;
-		return &node->path;
+		node = make_limit_path(root, limit);
+		if (node != NULL)
+			return &node->path;
+		return IsA(limit->subpath, ProjectionPath) ?
+			limit_below_projection(root, limit) : NULL;
 	}
 	return NULL;
 }

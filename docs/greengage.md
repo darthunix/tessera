@@ -109,7 +109,8 @@ suites recreate the database `contrib_regression`, create the extension
   on each segment under the Gather Motion that merges them, keys of
   every kind, both directions and places of NULL; the preliminary limit
   on each segment as TessLimit, its bound making the sort a top-N one,
-  from constants and a generic plan's parameters; a query sent to one
+  from constants and a generic plan's parameters, also below the Result
+  that computes a volatile column; a query sent to one
   segment, a replicated table, a sort on the coordinator, sorts above an
   aggregation, a join and partitions; a sort spilled to disk, and its
   top-N kept in memory; cursors, read in parts and kept past a commit,

@@ -93,10 +93,14 @@ SELECT tess_same_order('SELECT k, c FROM sl_t ORDER BY c, k OFFSET 99990');
 -- A first key of float8 under a limit: the core sorts, by design.
 SELECT line FROM tess_plan('SELECT k, f FROM sl_t ORDER BY f, k LIMIT 10') ORDER BY n;
 SELECT tess_same_order('SELECT k, f FROM sl_t ORDER BY f, k LIMIT 10');
--- A volatile column, computed above the sort: the core's limit stays,
--- and its bound does not reach TessSort through the Result between.
+-- A volatile column, computed above the sort by a Result: on each
+-- segment TessLimit goes below it, so that its bound reaches TessSort,
+-- and the Result computes the limit's rows alone.
 SELECT line FROM tess_plan('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k LIMIT 10') ORDER BY n;
 SELECT tess_same_order('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k LIMIT 10');
+-- With no sort the scan computes the column itself: TessLimit stands
+-- over it, with no Result.
+SELECT line FROM tess_plan('SELECT k, random() >= 0 FROM sl_t LIMIT 10') ORDER BY n;
 -- A limit and an offset from the parameters of a generic plan, which
 -- TessLimit takes on the segments. A cached plan keeps the setting it was
 -- planned with: prepared anew after each change. The comment "order"
@@ -191,6 +195,10 @@ DEALLOCATE sl_top;
 RESET plan_cache_mode;
 SET tessera.enable = off;
 SELECT k FROM sl_big ORDER BY k DESC LIMIT 10;
+-- The same with a volatile column: the bound reaches TessSort below the
+-- Result that computes it.
+SET tessera.enable = on;
+SELECT k, random() >= 0 FROM sl_big ORDER BY k DESC LIMIT 10;
 -- At 2800 kB TessSort has 2400 kB, less than 65536 rows take: its top-N
 -- appends as many rows as fit before it rebuilds them, and runs where
 -- the whole sort spills.

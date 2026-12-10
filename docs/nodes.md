@@ -90,7 +90,13 @@ there would copy every row the limit reads. It stands on
 the unary helper, removes the offset's rows and the rows past the count,
 stops the input once the count is reached, and passes the tuple bound to
 the child, through the pack node when there is one.
-`WITH TIES` and parameterized inputs stay with the core node. The
+`WITH TIES` and parameterized inputs stay with the core node. On the
+Greenplum family the node takes the preliminary limit on each segment,
+under the Gather Motion; when the node cannot stand over that limit's
+projection, as over the Result of a volatile column, it goes below it, so
+the projection computes the limit's rows alone and the bound still
+reaches a sort below. Without such a fallback the core's limit stayed,
+and its bound did not pass the Result: on PostgreSQL that is still so. The
 [node-writing guide](writing-a-node.md) walks through it.
 
 ## TessHeapScan
