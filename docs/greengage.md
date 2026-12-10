@@ -89,8 +89,9 @@ suites recreate the database `contrib_regression`, create the extension
   pruned when planned, at the start of a generic plan and by an
   InitPlan's value, and partitions whose columns lie in other orders.
 - `agg`: aggregation in two stages, the partial values crossing the
-  Motion, and in one on the segment of each group; the aggregates left
-  to the core in two stages; DISTINCT, grouping sets, HAVING; no rows,
+  Motion, and in one on the segment of each group; the core's aggregates
+  in two stages, whose states the final stage combines by the core's
+  functions, spilled too; DISTINCT, grouping sets, HAVING; no rows,
   on every segment or on all but one, whose partial values merge with
   the empty ones of the others; spills in one stage and in two; rows
   written to tables by key, by another column and replicated, each on

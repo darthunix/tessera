@@ -674,7 +674,8 @@ group_batch(TessAggState *state, TessBatch *batch)
 		if (value->generic != NULL)
 		{
 			value->generic->columns[0] = column;
-			for (int arg = 1; arg < value->generic->nargs; arg++)
+			/* A final stage's one column is the partial value. */
+			for (int arg = 1; arg < (state->finalize ? 1 : value->generic->nargs); arg++)
 				computed_column(state, batch, value->computed + arg,
 								TESS_COLUMN_FOR_PROJECTION, false,
 								&value->generic->columns[arg]);

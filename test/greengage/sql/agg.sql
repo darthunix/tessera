@@ -58,9 +58,8 @@ SET tessera.enable = on;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 -- One stage, grouped by the key of distribution of agg_g: each group on
--- its segment. Tessera computes here the aggregates whose partial values
--- it does not carry across a Motion: extremes of numeric and text, the
--- core's statistics and bit operations.
+-- its segment, with extremes of numeric and text, the core's statistics
+-- and bit operations.
 \set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), sum(v), min(n), max(t COLLATE "C"), stddev(v), bit_or(h) FROM agg_g GROUP BY g) r'
 SET tessera.enable = off;
 :q;
@@ -68,9 +67,12 @@ SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
 
--- The same aggregates in two stages: the core computes both, over
--- Tessera's scan.
-\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), min(n), max(t COLLATE "C"), stddev(v), bit_or(h) FROM agg_t GROUP BY g) r'
+-- The same aggregates in two stages, with sums, averages and extremes
+-- of float8, an aggregate of two arguments and sum states beside them:
+-- the partial values of the core's aggregates are its states, which the
+-- final stage combines by its functions. The float8 sums add integers,
+-- exact in any order.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), min(n), max(t COLLATE "C"), stddev(v), bit_or(h), sum(h::float8), avg(h::float8), max(m::float8), regr_count(h, k), sum(v), avg(n) FROM agg_t GROUP BY g) r'
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
@@ -174,6 +176,17 @@ SET temp_file_limit = 0;
 :q;
 RESET temp_file_limit;
 \set q 'SELECT count(*), sum(c), sum(s), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*) c, sum(v) s, sum(n) FROM agg_spill2 GROUP BY g) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+-- The core's aggregates in two stages: the partial one sends its
+-- states up whenever its table fills, the final one spills its rows.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, min(n::text COLLATE "C"), stddev(v), bit_or(k), avg(v::float8), min(n), sum(v) FROM agg_spill2 GROUP BY g) r'
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
