@@ -213,6 +213,8 @@ typedef struct TessSortState
 	Size		heap_capacity;
 	uint64		heap_len;
 	uint64		compactions;
+	/* The rows past which the rows are made anew from the heap's (sort_choose_topn). */
+	double		rebuild_rows;
 	/*
 	 * Top-N of a generic key: the heap is the node's, in C, one slot more
 	 * than the bound for the row coming in, ordered by the items' words and
@@ -333,13 +335,6 @@ extern void sort_append_rows(TessSortState *state, TessBatch *batch);
 extern void sort_top_batch_generic(TessSortState *state, TessBatch *batch);
 extern void sort_top_batch(TessSortState *state, TessBatch *batch);
 extern bool sort_choose_topn(TessSortState *state);
-
-/* Top-N: the rows past which the rows are made anew from the heap's (compact_rows). */
-static inline double
-sort_topn_rebuild_rows(double capacity)
-{
-	return Max(4 * capacity, 65536.0);
-}
 
 /* Top-N: the words of a heap of capacity items; a generic key's has a slot more. */
 static inline double

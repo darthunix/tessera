@@ -409,7 +409,7 @@ sort_top_batch_generic(TessSortState *state, TessBatch *batch)
 		pfree(isnull);
 	}
 	sort_note_memory(state, (Size) sort_topn_heap_bytes(state, state->heap_capacity));
-	if (tess_rows_count(state->rows) > sort_topn_rebuild_rows(state->heap_capacity))
+	if (tess_rows_count(state->rows) > state->rebuild_rows)
 		compact_rows(state);
 }
 
@@ -529,7 +529,7 @@ sort_top_batch(TessSortState *state, TessBatch *batch)
 					   &batch->rows, state->heap, state->heap_capacity,
 					   &state->heap_len);
 	sort_note_memory(state, (Size) sort_topn_heap_bytes(state, state->heap_capacity));
-	if (tess_rows_count(state->rows) > sort_topn_rebuild_rows(state->heap_capacity))
+	if (tess_rows_count(state->rows) > state->rebuild_rows)
 		compact_rows(state);
 }
 
@@ -537,11 +537,19 @@ sort_top_batch(TessSortState *state, TessBatch *batch)
  * Whether a bound makes a top-N sort: its heap and the rows that may be
  * appended before a rebuild fit work_mem, records of the rows' table.
  * Every key takes its bit for NULL (sort_plan_external made the items).
+ * The rows appended before a rebuild are four times the bound and a
+ * batch at least, so that rebuilds stay rare, and up to 65536, as many as the memory left
+ * holds besides a batch appended before the check, the bound's records a
+ * rebuild makes beside the old ones and a chunk of the rows' table: a
+ * small bound under little memory stays a top-N rather than sort every
+ * row.
  */
 bool
 sort_choose_topn(TessSortState *state)
 {
 	double		record;
+	double		heap;
+	double		room;
 
 	if (state->bound < 0)
 		return false;
@@ -549,7 +557,9 @@ sort_choose_topn(TessSortState *state)
 									 sizeof(uint64) *
 									 (tess_spill_columns_null_lanes(state->ncolumns) +
 									  state->ncolumns));
-	return sort_topn_heap_bytes(state, (double) state->bound) +
-		sort_topn_rebuild_rows((double) state->bound) * record <=
-		(double) state->memory_limit;
+	heap = sort_topn_heap_bytes(state, (double) state->bound);
+	room = (double) state->memory_limit - heap - (double) state->rows_config.chunk_len -
+		(SORT_ROWS + (double) state->bound) * record;
+	state->rebuild_rows = Max(Max(4.0 * state->bound, SORT_ROWS), Min(65536.0, room / record));
+	return heap + state->rebuild_rows * record <= (double) state->memory_limit;
 }
