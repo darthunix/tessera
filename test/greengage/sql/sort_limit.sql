@@ -206,6 +206,13 @@ SET tessera.enable = on;
 SET statement_mem = '2800kB';
 SELECT k FROM sl_big ORDER BY k DESC OFFSET 299999;
 SELECT k FROM sl_big ORDER BY k DESC LIMIT 3;
+-- A bound of 13000 stays a top-N, its rows rebuilt more often than at
+-- four times the bound. One of 13750 sorts every row, and spills: its
+-- heap and rows fit the node's memory, but not with what a rebuild takes
+-- beside them. The edge, near 13550 rows here, moves with the node's
+-- share of statement_mem.
+SELECT k FROM sl_big ORDER BY k DESC OFFSET 12999 LIMIT 1;
+SELECT k FROM sl_big ORDER BY k DESC OFFSET 13749 LIMIT 1;
 RESET temp_file_limit;
 RESET statement_mem;
 

@@ -2711,20 +2711,22 @@ against 390, and with text 535 against 510.
 
 A limit above (`TessLimit`) passes the node its bound, the count plus the
 offset, through `set_tuple_bound` before it fetches. When the bound's heap
-and the records appended before a rebuild fit `work_mem`, the node keeps
+and the records appended before a rebuild fit `work_mem`, beside what a
+rebuild takes (a batch, the bound's new records and a chunk of slack for
+each of the two tables it holds), the node keeps
 the best rows in a max-heap of their items (`tessera/sort.h`), every key
 with its bit for NULL so that the item's width never changes: a batch's
 key columns are read first, and once the heap is full only the rows whose
 keys beat the worst kept stay in the batch's mask, so only they have
 their other columns read, are appended and go into the heap. When the
-records outnumber four times the bound, or more, up to 65536, as many as
-`work_mem` holds besides the heap, a batch, the bound's records a rebuild
-makes and a chunk of the rows' table, the rows are made anew from the
-heap's (`Rows Rebuilt` in `EXPLAIN (ANALYZE, VERBOSE)`), so that keys in
-the reverse of the order, each row beating the ones kept, take bounded
-memory; a small bound under little memory stays a top-N, rebuilt more
-often. At the end the heap's items sorted give the rows in
-order. A rescan with a bound larger than the rows kept reads the child
+records outnumber four times the bound or 65536, whichever is more, or
+fewer, as many as the memory left holds but twice the bound or a batch
+at least, the rows are made anew from the heap's (`Rows Rebuilt` in
+`EXPLAIN (ANALYZE, VERBOSE)`), so that keys in the reverse of the order,
+each row beating the ones kept, take bounded memory; under little
+memory a bound stays a top-N, rebuilt more often. At the end the heap's
+items sorted give the rows in order. A rescan with a bound larger
+than the rows kept reads the child
 again; a smaller one returns the first of them. `Sort Method: top-N in
 memory`. A first key that is the `count(*)` of a child `TessAgg`,
 descending, hands the child the bound before each read of it, the first
