@@ -124,7 +124,9 @@ segments at random, with no index. Both modes plan with PostgreSQL's
 planner, `optimizer = off`; a query has `--statement-mem` on each
 segment, 1 GB by default, as `gp_resgroup_memory_query_fixed_mem` too;
 `gp_vmem_idle_resource_timeout = 0`; `--workers` must be 0; there is no
-mode `duckdb`. The tool warns when `autovacuum` is on.
+mode `duckdb`. The tool warns when `autovacuum` is on, and on macOS when
+the interconnect is UDP, whose waits add 250 ms or more to about one
+query in twelve (see `bench/tpch/README.md`).
 
 ```sh
 source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree
