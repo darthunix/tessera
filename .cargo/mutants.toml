@@ -295,7 +295,7 @@ exclude_re = [
     "datum-arrow/src/calendar\\.rs:(111:14: replace > with >=|113:21: replace < with <=) in clamp$",
     "replace <impl Length for SharedFile>::len -> u64 with [01]$",
     "tessera-parquet/src/reader\\.rs:[0-9]+:[0-9]+: delete match arm \\[one\\] in concat$",
-    "tessera-parquet/src/c\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in merge_nulls$",
+    "tessera-parquet/src/values\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in merge_nulls$",
     "tessera-parquet/src/write/merge\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in Piece::at$",
     "replace <impl Word for AtomicU64>::load -> u64 with 0$",
     "relhash/src/table/pass\\.rs:26:45: replace - with \\+$",
