@@ -4,6 +4,8 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "catalog/pg_collation_d.h"
 #include "commands/explain_format.h"
 #include "executor/executor.h"
@@ -537,19 +539,20 @@ sort_top_batch(TessSortState *state, TessBatch *batch)
  * Whether a bound makes a top-N sort: its heap and the rows that may be
  * appended before a rebuild fit work_mem, records of the rows' table.
  * Every key takes its bit for NULL (sort_plan_external made the items).
- * The rows appended before a rebuild are four times the bound and a
- * batch at least, so that rebuilds stay rare, and up to 65536, as many as the memory left
- * holds besides a batch appended before the check, the bound's records a
- * rebuild makes beside the old ones and a chunk of the rows' table: a
- * small bound under little memory stays a top-N rather than sort every
- * row.
+ * The room for those rows is the memory left besides the heap, a batch
+ * appended before the check, the bound's records a rebuild makes beside
+ * the old ones and a chunk of slack for each of the two tables a rebuild
+ * holds. The rows are four times the bound, or 65536 if more, as the room
+ * allows; under less room, as many as fit but twice the bound or a batch
+ * at least, rebuilt more often: a top-N as long as that floor fits.
  */
 bool
 sort_choose_topn(TessSortState *state)
 {
 	double		record;
 	double		heap;
-	double		room;
+	double		fit;
+	double		least;
 
 	if (state->bound < 0)
 		return false;
@@ -558,8 +561,10 @@ sort_choose_topn(TessSortState *state)
 									 (tess_spill_columns_null_lanes(state->ncolumns) +
 									  state->ncolumns));
 	heap = sort_topn_heap_bytes(state, (double) state->bound);
-	room = (double) state->memory_limit - heap - (double) state->rows_config.chunk_len -
-		(SORT_ROWS + (double) state->bound) * record;
-	state->rebuild_rows = Max(Max(4.0 * state->bound, SORT_ROWS), Min(65536.0, room / record));
-	return heap + state->rebuild_rows * record <= (double) state->memory_limit;
+	fit = floor(((double) state->memory_limit - heap -
+				 2.0 * (double) state->rows_config.chunk_len) / record -
+				SORT_ROWS - (double) state->bound);
+	least = Max(2.0 * state->bound, SORT_ROWS);
+	state->rebuild_rows = Max(least, Min(Max(4.0 * state->bound, 65536.0), fit));
+	return least <= fit;
 }
