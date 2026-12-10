@@ -86,6 +86,12 @@ struct ClusterArgs {
     /// Port of the cluster's server.
     #[arg(long, default_value_t = 5434)]
     port: u16,
+    /// Work on the server that runs on this port, with the build it was
+    /// made from, instead of a cluster of the tool's own: the tool
+    /// neither installs Tessera nor starts or stops the server, and loads
+    /// the data into a database of its own there.
+    #[arg(long, value_name = "PORT", conflicts_with_all = ["port", "shared_buffers", "no_install"])]
+    attach: Option<u16>,
     /// shared_buffers of the server [default: 1.6 GB per scale unit, at
     /// least 2 GB].
     #[arg(long, value_name = "SIZE")]
@@ -106,7 +112,7 @@ struct ClusterArgs {
 impl ClusterArgs {
     fn settings(&self) -> ServerSettings {
         ServerSettings {
-            port: self.port,
+            port: self.attach.unwrap_or(self.port),
             socket_dir: "/tmp".into(),
             shared_buffers: self
                 .shared_buffers
@@ -213,20 +219,29 @@ struct Up {
 /// Installs Tessera unless asked not to, starts the cluster and loads
 /// the data it lacks.
 fn bring_up(args: &ClusterArgs) -> Result<Up> {
-    let pg = Pg::discover()?;
-    pg.require_contrib(&cluster::CONTRIB)?;
     std::fs::create_dir_all(runs_dir())?;
-    if args.no_install {
-        println!("Tessera: the build installed in {}", pg.pkglibdir.display());
-    } else {
-        let log = runs_dir().join("tpch-install.log");
+    let cluster = if args.attach.is_some() {
+        let cluster = Cluster::attach(&args.sf, args.settings())?;
         println!(
-            "Tessera: building the release libraries and installing them (log {})",
-            log.display()
+            "Tessera: the build the server was made from, in {}",
+            cluster.pg.pkglibdir.display()
         );
-        cluster::install_tessera(&root(), &pg, &log)?;
-    }
-    let cluster = args.cluster(pg);
+        cluster
+    } else {
+        let pg = Pg::discover()?;
+        pg.require_contrib(&cluster::CONTRIB)?;
+        if args.no_install {
+            println!("Tessera: the build installed in {}", pg.pkglibdir.display());
+        } else {
+            let log = runs_dir().join("tpch-install.log");
+            println!(
+                "Tessera: building the release libraries and installing them (log {})",
+                log.display()
+            );
+            cluster::install_tessera(&root(), &pg, &log)?;
+        }
+        args.cluster(pg)
+    };
     let was_running = cluster.start()?;
     println!(
         "cluster: {} on port {}, shared_buffers {}",
@@ -581,6 +596,9 @@ fn main() -> Result<()> {
             })?;
         }
         Command::Stop(args) => {
+            if let Some(port) = args.attach {
+                bail!("the server on port {port} is not the tool's: stop it as it was started");
+            }
             let cluster = args.cluster(Pg::discover()?);
             if cluster.stop()? {
                 println!("stopped {}", cluster.data.display());
@@ -635,6 +653,25 @@ mod tests {
         };
         assert_eq!(args.sf.to_string(), "1");
         assert_eq!(args.settings().shared_buffers, "4GB");
+    }
+
+    #[test]
+    fn attach_takes_a_port_and_no_server_settings() {
+        let cli = Cli::try_parse_from(["tessera-tpch", "check", "--attach", "7400"]).unwrap();
+        let Some(Command::Check(args)) = cli.command else {
+            panic!("{cli:?}");
+        };
+        assert_eq!(args.cluster.attach, Some(7400));
+        assert_eq!(args.cluster.settings().port, 7400);
+        for other in [
+            ["--port", "5500"],
+            ["--shared-buffers", "4GB"],
+            ["--no-install", ""],
+        ] {
+            let mut argv = vec!["tessera-tpch", "check", "--attach", "7400"];
+            argv.extend(other.iter().filter(|arg| !arg.is_empty()));
+            assert!(Cli::try_parse_from(argv).is_err(), "{other:?}");
+        }
     }
 
     #[test]

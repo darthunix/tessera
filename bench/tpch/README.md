@@ -86,6 +86,7 @@ make tpch TPCH_FLAGS="--queries core --pairs 5"
 | `--reload` | | generate and load the data again |
 | `--shared-buffers SIZE` | by scale | `shared_buffers` of the server |
 | `--port N` | 5434 | port of the server |
+| `--attach PORT` | | work on the server that runs on this port (see "A server that runs already") |
 | `--keep-running` | | leave the server running at the end |
 | `--update-golden` | | write the plans into the golden file instead of comparing them |
 
@@ -199,6 +200,23 @@ Each run installs the build of the checked-out tree. `compare` shows, per
 query, the time with Tessera on in B over A with its interval, and the
 time with Tessera off in B over A: the core is the same in both runs, so
 that column shows how much the machine itself drifted between them.
+
+## A server that runs already
+
+`--attach PORT` works on the server that runs on that port, with its
+socket in `/tmp`, instead of a cluster of the tool's own. The tool takes
+the build the server was made from, as its view `pg_config` gives it,
+installs nothing, and neither configures, starts nor stops the server:
+`stop` refuses, and `--port`, `--shared-buffers` and `--no-install` go
+with a cluster of the tool's own only. The server must preload Tessera,
+and must have started after the modules of Tessera were installed, each
+of its postmasters (the coordinator and every primary segment of a
+Greengage cluster) as its `postmaster.pid` says: a server that runs an
+older build is refused, to be restarted first. The tool loads the data
+into the database `tpch`, which it creates in the C locale and marks as
+its own with a comment; a database `tpch` it did not make is refused. It
+drops indexes of the tables of TPC-H alone. The user connects as the
+operating system's user and must be a superuser.
 
 ## Other settings
 

@@ -2,7 +2,9 @@
 //! Tessera modules preloaded: what the tools that run SQL against Tessera
 //! share (tessera-tpch, tessera-crosscheck). The build is the one
 //! `PG_CONFIG` names; the cluster is a data directory under the tool's run
-//! directory, created, configured, started and stopped by the tool. The
+//! directory, created, configured, started and stopped by the tool. Or
+//! the tool attaches to a server that runs already, such as a cluster of
+//! Greengage, and works in a database of its own there. The
 //! tools that run a benchmark's queries share the comparison of their
 //! answers ([`compare`]) and what a run records about itself ([`run`]);
 //! the tools that compare two revisions (tessera-bench, tessera-ab) share
@@ -22,6 +24,9 @@ use anyhow::{Context, Result, bail, ensure};
 pub mod compare;
 pub mod run;
 pub mod snapshot;
+
+/// The loadable modules of Tessera.
+const TESSERA_MODULES: [&str; 3] = ["tessera", "tessera_nodes", "tessera_kernels"];
 
 /// A PostgreSQL build, as its `pg_config` describes it.
 #[derive(Debug, Clone)]
@@ -97,12 +102,44 @@ impl Pg {
         }
     }
 
+    /// The file of the loadable module `name`: with the platform's suffix,
+    /// or with `.so`, which a build of Greengage gives its modules on
+    /// macOS too.
+    pub fn module(&self, name: &str) -> PathBuf {
+        let path = self.pkglibdir.join(format!("{name}{}", Pg::dlsuffix()));
+        let so = self.pkglibdir.join(format!("{name}.so"));
+        if !path.exists() && so.exists() {
+            so
+        } else {
+            path
+        }
+    }
+
+    /// The build a running server was made from, as its view `pg_config`
+    /// gives it: a superuser's.
+    pub fn of_server(client: &mut postgres::Client) -> Result<Pg> {
+        let mut setting = |name: &str| -> Result<String> {
+            client
+                .query_one("SELECT setting FROM pg_config WHERE name = $1", &[&name])
+                .map(|row| row.get(0))
+                .with_context(|| format!("cannot read {name} of the server's pg_config"))
+        };
+        let bindir = PathBuf::from(setting("BINDIR")?);
+        Ok(Pg {
+            pg_config: bindir.join("pg_config"),
+            pkglibdir: setting("PKGLIBDIR")?.into(),
+            sharedir: setting("SHAREDIR")?.into(),
+            version: setting("VERSION")?,
+            bindir,
+        })
+    }
+
     /// The installed files of Tessera and the server, whose hashes say
     /// which build a run measured.
     pub fn binaries(&self) -> Vec<PathBuf> {
-        let mut files: Vec<PathBuf> = ["tessera", "tessera_nodes", "tessera_kernels"]
+        let mut files: Vec<PathBuf> = TESSERA_MODULES
             .iter()
-            .map(|name| self.pkglibdir.join(format!("{name}{}", Pg::dlsuffix())))
+            .map(|name| self.module(name))
             .collect();
         files.push(self.pkglibdir.join("libtessera_runtime.a"));
         files.push(self.bin("postgres"));
@@ -405,12 +442,15 @@ pub struct ClusterSpec {
     pub stop_hint: String,
 }
 
-/// A cluster of a tool's own.
+/// A cluster of a tool's own, or a server it attached to.
 pub struct Cluster {
     pub pg: Pg,
     pub data: PathBuf,
     pub log: PathBuf,
     pub spec: ClusterSpec,
+    /// Whether the server is one that ran before the tool and is not its
+    /// own: the tool neither configures, starts nor stops it.
+    pub attached: bool,
 }
 
 impl Cluster {
@@ -420,7 +460,34 @@ impl Cluster {
             data: runs.join(format!("pgdata-{}", spec.name)),
             log: runs.join(format!("{}-server.log", spec.name)),
             spec,
+            attached: false,
         }
+    }
+
+    /// The server that runs on the spec's port and socket, whose build is
+    /// the one it was made from, not `PG_CONFIG`'s. Its settings stay its
+    /// own: the spec's `conf`, `initdb_args` and `stop_hint` are not used.
+    pub fn attach(spec: ClusterSpec) -> Result<Cluster> {
+        let mut cluster = Cluster {
+            pg: Pg {
+                pg_config: PathBuf::new(),
+                bindir: PathBuf::new(),
+                pkglibdir: PathBuf::new(),
+                sharedir: PathBuf::new(),
+                version: String::new(),
+            },
+            data: PathBuf::new(),
+            log: PathBuf::new(),
+            spec,
+            attached: true,
+        };
+        let mut client = cluster.connect_to("postgres")?;
+        cluster.pg = Pg::of_server(&mut client)?;
+        cluster.data = client
+            .query_one("SELECT current_setting('data_directory')", &[])?
+            .get::<_, String>(0)
+            .into();
+        Ok(cluster)
     }
 
     fn exists(&self) -> bool {
@@ -429,6 +496,9 @@ impl Cluster {
 
     /// Whether the server of this data directory runs.
     pub fn running(&self) -> Result<bool> {
+        if self.attached {
+            return Ok(true);
+        }
         if !self.exists() {
             return Ok(false);
         }
@@ -446,8 +516,14 @@ impl Cluster {
     /// starts it, or restarts it when it runs: the postmaster holds the
     /// modules it loaded, and every backend is forked from it, so a run
     /// measures the modules installed last only after a restart. Returns
-    /// whether the server ran before.
+    /// whether the server ran before. A server attached to is not
+    /// restarted: it must have loaded the Tessera installed last.
     pub fn start(&self) -> Result<bool> {
+        if self.attached {
+            self.check_fresh()?;
+            self.create_database()?;
+            return Ok(true);
+        }
         if !self.exists() {
             self.initdb()?;
         }
@@ -484,6 +560,12 @@ impl Cluster {
 
     /// Stops the server if it runs; the data stays.
     pub fn stop(&self) -> Result<bool> {
+        if self.attached {
+            bail!(
+                "the server on port {} is not the tool's: stop it as it was started",
+                self.spec.port
+            );
+        }
         if !self.running()? {
             return Ok(false);
         }
@@ -562,11 +644,47 @@ impl Cluster {
     fn create_database(&self) -> Result<()> {
         let mut admin = self.connect_to("postgres")?;
         let database = &self.spec.database;
-        let exists = admin
-            .query_opt("SELECT 1 FROM pg_database WHERE datname = $1", &[database])?
-            .is_some();
-        if !exists {
-            admin.batch_execute(&format!("CREATE DATABASE {database}"))?;
+        // PostgreSQL 15 gave a database a provider of its locale, which
+        // template0 passes on: ICU's would not order by bytes.
+        let libc = admin
+            .query_one(
+                "SELECT current_setting('server_version_num')::int >= 150000",
+                &[],
+            )?
+            .get::<_, bool>(0);
+        let provider = if libc { "datlocprovider = 'c'" } else { "true" };
+        let owner: Option<(Option<String>, bool)> = admin
+            .query_opt(
+                &format!(
+                    "SELECT shobj_description(oid, 'pg_database'),
+                            datcollate = 'C' AND datctype = 'C' AND {provider}
+                       FROM pg_database WHERE datname = $1"
+                ),
+                &[database],
+            )?
+            .map(|row| (row.get(0), row.get(1)));
+        let mark = &self.spec.application;
+        match owner {
+            // On a server of its own the tool's database takes the
+            // cluster's locale, C; on one attached to, it asks for C and
+            // marks the database as its own, so that it never loads into
+            // or drops the tables of someone else's.
+            None if self.attached => {
+                admin.batch_execute(&format!(
+                    "CREATE DATABASE {database} TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'{}",
+                    if libc { " LOCALE_PROVIDER libc" } else { "" }
+                ))?;
+                admin.batch_execute(&format!("COMMENT ON DATABASE {database} IS '{mark}'"))?;
+            }
+            None => admin.batch_execute(&format!("CREATE DATABASE {database}"))?,
+            Some((comment, c)) if self.attached && (comment.as_deref() != Some(mark) || !c) => {
+                bail!(
+                    "the database {database} on port {} is not one {mark} made in the C locale: \
+                     drop or rename it",
+                    self.spec.port
+                )
+            }
+            Some(_) => {}
         }
         let mut client = self.connect()?;
         for extension in &self.spec.extensions {
@@ -574,6 +692,90 @@ impl Cluster {
         }
         Ok(())
     }
+}
+
+impl Cluster {
+    /// Fails unless the server attached to preloads Tessera's modules and
+    /// every one of its postmasters, the coordinator and the primary
+    /// segments of Greengage, started after the modules were installed:
+    /// it runs a build older than the installed one otherwise. A
+    /// postmaster whose `postmaster.pid` the tool cannot read, as on
+    /// another host, is not checked.
+    fn check_fresh(&self) -> Result<()> {
+        let mut client = self.connect_to("postgres")?;
+        let preload: String = client
+            .query_one("SELECT current_setting('shared_preload_libraries')", &[])?
+            .get(0);
+        let preloaded: Vec<&str> = preload
+            .split(',')
+            .map(|name| {
+                let name = name.trim().trim_matches('"');
+                name.strip_prefix("$libdir/").unwrap_or(name)
+            })
+            .collect();
+        for module in TESSERA_MODULES {
+            ensure!(
+                preloaded.contains(&module),
+                "the server on port {} does not preload {module} \
+                 (shared_preload_libraries = '{preload}')",
+                self.spec.port
+            );
+        }
+        let directories: Vec<String> = if client
+            .query_one(
+                "SELECT to_regclass('gp_segment_configuration') IS NOT NULL",
+                &[],
+            )?
+            .get(0)
+        {
+            client
+                .query(
+                    "SELECT datadir FROM gp_segment_configuration WHERE role = 'p' ORDER BY content",
+                    &[],
+                )?
+                .into_iter()
+                .map(|row| row.get(0))
+                .collect()
+        } else {
+            vec![self.data.display().to_string()]
+        };
+        let installed = TESSERA_MODULES
+            .iter()
+            .filter_map(|name| fs::metadata(self.pg.module(name)).ok()?.modified().ok())
+            .max()
+            .context("no module of Tessera installed")?;
+        for directory in directories {
+            let pid = Path::new(&directory).join("postmaster.pid");
+            let Some(started) = fs::read_to_string(&pid)
+                .ok()
+                .and_then(|text| started(&text))
+            else {
+                eprintln!("warning: cannot read {}; not checked", pid.display());
+                continue;
+            };
+            ensure!(
+                !stale(installed, started),
+                "the postmaster of {directory} started before Tessera was installed: \
+                 restart the server (gpstop -ar, pg_ctl restart)"
+            );
+        }
+        Ok(())
+    }
+}
+
+/// When a postmaster started, from the third line of its `postmaster.pid`:
+/// seconds since the epoch.
+fn started(pid_file: &str) -> Option<std::time::SystemTime> {
+    let seconds: u64 = pid_file.lines().nth(2)?.trim().parse().ok()?;
+    Some(std::time::UNIX_EPOCH + Duration::from_secs(seconds))
+}
+
+/// Whether a postmaster may have started before the modules were
+/// installed. The pid file keeps the second the postmaster started in,
+/// so an install within that second counts as later: a restart takes
+/// longer than the rest of the second. Both are times of the local clock.
+fn stale(installed: std::time::SystemTime, started: std::time::SystemTime) -> bool {
+    installed >= started
 }
 
 /// An error as `SQLSTATE: message`, or the client's own description.
@@ -788,6 +990,23 @@ mod tests {
         assert_eq!(pg("PostgreSQL 20devel").major(), "20");
         assert_eq!(pg("PostgreSQL 19.1").major(), "19");
         assert_eq!(pg("PostgreSQL 19beta2").major(), "19");
+    }
+
+    #[test]
+    fn a_postmaster_started_before_the_install_is_stale() {
+        let pid = "4242\n/data/qddir\n1796898067\n7400\n/tmp\n*\n  7400001    196608\nready\n";
+        let started = started(pid).unwrap();
+        assert_eq!(
+            started.duration_since(std::time::UNIX_EPOCH).unwrap(),
+            Duration::from_secs(1796898067)
+        );
+        assert!(stale(started + Duration::from_secs(5), started));
+        // The pid file keeps whole seconds: an install within the second
+        // the server started in may have come after the start.
+        assert!(stale(started + Duration::from_millis(900), started));
+        assert!(!stale(started - Duration::from_millis(1), started));
+        assert!(!stale(started - Duration::from_secs(60), started));
+        assert!(super::started("4242\n/data\n").is_none());
     }
 
     #[test]

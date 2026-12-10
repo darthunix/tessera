@@ -377,8 +377,9 @@ fn copy_all(cluster: &Cluster, sf: f64) -> Result<BTreeMap<Table, i64>> {
     })
 }
 
-/// Creates the indexes of the variant, or drops every index that is not a
-/// primary key; either is a no-op when the database already has it.
+/// Creates the indexes of the variant, or drops every index of the tables
+/// of TPC-H that is not a primary key; either is a no-op when the database
+/// already has it.
 fn apply_schema(client: &mut postgres::Client, root: &Path, schema: Schema) -> Result<()> {
     match schema {
         Schema::Indexed => {
@@ -393,8 +394,9 @@ fn apply_schema(client: &mut postgres::Client, root: &Path, schema: Schema) -> R
                 .query(
                     "SELECT i.indexrelid::regclass::text
                        FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
-                      WHERE NOT i.indisprimary AND c.relnamespace = 'public'::regnamespace",
-                    &[],
+                      WHERE NOT i.indisprimary AND c.relnamespace = 'public'::regnamespace
+                        AND c.relname = ANY($1)",
+                    &[&Table::ALL.map(Table::name).to_vec()],
                 )?
                 .into_iter()
                 .map(|row| row.get(0))
