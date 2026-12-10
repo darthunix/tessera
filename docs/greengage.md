@@ -108,7 +108,9 @@ suites recreate the database `contrib_regression`, create the extension
   and those the core's Partition Selector prunes; a spill; rows written
   by another column; rows deleted and updated through the join, the
   key of distribution too, each sent back to its segment; a catalog's
-  rows joined.
+  rows joined; Greengage's semi join as an inner join under the core's
+  Unique by a row's id, the id carried from TessHeapScan, TessFilter and
+  TessHashJoin, a replicated side, a Unique by sort, spilled.
 - `sort_limit`: rows in the same order with Tessera on and off: TessSort
   on each segment under the Gather Motion that merges them, keys of
   every kind, both directions and places of NULL; the preliminary limit

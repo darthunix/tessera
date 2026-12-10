@@ -269,6 +269,32 @@ SET temp_file_limit = 0;
 RESET temp_file_limit;
 RESET statement_mem;
 
+-- A semi join the core plans as an inner join, whose pairs its Unique
+-- above dedupes by the id of a row of the side it sends to every segment
+-- (JOIN_DEDUP_SEMI_REVERSE): the join carries the id its inner side
+-- computed, TessHeapScan, TessFilter or TessHashJoin, through two pairs
+-- a row of jbig; a replicated side sent from one segment; a Unique by
+-- sort; the join spilled past a statement_mem of 3 MB.
+SELECT tess_same_rows('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)');
+SELECT line FROM tess_plan('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)', run => true) ORDER BY n;
+SELECT tess_same_rows('SELECT * FROM js WHERE b < 30 AND a IN (SELECT a FROM jbig)');
+SELECT tess_same_rows('SELECT s.a, r.t FROM js s JOIN jrep r ON s.b = r.b WHERE s.a IN (SELECT a FROM jbig)');
+SELECT line FROM tess_plan('SELECT s.a, r.t FROM js s JOIN jrep r ON s.b = r.b WHERE s.a IN (SELECT a FROM jbig)') ORDER BY n;
+SELECT tess_same_rows('SELECT * FROM jrep WHERE a IN (SELECT a FROM jbig)');
+SELECT line FROM tess_plan('SELECT * FROM jrep WHERE a IN (SELECT a FROM jbig)') ORDER BY n;
+SET enable_hashagg = off;
+SELECT tess_same_rows('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)');
+SELECT line FROM tess_plan('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)') ORDER BY n;
+RESET enable_hashagg;
+SET statement_mem = '3MB';
+SELECT tess_same_rows('SELECT k, v FROM jo WHERE a IN (SELECT a FROM jbig)');
+SELECT line FROM tess_plan('SELECT k, v FROM jo WHERE a IN (SELECT a FROM jbig)') ORDER BY n;
+SET tessera.enable = on;
+SET temp_file_limit = 0;
+SELECT count(*), sum(v) FROM jo WHERE a IN (SELECT a FROM jbig);
+RESET temp_file_limit;
+RESET statement_mem;
+
 -- Rows written to a table distributed by a column of the inner side:
 -- each lands where the core's own plan puts it.
 SET tessera.enable = off;

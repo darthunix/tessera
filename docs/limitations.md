@@ -145,7 +145,8 @@ and `w` everywhere.
 ## Joins
 
 - `TessHashJoin` takes the hash joins: inner, left, right, full, semi,
-  anti and right anti. A join without a hash-joinable equality clause
+  anti and right anti, and on Greengage the semi join done as an inner
+  join under a `Unique` by a row's id, which stays the core's. A join without a hash-joinable equality clause
   stays a core nested loop or merge join, as does any join with
   `enable_hashjoin` off.
 - **Right semi joins**, which the core chooses when hashing a semi

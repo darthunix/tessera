@@ -359,6 +359,35 @@ find_keys(PlannerInfo *root, RelOptInfo *joinrel, List *restrictlist,
 }
 
 /*
+ * Greengage's semi join done as an inner join, whose pairs the core's
+ * Unique above dedupes by the id of the row of one side, which a
+ * projection under that side computes (create_unique_rowid_path): the
+ * node joins as INNER and carries the id as a column of the side. The
+ * id is the inner side's, a column of the payload, in the REVERSE form.
+ */
+static bool
+dedup_join(JoinType jointype)
+{
+#if TESS_MPP
+	return jointype == JOIN_DEDUP_SEMI || jointype == JOIN_DEDUP_SEMI_REVERSE;
+#else
+	(void) jointype;
+	return false;
+#endif
+}
+
+static bool
+dedup_inner_id(JoinType jointype)
+{
+#if TESS_MPP
+	return jointype == JOIN_DEDUP_SEMI_REVERSE;
+#else
+	(void) jointype;
+	return false;
+#endif
+}
+
+/*
  * The join's target is plain columns, which the node passes through or
  * keeps in the payload, and the inner ones fit there. The count is the
  * inner columns of the target and the inner key.
@@ -855,16 +884,25 @@ with_key_targets(PlannerInfo *root, Path *child, List *keys)
  * many combinations of their rows, as the core counts them for its right
  * anti join (approx_tuple_count, which it does not export).
  */
-#if TESS_PG_MAJOR >= 16
+#if TESS_PG_MAJOR >= 16 || TESS_MPP
 static double
 inner_pairs(PlannerInfo *root, Relids outer, Relids inner, List *clauses, double tuples)
 {
 	SpecialJoinInfo sjinfo;
 	Selectivity selectivity = 1.0;
 
+#if TESS_PG_MAJOR >= 16
 	init_dummy_sjinfo(&sjinfo, outer, inner);
+#else
+	/* What init_dummy_sjinfo makes, before PostgreSQL 16 had it. */
+	memset(&sjinfo, 0, sizeof(sjinfo));
+	sjinfo.type = T_SpecialJoinInfo;
+	sjinfo.min_lefthand = sjinfo.syn_lefthand = outer;
+	sjinfo.min_righthand = sjinfo.syn_righthand = inner;
+	sjinfo.jointype = JOIN_INNER;
+#endif
 	foreach_node(RestrictInfo, rinfo, clauses)
-		selectivity *= clause_selectivity(root, (Node *) rinfo, 0, JOIN_INNER, &sjinfo);
+		selectivity *= tess_clause_selectivity(root, (Node *) rinfo, 0, JOIN_INNER, &sjinfo);
 	return clamp_row_est(tuples * selectivity);
 }
 #endif
@@ -962,6 +1000,8 @@ join_cost(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *innerrel, JoinType
 	Cost		probe;
 
 	kept_columns(joinrel, innerrel, keys, &ints, &texts, &hashed);
+	if (dedup_inner_id(jointype))
+		ints++;
 	/* Records a key: a compact batch of the pairs when there are several. */
 	if (!inner_unique && keys->inner != NIL)
 	{
@@ -987,6 +1027,16 @@ join_cost(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *innerrel, JoinType
 			matched = Min(rows, probe_rows);
 			pairs = rows;
 			break;
+#if TESS_MPP
+		case JOIN_DEDUP_SEMI:
+		case JOIN_DEDUP_SEMI_REVERSE:
+			/* An inner join's pairs, before the Unique above dedupes them. */
+			pairs = inner_pairs(root, outer->parent->relids, innerrel->relids,
+								keys->rinfos, probe_rows * table_rows);
+			rows = pairs;
+			matched = compact ? pairs / per_key : pairs;
+			break;
+#endif
 #if TESS_PG_MAJOR >= 16
 		case JOIN_RIGHT_ANTI:
 			/*
@@ -2212,12 +2262,14 @@ core_selects_partitions(JoinType jointype, Path *outer, Path *inner, List *restr
 }
 #endif
 
-static CustomPath *
+static Path *
 make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 			   JoinPathExtraData *extra, const JoinKeys *keys,
 			   Path *outer_path, Path *inner_path, bool shared, Relids leaves,
 			   const JoinLookup *lookup)
 {
+	/* The type of the pairs: a dedup join's are an inner join's. */
+	JoinType	asked = jointype;
 	List	   *data;
 	char	   *estimate = NULL;
 	TessPathConfig config = TESS_STRUCT_INITIALIZER(TessPathConfig);
@@ -2227,10 +2279,17 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 	Path	   *outer;
 	Path	   *inner;
 	Path	   *priced;
+	CustomPath *path;
+#if TESS_MPP
+	UniquePath *unique = NULL;
+#endif
 
 	/* A partial inner path's rows are one participant's share. */
 	double		inner_rows = shared ?
 		inner_path->rows * tess_parallel_divisor(inner_path) : inner_path->rows;
+
+	if (dedup_join(jointype))
+		jointype = JOIN_INNER;
 
 #if TESS_MPP
 	{
@@ -2249,11 +2308,23 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 		foreach_node(RestrictInfo, rinfo, keys->rinfos)
 			rinfo->outer_is_left = bms_is_subset(rinfo->left_relids,
 												 outer_path->parent->relids);
-		made = create_hashjoin_path(root, joinrel, jointype, jointype, &workspace,
+		made = create_hashjoin_path(root, joinrel, jointype, asked, &workspace,
 									extra, outer_path, inner_path, shared,
 									extra->restrictlist, NULL,
 									extra->redistribution_clauses, hashclauses);
-		if (made == NULL || !IsA(made, HashPath))
+		/*
+		 * A dedup join's: the core's Unique, over the Motion that brings a
+		 * row's pairs together, over the join, whose sides the node takes;
+		 * one side carries the row's id, which its projection computes.
+		 */
+		if (made != NULL && dedup_join(asked) && IsA(made, UniquePath))
+		{
+			unique = (UniquePath *) made;
+			made = unique->subpath;
+			if (IsA(made, CdbMotionPath))
+				made = ((CdbMotionPath *) made)->subpath;
+		}
+		if (made == NULL || !IsA(made, HashPath) || dedup_join(asked) != (unique != NULL))
 			return NULL;
 		template = (HashPath *) made;
 		if (contains_worktable(template->jpath.outerjoinpath) ||
@@ -2323,7 +2394,7 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 			return NULL;
 	}
 	else
-		join_cost(root, joinrel, inner_path->parent, jointype, extra->inner_unique, keys,
+		join_cost(root, joinrel, inner_path->parent, asked, extra->inner_unique, keys,
 				  outer, inner,
 				  outer_path->total_cost > 0 ? priced->total_cost / outer_path->total_cost : 1.0,
 				  shared, &template->jpath.path);
@@ -2346,10 +2417,11 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 	config.expressions = list_make5(keys->clauses, keys->outer, keys->inner,
 									keys->residual, keys->filters);
 	data = list_make5(keys->outer_kinds, keys->inner_kinds,
-					  list_make4_int(extra->inner_unique ? 1 : 0,
-									 (int) Min(inner_rows, (double) PG_INT32_MAX),
-									 (int) jointype,
-									 shared ? 1 : 0),
+					  lappend_int(list_make4_int(extra->inner_unique ? 1 : 0,
+												 (int) Min(inner_rows, (double) PG_INT32_MAX),
+												 (int) jointype,
+												 shared ? 1 : 0),
+								  dedup_join(asked) ? 1 : 0),
 					  keys->hashers, keys->collations);
 	/* Index join mode: the key looked up, the type of its arrays, the estimates. */
 	if (lookup != NULL)
@@ -2358,7 +2430,22 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 		data = lappend(data, makeString(estimate));
 	}
 	config.node_data = (Node *) data;
-	return tess_path_create(&config);
+	path = tess_path_create(&config);
+#if TESS_MPP
+	/*
+	 * The core's dedup over the node: it adds the row's id to the node's
+	 * target, which the copied template carries already, and places the
+	 * Motion and the Unique.
+	 */
+	if (unique != NULL)
+	{
+		path->path.pathtarget = joinrel->reltarget;
+		return (Path *) create_unique_rowid_path(root, joinrel, &path->path,
+												 inner_path->parent->relids,
+												 castNode(RowIdExpr, linitial(unique->uniq_exprs))->rowidexpr_id);
+	}
+#endif
+	return &path->path;
 }
 
 /*
@@ -2379,7 +2466,7 @@ add_partial_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *inner
 					   Path *outer_path, Path *inner_path, Relids leaves,
 					   const JoinLookup *lookup)
 {
-	CustomPath *path;
+	Path	   *path;
 
 	if (jointype == JOIN_INNER || jointype == JOIN_SEMI)
 	{
@@ -2391,29 +2478,28 @@ add_partial_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *inner
 	path = jointype == JOIN_RIGHT || jointype == JOIN_FULL || jointype == JOIN_RIGHT_ANTI ? NULL :
 		make_join_path(root, joinrel, jointype, extra, keys,
 					   outer_path, inner_path, false, leaves, NULL);
-	if (path != NULL && path->path.parallel_safe && path->path.parallel_workers > 0)
+	if (path != NULL && path->parallel_safe && path->parallel_workers > 0)
 	{
-		path->path.parallel_aware = true;
-		add_partial_path(joinrel, &path->path);
+		path->parallel_aware = true;
+		add_partial_path(joinrel, path);
 	}
 	/* An index join: each participant looks up the keys of its own batches. */
 	path = lookup == NULL ? NULL :
 		make_join_path(root, joinrel, jointype, extra, keys,
 					   outer_path, inner_path, false, NULL, lookup);
-	if (path != NULL && path->path.parallel_safe && path->path.parallel_workers > 0)
+	if (path != NULL && path->parallel_safe && path->parallel_workers > 0)
 	{
-		path->path.parallel_aware = true;
-		add_partial_path(joinrel, &path->path);
+		path->parallel_aware = true;
+		add_partial_path(joinrel, path);
 	}
 	if (!enable_parallel_hash || innerrel->partial_pathlist == NIL)
 		return;
 	path = make_join_path(root, joinrel, jointype, extra, keys,
 						  outer_path, linitial(innerrel->partial_pathlist), true, leaves, NULL);
-	if (path == NULL || !path->path.parallel_safe ||
-		path->path.parallel_workers <= 0)
+	if (path == NULL || !path->parallel_safe || path->parallel_workers <= 0)
 		return;
-	path->path.parallel_aware = true;
-	add_partial_path(joinrel, &path->path);
+	path->parallel_aware = true;
+	add_partial_path(joinrel, path);
 }
 #endif
 
@@ -2428,8 +2514,10 @@ add_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel,
 	int			ninner;
 	Path	   *outer_path = outerrel->cheapest_total_path;
 	Path	   *inner_path = innerrel->cheapest_total_path;
-	CustomPath *path;
+	Path	   *path;
 	Relids		leaves;
+	/* The type of the pairs: a dedup join's are an inner join's. */
+	JoinType	pairs = dedup_join(jointype) ? JOIN_INNER : jointype;
 
 	/*
 	 * Without PGS_HASHJOIN, or on PostgreSQL 18 without enable_hashjoin, the
@@ -2441,29 +2529,30 @@ add_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel,
 	 * others after the outer side, and RIGHT ANTI returns only those.
 	 */
 	if (!tess_enabled() ||
-		(jointype != JOIN_INNER && jointype != JOIN_SEMI &&
-		 jointype != JOIN_ANTI && jointype != JOIN_LEFT &&
-		 jointype != JOIN_RIGHT && jointype != JOIN_FULL &&
-		 jointype != JOIN_RIGHT_ANTI) ||
+		(pairs != JOIN_INNER && pairs != JOIN_SEMI &&
+		 pairs != JOIN_ANTI && pairs != JOIN_LEFT &&
+		 pairs != JOIN_RIGHT && pairs != JOIN_FULL &&
+		 pairs != JOIN_RIGHT_ANTI) ||
 #if PG_VERSION_NUM >= 190000
 		(extra->pgs_mask & PGS_HASHJOIN) == 0 ||
 #else
 		!enable_hashjoin ||
 #endif
 		!find_keys(root, joinrel, extra->restrictlist, outerrel, innerrel,
-				   jointype, &keys) ||
+				   pairs, &keys) ||
 		!target_supported(joinrel, innerrel, &keys, &ninner) ||
+		(dedup_inner_id(jointype) && ++ninner > JOIN_MAX_INNER_COLUMNS) ||
 		outer_path == NULL || inner_path == NULL ||
 		PATH_REQ_OUTER(outer_path) != NULL || PATH_REQ_OUTER(inner_path) != NULL ||
 		tess_runtime_kernels() == NULL)
 		return;
-	leaves = expected_leaves(root, outerrel, &keys, jointype);
+	leaves = expected_leaves(root, outerrel, &keys, pairs);
 	/*
 	 * An inner or semi join drops an outer row without a pair: over a
 	 * relation whose clauses all run row by row, TessFilter takes them
 	 * from the core scan, and the join's Bloom filter reaches them.
 	 */
-	if (jointype == JOIN_INNER || jointype == JOIN_SEMI)
+	if (pairs == JOIN_INNER || pairs == JOIN_SEMI)
 	{
 		Path	   *filtered = tess_filter_row_path(root, outerrel, outer_path);
 
@@ -2473,7 +2562,7 @@ add_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel,
 	path = make_join_path(root, joinrel, jointype, extra, &keys,
 						  outer_path, inner_path, false, leaves, NULL);
 	if (path != NULL)
-		add_path(joinrel, &path->path);
+		add_path(joinrel, path);
 	/*
 	 * An index join: INNER, LEFT, SEMI and ANTI, each outer batch's keys
 	 * looked up in an index of the inner table, which builds the batch's
@@ -2487,7 +2576,7 @@ add_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel,
 		make_join_path(root, joinrel, jointype, extra, &keys,
 					   outer_path, inner_path, false, NULL, &lookup) : NULL;
 	if (path != NULL)
-		add_path(joinrel, &path->path);
+		add_path(joinrel, path);
 #if TESS_PARALLEL_QUERY
 
 	/*
@@ -2581,7 +2670,8 @@ scan_entry(List *scan, const Var *var)
 	{
 		Var		   *other = (Var *) entry->expr;
 
-		if (other->varno == var->varno && other->varattno == var->varattno)
+		if (IsA(other, Var) && other->varno == var->varno &&
+			other->varattno == var->varattno)
 			return other;
 	}
 	return NULL;
@@ -2868,6 +2958,34 @@ join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 								  child_column(side == 0 ? &outer : &inner, (Node *) var));
 		}
 	}
+#if TESS_MPP
+	/*
+	 * A row id a child computed (dedup_join): its column, carried with
+	 * each pair, as the core's setrefs reads an expression a child has. A
+	 * dedup join's side always computes it: computed over the pairs, every
+	 * pair would get an id of its own, and the Unique above would keep
+	 * them all. Another join computes the one no child has, for its rows.
+	 */
+	foreach_node(TargetEntry, target, tlist)
+	{
+		Expr	   *expr = target->expr;
+		int			side;
+
+		if (!IsA(expr, RowIdExpr) || tlist_member(expr, scan) != NULL)
+			continue;
+		side = tess_plan_child_column(&outer, expr) >= 0 ? 0 :
+			tess_plan_child_column(&inner, expr) >= 0 ? 1 : -1;
+		if (side < 0 && list_length(lthird(data)) > 4 && list_nth_int(lthird(data), 4) != 0)
+			elog(ERROR, "TessHashJoin found a row id that neither child computes");
+		if (side < 0)
+			continue;
+		scan = lappend(scan, makeTargetEntry((Expr *) copyObject(expr),
+											 list_length(scan) + 1, NULL, false));
+		sides = lappend_int(sides, side);
+		columns = lappend_int(columns,
+							  tess_plan_child_column(side == 0 ? &outer : &inner, expr));
+	}
+#endif
 	layout.ncolumns = list_length(scan);
 	layout.ntargets = list_length(scan);
 
