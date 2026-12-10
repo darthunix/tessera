@@ -764,21 +764,21 @@ SELECT tess_same_rows('SELECT k + 1, upper(t), n * 2, d - 1 FROM scan_co');
  27273 rows by TessFilter, TessPack
 (1 row)
 
-SELECT line FROM tess_plan('SELECT g, count(DISTINCT v), sum(n) FROM scan_co GROUP BY g', run => true) ORDER BY n;
-                                      line                                      
---------------------------------------------------------------------------------
+SELECT line FROM tess_plan('SELECT g, count(DISTINCT v), count(DISTINCT n), sum(n) FROM scan_co GROUP BY g', run => true) ORDER BY n;
+                                   line                                   
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Finalize HashAggregate
-         ->  Partial HashAggregate
+   ->  GroupAggregate
+         ->  Sort
+               Sort Key: g
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: g
-                     ->  Streaming Partial HashAggregate
-                           ->  Custom Scan (TessFilter) on scan_co
-                                 ->  Custom Scan (TessPack)
-                                       ->  Seq Scan on scan_co (never executed)
+                     ->  Custom Scan (TessFilter) on scan_co
+                           ->  Custom Scan (TessPack)
+                                 ->  Seq Scan on scan_co (never executed)
 (9 rows)
 
-SELECT tess_same_rows('SELECT g, count(DISTINCT v), sum(n) FROM scan_co GROUP BY g');
+SELECT tess_same_rows('SELECT g, count(DISTINCT v), count(DISTINCT n), sum(n) FROM scan_co GROUP BY g');
           tess_same_rows          
 ----------------------------------
  101 rows by TessFilter, TessPack
@@ -877,7 +877,7 @@ SELECT line FROM tess_plan('SELECT count(*) FROM scan_h WHERE v / (g - g) > 0') 
 (9 rows)
 
 SELECT count(*) FROM scan_h WHERE v / (g - g) > 0;
-ERROR:  division by zero  (seg2 slice1 127.0.0.1:7404 pid=91946)
+ERROR:  division by zero  (seg2 slice1 127.0.0.1:7404 pid=14498)
 SELECT count(*) FROM scan_h WHERE g < 3;
  count 
 -------
@@ -900,7 +900,7 @@ SELECT line FROM tess_plan('SELECT count(*) FROM scan_co WHERE k > 20000 AND v /
 (10 rows)
 
 SELECT count(*) FROM scan_co WHERE k > 20000 AND v / (g - g) > 0;
-ERROR:  division by zero  (seg0 slice1 127.0.0.1:7402 pid=91944)
+ERROR:  division by zero  (seg0 slice1 127.0.0.1:7402 pid=14496)
 SELECT count(*) FROM scan_co WHERE g < 3;
  count 
 -------

@@ -675,7 +675,7 @@ group_batch(TessAggState *state, TessBatch *batch)
 		{
 			value->generic->columns[0] = column;
 			/* A final stage's one column is the partial value. */
-			for (int arg = 1; arg < (state->finalize ? 1 : value->generic->nargs); arg++)
+			for (int arg = 1; arg < (value->merge ? 1 : value->generic->nargs); arg++)
 				computed_column(state, batch, value->computed + arg,
 								TESS_COLUMN_FOR_PROJECTION, false,
 								&value->generic->columns[arg]);
@@ -718,14 +718,15 @@ group_batch(TessAggState *state, TessBatch *batch)
 	 * index: the groups go into partitions, and the largest to disk; in
 	 * partial mode they go out instead (agg_group_drain).
 	 */
-	if (state->spill == NULL && (!state->partial || state->partial_spill) &&
+	if (state->spill == NULL && (!state->partial || state->complete || state->partial_spill) &&
 		!state->has_distinct && !state->row_spill)
 		agg_spill_check(state, false);
 	/*
 	 * Generic states past hash_mem: the table freezes, new groups' rows go
 	 * to disk; in partial mode the groups go out instead (agg_group_drain).
 	 */
-	if (state->row_spill && !state->partial && !state->has_distinct && !state->frozen)
+	if (state->row_spill && (!state->partial || state->complete) && !state->has_distinct &&
+		!state->frozen)
 	{
 		TessTableStats stats = TESS_STRUCT_INITIALIZER(TessTableStats);
 		TessRowsAction action;
@@ -1334,7 +1335,7 @@ agg_group_drain(TessAggState *state)
 		 * disk from now on, and out once the input is done, still as
 		 * partials.
 		 */
-		if (state->partial && !state->partial_spill)
+		if (state->partial && !state->complete && !state->partial_spill)
 		{
 			TessGroupActionKind kind = agg_partial_check(state, groups_memory(state));
 

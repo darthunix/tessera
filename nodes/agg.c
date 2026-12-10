@@ -653,6 +653,7 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 	List	   *constants;
 	List	   *checks;
 	List	   *probes;
+	List	   *merged;
 	TessPlanReader *reader;
 	int			groups;
 	int			groups_kb;
@@ -683,6 +684,8 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 	state->partial = tess_plan_read_int(reader, "partial") != 0;
 	state->own_states = tess_plan_read_int(reader, "own_states") != 0;
 	state->finalize = tess_plan_read_int(reader, "finalize") != 0;
+	merged = tess_plan_read_int_list(reader, "merged");
+	state->complete = tess_plan_read_int(reader, "complete") != 0;
 	groups_kb = tess_plan_read_int(reader, "groups_kb");
 	state->groups_bytes_estimate = (Size) Max(groups_kb, 0) * 1024;
 	state->floor_counts = tess_plan_read_int_list(reader, "floor_counts");
@@ -690,7 +693,8 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 	state->deduplicated = tess_plan_read_int(reader, "deduplicated") != 0;
 #endif
 	tess_plan_reader_finish(reader);
-	if (state->finalize && (state->partial || state->setop >= 0))
+	if ((state->finalize && state->setop >= 0) ||
+		(state->partial && state->finalize && !state->complete))
 		elog(ERROR, "TessAgg received a foreign plan");
 	if (state->own_states && !state->partial && !(state->finalize && keys == NIL))
 		elog(ERROR, "TessAgg received a foreign plan");
@@ -704,6 +708,7 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 		(state->nkeys == 0 && arguments == NIL) ||
 		list_length(filters) != list_length(arguments) ||
 		list_length(more) != list_length(arguments) ||
+		list_length(merged) != list_length(arguments) ||
 		list_length(eqops) != state->nkeys ||
 		list_length(derived) % AGG_DERIVED_STATES != 0 ||
 		list_length(constants) != list_length(derived) / AGG_DERIVED_STATES * AGG_DERIVED_CONSTANTS)
@@ -790,13 +795,16 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 		value->filter = -1;
 		value->distinct_bytes_column = -1;
 		value->check = -1;
+		value->merge = list_nth_int(merged, index - 1) != 0;
+		if (value->merge && !state->finalize)
+			elog(ERROR, "TessAgg received a foreign plan");
 		if (!batch_aggregate(agg))
 		{
 			if (!generic_supported(agg))
 				elog(ERROR, "TessAgg has no implementation of %s",
 					 format_procedure(agg->aggfnoid));
 			value->kind = AGG_GENERIC;
-			value->generic = agg_generic_init(state, agg);
+			value->generic = agg_generic_init(state, agg, value->merge);
 			if (state->nkeys > 0 && state->generic_output == NULL)
 			{
 				state->has_generic = true;
@@ -812,16 +820,16 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 		 * (TessTableSumInput), a numeric extreme's the numeric, any other
 		 * generic one's the core's, which its combine function takes.
 		 */
-		if (state->finalize && distinct_matters(agg) && !state->deduplicated)
+		if (value->merge && distinct_matters(agg) && !state->deduplicated)
 			elog(ERROR, "TessAgg received a foreign plan");
 		switch (value->kind)
 		{
 			case AGG_COUNT:
-				value->accumulate = state->finalize ? TESS_TABLE_SUM_INT8 :
+				value->accumulate = value->merge ? TESS_TABLE_SUM_INT8 :
 					agg->args == NIL ? TESS_TABLE_COUNT_ROWS : TESS_TABLE_COUNT;
 				break;
 			case AGG_SUM:
-				value->accumulate = state->finalize ? TESS_TABLE_SUM_INT8 :
+				value->accumulate = value->merge ? TESS_TABLE_SUM_INT8 :
 					TESS_TABLE_SUM_INT4;
 				break;
 			case AGG_MIN:
@@ -835,7 +843,7 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 			case AGG_GENERIC:
 				break;
 		}
-		if (agg->args != NIL || state->finalize)
+		if (agg->args != NIL || value->merge)
 		{
 			Node	   *argument = list_nth(arguments, index - 1);
 			List	   *vars = pull_var_clause(argument, 0);
@@ -1341,7 +1349,7 @@ accumulate(TessAggState *state, AggValue *value, TessBatch *batch, int nrows)
 	 * participant without rows gives a count of 0 and NULL otherwise), not
 	 * the rows a batch function would count.
 	 */
-	if (state->finalize)
+	if (value->merge)
 	{
 #ifdef HAVE_INT128
 		if (value->kind == AGG_GENERIC && value->generic->fast != FAST_NONE)
@@ -1827,7 +1835,8 @@ agg_explain(CustomScanState *css, List *ancestors, ExplainState *es)
 								state->setop == SETOPCMD_EXCEPT ? "Except" : "Except All", es);
 	}
 	if (state->partial || state->finalize)
-		ExplainPropertyText("Partial Mode", state->partial ? "Partial" : "Finalize", es);
+		ExplainPropertyText("Partial Mode", !state->finalize ? "Partial" :
+							!state->partial ? "Finalize" : "Intermediate", es);
 	/* The aggregates derived from states kept for several (agg_derive). */
 	if (es->verbose && state->nderived > 0)
 		ExplainPropertyInteger("Folded Aggregates", NULL, state->nderived, es);

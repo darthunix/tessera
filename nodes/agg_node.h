@@ -60,6 +60,8 @@ typedef struct GenericAgg
 	FmgrInfo	combinefn;
 	FmgrInfo	deserialfn;
 	bool		has_deserial;
+	/* The partial values merge (AggValue's merge). */
+	bool		merge;
 	FunctionCallInfo combine_call;
 	FunctionCallInfo deserial_call;
 	int			final_nargs;
@@ -204,6 +206,8 @@ struct AggValue
 	bool		distinct_by_bytes;
 	TessBytesColumn distinct_bytes;
 	GenericAgg *generic;
+	/* The argument is a partial value, which merges (TessAggState's finalize). */
+	bool		merge;
 	/*
 	 * The check of errors of the forms folded over its argument e, whose
 	 * values the check takes from its column (AggCheck), or -1.
@@ -376,7 +380,7 @@ extern void agg_group_drain(TessAggState *state);
 extern TessBatch *agg_next_groups(TessAggState *state);
 
 /* Generic aggregates and their fast path (agg_generic.c). */
-extern GenericAgg *agg_generic_init(TessAggState *state, Aggref *agg);
+extern GenericAgg *agg_generic_init(TessAggState *state, Aggref *agg, bool merge);
 extern void agg_generic_reset(TessAggState *state, GenericAgg *generic);
 extern void agg_generic_combine(TessAggState *state, GenericAgg *generic,
 								Datum value, bool isnull);

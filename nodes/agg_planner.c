@@ -62,6 +62,24 @@
  * family's Agg.
  */
 #define AGG_PATH_DEDUPLICATED 0x10
+/*
+ * Greengage's stages of a DISTINCT aggregate beside others
+ * (add_mixed_dqa_path): the groups go up only when the input is done, as
+ * a final grouping's, none early, since no stage above drops a group's
+ * duplicates; and, in the final stage, the DISTINCT aggregate reads its
+ * argument without duplicates while the others merge their partial
+ * values (AGGSPLIT_DQAWITHAGG).
+ */
+#define AGG_PATH_COMPLETE 0x20
+#define AGG_PATH_DQAWITHAGG 0x40
+
+/* Whether an aggregate of a node of those flags reads its partial value, which merges. */
+static bool
+merged_state(const Aggref *agg, int flags)
+{
+	return (flags & AGG_PATH_FINALIZE) != 0 &&
+		!((flags & AGG_PATH_DQAWITHAGG) != 0 && agg->aggdistinct != NIL);
+}
 
 /*
  * A grouping whose DISTINCT pairs do not fit hash_mem by the planner's
@@ -461,24 +479,33 @@ unavailable(Node *node, List *exprs)
 	return expression_tree_walker(node, unavailable, exprs);
 }
 
+static bool arguments_available(const List *tlist, const Path *child);
+
 /*
  * Above a gather: whether the child's target gives the keys and each
- * aggregate's partial value, which the node merges.
+ * aggregate's partial value, which the node merges, or, of an aggregate
+ * that does not merge (merged_state), what its argument reads.
  */
 static bool
-partials_available(const List *tlist, const Path *child, bool deduplicated)
+partials_available(const List *tlist, const Path *child, int flags)
 {
 	foreach_ptr(TargetEntry, entry, tlist)
 	{
 		Node	   *expr = (Node *) entry->expr;
 
+		if (IsA(expr, Aggref) && !merged_state((Aggref *) expr, flags))
+		{
+			if (!arguments_available(list_make1(entry), child))
+				return false;
+			continue;
+		}
 		if (IsA(expr, Aggref))
 		{
 			Aggref	   *partial = copyObject((Aggref *) expr);
 
 			mark_partial_aggref(partial, AGGSPLIT_INITIAL_SERIAL);
 			/* Over input without duplicates the family's partial has no DISTINCT. */
-			if (deduplicated)
+			if (flags & AGG_PATH_DEDUPLICATED)
 				partial->aggdistinct = NIL;
 			expr = (Node *) partial;
 		}
@@ -1852,7 +1879,7 @@ make_agg_path(PlannerInfo *root, const AggPath *agg, List *tlist, int nkeys, int
 	child = tess_batch_input_path(root, child);
 	if (child == NULL ||
 		!((flags & AGG_PATH_FINALIZE) ?
-		  partials_available(tlist, child, (flags & AGG_PATH_DEDUPLICATED) != 0) :
+		  partials_available(tlist, child, flags) :
 		  arguments_available(states, child)))
 		return NULL;
 	template = agg->path;
@@ -2861,6 +2888,199 @@ tess_dedup_stages(PlannerInfo *root, Path *path)
 }
 
 /*
+ * A stage's target of the node's own: its keys, with the core's
+ * references of grouping, then its aggregates; not the core's, which
+ * carries the ordinary aggregates' arguments too, neither keys nor
+ * aggregates, in the stages of a DISTINCT aggregate beside others.
+ */
+static PathTarget *
+stage_target(PlannerInfo *root, const PathTarget *core, List *tlist)
+{
+	PathTarget *target = create_empty_pathtarget();
+
+	foreach_node(TargetEntry, entry, tlist)
+	{
+		Index		ref = 0;
+
+		foreach_ptr(Expr, expr, core->exprs)
+		{
+			if (core->sortgrouprefs != NULL && equal(expr, entry->expr))
+			{
+				ref = core->sortgrouprefs[foreach_current_index(expr)];
+				break;
+			}
+		}
+		add_column_to_pathtarget(target, entry->expr, ref);
+	}
+	return set_pathtarget_cost_width(root, target);
+}
+
+/*
+ * The stages below Greengage's final one of a DISTINCT aggregate beside
+ * others, with the Motions between them, as TessAgg: grouped by the
+ * final keys and the DISTINCT aggregate's argument (keys), whose
+ * duplicates they drop, the others' partial values made from the input
+ * (AGGSPLIT_INITIAL_SERIAL), the lowest stage, or merged
+ * (AGGSPLIT_INTERMEDIATE). The core's streaming stage, under one that
+ * drops the duplicates again (merged above), may put groups out early,
+ * as a partial grouping does; any other goes up whole
+ * (AGG_PATH_COMPLETE), and a streaming one elsewhere is refused. The
+ * partial values of sum states go up in the node's own format, which
+ * the stages above read. The stages' aggregates are their own targets',
+ * the ordinary ones' partial aggregates; *stage_tlist the lowest one's.
+ * NULL where the node cannot take one.
+ */
+static Path *
+mixed_stages(PlannerInfo *root, Path *path, List *keys, bool merged_above,
+			 List **stage_tlist)
+{
+	AggPath    *stage = (AggPath *) path;
+	AggPath    *template;
+	CustomPath *built;
+	List	   *tlist;
+	Path	   *below;
+	int			flags;
+
+	if (IsA(path, CdbMotionPath))
+	{
+		CdbMotionPath *motion = (CdbMotionPath *) path;
+		CdbMotionPath *moved;
+
+		below = mixed_stages(root, motion->subpath, keys, merged_above, stage_tlist);
+		if (below == NULL)
+			return NULL;
+		moved = makeNode(CdbMotionPath);
+		*moved = *motion;
+		moved->subpath = below;
+		moved->path.pathtarget = below->pathtarget;
+		/* The node's groups come in no order: the Motion merges none. */
+		moved->path.pathkeys = NIL;
+		moved->path.startup_cost += below->startup_cost - motion->subpath->startup_cost;
+		moved->path.total_cost += below->total_cost - motion->subpath->total_cost;
+		return &moved->path;
+	}
+	if (!IsA(path, AggPath) || stage->qual != NIL || stage->groupClause == NIL ||
+		(stage->aggsplit != AGGSPLIT_INITIAL_SERIAL &&
+		 stage->aggsplit != AGGSPLIT_INTERMEDIATE) ||
+		(stage->streaming && (stage->aggsplit == AGGSPLIT_INTERMEDIATE || !merged_above)))
+		return NULL;
+	/* The keys once each: the core names the argument after every key. */
+	tlist = NIL;
+	foreach_ptr(Expr, key, agg_path_keys(stage))
+		tlist = list_append_unique(tlist, key);
+	if (list_length(tlist) != list_length(keys) || list_difference(tlist, keys) != NIL)
+		return NULL;
+	tlist = add_to_flat_tlist(NIL, keys);
+	foreach_ptr(Node, node, pull_var_clause((Node *) stage->path.pathtarget->exprs,
+										   PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
+	{
+		if (!IsA(node, Aggref))
+			continue;
+		if (!aggregate_supported((Aggref *) node) || ((Aggref *) node)->aggdistinct != NIL)
+			return NULL;
+		tlist = add_to_flat_tlist(tlist, list_make1(node));
+	}
+	if (list_length(tlist) == list_length(keys) ||
+		!states_fit(tlist, list_length(keys), false))
+		return NULL;
+	flags = AGG_PATH_PARTIAL | (stage->streaming ? 0 : AGG_PATH_COMPLETE) |
+		(sum_states_among(tlist) > 0 ? AGG_PATH_OWN_STATES : 0);
+	if (stage->aggsplit == AGGSPLIT_INTERMEDIATE)
+	{
+		below = mixed_stages(root, stage->subpath, keys, true, stage_tlist);
+		if (below == NULL)
+			return NULL;
+		flags |= AGG_PATH_FINALIZE;
+	}
+	else
+	{
+		below = stage->subpath;
+		*stage_tlist = tlist;
+	}
+	template = makeNode(AggPath);
+	*template = *stage;
+	template->subpath = below;
+	template->path.pathtarget = stage_target(root, stage->path.pathtarget, tlist);
+	built = make_agg_path(root, template, tlist, list_length(keys), flags, NULL);
+	return built != NULL ? &built->path : NULL;
+}
+
+/*
+ * Greengage's plans for one DISTINCT aggregate beside others
+ * (add_single_mixed_dqa_hash_agg_path of cdbgroupingpaths.c), each stage
+ * TessAgg in place of the core's: below, the stages of mixed_stages, by
+ * the keys and the argument; at the top, by the keys or none, the final
+ * stage, which merges the ordinary aggregates' partial values and
+ * computes the DISTINCT one over the argument, without DISTINCT, as its
+ * input has no duplicate of it within a group (AGGSPLIT_DQAWITHAGG). A
+ * FILTER of the DISTINCT aggregate, which the final stage would apply,
+ * leaves the query to the core; so does a sum or an average of numeric
+ * without groups, whose state the final plain stage would read in the
+ * format of a grouping's.
+ */
+static void
+add_mixed_dqa_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
+{
+	List	   *keys = top->groupClause != NIL ? agg_path_keys(top) : NIL;
+	List	   *tlist = keys != NIL ? add_to_flat_tlist(NIL, keys) : NIL;
+	List	   *stage_keys;
+	List	   *stage_tlist = NIL;
+	Aggref	   *distinct = NULL;
+	AggPath    *template;
+	CustomPath *built;
+	Path	   *below;
+
+	if ((top->groupClause != NIL && keys == NIL) ||
+		(keys != NIL) != (top->aggstrategy != AGG_PLAIN) ||
+		list_length(keys) > TESS_TABLE_MAX_KEYS ||
+		!collect_aggregates((Node *) top->path.pathtarget->exprs, keys, &tlist) ||
+		list_length(tlist) == list_length(keys) ||
+		!states_fit(tlist, list_length(keys), false))
+		return;
+	foreach_node(TargetEntry, entry, tlist)
+	{
+		Aggref	   *agg = (Aggref *) entry->expr;
+
+		if (!IsA(agg, Aggref) || agg->aggdistinct == NIL)
+			continue;
+		if (distinct != NULL || agg->aggfilter != NULL)
+			return;
+		distinct = agg;
+	}
+	if (distinct == NULL)
+		return;
+	stage_keys = list_append_unique(list_copy(keys), aggregate_argument(distinct));
+	if (list_length(stage_keys) > TESS_TABLE_MAX_KEYS)
+		return;
+	below = mixed_stages(root, top->subpath, stage_keys, false, &stage_tlist);
+	if (below == NULL)
+		return;
+	if (keys == NIL)
+	{
+		foreach_node(TargetEntry, entry, stage_tlist)
+		{
+			if (IsA(entry->expr, Aggref) &&
+				(((Aggref *) entry->expr)->aggfnoid == F_SUM_NUMERIC ||
+				 ((Aggref *) entry->expr)->aggfnoid == F_AVG_NUMERIC))
+				return;
+		}
+	}
+	/* The final stage over them: a plain one keeps the template's cost, so moved too. */
+	template = makeNode(AggPath);
+	*template = *top;
+	template->subpath = below;
+	template->path.startup_cost += below->startup_cost - top->subpath->startup_cost;
+	template->path.total_cost += below->total_cost - top->subpath->total_cost;
+	built = make_agg_path(root, template, tlist, list_length(keys),
+						  AGG_PATH_HAVING | AGG_PATH_FINALIZE | AGG_PATH_DEDUPLICATED |
+						  AGG_PATH_DQAWITHAGG |
+						  (keys == NIL && own_partials(stage_tlist) > 0 ?
+						   AGG_PATH_OWN_STATES : 0), NULL);
+	if (built != NULL)
+		add_path(grouped_rel, &built->path);
+}
+
+/*
  * The family's plans for one DISTINCT aggregate, each stage TessAgg in
  * place of the core's (cdbgroupingpaths.c): with groups, an Agg of the
  * aggregates over the argument without DISTINCT, over its dedup stages;
@@ -2933,6 +3153,8 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 				continue;
 			add_cdb_stage_path(root, grouped_rel, top, NIL, tlist, below, AGG_PATH_DEDUPLICATED);
 		}
+		else if (top->aggsplit == (AGGSPLIT_FINAL_DESERIAL | AGGSPLIT_DQAWITHAGG))
+			add_mixed_dqa_path(root, grouped_rel, top);
 	}
 }
 #endif
@@ -3405,6 +3627,7 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	List	   *filters = NIL;
 	List	   *keys = NIL;
 	List	   *params = NIL;
+	List	   *merged = NIL;
 	AggFold		fold;
 	List	   *path_data;
 	TessPlanWriter *writer;
@@ -3496,7 +3719,8 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		Expr	   *filter;
 
 		/* Above a gather: the aggregate's partial value, a column of the child. */
-		if (flags & AGG_PATH_FINALIZE)
+		merged = lappend_int(merged, merged_state(agg, flags));
+		if (merged_state(agg, flags))
 		{
 			Aggref	   *partial = copyObject(agg);
 
@@ -3556,6 +3780,8 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	tess_plan_write_int(writer, "partial", (flags & AGG_PATH_PARTIAL) != 0);
 	tess_plan_write_int(writer, "own_states", (flags & AGG_PATH_OWN_STATES) != 0);
 	tess_plan_write_int(writer, "finalize", (flags & AGG_PATH_FINALIZE) != 0);
+	tess_plan_write_int_list(writer, "merged", merged);
+	tess_plan_write_int(writer, "complete", (flags & AGG_PATH_COMPLETE) != 0);
 	tess_plan_write_int(writer, "groups_kb", list_nth_int(path_data, 4 + nkeys));
 	tess_plan_write_int_list(writer, "floor_counts",
 							 floor_counts(root, tlist, info.expressions, nkeys, setop, flags,

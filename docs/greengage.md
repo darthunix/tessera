@@ -95,7 +95,9 @@ suites recreate the database `contrib_regression`, create the extension
 - `agg`: aggregation in two stages, the partial values crossing the
   Motion, and in one on the segment of each group; the core's aggregates
   in two stages, whose states the final stage combines by the core's
-  functions, spilled too; DISTINCT, grouping sets, HAVING; no rows,
+  functions, spilled too; DISTINCT, alone and beside other aggregates
+  in Greengage's three stages, spilled with no pair put out twice;
+  grouping sets, HAVING; no rows,
   on every segment or on all but one, whose partial values merge with
   the empty ones of the others; spills in one stage and in two; rows
   written to tables by key, by another column and replicated, each on

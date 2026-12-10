@@ -101,6 +101,33 @@ SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
 
+-- One DISTINCT aggregate beside others: Greengage's stages by the keys
+-- and the argument, the ordinary aggregates' partial values made, sent
+-- by the keys and merged, then the final stage, which merges them and
+-- counts the argument without DISTINCT; aggregates of every format of
+-- partial value (int8, an array, the node's sum states, the core's
+-- states) and FILTER. With the input on the segment of each group, no
+-- Motion; with no group, the final stage over a Gather Motion, a sum of
+-- numeric left to the core; the argument sent before the stages; keys
+-- of two columns.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT s, count(DISTINCT g), sum(v), count(*), avg(k), max(t), sum(n), avg(m), min(m), count(h) FILTER (WHERE k % 3 = 0) FROM agg_t GROUP BY s) r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows('SELECT g, count(DISTINCT s), sum(v), count(*), avg(v) FROM agg_g GROUP BY g');
+SELECT line FROM tess_plan('SELECT g, count(DISTINCT s), sum(v), count(*), avg(v) FROM agg_g GROUP BY g') ORDER BY n;
+SELECT tess_same_rows('SELECT count(DISTINCT g), sum(v), count(*), max(t), avg(k), avg(v) FROM agg_t');
+SELECT line FROM tess_plan('SELECT count(DISTINCT g), sum(v), count(*), max(t), avg(k), avg(v) FROM agg_t') ORDER BY n;
+SELECT tess_same_rows('SELECT count(DISTINCT g), sum(n), count(*) FROM agg_t');
+SET gp_enable_agg_distinct_pruning = off;
+SELECT tess_same_rows('SELECT s, count(DISTINCT g), sum(v), count(*), avg(n) FROM agg_t GROUP BY s');
+SELECT line FROM tess_plan('SELECT s, count(DISTINCT g), sum(v), count(*), avg(n) FROM agg_t GROUP BY s') ORDER BY n;
+RESET gp_enable_agg_distinct_pruning;
+SELECT tess_same_rows('SELECT h, s, sum(DISTINCT g), count(*), sum(v) FROM agg_t GROUP BY h, s');
+SELECT tess_same_rows('SELECT h, count(DISTINCT t), count(*), sum(v) FROM agg_t GROUP BY h');
+
 -- Grouping sets and ROLLUP, which the core computes over Tessera's scan.
 \set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, h, GROUPING(g, h), count(*), sum(v) FROM agg_t GROUP BY ROLLUP (g, h)) r'
 SET tessera.enable = off;
@@ -192,6 +219,26 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+-- One DISTINCT aggregate beside others, 200000 pairs of key and argument:
+-- the stages above the Motion spill, none putting a pair out early,
+-- which the final stage would count twice: their rows, with a sum of
+-- numeric, or their groups, of words only; with the stages' argument
+-- sent before them too.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g % 7 AS h, count(DISTINCT g), count(*), sum(v), sum(n), max(k) FROM agg_spill GROUP BY g % 7) r'
+SELECT tess_same_rows(:'q');
+SET tessera.enable = on;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+SET gp_enable_agg_distinct_pruning = off;
+SELECT tess_same_rows(:'q');
+RESET gp_enable_agg_distinct_pruning;
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g % 7 AS h, count(DISTINCT g), count(*), max(k) FROM agg_spill GROUP BY g % 7) r'
+SELECT tess_same_rows(:'q');
+SET tessera.enable = on;
 SET temp_file_limit = 0;
 :q;
 RESET temp_file_limit;
