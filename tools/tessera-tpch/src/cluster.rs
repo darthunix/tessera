@@ -1,9 +1,12 @@
 //! The cluster of one scale factor: tessera-pgtool's cluster with the
 //! settings, the database and the contrib modules of TPC-H, a data
-//! directory per scale factor under `target/bench-runs/`.
+//! directory per scale factor under `target/bench-runs/`; or a server
+//! that runs already, attached to, with the tool's database in it.
 
 use std::ops::Deref;
 use std::path::Path;
+
+use anyhow::Result;
 
 pub use tessera_pgtool::{Pg, install_tessera};
 
@@ -25,27 +28,41 @@ pub struct Cluster {
 
 impl Cluster {
     pub fn new(pg: Pg, runs: &Path, scale: &Scale, settings: ServerSettings) -> Cluster {
-        let spec = tessera_pgtool::ClusterSpec {
-            name: format!("tpch-sf{scale}"),
-            database: DATABASE.into(),
-            application: "tessera-tpch".into(),
-            conf_name: "tessera-tpch.conf".into(),
-            conf: settings.conf(),
-            port: settings.port,
-            socket_dir: settings.socket_dir.clone(),
-            // The C locale: the answers of TPC-H sort strings by their
-            // bytes, and both modes compare them under one collation.
-            initdb_args: vec!["--no-locale".into()],
-            extensions: std::iter::once("tessera")
-                .chain(CONTRIB)
-                .map(String::from)
-                .collect(),
-            stop_hint: "cargo tpch stop --sf <its scale>".into(),
-        };
         Cluster {
-            cluster: tessera_pgtool::Cluster::new(pg, runs, spec),
+            cluster: tessera_pgtool::Cluster::new(pg, runs, spec(scale, &settings)),
             settings,
         }
+    }
+
+    /// The server on the settings' port, whose `shared_buffers` the
+    /// settings take.
+    pub fn attach(scale: &Scale, mut settings: ServerSettings) -> Result<Cluster> {
+        let cluster = tessera_pgtool::Cluster::attach(spec(scale, &settings))?;
+        settings.shared_buffers = cluster
+            .connect_to("postgres")?
+            .query_one("SELECT current_setting('shared_buffers')", &[])?
+            .get(0);
+        Ok(Cluster { cluster, settings })
+    }
+}
+
+fn spec(scale: &Scale, settings: &ServerSettings) -> tessera_pgtool::ClusterSpec {
+    tessera_pgtool::ClusterSpec {
+        name: format!("tpch-sf{scale}"),
+        database: DATABASE.into(),
+        application: "tessera-tpch".into(),
+        conf_name: "tessera-tpch.conf".into(),
+        conf: settings.conf(),
+        port: settings.port,
+        socket_dir: settings.socket_dir.clone(),
+        // The C locale: the answers of TPC-H sort strings by their
+        // bytes, and both modes compare them under one collation.
+        initdb_args: vec!["--no-locale".into()],
+        extensions: std::iter::once("tessera")
+            .chain(CONTRIB)
+            .map(String::from)
+            .collect(),
+        stop_hint: "cargo tpch stop --sf <its scale>".into(),
     }
 }
 
