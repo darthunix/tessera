@@ -87,7 +87,9 @@ suites recreate the database `contrib_regression`, create the extension
   text in every form of varlena; rows deleted and updated; rows
   through a Motion; an error on a segment; system columns; partitions
   pruned when planned, at the start of a generic plan and by an
-  InitPlan's value, and partitions whose columns lie in other orders.
+  InitPlan's value, and partitions whose columns lie in other orders;
+  `EXTRACT`, PostgreSQL 12's `date_part` of a float8, in the filter by
+  the kernels, every field to the last bit of the core's.
 - `agg`: aggregation in two stages, the partial values crossing the
   Motion, and in one on the segment of each group; the core's aggregates
   in two stages, whose states the final stage combines by the core's

@@ -241,7 +241,12 @@ timestamp's seconds and milliseconds with their fraction, anything else
 timestamp's julian and epoch) by the core's function a row, its NULL
 for an oscillating field of infinity kept; extract writes decimals
 (`TESS_FUNCTION_DECIMALS`) where the call asks, so `extract(second FROM
-ts) > 30` compares scaled integers. The calendar of these functions is
+ts) > 30` compares scaled integers. Before PostgreSQL 14 `EXTRACT` is
+`date_part(text, timestamp)` and `date_part(text, timestamptz)`, float8
+values (of a date an SQL function, inlined as the date's timestamp): the
+same fields by the kernels, made float8 as `date_part` makes them, the
+seconds and the milliseconds from the whole seconds and the microseconds
+past them, to the last bit of the core's. The calendar of these functions is
 the Rust kernels' (`tessera/calendar.h`, [kernels.md](kernels.md)), a
 batch a call, the core's Julian day routines to the integer; the
 constant unit names, the session's time zone and the rows the kernels
