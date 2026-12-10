@@ -95,6 +95,44 @@ the same table for pg_duckdb, with the conversions of ClickBench's
 files` or `\set files_array`. `queries.sql` is ClickBench's
 `postgresql/queries.sql` as it is.
 
+## A server that runs already, and Greengage
+
+`--attach PORT` works on the server that runs on that port, with its
+socket in `/tmp`, instead of a cluster of the tool's own, as
+`cargo tpch --attach` does (see `bench/tpch/README.md`): the tool takes
+the build the server was made from, installs nothing, neither starts
+nor stops the server, refuses one that runs an older build than the
+installed one, and works in the database `clickbench`, which it makes
+in the C locale and marks as its own. Counting with pg_pmu needs a
+cluster of the tool's own.
+
+`--storage heap|ao-row|ao-column` has Tessera on and off read the
+database's own table `tbl.hits` instead of the foreign table: the
+columns of `create.sql`, each value as the foreign table gives it, the
+times and dates converted by the option `unit`. The tool reads the
+files itself and copies their rows in, a `COPY` a file, then analyzes
+the table; a comment on it names the files, their sizes and times, the
+storage, `create.sql` and the loader's version, and any change of them
+loads it anew. A run under its deadline does not load: `setup` or
+`check` does. The mode `duckdb`, which reads the files, is left out, and
+on a server attached to only the extension `tessera` is made.
+
+A coordinator of Greengage, which the tool knows by its `version()`,
+has no wrapper of Parquet: there the table is `tbl.hits`, append-
+optimized by column unless `--storage` says otherwise, spread over the
+segments at random, with no index. Both modes plan with PostgreSQL's
+planner, `optimizer = off`; a query has `--statement-mem` on each
+segment, 1 GB by default, as `gp_resgroup_memory_query_fixed_mem` too;
+`gp_vmem_idle_resource_timeout = 0`; `--workers` must be 0; there is no
+mode `duckdb`. The tool warns when `autovacuum` is on.
+
+```sh
+source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree
+cargo clickbench setup --attach 7400 --files /data/clickbench
+cargo clickbench check --attach 7400 --files /data/clickbench
+cargo clickbench run --attach 7400 --mode on --files /data/clickbench
+```
+
 ## The check
 
 Tessera off is the reference. Tessera on must give its answer value for
