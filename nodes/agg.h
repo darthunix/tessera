@@ -233,9 +233,19 @@ typedef struct TessAggState
 	bool		own_states;
 	/*
 	 * Above a gather: each aggregate's argument is the participants'
-	 * partial values, which merge (counts and sums add as int8).
+	 * partial values, which merge (counts and sums add as int8); some
+	 * aggregates' only, the others reading their arguments (AggValue's
+	 * merge), in Greengage's final stage of a DISTINCT aggregate beside
+	 * others.
 	 */
 	bool		finalize;
+	/*
+	 * Partial values that go up only when the input is done: the groups
+	 * spill as a final grouping's, none put out early, since no stage above
+	 * merges the duplicates of a group (Greengage's stages of a DISTINCT
+	 * aggregate beside others, AGG_PATH_COMPLETE).
+	 */
+	bool		complete;
 	/*
 	 * An aggregate has DISTINCT: its pairs of group and argument live in a
 	 * table of their own, so the groups do not spill. With GROUP BY, the

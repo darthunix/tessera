@@ -110,7 +110,11 @@ and `w` everywhere.
   (`distinct_supported`), and for the extremes the node computes as its
   own, which ignore it (`distinct_matters`); any other, such as
   `sum(DISTINCT numeric)` or `min(DISTINCT text)`, leaves the whole
-  aggregation to the core.
+  aggregation to the core. On Greengage the node takes only the core's
+  stages for one `DISTINCT` aggregate, alone or beside others; two or
+  more beside others, `HAVING` with one, a `FILTER` of the `DISTINCT`
+  one, and a `sum` or `avg` of numeric beside one without `GROUP BY`
+  stay the core's.
 - **A grouping with `DISTINCT` past `hash_mem`**: its pairs go to disk
   only with `GROUP BY` and an argument a word holds (`smallint`,
   `integer`, `bigint`, `date`, `boolean`, `timestamp`, `timestamptz`,

@@ -768,7 +768,7 @@ fast_partial(GenericAgg *generic, bool *isnull)
  * the transition functions, one for every generic aggregate of the node.
  */
 GenericAgg *
-agg_generic_init(TessAggState *state, Aggref *agg)
+agg_generic_init(TessAggState *state, Aggref *agg, bool merge)
 {
 	EState	   *estate = state->css.ss.ps.state;
 	GenericAgg *generic = palloc0_object(GenericAgg);
@@ -802,7 +802,8 @@ agg_generic_init(TessAggState *state, Aggref *agg)
 								 &expr, NULL);
 	fmgr_info_set_expr((Node *) expr, &generic->transfn);
 	/* A final stage's partial values, which its combine function merges. */
-	if (state->finalize)
+	generic->merge = merge;
+	if (merge)
 	{
 		/* Two arguments of the transition type, as the core's ExecInitAgg builds it. */
 		Oid			states[2] = {agg->aggtranstype, agg->aggtranstype};
@@ -884,7 +885,7 @@ agg_generic_init(TessAggState *state, Aggref *agg)
 	 * A final plain aggregate combines the core's partial states, but the
 	 * node's own (own_states) of a numeric or bigint sum or average.
 	 */
-	if (state->finalize && state->nkeys == 0)
+	if (merge && state->nkeys == 0)
 		generic->fast = state->own_states && own_partial_aggregate(agg) ?
 			fast_kind(agg, generic, false) : FAST_NONE;
 	/*
@@ -893,7 +894,7 @@ agg_generic_init(TessAggState *state, Aggref *agg)
 	 * partial value is the core's state (avg of float8's an array), which
 	 * the combine function merges.
 	 */
-	else if (state->finalize && !sum_state_aggregate(agg) &&
+	else if (merge && !sum_state_aggregate(agg) &&
 			 agg->aggfnoid != F_MIN_NUMERIC && agg->aggfnoid != F_MAX_NUMERIC)
 		generic->fast = FAST_NONE;
 	else
@@ -915,7 +916,7 @@ agg_generic_init(TessAggState *state, Aggref *agg)
 	 * Above a gather, the participants' partial values of the state:
 	 * sum(int2)'s the core's int8, which adds as a bigint argument does.
 	 */
-	generic->sum_input = state->finalize ?
+	generic->sum_input = merge ?
 		(generic->sum_pair ? TESS_TABLE_SUM_OF_PAIR :
 		 generic->fast_int8_result ? TESS_TABLE_SUM_OF_INT8 : TESS_TABLE_SUM_OF_STATE) :
 		generic->fast_numeric ? TESS_TABLE_SUM_OF_NUMERIC :
@@ -1649,7 +1650,7 @@ agg_generic_group_accumulate(TessAggState *state, int index, const TessRowMask *
 			fast_advance(generic, row, states);
 		else
 #endif
-		if (state->finalize)
+		if (generic->merge)
 			agg_generic_combine(state, generic, generic->columns[0].values[row],
 								generic->columns[0].isnull[row]);
 		else

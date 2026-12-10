@@ -1644,6 +1644,30 @@ core, `DISTINCT` of 43 824 timestamps 12.3 against 19.5 and 43.4;
 314. A path's private data carries flags besides: the query's grouping
 applies `HAVING`, a `DISTINCT` or a set operation above one must not.
 
+On Greengage a grouping with a `DISTINCT` aggregate takes only the
+family's own stages (`cdbgroupingpaths.c`), each the node's in place of
+the core's: groupings that drop the duplicates of the argument within
+each group, on each segment and after the Motion that brings a group
+together, then the aggregates over the argument without `DISTINCT`
+(`AGG_PATH_DEDUPLICATED`). With one `DISTINCT` aggregate beside others
+(`add_mixed_dqa_path`), the stages that drop the duplicates, by the
+keys and the argument, carry the other aggregates' partial values:
+the lowest makes them from the input, one above the Motion merges them
+and puts them out still partial (`Partial Mode: Intermediate`), and the
+final stage, by the keys or none, merges them while it computes the
+`DISTINCT` one over the argument (`AGGSPLIT_DQAWITHAGG`): the plan's
+`merged` list names the states whose argument is a partial value. Only
+the core's streaming stage, under another that drops the duplicates
+again, puts its groups out early as a partial grouping does; the others
+go up only once their input is done, spilling as a final grouping
+(`AGG_PATH_COMPLETE`), since the final stage would count a pair put out
+twice. The stages' targets are the node's own, keys and partial
+aggregates, not the core's, which carries the other aggregates'
+arguments too. ClickBench's Q10 (`SUM`, `COUNT(*)` and `AVG` beside
+`COUNT(DISTINCT UserID)` by `RegionID`, 10 M rows on three segments,
+ao-column) took 400 ms against 790 by the core's three stages over
+Tessera's scan.
+
 ### Execution
 
 `BeginCustomScan` creates a projection over the child's target list with
