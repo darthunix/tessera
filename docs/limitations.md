@@ -93,12 +93,14 @@ collation of ICU, whose test of a class Tessera does not build there.
   (`distinct_supported`), and for the extremes the node computes as its
   own, which ignore it (`distinct_matters`); any other, such as
   `sum(DISTINCT numeric)` or `min(DISTINCT text)`, leaves the whole
-  aggregation to the core. On Greengage the node takes only the core's
-  stages for one `DISTINCT` aggregate, alone or beside others; two or
-  more beside others, `HAVING` with one, and a `FILTER` of the
-  `DISTINCT` one stay the core's, and so does a grouping where the core
-  kept only its one-stage sorted plan, its stages within its cost
-  fuzz and without its order.
+  aggregation to the core. On Greengage the node takes only stages of
+  the core's shape for one `DISTINCT` aggregate, alone or beside others;
+  two or more beside others, `HAVING` with one, and a `FILTER` of the
+  `DISTINCT` one stay the core's. Where the core kept only its one-stage
+  sorted grouping, the node makes the stages itself unless another
+  aggregate lacks a combine or serial function, the argument is
+  volatile, a key is named twice (or as the argument under a
+  relabeling), or a merging Motion feeds it.
 - **A subquery's grouping on Greengage** whose cost is within
   `add_path`'s fuzz of the core's sorted one stays the core's: an outer
   query may read the order, so the node drops it only at the top level

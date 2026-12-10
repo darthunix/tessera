@@ -146,6 +146,25 @@ SELECT tess_same_order('SELECT h, count(*), sum(v) FROM agg_t WHERE k < 300 GROU
 SELECT tess_same_order('SELECT DISTINCT ON (h) h, g, count(*) FROM agg_t WHERE k < 300 GROUP BY h, g ORDER BY h, 3 DESC, g');
 SELECT line FROM tess_plan('SELECT count(*), sum(c) FROM (SELECT h, count(*) c FROM agg_t WHERE k < 300 GROUP BY h) r') ORDER BY n;
 
+-- The same with a DISTINCT aggregate: the core keeps only its one-stage
+-- sorted grouping, its stages having lost to it within the fuzz, and
+-- Tessera makes the stages in their shape over its input, beside other
+-- aggregates, alone, under LIMIT, and with the argument a key. An
+-- aggregate without a combine function, a key named twice or as the
+-- argument under a relabeling, or Greengage's setting against DISTINCT
+-- stages leaves the grouping to the core.
+SELECT tess_same_order('SELECT h, count(DISTINCT g), sum(v), count(*), max(t) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1');
+SELECT line FROM tess_plan('SELECT h, count(DISTINCT g), sum(v), count(*), max(t) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1') ORDER BY n;
+SELECT tess_same_order('SELECT h, count(DISTINCT g) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 2 DESC, 1');
+SELECT tess_same_order('SELECT h, count(DISTINCT g), sum(v), avg(n) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1 LIMIT 3');
+SELECT tess_same_order('SELECT h, count(DISTINCT h), count(*) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1');
+SELECT tess_same_order('SELECT h, count(DISTINCT g), string_agg(h::text, '','') FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 2 DESC, 1');
+SELECT tess_same_order('SELECT h, h, count(DISTINCT g) FROM agg_t WHERE k < 300 GROUP BY 1, 2 ORDER BY 3 DESC, 1');
+SELECT tess_same_order('SELECT t, count(DISTINCT t::varchar), count(*) FROM agg_t WHERE k < 300 GROUP BY t ORDER BY 3 DESC, 1');
+SET gp_enable_agg_distinct = off;
+SELECT tess_same_order('SELECT h, count(DISTINCT g), sum(v), count(*), max(t) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1');
+RESET gp_enable_agg_distinct;
+
 -- Grouping sets and ROLLUP, which the core computes over Tessera's scan.
 \set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, h, GROUPING(g, h), count(*), sum(v) FROM agg_t GROUP BY ROLLUP (g, h)) r'
 SET tessera.enable = off;

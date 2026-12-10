@@ -98,7 +98,8 @@ suites recreate the database `contrib_regression`, create the extension
   functions, spilled too; DISTINCT, alone and beside other aggregates
   in Greengage's three stages, spilled with no pair put out twice, NaN
   in a numeric sum beside it; a few groups after a selective filter,
-  whose cost ties the core's sorted grouping; grouping sets, HAVING; no
+  whose cost ties the core's sorted grouping, with and without a
+  DISTINCT aggregate; grouping sets, HAVING; no
   rows,
   on every segment or on all but one, whose partial values merge with
   the empty ones of the others; spills in one stage and in two; rows
