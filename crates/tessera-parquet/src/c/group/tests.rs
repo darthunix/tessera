@@ -371,7 +371,9 @@ fn a_call_that_fails_leaves_the_group_failed_until_it_is_aimed() {
     let group = group_of(file, &[s], 3);
     let all = [u64::MAX];
     // Aimed at no group yet.
-    let asked = rows(0, 3, Some(&[2, 1]), 0, 0, &all);
+    // The bad row 1 is asked first: its place among the rows asked, 0,
+    // is not its place among the rows held, 1.
+    let asked = rows(0, 3, Some(&[1, 2]), 0, 0, &all);
     assert_eq!(texts(group, 0, &asked), Err(("XX000".to_owned(), -1)));
     assert_eq!(
         start(group, Some(&[])),
@@ -380,7 +382,7 @@ fn a_call_that_fails_leaves_the_group_failed_until_it_is_aimed() {
     );
     start(group, None).unwrap();
     // The value that is not UTF-8, named by its place among the rows asked.
-    assert_eq!(texts(group, 0, &asked), Err(("22021".to_owned(), 1)));
+    assert_eq!(texts(group, 0, &asked), Err(("22021".to_owned(), 0)));
     let fine = rows(0, 3, Some(&[2]), 0, 0, &all);
     assert_eq!(texts(group, 0, &fine), Err(("XX000".to_owned(), -1)));
     let mut st = status();
