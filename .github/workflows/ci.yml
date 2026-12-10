@@ -1286,18 +1286,32 @@ jobs:
         run: $GPADMIN env -u LD_PRELOAD make -C test/greengage installcheck
       # A block for each chunk changes what code that counts its memory
       # decides, such as when a node spills, so the suites' output may
-      # differ: they pass when they ran to their end with no failed
+      # differ: they pass when each ran to its end with no failed
       # assertion and no crash, and the next step finds no report.
-      # Without mirrors no segment is marked down, so a crash shows in
-      # the servers' logs alone.
+      # pg_regress sums up the suites even when one's psql ended early or
+      # its file was missing: each suite's output must echo its last line
+      # as often as the suite holds it, and pg_regress must report no psql
+      # that exited with an error or a signal, as one does that lost the
+      # server, even after the last statement's echo. Without mirrors no
+      # segment is marked down, so a crash shows in the servers' logs
+      # alone.
       - name: Suites of test/greengage, for the sanitizers' reports alone
         if: matrix.flavour == 'every-chunk'
         run: |
           $GPADMIN env -u LD_PRELOAD make -C test/greengage installcheck 2>&1 | tee suites.log || true
-          if ! grep -qE '(All [0-9]+ tests passed|[0-9]+ of [0-9]+ tests failed)\.' suites.log; then
-            echo "the suites did not run to their end"
+          if grep -E 'test process (exited|was terminated)' suites.log; then
+            echo "a suite's psql ended with an error or a signal"
             exit 1
           fi
+          for t in $(sed -n 's/^REGRESS = //p' test/greengage/Makefile); do
+            last=$(grep -v '^[[:space:]]*$' "test/greengage/sql/$t.sql" | tail -n 1)
+            wanted=$(grep -cxF -- "$last" "test/greengage/sql/$t.sql")
+            echoed=$(grep -cxF -- "$last" "test/greengage/results/$t.out" || true)
+            if [ "${echoed:-0}" -lt "$wanted" ]; then
+              echo "the suite $t did not run to its end"
+              exit 1
+            fi
+          done
           if docker exec greengage bash -c 'grep -lE "FailedAssertion|BadArgument|BadState|terminated by signal|PANIC" /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/*/*/log/*'; then
             echo "a failed assertion or a crash in the servers' logs"
             exit 1
