@@ -158,6 +158,7 @@ tess_batch_scan_path(PlannerInfo *root, Path *path)
 Path *
 tess_batch_input_path(PlannerInfo *root, Path *path)
 {
+	const TessNode *node;
 	const TessNode *pack;
 	CustomPath *wrapped;
 
@@ -193,8 +194,14 @@ tess_batch_input_path(PlannerInfo *root, Path *path)
 			path = copy;
 		}
 	}
-	if (tess_path_node(path) != NULL)
+	if ((node = tess_path_node(path)) != NULL)
+	{
+		if (TESS_ABI_HAS_FIELD(node, TessNode, batch_input) &&
+			node->batch_input != NULL &&
+			(path = node->batch_input(root, path)) == NULL)
+			elog(ERROR, "Tessera batch node returned no batch input");
 		return path;
+	}
 	if (path->param_info != NULL || gated(root, path))
 		return NULL;
 	/* An Append's children are read in turn as batches when a node kind can. */

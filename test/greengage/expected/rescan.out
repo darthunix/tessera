@@ -7,8 +7,9 @@
 -- SubPlan stops the nodes under it when it ends, and the next outer row
 -- starts them again. A nested loop without a Materialize reads its inner
 -- Tessera nodes again with no parameter changed, TessPack over an
--- append-optimized table too, which it reads itself. TessHashJoin in a
--- SubPlan, its outer side's rows changed. Also: a common table
+-- append-optimized table too, which it reads itself, and TessFilter
+-- without a clause over it. TessHashJoin in a SubPlan, its outer side's
+-- rows changed. Also: a common table
 -- expression read twice, a recursive one, and one plan run again for
 -- other parameters. Each query runs with Tessera off, then on: the
 -- digest of its rows is the same; the plan shows Tessera's nodes and how
@@ -364,6 +365,36 @@ SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
                      ->  Custom Scan (TessPack) (loops=101)
                            ->  Seq Scan on rs_ao o (never executed)
 (10 rows)
+
+-- Without clauses of its own: TessFilter without a clause over the pack.
+\set q 'SELECT count(*), sum(hashtext((g.a, g.c, o.k)::text)::bigint) FROM (SELECT a, count(*) AS c FROM rs_t GROUP BY a) g JOIN rs_ao o ON g.a < o.a'
+SET tessera.enable = off;
+:q;
+ count |     sum      
+-------+--------------
+ 91347 | -53901934542
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |     sum      
+-------+--------------
+ 91347 | -53901934542
+(1 row)
+
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+                                line                                
+--------------------------------------------------------------------
+ Aggregate
+   ->  Gather Motion 1:1  (slice1; segments: 1)
+         ->  Nested Loop
+               Join Filter: (rs_t.a < o.a)
+               ->  Custom Scan (TessAgg)
+                     ->  Custom Scan (TessHeapScan) on rs_t
+               ->  Custom Scan (TessFilter) on rs_ao o (loops=101)
+                     ->  Custom Scan (TessPack) (loops=101)
+                           ->  Seq Scan on rs_ao o (never executed)
+(9 rows)
 
 RESET enable_nestloop;
 RESET enable_hashjoin;

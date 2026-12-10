@@ -76,6 +76,7 @@ extern Node *tess_filter_create_state(CustomScan *cscan);
 extern PlanState *tess_filter_child(PlanState *state);
 extern void tess_filter_planner_init(void);
 extern Path *tess_filter_row_path(PlannerInfo *root, RelOptInfo *rel, Path *seqscan);
+extern Path *tess_filter_batch_input(PlannerInfo *root, Path *path);
 
 extern const TessNode tess_agg_node;
 extern const CustomScanMethods tess_agg_scan_methods;

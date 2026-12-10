@@ -9,7 +9,9 @@ above any core path, and `scan_rows` by the heap scan node so that such a
 parent reads a plain heap table in batches without the pack, and
 `wrap_append` by the append node so that such a parent reads the children
 of an `Append` in batches (see [runtime.md](runtime.md), "Building
-paths"); `set_tuple_bound` lets a node
+paths"), and `batch_input` by the filter node so that such a parent
+reads the pack under a filter without a clause in its place;
+`set_tuple_bound` lets a node
 kind take the bound a limit above passes down, as `ExecSetTupleBound`
 tells the core nodes, and forward it to its child. A node's `scan_rows`
 is not a source's callback of the same name, `TessSource.scan_rows`,

@@ -86,6 +86,29 @@ WHERE relname IN ('scan_h', 'scan_ao') ORDER BY relname;
 \set t scan_co
 \i sql/include/scan_cases.sql
 
+-- An append-optimized table without clauses: under a row-wise parent, a
+-- Gather Motion or the core's aggregate, TessFilter without a clause
+-- gives the rows of the pack that reads the table's blocks, and computes
+-- the targets' expressions; under a batch parent, TessAgg or TessLimit,
+-- the pack stands alone. A limit's bound reaches the pack through the
+-- filter that computes its targets: the pack reads 7 rows, not a batch.
+-- An empty table; system columns, which leave the core's scan alone.
+SELECT line FROM tess_plan('SELECT * FROM scan_ao', run => true) ORDER BY n;
+SELECT tess_same_rows('SELECT * FROM scan_ao');
+SELECT tess_same_rows('SELECT * FROM scan_co');
+SELECT line FROM tess_plan('SELECT k + 1, upper(t), n * 2, d - 1 FROM scan_co', run => true) ORDER BY n;
+SELECT tess_same_rows('SELECT k + 1, upper(t), n * 2, d - 1 FROM scan_co');
+SELECT line FROM tess_plan('SELECT g, count(DISTINCT v), sum(n) FROM scan_co GROUP BY g', run => true) ORDER BY n;
+SELECT tess_same_rows('SELECT g, count(DISTINCT v), sum(n) FROM scan_co GROUP BY g');
+SELECT line FROM tess_plan('SELECT g, count(*), sum(v) FROM scan_co GROUP BY g', run => true) ORDER BY n;
+EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) SELECT k + 1, upper(t) FROM scan_ao LIMIT 7;
+SELECT count(*), count(DISTINCT k) FROM (SELECT k + 1 AS k, upper(t) FROM scan_ao LIMIT 7) s;
+CREATE TABLE scan_ao_empty (LIKE scan_h) WITH (appendoptimized = true) DISTRIBUTED BY (k);
+SELECT line FROM tess_plan('SELECT * FROM scan_ao_empty', run => true) ORDER BY n;
+SELECT tess_same_rows('SELECT * FROM scan_ao_empty');
+SELECT line FROM tess_plan('SELECT gp_segment_id, k FROM scan_ao') ORDER BY n;
+SELECT tess_same_rows('SELECT gp_segment_id, k FROM scan_ao');
+
 -- The plan with Tessera off has none of its nodes.
 SET tessera.enable = off;
 EXPLAIN (COSTS off) SELECT count(*) FROM scan_co WHERE g < 3;
@@ -188,6 +211,10 @@ ANALYZE scan_l;
 SELECT line FROM tess_plan('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1') ORDER BY n;
 SELECT tess_same_rows('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1');
 SELECT tess_same_rows('SELECT k, d, v FROM scan_l WHERE v % 11 = 1');
+-- Without clauses: the append-optimized partition under the core's
+-- Append, through TessFilter without a clause.
+SELECT line FROM tess_plan('SELECT k, d, v FROM scan_l') ORDER BY n;
+SELECT tess_same_rows('SELECT k, d, v FROM scan_l');
 
 -- EXTRACT of a timestamp and of a timestamptz, before PostgreSQL 14
 -- date_part, a float8: the kernels compute the fields in the filter, the

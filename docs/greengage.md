@@ -83,7 +83,9 @@ suites recreate the database `contrib_regression`, create the extension
   compressed append-optimized ones, which TessPack reads itself where
   the core's scan under it would only read their columns (that scan
   never runs then; for system columns it does), by key, at random and
-  replicated;
+  replicated; such a table without clauses through TessFilter without
+  a clause under the core's nodes and the pack alone under Tessera's,
+  a limit's bound through the filter, an empty table;
   text in every form of varlena; rows deleted and updated; rows
   through a Motion; an error on a segment; system columns; partitions
   pruned when planned, at the start of a generic plan and by an
@@ -125,7 +127,8 @@ suites recreate the database `contrib_regression`, create the extension
   and a limit from the outer row; TessSort and TessLimit read again
   under the parameter's clause; a nested loop in a SubPlan that stops a
   grouped TessAgg and starts it again; an inner side read again with no
-  parameter changed, TessPack over an append-optimized table too;
+  parameter changed, TessPack over an append-optimized table too, and
+  TessFilter without a clause over it;
   TessHashJoin in a SubPlan; a common table expression shared and not; a
   recursive query; generic plans run again for other parameters.
 - `memory`: Tessera's temporary files, workfiles of Greengage's manager,

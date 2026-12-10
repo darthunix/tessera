@@ -721,6 +721,131 @@ SELECT line FROM tess_plan(:'q', run => :run) ORDER BY n;
 (7 rows)
 
 RESET gp_enable_multiphase_agg;
+-- An append-optimized table without clauses: under a row-wise parent, a
+-- Gather Motion or the core's aggregate, TessFilter without a clause
+-- gives the rows of the pack that reads the table's blocks, and computes
+-- the targets' expressions; under a batch parent, TessAgg or TessLimit,
+-- the pack stands alone. A limit's bound reaches the pack through the
+-- filter that computes its targets: the pack reads 7 rows, not a batch.
+-- An empty table; system columns, which leave the core's scan alone.
+SELECT line FROM tess_plan('SELECT * FROM scan_ao', run => true) ORDER BY n;
+                          line                          
+--------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessFilter) on scan_ao
+         ->  Custom Scan (TessPack)
+               ->  Seq Scan on scan_ao (never executed)
+(4 rows)
+
+SELECT tess_same_rows('SELECT * FROM scan_ao');
+           tess_same_rows           
+------------------------------------
+ 25669 rows by TessFilter, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT * FROM scan_co');
+           tess_same_rows           
+------------------------------------
+ 27273 rows by TessFilter, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT k + 1, upper(t), n * 2, d - 1 FROM scan_co', run => true) ORDER BY n;
+                          line                          
+--------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessFilter) on scan_co
+         ->  Custom Scan (TessPack)
+               ->  Seq Scan on scan_co (never executed)
+(4 rows)
+
+SELECT tess_same_rows('SELECT k + 1, upper(t), n * 2, d - 1 FROM scan_co');
+           tess_same_rows           
+------------------------------------
+ 27273 rows by TessFilter, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT g, count(DISTINCT v), sum(n) FROM scan_co GROUP BY g', run => true) ORDER BY n;
+                                      line                                      
+--------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize HashAggregate
+         ->  Partial HashAggregate
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: g
+                     ->  Streaming Partial HashAggregate
+                           ->  Custom Scan (TessFilter) on scan_co
+                                 ->  Custom Scan (TessPack)
+                                       ->  Seq Scan on scan_co (never executed)
+(9 rows)
+
+SELECT tess_same_rows('SELECT g, count(DISTINCT v), sum(n) FROM scan_co GROUP BY g');
+          tess_same_rows          
+----------------------------------
+ 101 rows by TessFilter, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT g, count(*), sum(v) FROM scan_co GROUP BY g', run => true) ORDER BY n;
+                                   line                                   
+--------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: g
+                     ->  Custom Scan (TessAgg)
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessPack)
+                                 ->  Seq Scan on scan_co (never executed)
+(10 rows)
+
+EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) SELECT k + 1, upper(t) FROM scan_ao LIMIT 7;
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
+ Limit (actual rows=7 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=7 loops=1)
+         ->  Custom Scan (TessLimit) (actual rows=7 loops=1)
+               ->  Custom Scan (TessFilter) on scan_ao (actual rows=7 loops=1)
+                     ->  Custom Scan (TessPack) (actual rows=7 loops=1)
+                           ->  Seq Scan on scan_ao (never executed)
+ Optimizer: Postgres-based planner
+(7 rows)
+
+SELECT count(*), count(DISTINCT k) FROM (SELECT k + 1 AS k, upper(t) FROM scan_ao LIMIT 7) s;
+ count | count 
+-------+-------
+     7 |     7
+(1 row)
+
+CREATE TABLE scan_ao_empty (LIKE scan_h) WITH (appendoptimized = true) DISTRIBUTED BY (k);
+SELECT line FROM tess_plan('SELECT * FROM scan_ao_empty', run => true) ORDER BY n;
+                             line                             
+--------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessFilter) on scan_ao_empty
+         ->  Custom Scan (TessPack)
+               ->  Seq Scan on scan_ao_empty (never executed)
+(4 rows)
+
+SELECT tess_same_rows('SELECT * FROM scan_ao_empty');
+         tess_same_rows         
+--------------------------------
+ 0 rows by TessFilter, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT gp_segment_id, k FROM scan_ao') ORDER BY n;
+                   line                   
+------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Seq Scan on scan_ao
+(2 rows)
+
+SELECT tess_same_rows('SELECT gp_segment_id, k FROM scan_ao');
+     tess_same_rows     
+------------------------
+ 25669 rows by the core
+(1 row)
+
 -- The plan with Tessera off has none of its nodes.
 SET tessera.enable = off;
 EXPLAIN (COSTS off) SELECT count(*) FROM scan_co WHERE g < 3;
@@ -752,7 +877,7 @@ SELECT line FROM tess_plan('SELECT count(*) FROM scan_h WHERE v / (g - g) > 0') 
 (9 rows)
 
 SELECT count(*) FROM scan_h WHERE v / (g - g) > 0;
-ERROR:  division by zero  (seg0 slice1 127.0.0.1:7402 pid=98915)
+ERROR:  division by zero  (seg2 slice1 127.0.0.1:7404 pid=91946)
 SELECT count(*) FROM scan_h WHERE g < 3;
  count 
 -------
@@ -775,7 +900,7 @@ SELECT line FROM tess_plan('SELECT count(*) FROM scan_co WHERE k > 20000 AND v /
 (10 rows)
 
 SELECT count(*) FROM scan_co WHERE k > 20000 AND v / (g - g) > 0;
-ERROR:  division by zero  (seg1 slice1 127.0.0.1:7403 pid=98916)
+ERROR:  division by zero  (seg0 slice1 127.0.0.1:7402 pid=91944)
 SELECT count(*) FROM scan_co WHERE g < 3;
  count 
 -------
@@ -1138,6 +1263,27 @@ SELECT tess_same_rows('SELECT k, d, v FROM scan_l WHERE v % 11 = 1');
                  tess_same_rows                  
 -------------------------------------------------
  3636 rows by TessFilter, TessHeapScan, TessPack
+(1 row)
+
+-- Without clauses: the append-optimized partition under the core's
+-- Append, through TessFilter without a clause.
+SELECT line FROM tess_plan('SELECT k, d, v FROM scan_l') ORDER BY n;
+                        line                        
+----------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Append
+         ->  Custom Scan (TessHeapScan) on scan_l_1
+         ->  Custom Scan (TessHeapScan) on scan_l_2
+         ->  Custom Scan (TessHeapScan) on scan_l_3
+         ->  Custom Scan (TessFilter) on scan_l_4
+               ->  Custom Scan (TessPack)
+                     ->  Seq Scan on scan_l_4
+(8 rows)
+
+SELECT tess_same_rows('SELECT k, d, v FROM scan_l');
+                  tess_same_rows                  
+--------------------------------------------------
+ 40000 rows by TessFilter, TessHeapScan, TessPack
 (1 row)
 
 -- EXTRACT of a timestamp and of a timestamptz, before PostgreSQL 14

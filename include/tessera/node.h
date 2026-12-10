@@ -96,6 +96,13 @@ typedef struct TessNode
 	 * calls it before it packs an Append's rows.
 	 */
 	CustomPath *(*wrap_append) (PlannerInfo *root, Path *append);
+	/*
+	 * Optional: the path a batch parent reads in place of this kind's
+	 * path, never NULL; the path itself when the kind has nothing better.
+	 * The filter node publishes it, and the runtime's
+	 * tess_batch_input_path calls it for a path of the kind.
+	 */
+	Path	   *(*batch_input) (PlannerInfo *root, Path *path);
 } TessNode;
 
 #define TESS_NODE_MIN_SIZE \

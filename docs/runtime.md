@@ -945,7 +945,8 @@ copy path nodes, and neither does this library.
 
 A batch parent may stand above any core path: `tess_batch_input_path`
 returns a batch path over the path it is given, the path itself when it is
-one, the heap scan node's path (through the `scan_rows` callback registered
+one, or the path the `batch_input` callback of its node kind names in its
+place, the heap scan node's path (through the `scan_rows` callback registered
 under `TESS_HEAP_SCAN_NODE_NAME`) when the path is a sequential scan of a
 plain heap table without clauses, the append node's path (through the
 `wrap_append` callback registered under `TESS_APPEND_NODE_NAME`) in place
