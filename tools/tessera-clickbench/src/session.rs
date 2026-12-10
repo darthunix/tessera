@@ -1,6 +1,7 @@
 //! The modes a query runs in, and a connection set up for one: Tessera on
-//! and off over the foreign table, and pg_duckdb over its view. The
-//! settings never change inside a connection.
+//! and off over the foreign table, or over the database's own table, and
+//! pg_duckdb over its view. The settings never change inside a
+//! connection.
 
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -77,15 +78,27 @@ pub struct Settings {
     /// Whether the run counts, reading its queries inside a function,
     /// which pg_duckdb then has to be allowed to run them in.
     pub counting: bool,
+    /// Whether Tessera on and off read the database's own table,
+    /// `tbl.hits`, instead of the foreign table.
+    #[serde(default)]
+    pub local: bool,
+    /// On Greengage, statement_mem: the memory of a query on each
+    /// segment, which its nodes share.
+    #[serde(default)]
+    pub statement_mem: Option<String>,
 }
 
 impl Settings {
     /// The statements that set a connection up for `mode`, with
-    /// `timeout` as its statement_timeout.
+    /// `timeout` as its statement_timeout. On Greengage both modes plan
+    /// with PostgreSQL's planner, which Tessera needs, not GPORCA; a query
+    /// has statement_mem under a resource group too; and the segments'
+    /// processes of a connection stay between its queries.
     pub fn statements(&self, mode: Mode, timeout: Duration) -> String {
+        let table = if self.local { "tbl" } else { "fdw" };
         let (path, tessera, duckdb) = match mode {
-            Mode::On => ("fdw", "on", "off"),
-            Mode::Off => ("fdw", "off", "off"),
+            Mode::On => (table, "on", "off"),
+            Mode::Off => (table, "off", "off"),
             Mode::Duckdb => ("ddb, public", "off", "on"),
         };
         let mut text = format!(
@@ -98,6 +111,14 @@ impl Settings {
         );
         if self.duckdb {
             text.push_str(&format!("; SET duckdb.force_execution = {duckdb}"));
+        }
+        if let Some(memory) = &self.statement_mem {
+            text.push_str(&format!(
+                "; SET optimizer = off; SET statement_mem = '{memory}'; \
+                 SET gp_resgroup_memory_query_fixed_mem = '{memory}'; \
+                 SET gp_vmem_idle_resource_timeout = 0",
+                memory = memory.replace('\'', "''")
+            ));
         }
         if mode == Mode::Duckdb {
             text.push_str(&format!("; SET duckdb.threads = {}", self.duckdb_threads));
@@ -204,6 +225,8 @@ mod tests {
             duckdb: true,
             duckdb_threads: 5,
             counting: false,
+            local: false,
+            statement_mem: None,
         };
         let timeout = Duration::from_secs(60);
         assert_eq!(
@@ -230,6 +253,19 @@ mod tests {
             "SET duckdb.threads = 5; SET duckdb.unsafe_allow_execution_inside_functions = on"
         ));
         assert!(!counting.statements(Mode::On, timeout).contains("unsafe"));
+        let greengage = Settings {
+            duckdb: false,
+            local: true,
+            statement_mem: Some("1GB".into()),
+            ..settings.clone()
+        };
+        assert_eq!(
+            greengage.statements(Mode::On, timeout),
+            "SET search_path = tbl; SET tessera.enable = on; \
+             SET max_parallel_workers_per_gather = 4; SET work_mem = '64MB'; \
+             SET statement_timeout = 60000; SET optimizer = off; SET statement_mem = '1GB'; \
+             SET gp_resgroup_memory_query_fixed_mem = '1GB'; SET gp_vmem_idle_resource_timeout = 0"
+        );
         let plain = Settings {
             duckdb: false,
             ..settings

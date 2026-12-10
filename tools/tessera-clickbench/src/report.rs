@@ -43,6 +43,19 @@ pub struct Meta {
     /// the tool set them, which ran with DuckDB's default.
     #[serde(default)]
     pub duckdb_threads: Option<u32>,
+    /// The storage of the database's own table `tbl.hits` that Tessera on
+    /// and off read, `heap`, `ao-row` or `ao-column`; none for the
+    /// foreign table.
+    #[serde(default)]
+    pub storage: Option<String>,
+    /// Whether the server was Greengage's, its primary segments and the
+    /// statement_mem of its queries.
+    #[serde(default)]
+    pub greengage: bool,
+    #[serde(default)]
+    pub segments: u32,
+    #[serde(default)]
+    pub statement_mem: String,
 }
 
 impl Meta {
@@ -53,8 +66,15 @@ impl Meta {
             Some(threads) => format!(" t{threads}"),
             None => " t default".into(),
         };
+        let mut table = String::new();
+        if self.greengage {
+            table += &format!(" Greengage {}seg {}", self.segments, self.statement_mem);
+        }
+        if let Some(storage) = &self.storage {
+            table += &format!(" {storage}");
+        }
         format!(
-            "{} w{}{threads} ({} file{}){}",
+            "{}{table} w{}{threads} ({} file{}){}",
             self.modes.join(","),
             self.workers,
             self.files.len(),
@@ -315,6 +335,10 @@ pub fn merged(runs: Vec<Run>) -> Vec<Run> {
                 meta.files.clone(),
                 meta.rows,
                 meta.counters,
+                meta.storage.clone(),
+                meta.greengage,
+                meta.segments,
+                meta.statement_mem.clone(),
             ),
             (
                 meta.head.clone(),
@@ -479,6 +503,10 @@ mod tests {
                 power: "AC Power".into(),
                 counters: false,
                 duckdb_threads: None,
+                storage: None,
+                greengage: false,
+                segments: 0,
+                statement_mem: String::new(),
             },
             checks: Vec::new(),
             times: hot
@@ -650,6 +678,14 @@ mod tests {
         let mut on = run("bbbbbb", "on", &[]);
         on.meta.duckdb_threads = Some(1);
         assert_eq!(on.meta.label(), "on w0 (1 file)");
+        on.meta.storage = Some("ao-column".into());
+        on.meta.greengage = true;
+        on.meta.segments = 3;
+        on.meta.statement_mem = "1GB".into();
+        assert_eq!(
+            on.meta.label(),
+            "on Greengage 3seg 1GB ao-column w0 (1 file)"
+        );
     }
 
     #[test]

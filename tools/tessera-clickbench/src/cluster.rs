@@ -3,7 +3,9 @@
 //! directory `target/bench-runs/pgdata-clickbench`; and in its database
 //! the table `hits` twice over the same files: the foreign table
 //! `fdw.hits` of `bench/clickbench/create.sql` and pg_duckdb's view
-//! `ddb.hits` of `bench/clickbench/view.sql`.
+//! `ddb.hits` of `bench/clickbench/view.sql`. Or a server that runs
+//! already, attached to, such as Greengage's, with the table `tbl.hits`
+//! loaded from the files in a storage of its own (see `table`).
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -96,32 +98,68 @@ pub fn binaries(pg: &Pg) -> Vec<PathBuf> {
 pub struct Cluster {
     cluster: tessera_pgtool::Cluster,
     pub settings: ServerSettings,
+    /// The primary segments of Greengage, none on PostgreSQL.
+    pub segments: u32,
 }
 
 impl Cluster {
     pub fn new(pg: Pg, runs: &Path, settings: ServerSettings) -> Cluster {
-        let mut extensions = vec!["tessera".to_string(), "tessera_parquet".to_string()];
-        if settings.duckdb {
-            extensions.push("pg_duckdb".into());
-        }
-        let spec = tessera_pgtool::ClusterSpec {
-            name: "clickbench".into(),
-            database: DATABASE.into(),
-            application: "tessera-clickbench".into(),
-            conf_name: "tessera-clickbench.conf".into(),
-            conf: settings.conf(),
-            port: settings.port,
-            socket_dir: settings.socket_dir.clone(),
-            // The C locale, as both engines then order strings by their
-            // bytes: MIN(URL) and ORDER BY SearchPhrase agree.
-            initdb_args: vec!["--no-locale".into()],
-            extensions,
-            stop_hint: "cargo clickbench stop".into(),
-        };
         Cluster {
-            cluster: tessera_pgtool::Cluster::new(pg, runs, spec),
+            cluster: tessera_pgtool::Cluster::new(pg, runs, spec(&settings)),
             settings,
+            segments: 0,
         }
+    }
+
+    /// The server on the settings' port. With the database's own table,
+    /// `local`, and always on Greengage, which has no wrapper, only
+    /// Tessera is created.
+    pub fn attach(mut settings: ServerSettings, local: bool) -> Result<Cluster> {
+        settings.duckdb = false;
+        let mut cluster = tessera_pgtool::Cluster::attach(spec(&settings))?;
+        let mut client = cluster.connect_to("postgres")?;
+        settings.shared_buffers = client
+            .query_one("SELECT current_setting('shared_buffers')", &[])?
+            .get(0);
+        let mut segments = 0;
+        if cluster.greengage {
+            segments = client
+                .query_one(
+                    "SELECT count(*)::int4 FROM gp_segment_configuration
+                      WHERE role = 'p' AND content >= 0",
+                    &[],
+                )?
+                .get::<_, i32>(0) as u32;
+        }
+        if local || cluster.greengage {
+            cluster.spec.extensions.retain(|name| name == "tessera");
+        }
+        Ok(Cluster {
+            cluster,
+            settings,
+            segments,
+        })
+    }
+}
+
+fn spec(settings: &ServerSettings) -> tessera_pgtool::ClusterSpec {
+    let mut extensions = vec!["tessera".to_string(), "tessera_parquet".to_string()];
+    if settings.duckdb {
+        extensions.push("pg_duckdb".into());
+    }
+    tessera_pgtool::ClusterSpec {
+        name: "clickbench".into(),
+        database: DATABASE.into(),
+        application: "tessera-clickbench".into(),
+        conf_name: "tessera-clickbench.conf".into(),
+        conf: settings.conf(),
+        port: settings.port,
+        socket_dir: settings.socket_dir.clone(),
+        // The C locale, as both engines then order strings by their
+        // bytes: MIN(URL) and ORDER BY SearchPhrase agree.
+        initdb_args: vec!["--no-locale".into()],
+        extensions,
+        stop_hint: "cargo clickbench stop".into(),
     }
 }
 
@@ -214,19 +252,7 @@ pub fn tables(
     // The files by their size and time of change too, so that a file
     // replaced at its path is analyzed again.
     let mut stamp = format!("{create}\n{view}\n{duckdb}\n");
-    for file in files {
-        let metadata = std::fs::metadata(file)?;
-        let changed = metadata
-            .modified()?
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        stamp.push_str(&format!(
-            "{} {} {}\n",
-            file.display(),
-            metadata.len(),
-            changed.as_nanos()
-        ));
-    }
+    stamp_files(&mut stamp, files)?;
     let made_from = tessera_pgtool::snapshot::digest(stamp.as_bytes());
     let current = client
         .query_one(
@@ -301,13 +327,87 @@ pub fn tables(
     }))
 }
 
-/// The rows of the foreign table and the version of pg_duckdb, for the
-/// run's record.
-pub fn describe(client: &mut postgres::Client) -> Result<(i64, Option<String>)> {
+/// Makes `tbl.hits` in `storage` and loads `files` into it, unless it
+/// holds them already, and analyzes it. A load takes minutes: a run under
+/// its deadline, which forbids it, fails instead.
+pub fn local_table(
+    client: &mut postgres::Client,
+    root: &Path,
+    files: &[PathBuf],
+    storage: crate::table::Storage,
+    greengage: bool,
+    forbid_load: bool,
+) -> Result<Option<Made>> {
+    let path = root.join("bench/clickbench/create.sql");
+    let create = std::fs::read_to_string(&path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    let mut stamp = format!(
+        "{create}\n{}\nloader {}\n",
+        storage.name(),
+        crate::table::VERSION
+    );
+    stamp_files(&mut stamp, files)?;
+    let made_from = tessera_pgtool::snapshot::digest(stamp.as_bytes());
+    let current: Option<String> = client
+        .query_one(
+            "SELECT obj_description(to_regclass('tbl.hits'), 'pg_class')",
+            &[],
+        )?
+        .get(0);
+    if current.as_deref() == Some(made_from.as_str()) {
+        return Ok(None);
+    }
+    ensure!(
+        !forbid_load,
+        "tbl.hits does not hold these files in {}: load it with setup or check first",
+        storage.name()
+    );
+    let start = Instant::now();
+    let columns = crate::table::columns(&create)?;
+    client.batch_execute("DROP SCHEMA IF EXISTS tbl CASCADE; CREATE SCHEMA tbl")?;
+    client.batch_execute(&crate::table::create(&columns, storage, greengage))?;
+    println!(
+        "loading {} files into tbl.hits, {}",
+        files.len(),
+        storage.name()
+    );
+    crate::table::load(client, &columns, files)?;
+    client.batch_execute("ANALYZE tbl.hits")?;
+    client.batch_execute(&format!(
+        "COMMENT ON TABLE tbl.hits IS {}",
+        literal(&made_from)
+    ))?;
+    Ok(Some(Made {
+        seconds: start.elapsed().as_secs_f64(),
+    }))
+}
+
+/// Adds each file's path, size and time of change to `stamp`, so that a
+/// file replaced at its path makes the tables anew.
+fn stamp_files(stamp: &mut String, files: &[PathBuf]) -> Result<()> {
+    for file in files {
+        let metadata = std::fs::metadata(file)?;
+        let changed = metadata
+            .modified()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        stamp.push_str(&format!(
+            "{} {} {}\n",
+            file.display(),
+            metadata.len(),
+            changed.as_nanos()
+        ));
+    }
+    Ok(())
+}
+
+/// The rows of the table, `fdw.hits` or `tbl.hits`, and the version of
+/// pg_duckdb, for the run's record.
+pub fn describe(client: &mut postgres::Client, table: &str) -> Result<(i64, Option<String>)> {
     let rows: f32 = client
         .query_one(
-            "SELECT reltuples FROM pg_class WHERE oid = 'fdw.hits'::regclass",
-            &[],
+            "SELECT reltuples FROM pg_class WHERE oid = $1::text::regclass",
+            &[&table],
         )?
         .get(0);
     let duckdb: Option<String> = client
@@ -317,7 +417,7 @@ pub fn describe(client: &mut postgres::Client) -> Result<(i64, Option<String>)> 
         )?
         .map(|row| row.get(0));
     if rows < 0.0 {
-        bail!("fdw.hits was never analyzed");
+        bail!("{table} was never analyzed");
     }
     Ok((rows as i64, duckdb))
 }

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+arrow-array.workspace = true
 clap.workspace = true
 console.workspace = true
 parquet.workspace = true
@@ -21,7 +22,6 @@ tessera-parquet = { path = "../../crates/tessera-parquet" }
 tessera-pgtool.workspace = true
 
 [dev-dependencies]
-arrow-array.workspace = true
 tempfile.workspace = true
 
 [lints]

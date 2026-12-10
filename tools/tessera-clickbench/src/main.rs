@@ -10,6 +10,7 @@ mod measure;
 mod queries;
 mod report;
 mod session;
+mod table;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ use cluster::{Cluster, Pg, ServerSettings};
 use queries::Selection;
 use report::{Meta, Run, RunDir};
 use session::{Mode, Session, Settings};
+use table::Storage;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -92,6 +94,18 @@ struct ClusterArgs {
     /// Port of the cluster's server.
     #[arg(long, default_value_t = 5439)]
     port: u16,
+    /// Work on the server that runs on this port, with the build it was
+    /// made from, instead of a cluster of the tool's own: the tool
+    /// neither installs Tessera nor starts or stops the server, and makes
+    /// the tables in a database of its own there.
+    #[arg(long, value_name = "PORT", conflicts_with_all = ["port", "shared_buffers", "no_install"])]
+    attach: Option<u16>,
+    /// Tessera on and off read the database's own table, tbl.hits, loaded
+    /// from the files in this storage, instead of the foreign table: the
+    /// heap, or on Greengage its append-optimized tables [default: the
+    /// foreign table; ao-column on Greengage, which has no wrapper].
+    #[arg(long, value_enum)]
+    storage: Option<Storage>,
     /// shared_buffers of the server.
     #[arg(long, default_value = "2GB", value_name = "SIZE")]
     shared_buffers: String,
@@ -121,6 +135,10 @@ struct QueryArgs {
     /// processes of a parallel plan of PostgreSQL].
     #[arg(long, value_name = "THREADS", value_parser = clap::value_parser!(u32).range(1..))]
     duckdb_threads: Option<u32>,
+    /// On Greengage, statement_mem: a query's memory on each segment
+    /// [default: 1GB].
+    #[arg(long, value_name = "SIZE")]
+    statement_mem: Option<String>,
 }
 
 /// The modes of a check, in the order of [`Mode::ALL`].
@@ -190,6 +208,9 @@ struct Up {
     cluster: Cluster,
     was_running: bool,
     files: Vec<PathBuf>,
+    /// The storage of the database's own table; none for the foreign
+    /// table.
+    storage: Option<Storage>,
     rows: i64,
     duckdb: Option<String>,
 }
@@ -199,6 +220,12 @@ struct Up {
 /// A server it started is stopped again when what follows fails, unless
 /// `keep` says otherwise; with `pmu`, the server preloads pg_pmu.
 fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool) -> Result<Up> {
+    if let Some(port) = args.attach {
+        return attach(args, port, deadline, pmu);
+    }
+    if let Some(storage) = args.storage.filter(|&storage| storage != Storage::Heap) {
+        bail!("--storage {} needs Greengage", storage.name());
+    }
     let pg = Pg::discover()?;
     if pmu && !cluster::pmu_installed(&pg) {
         bail!(
@@ -206,12 +233,7 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
             pg.pkglibdir.display()
         );
     }
-    let paths = if args.files.is_empty() {
-        vec![root().join("target/clickbench-data")]
-    } else {
-        args.files.clone()
-    };
-    let files = cluster::files(&paths)?;
+    let files = files(args)?;
     std::fs::create_dir_all(runs_dir())?;
     if args.no_install {
         println!("Tessera: the build installed in {}", pg.pkglibdir.display());
@@ -223,7 +245,8 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
         );
         tessera_pgtool::install_tessera_with(&root(), &pg, &log, &[], deadline)?;
     }
-    let duckdb = cluster::duckdb_installed(&pg);
+    // The mode duckdb reads the files, not the database's own table.
+    let duckdb = args.storage.is_none() && cluster::duckdb_installed(&pg);
     let settings = ServerSettings {
         port: args.port,
         socket_dir: "/tmp".into(),
@@ -242,14 +265,38 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
         "cluster: {} on port {}, pg_duckdb {}",
         cluster.data.display(),
         cluster.settings.port,
-        if duckdb { "preloaded" } else { "not installed" }
+        if duckdb {
+            "preloaded"
+        } else if args.storage.is_some() {
+            "not used with --storage"
+        } else {
+            "not installed"
+        }
     );
     let prepared = (|| {
         let mut client = cluster.connect()?;
-        if let Some(made) = cluster::tables(&mut client, &root(), &files, duckdb, deadline)? {
+        let made = match args.storage {
+            Some(storage) => cluster::local_table(
+                &mut client,
+                &root(),
+                &files,
+                storage,
+                false,
+                deadline.is_some(),
+            )?,
+            None => cluster::tables(&mut client, &root(), &files, duckdb, deadline)?,
+        };
+        if let Some(made) = made {
             println!("tables made and analyzed in {:.1} s", made.seconds);
         }
-        cluster::describe(&mut client)
+        cluster::describe(
+            &mut client,
+            if args.storage.is_some() {
+                "tbl.hits"
+            } else {
+                "fdw.hits"
+            },
+        )
     })();
     let (rows, version) = match prepared {
         Ok(described) => described,
@@ -260,8 +307,87 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
         cluster,
         was_running,
         files,
+        storage: args.storage,
         rows,
         duckdb: version,
+    })
+}
+
+/// The files of the arguments, or the repository's default directory.
+fn files(args: &ClusterArgs) -> Result<Vec<PathBuf>> {
+    let paths = if args.files.is_empty() {
+        vec![root().join("target/clickbench-data")]
+    } else {
+        args.files.clone()
+    };
+    cluster::files(&paths)
+}
+
+/// Attaches to the server on `port` and makes the database's own table
+/// there, ao-column by default on Greengage, which has no wrapper of
+/// Parquet; elsewhere the foreign table unless `--storage` says
+/// otherwise.
+fn attach(args: &ClusterArgs, port: u16, deadline: Option<Instant>, pmu: bool) -> Result<Up> {
+    if pmu {
+        bail!("counting preloads pg_pmu, which a server attached to cannot be told to");
+    }
+    let files = files(args)?;
+    let cluster = Cluster::attach(
+        ServerSettings {
+            port,
+            socket_dir: "/tmp".into(),
+            shared_buffers: String::new(),
+            duckdb: false,
+            pmu: false,
+        },
+        args.storage.is_some(),
+    )?;
+    let storage = match args.storage {
+        None if cluster.greengage => Some(Storage::AoColumn),
+        Some(storage) if storage != Storage::Heap && !cluster.greengage => {
+            bail!("--storage {} needs Greengage", storage.name())
+        }
+        storage => storage,
+    };
+    cluster.start()?;
+    println!(
+        "server: {} on port {}{}",
+        cluster.data.display(),
+        port,
+        if cluster.greengage { ", Greengage" } else { "" }
+    );
+    for warning in cluster.warnings()? {
+        println!("warning: {warning}");
+    }
+    let mut client = cluster.connect()?;
+    let made = match storage {
+        Some(storage) => cluster::local_table(
+            &mut client,
+            &root(),
+            &files,
+            storage,
+            cluster.greengage,
+            deadline.is_some(),
+        )?,
+        None => cluster::tables(&mut client, &root(), &files, false, deadline)?,
+    };
+    if let Some(made) = made {
+        println!("tables made and analyzed in {:.1} s", made.seconds);
+    }
+    let table = if storage.is_some() {
+        "tbl.hits"
+    } else {
+        "fdw.hits"
+    };
+    let (rows, duckdb) = cluster::describe(&mut client, table)?;
+    println!("{} files, {rows} rows in {table}", files.len());
+    Ok(Up {
+        cluster,
+        was_running: true,
+        files,
+        storage,
+        rows,
+        duckdb,
     })
 }
 
@@ -301,6 +427,7 @@ fn open_run(
     timing: (u64, u64, u32),
     counters: bool,
 ) -> Result<(RunDir, Meta)> {
+    let settings = settings(up, queries)?;
     let dir = RunDir::create(&runs_dir())?;
     let mut client = up.cluster.connect()?;
     let started: String = client.query_one("SELECT now()::text", &[])?.get(0);
@@ -327,6 +454,10 @@ fn open_run(
         power: tessera_pgtool::run::power(&root()),
         counters,
         duckdb_threads: Some(queries.duckdb_threads.unwrap_or(queries.workers + 1)),
+        storage: up.storage.map(|storage| storage.name().to_string()),
+        greengage: up.cluster.greengage,
+        segments: up.cluster.segments,
+        statement_mem: settings.statement_mem.unwrap_or_default(),
     };
     let mut source = format!(
         "HEAD {}\ncommand {command}\nmodes {}\nworkers {}\nwork_mem {}\n\
@@ -379,14 +510,28 @@ fn open_run(
     Ok((dir, meta))
 }
 
-fn settings(up: &Up, queries: &QueryArgs) -> Settings {
-    Settings {
+fn settings(up: &Up, queries: &QueryArgs) -> Result<Settings> {
+    let greengage = up.cluster.greengage;
+    if greengage && queries.workers > 0 {
+        bail!("Greengage runs no parallel workers: --workers must be 0");
+    }
+    if !greengage && queries.statement_mem.is_some() {
+        bail!("--statement-mem is a setting of Greengage");
+    }
+    Ok(Settings {
         workers: queries.workers,
         work_mem: queries.work_mem.clone(),
         duckdb: up.cluster.settings.duckdb,
         duckdb_threads: queries.duckdb_threads.unwrap_or(queries.workers + 1),
         counting: false,
-    }
+        local: up.storage.is_some(),
+        statement_mem: greengage.then(|| {
+            queries
+                .statement_mem
+                .clone()
+                .unwrap_or_else(|| "1GB".into())
+        }),
+    })
 }
 
 fn check_command(args: &CheckArgs, up: &Up) -> Result<()> {
@@ -413,7 +558,7 @@ fn check_command(args: &CheckArgs, up: &Up) -> Result<()> {
         (args.timeout, 0, 1),
         false,
     )?;
-    let settings = settings(up, &args.queries);
+    let settings = settings(up, &args.queries)?;
     let timeout = Duration::from_secs(args.timeout);
     let mut sessions = modes
         .iter()
@@ -495,7 +640,7 @@ fn run_command(args: &RunArgs, up: &Up, deadline: Instant) -> Result<()> {
     )?;
     let settings = Settings {
         counting: args.counters,
-        ..settings(up, &args.queries)
+        ..settings(up, &args.queries)?
     };
     if args.counters {
         let path = root().join("bench/clickbench/count.sql");
@@ -595,13 +740,25 @@ fn run_command(args: &RunArgs, up: &Up, deadline: Instant) -> Result<()> {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Setup(args) => {
-            bring_up(&args, None, args.keep_running, false)?;
-            println!(
-                "the server runs; psql -h /tmp -p {} {}, SET search_path = fdw or ddb, public; \
-                 stop it with cargo clickbench stop",
-                args.port,
+            let up = bring_up(&args, None, args.keep_running, false)?;
+            let psql = format!(
+                "psql -h /tmp -p {} {}",
+                up.cluster.settings.port,
                 cluster::DATABASE
             );
+            let search_path = if up.storage.is_some() {
+                "tbl"
+            } else if up.cluster.settings.duckdb {
+                "fdw or ddb, public"
+            } else {
+                "fdw, public"
+            };
+            let stop = if args.attach.is_some() {
+                ""
+            } else {
+                "; stop it with cargo clickbench stop"
+            };
+            println!("the server runs; {psql}, SET search_path = {search_path}{stop}");
         }
         Command::Check(args) => {
             with_cluster(&args.cluster, None, false, |up| check_command(&args, up))?;
@@ -633,6 +790,9 @@ fn main() -> Result<()> {
             print!("{}", decoders::table(&columns, &rows));
         }
         Command::Stop(args) => {
+            if let Some(port) = args.attach {
+                bail!("the server on port {port} is not the tool's: stop it as it was started");
+            }
             let pg = Pg::discover()?;
             let duckdb = cluster::duckdb_installed(&pg);
             let cluster = Cluster::new(
