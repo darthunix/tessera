@@ -129,45 +129,19 @@ SET tessera.enable = on;
    800 | 232698815600
 (1 row)
 
-\set q 'SELECT count(*), sum(hashtext(regexp_replace(t, ''[[:digit:][:space:]]+'', ''#'', ''g''))::bigint) FROM rx'
-SET tessera.enable = off;
-:q;
- count |     sum      
--------+--------------
-  3400 | 139156944200
+-- The replacement and the match in a scan's output, where the kernels
+-- compute them: tess_same_rows hashes the rows of both modes. A hash in
+-- the query itself would have the core compute all of it, for the hash
+-- has no kernel.
+SELECT tess_same_rows('SELECT k, regexp_replace(t, ''[[:digit:][:space:]]+'', ''#'', ''g'') FROM rx');
+      tess_same_rows       
+---------------------------
+ 3400 rows by TessHeapScan
 (1 row)
 
-SET tessera.enable = on;
-:q;
- count |     sum      
--------+--------------
-  3400 | 139156944200
-(1 row)
-
-SELECT line FROM tess_plan(:'q') ORDER BY n;
-                           line                           
-----------------------------------------------------------
- Custom Scan (TessAgg)
-   Partial Mode: Finalize
-   ->  Custom Scan (TessPack)
-         ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (TessAgg)
-                     Partial Mode: Partial
-                     ->  Custom Scan (TessHeapScan) on rx
-(7 rows)
-
-\set q 'SELECT count(*), sum(hashtext(regexp_match(t, ''([[:alpha:]]+)\\W*(\\d*)'')::text)::bigint) FROM rx'
-SET tessera.enable = off;
-:q;
- count |      sum       
--------+----------------
-  3400 | -1057182002000
-(1 row)
-
-SET tessera.enable = on;
-:q;
- count |      sum       
--------+----------------
-  3400 | -1057182002000
+SELECT tess_same_rows('SELECT k, regexp_match(t, ''([[:alpha:]]+)\W*(\d*)'') FROM rx');
+      tess_same_rows       
+---------------------------
+ 3400 rows by TessHeapScan
 (1 row)
 

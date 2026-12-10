@@ -60,14 +60,9 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 :q;
-\set q 'SELECT count(*), sum(hashtext(regexp_replace(t, ''[[:digit:][:space:]]+'', ''#'', ''g''))::bigint) FROM rx'
-SET tessera.enable = off;
-:q;
-SET tessera.enable = on;
-:q;
-SELECT line FROM tess_plan(:'q') ORDER BY n;
-\set q 'SELECT count(*), sum(hashtext(regexp_match(t, ''([[:alpha:]]+)\\W*(\\d*)'')::text)::bigint) FROM rx'
-SET tessera.enable = off;
-:q;
-SET tessera.enable = on;
-:q;
+-- The replacement and the match in a scan's output, where the kernels
+-- compute them: tess_same_rows hashes the rows of both modes. A hash in
+-- the query itself would have the core compute all of it, for the hash
+-- has no kernel.
+SELECT tess_same_rows('SELECT k, regexp_replace(t, ''[[:digit:][:space:]]+'', ''#'', ''g'') FROM rx');
+SELECT tess_same_rows('SELECT k, regexp_match(t, ''([[:alpha:]]+)\W*(\d*)'') FROM rx');
