@@ -513,6 +513,206 @@ fn the_text_sized_is_dropped_by_another_ask_of_its_column() {
     assert_eq!(error.sqlstate(), "XX000");
 }
 
+#[test]
+fn places_count_the_rows_asked() {
+    let none = Places::Run { first: 3, n: 0 };
+    let two = Places::Each(&[5, 1]);
+    assert!(none.is_empty());
+    assert_eq!(none.len(), 0);
+    assert!(!two.is_empty());
+    assert_eq!(two.len(), 2);
+}
+
+/// The C side refuses a group past the rows of a mask of a bit a row in
+/// one allocation of PostgreSQL's, a GiB less a byte, before it aims the
+/// reader; the reader's own limit is the same.
+#[test]
+fn the_most_rows_of_a_group_are_those_of_a_mask_postgresql_allocates() {
+    assert_eq!(MAX_GROUP_ROWS, 8_589_934_528);
+}
+
+/// A reader its caller failed, as the C entries do after a panic, reads
+/// nothing until it is aimed again.
+#[test]
+fn a_reader_failed_by_its_caller_is_aimed_at_no_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 100, 100, 100, false);
+    let mut group = reader(&file, 100);
+    let need = [1u64];
+    let rows = run(0, 100, 0, 1, &need);
+    let (mut values, mut isnull) = ([0u64], [false]);
+    group.start(0, None).unwrap();
+    group.fail();
+    assert_eq!(
+        sqlstate(group.values(0, &rows, &mut values, &mut isnull)),
+        "XX000"
+    );
+    group.start(0, None).unwrap();
+    group.values(0, &rows, &mut values, &mut isnull).unwrap();
+    assert_eq!(values[0], number(0).unwrap() as u64);
+}
+
+/// Each output shorter than the rows asked, alone, is refused.
+#[test]
+fn an_output_shorter_than_the_rows_asked_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 100, 100, 100, false);
+    let mut group = reader(&file, 100);
+    group.start(0, None).unwrap();
+    let need = [u64::MAX];
+    let rows = run(0, 100, 0, 4, &need);
+    for (values, isnull) in [(4, 3), (3, 4)] {
+        let (mut v, mut n) = (vec![0u64; values], vec![false; isnull]);
+        assert_eq!(sqlstate(group.values(0, &rows, &mut v, &mut n)), "XX000");
+        group.start(0, None).unwrap();
+    }
+    for short in 0..4 {
+        let len = |output| if output == short { 3 } else { 4 };
+        let mut isnull = vec![false; len(0)];
+        let mut data = vec![std::ptr::null(); len(1)];
+        let mut lengths = vec![0u32; len(2)];
+        let mut indexes = vec![0i32; len(3)];
+        let out = BytesRows {
+            isnull: &mut isnull,
+            data: &mut data,
+            lengths: &mut lengths,
+            indexes: &mut indexes,
+        };
+        assert_eq!(sqlstate(group.bytes(1, &rows, out)), "XX000", "{short}");
+        group.start(0, None).unwrap();
+    }
+}
+
+/// A window longer than the reader's inside its group, and one inside
+/// the reader's past its group, are each refused.
+#[test]
+fn a_window_past_the_reader_s_or_the_group_s_alone_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 200, 200, 100, false);
+    let mut group = reader(&file, 100);
+    let need = [1u64];
+    let (mut values, mut isnull) = ([0u64], [false]);
+    for (window, len) in [(0, 150), (150, 100)] {
+        group.start(0, None).unwrap();
+        let rows = run(window, len, 0, 1, &need);
+        assert_eq!(
+            sqlstate(group.values(0, &rows, &mut values, &mut isnull)),
+            "XX000",
+            "{window} {len}"
+        );
+    }
+}
+
+/// The words a run or rising rows set reach the window's last word and
+/// no further: a window of one word asked whole, again and again.
+#[test]
+fn the_rows_asked_of_a_window_of_one_word_are_cleared_within_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 128, 128, 64, false);
+    let mut group = reader(&file, 64);
+    group.start(0, None).unwrap();
+    let need = [u64::MAX];
+    let places: Vec<u16> = (32..64).collect();
+    let rising = Rows {
+        window: 0,
+        len: 64,
+        places: Places::Each(&places),
+        need: &need,
+    };
+    let (mut values, mut isnull) = (vec![0u64; 64], vec![false; 64]);
+    for rows in [run(0, 64, 0, 64, &need), rising, run(0, 64, 0, 64, &need)] {
+        group.values(0, &rows, &mut values, &mut isnull).unwrap();
+        let first = match rows.places {
+            Places::Run { first, .. } => first,
+            Places::Each(places) => usize::from(places[0]),
+        };
+        for (i, null) in isnull[..rows.places.len()].iter().enumerate() {
+            assert_eq!(!null, number(first + i).is_some(), "row {}", first + i);
+        }
+    }
+}
+
+/// A batch's run of rows under a selection, the rows its mask leaves out
+/// not held: the rows needed come from their own places, though every
+/// word of the mask but none is full.
+#[test]
+fn a_run_under_a_selection_takes_the_rows_needed_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 128, 128, 128, false);
+    let mut group = reader(&file, 128);
+    let odd = [0xAAAA_AAAA_AAAA_AAAAu64; 2];
+    group.start(0, Some(&odd)).unwrap();
+    let (mut values, mut isnull) = (vec![0u64; 64], vec![false; 64]);
+    group
+        .values(0, &run(0, 128, 0, 64, &odd[..1]), &mut values, &mut isnull)
+        .unwrap();
+    for row in (1..64).step_by(2) {
+        match number(row) {
+            Some(v) => assert!(!isnull[row] && values[row] == v as u64, "row {row}"),
+            None => assert!(isnull[row], "row {row}"),
+        }
+    }
+}
+
+/// Places that repeat one, though as many as the rows held from the
+/// first to the last, give the row repeated: they do not rise.
+#[test]
+fn a_place_repeated_is_not_rising_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 8, 8, 8, false);
+    let mut group = reader(&file, 8);
+    group.start(0, None).unwrap();
+    let places = [4u16, 4, 6];
+    let need = [0b111];
+    let rows = Rows {
+        window: 0,
+        len: 8,
+        places: Places::Each(&places),
+        need: &need,
+    };
+    let (mut values, mut isnull) = (vec![0u64; 3], vec![false; 3]);
+    group.values(0, &rows, &mut values, &mut isnull).unwrap();
+    let want: Vec<u64> = [4, 4, 6].map(|r| number(r).unwrap() as u64).to_vec();
+    assert_eq!(values, want);
+}
+
+/// The bytes form of a dictionary's rows asked apart gives each row the
+/// index of its value, as an ask of every row does.
+#[test]
+fn rows_of_a_dictionary_asked_apart_keep_their_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.parquet");
+    let strings = [b"x", b"y", b"x", b"z", b"y"];
+    strings_file(
+        &path,
+        strings.iter().map(|s| Some(s.to_vec())).collect(),
+        true,
+    );
+    let mut group = one_column(&path, &request("s", oid::TEXT), 5);
+    let (every, ..) = bytes_of(&mut group, 0, 5, &[0b11111]).unwrap();
+    assert!(every.iter().any(|v| v.as_ref().unwrap().1 != 0));
+    let (apart, ..) = bytes_of(&mut group, 0, 5, &[0b10110]).unwrap();
+    for row in [1, 2, 4] {
+        assert_eq!(apart[row], every[row], "row {row}");
+    }
+}
+
+/// A value of a dense ask that fails is named by its place among the
+/// rows asked, not among the rows held: rows 1 to 3 asked, row 3 bad.
+#[test]
+fn a_value_of_dense_rows_that_fails_is_named_by_its_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad.parquet");
+    let strings: Vec<&[u8]> = vec![b"a", b"b", b"c", b"\xff"];
+    testing::write(&path, &[Column::bytes("s", &strings)], 4, false).unwrap();
+    let mut group = one_column(&path, &request("s", oid::TEXT), 4);
+    let mut isnull = [false; 3];
+    let error = group
+        .text_size(0, &run(0, 4, 1, 3, &[0b111]), &mut isnull)
+        .unwrap_err();
+    assert_eq!((error.sqlstate(), error.row()), ("22021", Some(2)));
+}
+
 fn sqlstate(result: Result<impl Sized>) -> String {
     result.map(|_| ()).unwrap_err().sqlstate().to_owned()
 }

@@ -741,9 +741,6 @@ impl GroupReader {
             ));
         }
         let window_words = mask_words(rows.len);
-        if window_words > MAX_WINDOW / 64 {
-            return Err(broken("a window past the reader's"));
-        }
         let window_rows = self.window_rows;
         let work = slot.work.get_or_insert_with(|| Work {
             values: vec![0; window_rows],
