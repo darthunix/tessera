@@ -103,7 +103,8 @@ proptest! {
 
     /// Any rows of a window, asked in any order or as a run of selected
     /// rows, some of them made and some not or all made, a window
-    /// forgotten now and then so that it is read again behind its reader:
+    /// forgotten now and then after its text so that its bytes form reads
+    /// it again behind its reader:
     /// each call writes the values of the rows it makes in the order
     /// asked, as numbers, as text and in the bytes form, and leaves the
     /// others as they were.
@@ -187,10 +188,6 @@ proptest! {
                     need: &need,
                 };
                 let made = |i: usize| bit(&need, i);
-                if next() % 4 == 0 {
-                    group.forget(0).unwrap();
-                    group.forget(1).unwrap();
-                }
                 let n = places.len();
                 let mut values = vec![7u64; n];
                 let mut isnull = vec![true; n];
@@ -238,6 +235,10 @@ proptest! {
                         // SAFETY: a value the call just wrote into the arena.
                         prop_assert_eq!(unsafe { text_of(values[i]) }, expected);
                     }
+                }
+                if next() % 4 == 0 {
+                    group.forget(0).unwrap();
+                    group.forget(1).unwrap();
                 }
                 if places.iter().enumerate().any(|(i, _)| made(i)) {
                     let mut isnull = vec![true; n];

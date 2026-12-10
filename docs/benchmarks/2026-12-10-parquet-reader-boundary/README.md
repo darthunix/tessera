@@ -144,12 +144,15 @@ every answer the same.
 `c9cb7470` ([parquet.txt](disasm/parquet.txt)): the reading path's
 functions changed or moved into the group, as the change intends, and
 the report gives the place of each in its lines of 64 bytes. The
-frames of the path ([frames.txt](disasm/frames.txt),
+frames of a batch's path ([frames.txt](disasm/frames.txt),
 `tools/binary-stack-usage`) are no larger: the node's `batch_column`
 704 bytes before and 448 after, `batch_bytes` 736 and 512, the
 group's entries of values, text and bytes 336 to 560 against the old
-entries' 400 to 832; the wrapper's `read_window`, once a window, 448
-and 592.
+entries' 400 to 832. Two frames off that path grew. The wrapper's
+`read_window`, once a window, takes 448 and 592. `ANALYZE`'s
+`sample_rows` takes 960 and 2832: its reading of a window, inlined,
+keeps the places of the window's 1024 rows, 2 KiB, on the stack, once
+a call of `ANALYZE`.
 
 ## The base against itself
 
