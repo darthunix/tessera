@@ -24,6 +24,8 @@ pub const DATABASE: &str = "tpch";
 pub struct Cluster {
     cluster: tessera_pgtool::Cluster,
     pub settings: ServerSettings,
+    /// The primary segments of Greengage, none on PostgreSQL.
+    pub segments: u32,
 }
 
 impl Cluster {
@@ -31,18 +33,35 @@ impl Cluster {
         Cluster {
             cluster: tessera_pgtool::Cluster::new(pg, runs, spec(scale, &settings)),
             settings,
+            segments: 0,
         }
     }
 
     /// The server on the settings' port, whose `shared_buffers` the
-    /// settings take.
+    /// settings take. Greengage has no pg_prewarm nor pg_buffercache: its
+    /// append-optimized tables are read past shared buffers.
     pub fn attach(scale: &Scale, mut settings: ServerSettings) -> Result<Cluster> {
-        let cluster = tessera_pgtool::Cluster::attach(spec(scale, &settings))?;
-        settings.shared_buffers = cluster
-            .connect_to("postgres")?
+        let mut cluster = tessera_pgtool::Cluster::attach(spec(scale, &settings))?;
+        let mut client = cluster.connect_to("postgres")?;
+        settings.shared_buffers = client
             .query_one("SELECT current_setting('shared_buffers')", &[])?
             .get(0);
-        Ok(Cluster { cluster, settings })
+        let mut segments = 0;
+        if cluster.greengage {
+            segments = client
+                .query_one(
+                    "SELECT count(*)::int4 FROM gp_segment_configuration
+                      WHERE role = 'p' AND content >= 0",
+                    &[],
+                )?
+                .get::<_, i32>(0) as u32;
+            cluster.spec.extensions.retain(|name| name == "tessera");
+        }
+        Ok(Cluster {
+            cluster,
+            settings,
+            segments,
+        })
     }
 }
 

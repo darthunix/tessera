@@ -70,6 +70,7 @@ pub fn heading(run: &Run) -> String {
             meta.pairs, meta.warmups
         );
     }
+    text += &meta.platform();
     let _ = write!(
         text,
         "; {} at {}, {}, {}",
@@ -314,7 +315,7 @@ fn compared(a: &Run, b: &Run) -> Result<Vec<Compared>> {
 }
 
 /// The settings two runs must share to be compared.
-fn settings(run: &Run) -> (&str, &str, u32, &str, bool) {
+fn settings(run: &Run) -> (&str, &str, u32, &str, bool, String) {
     let meta = &run.meta;
     (
         &meta.sf,
@@ -322,6 +323,7 @@ fn settings(run: &Run) -> (&str, &str, u32, &str, bool) {
         meta.workers,
         &meta.work_mem,
         meta.jit,
+        meta.platform(),
     )
 }
 
@@ -401,23 +403,7 @@ mod tests {
     use crate::rundir::Meta;
 
     fn meta() -> Meta {
-        Meta {
-            id: "abcdef".into(),
-            command: "run".into(),
-            sf: "1".into(),
-            schema: "pk".into(),
-            workers: 0,
-            work_mem: "256MB".into(),
-            jit: false,
-            timeout_s: 30,
-            head: "0123456789ab".into(),
-            postgres: "PostgreSQL 20devel".into(),
-            started: "2026-10-02 08:00:00+07".into(),
-            power: "AC Power".into(),
-            pairs: 2,
-            warmups: 1,
-            threshold: 3.0,
-        }
+        Meta::sample()
     }
 
     fn run(on: f64) -> Run {

@@ -87,6 +87,8 @@ make tpch TPCH_FLAGS="--queries core --pairs 5"
 | `--shared-buffers SIZE` | by scale | `shared_buffers` of the server |
 | `--port N` | 5434 | port of the server |
 | `--attach PORT` | | work on the server that runs on this port (see "A server that runs already") |
+| `--storage heap\|ao-row\|ao-column` | ao-column on Greengage, else heap | how the tables keep their rows; the append-optimized ones on Greengage only |
+| `--statement-mem SIZE` | 1GB | on Greengage, `statement_mem` in both modes |
 | `--keep-running` | | leave the server running at the end |
 | `--update-golden` | | write the plans into the golden file instead of comparing them |
 
@@ -217,6 +219,46 @@ into the database `tpch`, which it creates in the C locale and marks as
 its own with a comment; a database `tpch` it did not make is refused. It
 drops indexes of the tables of TPC-H alone. The user connects as the
 operating system's user and must be a superuser.
+
+**Greengage.** The tool knows a coordinator of Greengage by its
+`version()`, and then:
+
+- both modes plan with PostgreSQL's planner, `optimizer = off`, which
+  Tessera needs: the comparison is of the execution, not of GPORCA's
+  plans;
+- a query has `--statement-mem` on each segment, 1 GB by default, as
+  `gp_resgroup_memory_query_fixed_mem` too, so that a resource group
+  gives it no other; the tool warns when resource queues with the memory
+  policy `none` let it limit nothing. `--work-mem` sets `work_mem`, while
+  Greengage's planner costs sorts, aggregates and joins by its own
+  `planner_work_mem`, which the tool leaves as the server has it;
+- `gp_vmem_idle_resource_timeout = 0`, so that the segments' processes
+  of a connection stay while it waits for its turn in a pair;
+- there are no parallel workers, and `--workers` must be 0;
+- the tables are append-optimized by column unless `--storage` says
+  otherwise, made with `default_table_access_method` and spread over
+  the segments by their first column, their key; the label of the load
+  names the storage, so another storage loads anew;
+- there is no `pg_prewarm`: the check, the plans and the warm-ups read
+  the tables into the operating system's cache, which an
+  append-optimized table is read from past shared buffers;
+- `EXPLAIN ANALYZE` gives a node's rows on the segment that returned
+  the most, so the rows via Tessera are the busiest segments', and the
+  counters of Tessera's own nodes read zero; a TessPack over a Seq Scan
+  that never ran read the table itself;
+- the golden file of the plans is the platform's, with its number of
+  segments, and the storage's, such as
+  `participation-sf1-greengage-3seg-ao-column.txt`, for the default
+  memory only;
+- with `autovacuum` on, the tool warns: it may analyze a table again
+  from a sample after the load, as Greengage's counts of inserted rows
+  may come after the tool's `ANALYZE`; turn it off for a run.
+
+```sh
+source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree
+cargo tpch check --attach 7400 --storage ao-row
+cargo tpch run --attach 7400
+```
 
 ## Other settings
 

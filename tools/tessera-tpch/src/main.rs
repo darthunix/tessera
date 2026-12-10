@@ -25,7 +25,7 @@ use console::style;
 use check::Sessions;
 use cluster::{Cluster, Pg};
 use config::{Scale, ServerSettings};
-use load::Schema;
+use load::{Schema, Storage};
 use queries::Selection;
 use rundir::{Meta, RunDir};
 use session::{Outcome, Session, SessionSettings};
@@ -104,6 +104,11 @@ struct ClusterArgs {
     /// foreign keys and dates (bench/tpch/indexes.sql).
     #[arg(long, value_enum, default_value_t = Schema::Pk)]
     schema: Schema,
+    /// How the tables keep their rows: the heap, or on Greengage its
+    /// append-optimized tables [default: ao-column on Greengage, heap
+    /// elsewhere].
+    #[arg(long, value_enum)]
+    storage: Option<Storage>,
     /// Load the data anew even if the cluster holds them.
     #[arg(long)]
     reload: bool,
@@ -146,6 +151,10 @@ struct QueryArgs {
     /// unit, at least 30].
     #[arg(long, value_name = "SECONDS")]
     timeout: Option<u64>,
+    /// On Greengage, statement_mem in both modes: a query's memory on each
+    /// segment [default: 1GB].
+    #[arg(long, value_name = "SIZE")]
+    statement_mem: Option<String>,
 }
 
 impl QueryArgs {
@@ -154,13 +163,21 @@ impl QueryArgs {
             .unwrap_or_else(|| (30.0 * scale.factor().max(1.0)).ceil() as u64)
     }
 
-    fn session(&self, scale: &Scale) -> SessionSettings {
-        SessionSettings {
+    fn session(&self, scale: &Scale, greengage: bool) -> Result<SessionSettings> {
+        if greengage && self.workers > 0 {
+            bail!("Greengage runs no parallel workers: --workers must be 0");
+        }
+        if !greengage && self.statement_mem.is_some() {
+            bail!("--statement-mem is a setting of Greengage");
+        }
+        Ok(SessionSettings {
             workers: self.workers,
             work_mem: self.work_mem.clone(),
             jit: self.jit,
             timeout: Duration::from_secs(self.timeout(scale)),
-        }
+            statement_mem: greengage
+                .then(|| self.statement_mem.clone().unwrap_or_else(|| "1GB".into())),
+        })
     }
 }
 
@@ -213,6 +230,7 @@ struct Up {
     cluster: Cluster,
     /// Whether its server ran before, which it then keeps doing.
     was_running: bool,
+    storage: Storage,
     sizes: Vec<(String, i64)>,
 }
 
@@ -242,14 +260,38 @@ fn bring_up(args: &ClusterArgs) -> Result<Up> {
         }
         args.cluster(pg)
     };
+    let storage = match args.storage {
+        Some(Storage::Heap) | None if !cluster.greengage => Storage::Heap,
+        Some(storage) if !cluster.greengage => {
+            bail!("--storage {} needs Greengage", storage.name())
+        }
+        storage => storage.unwrap_or(Storage::AoColumn),
+    };
     let was_running = cluster.start()?;
     println!(
-        "cluster: {} on port {}, shared_buffers {}",
+        "cluster: {} on port {}, shared_buffers {}{}",
         cluster.data.display(),
         cluster.settings.port,
-        cluster.settings.shared_buffers
+        cluster.settings.shared_buffers,
+        if cluster.greengage {
+            format!(", Greengage with {} segments", cluster.segments)
+        } else {
+            String::new()
+        }
     );
-    match load::ensure(&cluster, &root(), &args.sf, args.schema, args.reload)? {
+    if cluster.attached {
+        for warning in cluster.warnings()? {
+            println!("warning: {warning}");
+        }
+    }
+    match load::ensure(
+        &cluster,
+        &root(),
+        &args.sf,
+        storage,
+        args.schema,
+        args.reload,
+    )? {
         Some(loaded) => {
             println!(
                 "loaded in {:.0} s; rows as clause 4.2.5 gives them:",
@@ -271,8 +313,9 @@ fn bring_up(args: &ClusterArgs) -> Result<Up> {
     let sizes = load::sizes(&mut client)?;
     let total: i64 = sizes.iter().map(|(_, size)| size).sum();
     println!(
-        "schema {}, {} with indexes: {}",
+        "schema {}, {}, {} with indexes: {}",
         args.schema.name(),
+        storage.name(),
         load::human_size(total),
         sizes
             .iter()
@@ -283,6 +326,7 @@ fn bring_up(args: &ClusterArgs) -> Result<Up> {
     Ok(Up {
         cluster,
         was_running,
+        storage,
         sizes,
     })
 }
@@ -307,6 +351,7 @@ fn open_run(
     command: &str,
     up: &Up,
     args: &CheckArgs,
+    settings: &SessionSettings,
     timing: Option<&RunArgs>,
 ) -> Result<(RunDir, Meta)> {
     let (cluster, queries) = (&args.cluster, &args.queries);
@@ -329,6 +374,10 @@ fn open_run(
         pairs: timing.map_or(0, |timing| timing.pairs),
         warmups: timing.map_or(0, |timing| timing.warmups),
         threshold: timing.map_or(0.0, |timing| timing.threshold),
+        greengage: up.cluster.greengage,
+        segments: up.cluster.segments,
+        statement_mem: settings.statement_mem.clone().unwrap_or_default(),
+        storage: up.storage.name().into(),
     };
     dir.write(
         "source.txt",
@@ -376,21 +425,24 @@ fn check_phase<'c>(
     command: &str,
     timing: Option<&RunArgs>,
 ) -> Result<Checked<'c>> {
-    let (dir, meta) = open_run(command, up, args, timing)?;
-    let settings = args.queries.session(&args.cluster.sf);
+    let settings = args
+        .queries
+        .session(&args.cluster.sf, up.cluster.greengage)?;
+    let (dir, meta) = open_run(command, up, args, &settings, timing)?;
     let mut sessions = Sessions {
         off: Session::open(&up.cluster, &settings, false)?,
         on: Session::open(&up.cluster, &settings, true)?,
     };
     dir.write("pg_settings.txt", &pg_settings(&mut sessions.on))?;
     let heading = format!(
-        "tessera-tpch {command}, SF {}, schema {}, workers {}, work_mem {}, jit {}, timeout {} s",
+        "tessera-tpch {command}, SF {}, schema {}, workers {}, work_mem {}, jit {}, timeout {} s{}",
         meta.sf,
         meta.schema,
         meta.workers,
         meta.work_mem,
         if meta.jit { "on" } else { "off" },
-        meta.timeout_s
+        meta.timeout_s,
+        meta.platform()
     );
     println!("{heading}");
     let checks = check::run(
@@ -466,14 +518,28 @@ fn check_command(args: &CheckArgs, up: &Up) -> Result<()> {
 
 fn run_command(args: &RunArgs, up: &Up) -> Result<()> {
     let mut checked = check_phase(&args.check, up, "run", Some(args))?;
-    let mut client = up.cluster.connect()?;
-    let (share, bytes) = measure::prewarm(&mut client)?;
-    println!(
-        "shared buffers: {share:.1} % of the {} of tables and indexes",
-        load::human_size(bytes)
-    );
-    if share < 99.0 {
-        println!("warning: the data does not fit in shared buffers; raise --shared-buffers");
+    if up.cluster.greengage {
+        // No pg_prewarm: the check, the plans and the warm-ups have read
+        // every table, an append-optimized one into the operating
+        // system's cache, which it is read from past shared buffers.
+        println!(
+            "Greengage: no pg_prewarm; the check and the warm-ups read the tables {}",
+            if up.storage == Storage::Heap {
+                "into the segments' shared buffers, as they hold them"
+            } else {
+                "into the operating system's cache"
+            }
+        );
+    } else {
+        let mut client = up.cluster.connect()?;
+        let (share, bytes) = measure::prewarm(&mut client)?;
+        println!(
+            "shared buffers: {share:.1} % of the {} of tables and indexes",
+            load::human_size(bytes)
+        );
+        if share < 99.0 {
+            println!("warning: the data does not fit in shared buffers; raise --shared-buffers");
+        }
     }
     let plan = measure::Plan {
         warmups: args.warmups,
@@ -520,16 +586,11 @@ fn run_command(args: &RunArgs, up: &Up) -> Result<()> {
 /// Compares the plans with the golden file of their settings, or
 /// rewrites it.
 fn golden(args: &CheckArgs, meta: &Meta, all: &[participation::QueryParticipation]) -> Result<()> {
-    let Some(path) = participation::golden_path(
-        &root(),
-        &meta.sf,
-        &meta.schema,
-        meta.workers,
-        &meta.work_mem,
-    ) else {
+    let Some(path) = participation::golden_path(&root(), meta) else {
         println!(
-            "participation: no golden file for work_mem {}",
-            meta.work_mem
+            "participation: no golden file for work_mem {}{}",
+            meta.work_mem,
+            meta.platform()
         );
         return Ok(());
     };
@@ -578,12 +639,18 @@ fn main() -> Result<()> {
         }
         Command::Setup(args) => {
             bring_up(&args)?;
-            println!(
-                "the server runs; psql -h /tmp -p {} {}; stop it with cargo tpch stop --sf {}",
-                args.port,
-                cluster::DATABASE,
-                args.sf
+            let psql = format!(
+                "psql -h /tmp -p {} {}",
+                args.settings().port,
+                cluster::DATABASE
             );
+            match args.attach {
+                Some(_) => println!("the data are loaded; {psql}"),
+                None => println!(
+                    "the server runs; {psql}; stop it with cargo tpch stop --sf {}",
+                    args.sf
+                ),
+            }
         }
         Command::Check(args) => {
             with_cluster(&args.cluster, args.keep_running, |up| {
@@ -722,8 +789,10 @@ mod tests {
             panic!("{cli:?}");
         };
         assert_eq!(args.queries.queries.0, vec![1, 2, 3, 6, 9, 18]);
-        let settings = args.queries.session(&args.cluster.sf);
+        let settings = args.queries.session(&args.cluster.sf, false).unwrap();
         assert_eq!(settings.workers, 2);
+        assert_eq!(settings.statement_mem, None);
+        assert!(args.queries.session(&args.cluster.sf, true).is_err());
         assert_eq!(settings.work_mem, "4MB");
         assert!(!settings.jit);
         assert_eq!(settings.timeout, Duration::from_secs(300));
