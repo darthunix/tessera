@@ -414,8 +414,9 @@ field goes at the end of a struct, so that the others keep their offsets
 and the comparison shows what really changed.
 
 `--module` is `nodes` (`tessera_nodes`), `kernels` (`tessera_kernels`, the
-Rust kernels linked in, built with one codegen unit as above) or `bridge`
-(`tessera`). Both snapshots are built by the module's own make against the
+Rust kernels linked in, built with one codegen unit as above), `bridge`
+(`tessera`) or `parquet` (`tessera_parquet`, its reader linked in as the
+kernels are). Both snapshots are built by the module's own make against the
 build `PG_CONFIG` names, in release; every function of the library is
 compared, whatever its name. `--make-var NAME=VALUE` passes a variable to
 both makes, such as `COPT=-falign-functions=64`. A node's module takes about

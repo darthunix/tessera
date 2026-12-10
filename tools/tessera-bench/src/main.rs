@@ -26,10 +26,11 @@ use tessera_pgtool::{
 };
 
 /// The C modules `--module` names: the directory make builds, the library it makes.
-const MODULES: [(&str, &str); 3] = [
+const MODULES: [(&str, &str); 4] = [
     ("nodes", "tessera_nodes"),
     ("kernels", "tessera_kernels"),
     ("bridge", "tessera"),
+    ("parquet", "tessera_parquet"),
 ];
 
 /// The benchmarks of tessera-capi (its `[[bench]]` targets), in the order a full run takes them.
