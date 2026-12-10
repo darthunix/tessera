@@ -596,6 +596,20 @@ against a read row by row, keeps the reading right whoever changes it.
     second copy was not its cause; Q3, Q4 and Q7 with Tessera on took
     1.3 per cent more instructions and 2.5 to 4 per cent more cycles.
     The way was undone.
+  - Way A8, written after A7's pairs. A6's machine code shows the
+    wrapper's excess: the loop that copies dense rows out of the
+    reader's array spends 15 instructions on a row of a column, a check
+    of its bounds and a load of the mask of `NULL` rows each time, where
+    the base wrote the values in place and merged the bits of `NULL` a
+    word at a time; Q3 reads two columns and takes 25 instructions more
+    a row. Text builds an order of places for every row, and follows it
+    twice. The way: the values and entries of dense rows copied whole,
+    their flags of `NULL` cleared at once, and only the rows whose bit
+    is set visited, a word of the mask at a time; dense text sized and
+    written by the rows' own places, with no order. Expected: Q3 and Q21
+    with Tessera off within 2 per cent of their base's cycles in both
+    pairs; Q3, Q4 and Q7 no worse than with A6, and no query of the set
+    worse.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
   every reading, the plans, the settings and the sources' hashes.
 

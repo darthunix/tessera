@@ -432,6 +432,34 @@ fn an_ask_leaves_no_row_asked_for_the_next() {
     }
 }
 
+/// Text of dense rows, every row of each window asked: a NULL row's
+/// `Datum` is 0 though the same place held a value in the window before.
+#[test]
+fn dense_text_gives_a_null_row_no_address_of_the_window_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 202, 202, 50, false);
+    let mut group = reader(&file, 101);
+    group.start(0, None).unwrap();
+    let need = [u64::MAX; 2];
+    for window in [0, 101] {
+        let rows = run(window, 101, 0, 101, &need);
+        let mut isnull = vec![true; 101];
+        let (bytes, _) = group.text_size(1, &rows, &mut isnull).unwrap();
+        let mut space = arena(bytes);
+        let mut values = vec![7u64; 101];
+        // SAFETY: an arena of the size asked, apart from the values.
+        unsafe { group.text(1, space.as_mut_ptr().cast(), space.len() * 4, &mut values) }.unwrap();
+        for (i, (&null, &value)) in isnull.iter().zip(&values).enumerate() {
+            let row = window + i;
+            match string(row) {
+                None => assert!(null && value == 0, "row {row}"),
+                // SAFETY: the address of a value the call wrote.
+                Some(text) => assert!(!null && unsafe { text_of(value) } == text, "row {row}"),
+            }
+        }
+    }
+}
+
 #[test]
 fn the_text_sized_is_dropped_by_another_call() {
     let dir = tempfile::tempdir().unwrap();

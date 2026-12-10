@@ -173,8 +173,8 @@ struct Work {
 
 impl Work {
     /// Makes the order of `n` dense rows, which an ask leaves empty, for
-    /// the paths of text, of the bytes form and of errors: the values of
-    /// dense rows are copied without it.
+    /// an error, which names the row that failed by its place among the
+    /// rows asked: dense rows are made by their places without it.
     fn fill_order(&mut self, n: usize) {
         if let Some(first) = self.dense
             && self.order.is_empty()
@@ -193,6 +193,31 @@ struct BytesWork {
 
 /// The place in [`Work::order`] of a row whose values are not made.
 const SKIP: u32 = u32::MAX;
+
+/// Calls `null` with the index, among the `n` rows held from the place
+/// `first`, of each row that `nulls`, a mask of the rows held, sets: a
+/// word of the mask at a time, so that rows with no `NULL` cost nothing
+/// each.
+#[inline(always)]
+fn each_null(nulls: &[u64], first: usize, n: usize, mut null: impl FnMut(usize)) {
+    let end = first + n;
+    let mut p = first;
+    while p < end {
+        let stop = ((p / 64 + 1) * 64).min(end);
+        let span = stop - p;
+        let low = if span == 64 {
+            u64::MAX
+        } else {
+            (1u64 << span) - 1
+        };
+        let mut bits = nulls[p / 64] >> (p % 64) & low;
+        while bits != 0 {
+            null(p - first + bits.trailing_zeros() as usize);
+            bits &= bits - 1;
+        }
+        p = stop;
+    }
+}
 
 /// The most rows of a window.
 const MAX_WINDOW: usize = 64 * 64;
@@ -355,18 +380,14 @@ impl GroupReader {
             return Err(among_asked(error, &work.order));
         }
         if let Some(first) = work.dense {
-            // The dense case: rows that follow each other, all asked.
-            let made = &work.values[first..first + n];
-            for (i, ((value, null), &made)) in values[..n]
-                .iter_mut()
-                .zip(&mut isnull[..n])
-                .zip(made)
-                .enumerate()
-            {
-                let p = first + i;
-                *null = work.nulls[p / 64] >> (p % 64) & 1 == 1;
-                *value = if *null { 0 } else { made };
-            }
+            // The dense case: rows that follow each other, all asked,
+            // copied whole, then a NULL row's word set to 0.
+            values[..n].copy_from_slice(&work.values[first..first + n]);
+            isnull[..n].fill(false);
+            each_null(&work.nulls, first, n, |i| {
+                isnull[i] = true;
+                values[i] = 0;
+            });
             return Ok(read);
         }
         for (i, &place) in work.order.iter().enumerate() {
@@ -426,22 +447,30 @@ impl GroupReader {
             return Err(broken("a column without its window"));
         };
         let (_, words) = held_size(held);
-        work.fill_order(n);
-        let bytes = slot
-            .making
-            .text_size(
-                reader,
-                &held.window,
-                &work.asked[..words],
-                &mut work.nulls[..words],
-            )
-            .map_err(|e| among_asked(e, &work.order))?;
-        for (i, &place) in work.order.iter().enumerate() {
-            if place == SKIP {
-                continue;
+        let sized = slot.making.text_size(
+            reader,
+            &held.window,
+            &work.asked[..words],
+            &mut work.nulls[..words],
+        );
+        let bytes = match sized {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                work.fill_order(n);
+                return Err(among_asked(error, &work.order));
             }
-            let p = place as usize;
-            isnull[i] = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+        };
+        if let Some(first) = work.dense {
+            isnull[..n].fill(false);
+            each_null(&work.nulls, first, n, |i| isnull[i] = true);
+        } else {
+            for (i, &place) in work.order.iter().enumerate() {
+                if place == SKIP {
+                    continue;
+                }
+                let p = place as usize;
+                isnull[i] = work.nulls[p / 64] >> (p % 64) & 1 == 1;
+            }
         }
         slot.sized = Some(n);
         Ok((bytes, read))
@@ -504,7 +533,8 @@ impl GroupReader {
             // Rows asked with no value to make: nothing was sized.
             return Ok(());
         };
-        if work.order.is_empty() {
+        // No row needed: nothing was sized.
+        if work.order.is_empty() && work.dense.is_none() {
             return Ok(());
         }
         let count = slot.held.as_ref().map_or(0, |held| held.window.array.len());
@@ -514,6 +544,11 @@ impl GroupReader {
         unsafe {
             slot.making
                 .text(arena, arena_len, &mut work.values[..count.max(1)])?;
+        }
+        if let Some(first) = work.dense {
+            values[..n].copy_from_slice(&work.values[first..first + n]);
+            each_null(&work.nulls, first, n, |i| values[i] = 0);
+            return Ok(());
         }
         for (i, &place) in work.order.iter().enumerate() {
             if place == SKIP {
@@ -606,15 +641,13 @@ impl GroupReader {
             } else {
                 out.indexes[..n].fill(0);
             }
-            for (i, isnull) in out.isnull[..n].iter_mut().enumerate() {
-                let p = first + i;
-                *isnull = work.nulls[p / 64] >> (p % 64) & 1 == 1;
-                if *isnull {
-                    out.data[i] = std::ptr::null();
-                    out.lengths[i] = 0;
-                    out.indexes[i] = 0;
-                }
-            }
+            out.isnull[..n].fill(false);
+            each_null(&work.nulls, first, n, |i| {
+                out.isnull[i] = true;
+                out.data[i] = std::ptr::null();
+                out.lengths[i] = 0;
+                out.indexes[i] = 0;
+            });
             return Ok(BytesGiven {
                 nvalues,
                 number,
