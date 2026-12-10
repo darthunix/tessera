@@ -1260,7 +1260,11 @@ sum_state_merge_rest(TessAggState *state, const GenericAgg *generic, int slot, i
  * the sums and counts (fast_sum), the sums at the larger of the scales;
  * a state they leave, one with a rest or one the sum refuses at its bound,
  * goes to the rest here, its count added, its sum at its own scale (the
- * rest's display scale keeps it) and its rest.
+ * rest's display scale keeps it) and its rest. A grouping's sum state
+ * (Greengage's stages of a DISTINCT aggregate) marks NaN and the
+ * infinities by bits and does not count them: each goes to the rest as
+ * its numeric, and the count takes one, so that an average divides it
+ * by no zero.
  */
 void
 agg_fast_merge(TessAggState *state, GenericAgg *generic, const TessDatumColumn *column,
@@ -1276,6 +1280,8 @@ agg_fast_merge(TessAggState *state, GenericAgg *generic, const TessDatumColumn *
 	rest = fast_sum(generic, rows, states);
 	while ((row = tess_row_mask_next(&rest, row)) >= 0)
 	{
+		const uint64 specials = TESS_TABLE_SUM_NAN | TESS_TABLE_SUM_POSITIVE_INFINITY |
+			TESS_TABLE_SUM_NEGATIVE_INFINITY;
 		uint64		words[TESS_TABLE_SUM_WORDS];
 		Datum		numeric_rest;
 		FastState  *fast;
@@ -1283,7 +1289,8 @@ agg_fast_merge(TessAggState *state, GenericAgg *generic, const TessDatumColumn *
 
 		sum_state_read(column->values[row], words, &numeric_rest);
 		scale = (int) (words[3] & TESS_TABLE_SUM_SCALE_MASK);
-		if ((words[3] & ~TESS_TABLE_SUM_SCALE_MASK) != 0 || scale > TESS_DECIMAL_DIGITS)
+		if ((words[3] & ~(TESS_TABLE_SUM_SCALE_MASK | specials)) != 0 ||
+			scale > TESS_DECIMAL_DIGITS)
 			elog(ERROR, "TessAgg received a partial sum state of another format");
 		if (generic->state_null)
 		{
@@ -1296,6 +1303,14 @@ agg_fast_merge(TessAggState *state, GenericAgg *generic, const TessDatumColumn *
 				  states);
 		if (numeric_rest != (Datum) 0)
 			fast_rest(fast, numeric_rest, states);
+		if ((words[3] & specials) != 0)
+			fast->count = (int64) sum_count((uint64) fast->count, 1);
+		if ((words[3] & TESS_TABLE_SUM_NAN) != 0)
+			fast_rest(fast, sum_state_special("NaN"), states);
+		if ((words[3] & TESS_TABLE_SUM_POSITIVE_INFINITY) != 0)
+			fast_rest(fast, sum_state_special("Infinity"), states);
+		if ((words[3] & TESS_TABLE_SUM_NEGATIVE_INFINITY) != 0)
+			fast_rest(fast, sum_state_special("-Infinity"), states);
 	}
 	MemoryContextSwitchTo(old);
 }

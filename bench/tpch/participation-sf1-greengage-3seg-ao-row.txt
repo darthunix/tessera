@@ -6,7 +6,7 @@ Q01  share 100%  2 TessAgg, TessFilter, 2 TessPack, TessSort
 Q02  share 100%  TessAgg, 3 TessFilter, 7 TessHashJoin, TessLimit, 16 TessPack, TessSort
 Q03  share 100%  TessAgg, 3 TessFilter, 2 TessHashJoin, TessLimit, 4 TessPack, TessSort
 Q04  share 100%  2 TessAgg, 2 TessFilter, TessHashJoin, 4 TessPack, TessSort
-Q05  share 100%  3 TessFilter, 5 TessHashJoin, 11 TessPack, TessSort
+Q05  share 100%  2 TessAgg, 3 TessFilter, 5 TessHashJoin, 11 TessPack, TessSort
 Q06  share 100%  2 TessAgg, TessFilter, 2 TessPack
 Q07  share 100%  3 TessFilter, 5 TessHashJoin, 10 TessPack
 Q08  share 100%  4 TessFilter, 7 TessHashJoin, 14 TessPack
@@ -22,5 +22,5 @@ Q17  share 100%  4 TessAgg, TessFilter, 2 TessHashJoin, 7 TessPack
 Q18  share 100%  TessAgg, TessFilter, 3 TessHashJoin, TessLimit, 7 TessPack, TessSort
 Q19  share 100%  2 TessAgg, 2 TessFilter, TessHashJoin, 4 TessPack
 Q20  share 100%  TessAgg, 3 TessFilter, 4 TessHashJoin, 11 TessPack, TessSort
-Q21  share 100%  4 TessFilter, 5 TessHashJoin, TessLimit, 10 TessPack, TessSort
+Q21  share 100%  TessAgg, 4 TessFilter, 5 TessHashJoin, TessLimit, 10 TessPack, TessSort
 Q22  share 100%  2 TessAgg, 3 TessFilter, TessHashJoin, 5 TessPack

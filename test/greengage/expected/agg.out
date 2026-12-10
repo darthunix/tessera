@@ -315,9 +315,9 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 -- counts the argument without DISTINCT; aggregates of every format of
 -- partial value (int8, an array, the node's sum states, the core's
 -- states) and FILTER. With the input on the segment of each group, no
--- Motion; with no group, the final stage over a Gather Motion, a sum of
--- numeric left to the core; the argument sent before the stages; keys
--- of two columns.
+-- Motion; with no group, the final stage over a Gather Motion, sums and
+-- averages of numeric with NaN on some segments among them; the argument
+-- sent before the stages; keys of two columns.
 \set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT s, count(DISTINCT g), sum(v), count(*), avg(k), max(t), sum(n), avg(m), min(m), count(h) FILTER (WHERE k % 3 = 0) FROM agg_t GROUP BY s) r'
 SET tessera.enable = off;
 :q;
@@ -397,9 +397,18 @@ SELECT line FROM tess_plan('SELECT count(DISTINCT g), sum(v), count(*), max(t), 
 (12 rows)
 
 SELECT tess_same_rows('SELECT count(DISTINCT g), sum(n), count(*) FROM agg_t');
-     tess_same_rows     
-------------------------
- 1 rows by TessHeapScan
+              tess_same_rows               
+-------------------------------------------
+ 1 rows by TessAgg, TessHeapScan, TessPack
+(1 row)
+
+CREATE TABLE agg_nan AS SELECT k, g, n FROM agg_t DISTRIBUTED BY (k);
+INSERT INTO agg_nan VALUES (100001, 3, 'NaN'), (100002, 4, 'NaN'), (100003, 4, 'NaN');
+ANALYZE agg_nan;
+SELECT tess_same_rows('SELECT count(DISTINCT g), sum(n), avg(n), count(*) FROM agg_nan');
+              tess_same_rows               
+-------------------------------------------
+ 1 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
 SET gp_enable_agg_distinct_pruning = off;
@@ -435,6 +444,74 @@ SELECT tess_same_rows('SELECT h, count(DISTINCT t), count(*), sum(v) FROM agg_t 
 -------------------------------------------
  7 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
+
+-- A few groups after a selective filter: the grouping costs a sliver of
+-- the scan below, within add_path's fuzz, and the order of the core's
+-- sorted grouping, which the query sorts away, no longer keeps TessAgg
+-- out, in two stages and in one under LIMIT. ORDER BY the keys uses the
+-- core's order, which stays; so does an order that holds DISTINCT ON's
+-- keys, though a longer ORDER BY sorts it again, and that of a
+-- subquery, which an outer query may read.
+SELECT tess_same_order('SELECT h, count(*), sum(v) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 2 DESC, 1');
+                         tess_same_order                         
+-----------------------------------------------------------------
+ 7 rows by TessAgg, TessFilter, TessHeapScan, TessPack, TessSort
+(1 row)
+
+SELECT line FROM tess_plan('SELECT h, count(*), sum(v) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 2 DESC, 1') ORDER BY n;
+                                  line                                   
+-------------------------------------------------------------------------
+ Custom Scan (TessSort)
+   Sort Key: (count(*)) DESC, h
+   ->  Custom Scan (TessAgg)
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Gather Motion 3:1  (slice1; segments: 3)
+                     ->  Custom Scan (TessAgg)
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessFilter) on agg_t
+                                 Batch Filter: (k < 300)
+                                 ->  Custom Scan (TessHeapScan) on agg_t
+(11 rows)
+
+SELECT tess_same_order('SELECT g, count(*), max(v) FROM agg_t WHERE k < 300 GROUP BY g ORDER BY 2 DESC, 1 LIMIT 5');
+                              tess_same_order                               
+----------------------------------------------------------------------------
+ 5 rows by TessAgg, TessFilter, TessHeapScan, TessLimit, TessPack, TessSort
+(1 row)
+
+SELECT tess_same_order('SELECT h, count(*), sum(v) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY h');
+          tess_same_order           
+------------------------------------
+ 7 rows by TessFilter, TessHeapScan
+(1 row)
+
+SELECT tess_same_order('SELECT DISTINCT ON (h) h, g, count(*) FROM agg_t WHERE k < 300 GROUP BY h, g ORDER BY h, 3 DESC, g');
+          tess_same_order           
+------------------------------------
+ 7 rows by TessFilter, TessHeapScan
+(1 row)
+
+SELECT line FROM tess_plan('SELECT count(*), sum(c) FROM (SELECT h, count(*) c FROM agg_t WHERE k < 300 GROUP BY h) r') ORDER BY n;
+                                              line                                               
+-------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Subquery Scan on r
+                                 ->  GroupAggregate
+                                       ->  Sort
+                                             Sort Key: agg_t.h
+                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                   Hash Key: agg_t.h
+                                                   ->  Custom Scan (TessFilter) on agg_t
+                                                         Batch Filter: (agg_t.k < 300)
+                                                         ->  Custom Scan (TessHeapScan) on agg_t
+(16 rows)
 
 -- Grouping sets and ROLLUP, which the core computes over Tessera's scan.
 \set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, h, GROUPING(g, h), count(*), sum(v) FROM agg_t GROUP BY ROLLUP (g, h)) r'
