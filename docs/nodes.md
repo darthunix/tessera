@@ -1988,6 +1988,24 @@ clause in turn whether it runs in batches, whether the inner side is unique,
 the planner's estimate of its rows and whether the table is shared
 (version 6).
 
+Greengage also plans a semi join as an inner join whose pairs a
+`Unique` above dedupes by a row's id, which a projection under one side
+computes (`RowIdExpr`; `JOIN_DEDUP_SEMI`, and `JOIN_DEDUP_SEMI_REVERSE`
+with the id on the inner side, the one it sends to every segment). The
+node takes it as an inner join: the core's constructor places the
+Motions and the id's projection and returns its `Unique` over the
+`Motion` that brings a row's pairs together, from which the node takes
+its sides, and the core's `create_unique_rowid_path` puts the same over
+the node. A row id a child computed is a column of the scan tuple, of
+that child's batches, carried with each pair, as the core's `setrefs`
+reads an expression a child has: computed over the pairs, every pair
+would get an id of its own and the `Unique` would keep them all. The
+node computes one no child has, for its own rows, as the side of such a
+join may be a join. Its cost counts the inner join's pairs, not the semi
+join's rows the core estimates. TPC-H's Q21 at SF 1 on three segments
+took 117 ms against 186 by the core's hash join under the `Unique`. No
+index join is offered for these types.
+
 ### Execution
 
 At its first execution the node derives both children's requests from

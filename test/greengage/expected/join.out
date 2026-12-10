@@ -977,7 +977,133 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=99037)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=2250)
+RESET temp_file_limit;
+RESET statement_mem;
+-- A semi join the core plans as an inner join, whose pairs its Unique
+-- above dedupes by the id of a row of the side it sends to every segment
+-- (JOIN_DEDUP_SEMI_REVERSE): the join carries the id its inner side
+-- computed, TessHeapScan, TessFilter or TessHashJoin, through two pairs
+-- a row of jbig; a replicated side sent from one segment; a Unique by
+-- sort; the join spilled past a statement_mem of 3 MB.
+SELECT tess_same_rows('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)');
+                 tess_same_rows                  
+-------------------------------------------------
+ 40 rows by TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)', run => true) ORDER BY n;
+                                   line                                    
+---------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  HashAggregate
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: (RowIdExpr)
+               ->  Custom Scan (TessHashJoin)
+                     ->  Custom Scan (TessHeapScan) on jbig
+                     ->  Custom Scan (TessPack)
+                           ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                 ->  Custom Scan (TessHeapScan) on js
+(9 rows)
+
+SELECT tess_same_rows('SELECT * FROM js WHERE b < 30 AND a IN (SELECT a FROM jbig)');
+                       tess_same_rows                        
+-------------------------------------------------------------
+ 33 rows by TessFilter, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT s.a, r.t FROM js s JOIN jrep r ON s.b = r.b WHERE s.a IN (SELECT a FROM jbig)');
+                 tess_same_rows                  
+-------------------------------------------------
+ 46 rows by TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT s.a, r.t FROM js s JOIN jrep r ON s.b = r.b WHERE s.a IN (SELECT a FROM jbig)') ORDER BY n;
+                                      line                                      
+--------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  HashAggregate
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: (RowIdExpr)
+               ->  Custom Scan (TessHashJoin)
+                     ->  Custom Scan (TessHeapScan) on jbig
+                     ->  Custom Scan (TessPack)
+                           ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                 ->  Custom Scan (TessHashJoin)
+                                       ->  Custom Scan (TessHeapScan) on jrep r
+                                       ->  Custom Scan (TessHeapScan) on js s
+(11 rows)
+
+SELECT tess_same_rows('SELECT * FROM jrep WHERE a IN (SELECT a FROM jbig)');
+                 tess_same_rows                  
+-------------------------------------------------
+ 40 rows by TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT * FROM jrep WHERE a IN (SELECT a FROM jbig)') ORDER BY n;
+                                   line                                    
+---------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  HashAggregate
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: (RowIdExpr)
+               ->  Custom Scan (TessHashJoin)
+                     ->  Custom Scan (TessHeapScan) on jbig
+                     ->  Custom Scan (TessPack)
+                           ->  Broadcast Motion 1:3  (slice3; segments: 1)
+                                 ->  Custom Scan (TessHeapScan) on jrep
+(9 rows)
+
+SET enable_hashagg = off;
+SELECT tess_same_rows('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)');
+                 tess_same_rows                  
+-------------------------------------------------
+ 40 rows by TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT * FROM js WHERE a IN (SELECT a FROM jbig)') ORDER BY n;
+                                         line                                          
+---------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Result
+         ->  Unique
+               ->  Sort
+                     Sort Key: (RowIdExpr)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: (RowIdExpr)
+                           ->  Custom Scan (TessHashJoin)
+                                 ->  Custom Scan (TessHeapScan) on jbig
+                                 ->  Custom Scan (TessPack)
+                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                             ->  Custom Scan (TessHeapScan) on js
+(12 rows)
+
+RESET enable_hashagg;
+SET statement_mem = '3MB';
+SELECT tess_same_rows('SELECT k, v FROM jo WHERE a IN (SELECT a FROM jbig)');
+                   tess_same_rows                   
+----------------------------------------------------
+ 59406 rows by TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT line FROM tess_plan('SELECT k, v FROM jo WHERE a IN (SELECT a FROM jbig)') ORDER BY n;
+                                   line                                    
+---------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  HashAggregate
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: (RowIdExpr)
+               ->  Custom Scan (TessHashJoin)
+                     ->  Custom Scan (TessHeapScan) on jbig
+                     ->  Custom Scan (TessPack)
+                           ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                 ->  Custom Scan (TessHeapScan) on jo
+(9 rows)
+
+SET tessera.enable = on;
+SET temp_file_limit = 0;
+SELECT count(*), sum(v) FROM jo WHERE a IN (SELECT a FROM jbig);
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice2 127.0.0.1:7403 pid=2381)
 RESET temp_file_limit;
 RESET statement_mem;
 -- Rows written to a table distributed by a column of the inner side:
