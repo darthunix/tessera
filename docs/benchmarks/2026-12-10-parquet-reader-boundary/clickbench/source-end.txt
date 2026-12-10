@@ -1,0 +1,28 @@
+HEAD c9cb7470130e
+command run
+modes on
+workers 0
+work_mem 2GB
+timeout 60 s
+deadline 300 s
+tries 5
+counters true
+duckdb threads Some(1)
+pg_config /Users/darthunix/git/tessera-duckdb/target/pg19/bin/pg_config
+postgres PostgreSQL 19rc2
+pg_duckdb 1.2.0
+started 2026-12-10 10:22:49.526885+07
+power AC Power
+load average { 0.80 1.01 1.28 }
+rows 99997496
+files:
+   14779976446  /Users/darthunix/git/tessera-duckdb/target/clickbench-one/hits.parquet
+sha256:
+  51b2881172a93854eb4c4e900a58a247b32e0a518b9eb6e6ecb4a3b480ea1bae  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera.dylib
+  694ece3970f68c49ccf5375d4ee63a9304df1093894f2b1ac37e901c8421ec64  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_nodes.dylib
+  15591c01f95d9d57308b3c09d11f75e84ab0a4400507d5befa11d6004a5af2d8  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_kernels.dylib
+  e09e62e9a6009808f97fdf2b68eed8704c61646a1fed9fe46a120df0a133619d  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/libtessera_runtime.a
+  baf397782b4b548ddaf2107aeffb4265eb98ccc920f2485aa393ce63b50b2da1  /Users/darthunix/git/tessera-duckdb/target/pg19/bin/postgres
+  ff7ec419c5097d6b19b8dbd10a661ad1f09c2c6b99157aa40a882a1924904b8d  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/tessera_parquet.dylib
+  68e1a1e2bffadf3b73411a34f71671471e50e7e254845743115a26d8659ce232  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/pg_duckdb.dylib
+  b88932717e6fbc4012cceb9d5400e04a3a90bdbd29b45f0b5564759940f1370f  /Users/darthunix/git/tessera-duckdb/target/pg19/lib/postgresql/pg_pmu.dylib

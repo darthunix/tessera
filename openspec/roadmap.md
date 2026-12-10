@@ -188,6 +188,9 @@ is wanted; several wait for a measured case. `greengage-port` and
   the shuffle of SSSE3 chosen while running
 - `parquet-pages-cost`: what the reader's own pages cost a query of
   numbers, 2 per cent of Q8's instructions not explained
+- `parquet-wrapper-rows`: the wrapper's rows, which set every
+  attribute of a row before its columns, and Q3's cycles with Tessera
+  off after `parquet-reader-boundary`
 - `spill-rows-writer`: the rows a node writes by partition through
   the one writer of chunks of columns, once it costs no more; the
   maintainer took it out of `spill-crate` on 2026-11-14
@@ -1353,6 +1356,33 @@ reviews' fixes of `parquet-snappy`, 2026-11-25.
 - **Depends on:** none.
 - **Capabilities:** parquet-fdw
 - **Size:** a profile and a few lines.
+
+### parquet-wrapper-rows
+
+The rows the Parquet wrapper gives the core, where Tessera's nodes do
+not read the table. From the count of stage 1 of
+`parquet-reader-boundary`, 2026-12-10.
+
+- **What:** The wrapper's row, `parquet_scan_next` in
+  `parquet/scan.c`, sets every attribute of the slot to `NULL` before
+  it writes the columns read: the 105 attributes of `hits` a row, where
+  Q3 reads two. Set the attributes not read once a scan, and write a
+  row's columns read alone. With it, find why Q3 with Tessera off takes
+  4 per cent more cycles since `parquet-reader-boundary`, at the same
+  instructions.
+- **Why:** The loop takes some 945 instructions a row, 60 per cent of
+  Q3's instructions with Tessera off, at `main` as on the branch.
+- **Known:** Stage 1 of `parquet-reader-boundary` makes a window's
+  values in the reader's array and the wrapper copies them out. After
+  its way A8, Q3 with Tessera off runs the base's instructions, 151.6
+  G, in 29.4 to 29.5 G cycles against the base's 28.1 to 28.3, in
+  three pairs of four, on Apple M5 Pro; Q21 with Tessera off stays
+  within 2 per cent. The loop's head lies across a line of 64 bytes on
+  both sides. The maintainer took the excess on 2026-12-10, its cause
+  not found.
+- **Depends on:** none.
+- **Capabilities:** parquet-fdw
+- **Size:** a few lines, and a count.
 
 ### snappy-on-x86
 
