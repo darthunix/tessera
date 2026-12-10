@@ -81,9 +81,7 @@ typedef struct DateFunction
 static TessStatusCode date_evaluate(TessFunctionCall *call);
 static TessStatusCode trunc_evaluate(TessFunctionCall *call);
 static TessStatusCode interval_evaluate(TessFunctionCall *call);
-#if TESS_PG_MAJOR >= 14
 static TessStatusCode extract_evaluate(TessFunctionCall *call);
-#endif
 static TessStatusCode zone_cast_evaluate(TessFunctionCall *call);
 
 #define DATE_FLAGS \
@@ -119,14 +117,23 @@ static const DateFunction date_functions[] = {
 	DATE_FUNCTION(F_DATE_MI_INTERVAL, DATE_MINUS_INTERVAL, TESS_RESULT_DATUM,
 				  interval_evaluate),
 #if TESS_PG_MAJOR >= 14
-	/* Before PostgreSQL 14 EXTRACT is date_part, a float8: no kernel. */
 	EXTRACT_FUNCTION(F_EXTRACT_TEXT_DATE, DATE_EXTRACT),
 	EXTRACT_FUNCTION(F_EXTRACT_TEXT_TIMESTAMP, TIMESTAMP_EXTRACT),
+#else
+	/*
+	 * Before PostgreSQL 14 EXTRACT is date_part, a float8, of a timestamp
+	 * or a timestamptz; of a date it is an SQL function, inlined as the
+	 * date's timestamp.
+	 */
+	DATE_FUNCTION(F_TIMESTAMP_PART, TIMESTAMP_EXTRACT, TESS_RESULT_DATUM, extract_evaluate),
 #endif
 	DATE_FUNCTION(F_DATE_TRUNC_TEXT_TIMESTAMPTZ, TIMESTAMPTZ_TRUNC, TESS_RESULT_DATUM,
 				  trunc_evaluate),
 #if TESS_PG_MAJOR >= 14
 	EXTRACT_FUNCTION(F_EXTRACT_TEXT_TIMESTAMPTZ, TIMESTAMPTZ_EXTRACT),
+#else
+	DATE_FUNCTION(F_TIMESTAMPTZ_PART, TIMESTAMPTZ_EXTRACT, TESS_RESULT_DATUM,
+				  extract_evaluate),
 #endif
 	DATE_FUNCTION(F_TIMESTAMPTZ_DATE, DATE_TO_TIMESTAMPTZ, TESS_RESULT_DATUM,
 				  zone_cast_evaluate),
@@ -598,7 +605,6 @@ interval_evaluate(TessFunctionCall *call)
 									   call->non_nulls, call->status);
 }
 
-#if TESS_PG_MAJOR >= 14
 /* A core function of two arguments on one row, its NULL result allowed. */
 static Datum
 call_core(PGFunction function, Datum first, Datum second, bool *isnull)
@@ -696,12 +702,47 @@ extract_core(TessFunctionCall *call, PGFunction core, const TessRowMask *only)
 	}
 }
 
+#if TESS_PG_MAJOR < 14
+/*
+ * date_part's float8s of the fields the kernels computed: the seconds and
+ * the milliseconds from the whole seconds and the microseconds past them,
+ * as date_part computes them, the others exact.
+ */
+static void
+extract_floats(TessFunctionCall *call, int field, const TessRowMask *rest)
+{
+	int			nwords = tess_row_mask_word_count(call->rows->nrows);
+
+	for (int word = 0; word < nwords; word++)
+	{
+		for (uint64 look = call->non_nulls->bits[word] & ~rest->bits[word]; look != 0;
+			 look &= look - 1)
+		{
+			int			row = word * 64 + pg_rightmost_one_pos64(look);
+			int64		value = ((int64 *) call->values)[row];
+			int64		seconds = value / USECS_PER_SEC;
+			int64		fraction = value % USECS_PER_SEC;
+			float8		result;
+
+			if (field == TESS_FIELD_SECOND)
+				result = seconds + fraction / 1000000.0;
+			else if (field == TESS_FIELD_MILLISECOND)
+				result = seconds * 1000.0 + fraction / 1000.0;
+			else
+				result = (float8) value;
+			((Datum *) call->values)[row] = Float8GetDatum(result);
+		}
+	}
+}
+#endif
+
 /*
  * extract(unit from date), extract(unit from timestamp) and extract(unit
- * from timestamptz), a numeric: a known unit constant by the kernels over
- * the finite values (a timestamptz's local times), their numerics made
- * here; anything else by the core's function a row, in the call's context
- * either way.
+ * from timestamptz), a numeric, or before PostgreSQL 14 date_part of a
+ * timestamp or a timestamptz, a float8: a known unit constant by the
+ * kernels over the finite values (a timestamptz's local times), their
+ * numerics or float8s made here; anything else by the core's function a
+ * row, in the call's context either way.
  */
 static TessStatusCode
 extract_evaluate(TessFunctionCall *call)
@@ -730,7 +771,11 @@ extract_evaluate(TessFunctionCall *call)
 	stamps = &call->args[1];
 	zoned = date_op(call) == TIMESTAMPTZ_EXTRACT;
 	timestamp = zoned || date_op(call) == TIMESTAMP_EXTRACT;
+#if TESS_PG_MAJOR >= 14
 	core = zoned ? extract_timestamptz : timestamp ? extract_timestamp : extract_date;
+#else
+	core = zoned ? timestamptz_part : timestamp_part;
+#endif
 	nrows = call->rows->nrows;
 	nwords = tess_row_mask_word_count(nrows);
 	old = MemoryContextSwitchTo(call->context);
@@ -775,6 +820,10 @@ extract_evaluate(TessFunctionCall *call)
 							   call->non_nulls, &rest, call->status) :
 		tess_date_extract(field, &arg, call->rows, (int64 *) call->values, scales,
 						  call->non_nulls, &rest, call->status);
+#if TESS_PG_MAJOR < 14
+	if (code == TESS_OK)
+		extract_floats(call, field, &rest);
+#else
 	if (code == TESS_OK)
 	{
 		/* A call that asks for decimals takes the fields of its scale as they are. */
@@ -800,6 +849,7 @@ extract_evaluate(TessFunctionCall *call)
 		code = tess_numeric_results(call->context, (Datum *) call->values, scales, &write,
 									call->status);
 	}
+#endif
 	if (code == TESS_OK)
 		extract_core(call, core, &rest);
 	if (locals != NULL)
@@ -810,7 +860,6 @@ extract_evaluate(TessFunctionCall *call)
 	MemoryContextSwitchTo(old);
 	return code;
 }
-#endif
 
 /*
  * timestamptz(date), a date's local midnight, and date(timestamptz), an

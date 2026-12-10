@@ -188,3 +188,44 @@ ANALYZE scan_l;
 SELECT line FROM tess_plan('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1') ORDER BY n;
 SELECT tess_same_rows('SELECT d % 3, count(*), sum(v) FROM scan_l WHERE k > 10 GROUP BY 1');
 SELECT tess_same_rows('SELECT k, d, v FROM scan_l WHERE v % 11 = 1');
+
+-- EXTRACT of a timestamp and of a timestamptz, before PostgreSQL 14
+-- date_part, a float8: the kernels compute the fields in the filter, the
+-- seconds and the milliseconds to the last bit of the core's, which the
+-- columns made with Tessera off hold, NULL and infinity alike; the Julian
+-- day, the epoch, the zone and the infinities go to the core's function
+-- a row. Of a date, an SQL function, it is the date's timestamp's; of a
+-- constant timestamptz, the same field on every row.
+SET tessera.enable = off;
+CREATE TABLE scan_ts AS
+SELECT k, ts, tz,
+	extract(second FROM ts) s, extract(milliseconds FROM ts) ms,
+	extract(microseconds FROM ts) us, extract(minute FROM ts) mi,
+	extract(hour FROM ts) h, extract(day FROM ts) d, extract(month FROM ts) mo,
+	extract(quarter FROM ts) q, extract(week FROM ts) w, extract(year FROM ts) y,
+	extract(decade FROM ts) de, extract(century FROM ts) c,
+	extract(millennium FROM ts) mil, extract(isoyear FROM ts) iy,
+	extract(dow FROM ts) dw, extract(isodow FROM ts) idw, extract(doy FROM ts) dy,
+	extract(julian FROM ts) jul, extract(epoch FROM ts) ep,
+	extract(doy FROM ts::date) dyd,
+	extract(second FROM tz) tz_s, extract(milliseconds FROM tz) tz_ms,
+	extract(hour FROM tz) tz_h, extract(day FROM tz) tz_d,
+	extract(year FROM tz) tz_y, extract(timezone FROM tz) tz_z,
+	extract(microseconds FROM tz) tz_us, extract(minute FROM tz) tz_mi,
+	extract(week FROM tz) tz_w, extract(dow FROM tz) tz_dw,
+	extract(doy FROM tz) tz_dy, extract(isoyear FROM tz) tz_iy,
+	extract(hour FROM timestamptz '2021-03-14 10:30:00+00') c_h
+FROM (SELECT i k,
+		timestamp '1990-01-01' + i * interval '3 hours 17 minutes 29.123457 seconds' ts,
+		timestamptz '1990-01-01 00:00:00+00' + i * interval '5 hours 3 minutes 7.654321 seconds' tz
+	FROM generate_series(1, 30000) i
+	UNION ALL VALUES (0, timestamp '0044-03-15 12:34:56.789012 BC',
+		timestamptz '0044-03-15 12:34:56.789012+00 BC'),
+	(-1, 'infinity', '-infinity'), (-2, NULL, NULL)) v (k, ts, tz)
+DISTRIBUTED BY (k);
+ANALYZE scan_ts;
+SET tessera.enable = on;
+\set q 'SELECT count(*) FROM scan_ts WHERE extract(second FROM ts) IS DISTINCT FROM s OR extract(milliseconds FROM ts) IS DISTINCT FROM ms OR extract(microseconds FROM ts) IS DISTINCT FROM us OR extract(minute FROM ts) IS DISTINCT FROM mi OR extract(hour FROM ts) IS DISTINCT FROM h OR extract(day FROM ts) IS DISTINCT FROM d OR extract(month FROM ts) IS DISTINCT FROM mo OR extract(quarter FROM ts) IS DISTINCT FROM q OR extract(week FROM ts) IS DISTINCT FROM w OR extract(year FROM ts) IS DISTINCT FROM y OR extract(decade FROM ts) IS DISTINCT FROM de OR extract(century FROM ts) IS DISTINCT FROM c OR extract(millennium FROM ts) IS DISTINCT FROM mil OR extract(isoyear FROM ts) IS DISTINCT FROM iy OR extract(dow FROM ts) IS DISTINCT FROM dw OR extract(isodow FROM ts) IS DISTINCT FROM idw OR extract(doy FROM ts) IS DISTINCT FROM dy OR extract(julian FROM ts) IS DISTINCT FROM jul OR extract(epoch FROM ts) IS DISTINCT FROM ep OR extract(doy FROM ts::date) IS DISTINCT FROM dyd OR extract(second FROM tz) IS DISTINCT FROM tz_s OR extract(milliseconds FROM tz) IS DISTINCT FROM tz_ms OR extract(hour FROM tz) IS DISTINCT FROM tz_h OR extract(day FROM tz) IS DISTINCT FROM tz_d OR extract(year FROM tz) IS DISTINCT FROM tz_y OR extract(timezone FROM tz) IS DISTINCT FROM tz_z OR extract(microseconds FROM tz) IS DISTINCT FROM tz_us OR extract(minute FROM tz) IS DISTINCT FROM tz_mi OR extract(week FROM tz) IS DISTINCT FROM tz_w OR extract(dow FROM tz) IS DISTINCT FROM tz_dw OR extract(doy FROM tz) IS DISTINCT FROM tz_dy OR extract(isoyear FROM tz) IS DISTINCT FROM tz_iy OR extract(hour FROM timestamptz ''2021-03-14 10:30:00+00'') IS DISTINCT FROM c_h'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+:q;
+SELECT tess_same_rows('SELECT count(*), sum(k) FROM scan_ts WHERE extract(second FROM ts) > 30.5 OR extract(milliseconds FROM tz) < 5000 OR extract(year FROM ts) < 0');
