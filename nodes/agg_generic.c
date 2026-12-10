@@ -801,8 +801,8 @@ agg_generic_init(TessAggState *state, Aggref *agg)
 								 agg->inputcollid, form->aggtransfn, InvalidOid,
 								 &expr, NULL);
 	fmgr_info_set_expr((Node *) expr, &generic->transfn);
-	/* Above a gather without groups, the participants' partial values. */
-	if (state->finalize && state->nkeys == 0)
+	/* A final stage's partial values, which its combine function merges. */
+	if (state->finalize)
 	{
 		/* Two arguments of the transition type, as the core's ExecInitAgg builds it. */
 		Oid			states[2] = {agg->aggtranstype, agg->aggtranstype};
@@ -887,6 +887,15 @@ agg_generic_init(TessAggState *state, Aggref *agg)
 	if (state->finalize && state->nkeys == 0)
 		generic->fast = state->own_states && own_partial_aggregate(agg) ?
 			fast_kind(agg, generic, false) : FAST_NONE;
+	/*
+	 * A final grouping: the node's own of the sum states and of the
+	 * extremes of numeric, whose partial values are numerics; any other
+	 * partial value is the core's state (avg of float8's an array), which
+	 * the combine function merges.
+	 */
+	else if (state->finalize && !sum_state_aggregate(agg) &&
+			 agg->aggfnoid != F_MIN_NUMERIC && agg->aggfnoid != F_MAX_NUMERIC)
+		generic->fast = FAST_NONE;
 	else
 		generic->fast = fast_kind(agg, generic, state->own_states);
 	generic->partial = DO_AGGSPLIT_SKIPFINAL(agg->aggsplit);
@@ -1640,6 +1649,10 @@ agg_generic_group_accumulate(TessAggState *state, int index, const TessRowMask *
 			fast_advance(generic, row, states);
 		else
 #endif
+		if (state->finalize)
+			agg_generic_combine(state, generic, generic->columns[0].values[row],
+								generic->columns[0].isnull[row]);
+		else
 			generic_advance(generic, row, states, temporary);
 		payload[slot] = generic->state_null ? 0 : (uint64) generic->state;
 		payload[word] = generic->state_null ? payload[word] & ~bit : payload[word] | bit;

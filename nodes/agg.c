@@ -792,9 +792,7 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 		value->check = -1;
 		if (!batch_aggregate(agg))
 		{
-			if (!generic_supported(agg) ||
-				(state->nkeys > 0 && DO_AGGSPLIT_SKIPFINAL(agg->aggsplit) &&
-				 !(state->own_states && sum_state_aggregate(agg))))
+			if (!generic_supported(agg))
 				elog(ERROR, "TessAgg has no implementation of %s",
 					 format_procedure(agg->aggfnoid));
 			value->kind = AGG_GENERIC;
@@ -811,15 +809,10 @@ agg_begin(CustomScanState *css, EState *estate, int eflags)
 		/*
 		 * A partial value is the transition type's: an extreme's, int8 for
 		 * the rest; with groups a sum state's the node's own
-		 * (TessTableSumInput), without them a generic one's the core's,
-		 * which its combine function takes.
+		 * (TessTableSumInput), a numeric extreme's the numeric, any other
+		 * generic one's the core's, which its combine function takes.
 		 */
-		if (state->finalize && ((value->kind == AGG_GENERIC && state->nkeys > 0 &&
-								 !value->generic->sum_state) ||
-								(distinct_matters(agg) && !state->deduplicated)))
-			elog(ERROR, "TessAgg received a foreign plan");
-		if (state->partial && value->kind == AGG_GENERIC && state->nkeys > 0 &&
-			!value->generic->sum_state)
+		if (state->finalize && distinct_matters(agg) && !state->deduplicated)
 			elog(ERROR, "TessAgg received a foreign plan");
 		switch (value->kind)
 		{

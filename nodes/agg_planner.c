@@ -2019,8 +2019,9 @@ create_partial_paths(PlannerInfo *root, RelOptInfo *grouped_rel,
 		return;
 	}
 	/*
-	 * Generic states would go with a table emptied early too: with GROUP BY
-	 * the aggregates are the node's own and sum states. Without it, the
+	 * With GROUP BY the aggregates are the node's own and sum states: the
+	 * core's states, which the final grouping above a Motion combines
+	 * (add_cdb_stage_path), are not tried under a Gather. Without it, the
 	 * numeric and bigint sums go up in the node's own format too.
 	 */
 	if (keys != NIL)
@@ -2663,6 +2664,19 @@ cdb_stage_templates(List *pathlist)
 	return result;
 }
 
+/* The sum states of a grouping's target list, whatever its other aggregates. */
+static int
+sum_states_among(List *tlist)
+{
+	int			count = 0;
+
+	foreach_node(TargetEntry, entry, tlist)
+		if (IsA(entry->expr, Aggref) && !batch_aggregate((Aggref *) entry->expr) &&
+			sum_state_aggregate((Aggref *) entry->expr))
+			count++;
+	return count;
+}
+
 /*
  * TessAgg in place of both stages of one of those paths, the Motion as it
  * was between them: the partial values cross it in the node's own format
@@ -2696,12 +2710,15 @@ add_cdb_stage_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *final,
 		(dedup == 0 && has_distinct_aggregate(tlist)) ||
 		list_length(tlist) == list_length(keys))
 		return;
+	/*
+	 * The sum states go across in the node's own format; the final stage
+	 * combines the core's partial values of the other aggregates by the
+	 * core's functions, a group at a time.
+	 */
 	if (keys != NIL)
-		nsums = sum_states(tlist);
+		nsums = sum_states_among(tlist);
 	else
 		nown = own_partials(tlist);
-	if (nsums < 0)
-		return;
 	/* The partial stage over the input given, the family's dedup stages as the node's. */
 	if (input != NULL)
 	{

@@ -134,9 +134,8 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 (7 rows)
 
 -- One stage, grouped by the key of distribution of agg_g: each group on
--- its segment. Tessera computes here the aggregates whose partial values
--- it does not carry across a Motion: extremes of numeric and text, the
--- core's statistics and bit operations.
+-- its segment, with extremes of numeric and text, the core's statistics
+-- and bit operations.
 \set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), sum(v), min(n), max(t COLLATE "C"), stddev(v), bit_or(h) FROM agg_g GROUP BY g) r'
 SET tessera.enable = off;
 :q;
@@ -167,26 +166,29 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                                        ->  Custom Scan (TessHeapScan) on agg_g
 (10 rows)
 
--- The same aggregates in two stages: the core computes both, over
--- Tessera's scan.
-\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), min(n), max(t COLLATE "C"), stddev(v), bit_or(h) FROM agg_t GROUP BY g) r'
+-- The same aggregates in two stages, with sums, averages and extremes
+-- of float8, an aggregate of two arguments and sum states beside them:
+-- the partial values of the core's aggregates are its states, which the
+-- final stage combines by its functions. The float8 sums add integers,
+-- exact in any order.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*), min(n), max(t COLLATE "C"), stddev(v), bit_or(h), sum(h::float8), avg(h::float8), max(m::float8), regr_count(h, k), sum(v), avg(n) FROM agg_t GROUP BY g) r'
 SET tessera.enable = off;
 :q;
- count |    sum     
--------+------------
-   501 | 1037331096
+ count |     sum      
+-------+--------------
+   501 | -13097403288
 (1 row)
 
 SET tessera.enable = on;
 :q;
- count |    sum     
--------+------------
-   501 | 1037331096
+ count |     sum      
+-------+--------------
+   501 | -13097403288
 (1 row)
 
 SELECT line FROM tess_plan(:'q') ORDER BY n;
-                                           line                                            
--------------------------------------------------------------------------------------------
+                                              line                                               
+-------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
    Partial Mode: Finalize
    ->  Custom Scan (TessPack)
@@ -195,12 +197,15 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                      Partial Mode: Partial
                      ->  Custom Scan (TessPack)
                            ->  Subquery Scan on r
-                                 ->  Finalize HashAggregate
-                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                             Hash Key: agg_t.g
-                                             ->  Partial HashAggregate
-                                                   ->  Custom Scan (TessHeapScan) on agg_t
-(13 rows)
+                                 ->  Custom Scan (TessAgg)
+                                       Partial Mode: Finalize
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                   Hash Key: agg_t.g
+                                                   ->  Custom Scan (TessAgg)
+                                                         Partial Mode: Partial
+                                                         ->  Custom Scan (TessHeapScan) on agg_t
+(16 rows)
 
 -- DISTINCT: one argument with NULLs, over input without duplicates that
 -- Tessera's stages make, about 500 values in the large group and one in
@@ -626,6 +631,48 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 SET temp_file_limit = 0;
 :q;
 ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=98941)
+RESET temp_file_limit;
+-- The core's aggregates in two stages: the partial one sends its
+-- states up whenever its table fills, the final one spills its rows.
+\set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT g, min(n::text COLLATE "C"), stddev(v), bit_or(k), avg(v::float8), min(n), sum(v) FROM agg_spill2 GROUP BY g) r'
+SET tessera.enable = off;
+:q;
+ count |      sum      
+-------+---------------
+ 60000 | -414676997150
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count |      sum      
+-------+---------------
+ 60000 | -414676997150
+(1 row)
+
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+                                                 line                                                 
+------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Subquery Scan on r
+                                 ->  Custom Scan (TessAgg)
+                                       Partial Mode: Finalize
+                                       ->  Custom Scan (TessPack)
+                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                   Hash Key: agg_spill2.g
+                                                   ->  Custom Scan (TessAgg)
+                                                         Partial Mode: Partial
+                                                         ->  Custom Scan (TessHeapScan) on agg_spill2
+(16 rows)
+
+SET temp_file_limit = 0;
+:q;
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=50781)
 RESET temp_file_limit;
 RESET statement_mem;
 -- Rows written to tables: by the grouping key, by another column, which
