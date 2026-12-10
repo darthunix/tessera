@@ -199,7 +199,21 @@ exclude_globs = [
 # bit each (Piece::at); and the first read of a reservation taken as 0,
 # which the compare-and-swap corrects, and which refuses only a length
 # past the limit, refused from any value (the load of AtomicU64's
-# Word).
+# Word). And in the reading of a group (group.rs) and the making of
+# values (values.rs): the choice of a path that gives the same places,
+# a run's by all_set (its guard in the ask, a false answer, an | of the
+# tail turned & or ^) and the rising rows' (mark's check that a row
+# rises, turned <; the check of a span, - turned +), each of which
+# leaves the rows to a slower path; the check of a build with
+# assertions that the cheaper check agrees with the plan, which only
+# code that disagrees fails (Making::bytes); the reuse of a vector's
+# allocation, which each user clears before it fills it (recycle); and
+# the cheaper check's refusals of a mask the plan would refuse, which
+# the group never gives and which only take the slower read
+# (cheaper_check). One more does change an answer, where no test can
+# afford to show it: the refusal of a group's mask turned to refuse a
+# group of exactly the most rows, which C still takes; only a group of
+# 8,589,934,528 rows and a mask of a GiB would show it (every_row).
 # relhash's, judged by its own tests: the most records a chunk holds,
 # taken for the bound of a pass's pieces, with the header added to the
 # chunk's bytes, not taken from them: the header, 8 bytes, is under a
@@ -297,6 +311,14 @@ exclude_re = [
     "tessera-parquet/src/reader\\.rs:[0-9]+:[0-9]+: delete match arm \\[one\\] in concat$",
     "tessera-parquet/src/values\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in merge_nulls$",
     "tessera-parquet/src/write/merge\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in Piece::at$",
+    "tessera-parquet/src/group\\.rs:[0-9]+:[0-9]+: replace match guard all_set\\(rows\\.need, n\\) with false in GroupReader::ask$",
+    "tessera-parquet/src/group\\.rs:[0-9]+:[0-9]+: replace (all_set -> bool with false|\\| with [&^] in all_set)$",
+    "tessera-parquet/src/group\\.rs:1000:29: replace >= with < in mark$",
+    "tessera-parquet/src/group\\.rs:886:48: replace - with \\+ in GroupReader::ask$",
+    "tessera-parquet/src/group\\.rs:[0-9]+:[0-9]+: replace > with >= in every_row$",
+    "tessera-parquet/src/values\\.rs:358:(49: replace match guard .* with true|72: replace && with \\|\\|) in Making::bytes$",
+    "tessera-parquet/src/values\\.rs:[0-9]+:[0-9]+: replace recycle -> ",
+    "tessera-parquet/src/values\\.rs:(655:47: replace \\* with /|656:19: replace < with >|659:(56|78): replace < with >|659:(64|86): replace \\|\\| with &&) in cheaper_check$",
     "replace <impl Word for AtomicU64>::load -> u64 with 0$",
     "relhash/src/table/pass\\.rs:26:45: replace - with \\+$",
 ]
