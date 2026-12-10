@@ -1,0 +1,18 @@
+HEAD 0c6a9ec9e5dcbefff502fe1636ef3a2e9f98deaa
+metric cycles
+workers 0
+cases ^regexp_(space_g|digits|filter_not_digits)$
+repetitions 3
+core_format default
+writer default
+preload tessera, tessera_nodes, tessera_kernels
+scale 1
+shared_buffers 2GB
+status:
+sha256:
+51b2881172a93854eb4c4e900a58a247b32e0a518b9eb6e6ecb4a3b480ea1bae  /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera.dylib
+7e206d3c2311d7db729161fab0b5ed5e3a86e61fd15fe6c6c23a740ee917ca8b  /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera_nodes.dylib
+b1a5c5f79e3600267d54e9c56d19de21bb35cd122cee4b4833732a49304ac5d5  /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera_kernels.dylib
+6be3fbb8201cfc9e1ac359fbf2a2252255d3b57e6448c0c4af4e5f4b28ab777d  /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera_parquet.dylib
+6d1c4e608f8c324111f2f54923aad289b785fbb2f574edce1d00e620d6bde54d  /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/libtessera_runtime.a
+12faf9afe293a4ced9c6ca285a8c9c75aae75b1a4d8750dbe86e639308d4c7d2  /Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/postgres

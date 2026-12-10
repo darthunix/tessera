@@ -93,16 +93,34 @@ so that a fault of the tree or the division cannot hide in both.
   names, as the meaning of the pattern, as it keeps `[aA]` for a folded
   `a`. Not the tree, the division, or the search from a place and the
   replacement of every match, which `g` reads.
+- **Constraints that look beside a place**, as the constraints that
+  look ahead and behind, or a bound of a word read exactly beside a
+  character past ASCII. The parser, which reads them as nodes; the
+  automata, where they become assertions, or automata of the crate's
+  own where `regex-automata` has no such assertion; the walkers, which
+  give each walk the neighbours of its piece, its start state by the
+  byte before it and its end by the byte after it, with the settled
+  states and the starts of the walk back that depend on them; and the
+  model and the corpus that check them. Not the tree's rules of
+  division and of preference, as a constraint is a leaf of zero width
+  in a plain part. The public API only for a bound read exactly past
+  ASCII: the second reason of `CallError::GaveUp`, the strings given up
+  past ASCII, and `Classes::with_ascii`, a class known over ASCII
+  alone, which such a reading may no longer take; not for the
+  constraints that look ahead and behind.
 - **A bound of the work of a new kind of call, or of a string's.** The
   units of the budget of a call for each new walk or pass, checked
   before it or once where the budget covers the work, and a budget of a
   string's own where its work can grow faster than its bytes, past
   which a call gives the string up, as a matcher of back references
-  would, and `find_batch` then says which strings it gave up: the
-  search of the match, the interfaces of the walks and of the division
-  but not the rules by which they match, the replacement, and the
-  errors of a call; not the parser, the building of the automata or the
-  tree.
+  would: the search of the match, the interfaces of the walks and of
+  the division but not the rules by which they match, the replacement,
+  and the errors of a call; not the parser, the building of the
+  automata or the tree. `find_batch` and `find_batch_from` already say
+  which strings they gave up, by an answer given up that
+  `Captures::matched` gives as `CallError::GaveUp`, as the constraints
+  need; a string the first match gives up past its own budget takes
+  that answer, with no new item of the public API.
 - **Quantifiers that prefer the shortest.** The tree's rule of mixed
   preferences, a division that gives the left part its shortest piece,
   the search of the match; not the automata or the replacement.

@@ -7,6 +7,17 @@ of the kernels' benchmarks of
 [`crates/tessera-capi/benches`](../../crates/tessera-capi/benches/README.md),
 with the plans of the cases the README cites, newest first:
 
+- [2026-12-10, constraints in batches,
+  `regexp-constraints`](2026-12-10-regexp-constraints/README.md): the
+  family `regexp`'s thirteen cases of anchors anywhere, `\A` and `\Z`
+  and the bounds of a word under `"C"` and `pg_c_utf8`, beside their
+  twins, against their base, cycles and instructions, and two timed
+  runs; the counts of the controls before them, as the walks and then
+  the shared paths of the first match changed; and `pg-regex-check
+  count` of the crate alone, in steps at the default budget and in
+  cycles; 0.037 to 0.604 of the base's cycles for the cases the crate
+  computes, and 1.053 for every row given up past ASCII; Apple M5 Pro,
+  PostgreSQL 19rc2.
 - [2026-12-08, classes of characters in batches,
   `regexp-class-escapes`](2026-12-08-regexp-class-escapes/README.md):
   the family `regexp`'s twelve cases of `\d`, `\s`, `\w` and named

@@ -22,7 +22,14 @@ class escapes `\d`, `\s` and `\w`, their negations `\D`, `\S` and
 `\W`, alone and inside a bracket expression, and the named classes of
 a bracket expression, as `[[:alpha:]]`, whose characters Tessera
 builds by the core's own test of one character under the call's
-collation and gives to the crate. A **pattern** is the regular
+collation and gives to the crate. Each of them takes patterns with
+**constraints** under every deterministic collation, which match no
+character but look at a place between two: `^` and `$` anywhere in a
+pattern, `\A` and `\Z`, and the bounds of a word, `\y`, `\Y`, `\m`,
+`\M`, `[[:<:]]` and `[[:>:]]`. Where the collation's class `alnum` may
+hold characters past ASCII, the crate gives up a string with a
+character past ASCII that its search would walk, and the core's
+function computes that row. A **pattern** is the regular
 expression a call's second argument holds, and the **replacement** the
 third argument of `regexp_replace`. A **filter** keeps the rows whose
 string holds a match of its pattern, or, for `!~` and `!~*`, holds
@@ -34,7 +41,8 @@ that bounds the work of a call of the crate, the forms of
 `regexp_like` and `regexp_match` with flags, matching without regard
 to case, the entry points' word of flags and table of cases, the
 classes of characters in batches, the entry points' table of classes,
-and the check of the stack before a pattern is compiled;
+the check of the stack before a pattern is compiled, and the
+constraints in batches;
 [design.md](design.md) explains the whole and the reasons.
 
 ## Requirements
@@ -368,26 +376,29 @@ the longest string and a budget of the crate's steps, return the length
 of their results, leave a compressed or external value in `rest`, and
 set in a mask of its own the rows it did not finish within the budget,
 whose results it does not count, the work of their length within the
-same budget. `tess_text_regexp_write` SHALL write the results of the
-rows that find answered, which the caller gives as its rows, given a
-budget as the find's and the length found, which the buffer must hold,
-one after another into the buffer, and the end of each at the row's
-place in the word, each piece checked against the buffer as it copies
-it.
-`tess_text_regexp_find_from` SHALL do as `tess_text_regexp_find` for the
-matches searched from a start, a count of the characters before it, and
-of them for the match a count names, or for every match for a count of
-0, and SHALL also set in a mask of its own the rows whose string passed
-its own budget. `tess_text_regexp_write_from` SHALL write the results of
-the rows that find answered, given as its rows, as
-`tess_text_regexp_write` writes the find's, given the same start, count
-and budget, a scratch area as the find's, and the length found, which
-the buffer must hold. It SHALL check each piece against the buffer as it
-copies it and never write past the buffer: given arguments other than
-the find's, it SHALL fail with a status where its results do not fit,
-the buffer's bytes then undefined. Finding and writing that succeed
-SHALL take no memory. None of the six SHALL raise ERROR or call
-PostgreSQL.
+same budget, and in another the rows whose string the crate gives up,
+which it does not answer and whose results it does not count. The rows
+given up SHALL all lie before the first row not finished, the rows from
+it on all being rows not finished. `tess_text_regexp_write` SHALL write
+the results of the rows that find answered, which the caller gives as
+its rows, each from its own row's answer, whatever rows given up lie
+among them, given a budget as the find's and the length found, which the
+buffer must hold, one after another into the buffer, and the end of each
+at the row's place in the word, each piece checked against the buffer as
+it copies it. `tess_text_regexp_find_from` SHALL do as
+`tess_text_regexp_find` for the matches searched from a start, a count
+of the characters before it, and of them for the match a count names, or
+for every match for a count of 0, and SHALL also set in that mask of
+rows given up the rows whose string passed its own budget.
+`tess_text_regexp_write_from` SHALL write the results of the rows that
+find answered, given as its rows, as `tess_text_regexp_write` writes the
+find's, given the same start, count and budget, a scratch area as the
+find's, and the length found, which the buffer must hold. It SHALL check
+each piece against the buffer as it copies it and never write past the
+buffer: given arguments other than the find's, it SHALL fail with a
+status where its results do not fit, the buffer's bytes then undefined.
+Finding and writing that succeed SHALL take no memory. None of the six
+SHALL raise ERROR or call PostgreSQL.
 
 #### Scenario: A word found and written
 - **WHEN** a test compiles Q29's pattern and `\1`, and finds and writes
@@ -434,14 +445,28 @@ PostgreSQL.
 
 #### Scenario: Strings given up and not finished
 - **WHEN** a test finds every match of `x[^y]*z|x` in a word of short
-  strings and one of 64 `x`, then writes the rows it answered; and
-  finds and writes a word of Q29's addresses, also from a start, with a
-  budget that ends inside its third string, then again from that row
+  strings and one of 64 `x`, then writes the rows it answered; finds
+  and writes a word of Q29's addresses, also from a start, with a
+  budget that ends inside its third string, then again from that row;
+  and compiles `\y(ph)oto\y` and `<\1>` by classes whose `alnum` holds
+  `é`, and finds and writes a word of rows `é photo`, `photo x`, `x y`,
+  `é photo é`, `an photo`, `фото`, `NULL` and a compressed value, from
+  the first character and from the second for counts of 0, 1 and 2,
+  with no bound of the budget, with one that ends in the sizing of
+  `an photo` and with one that ends in the sizing of `x y`
 - **THEN** the row of 64 `x` is set in the mask of rows given up and
-  gets no result, and every other row gets the crate's result; with
-  the small budget, the rows from the third on are set in the mask of
-  rows not finished, the first two get the crate's result from the
-  first pair of calls, and the rest from the second
+  gets no result, and every other row gets the crate's result; with the
+  small budget, the rows from the third on are set in the mask of rows
+  not finished, the first two get the crate's result from the first pair
+  of calls, and the rest from the second; over the word of `photo`,
+  `é photo` and `é photo é` are set in the mask of rows given up and
+  get no result, `фото` is given up or gets its string unchanged, and
+  every other row in place gets the crate's result from its own answer;
+  with the budget that ends in the sizing of `an photo`, the rows from
+  it on are not finished; with the one that ends in the sizing of `x y`,
+  the rows from it on, `é photo é` among them, are set in the mask of
+  rows not finished and none of them in the mask of rows given up; and
+  no call but compiling allocates
 - **Verified by:**
   `crates/tessera-capi/tests/text.rs::regexp_from_a_start_given_up_and_not_finished`;
   `crates/tessera-capi/tests/text.rs::regexp_calls_within_a_budget`
@@ -461,19 +486,19 @@ place and a budget of the crate's steps: the first over a value of
 `tess_regex_compile_filter`, the second over a value of
 `tess_regex_compile` whose replacement is empty. Each SHALL set in a
 mask of its own the rows it did not finish within the budget, as for a
-compressed or external value.
-`tess_text_regexp_filter` SHALL narrow that word of the mask to the
-rows whose string holds a match, or, negated, holds none; a row with
-`NULL` SHALL leave it, and a row whose value is compressed or external
-SHALL leave it and be set in `rest`, a row not finished leave it too.
+compressed or external value, and in another the rows whose string the
+crate gives up, which it does not answer. `tess_text_regexp_filter`
+SHALL narrow that word of the mask to the rows whose string holds a
+match, or, negated, holds none; a row with `NULL` SHALL leave it, and a
+row whose value is compressed or external SHALL leave it and be set in
+`rest`, a row not finished or given up leave it too.
 `tess_text_regexp_match` SHALL give the rows of the word whose string
-holds a match, and the number of pieces of the pattern, `p`: its
-groups, or 1 for a pattern without groups. It SHALL write the bounds
-of the pieces of each such row into an array the caller gives of at
-least `128 * p` slots of `Size`, laid out as below, leave the slots of
-the other rows as they were, and leave a compressed or external value
-in `rest`.
-A call given a scratch area or an array of bounds too short SHALL fail
+holds a match, and the number of pieces of the pattern, `p`: its groups,
+or 1 for a pattern without groups. It SHALL write the bounds of the
+pieces of each such row into an array the caller gives of at least `128
+* p` slots of `Size`, laid out as below, leave the slots of the other
+rows as they were, and leave a compressed or external value in `rest`. A
+call given a scratch area or an array of bounds too short SHALL fail
 with a status and write nothing. A call over a word that succeeds SHALL
 take no memory, and none of the three SHALL raise ERROR or call
 PostgreSQL.
@@ -519,6 +544,19 @@ slot                  holds
 - **THEN** each is reported refused, and nothing stays allocated
 - **Verified by:**
   `crates/tessera-capi/tests/text.rs::regexp_filter_patterns_refused`
+
+#### Scenario: A filter and a match with rows given up
+- **WHEN** a test compiles `\y(ph)oto\y`, for a filter and with an
+  empty replacement, by classes whose `alnum` holds `é`, and by an
+  `alnum` given over ASCII alone, and filters, also negated, and
+  matches the word of `photo` of the scenario "Strings given up and not
+  finished"
+- **THEN** the rows `é photo` and `é photo é` are set in the mask of
+  rows given up, are neither kept by the filter, negated or not, nor
+  among the rows that match, and have no bounds written; `фото` is
+  given up or gets no match; every other row gets the crate's answer
+- **Verified by:**
+  `crates/tessera-capi/tests/text.rs::regexp_calls_within_a_budget`
 
 #### Scenario: A filter and a match past the budget
 - **WHEN** a test filters, also negated, and matches a word of Q29's
@@ -1021,25 +1059,32 @@ The entry points `tess_regex_compile` and `tess_regex_compile_filter` of
 `TESS_REGEX_CLASSES`, `0x2`. With it set, they SHALL read the fields of
 the description `TessRegexCollation` after its table of cases, laid out
 as below with their table of classes, and compile the pattern as
-`pg-regex` compiles it by the characters of the classes the table
-gives, read only while it compiles, and report the pattern refused where
-it reads a class the word `given` does not hold, `alpha` for `upper`
-and `lower` without regard to case; with it clear, they
-SHALL read none of those fields, and report refused a pattern that names
-a class whose characters depend on the collation. With the bit set, a
-description missing, a `struct_size` below
-`TESS_REGEX_COLLATION_CLASSES_SIZE`, 44, a bit of `given` past the nine
-classes, a count past `TESS_REGEX_CLASS_ROWS_MAX`, 36 864, a table
-missing for a count above 0, a row of a class `given` does not hold, a
-row whose first character is after its last or that holds a value that
-is not a character of Unicode, and rows that do not ascend by their
-class and then by their first character, or whose ranges of one class
-overlap, SHALL fail the call with a status; the count SHALL be checked
-before any row is read, so no call reads more than
-`TESS_REGEX_CLASS_ROWS_MAX` rows. The bit SHALL combine with
-`TESS_REGEX_CASE_INSENSITIVE`. A call that fails SHALL leave nothing
-allocated. Everything else of the two entry points SHALL be as the
-requirements "The entry points of regular expressions", "The entry
+`pg-regex` compiles it by the characters of the classes the table gives,
+read only while it compiles, and report the pattern refused where it
+reads a class the word `given` does not hold, `alpha` for `upper` and
+`lower` without regard to case; with it clear, they SHALL read none of
+those fields, and report refused a pattern that names a class whose
+characters depend on the collation. With the bit set, a description
+missing, a `struct_size` below `TESS_REGEX_COLLATION_CLASSES_SIZE`, 44,
+a bit of `given` past the nine classes, a count past
+`TESS_REGEX_CLASS_ROWS_MAX`, 36 864, a table missing for a count above
+0, a row of a class `given` does not hold, a row whose first character
+is after its last or that holds a value that is not a character of
+Unicode, and rows that do not ascend by their class and then by their
+first character, or whose ranges of one class overlap, SHALL fail the
+call with a status; the count SHALL be checked before any row is read,
+so no call reads more than `TESS_REGEX_CLASS_ROWS_MAX` rows. The bit
+SHALL combine with `TESS_REGEX_CASE_INSENSITIVE`. A third bit,
+`TESS_REGEX_CLASSES_ASCII`, `0x4`, set beside `TESS_REGEX_CLASSES`,
+SHALL say that the table gives the class `alnum` over U+0000 to U+007F
+alone: the pattern SHALL then be compiled with `alnum` known over ASCII
+alone, as `pg-regex` reads such a class for the bounds of a word, and
+reported refused where it reads `alnum` past ASCII. The third bit
+without `TESS_REGEX_CLASSES`, without `alnum` in `given`, or with a row
+of `alnum` past U+007F SHALL fail the call with a status; the
+description SHALL gain no field for it. A call that fails SHALL leave
+nothing allocated. Everything else of the two entry points SHALL be as
+the requirements "The entry points of regular expressions", "The entry
 points of a filter and of a match" and "Compiling without regard to
 case" state.
 
@@ -1099,10 +1144,12 @@ a class given with no row holds no character
   4 bytes, a row of the class 9, 32 or `UINT32_MAX`, a row of a class
   `given` does not hold, a row whose first character is after its last,
   one that holds a surrogate, rows out of order and two ranges of a
-  class that overlap; and with the bit and a table that does not give a
-  class the pattern names
-- **THEN** each of the first fails with a status, the last is reported
-  refused, and nothing stays allocated
+  class that overlap; with `TESS_REGEX_CLASSES_ASCII`, no `alnum` in
+  `given` and a row of `alnum` past U+007F, and that bit without
+  `TESS_REGEX_CLASSES`; and with the bit and a table that does not give
+  a class the pattern names, and `\w+` with both bits
+- **THEN** each of the first fails with a status, the last two are
+  reported refused, and nothing stays allocated
 - **Verified by:**
   `crates/tessera-capi/tests/text.rs::classes_refused`
 
@@ -1132,3 +1179,99 @@ later call with room compiles it.
   function's
 - **Verified by:**
   `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_stack()`
+
+### Requirement: Constraints in batches
+The calls this capability computes in batches, the filters,
+`regexp_match` and its subscript, `substring` and `regexp_replace` with
+and without flags, a start and a count, whose pattern is not a column
+and holds a constraint, `^` or `$` other than as its first or its last
+character, `\A`, `\Z`, or a bound of a word, `\y`, `\Y`, `\m`, `\M`,
+`[[:<:]]` or `[[:>:]]`, SHALL be computed by Tessera's expressions a
+batch at a time under every deterministic collation, and SHALL give for
+every row whose string is valid UTF-8 with no zero byte the core's
+result for the call, its flags and its collation. The core's function
+SHALL compute, a row at a time, the rows of a pattern with a bound of a
+word that the crate gives up, as the requirement "The match and its
+groups" of pg-regex states: under a collation not of the C character
+type, whose class `alnum` may hold characters past ASCII, rows whose
+string holds a character past ASCII and that the crate's search would
+walk; every row of a pattern with a bound under a collation whose
+`alnum` among the characters of ASCII is not the letters and the digits,
+and on PostgreSQL 18 under a collation of ICU; and every row of a
+pattern the crate `pg-regex` refuses. The other rows the core's function
+computes, the errors raised and where, and a collation that is not
+deterministic SHALL be as the requirement "regexp_replace in batches"
+states.
+
+#### Scenario: Filters, matches and replacements with anchors
+- **WHEN** queries over a `text` column, read in the bytes form and as
+  `Datum` values, holding URLs, words between spaces, strings with
+  spaces and tabs at both ends, at one and inside alone, `NULL` rows,
+  empty strings and characters beyond ASCII, over several batches,
+  filter by `~`, `!~` and `regexp_like`, and compute `regexp_match` and
+  its subscript, `substring` and `regexp_replace` without flags and with
+  `g`, `i`, a start and a count, by `^\s+|\s+$`, `(^|/)[a-z]+`,
+  `([0-9]+)(,|$)`, `^a|b`, `^$` and `\Ahttps?://([^/]+)\Z`, under the
+  collations `"C"`, `"POSIX"`, `ucs_basic`, `pg_c_utf8` and
+  `"und-x-icu"`
+- **THEN** their results are those of the core, and
+  `regexp_replace('  a  ', '^\s+|\s+$', '', 'g')` is `a`
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Filters, matches and
+  replacements with anchors`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Filters, matches
+  and replacements with anchors`
+
+#### Scenario: Filters, matches and replacements with bounds of a word
+- **WHEN** the same queries compute by `\yphoto\y`, `\m[a-z]+\M`,
+  `[[:<:]]w`, `\Y`, `\y\w+\y` and `\yab` from a start of 2, under the
+  same collations, over rows of ASCII and rows with characters past
+  ASCII
+- **THEN** their results are those of the core
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Filters, matches and
+  replacements with bounds of a word`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Filters, matches
+  and replacements with bounds of a word`
+
+#### Scenario: Constraints under the default and libc
+- **WHEN** queries filter by `~` and compute `regexp_replace` with `g`
+  by `^\s+|\s+$` and a bound of a word, `\yphoto\y`, or `\y1[0-9]x` over
+  a source's strings of digits and `x`, under the database's default
+  collation and a collation of libc for a language that the suite makes
+  where the machine has one
+- **THEN** their results are those of the core, and under the collation
+  of libc the crate computes rows of each query
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/Constraints under the
+  default and libc`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/Constraints under
+  the default and libc`
+
+#### Scenario: The rows the crate computes with constraints
+- **WHEN** the kernels' test module calls, over its column of 200 rows
+  built in C, by `^\s+|\s+$`, `(^|/)[a-z]+`, `\y\w+\y`, `\y[a-z]+\y` and
+  `\yphoto\y`, the step of each function under `"C"` and `pg_c_utf8`
+- **THEN** every row equals the core's; the crate computes every row of
+  the first two under both collations and of the last three under
+  `"C"`; under `pg_c_utf8` it computes, of the last three, every row
+  whose string is of ASCII alone, and each other row is computed by the
+  crate, as no match, or given up and computed by the core's function,
+  the test counting the rows given up
+- **Verified by:**
+  `test/sql/kernels_module.sql::tessera_test_kernels_module_regexp_constraints()`
+
+#### Scenario: The core's errors of a constraint
+- **WHEN** a query computes `regexp_replace` and filters by `~` with
+  `^*`, `\y+`, `a\z` and `[[:<:]a]` that a subquery gives, once over
+  rows and once over a table with no row; and filters by `~` with `^*`
+  as a constant over a table with no row, with Tessera on and off
+- **THEN** the first raises the core's errors and SQLSTATE at the first
+  row evaluated, the second raises none, and the constant pattern
+  raises the core's error as the core's planner estimates the filter,
+  on and off alike
+- **Verified by:**
+  `test/sql/types.sql::-- spec: regexp-functions/The core's errors of a
+  constraint`;
+  `test/sql/source_scan.sql::-- spec: regexp-functions/The core's errors
+  of a constraint`

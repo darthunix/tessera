@@ -1,0 +1,16 @@
+start 08:57:46
+    Finished `release` profile [optimized] target(s) in 0.09s
+     Running `target/release/tessera-ab measure --base 99a4ba04 --candidate f3a12729 --family regexp --cases '^nothing$' --deadline 300`
+Artifacts: /Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/ab-mBWJlM
+base: 99a4ba04580933627c7f9bb308988e15ff23332d in /Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/ab-builds/1b3d1a07d76f06fd-e3b0c442
+candidate: f3a127296b427814905c76c4c599005c1c976bc3 in /Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/ab-builds/2f127a175df09755-e3b0c442
+regexp: base, round 1 of 2
+  /Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/pg-regexp-lsEOE4
+regexp: candidate, round 1 of 2
+  /Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/pg-regexp-DW9acb
+regexp: base, round 2 of 2
+  /Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/pg-regexp-dQCpqU
+regexp: candidate, round 2 of 2
+  /Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/pg-regexp-RP3X4G
+ERROR: timings.csv has no timings
+exit 2 08:58:23

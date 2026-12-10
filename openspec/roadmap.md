@@ -94,7 +94,8 @@ capability regexp-functions. On 2026-12-02 he placed
 order. On 2026-12-03 he asked for eight entries of regular expressions
 of everyday queries, under "Not ordered" below; the first,
 `regexp-class-escapes` (done), was taken after
-`regexp-case-insensitive`.
+`regexp-case-insensitive`, and the second, `regexp-constraints`
+(done), after it.
 On 2026-12-05 he took `sanitizer-reach` out of turn, first, after ASan
 came to see palloc's chunks; it was done in CI's and the nightly runs of
 the sanitizers and of the random queries. On 2026-12-06 he took
@@ -175,8 +176,9 @@ is wanted; several wait for a measured case. `greengage-port` and
 - `datum-arrow-input`: the input of a column of `datum-arrow`, which
   the views of strings changed beside the forecast
 - `pg-regex-boundary`: the boundary of `pg-regex`, which the memory of
-  a compiled pattern, a second way to compile, the budget of a call and
-  the cases a caller gives crossed beside the forecast
+  a compiled pattern, a second way to compile, the budget of a call,
+  the cases a caller gives, the building of the automata of a class and
+  the walks given their neighbours crossed beside the forecast
 - `regexp-functions-boundary`: the boundary between the batch functions
   of regular expressions and the compiler of expressions, which the
   subscript of `regexp_match`, calls of six arguments, the rows of the
@@ -268,8 +270,12 @@ is wanted; several wait for a measured case. `greengage-port` and
   a string holds a match
 - `regexp-class-sets-cache`: The characters of a collation's classes
   kept in the cache, each class probed once a collation in a process
-- `regexp-constraints`: `^` and `$` inside a pattern, `\A`, `\Z` and
-  the bounds of a word
+- `regexp-newline-flags`: The flags `n`, `p` and `w` in batches
+- `regexp-bounds-past-ascii`: A bound of a word read exactly beside a
+  character past ASCII
+- `regexp-every-match-once`: The replacement of every match keeping
+  the matches its sizing finds for its write
+- `regexp-given-up-cost`: The cost of a string given up past ASCII
 - `regexp-shortest-quantifiers`: The quantifiers that prefer the
   shortest, as `*?`
 - `regexp-group-repetition`: A quantified group that captures, and `|`
@@ -393,54 +399,156 @@ collation in a process. A finding of the count of the change
 - **Capabilities:** regexp-functions
 - **Size:** an OpenSpec change.
 
-### regexp-constraints
+### regexp-newline-flags
 
-`^` and `$` inside a pattern, `\A` and `\Z`, and the bounds of a word;
-it is the change `regexp-constraints`.
+The flags `n`, `p` and `w` of the functions of regular expressions in
+batches. Left undone by the change `regexp-constraints`.
 
-- **What:** The crate takes `^` and `$` anywhere in a pattern and
-  beside a `|` outside every group, as `^ +| +$`, `(^|/)x` and
-  `(,|$)`; `\A` and `\Z`; a quantified group that holds one and
-  captures nothing, as `(?:^a)*`; and the bounds of a word, `\y`, `\Y`,
-  `\m`, `\M`, `[[:<:]]` and `[[:>:]]`, under every deterministic
-  collation whose class `alnum` holds among the characters of ASCII
-  the letters and the digits. Its automata read a bound on bytes, so
-  where `alnum` holds or may hold characters past ASCII, a string with
-  a byte past ASCII is given up where the crate's search would walk it,
-  and the core's function computes its row; under the C character type
-  none is given up. The calls of the first match say which strings
-  they gave up: `Captures::matched` gives `Result<bool, CallError>`, and
-  the C entry points of the find, the filter and the match a mask of
-  the rows given up, their answers kept packed. Outside the C character
-  type the step gives the crate `alnum` over the characters of ASCII
-  alone, one turn of its probe, by `Classes::with_ascii` and a bit of
-  the flags of compiling, `TESS_REGEX_CLASSES_ASCII`. Each walk of an
-  automaton over a piece of a string is given the bytes beside the
-  piece, so that a constraint at an end of it sees its true neighbours.
-- **Why:** Asked by the maintainer on 2026-12-03 with
-  `regexp-class-escapes`: a trim by
-  `regexp_replace(s, '^\s+|\s+$', '', 'g')`, which also needs the
-  classes and the flag `g`, and a word found by `s ~ '\yword\y'`.
-- **Known:** The automata of `regex-automata` know the start and the
-  end of the text and the bounds of a word of ASCII characters, not of
-  a word beyond ASCII, and no setting takes a caller's set of the
-  characters of a word: so the strings given up, which the maintainer
-  chose on 2026-12-09 over the bounds under the C character type alone
-  and over an automaton of the crate's own that removes each bound into
-  the classes beside it. Which strings with a byte past ASCII the crate
-  answers before a walk, by its searches of the literals, it does not
-  promise. The change departs from the forecast of pg-regex's contract,
-  which names no constraint: its sixth departure over the boundary of
-  `pg-regex-boundary`, whose diagnosis the crate's first task makes;
-  regexp-functions' rule "The crate computes a taken pattern" widens
-  its words for the strings given up past ASCII, by a pull request of
-  contracts and designs alone. The budget gains a kind of unit, the
-  check of a string's bytes, as the maintainer allowed on 2026-12-04.
-  The flags `n`, `p` and `w` stay with the core. The change brings a
-  measurement plan, as it changes how every walk starts and ends.
+- **What:** The crate reads a pattern under the flags `n`, `p` and `w`,
+  and the steps of `kernels/regexp.c` give it their rows: under `n` and
+  `p`, `.` and a bracket expression with `^` no longer match a newline;
+  under `n` and `w`, `^` and `$` also match beside a newline, where `\A`
+  and `\Z` never do.
+- **Why:** The step's one reading of the flags takes `g`, `i` and `c`
+  alone and leaves every other letter's rows to the core's function, a
+  row at a time. `regexp-constraints` took `^` and `$` anywhere in a
+  pattern, but only as the start and the end of the string, which is
+  their reading without these flags.
+- **Known:** `regex-syntax` has the line anchors `StartLF` and `EndLF`,
+  which could give `^` and `$` beside a newline. But the flags `start`
+  and `end` of the crate's parsed pattern would no longer tie a match to
+  the string under `n` or `w`, so their fast paths need a condition;
+  the step's reading of the flags and the cache's key gain a letter
+  each; and the corpus needs answers under the flags, over strings that
+  hold a newline, as the strings of its world of answers do. The
+  contract's forecast of pg-regex names flags such as `n` in the parser
+  and the automata, and that of regexp-functions the other flags in the
+  steps, the entry points by a bit, and the cache's key.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
+
+### regexp-bounds-past-ascii
+
+A bound of a word read exactly beside a character past ASCII, under a
+collation whose words go past ASCII. Left undone by the change
+`regexp-constraints`.
+
+- **What:** The crate answers, rather than gives up, more of the
+  strings with a byte past ASCII under a pattern whose bounds read an
+  `alnum` that holds or may hold characters past ASCII, so that the
+  core's function computes fewer such rows. The ways, from the most
+  complete:
+  - (W3) every collation read exactly, by an automaton of the crate's
+    own that removes each bound into the classes beside it, as
+    PostgreSQL's compiler does (`pullback` and `pushfwd` of
+    `regc_nfa.c`), by the whole `alnum` the step would then probe;
+  - the quit of the walkers: they quit on a byte past ASCII, as
+    `regex-automata`'s quit bytes do for its bound of Unicode, so that a
+    string is given up only where a walk reads such a byte;
+  - the check of the held literal made again before a string is given
+    up, so that a string without the literal every match holds is
+    answered "no match" in every batch, not only where the batch makes
+    that check, which also fixes which strings are given up.
+- **Why:** Under `pg_c_utf8`, ICU and libc for a language,
+  `regexp-constraints` gives up a string with a byte past ASCII where
+  its search would walk it, also far from any bound, as `фото photo`
+  for `\yphoto\y`, and every such string of a pattern with no literal
+  the crate searches, as `\y[0-9]+\y`. On 2026-12-09 the maintainer
+  chose the strings given up, (W2), over (W3), and asked for this entry
+  with the quit of the walkers and the check made again, to be taken if
+  a count of given-up rows asks for it. Its count: `\y[0-9]+\y` over
+  strings of many scripts, every row given up, took 1.053 of the base's
+  cycles, where the core's function computed every row too
+  (`regexp_word_bound_scripts`,
+  `docs/benchmarks/2026-12-10-regexp-constraints`).
+- **Known:** (W3) needs automata of the crate's own in place of
+  `regex-automata`'s for every pattern with a bound, and the step's
+  probe of `alnum` over Unicode for a bound, some 2 to 19 ms once an
+  entry in a backend, which the change refused. The quit of the walkers
+  changes every walk: each must take a quit state as a string given up,
+  the settled states meet moves that quit, a start state cannot be had
+  for a byte past ASCII before a piece, and a pattern with a character
+  past ASCII beside a bound, as `é\y`, would quit on its own match; and
+  as the walk back for the leftmost start reads the whole string, a
+  pattern with no literal gives up as many strings. The check made again
+  costs a scan of each string bound for the core and a branch in the
+  search's path; the crate promises no set of strings given up, so it
+  changes no promise. The contract's forecast of pg-regex names the
+  constraints that look beside a place, a bound read exactly past ASCII
+  among them.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-every-match-once
+
+The replacement of every match keeping the matches its sizing finds
+for its write. A finding of the count of the change
+`regexp-constraints`.
+
+- **What:** `regexp_replace` with `g` searches each string twice: the
+  step's find sizes each replaced string by
+  `Replacement::replace_every`, and its write searches every match
+  again to copy it, as a room for the matches of a word would grow with
+  its bytes. The write takes the matches the sizing found, kept within a
+  bounded room, and searches again only past it.
+- **Why:** The count of `regexp-constraints`
+  (`docs/benchmarks/2026-12-10-regexp-constraints`) passed two
+  thresholds that the maintainer accepted on 2026-12-10 as this
+  finding, with no try then: the trim `regexp_trim_g` took 2.527 of the
+  cycles of its twin of two calls, `regexp_trim_twice`, past 2, and
+  `regexp_trim_url_g` 4.548 of `regexp_trim_url_twice`, past 4. The
+  crate's count over the short strings: every match's sizing took 346.7
+  and its write 364.1 cycles a string, each searching the whole string
+  some 2.3 steps a byte, where the twin's two first matches take 81.1
+  and 86.4; over the URLs 658.6 and 678.5 against 69.2 and 73.2. And
+  `\Y` took 19.97 cycles a step over strings of characters of two to
+  four bytes, past the 17 of the budget's default, where `a{0}`, with no
+  constraint, took 19.48: the cost of the path of every match, some 350
+  cycles an empty match, not of the constraint; accepted the same day as
+  the same finding.
+- **Known:** Regexp-functions' design takes the two searches as the
+  price of a room that does not grow with the bytes; a bound of the
+  matches kept, a word's or a string's, keeps that. The item of "Not
+  placed" "Every match costs some 270 cycles a match beyond its bytes"
+  is the same path: a profile of a search from a place comes first, and
+  may find the cost of a match before the second search. The answers of
+  the find from a start are kept in the compiled value's room for `n`
+  of 1 and more, not for every match. The forecast of pg-regex names
+  the replacement among the parts a bound of the work of a new kind of
+  call touches; that of regexp-functions, the entry points.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** an OpenSpec change.
+
+### regexp-given-up-cost
+
+The cost of a string given up past ASCII. A finding of the count of
+the change `regexp-constraints`.
+
+- **What:** A row given up past ASCII costs the core's own cycles and
+  little more: the crate's check and call before the core computes the
+  row, and the step's handling of it.
+- **Why:** The count of `regexp-constraints`
+  (`docs/benchmarks/2026-12-10-regexp-constraints`) passed two
+  thresholds that the maintainer accepted on 2026-12-10 as this
+  finding, with no try then: `regexp_word_bound_scripts`, `\y[0-9]+\y`
+  over strings of many scripts under `pg_c_utf8`, every row given up,
+  took 1.053 of the base's cycles by the least counts, 1.054 by the
+  median and 1.053 by instructions, past 5 per cent, some 77 cycles a
+  row more. The crate gives each string up at 59.3 cycles and 213.3
+  instructions, its first byte past ASCII near its start, and the step
+  adds some 18 cycles. Charged some 1.5 steps, such a string reads 39.08
+  cycles a step, past the 17 of the budget's default.
+- **Known:** Where the 59 cycles go is not counted: the call's setup
+  for a word, the check of the bytes and the answer given up written.
+  A profile of the crate's call over such a word comes first. A string
+  given up is charged fewer steps than its cycles would buy, which the
+  budget's unit of the check, a step a byte, may need to say.
+- **Depends on:** nothing.
+- **Capabilities:** pg-regex, regexp-functions
+- **Size:** small.
 
 ### regexp-shortest-quantifiers
 
@@ -531,11 +639,13 @@ Back references inside a pattern, as `(.)\1`.
   loop "regexp core row", the word's other rows kept, and counts it.
   Every call of the crate already works within the budget of a call,
   `tessera.regexp_call_budget`, which a matcher of back references
-  charges as any unit. What is left: `find_batch`, and with it
-  `tess_text_regexp_find`, the filter and the match, give no string up
-  yet; back references bring that, a change of the crate's API in which
-  `find_batch` says which strings it gave up, and of those entry points,
-  which then set a mask of rows given up. The contract's forecast of
+  charges as any unit. `find_batch` says which strings it gave up too,
+  by an answer that `Captures::matched` gives as `CallError::GaveUp`,
+  and the entry points of the find, the filter and the match set a
+  mask of rows given up, which the step gives to the core's function,
+  since `regexp-constraints` gave up strings past ASCII; a matcher of
+  back references gives a string up past its own budget there as well.
+  The contract's forecast of
   pg-regex names a budget of a string's own for such a matcher, and
   that of regexp-functions the strings given up by the calls of the
   first match. The second example needs
@@ -561,7 +671,11 @@ The constraints that look ahead and behind: `(?=...)`, `(?!...)`,
   `(?<=\$)`, which it turns into a look at the next or the previous
   character (`regcomp.c`). A constraint
   holds no group that captures and no back reference. The contract's
-  forecast does not name them.
+  forecast of pg-regex names the constraints that look beside a place:
+  the parser, the automata, and the walkers, which give each walk the
+  neighbours of its piece, the bytes before and after it, since
+  `regexp-constraints`; a look ahead or behind reads more than one
+  neighbour.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex, regexp-functions
 - **Size:** an OpenSpec change.
@@ -1131,7 +1245,52 @@ forecast of its contract.
   backward and the measure of a pattern, where the classes a caller
   gives make its bracket expressions large. A sixth departure, or a
   bound or a limit of the building set by a caller's use rather than by
-  the crate's tenth of a second, calls for the diagnosis again.
+  the crate's tenth of a second, calls for the diagnosis again. The
+  sixth came with the change `regexp-constraints`: the anchors anywhere
+  and the bounds of a word. The forecast named no constraint, and its
+  item of flags named the automata only where a flag changes what a
+  form matches; the change reads forms with no flag that look beside
+  their place, so it touched parts no item named: the parser's nodes of
+  a constraint, the assertions in the building of the automata, the
+  walkers' start states and last step, the settled states, the walk
+  back's marks for `\Y`, the model and the corpus. It changed the
+  crate's API: `Captures::matched` gives `Result<bool, CallError>`;
+  `CallError::GaveUp` gains its second reason, a byte past ASCII that a
+  bound of a word cannot read, in its documentation and `Display`, with
+  no new variant; and `Classes::with_ascii` gives a class over ASCII
+  alone. The budget gains a unit of the crate's own, the check of a
+  string's bytes, a step a byte. Its first task of the crate made the
+  diagnosis first, for the whole change, these changes of the API among
+  it: the boundary has not worn. No change names a caller's use: the
+  forms and refusals are PostgreSQL's; a string given up is a state of
+  its answer, not a mask, given by the error callers already handle
+  from `find`, `next_match` and `replace_every`; `find_batch` keeps its
+  slices of any length; the masks of rows given up and the answers kept
+  packed stay in `tessera-capi`; the cache's key does not change, and
+  no call is added for one use. None of the signs shows. No caller's
+  function runs while compiling: `Classes::with_ascii` takes slices of
+  ranges, as `Classes::with` does. No fact of a collation is kept past
+  the pattern's meaning: the automata of a bound read ASCII's bytes of
+  a word under every collation, and of `alnum` a compiled pattern keeps
+  one bit, whether its bounds read words it cannot see past ASCII, its
+  rule of strings given up, not the ranges, their class or the
+  collation; that bit is the one place to watch. No caller's bound is in
+  the crate's types: U+007F of `with_ascii` is ASCII's. No bound of
+  building is set by a caller's use: the bounds of memory and the tenth
+  of a second of `Regex::new` do not change. The changes of the API fall
+  under two items: "A bound of the work of a new kind of call, or of a
+  string's", which names `find_batch` saying which strings it gave up
+  and the errors of a call, though for a byte the bounds cannot read,
+  not a budget; and "Flags such as `n` or `x`, and more facts of a
+  collation", whose `Options` carries the facts of the call's
+  collation. The forecast missed as it named the automata where a flag
+  changes a form, never a form that reads beside its place, which needs
+  the neighbours in every walk. At the close it gains an item of the
+  constraints that look beside a place: the parser, the automata, and
+  the walkers, which give each walk the neighbours of its piece; not
+  the tree's rules of division and of preference or the public API. A
+  seventh departure, or a fact of a collation kept past that one bit,
+  calls for the diagnosis again.
 - **Depends on:** nothing.
 - **Capabilities:** pg-regex
 - **Size:** small.
@@ -4290,11 +4449,14 @@ becomes an entry, joins one, or is dropped.
 
 - **The gate's refusals by the measure pass 90 ms**
   (`regexp-constraints`). A timed run of the gate
-  `the_classes_of_unicode` on 2026-12-09 found 38 cases past 90 ms
-  under each of `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, as many
-  at the base of the change as on its branch, their times within 5 per
-  cent of each other: the refusals by the measure of `\w{1,10}$` to
-  `\w{1,12}$` and their kin, up to 156 ms, and the refusals of
+  `the_classes_of_unicode` on 2026-12-09 found 38, 37 and 36 cases past
+  90 ms under `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, none with
+  a constraint; under `pg_c_utf8` the code before the change's anchors
+  had the same 38, the branch taking 0.975 to 0.991 of their times; a
+  later run, with the bounds, found 37, 39 and 38
+  (`docs/benchmarks/2026-12-10-regexp-constraints/gate/`). They are
+  the refusals by the measure of `\w{1,10}$` to
+  `\w{1,12}$` and their kin, up to 162 ms, and the refusals of
   `[^[:alpha:]]{1,4}` and `[^[:alnum:]]{1,4}` once shrunk, 90 to 97 ms.
   The calibration of `regexp-class-escapes` left no case past 90 ms on
   a quiet machine; this run's load was about 5, and it may have run on
@@ -4302,6 +4464,18 @@ becomes an entry, joins one, or is dropped.
   automaton, so 150 ms for one is a question of its own. Suggested:
   time the gate again on a quiet machine on the fastest cores, and if
   the cases stay past 90 ms, find where such a refusal spends its time.
+- **The lowered limit of one allocation tested by one function**
+  (`regexp-constraints`). The review of regexp-functions' rule "The
+  crate computes a taken pattern" found every condition that sends a
+  taken pattern's rows to the core named, and one gap that does not
+  fail the rule: the rows of a word's results past one allocation,
+  which the core's function computes from the call that brings them
+  past it, are reached only for `regexp_replace(text, text, text)` over
+  strings in place, by `regexp_word_budget` of
+  `tessera_test_kernels_module_regexp_budget()`, which lowers the limit;
+  not for the find from a start, nor for a value unpacked as a column of
+  one row. Suggested: the same lowered limit for a form with a start and
+  for a compressed value, in that test.
 
 - **The filter of keys met twice asks memory for one line of its two**
   (`agg-count-floor`). A unit is two blocks of 64 bytes; the asks of a
@@ -4386,7 +4560,9 @@ becomes an entry, joins one, or is dropped.
   maintainer chose on 2026-12-05, and so is every row of a pattern that
   names a class of the collation, as `\d` or `[[:alpha:]]`, as he
   confirmed for the classes on 2026-12-06: the step gives no class
-  there, and the crate refuses the pattern. 19 and later give the crate
+  there, and the crate refuses the pattern; since `regexp-constraints`
+  so is every row of a pattern with a bound of a word, as `\yword\y`,
+  which reads `alnum`. 19 and later give the crate
   ICU's cases by `pg_towlower` and its classes by `pg_iswalnum` and its
   siblings. The local build of 18 has no ICU, so only CI runs that
   path. Suggested: leave it until 18 leaves the supported cores, unless
@@ -4543,16 +4719,6 @@ becomes an entry, joins one, or is dropped.
   reset once a word, with a bound on what a word keeps:
   `regexp_match_no_flags` leaves some eight times the string a row.
   The maintainer may still place it.
-- **Anchors beside a `|` outside a group, and `^$`, refused by
-  `pg-regex`** (`regexp-match-batch`). The crate takes `^` only as the
-  first character of a pattern with no `|` outside a group, and `$`
-  only as its last, around a pattern that is not empty. So `^a|^b`,
-  which PostgreSQL reads as `^a` or `^b`, and `^$`, a test of an empty
-  string, are refused, and a filter by either stays with the core's
-  function a row at a time; the suites of the filters use patterns the
-  crate takes. Suggested: count how often such patterns appear in
-  filters before adding forms of them, each with its corpus of
-  PostgreSQL's answers.
 - **A filter's pattern refused without its groups near a limit**
   (`regexp-match-batch`). `Regex::new_without_groups` may refuse for its
   bound of memory a pattern that `Regex::new` takes, as

@@ -1,0 +1,245 @@
+MACHINE CODE; baseline=ccb7b8fd1c860359c77909ecf1d6a070f29a754b, candidate=f3a127296b427814905c76c4c599005c1c976bc3, target=this machine
+kernels: 4534 same, 16 changed (2 in immediates only, 0 in registers only), 0 only before, 1 only after
+  changed: <pg_regex::Classes>::with
+  changed: <pg_regex::Regex>::new
+  changed: <pg_regex::Regex>::new_without_groups
+  changed (immediates only): <pg_regex::parse::Parser>::alternation
+  changed: <pg_regex::parse::Parser>::class
+  changed: <pg_regex::parse::Parser>::constraint
+  changed (immediates only): <pg_regex::parse::Parser>::kept
+  changed: _match_array_size.cold.N
+  changed: _regex_classes
+  changed: _regex_compile
+  changed: _regex_step_start.cold.N
+  changed: _tess_regex_compile
+  changed: _tess_regex_compile_filter
+  changed: pg_regex::parse::parse_with
+  changed: tessera_capi::c::regex::facts
+  changed: tessera_capi::c::regex::options
+  only after: <pg_regex::Classes>::with_ascii
+  place in a 64-byte line: the entry's offset, then each loop as the head's offset:instructions, innermost first
+  <&regex_automata::nfa::thompson::literal_trie::State as core::fmt::Debug>::fmt
+    before entry 8; loops 
+    after  entry 52; loops 
+  <&regex_automata::nfa::thompson::literal_trie::Transition as core::fmt::Debug>::fmt
+    before entry 40; loops 
+    after  entry 20; loops 
+  <&regex_syntax::hir::literal::Literal as core::fmt::Debug>::fmt
+    before entry 8; loops 
+    after  entry 52; loops 
+  <aho_corasick::nfa::noncontiguous::Builder>::build::<&[regex_syntax::hir::literal::Literal], &regex_syntax::hir::literal::Literal>
+    before entry 32; loops 48:35 48:44 44:52 44:58 44:66 44:113 44:121 44:127 | entry 52; loops 4:35 4:44 0:52 0:58 0:66 0:113 0:121 0:127
+    after  entry 8; loops 24:35 24:44 20:52 20:58 20:66 20:113 20:121 20:127 | entry 32; loops 48:35 48:44 44:52 44:58 44:66 44:113 44:121 44:127
+  <aho_corasick::nfa::noncontiguous::Compiler>::build_trie::<&[regex_syntax::hir::literal::Literal], &regex_syntax::hir::literal::Literal>
+    before entry 36; loops 56:9 48:109 48:130 40:152 40:171 36:237 | entry 56; loops 56:9 48:109 48:130 40:152 40:171 20:215 56:232
+    after  entry 12; loops 32:9 24:109 24:130 16:152 16:171 12:237 | entry 36; loops 36:9 28:109 28:130 20:152 20:171 0:215 36:232
+  <alloc::raw_vec::RawVec<regex_automata::nfa::thompson::literal_trie::Frame>>::grow_one
+    before entry 40; loops 
+    after  entry 20; loops 
+  <alloc::raw_vec::RawVec<regex_automata::nfa::thompson::literal_trie::State>>::grow_one
+    before entry 56; loops 
+    after  entry 36; loops 
+  <alloc::raw_vec::RawVec<regex_syntax::hir::literal::Literal>>::grow_one
+    before entry 56; loops 
+    after  entry 36; loops 
+  <alloc::raw_vec::RawVec<regex_syntax::hir::literal::State>>::grow_one
+    before entry 16; loops 
+    after  entry 60; loops 
+  <alloc::vec::Vec<regex_syntax::hir::literal::Literal> as core::clone::Clone>::clone
+    before entry 28; loops 52:14 56:24
+    after  entry 8; loops 32:14 36:24
+  <alloc::vec::Vec<regex_syntax::hir::literal::Literal>>::dedup_by::<<regex_syntax::hir::literal::Seq>::dedup::{closure#0}>
+    before entry 12; loops 12:9 12:12 12:14 12:17 24:22 24:26
+    after  entry 56; loops 56:9 56:12 56:14 56:17 4:22 4:26
+  <pg_regex::Classes>::with
+    before entry 40; loops 52:5 20:7
+    after  entry 12; loops 20:5 52:7
+  <pg_regex::Regex>::new
+    before entry 0; loops 
+    after  entry 0; loops 
+  <pg_regex::Regex>::new_without_groups
+    before entry 24; loops 
+    after  entry 16; loops 
+  <pg_regex::parse::Parser>::alternation
+    before entry 40; loops 60:5 52:5 0:5 12:6 56:6 60:7 12:7 0:9
+    after  entry 32; loops 52:5 44:5 56:5 4:6 48:6 52:7 4:7 56:9
+  <pg_regex::parse::Parser>::class
+    before entry 28; loops 40:48 48:70 8:72
+    after  entry 20; loops 36:61 52:83 8:85
+  <pg_regex::parse::Parser>::constraint
+    before entry 36; loops 0:8 36:10 60:11 8:11 60:11 36:21 16:25 16:32
+    after  entry 12; loops 40:8 36:10 8:10 36:11 48:11 12:21 56:24 56:31
+  <pg_regex::parse::Parser>::kept
+    before entry 4; loops 8:9 44:11 16:13 52:49 0:76 0:105
+    after  entry 60; loops 0:9 36:11 8:13 44:49 56:76 56:105
+  <pg_regex::search::Engine>::find_apart::<false, pg_regex::search::Covered, pg_regex::search::Character>
+    before entry 0; loops 8:6 8:10 20:12 16:12 16:14 40:14 24:14 16:17
+    after  entry 40; loops 48:6 48:10 60:12 56:12 56:14 16:14 0:14 56:17
+  <pg_regex::search::Engine>::find_apart::<false, u64, pg_regex::search::Character>
+    before entry 36; loops 40:6 40:10 16:12 48:12 8:14 12:17 48:17 8:19
+    after  entry 12; loops 16:6 16:10 56:12 24:12 48:14 52:17 24:17 48:19
+  <pg_regex::search::Engine>::find_apart::<false, u64, pg_regex::search::First>
+    before entry 32; loops 4:11 16:12 60:12 20:14 12:17 60:17 20:19 16:20
+    after  entry 8; loops 44:11 56:12 36:12 60:14 52:17 36:17 60:19 56:20
+  <pg_regex::search::Engine>::find_apart::<true, pg_regex::search::Covered, pg_regex::search::Character>
+    before entry 60; loops 32:5 4:6 4:10 4:12 40:12 44:13 12:14 28:14
+    after  entry 36; loops 8:5 44:6 44:10 44:12 16:12 20:13 52:14 4:14
+  <pg_regex::search::Engine>::find_apart::<true, u64, pg_regex::search::Character>
+    before entry 52; loops 52:5 36:5 56:6 56:10 24:12 48:12 4:14 24:17
+    after  entry 28; loops 28:5 12:5 32:6 32:10 0:12 24:12 44:14 0:17
+  <pg_regex::search::Engine>::find_apart::<true, u64, pg_regex::search::First>
+    before entry 0; loops 36:5 24:5 20:5 48:8 0:12 44:12 32:14 60:17
+    after  entry 40; loops 12:5 0:5 60:5 24:8 40:12 20:12 8:14 36:17
+  <regex_automata::nfa::thompson::literal_trie::LiteralTrie as core::fmt::Debug>::fmt
+    before entry 8; loops 16:17 12:30
+    after  entry 52; loops 60:17 56:30
+  <regex_automata::nfa::thompson::literal_trie::State as core::fmt::Debug>::fmt
+    before entry 20; loops 4:10 52:23 24:23 20:29 20:53 8:74 20:91 20:109
+    after  entry 0; loops 48:10 32:23 4:23 0:29 0:53 52:74 0:91 0:109
+  <regex_automata::nfa::thompson::literal_trie::StateChunksIter as core::iter::traits::iterator::Iterator>::next
+    before entry 24; loops 
+    after  entry 4; loops 
+  <regex_automata::nfa::thompson::literal_trie::Transition as core::fmt::Debug>::fmt
+    before entry 56; loops 
+    after  entry 36; loops 
+  <regex_syntax::ast::Ast>::literal
+    before entry 8; loops 
+    after  entry 52; loops 
+  <regex_syntax::ast::parse::Primitive>::into_class_literal::<&mut regex_syntax::ast::parse::Parser>
+    before entry 48; loops 4:13 16:44 16:49 16:53 16:62
+    after  entry 28; loops 48:13 60:44 60:49 60:53 60:62
+  <regex_syntax::ast::print::Writer<&mut core::fmt::Formatter>>::fmt_literal
+    before entry 0; loops 20:21 20:31 20:41 20:51
+    after  entry 44; loops 0:21 0:31 0:41 0:51
+  <regex_syntax::hir::Class>::literal
+    before entry 44; loops 
+    after  entry 24; loops 
+  <regex_syntax::hir::ClassBytes>::literal
+    before entry 0; loops 
+    after  entry 44; loops 
+  <regex_syntax::hir::ClassUnicode>::literal
+    before entry 44; loops 
+    after  entry 24; loops 
+  <regex_syntax::hir::Hir>::literal::<alloc::vec::Vec<u8>>
+    before entry 32; loops 
+    after  entry 12; loops 
+  <regex_syntax::hir::Properties>::literal
+    before entry 24; loops 
+    after  entry 4; loops 
+  <regex_syntax::hir::literal::Extractor>::cross
+    before entry 32; loops 48:5 44:5 16:5 28:5 56:5 28:5 32:5 60:5
+    after  entry 12; loops 28:5 24:5 60:5 8:5 36:5 8:5 12:5 40:5
+  <regex_syntax::hir::literal::Extractor>::extract
+    before entry 60; loops 28:4 60:4 52:4 36:5 60:5 8:5 12:5 28:5
+    after  entry 40; loops 8:4 40:4 32:4 16:5 40:5 52:5 56:5 8:5
+  <regex_syntax::hir::literal::Extractor>::union
+    before entry 32; loops 28:5 36:5 40:5 0:5 20:6 32:6 28:6 44:6
+    after  entry 12; loops 8:5 16:5 20:5 44:5 0:6 12:6 8:6 24:6
+  <regex_syntax::hir::literal::Literal as core::convert::From<char>>::from
+    before entry 16; loops 
+    after  entry 60; loops 
+  <regex_syntax::hir::literal::Literal as core::convert::From<u8>>::from
+    before entry 16; loops 
+    after  entry 60; loops 
+  <regex_syntax::hir::literal::Literal as core::fmt::Debug>::fmt
+    before entry 12; loops 
+    after  entry 56; loops 
+  <regex_syntax::hir::literal::PreferenceTrie>::minimize
+    before entry 24; loops 16:5 12:8 12:10 16:10 4:10 52:12 4:14 44:74
+    after  entry 4; loops 60:5 56:8 56:10 60:10 48:10 32:12 48:14 24:74
+  <regex_syntax::hir::literal::PreferenceTrie>::minimize::{closure#0}
+    before entry 44; loops 24:9 32:26 16:36 32:39 52:43 36:43 56:45 56:75
+    after  entry 24; loops 4:9 12:26 60:36 12:39 32:43 16:43 36:45 36:75
+  <regex_syntax::hir::literal::Seq as core::fmt::Debug>::fmt
+    before entry 12; loops 0:8
+    after  entry 56; loops 44:8
+  <regex_syntax::hir::literal::Seq>::cross_preamble
+    before entry 20; loops 40:4 32:5 60:5 4:5 0:7 32:9 4:9 44:23
+    after  entry 0; loops 20:4 12:5 40:5 48:5 44:7 12:9 48:9 24:23
+  <regex_syntax::hir::literal::Seq>::optimize_by_preference
+    before entry 36; loops 16:5 40:5 52:5 16:5 24:5 60:5 48:5 32:5
+    after  entry 16; loops 60:5 20:5 32:5 60:5 4:5 40:5 28:5 12:5
+  <regex_syntax::hir::print::Writer<&mut core::fmt::Formatter>>::write_literal_char
+    before entry 16; loops 
+    after  entry 60; loops 
+  <regex_syntax::hir::translate::TranslatorI>::class_literal_byte
+    before entry 4; loops 44:10 44:12 4:13 44:14 52:37 32:39 32:49
+    after  entry 48; loops 24:10 24:12 48:13 24:14 32:37 12:39 12:49
+  <rustc_demangle::v0::Printer>::print_const_str_literal
+    before entry 28; loops 52:6 56:11 60:17 60:31 4:39 4:44
+    after  entry 8; loops 32:6 36:11 40:17 40:31 48:39 48:44
+  _regex_classes
+    before entry 48; loops 20:6 36:8 20:9 36:11 16:13 20:21 20:27 16:30
+    after  entry 48; loops 44:6 44:9 60:11 40:13 44:21 44:27 44:32 20:35
+  _regex_compile
+    before entry 4; loops 60:9 60:15 60:19 28:22 60:26 24:27 24:30 24:33
+    after  entry 28; loops 16:9 0:11 16:15 0:18 16:19 60:23 60:26 16:26
+  _tess_regex_compile
+    before entry 60; loops 16:7 4:9 4:33 48:34 48:52 12:80 8:174 12:179
+    after  entry 20; loops 48:7 28:9 36:33 16:34 16:52 36:80 32:176 44:179
+  _tess_regex_compile_filter
+    before entry 44; loops 20:7 8:33 44:34 44:52 16:176 16:183 20:209 16:244
+    after  entry 12; loops 60:7 48:33 20:34 20:52 56:176 56:183 60:209 56:244
+  _tess_text_regexp_filter
+    before entry 20; loops 4:5 8:5 40:5 56:5 12:7 40:10 0:10 52:10
+    after  entry 60; loops 44:5 48:5 16:5 32:5 52:7 16:10 40:10 28:10
+  core::ptr::drop_glue::<alloc::vec::Vec<regex_automata::nfa::thompson::literal_trie::Frame>>
+    before entry 44; loops 16:11 16:16
+    after  entry 24; loops 60:11 60:16
+  core::ptr::drop_glue::<alloc::vec::Vec<regex_syntax::hir::literal::Literal>>
+    before entry 44; loops 16:5 16:9
+    after  entry 24; loops 60:5 60:9
+  core::ptr::drop_glue::<alloc::vec::drain::Drain<regex_syntax::hir::literal::Literal>>
+    before entry 40; loops 32:5 32:9
+    after  entry 20; loops 12:5 12:9
+  core::ptr::drop_glue::<regex_automata::nfa::thompson::literal_trie::Frame>
+    before entry 8; loops 
+    after  entry 52; loops 
+  core::ptr::drop_glue::<regex_automata::nfa::thompson::literal_trie::LiteralTrie>
+    before entry 44; loops 16:11 16:16
+    after  entry 24; loops 60:11 60:16
+  core::ptr::drop_glue::<regex_automata::nfa::thompson::literal_trie::State>
+    before entry 28; loops 
+    after  entry 8; loops 
+  core::ptr::drop_glue::<regex_syntax::hir::literal::PreferenceTrie>
+    before entry 20; loops 56:5 56:10
+    after  entry 0; loops 36:5 36:10
+  core::ptr::drop_glue::<regex_syntax::hir::literal::Seq>
+    before entry 4; loops 48:5 48:9
+    after  entry 44; loops 24:5 24:9
+  core::slice::sort::shared::pivot::median3_rec::<regex_syntax::hir::literal::Literal, <regex_syntax::hir::literal::Literal as core::cmp::PartialOrd>::lt>
+    before entry 48; loops 
+    after  entry 28; loops 
+  core::slice::sort::shared::smallsort::insertion_sort_shift_left::<regex_syntax::hir::literal::Literal, <regex_syntax::hir::literal::Literal as core::cmp::PartialOrd>::lt>
+    before entry 52; loops 12:20 16:24 44:44 48:62
+    after  entry 28; loops 52:20 56:24 20:44 24:62
+  core::slice::sort::shared::smallsort::sort4_stable::<regex_syntax::hir::literal::Literal, <regex_syntax::hir::literal::Literal as core::cmp::PartialOrd>::lt>
+    before entry 52; loops 
+    after  entry 32; loops 
+  core::slice::sort::stable::drift::sort::<regex_syntax::hir::literal::Literal, <regex_syntax::hir::literal::Literal as core::cmp::PartialOrd>::lt>
+    before entry 28; loops 16:7 56:8 0:22 4:23 52:25 48:27 0:41 44:43
+    after  entry 8; loops 60:7 36:8 44:22 48:23 32:25 28:27 44:41 24:43
+  core::slice::sort::stable::driftsort_main::<regex_syntax::hir::literal::Literal, <regex_syntax::hir::literal::Literal as core::cmp::PartialOrd>::lt, alloc::vec::Vec<regex_syntax::hir::literal::Literal>>
+    before entry 60; loops 
+    after  entry 40; loops 
+  core::slice::sort::stable::quicksort::quicksort::<regex_syntax::hir::literal::Literal, <regex_syntax::hir::literal::Literal as core::cmp::PartialOrd>::lt>
+    before entry 28; loops 56:4 44:4 24:12 8:13 24:20 24:22 56:24 36:25
+    after  entry 8; loops 36:4 24:4 4:12 52:13 4:20 4:22 36:24 16:25
+  pg_regex::literals::prefix
+    before entry 32; loops 48:5 12:7 48:9 12:20 48:21 8:25 40:82
+    after  entry 12; loops 28:5 56:7 28:9 56:20 28:21 52:25 20:82
+  pg_regex::literals::runs
+    before entry 16; loops 40:9 24:9 40:9 48:11 28:20 8:153
+    after  entry 60; loops 20:9 4:9 20:9 28:11 8:20 52:153
+  pg_regex::literals::start_literals
+    before entry 16; loops 44:8 60:9 52:12 60:14 52:17 0:22 44:25 0:26
+    after  entry 60; loops 24:8 40:9 32:12 40:14 32:17 44:22 24:25 44:26
+  pg_regex::parse::parse_with
+    before entry 16; loops 40:22 48:25 56:37 56:44 56:60 56:65 32:147 16:150
+    after  entry 56; loops 16:22 28:25 32:37 32:44 32:60 32:65 12:147 60:150
+  tessera_capi::c::regex::facts
+    before entry 0; loops 12:23 36:24 4:34 44:41 36:44 44:44 4:65 56:70
+    after  entry 44; loops 48:15 52:19 48:21 0:23 24:24 52:24 52:29 36:41
+  tessera_capi::c::regex::options
+    before entry 0; loops 0:5 48:7 16:7 48:8 36:8 28:18 0:75 52:82
+    after  entry 56; loops 36:7 56:7 0:8 52:8 16:13 16:17 56:19 28:82

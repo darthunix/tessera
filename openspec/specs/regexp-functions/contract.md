@@ -118,12 +118,15 @@ crates share do not take the crate's automata and their dependencies.
   on it, and the part of a kind of the rule "The crate computes a taken
   pattern" that names it; not the steps, the cache or the entry
   points.
-- **Strings given up by the calls of the first match**, as the crate
-  would give up a string of back references past its own budget: the
-  entry points of the find, the filter and the match, with a mask of
-  the rows given up as the find from a start has, and the steps, which
-  give those rows to the rows of the core and count them; not the
-  cache, the compiler or the setting.
+- **Strings given up by the calls of the first match for a new
+  reason**, as the crate would give up a string of back references
+  past its own budget. The entry points of the find, the filter and the
+  match already set a mask of the rows given up, as the find from a
+  start does, and the steps give those rows to the rows of the core and
+  count them, as the constraints need; a new reason touches the tests
+  of the entry points and of the steps that reach such rows, not their
+  signatures or the steps' handling of the rows, nor the cache, the
+  compiler or the setting.
 - **A handle kept in a batch function's call**, in place of the lookup
   by the pattern's bytes: `tessera/function.h` and the expressions'
   steps, a change of the C API; the cache, which LIKE's searchers could

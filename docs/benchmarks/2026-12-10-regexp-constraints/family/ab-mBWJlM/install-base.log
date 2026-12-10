@@ -1,0 +1,53 @@
+$ env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS "make" "-C" "/Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/ab-builds/1b3d1a07d76f06fd-e3b0c442" "-j18" "PG_CONFIG=/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config" "RUST_PROFILE=release"
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C bridge PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config"
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C kernels PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config"
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C runtime PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config"
+make[1]: Nothing to be done for `all'.
+cd .//.. && /Users/darthunix/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo build -p tessera-capi --locked --release
+make[1]: Nothing to be done for `all'.
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C nodes PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config"
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C parquet PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config"
+cd .//.. && /Users/darthunix/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo build -p tessera-parquet --locked --release
+make[1]: Nothing to be done for `all'.
+    Finished `release` profile [optimized] target(s) in 0.03s
+    Finished `release` profile [optimized] target(s) in 0.04s
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C test PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config"
+cd .//.. && /Users/darthunix/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo build -p tessera-capi --locked --release
+cd .//.. && /Users/darthunix/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo build -p tessera-parquet-testing --locked --release
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Finished `release` profile [optimized] target(s) in 0.04s
+    Finished `release` profile [optimized] target(s) in 0.05s
+$ env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS "make" "-C" "/Users/darthunix/git/tessera-regexp-constraints/target/bench-runs/ab-builds/1b3d1a07d76f06fd-e3b0c442" "-j18" "PG_CONFIG=/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config" "RUST_PROFILE=release" "install"
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C bridge PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config" install
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql'
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension'
+/usr/bin/install -c -m 755  tessera.dylib '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera.dylib'
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension'
+/usr/bin/install -c -m 644 .//tessera.control '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension/'
+/usr/bin/install -c -m 644 .//tessera--0.1.sql  '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension/'
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/include/postgresql/server/extension/tessera/'
+/usr/bin/install -c -m 644   .//../include/tessera/abi.h .//../include/tessera/batch.h .//../include/tessera/binding.h .//../include/tessera/bridge.h .//../include/tessera/calendar.h .//../include/tessera/decimal.h .//../include/tessera/expr.h .//../include/tessera/float.h .//../include/tessera/function.h .//../include/tessera/heap_deform.h .//../include/tessera/kernel_ops.h .//../include/tessera/kernel_ops_list.h .//../include/tessera/kernels.h .//../include/tessera/kernels_layout.h .//../include/tessera/layout.h .//../include/tessera/node.h .//../include/tessera/plan.h .//../include/tessera/planner.h .//../include/tessera/request.h .//../include/tessera/row_mask.h .//../include/tessera/runtime.h .//../include/tessera/runtime_api.h .//../include/tessera/runtime_builder.h .//../include/tessera/runtime_heap_batch.h .//../include/tessera/runtime_input.h .//../include/tessera/runtime_loop.h .//../include/tessera/runtime_node.h .//../include/tessera/runtime_output.h .//../include/tessera/runtime_project.h .//../include/tessera/runtime_qual.h .//../include/tessera/runtime_rows.h .//../include/tessera/runtime_shared_stats.h .//../include/tessera/runtime_spill.h .//../include/tessera/runtime_unary.h .//../include/tessera/sort.h .//../include/tessera/source.h .//../include/tessera/spill.h .//../include/tessera/status.h .//../include/tessera/table.h .//../include/tessera/table_key.h .//../include/tessera/text.h '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/include/postgresql/server/extension/tessera/'
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C kernels PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config" install
+cd .//.. && /Users/darthunix/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo build -p tessera-capi --locked --release
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql'
+    Finished `release` profile [optimized] target(s) in 0.02s
+/usr/bin/install -c -m 755  tessera_kernels.dylib '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera_kernels.dylib'
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C runtime PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config" install
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql'
+/usr/bin/install -c -m 644  libtessera_runtime.a '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/'
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C nodes PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config" install
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql'
+/usr/bin/install -c -m 755  tessera_nodes.dylib '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera_nodes.dylib'
+/Applications/Xcode.app/Contents/Developer/usr/bin/make -C parquet PG_CONFIG="/Users/darthunix/git/tessera-regexp-constraints/target/pg19/bin/pg_config" install
+cd .//.. && /Users/darthunix/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo build -p tessera-parquet --locked --release
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql'
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension'
+/bin/sh /Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/pgxs/src/makefiles/../../config/install-sh -c -d '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension'
+    Finished `release` profile [optimized] target(s) in 0.03s
+/usr/bin/install -c -m 755  tessera_parquet.dylib '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/lib/postgresql/tessera_parquet.dylib'
+/usr/bin/install -c -m 644 .//tessera_parquet.control '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension/'
+/usr/bin/install -c -m 644 .//tessera_parquet--0.1.sql  '/Users/darthunix/git/tessera-regexp-constraints/target/pg19/share/postgresql/extension/'

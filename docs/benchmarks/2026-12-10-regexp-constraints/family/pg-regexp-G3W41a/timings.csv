@@ -1,0 +1,13 @@
+test,mode,run,reading,disk,plan
+regexp_word_bound_absent,on,1,21476368,0,TessAgg(TessFilter on bench_regexp_scripts(TessHeapScan on bench_regexp_scripts))
+regexp_word_bound_absent,on,2,21338278,0,TessAgg(TessFilter on bench_regexp_scripts(TessHeapScan on bench_regexp_scripts))
+regexp_word_bound_absent,on,3,21598983,0,TessAgg(TessFilter on bench_regexp_scripts(TessHeapScan on bench_regexp_scripts))
+regexp_word_bound_absent,off,1,301841578,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_scripts)
+regexp_word_bound_absent,off,2,303349062,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_scripts)
+regexp_word_bound_absent,off,3,301162633,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_scripts)
+regexp_word_absent,on,1,20632559,0,TessAgg(TessFilter on bench_regexp_scripts(TessHeapScan on bench_regexp_scripts))
+regexp_word_absent,on,2,20854137,0,TessAgg(TessFilter on bench_regexp_scripts(TessHeapScan on bench_regexp_scripts))
+regexp_word_absent,on,3,20576843,0,TessAgg(TessFilter on bench_regexp_scripts(TessHeapScan on bench_regexp_scripts))
+regexp_word_absent,off,1,198376368,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_scripts)
+regexp_word_absent,off,2,198239792,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_scripts)
+regexp_word_absent,off,3,197923437,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_scripts)

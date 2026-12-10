@@ -1,0 +1,10 @@
+           test            | mode | runs |  min   | median |  p10   |  p90   
+---------------------------+------+------+--------+--------+--------+--------
+ regexp_word_bound_absent  | on   |    5 |  4.717 |  4.804 |  4.717 |  4.870
+ regexp_word_bound_absent  | off  |    5 | 67.746 | 67.811 | 67.746 | 68.137
+ regexp_word_bound_scripts | on   |    5 | 66.506 | 66.939 | 66.506 | 67.219
+ regexp_word_bound_scripts | off  |    5 | 64.123 | 64.333 | 64.123 | 64.890
+ regexp_word_bound_utf8    | on   |    5 |  5.600 |  5.617 |  5.600 |  5.694
+ regexp_word_bound_utf8    | off  |    5 | 54.259 | 54.389 | 54.259 | 54.577
+(6 rows)
+
