@@ -483,6 +483,36 @@ fn the_text_sized_is_dropped_by_another_call() {
     assert_eq!(error.sqlstate(), "XX000");
 }
 
+#[test]
+fn the_text_sized_is_dropped_by_another_ask_of_its_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(dir.path(), 100, 100, 100, false);
+    let mut group = reader(&file, 100);
+    group.start(0, None).unwrap();
+    let need = [u64::MAX];
+    let mut isnull = vec![false; 8];
+    let (bytes, _) = group
+        .text_size(1, &run(0, 100, 0, 8, &need), &mut isnull)
+        .unwrap();
+    // The bytes form of other rows of the same column, over the window
+    // still held: the text sized before is not for its rows.
+    let mut data = vec![std::ptr::null(); 8];
+    let (mut lengths, mut indexes) = (vec![0u32; 8], vec![0i32; 8]);
+    let out = BytesRows {
+        isnull: &mut isnull,
+        data: &mut data,
+        lengths: &mut lengths,
+        indexes: &mut indexes,
+    };
+    assert!(!group.bytes(1, &run(0, 100, 8, 8, &need), out).unwrap().read);
+    let mut values = vec![0u64; 8];
+    let mut space = arena(bytes);
+    // SAFETY: an arena of the size asked, apart from the values.
+    let error = unsafe { group.text(1, space.as_mut_ptr().cast(), space.len() * 4, &mut values) }
+        .unwrap_err();
+    assert_eq!(error.sqlstate(), "XX000");
+}
+
 fn sqlstate(result: Result<impl Sized>) -> String {
     result.map(|_| ()).unwrap_err().sqlstate().to_owned()
 }
