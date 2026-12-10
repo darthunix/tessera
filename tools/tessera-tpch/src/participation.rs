@@ -1,7 +1,13 @@
 //! Where Tessera took part: the plan of every query in both modes, run
 //! once more under EXPLAIN (ANALYZE, TIMING OFF), with the Tessera nodes
-//! counted and the rows read from the tables split into those TessHeapScan
+//! counted and the rows read from the tables split into those Tessera
 //! read and the rest. With Tessera off no Tessera node may run.
+//!
+//! On Greengage a node's rows are those of the segment that returned the
+//! most, so the rows and the share are the busiest segments', not sums;
+//! Tessera reads an append-optimized table through a TessPack over the
+//! table's Seq Scan, which then never runs; and the counters of Tessera's
+//! own nodes, such as the rows TessFilter removed, read zero there.
 //!
 //! The planner's choice, unlike a time, does not depend on the machine's
 //! noise, so the plans of the queries at SF 1 are kept in the repository
@@ -18,6 +24,7 @@ use serde_json::Value;
 
 use crate::check::{QueryCheck, Sessions, statement};
 use crate::queries;
+use crate::rundir::Meta;
 use crate::session::{Outcome, Session};
 
 /// What a plan shows of Tessera.
@@ -30,7 +37,8 @@ pub struct Participation {
     /// Rows every scan read: what it returned and what its filter
     /// removed, times its loops.
     pub scanned: u64,
-    /// Of them, rows TessHeapScan read.
+    /// Of them, rows Tessera read: TessHeapScan, or a TessPack that read
+    /// the table under it itself.
     pub tessera_scanned: u64,
     /// Rows TessFilter removed by its batch clauses, by a join's key
     /// filter (its Bloom filter and NULL keys) and by its clauses left to
@@ -116,6 +124,10 @@ impl Participation {
                 self.scanned += rows;
                 self.tessera_scanned += rows;
             }
+            (_, Some("TessPack")) if reads_its_table(node) => {
+                self.scanned += rows;
+                self.tessera_scanned += rows;
+            }
             (_, Some("TessFilter")) => {
                 self.batch_removed += total("Rows Removed by Batch Filter");
                 self.bloom_removed +=
@@ -140,6 +152,19 @@ impl Participation {
             self.walk(child, Some(name));
         }
     }
+}
+
+/// Whether a TessPack read the table of the scan under it itself, as it
+/// reads Greengage's append-optimized tables: the scan never ran.
+fn reads_its_table(pack: &Value) -> bool {
+    let children: Vec<&Value> = pack
+        .get("Plans")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    matches!(children[..], [scan] if scan.get("Node Type").and_then(Value::as_str) == Some("Seq Scan")
+        && scan.get("Actual Loops").and_then(Value::as_f64) == Some(0.0))
 }
 
 /// A query's plans in both modes; none for a mode whose execution failed
@@ -242,7 +267,7 @@ pub fn table(all: &[QueryParticipation]) -> String {
     );
     let _ = writeln!(
         text,
-        "# via Tessera: rows TessHeapScan read, and their share of all"
+        "# via Tessera: rows TessHeapScan, or a TessPack over a scan it spared, read, and their share of all"
     );
     let _ = writeln!(
         text,
@@ -294,31 +319,33 @@ pub fn table(all: &[QueryParticipation]) -> String {
     text
 }
 
-/// The golden file of a scale, schema and number of workers, for the
-/// default work_mem; none for other settings, which plan differently.
-pub fn golden_path(
-    root: &Path,
-    sf: &str,
-    schema: &str,
-    workers: u32,
-    work_mem: &str,
-) -> Option<PathBuf> {
-    if work_mem != "256MB" {
+/// The golden file of a scale, schema, number of workers and, past
+/// PostgreSQL, of the server and storage, for the default memory; none for
+/// other settings, which plan differently.
+pub fn golden_path(root: &Path, meta: &Meta) -> Option<PathBuf> {
+    if meta.work_mem != "256MB" || meta.greengage && meta.statement_mem != "1GB" {
         return None;
     }
-    let mut name = format!("participation-sf{sf}");
-    if schema != "pk" {
-        name += &format!("-{schema}");
+    let mut name = format!("participation-sf{}", meta.sf);
+    if meta.schema != "pk" {
+        name += &format!("-{}", meta.schema);
     }
-    if workers > 0 {
-        name += &format!("-w{workers}");
+    if meta.workers > 0 {
+        name += &format!("-w{}", meta.workers);
+    }
+    if meta.greengage {
+        name += &format!("-greengage-{}seg", meta.segments);
+    }
+    if meta.storage != "heap" {
+        name += &format!("-{}", meta.storage);
     }
     Some(root.join("bench/tpch").join(name + ".txt"))
 }
 
 const GOLDEN_HEADING: &str = "\
 # The plans with Tessera on that tessera-tpch check expects: per query, the
-# share of the rows read through TessHeapScan and the Tessera nodes.
+# share of the rows read through Tessera (TessHeapScan, or TessPack over an
+# append-optimized table) and the Tessera nodes.
 # Rewritten by check --update-golden; a difference is reported, not failed.
 ";
 
@@ -521,16 +548,72 @@ mod tests {
     #[test]
     fn golden_files_per_setting() {
         let root = Path::new("/r");
+        let meta = Meta::sample();
         assert_eq!(
-            golden_path(root, "1", "pk", 0, "256MB"),
+            golden_path(root, &meta),
             Some(PathBuf::from("/r/bench/tpch/participation-sf1.txt"))
         );
+        let other = Meta {
+            sf: "10".into(),
+            schema: "indexed".into(),
+            workers: 2,
+            ..meta.clone()
+        };
         assert_eq!(
-            golden_path(root, "10", "indexed", 2, "256MB"),
+            golden_path(root, &other),
             Some(PathBuf::from(
                 "/r/bench/tpch/participation-sf10-indexed-w2.txt"
             ))
         );
-        assert_eq!(golden_path(root, "1", "pk", 0, "4MB"), None);
+        let small = Meta {
+            work_mem: "4MB".into(),
+            ..meta.clone()
+        };
+        assert_eq!(golden_path(root, &small), None);
+        let greengage = Meta {
+            greengage: true,
+            segments: 3,
+            statement_mem: "1GB".into(),
+            storage: "ao-column".into(),
+            ..meta
+        };
+        assert_eq!(
+            golden_path(root, &greengage),
+            Some(PathBuf::from(
+                "/r/bench/tpch/participation-sf1-greengage-3seg-ao-column.txt"
+            ))
+        );
+        let less = Meta {
+            statement_mem: "125MB".into(),
+            ..greengage
+        };
+        assert_eq!(golden_path(root, &less), None);
+    }
+
+    #[test]
+    fn a_pack_that_spared_its_scan_read_the_table() {
+        // Greengage's plan of an aggregate over an append-optimized table:
+        // the TessPack read it, its Seq Scan never ran.
+        let plan = r#"[{"Plan": {
+            "Node Type": "Gather Motion", "Actual Rows": 4, "Actual Loops": 1,
+            "Plans": [{
+              "Node Type": "Custom Scan", "Custom Plan Provider": "TessAgg",
+              "Actual Rows": 4, "Actual Loops": 1,
+              "Plans": [{
+                "Node Type": "Custom Scan", "Custom Plan Provider": "TessPack",
+                "Actual Rows": 6781, "Actual Loops": 1,
+                "Plans": [{"Node Type": "Seq Scan", "Relation Name": "t",
+                           "Actual Rows": 0, "Actual Loops": 0}]
+              }, {
+                "Node Type": "Custom Scan", "Custom Plan Provider": "TessPack",
+                "Actual Rows": 6, "Actual Loops": 1,
+                "Plans": [{"Node Type": "Redistribute Motion",
+                           "Actual Rows": 6, "Actual Loops": 1}]
+              }]
+            }]
+        }}]"#;
+        let p = Participation::from_explain(plan).unwrap();
+        assert_eq!((p.scanned, p.tessera_scanned), (6781, 6781));
+        assert_eq!(p.node_list(), "TessAgg, 2 TessPack");
     }
 }

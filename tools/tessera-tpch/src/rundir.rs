@@ -47,6 +47,67 @@ pub struct Meta {
     /// Percent within which a ratio counts as even.
     #[serde(default)]
     pub threshold: f64,
+    /// Whether the server was Greengage's, with its primary segments and
+    /// the statement_mem of both modes.
+    #[serde(default)]
+    pub greengage: bool,
+    #[serde(default)]
+    pub segments: u32,
+    #[serde(default)]
+    pub statement_mem: String,
+    /// How the tables keep their rows: `heap`, `ao-row` or `ao-column`.
+    #[serde(default = "heap")]
+    pub storage: String,
+}
+
+fn heap() -> String {
+    "heap".into()
+}
+
+#[cfg(test)]
+impl Meta {
+    /// A run of `run` at SF 1 on PostgreSQL, for tests.
+    pub fn sample() -> Meta {
+        Meta {
+            id: "abcdef".into(),
+            command: "run".into(),
+            sf: "1".into(),
+            schema: "pk".into(),
+            workers: 0,
+            work_mem: "256MB".into(),
+            jit: false,
+            timeout_s: 30,
+            head: "0123456789ab".into(),
+            postgres: "PostgreSQL 20devel".into(),
+            started: "2026-10-02 08:00:00+07".into(),
+            power: "AC Power".into(),
+            pairs: 2,
+            warmups: 1,
+            threshold: 3.0,
+            greengage: false,
+            segments: 0,
+            statement_mem: String::new(),
+            storage: "heap".into(),
+        }
+    }
+}
+
+impl Meta {
+    /// Where the run ran, past PostgreSQL and its heap, as `, Greengage
+    /// with 3 segments, ao-column, statement_mem 1GB`; nothing for them.
+    pub fn platform(&self) -> String {
+        let mut text = String::new();
+        if self.greengage {
+            let _ = write!(text, ", Greengage with {} segments", self.segments);
+        }
+        if self.storage != "heap" {
+            let _ = write!(text, ", {}", self.storage);
+        }
+        if self.greengage {
+            let _ = write!(text, ", statement_mem {}", self.statement_mem);
+        }
+        text
+    }
 }
 
 /// What run.json holds: everything the report prints.
@@ -113,6 +174,14 @@ pub fn source(root: &Path, cluster: &Cluster, meta: &Meta, sizes: &[(String, i64
     );
     let _ = writeln!(text, "pg_config {}", cluster.pg.pg_config.display());
     let _ = writeln!(text, "postgres {}", meta.postgres);
+    if meta.greengage {
+        let _ = writeln!(
+            text,
+            "greengage {} segments\nstatement_mem {}",
+            meta.segments, meta.statement_mem
+        );
+    }
+    let _ = writeln!(text, "storage {}", meta.storage);
     let _ = writeln!(text, "shared_buffers {}", cluster.settings.shared_buffers);
     let _ = writeln!(text, "sha256:");
     for file in cluster.pg.binaries() {

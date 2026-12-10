@@ -21,13 +21,20 @@ pub struct SessionSettings {
     pub jit: bool,
     /// statement_timeout.
     pub timeout: Duration,
+    /// On Greengage, statement_mem: the memory of a query on each
+    /// segment, which its nodes share.
+    pub statement_mem: Option<String>,
 }
 
 impl SessionSettings {
-    /// The statements that set a connection up for a mode.
+    /// The statements that set a connection up for a mode. On Greengage
+    /// both modes plan with PostgreSQL's planner, which Tessera needs, not
+    /// GPORCA; a query has statement_mem under a resource group too; and
+    /// the segments' processes of a connection stay while it waits for
+    /// its turn, as they do within a statement.
     pub fn statements(&self, tessera: bool) -> String {
         let on = |value: bool| if value { "on" } else { "off" };
-        format!(
+        let mut text = format!(
             "SET tessera.enable = {}; SET jit = {}; SET max_parallel_workers_per_gather = {}; \
              SET work_mem = '{}'; SET statement_timeout = {}",
             on(tessera),
@@ -35,7 +42,16 @@ impl SessionSettings {
             self.workers,
             self.work_mem.replace('\'', "''"),
             self.timeout.as_millis()
-        )
+        );
+        if let Some(memory) = &self.statement_mem {
+            text += &format!(
+                "; SET optimizer = off; SET statement_mem = '{memory}'; \
+                 SET gp_resgroup_memory_query_fixed_mem = '{memory}'; \
+                 SET gp_vmem_idle_resource_timeout = 0",
+                memory = memory.replace('\'', "''")
+            );
+        }
+        text
     }
 }
 
@@ -164,11 +180,12 @@ mod tests {
 
     #[test]
     fn statements_set_the_mode_and_the_run() {
-        let settings = SessionSettings {
+        let mut settings = SessionSettings {
             workers: 2,
             work_mem: "4MB".into(),
             jit: false,
             timeout: Duration::from_secs(30),
+            statement_mem: None,
         };
         assert_eq!(
             settings.statements(true),
@@ -180,5 +197,10 @@ mod tests {
                 .statements(false)
                 .starts_with("SET tessera.enable = off;")
         );
+        settings.statement_mem = Some("1GB".into());
+        assert!(settings.statements(true).ends_with(
+            "SET statement_timeout = 30000; SET optimizer = off; SET statement_mem = '1GB'; \
+             SET gp_resgroup_memory_query_fixed_mem = '1GB'; SET gp_vmem_idle_resource_timeout = 0"
+        ));
     }
 }

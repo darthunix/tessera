@@ -49,6 +49,34 @@ impl Schema {
     }
 }
 
+/// How the tables keep their rows: PostgreSQL's heap, or Greengage's
+/// append-optimized tables by row or by column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Storage {
+    Heap,
+    AoRow,
+    AoColumn,
+}
+
+impl Storage {
+    pub fn name(self) -> &'static str {
+        match self {
+            Storage::Heap => "heap",
+            Storage::AoRow => "ao-row",
+            Storage::AoColumn => "ao-column",
+        }
+    }
+
+    /// The table access method that makes it.
+    fn method(self) -> &'static str {
+        match self {
+            Storage::Heap => "heap",
+            Storage::AoRow => "ao_row",
+            Storage::AoColumn => "ao_column",
+        }
+    }
+}
+
 /// A table of TPC-H.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Table {
@@ -209,13 +237,14 @@ pub struct TableLoad {
     pub all_visible: i64,
 }
 
-/// Loads the data unless the database holds this scale's already (or
-/// `reload` asks for a new load), then gives the schema its variant.
-/// Returns the load when there was one.
+/// Loads the data unless the database holds this scale's already, in
+/// this storage (or `reload` asks for a new load), then gives the schema
+/// its variant. Returns the load when there was one.
 pub fn ensure(
     cluster: &Cluster,
     root: &Path,
     scale: &Scale,
+    storage: Storage,
     schema: Schema,
     reload: bool,
 ) -> Result<Option<Loaded>> {
@@ -230,14 +259,27 @@ pub fn ensure(
     } else {
         None
     };
-    let wanted = format!("{scale} {GENERATOR}");
+    // The storage follows the generator in the label; the heap's is the
+    // label loads had before the storage was chosen.
+    let generator = match storage {
+        Storage::Heap => GENERATOR.to_string(),
+        _ => format!("{GENERATOR} {}", storage.name()),
+    };
+    let wanted = format!("{scale} {generator}");
     let loaded = if !reload && label.as_deref() == Some(wanted.as_str()) {
         None
     } else {
         if let Some(label) = label.filter(|label| *label != wanted) {
             println!("the database holds {label}, not {wanted}: loading anew");
         }
-        Some(load(cluster, &mut client, root, scale)?)
+        Some(load(
+            cluster,
+            &mut client,
+            root,
+            scale,
+            storage,
+            &generator,
+        )?)
     };
     apply_schema(&mut client, root, schema)?;
     Ok(loaded)
@@ -248,6 +290,8 @@ fn load(
     client: &mut postgres::Client,
     root: &Path,
     scale: &Scale,
+    storage: Storage,
+    generator: &str,
 ) -> Result<Loaded> {
     let start = Instant::now();
     let sql = |name: &str| {
@@ -259,7 +303,17 @@ fn load(
         write!(drop, ", {}", table.name())?;
     }
     client.batch_execute(&drop)?;
+    client.batch_execute(&format!(
+        "SET default_table_access_method = {}",
+        storage.method()
+    ))?;
+    if cluster.greengage {
+        // Each table spread over the segments by its first column, its
+        // key, as Greengage does unless told to spread them at random.
+        client.batch_execute("SET gp_create_table_random_default_distribution = off")?;
+    }
     client.batch_execute(&sql("schema.sql")?)?;
+    client.batch_execute("RESET default_table_access_method")?;
 
     let sf = scale.factor();
     let generated = copy_all(cluster, sf)?;
@@ -273,12 +327,19 @@ fn load(
     // hint bits otherwise, and autovacuum is off. A second VACUUM, because
     // the first after a COPY freezes the rows but marks no page
     // all-visible on PostgreSQL master (seen on 311df1dc039), and the
-    // second does.
+    // second does. An append-optimized table has neither hint bits nor a
+    // visibility map: the first VACUUM analyzes it.
     let vacuum = Instant::now();
-    println!("VACUUM (FREEZE, ANALYZE), then VACUUM");
+    let heap = storage == Storage::Heap;
+    println!(
+        "VACUUM (FREEZE, ANALYZE){}",
+        if heap { ", then VACUUM" } else { "" }
+    );
     for table in Table::ALL {
         client.batch_execute(&format!("VACUUM (FREEZE, ANALYZE) {}", table.name()))?;
-        client.batch_execute(&format!("VACUUM {}", table.name()))?;
+        if heap {
+            client.batch_execute(&format!("VACUUM {}", table.name()))?;
+        }
     }
     client.batch_execute("CHECKPOINT")?;
     println!("  {:.1} s", vacuum.elapsed().as_secs_f64());
@@ -318,7 +379,7 @@ fn load(
     client.batch_execute(&format!(
         "CREATE TABLE tpch_meta (scale text NOT NULL, generator text NOT NULL,
                                  loaded timestamptz NOT NULL, seconds numeric NOT NULL);
-         INSERT INTO tpch_meta VALUES ('{scale}', '{GENERATOR}', now(), {seconds:.1});"
+         INSERT INTO tpch_meta VALUES ('{scale}', '{generator}', now(), {seconds:.1});"
     ))?;
     Ok(Loaded { seconds, tables })
 }

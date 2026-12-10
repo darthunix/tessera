@@ -451,6 +451,9 @@ pub struct Cluster {
     /// Whether the server is one that ran before the tool and is not its
     /// own: the tool neither configures, starts nor stops it.
     pub attached: bool,
+    /// Whether the server is Greengage's coordinator, which only a server
+    /// attached to can be.
+    pub greengage: bool,
 }
 
 impl Cluster {
@@ -461,6 +464,7 @@ impl Cluster {
             log: runs.join(format!("{}-server.log", spec.name)),
             spec,
             attached: false,
+            greengage: false,
         }
     }
 
@@ -480,9 +484,13 @@ impl Cluster {
             log: PathBuf::new(),
             spec,
             attached: true,
+            greengage: false,
         };
         let mut client = cluster.connect_to("postgres")?;
         cluster.pg = Pg::of_server(&mut client)?;
+        cluster.greengage = client
+            .query_one("SELECT version() LIKE '%Greengage%'", &[])?
+            .get(0);
         cluster.data = client
             .query_one("SELECT current_setting('data_directory')", &[])?
             .get::<_, String>(0)
@@ -695,6 +703,38 @@ impl Cluster {
 }
 
 impl Cluster {
+    /// What may spoil a measurement on the server attached to: autovacuum,
+    /// which may analyze a table again from a sample after the load (on
+    /// Greengage its counts of inserted rows may come after the tool's
+    /// ANALYZE), and on Greengage resource queues whose memory policy
+    /// lets statement_mem limit nothing.
+    pub fn warnings(&self) -> Result<Vec<String>> {
+        let mut warnings = Vec::new();
+        let mut client = self.connect_to("postgres")?;
+        let mut setting = |name: &str| -> Result<String> {
+            Ok(client
+                .query_one("SELECT current_setting($1)", &[&name])?
+                .get(0))
+        };
+        if setting("autovacuum")? == "on" {
+            warnings.push(
+                "autovacuum is on: it may analyze a table again from a sample after the load; \
+                 turn it off"
+                    .to_string(),
+            );
+        }
+        if self.greengage
+            && setting("gp_resource_manager")? == "queue"
+            && setting("gp_resqueue_memory_policy")? == "none"
+        {
+            warnings.push(
+                "gp_resqueue_memory_policy = none: statement_mem does not limit a query"
+                    .to_string(),
+            );
+        }
+        Ok(warnings)
+    }
+
     /// Fails unless the server attached to preloads Tessera's modules and
     /// every one of its postmasters, the coordinator and the primary
     /// segments of Greengage, started after the modules were installed:
