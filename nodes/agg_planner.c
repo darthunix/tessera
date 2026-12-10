@@ -13,6 +13,7 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
 #include "optimizer/plancat.h"
 #include "optimizer/clauses.h"
 #include "optimizer/planner.h"
@@ -64,7 +65,7 @@
 #define AGG_PATH_DEDUPLICATED 0x10
 /*
  * Greengage's stages of a DISTINCT aggregate beside others
- * (add_mixed_dqa_path): the groups go up only when the input is done, as
+ * (make_mixed_dqa_path): the groups go up only when the input is done, as
  * a final grouping's, none early, since no stage above drops a group's
  * duplicates; and, in the final stage, the DISTINCT aggregate reads its
  * argument without duplicates while the others merge their partial
@@ -2048,7 +2049,7 @@ create_partial_paths(PlannerInfo *root, RelOptInfo *grouped_rel,
 	/*
 	 * With GROUP BY the aggregates are the node's own and sum states: the
 	 * core's states, which the final grouping above a Motion combines
-	 * (add_cdb_stage_path), are not tried under a Gather. Without it, the
+	 * (make_cdb_stage_path), are not tried under a Gather. Without it, the
 	 * numeric and bigint sums go up in the node's own format too.
 	 */
 	if (keys != NIL)
@@ -2712,9 +2713,9 @@ sum_states_among(List *tlist)
  * values its TessPack reads from the Motion. The grouping keys' table of
  * the partial stage takes words only, as under a Gather.
  */
-static void
-add_cdb_stage_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *final,
-				   List *keys, List *final_tlist, Path *input, int dedup)
+static CustomPath *
+make_cdb_stage_path(PlannerInfo *root, AggPath *final, List *keys, List *final_tlist,
+					Path *input, int dedup)
 {
 	CdbMotionPath *motion = (CdbMotionPath *) final->subpath;
 	AggPath    *partial = (AggPath *) motion->subpath;
@@ -2722,7 +2723,6 @@ add_cdb_stage_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *final,
 	int			nsums = 0;
 	int			nown = 0;
 	CustomPath *tess_partial;
-	CustomPath *tess_final;
 	CdbMotionPath *tess_motion;
 	AggPath    *template;
 
@@ -2736,7 +2736,7 @@ add_cdb_stage_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *final,
 		!collect_aggregates((Node *) partial->path.pathtarget->exprs, keys, &tlist) ||
 		(dedup == 0 && has_distinct_aggregate(tlist)) ||
 		list_length(tlist) == list_length(keys))
-		return;
+		return NULL;
 	/*
 	 * The sum states go across in the node's own format; the final stage
 	 * combines the core's partial values of the other aggregates by the
@@ -2761,7 +2761,7 @@ add_cdb_stage_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *final,
 								 AGG_PATH_PARTIAL | dedup |
 								 (nsums > 0 || nown > 0 ? AGG_PATH_OWN_STATES : 0), NULL);
 	if (tess_partial == NULL)
-		return;
+		return NULL;
 	/* The same Motion over the node's partial stage, its cost moved by as much. */
 	tess_motion = makeNode(CdbMotionPath);
 	*tess_motion = *motion;
@@ -2777,11 +2777,9 @@ add_cdb_stage_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *final,
 	template->subpath = &tess_motion->path;
 	template->path.startup_cost += tess_motion->path.startup_cost - motion->path.startup_cost;
 	template->path.total_cost += tess_motion->path.total_cost - motion->path.total_cost;
-	tess_final = make_agg_path(root, template, final_tlist, list_length(keys),
-							   AGG_PATH_HAVING | AGG_PATH_FINALIZE | dedup |
-							   (nown > 0 ? AGG_PATH_OWN_STATES : 0), NULL);
-	if (tess_final != NULL)
-		add_path(grouped_rel, &tess_final->path);
+	return make_agg_path(root, template, final_tlist, list_length(keys),
+						 AGG_PATH_HAVING | AGG_PATH_FINALIZE | dedup |
+						 (nown > 0 ? AGG_PATH_OWN_STATES : 0), NULL);
 }
 
 /*
@@ -3014,12 +3012,11 @@ mixed_stages(PlannerInfo *root, Path *path, List *keys, bool merged_above,
  * computes the DISTINCT one over the argument, without DISTINCT, as its
  * input has no duplicate of it within a group (AGGSPLIT_DQAWITHAGG). A
  * FILTER of the DISTINCT aggregate, which the final stage would apply,
- * leaves the query to the core; so does a sum or an average of numeric
- * without groups, whose state the final plain stage would read in the
- * format of a grouping's.
+ * leaves the query to the core. Without groups the final plain stage
+ * reads the sum states in the format of a grouping's (agg_fast_merge).
  */
-static void
-add_mixed_dqa_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
+static CustomPath *
+make_mixed_dqa_path(PlannerInfo *root, AggPath *top)
 {
 	List	   *keys = top->groupClause != NIL ? agg_path_keys(top) : NIL;
 	List	   *tlist = keys != NIL ? add_to_flat_tlist(NIL, keys) : NIL;
@@ -3027,7 +3024,6 @@ add_mixed_dqa_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
 	List	   *stage_tlist = NIL;
 	Aggref	   *distinct = NULL;
 	AggPath    *template;
-	CustomPath *built;
 	Path	   *below;
 
 	if ((top->groupClause != NIL && keys == NIL) ||
@@ -3036,7 +3032,7 @@ add_mixed_dqa_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
 		!collect_aggregates((Node *) top->path.pathtarget->exprs, keys, &tlist) ||
 		list_length(tlist) == list_length(keys) ||
 		!states_fit(tlist, list_length(keys), false))
-		return;
+		return NULL;
 	foreach_node(TargetEntry, entry, tlist)
 	{
 		Aggref	   *agg = (Aggref *) entry->expr;
@@ -3044,40 +3040,28 @@ add_mixed_dqa_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
 		if (!IsA(agg, Aggref) || agg->aggdistinct == NIL)
 			continue;
 		if (distinct != NULL || agg->aggfilter != NULL)
-			return;
+			return NULL;
 		distinct = agg;
 	}
 	if (distinct == NULL)
-		return;
+		return NULL;
 	stage_keys = list_append_unique(list_copy(keys), aggregate_argument(distinct));
 	if (list_length(stage_keys) > TESS_TABLE_MAX_KEYS)
-		return;
+		return NULL;
 	below = mixed_stages(root, top->subpath, stage_keys, false, &stage_tlist);
 	if (below == NULL)
-		return;
-	if (keys == NIL)
-	{
-		foreach_node(TargetEntry, entry, stage_tlist)
-		{
-			if (IsA(entry->expr, Aggref) &&
-				(((Aggref *) entry->expr)->aggfnoid == F_SUM_NUMERIC ||
-				 ((Aggref *) entry->expr)->aggfnoid == F_AVG_NUMERIC))
-				return;
-		}
-	}
+		return NULL;
 	/* The final stage over them: a plain one keeps the template's cost, so moved too. */
 	template = makeNode(AggPath);
 	*template = *top;
 	template->subpath = below;
 	template->path.startup_cost += below->startup_cost - top->subpath->startup_cost;
 	template->path.total_cost += below->total_cost - top->subpath->total_cost;
-	built = make_agg_path(root, template, tlist, list_length(keys),
-						  AGG_PATH_HAVING | AGG_PATH_FINALIZE | AGG_PATH_DEDUPLICATED |
-						  AGG_PATH_DQAWITHAGG |
-						  (keys == NIL && own_partials(stage_tlist) > 0 ?
-						   AGG_PATH_OWN_STATES : 0), NULL);
-	if (built != NULL)
-		add_path(grouped_rel, &built->path);
+	return make_agg_path(root, template, tlist, list_length(keys),
+						 AGG_PATH_HAVING | AGG_PATH_FINALIZE | AGG_PATH_DEDUPLICATED |
+						 AGG_PATH_DQAWITHAGG |
+						 (keys == NIL && own_partials(stage_tlist) > 0 ?
+						  AGG_PATH_OWN_STATES : 0), NULL);
 }
 
 /*
@@ -3092,6 +3076,8 @@ add_mixed_dqa_path(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
 static void
 add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candidates)
 {
+	List	   *paths = NIL;
+
 	if (root->parse->havingQual != NULL)
 		return;
 	foreach_ptr(Path, path, candidates)
@@ -3132,7 +3118,7 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 			built = make_agg_path(root, template, tlist, list_length(keys),
 								  AGG_PATH_DEDUPLICATED, NULL);
 			if (built != NULL)
-				add_path(grouped_rel, &built->path);
+				paths = lappend(paths, built);
 		}
 		else if (top->aggsplit == (AGGSPLIT_FINAL_DESERIAL | AGGSPLITOP_DEDUPLICATED) &&
 				 top->groupClause == NIL &&
@@ -3141,6 +3127,7 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 		{
 			/* Without groups: the two stages of the plain aggregate over them. */
 			AggPath    *partial = (AggPath *) ((CdbMotionPath *) top->subpath)->subpath;
+			CustomPath *built;
 
 			tlist = NIL;
 			if (partial->aggsplit != (AGGSPLIT_INITIAL_SERIAL | AGGSPLITOP_DEDUPLICATED) ||
@@ -3151,10 +3138,50 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 			below = tess_dedup_stages(root, partial->subpath);
 			if (below == NULL || below == partial->subpath)
 				continue;
-			add_cdb_stage_path(root, grouped_rel, top, NIL, tlist, below, AGG_PATH_DEDUPLICATED);
+			built = make_cdb_stage_path(root, top, NIL, tlist, below, AGG_PATH_DEDUPLICATED);
+			if (built != NULL)
+				paths = lappend(paths, built);
 		}
 		else if (top->aggsplit == (AGGSPLIT_FINAL_DESERIAL | AGGSPLIT_DQAWITHAGG))
-			add_mixed_dqa_path(root, grouped_rel, top);
+		{
+			CustomPath *built = make_mixed_dqa_path(root, top);
+
+			if (built != NULL)
+				paths = lappend(paths, built);
+		}
+	}
+	/* add_path frees a core path the node's dominates: the candidates are read first. */
+	foreach_ptr(CustomPath, path, paths)
+		add_path(grouped_rel, &path->path);
+}
+
+/*
+ * The order of the core's groupings where nothing above uses it: neither
+ * DISTINCT nor ORDER BY of the query wants it (a window leaves the query
+ * to the core, query_supported), and no outer query reads it (a subquery's order may feed a merge join). add_path
+ * keeps a path of better order against one of a cost within its fuzz:
+ * over a few groups the grouping's cost is a sliver of the scan's below,
+ * and the core's sorted grouping would keep the node's out for an order
+ * the query sorts away. The plan of an Agg does not read its path's
+ * order, so the core's groupings drop it, before the node's paths go in.
+ */
+static void
+drop_useless_order(PlannerInfo *root, RelOptInfo *grouped_rel)
+{
+	List	   *wanted = list_make2(root->distinct_pathkeys, root->sort_pathkeys);
+
+	if (root->parent_root != NULL)
+		return;
+	foreach_ptr(Path, path, grouped_rel->pathlist)
+	{
+		bool		useful = false;
+
+		if (!IsA(path, AggPath))
+			continue;
+		foreach_ptr(List, keys, wanted)
+			useful |= keys != NIL && pathkeys_contained_in(keys, path->pathkeys);
+		if (!useful)
+			path->pathkeys = NIL;
 	}
 }
 #endif
@@ -3170,6 +3197,7 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
 	AggStrategy strategy = AGG_PLAIN;
 #if TESS_MPP
 	List	   *stages;
+	List	   *staged = NIL;
 #else
 	double		groups = 0;
 #endif
@@ -3283,9 +3311,16 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
 			paths = lappend(paths, path);
 	}
 #if TESS_MPP
-	/* The stages read templates add_path may free: before the node's paths. */
 	foreach_ptr(AggPath, final, stages)
-		add_cdb_stage_path(root, output_rel, final, keys, tlist, NULL, 0);
+	{
+		CustomPath *path = make_cdb_stage_path(root, final, keys, tlist, NULL, 0);
+
+		if (path != NULL)
+			staged = lappend(staged, path);
+	}
+	paths = list_concat(staged, paths);
+	if (paths != NIL)
+		drop_useless_order(root, output_rel);
 #endif
 	foreach_ptr(CustomPath, path, paths)
 		add_path(output_rel, &path->path);

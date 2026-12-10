@@ -95,9 +95,14 @@ collation of ICU, whose test of a class Tessera does not build there.
   `sum(DISTINCT numeric)` or `min(DISTINCT text)`, leaves the whole
   aggregation to the core. On Greengage the node takes only the core's
   stages for one `DISTINCT` aggregate, alone or beside others; two or
-  more beside others, `HAVING` with one, a `FILTER` of the `DISTINCT`
-  one, and a `sum` or `avg` of numeric beside one without `GROUP BY`
-  stay the core's.
+  more beside others, `HAVING` with one, and a `FILTER` of the
+  `DISTINCT` one stay the core's, and so does a grouping where the core
+  kept only its one-stage sorted plan, its stages within its cost
+  fuzz and without its order.
+- **A subquery's grouping on Greengage** whose cost is within
+  `add_path`'s fuzz of the core's sorted one stays the core's: an outer
+  query may read the order, so the node drops it only at the top level
+  (`drop_useless_order`).
 - **A grouping with `DISTINCT` past `hash_mem`**: its pairs go to disk
   only with `GROUP BY` and an argument a word holds (`smallint`,
   `integer`, `bigint`, `date`, `boolean`, `timestamp`, `timestamptz`,

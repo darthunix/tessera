@@ -1650,13 +1650,16 @@ the core's: groupings that drop the duplicates of the argument within
 each group, on each segment and after the Motion that brings a group
 together, then the aggregates over the argument without `DISTINCT`
 (`AGG_PATH_DEDUPLICATED`). With one `DISTINCT` aggregate beside others
-(`add_mixed_dqa_path`), the stages that drop the duplicates, by the
+(`make_mixed_dqa_path`), the stages that drop the duplicates, by the
 keys and the argument, carry the other aggregates' partial values:
 the lowest makes them from the input, one above the Motion merges them
 and puts them out still partial (`Partial Mode: Intermediate`), and the
 final stage, by the keys or none, merges them while it computes the
 `DISTINCT` one over the argument (`AGGSPLIT_DQAWITHAGG`): the plan's
-`merged` list names the states whose argument is a partial value. Only
+`merged` list names the states whose argument is a partial value.
+Without keys that stage reads the sum states in the format of a
+grouping's, NaN and the infinities marked by bits, which it adds to its
+rest (`agg_fast_merge`). Only
 the core's streaming stage, under another that drops the duplicates
 again, puts its groups out early as a partial grouping does; the others
 go up only once their input is done, spilling as a final grouping
@@ -1667,6 +1670,16 @@ arguments too. ClickBench's Q10 (`SUM`, `COUNT(*)` and `AVG` beside
 `COUNT(DISTINCT UserID)` by `RegionID`, 10 M rows on three segments,
 ao-column) took 400 ms against 790 by the core's three stages over
 Tessera's scan.
+
+A few groups after a selective filter cost a sliver of the scan below,
+so the node's grouping and the core's sorted one come within
+`add_path`'s fuzz of each other, where the path of better order stays:
+the core's, whose order by the keys the query then sorts away (ORDER BY
+a count). On Greengage the core's groupings drop an order that neither
+`DISTINCT` nor `ORDER BY` of the query wants, at the top level only,
+before the node's paths go in (`drop_useless_order`); the cost decides.
+ClickBench's Q22, Q41 and Q42 (25 to 20 000 rows after the filter) are
+then grouped by the node, as are the tops of TPC-H's Q05 and Q21.
 
 ### Execution
 
