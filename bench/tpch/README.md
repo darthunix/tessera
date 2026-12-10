@@ -252,7 +252,13 @@ operating system's user and must be a superuser.
   memory only;
 - with `autovacuum` on, the tool warns: it may analyze a table again
   from a sample after the load, as Greengage's counts of inserted rows
-  may come after the tool's `ANALYZE`; turn it off for a run.
+  may come after the tool's `ANALYZE`; turn it off for a run;
+- on macOS the tool warns of the UDP interconnect, the default
+  `gp_interconnect_type = udpifc`: about one execution in twelve of a
+  query whose slices exchange rows waited 280 to 570 ms more, every
+  process idle for 250 ms, the timeout of its wait, with no packet
+  lost; over TCP none did, so set `gp_interconnect_type = tcp`
+  (`gpconfig -c gp_interconnect_type -v tcp`, then `gpstop -ar`).
 
 ```sh
 source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree

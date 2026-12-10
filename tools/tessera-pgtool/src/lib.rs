@@ -711,6 +711,9 @@ impl Cluster {
     pub fn warnings(&self) -> Result<Vec<String>> {
         let mut warnings = Vec::new();
         let mut client = self.connect_to("postgres")?;
+        let darwin: bool = client
+            .query_one("SELECT version() LIKE '%-apple-darwin%'", &[])?
+            .get(0);
         let mut setting = |name: &str| -> Result<String> {
             Ok(client
                 .query_one("SELECT current_setting($1)", &[&name])?
@@ -729,6 +732,15 @@ impl Cluster {
         {
             warnings.push(
                 "gp_resqueue_memory_policy = none: statement_mem does not limit a query"
+                    .to_string(),
+            );
+        }
+        // Measured on a demo cluster: no retransmits, a wakeup lost until a 250 ms timeout.
+        if self.greengage && darwin && setting("gp_interconnect_type")? == "udpifc" {
+            warnings.push(
+                "gp_interconnect_type = udpifc on macOS: about one query in twelve waits \
+                 250 ms or more for its rows; set it to tcp (gpconfig -c \
+                 gp_interconnect_type -v tcp, then gpstop -ar)"
                     .to_string(),
             );
         }
