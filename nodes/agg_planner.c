@@ -29,6 +29,10 @@
 #include "utils/numeric.h"
 #include "utils/selfuncs.h"
 
+#if TESS_MPP
+#include "cdb/cdbvars.h"
+#endif
+
 #include "tessera/expr.h"
 #include "tessera/plan.h"
 #include "tessera/runtime.h"
@@ -3065,21 +3069,146 @@ make_mixed_dqa_path(PlannerInfo *root, AggPath *top)
 }
 
 /*
+ * The core's stages of a grouping with one DISTINCT aggregate, in its
+ * shape, below its one-stage sorted grouping (AGGSPLIT_SIMPLE), the only
+ * path it kept: the stages it made came within add_path's fuzz of it,
+ * which won by its order. Over the same input, which the core gathered
+ * by the keys or holds whole (cdb_prepare_path_for_sorted_agg), a hashed
+ * grouping by the keys and the argument, which drops its duplicates and,
+ * beside other aggregates, makes their partial values; above it a copy
+ * of the grouping that counts the argument without DISTINCT
+ * (AGGSPLIT_DEDUPLICATED, or AGGSPLIT_DQAWITHAGG merging the others).
+ * The node takes it as it takes the core's (make_mixed_dqa_path,
+ * tess_dedup_stages); the core's settings and the aggregates' partial
+ * functions gate it as they gate the core's stages. NULL where the core
+ * would not build them; a volatile argument, a key named twice (or as
+ * the argument under a relabeling), or a merging Motion below, whose sort
+ * the node would keep, leaves the query to the core.
+ */
+static AggPath *
+own_dqa_template(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
+{
+	List	   *keys = agg_path_keys(top);
+	List	   *tlist = add_to_flat_tlist(NIL, keys);
+	List	   *clauses = list_copy(top->groupClause);
+	List	   *others = NIL;
+	List	   *stage_keys;
+	List	   *stage_tlist;
+	PathTarget *target;
+	Path	   *input = top->subpath;
+	Aggref	   *distinct = NULL;
+	Node	   *argument;
+	AggClauseCosts costs;
+	AggPath    *stage;
+	AggPath    *final;
+	double		segments = CdbPathLocus_IsPartitioned(input->locus) ?
+		CdbPathLocus_NumSegments(input->locus) : 1;
+	double		groups;
+
+	if (top->aggstrategy != AGG_SORTED || top->aggsplit != AGGSPLIT_SIMPLE ||
+		top->qual != NIL || keys == NIL || Gp_role != GP_ROLE_DISPATCH ||
+		!root->config->gp_enable_multiphase_agg || !gp_enable_agg_distinct ||
+		!enable_hashagg || (IsA(input, CdbMotionPath) && input->pathkeys != NIL) ||
+		!collect_aggregates((Node *) top->path.pathtarget->exprs, keys, &tlist))
+		return NULL;
+	foreach_node(TargetEntry, entry, tlist)
+	{
+		Aggref	   *agg = (Aggref *) entry->expr;
+
+		if (!IsA(agg, Aggref))
+			continue;
+		if (agg->aggdistinct == NIL)
+			others = lappend(others, agg);
+		else if (distinct != NULL || agg->aggfilter != NULL)
+			return NULL;
+		else
+			distinct = agg;
+	}
+	if (distinct == NULL || list_length(distinct->aggdistinct) != 1)
+		return NULL;
+	argument = aggregate_argument(distinct);
+	MemSet(&costs, 0, sizeof(costs));
+	get_agg_clause_costs(root, (Node *) others, AGGSPLIT_SIMPLE, &costs);
+	if (argument == NULL || contain_volatile_functions(argument) ||
+		costs.hasNonCombine || costs.hasNonSerial)
+		return NULL;
+	/* The keys, the argument, the others' partial values (mixed_stages reads them). */
+	stage_keys = list_append_unique(list_copy(keys), argument);
+	stage_tlist = add_to_flat_tlist(NIL, stage_keys);
+	/* A key named twice, or one the argument repeats under a relabeling, is one column. */
+	if (list_length(stage_tlist) != list_length(stage_keys))
+		return NULL;
+	foreach_ptr(Aggref, agg, others)
+	{
+		Aggref	   *partial = copyObject(agg);
+
+		mark_partial_aggref(partial, AGGSPLIT_INITIAL_SERIAL);
+		stage_tlist = add_to_flat_tlist(stage_tlist, list_make1(partial));
+	}
+	/* The keys keep their references; the argument takes one past the query's. */
+	target = stage_target(root, top->path.pathtarget, stage_tlist);
+	if (list_length(stage_keys) > list_length(keys))
+	{
+		SortGroupClause *clause = copyObject(linitial_node(SortGroupClause,
+														   distinct->aggdistinct));
+		Index		ref = 0;
+
+		if (target->sortgrouprefs == NULL)
+			return NULL;
+		foreach_node(TargetEntry, entry, root->processed_tlist)
+			ref = Max(ref, entry->ressortgroupref);
+		clause->tleSortGroupRef = ++ref;
+		clauses = lappend(clauses, clause);
+		target->sortgrouprefs[list_length(keys)] = ref;
+	}
+	groups = tess_estimate_num_groups(root, stage_keys, input->rows * segments);
+	stage = create_agg_path(root, grouped_rel, input, target, AGG_HASHED,
+							others != NIL ? AGGSPLIT_INITIAL_SERIAL : AGGSPLIT_SIMPLE, false,
+							clauses, NIL, &costs, clamp_row_est(groups / segments));
+	final = makeNode(AggPath);
+	*final = *top;
+	final->subpath = &stage->path;
+	final->aggstrategy = AGG_HASHED;
+	final->aggsplit = others != NIL ? AGGSPLIT_FINAL_DESERIAL | AGGSPLIT_DQAWITHAGG :
+		AGGSPLIT_DEDUPLICATED;
+	return final;
+}
+
+/*
  * The family's plans for one DISTINCT aggregate, each stage TessAgg in
  * place of the core's (cdbgroupingpaths.c): with groups, an Agg of the
  * aggregates over the argument without DISTINCT, over its dedup stages;
  * without, a final stage over a Motion over a partial one over them. The
  * aggregates are those of the stages' own targets, which the family's
  * planner rewrote; HAVING, which still names the DISTINCT aggregate,
- * leaves the query to the core.
+ * leaves the query to the core. Where the core kept none of its stages,
+ * those in their shape below its one-stage grouping (own_dqa_template)
+ * join the candidates; where it kept them, they drop the duplicates
+ * before the Motion, which its one-stage grouping's input does not. The
+ * core's groupings lose an order nothing wants before the node's paths go
+ * in.
  */
+static void drop_useless_order(PlannerInfo *root, RelOptInfo *grouped_rel);
+
 static void
 add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candidates)
 {
 	List	   *paths = NIL;
+	bool		staged = false;
 
 	if (root->parse->havingQual != NULL)
 		return;
+	foreach_ptr(Path, path, candidates)
+		staged |= IsA(path, AggPath) &&
+			(((AggPath *) path)->aggsplit & (AGGSPLITOP_DEDUPLICATED | AGGSPLITOP_DQAWITHAGG)) != 0;
+	foreach_ptr(Path, path, staged ? NIL : list_copy(candidates))
+	{
+		AggPath    *own = IsA(path, AggPath) ?
+			own_dqa_template(root, grouped_rel, (AggPath *) path) : NULL;
+
+		if (own != NULL)
+			candidates = lappend(candidates, own);
+	}
 	foreach_ptr(Path, path, candidates)
 	{
 		AggPath    *top = (AggPath *) path;
@@ -3151,6 +3280,8 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 		}
 	}
 	/* add_path frees a core path the node's dominates: the candidates are read first. */
+	if (paths != NIL)
+		drop_useless_order(root, grouped_rel);
 	foreach_ptr(CustomPath, path, paths)
 		add_path(grouped_rel, &path->path);
 }
@@ -3158,17 +3289,22 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 /*
  * The order of the core's groupings where nothing above uses it: neither
  * DISTINCT nor ORDER BY of the query wants it (a window leaves the query
- * to the core, query_supported), and no outer query reads it (a subquery's order may feed a merge join). add_path
- * keeps a path of better order against one of a cost within its fuzz:
- * over a few groups the grouping's cost is a sliver of the scan's below,
- * and the core's sorted grouping would keep the node's out for an order
- * the query sorts away. The plan of an Agg does not read its path's
- * order, so the core's groupings drop it, before the node's paths go in.
+ * to the core, query_supported), and no outer query reads it (a
+ * subquery's order may feed a merge join). add_path keeps a path of
+ * better order against one of a cost within its fuzz: over a few groups
+ * the grouping's cost is a sliver of the scan's below, and the core's
+ * sorted grouping would keep the node's out for an order the query sorts
+ * away. The plan of an Agg does not read its path's order, so the core's
+ * groupings drop it, before the node's paths go in. Under LIMIT add_path
+ * weighs the startup cost too, which a sorted grouping has lower than a
+ * hashed one; where no path keeps an order, a sort or DISTINCT above
+ * reads every group before the first goes out, and the total decides.
  */
 static void
 drop_useless_order(PlannerInfo *root, RelOptInfo *grouped_rel)
 {
 	List	   *wanted = list_make2(root->distinct_pathkeys, root->sort_pathkeys);
+	bool		kept = false;
 
 	if (root->parent_root != NULL)
 		return;
@@ -3176,13 +3312,14 @@ drop_useless_order(PlannerInfo *root, RelOptInfo *grouped_rel)
 	{
 		bool		useful = false;
 
-		if (!IsA(path, AggPath))
-			continue;
 		foreach_ptr(List, keys, wanted)
 			useful |= keys != NIL && pathkeys_contained_in(keys, path->pathkeys);
-		if (!useful)
+		if (!useful && IsA(path, AggPath))
 			path->pathkeys = NIL;
+		kept |= path->pathkeys != NIL;
 	}
+	if (!kept && (root->distinct_pathkeys != NIL || root->sort_pathkeys != NIL))
+		grouped_rel->consider_startup = false;
 }
 #endif
 

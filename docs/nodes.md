@@ -1664,7 +1664,13 @@ the core's streaming stage, under another that drops the duplicates
 again, puts its groups out early as a partial grouping does; the others
 go up only once their input is done, spilling as a final grouping
 (`AGG_PATH_COMPLETE`), since the final stage would count a pair put out
-twice. The stages' targets are the node's own, keys and partial
+twice. Where the core kept none of its stages, only its one-stage sorted
+grouping, which beat them within `add_path`'s fuzz by its order, the
+node makes them in their shape over that grouping's input, which the
+core gathered by the keys or holds whole (`own_dqa_template`): a hashed grouping by the
+keys and the argument, then the grouping that counts the argument
+without `DISTINCT`, gated by the core's settings and the other
+aggregates' partial functions as the core's stages are. The stages' targets are the node's own, keys and partial
 aggregates, not the core's, which carries the other aggregates'
 arguments too. ClickBench's Q10 (`SUM`, `COUNT(*)` and `AVG` beside
 `COUNT(DISTINCT UserID)` by `RegionID`, 10 M rows on three segments,
@@ -1678,8 +1684,12 @@ the core's, whose order by the keys the query then sorts away (ORDER BY
 a count). On Greengage the core's groupings drop an order that neither
 `DISTINCT` nor `ORDER BY` of the query wants, at the top level only,
 before the node's paths go in (`drop_useless_order`); the cost decides.
+Under `LIMIT` `add_path` weighs the startup cost too, lower for a sorted
+grouping than for a hashed one: where no path keeps an order, a sort or
+`DISTINCT` above reads every group first, and only the total counts.
 ClickBench's Q22, Q41 and Q42 (25 to 20 000 rows after the filter) are
-then grouped by the node, as are the tops of TPC-H's Q05 and Q21.
+then grouped by the node, as are the tops of TPC-H's Q05 and Q21, and
+Q23 by the stages of its `DISTINCT` aggregate.
 
 ### Execution
 
