@@ -258,26 +258,38 @@ SELECT tess_same_order('SELECT k, f FROM sl_t ORDER BY f, k LIMIT 10');
  10 rows by TessHeapScan
 (1 row)
 
--- A volatile column, computed above the sort: the core's limit stays,
--- and its bound does not reach TessSort through the Result between.
+-- A volatile column, computed above the sort by a Result: on each
+-- segment TessLimit goes below it, so that its bound reaches TessSort,
+-- and the Result computes the limit's rows alone.
 SELECT line FROM tess_plan('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k LIMIT 10') ORDER BY n;
                                line                               
 ------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
          Merge Key: a, k
-         ->  Limit
-               ->  Result
+         ->  Result
+               ->  Custom Scan (TessLimit)
                      ->  Custom Scan (TessSort)
                            Sort Key: a, k
                            ->  Custom Scan (TessHeapScan) on sl_t
 (8 rows)
 
 SELECT tess_same_order('SELECT k, a, random() >= 0 FROM sl_t ORDER BY a, k LIMIT 10');
-          tess_same_order          
------------------------------------
- 10 rows by TessHeapScan, TessSort
+               tess_same_order                
+----------------------------------------------
+ 10 rows by TessHeapScan, TessLimit, TessSort
 (1 row)
+
+-- With no sort the scan computes the column itself: TessLimit stands
+-- over it, with no Result.
+SELECT line FROM tess_plan('SELECT k, random() >= 0 FROM sl_t LIMIT 10') ORDER BY n;
+                         line                         
+------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Custom Scan (TessLimit)
+               ->  Custom Scan (TessHeapScan) on sl_t
+(4 rows)
 
 -- A limit and an offset from the parameters of a generic plan, which
 -- TessLimit takes on the segments. A cached plan keeps the setting it was
@@ -737,6 +749,24 @@ SELECT k FROM sl_big ORDER BY k DESC LIMIT 10;
  299993
  299992
  299991
+(10 rows)
+
+-- The same with a volatile column: the bound reaches TessSort below the
+-- Result that computes it.
+SET tessera.enable = on;
+SELECT k, random() >= 0 FROM sl_big ORDER BY k DESC LIMIT 10;
+   k    | ?column? 
+--------+----------
+ 300000 | t
+ 299999 | t
+ 299998 | t
+ 299997 | t
+ 299996 | t
+ 299995 | t
+ 299994 | t
+ 299993 | t
+ 299992 | t
+ 299991 | t
 (10 rows)
 
 -- At 2800 kB TessSort has 2400 kB, less than 65536 rows take: its top-N
