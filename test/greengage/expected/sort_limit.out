@@ -668,13 +668,12 @@ SET tessera.enable = on;
 SELECT k FROM sl_big ORDER BY t DESC, k OFFSET 299999;
 ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=11551)
 -- Under a limit, the bound reaches TessSort, which keeps the best rows
--- in memory: the query runs, where its whole sort spills. Narrow rows:
--- the node's top-N takes room for 65536 rows at least, of 40 bytes
--- here, 2560 kB, else it sorts them all. At 3400 kB, less 100 kB for
--- each other node, TessSort has 3000 kB under the limit, and 3100 kB
--- for the whole sort of 100000 rows, about 4000 kB. The processes that
--- failed stay, and with them the setting. From a constant, then from a
--- generic plan's parameter, which TessLimit takes on the segments.
+-- in memory: the query runs, where its whole sort spills. Narrow rows of
+-- 40 bytes: at 3400 kB, less 100 kB for each other node, TessSort has
+-- 3000 kB under the limit, and 3100 kB for the whole sort of 100000
+-- rows, about 4000 kB. The processes that failed stay, and with them the
+-- setting. From a constant, then from a generic plan's parameter, which
+-- TessLimit takes on the segments.
 SET statement_mem = '3400kB';
 SELECT k FROM sl_big ORDER BY k DESC OFFSET 299999;
 ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=11551)
@@ -739,6 +738,21 @@ SELECT k FROM sl_big ORDER BY k DESC LIMIT 10;
  299992
  299991
 (10 rows)
+
+-- At 2800 kB TessSort has 2400 kB, less than 65536 rows take: its top-N
+-- appends as many rows as fit before it rebuilds them, and runs where
+-- the whole sort spills.
+SET tessera.enable = on;
+SET statement_mem = '2800kB';
+SELECT k FROM sl_big ORDER BY k DESC OFFSET 299999;
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=1762)
+SELECT k FROM sl_big ORDER BY k DESC LIMIT 3;
+   k    
+--------
+ 300000
+ 299999
+ 299998
+(3 rows)
 
 RESET temp_file_limit;
 RESET statement_mem;

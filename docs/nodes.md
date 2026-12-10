@@ -2711,10 +2711,13 @@ with its bit for NULL so that the item's width never changes: a batch's
 key columns are read first, and once the heap is full only the rows whose
 keys beat the worst kept stay in the batch's mask, so only they have
 their other columns read, are appended and go into the heap. When the
-records outnumber four times the bound or 65536, whichever is more, the
-rows are made anew from the heap's (`Rows Rebuilt` in `EXPLAIN (ANALYZE, VERBOSE)`),
-so that keys in the reverse of the order, each row beating the ones kept,
-take bounded memory. At the end the heap's items sorted give the rows in
+records outnumber four times the bound, or more, up to 65536, as many as
+`work_mem` holds besides the heap, a batch, the bound's records a rebuild
+makes and a chunk of the rows' table, the rows are made anew from the
+heap's (`Rows Rebuilt` in `EXPLAIN (ANALYZE, VERBOSE)`), so that keys in
+the reverse of the order, each row beating the ones kept, take bounded
+memory; a small bound under little memory stays a top-N, rebuilt more
+often. At the end the heap's items sorted give the rows in
 order. A rescan with a bound larger than the rows kept reads the child
 again; a smaller one returns the first of them. `Sort Method: top-N in
 memory`. A first key that is the `count(*)` of a child `TessAgg`,
