@@ -63,7 +63,7 @@ contract or a spec names keeps its file and its name.
       the node's windows, the claim that a top-N sort reads behind
       removed; the contract's forecast names the group. Check:
       `.github/scripts/check-specs.sh`
-- [ ] 2.8 The machine code and the count of stage 1 against the base,
+- [x] 2.8 The machine code and the count of stage 1 against the base,
       as the measurement plan says, after the maintainer's word on the
       load. The report under `docs/benchmarks/`. Check:
       `.github/scripts/check-specs.sh`

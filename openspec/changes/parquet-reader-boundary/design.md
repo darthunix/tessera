@@ -449,6 +449,9 @@ against a read row by row, keeps the reading right whoever changes it.
   crate not being on crates.io.
 - 2026-12-08: the larger way, the reader owning the reading of a whole
   group, with the design and the code discussed with Fable and Codex.
+- 2026-12-10: stage 1 is taken with Q3 with Tessera off 4 per cent
+  over its base's cycles at the same instructions; the wrapper's rows
+  are an entry of the roadmap.
 
 ## Measurement plan
 
@@ -609,9 +612,29 @@ against a read row by row, keeps the reading right whoever changes it.
     written by the rows' own places, with no order. Expected: Q3 and Q21
     with Tessera off within 2 per cent of their base's cycles in both
     pairs; Q3, Q4 and Q7 no worse than with A6, and no query of the set
-    worse.
+    worse. Counted: Q3, Q4 and Q7 took 0.93 to 0.95 of their base's
+    cycles in both pairs and 0.85 to 0.87 of its instructions; the
+    set's sum 0.994 and 0.995. Q21 with Tessera off took 1.018 and
+    1.004 of its base's cycles, Q3 with Tessera off 1.045 and 1.004,
+    then 1.048 and 1.044 in two pairs more, each at its base's
+    instructions within 0.2 per cent. Q2 took 1.025 and 1.022 at its
+    base's instructions, as "Stage 1's outcome" explains; Q20, Q40 and
+    Q42 were over 2 per cent in one pair alone. The way was kept.
+- **Stage 1's outcome**: every query of the set within 2 per cent of
+  its base's cycles in one pair at least, but two. Q2 takes 1 to 7 per
+  cent more cycles at its base's instructions in every pair since A6:
+  its profile puts the excess in the frees of Arrow's arrays, which
+  macOS's allocator hands to a deferred reclaim, a call of the clock
+  and a zeroing of the memory each; with the reclaim turned off,
+  `MallocDeferredReclaim=0`, Q2 took 0.987 and 0.993 of its base's
+  cycles, and the code it runs is the same on both sides. Q3 with
+  Tessera off takes 4 per cent more cycles at the same instructions in
+  three pairs of four; the maintainer took it, and the roadmap's
+  `parquet-wrapper-rows` holds it.
 - **Report**: `docs/benchmarks/<date>-parquet-reader-boundary`, with
-  every reading, the plans, the settings and the sources' hashes.
+  every reading, the plans, the settings and the sources' hashes;
+  stage 1's is
+  [2026-12-10](../../../docs/benchmarks/2026-12-10-parquet-reader-boundary/README.md).
 
 ## Risks / Trade-offs
 

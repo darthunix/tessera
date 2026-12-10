@@ -1,0 +1,539 @@
+-- EXPLAIN (ANALYZE, TIMING off) of the set at c9cb7470, work_mem 2GB, no workers
+Q1
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=312492.18..312492.19 rows=1 width=8) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..249993.74 rows=99997497 width=0) (actual rows=99997497.00 loops=1)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 226
+         Row Groups Skipped: 0
+         Values Decoded: 0
+ Planning:
+   Buffers: shared hit=10 read=8
+(9 rows)
+
+Q2
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=127562.81..127562.82 rows=1 width=8) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..127154.48 rows=653316 width=0) (actual rows=630500.00 loops=1)
+         Source Exact: (advengineid <> 0)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 212
+         Row Groups Skipped: 14
+         Values Decoded: 0
+ Planning:
+   Buffers: shared hit=69 read=2
+(10 rows)
+
+Q3
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=567614.92..567614.93 rows=1 width=48) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..380119.61 rows=99997497 width=4) (actual rows=99997497.00 loops=1)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 226
+         Row Groups Skipped: 0
+         Values Decoded: 199994994
+ Planning:
+   Buffers: shared hit=44 read=4
+(9 rows)
+
+Q4
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=407964.61..407964.62 rows=1 width=32) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..345466.18 rows=99997497 width=8) (actual rows=99997497.00 loops=1)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 226
+         Row Groups Skipped: 0
+         Values Decoded: 99997497
+ Planning:
+   Buffers: shared hit=35 read=1
+(9 rows)
+
+Q6
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=420532.61..420532.62 rows=1 width=8) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..358034.18 rows=99997497 width=8) (actual rows=99997497.00 loops=1)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 226
+         Row Groups Skipped: 0
+         Values Decoded: 0
+ Planning:
+   Buffers: shared hit=52 read=2
+(9 rows)
+
+Q7
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=437499.05..437499.06 rows=1 width=8) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..312502.18 rows=99997497 width=4) (actual rows=99997497.00 loops=1)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 226
+         Row Groups Skipped: 0
+         Values Decoded: 99997497
+ Planning:
+   Buffers: shared hit=39 read=4
+(9 rows)
+
+Q8
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessSort)  (cost=127971.36..127971.38 rows=9 width=10) (actual rows=18.00 loops=1)
+   Sort Key: (count(*)) DESC
+   Sort Method: in memory
+   Memory Usage: 69 kB
+   ->  Custom Scan (TessAgg)  (cost=127971.13..127971.22 rows=9 width=10) (actual rows=18.00 loops=1)
+         Group Key: advengineid
+         Memory Usage: 69 kB
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..127154.48 rows=653316 width=2) (actual rows=630500.00 loops=1)
+               Source Exact: (advengineid <> 0)
+               Parquet Files: 1
+               Row Groups: 226
+               Row Groups Read: 212
+               Row Groups Skipped: 14
+               Values Decoded: 630500
+ Planning:
+   Buffers: shared hit=56 read=1
+(16 rows)
+
+Q11
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=195085.59..195085.61 rows=10 width=9) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=195085.59..195085.65 rows=25 width=9) (actual rows=10.00 loops=1)
+         Sort Key: (count(DISTINCT userid)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg)  (cost=195084.80..195085.05 rows=25 width=9) (actual rows=165.00 loops=1)
+               Group Key: mobilephonemodel
+               Memory Usage: 57477 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..179234.36 rows=5513196 width=9) (actual rows=5563212.00 loops=1)
+                     Source Exact: (mobilephonemodel <> ''::text)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 5563212
+ Planning:
+   Buffers: shared hit=55
+(17 rows)
+
+Q12
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=202749.10..202749.12 rows=10 width=11) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=202749.10..202750.35 rows=500 width=11) (actual rows=10.00 loops=1)
+         Sort Key: (count(DISTINCT userid)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg)  (cost=202733.29..202738.29 rows=500 width=11) (actual rows=302.00 loops=1)
+               Group Key: mobilephone, mobilephonemodel
+               Memory Usage: 57477 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..183437.10 rows=5513196 width=11) (actual rows=5563212.00 loops=1)
+                     Source Exact: (mobilephonemodel <> ''::text)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 11126424
+ Planning:
+   Buffers: shared hit=70
+(17 rows)
+
+Q13
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=247990.02..247990.04 rows=10 width=16) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=247990.02..248000.54 rows=4210 width=16) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg)  (cost=247856.94..247899.04 rows=4210 width=16) (actual rows=6019102.00 loops=1)
+               Group Key: searchphrase
+               Memory Usage: 301121 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..210808.70 rows=12886345 width=8) (actual rows=13172392.00 loops=1)
+                     Source Exact: (searchphrase <> ''::text)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 0
+ Planning:
+   Buffers: shared hit=70
+(17 rows)
+
+Q20
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
+ Custom Scan (TessParquetScan) on hits  (cost=0.00..157971.08 rows=66 width=8) (actual rows=4.00 loops=1)
+   Source Exact: (userid = '435090932899640449'::bigint)
+   Parquet Files: 1
+   Row Groups: 226
+   Row Groups Read: 38
+   Row Groups Skipped: 188
+   Values Decoded: 4
+ Planning:
+   Buffers: shared hit=67
+(9 rows)
+
+Q21
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)  (cost=448829.92..448829.93 rows=1 width=8) (actual rows=1.00 loops=1)
+   ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..448824.74 rows=8279 width=0) (actual rows=15911.00 loops=1)
+         Source Exact: (url ~~ '%google%'::text)
+         Parquet Files: 1
+         Row Groups: 226
+         Row Groups Read: 221
+         Row Groups Skipped: 5
+         Values Decoded: 0
+ Planning:
+   Buffers: shared hit=56 read=2
+(10 rows)
+
+Q22
+                                                                  QUERY PLAN                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=619434.89..619434.91 rows=10 width=48) (actual rows=10.00 loops=1)
+   Buffers: shared hit=3
+   ->  Custom Scan (TessSort)  (cost=619434.89..619437.25 rows=943 width=48) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         Buffers: shared hit=3
+         ->  Custom Scan (TessPack)  (cost=619394.41..619418.28 rows=943 width=48) (actual rows=677.00 loops=1)
+               Buffers: shared hit=3
+               ->  GroupAggregate  (cost=619394.41..619414.51 rows=943 width=48) (actual rows=677.00 loops=1)
+                     Group Key: searchphrase
+                     Buffers: shared hit=3
+                     ->  Sort  (cost=619394.41..619397.08 rows=1067 width=99) (actual rows=1038.00 loops=1)
+                           Sort Key: searchphrase
+                           Sort Method: quicksort  Memory: 237kB
+                           Buffers: shared hit=3
+                           ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..619340.74 rows=1067 width=99) (actual rows=1038.00 loops=1)
+                                 Source Exact: ((url ~~ '%google%'::text) AND (searchphrase <> ''::text))
+                                 Parquet Files: 1
+                                 Row Groups: 226
+                                 Row Groups Read: 221
+                                 Row Groups Skipped: 5
+                                 Values Decoded: 2076
+ Planning:
+   Buffers: shared hit=83 read=1
+(25 rows)
+
+Q23
+                                                                  QUERY PLAN                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=1074207.71..1074207.74 rows=10 width=88) (actual rows=10.00 loops=1)
+   Buffers: shared hit=6
+   ->  Custom Scan (TessSort)  (cost=1074207.71..1074209.64 rows=773 width=88) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         Buffers: shared hit=6
+         ->  Custom Scan (TessPack)  (cost=1074170.47..1074195.64 rows=773 width=88) (actual rows=3673.00 loops=1)
+               Buffers: shared hit=6
+               ->  GroupAggregate  (cost=1074170.47..1074191.01 rows=773 width=88) (actual rows=3673.00 loops=1)
+                     Group Key: searchphrase
+                     Buffers: shared hit=6
+                     ->  Sort  (cost=1074170.47..1074172.60 rows=854 width=203) (actual rows=7128.00 loops=1)
+                           Sort Key: searchphrase, userid
+                           Sort Method: quicksort  Memory: 2481kB
+                           Buffers: shared hit=6
+                           ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1074128.88 rows=854 width=203) (actual rows=7128.00 loops=1)
+                                 Source Exact: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+                                 Parquet Files: 1
+                                 Row Groups: 226
+                                 Row Groups Read: 219
+                                 Row Groups Skipped: 7
+                                 Values Decoded: 28512
+ Planning:
+   Buffers: shared hit=106 read=1
+(25 rows)
+
+Q24
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=1929341.77..1929341.80 rows=10 width=613) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=1929341.77..1929362.47 rows=8279 width=613) (actual rows=10.00 loops=1)
+         Sort Key: eventtime
+         Sort Method: top-N in memory
+         Memory Usage: 2181 kB
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1929162.86 rows=8279 width=613) (actual rows=15911.00 loops=1)
+               Source Exact: (url ~~ '%google%'::text)
+               Parquet Files: 1
+               Row Groups: 226
+               Row Groups Read: 221
+               Row Groups Skipped: 5
+               Values Decoded: 27663
+ Planning:
+   Buffers: shared hit=773 read=8
+(14 rows)
+
+Q25
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=546541.95..546541.97 rows=10 width=16) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=546541.95..578757.81 rows=12886345 width=16) (actual rows=10.00 loops=1)
+         Sort Key: eventtime
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..268072.66 rows=12886345 width=16) (actual rows=13172392.00 loops=1)
+               Source Exact: (searchphrase <> ''::text)
+               Parquet Files: 1
+               Row Groups: 226
+               Row Groups Read: 226
+               Row Groups Skipped: 0
+               Values Decoded: 13172833
+ Planning:
+   Buffers: shared hit=68
+(14 rows)
+
+Q26
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=489277.98..489278.01 rows=10 width=8) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=489277.98..521493.84 rows=12886345 width=8) (actual rows=10.00 loops=1)
+         Sort Key: searchphrase
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..210808.70 rows=12886345 width=8) (actual rows=13172392.00 loops=1)
+               Source Exact: (searchphrase <> ''::text)
+               Parquet Files: 1
+               Row Groups: 226
+               Row Groups Read: 226
+               Row Groups Skipped: 0
+               Values Decoded: 225
+ Planning:
+   Buffers: shared hit=54
+(14 rows)
+
+Q27
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=546541.95..546541.97 rows=10 width=16) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=546541.95..578757.81 rows=12886345 width=16) (actual rows=10.00 loops=1)
+         Sort Key: eventtime, searchphrase
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..268072.66 rows=12886345 width=16) (actual rows=13172392.00 loops=1)
+               Source Exact: (searchphrase <> ''::text)
+               Parquet Files: 1
+               Row Groups: 226
+               Row Groups Read: 226
+               Row Groups Skipped: 0
+               Values Decoded: 13172836
+ Planning:
+   Buffers: shared hit=73
+(14 rows)
+
+Q34
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=925859.59..925859.62 rows=10 width=99) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=925859.59..926023.52 rows=65569 width=99) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg)  (cost=923786.98..924442.67 rows=65569 width=99) (actual rows=18342019.00 loops=1)
+               Group Key: url
+               Memory Usage: 620609 kB
+               Batches: 32
+               Disk Usage: 2222684 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..636294.18 rows=99997497 width=91) (actual rows=99997497.00 loops=1)
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 226
+                     Row Groups Skipped: 0
+                     Values Decoded: 0
+ Planning:
+   Buffers: shared hit=70
+(18 rows)
+
+Q37
+                                                                                             QUERY PLAN                                                                                             
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=1019713.69..1019713.71 rows=10 width=99) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=1019713.69..1019877.59 rows=65562 width=99) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg)  (cost=1017641.30..1018296.92 rows=65562 width=99) (actual rows=298787.00 loops=1)
+               Group Key: url
+               Memory Usage: 16449 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1015912.07 rows=601471 width=91) (actual rows=671505.00 loops=1)
+                     Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (url <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 3
+                     Row Groups Skipped: 223
+                     Values Decoded: 0
+ Planning:
+   Buffers: shared hit=215
+(17 rows)
+
+Q38
+                                                                                              QUERY PLAN                                                                                              
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=990950.19..990950.22 rows=10 width=104) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=990950.19..991032.45 rows=32904 width=104) (actual rows=10.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 133 kB
+         ->  Custom Scan (TessAgg)  (cost=989910.11..990239.15 rows=32904 width=104) (actual rows=42155.00 loops=1)
+               Group Key: title
+               Memory Usage: 2625 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..988433.94 rows=513449 width=96) (actual rows=660343.00 loops=1)
+                     Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (title <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 3
+                     Row Groups Skipped: 223
+                     Values Decoded: 0
+ Planning:
+   Buffers: shared hit=214
+(17 rows)
+
+Q39
+                                                                                               QUERY PLAN                                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=1014212.90..1014212.93 rows=10 width=99) (actual rows=10.00 loops=1)
+   Buffers: shared hit=3
+   ->  Custom Scan (TessSort)  (cost=1014210.40..1014242.17 rows=12708 width=99) (actual rows=1010.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 2196 kB
+         Buffers: shared hit=3
+         ->  Custom Scan (TessPack)  (cost=1013279.71..1013550.85 rows=12708 width=99) (actual rows=13299.00 loops=1)
+               Buffers: shared hit=3
+               ->  GroupAggregate  (cost=1013279.71..1013512.73 rows=12708 width=99) (actual rows=13299.00 loops=1)
+                     Group Key: url
+                     Buffers: shared hit=3
+                     ->  Sort  (cost=1013279.71..1013315.02 rows=14125 width=91) (actual rows=47740.00 loops=1)
+                           Sort Key: url
+                           Sort Method: quicksort  Memory: 5102kB
+                           Buffers: shared hit=3
+                           ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1012306.07 rows=14125 width=91) (actual rows=47740.00 loops=1)
+                                 Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (islink <> 0) AND (counterid = 62) AND (isrefresh = 0) AND (isdownload = 0))
+                                 Parquet Files: 1
+                                 Row Groups: 226
+                                 Row Groups Read: 3
+                                 Row Groups Skipped: 223
+                                 Values Decoded: 47740
+ Planning:
+   Buffers: shared hit=220
+(25 rows)
+
+Q40
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=1093817.63..1093817.65 rows=10 width=137) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=1093815.13..1095427.39 rows=644907 width=137) (actual rows=1010.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 2196 kB
+         ->  Custom Scan (TessAgg)  (cost=1051960.21..1058409.28 rows=644907 width=137) (actual rows=426328.00 loops=1)
+               Group Key: traficsourceid, searchengineid, advengineid, CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END, url
+               Memory Usage: 38977 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..1047309.24 rows=664425 width=129) (actual rows=722688.00 loops=1)
+                     Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0))
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 3
+                     Row Groups Skipped: 223
+                     Values Decoded: 2881182
+ Planning:
+   Buffers: shared hit=204
+(17 rows)
+
+Q41
+                                                                                                                             QUERY PLAN                                                                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=786161.70..786161.72 rows=10 width=20) (actual rows=10.00 loops=1)
+   Buffers: shared hit=6
+   ->  Custom Scan (TessSort)  (cost=786161.45..786162.43 rows=394 width=20) (actual rows=110.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 70 kB
+         Buffers: shared hit=6
+         ->  Custom Scan (TessPack)  (cost=786138.24..786147.69 rows=394 width=20) (actual rows=41194.00 loops=1)
+               Buffers: shared hit=6
+               ->  GroupAggregate  (cost=786138.24..786146.12 rows=394 width=20) (actual rows=41194.00 loops=1)
+                     Group Key: urlhash, eventdate
+                     Buffers: shared hit=6
+                     ->  Sort  (cost=786138.24..786139.22 rows=394 width=12) (actual rows=89914.00 loops=1)
+                           Sort Key: urlhash, eventdate
+                           Sort Method: quicksort  Memory: 5882kB
+                           Buffers: shared hit=6
+                           ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..786121.25 rows=394 width=12) (actual rows=89914.00 loops=1)
+                                 Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (traficsourceid = ANY ('{-1,6}'::integer[])) AND (counterid = 62) AND (isrefresh = 0) AND (refererhash = '3594120000172545465'::bigint))
+                                 Parquet Files: 1
+                                 Row Groups: 226
+                                 Row Groups Read: 3
+                                 Row Groups Skipped: 223
+                                 Values Decoded: 179828
+ Planning:
+   Buffers: shared hit=205
+(25 rows)
+
+Q42
+                                                                                                               QUERY PLAN                                                                                                               
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=757626.03..757626.03 rows=1 width=12) (actual rows=10.00 loops=1)
+   Buffers: shared hit=3
+   ->  Custom Scan (TessSort)  (cost=757624.32..757626.03 rows=682 width=12) (actual rows=10010.00 loops=1)
+         Sort Key: (count(*)) DESC
+         Sort Method: top-N in memory
+         Memory Usage: 1249 kB
+         Buffers: shared hit=3
+         ->  Custom Scan (TessPack)  (cost=757578.58..757594.95 rows=682 width=12) (actual rows=10948.00 loops=1)
+               Buffers: shared hit=3
+               ->  GroupAggregate  (cost=757578.58..757592.22 rows=682 width=12) (actual rows=10948.00 loops=1)
+                     Group Key: windowclientwidth, windowclientheight
+                     Buffers: shared hit=3
+                     ->  Sort  (cost=757578.58..757580.29 rows=682 width=4) (actual rows=102676.00 loops=1)
+                           Sort Key: windowclientwidth, windowclientheight
+                           Sort Method: quicksort  Memory: 5479kB
+                           Buffers: shared hit=3
+                           ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..757546.48 rows=682 width=4) (actual rows=102676.00 loops=1)
+                                 Source Exact: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0) AND (urlhash = '2868770270353813622'::bigint))
+                                 Parquet Files: 1
+                                 Row Groups: 226
+                                 Row Groups Read: 3
+                                 Row Groups Skipped: 223
+                                 Values Decoded: 205352
+ Planning:
+   Buffers: shared hit=189
+(25 rows)
+
+Q43
+                                                                                  QUERY PLAN                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessLimit)  (cost=618103.13..618103.15 rows=10 width=16) (actual rows=10.00 loops=1)
+   ->  Custom Scan (TessSort)  (cost=618100.63..618279.63 rows=71601 width=16) (actual rows=1010.00 loops=1)
+         Sort Key: (date_trunc('minute'::text, eventtime))
+         Sort Method: top-N in memory
+         Memory Usage: 1108 kB
+         ->  Custom Scan (TessAgg)  (cost=613453.67..614169.68 rows=71601 width=16) (actual rows=1440.00 loops=1)
+               Group Key: date_trunc('minute'::text, eventtime)
+               Memory Usage: 1089 kB
+               ->  Custom Scan (TessParquetScan) on hits  (cost=0.00..613360.44 rows=74582 width=8) (actual rows=671519.00 loops=1)
+                     Source Exact: ((eventdate >= '2013-07-14'::date) AND (eventdate <= '2013-07-15'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0))
+                     Parquet Files: 1
+                     Row Groups: 226
+                     Row Groups Read: 3
+                     Row Groups Skipped: 223
+                     Values Decoded: 671519
+ Planning:
+   Buffers: shared hit=183
+(17 rows)
+
