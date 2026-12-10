@@ -7,8 +7,9 @@
 -- SubPlan stops the nodes under it when it ends, and the next outer row
 -- starts them again. A nested loop without a Materialize reads its inner
 -- Tessera nodes again with no parameter changed, TessPack over an
--- append-optimized table too, which it reads itself. TessHashJoin in a
--- SubPlan, its outer side's rows changed. Also: a common table
+-- append-optimized table too, which it reads itself, and TessFilter
+-- without a clause over it. TessHashJoin in a SubPlan, its outer side's
+-- rows changed. Also: a common table
 -- expression read twice, a recursive one, and one plan run again for
 -- other parameters. Each query runs with Tessera off, then on: the
 -- digest of its rows is the same; the plan shows Tessera's nodes and how
@@ -119,6 +120,13 @@ SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
 \set q 'SELECT count(*), sum(hashtext((g.a, g.c, o.k)::text)::bigint) FROM (SELECT a, count(*) AS c FROM rs_t GROUP BY a) g JOIN rs_ao o ON g.a < o.a AND o.b <= 2 AND o.k <= 300'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+-- Without clauses of its own: TessFilter without a clause over the pack.
+\set q 'SELECT count(*), sum(hashtext((g.a, g.c, o.k)::text)::bigint) FROM (SELECT a, count(*) AS c FROM rs_t GROUP BY a) g JOIN rs_ao o ON g.a < o.a'
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;

@@ -131,12 +131,41 @@ static const CustomExecMethods filter_exec_methods = {
 };
 
 static bool filter_set_key_filter(CustomScanState *css, const TessKeyFilter *filter);
+static void filter_set_tuple_bound(CustomScanState *css, int64 tuples_needed);
 
 const TessNode tess_filter_node = {
 	TESS_ABI_INITIALIZER(TESS_NODE_ABI_VERSION, TessNode),
 	.name = TESS_FILTER_NODE_NAME,
 	.set_key_filter = filter_set_key_filter,
+	.set_tuple_bound = filter_set_tuple_bound,
+	.batch_input = tess_filter_batch_input,
 };
+
+/*
+ * Whether the plan has a clause. One without is the scan of an
+ * append-only table, over the pack that reads its blocks: the node then
+ * keeps every row and only gives them, or computes the targets.
+ */
+static bool
+has_clauses(const CustomScanState *css)
+{
+	const CustomScan *cscan = castNode(CustomScan, css->ss.ps.plan);
+
+	return cscan->custom_exprs != NIL || cscan->scan.plan.qual != NIL;
+}
+
+/*
+ * The parent needs at most tuples_needed rows: without a clause each of
+ * them is a row of the child, so that the pack below reads no more.
+ */
+static void
+filter_set_tuple_bound(CustomScanState *css, int64 tuples_needed)
+{
+	FilterState *state = (FilterState *) css;
+
+	if (!has_clauses(css) && state->unary != NULL)
+		tess_unary_set_tuple_bound(state->unary, tuples_needed);
+}
 
 /* Raise the error a kernel stored, if the call failed. */
 #define check(state, code) tess_status_check((code), &(state)->status)
@@ -246,6 +275,9 @@ filter_set_key_filter(CustomScanState *css, const TessKeyFilter *filter)
 		tess_qual_set_row_prefilter(state->qual, NULL, NULL);
 		return true;
 	}
+	/* A join's filter saves a clause's work, and a scan has none. */
+	if (!has_clauses(css))
+		return false;
 	if (filter->nkeys < 1 || filter->nkeys > TESS_TABLE_MAX_KEYS ||
 		filter->words == NULL || filter->nwords == 0)
 		return false;
@@ -398,8 +430,7 @@ filter_begin(CustomScanState *css, EState *estate, int eflags)
 	tess_node_require_forward(eflags, "TessFilter");
 	tess_plan_get_info(cscan, &info);
 	if (info.node != &tess_filter_node || info.nchildren != 1 ||
-		info.child_names[0] == NULL ||
-		(cscan->custom_exprs == NIL && cscan->scan.plan.qual == NIL))
+		info.child_names[0] == NULL)
 		elog(ERROR, "TessFilter received a foreign plan");
 	child = ExecInitNode(linitial(cscan->custom_plans), estate, eflags);
 	css->custom_ps = list_make1(child);

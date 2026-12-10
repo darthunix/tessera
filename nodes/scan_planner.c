@@ -19,6 +19,7 @@
 #include "tessera/plan.h"
 #include "tessera/runtime.h"
 
+#include "ao_reader.h"
 #include "internal.h"
 
 /*
@@ -306,11 +307,61 @@ add_filter_paths(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 }
 
 /*
+ * Tessera's scan of an append-only table without clauses: TessFilter with
+ * no clause over the pack that reads the table's blocks itself, in place
+ * of the core's sequential scan, so that a row-wise parent, a Motion or a
+ * join or an aggregate of the core, reads the table through Tessera too.
+ * The pack alone gives batches only and computes no target; the filter
+ * gives its parent rows or batches and computes the targets' expressions.
+ * NULL where the pack would copy the core scan's rows instead.
+ */
+static Path *
+ao_scan_path(PlannerInfo *root, RelOptInfo *rel, const Path *seqscan)
+{
+	Path	   *child;
+
+	if (tess_ao_reader_format(tess_rel_relam(rel)) == NULL)
+		return NULL;
+	child = make_child_path(root, rel, seqscan);
+	if (child == NULL || !tess_pack_reads_blocks(child))
+		return NULL;
+	return (Path *) make_filter_path(rel, seqscan, child);
+}
+
+/*
+ * A batch parent reads the pack under ao_scan_path's node itself, at the
+ * node's cost, as it does the node's work but giving rows: the node only
+ * stands for a row-wise parent. A node that computes targets the pack
+ * does not have stays.
+ */
+Path *
+tess_filter_batch_input(PlannerInfo *root, Path *path)
+{
+	CustomPath *filter = castNode(CustomPath, path);
+	Path	   *child = linitial(filter->custom_paths);
+	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
+	CustomPath *pack;
+
+	tess_path_get_info(filter, &info);
+	if (path->parent == NULL || path->parent->baserestrictinfo != NIL ||
+		info.node_data != NULL || !tess_pack_reads_blocks(child) ||
+		!equal(path->pathtarget->exprs, child->pathtarget->exprs))
+		return path;
+	pack = makeNode(CustomPath);
+	*pack = *castNode(CustomPath, child);
+	pack->path.startup_cost = path->startup_cost;
+	pack->path.total_cost = path->total_cost;
+	return &pack->path;
+}
+
+/*
  * The native scan in place of the sequential scan of a relation without
  * clauses, and in place of the parallel one: it is faster than the core's
  * under any parent, a row-wise one included, since it pins a page once
  * and deforms only the columns read (bench/pg/rowwise). The path costs
  * the share of the core scan's, which rank_scans then sets by the model.
+ * An append-only table gets ao_scan_path instead, serial only, which
+ * keeps that share: the model ranks no pack.
  */
 static void
 add_scan_paths(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
@@ -336,6 +387,8 @@ add_scan_paths(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 			scan->total_cost *= tess_scan_cost_factor;
 			add_path(rel, scan);
 		}
+		else if ((scan = ao_scan_path(root, rel, seqscan)) != NULL)
+			add_path(rel, scan);
 	}
 	seqscan = find_seqscan(rel->partial_pathlist);
 	if (seqscan == NULL || !seqscan->parallel_aware || !rel->consider_parallel)
@@ -1500,8 +1553,9 @@ filter_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 			residual = lappend(residual, clause);
 		order = lappend_int(order, batch ? 1 : 0);
 	}
-	if (order == NIL)
-		elog(ERROR, "TessFilter found no clause");
+	/* A source that checks every clause stands alone. */
+	if (order == NIL && info.node_data != NULL)
+		elog(ERROR, "TessFilter found no clause over its source");
 	writer = tess_plan_writer_create(TESS_FILTER_DATA, TESS_FILTER_DATA_VERSION);
 	tess_plan_write_int_list(writer, "order", order);
 	map_scan_tuple(&layout, &child);

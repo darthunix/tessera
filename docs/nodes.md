@@ -9,7 +9,8 @@ kinds in the bridge's node registry and its scan methods with PostgreSQL.
 The pack node below is created by batch parents and needs no hook; the
 filter node offers its path to base relations through the module's
 `set_rel_pathlist` hook, which also offers the heap scan node's path for
-a relation without clauses, the aggregate node to the grouping stage
+a relation without clauses, and on Greengage its own over the pack node
+for an append-optimized one, the aggregate node to the grouping stage
 through its `create_upper_paths` hook, the hash join node to joins
 through its `set_join_pathlist` hook, the sort node to the ordered stage
 through another `create_upper_paths` hook, the gather node to the final
@@ -875,6 +876,22 @@ before the row-wise clauses
 ([key-filter](../openspec/specs/key-filter/design.md)). Such a node
 shows no `Batch Filter`.
 
+On Greengage an append-optimized table without clauses, whose blocks the
+pack node reads itself (TessPack), gets the node's path too, without a
+clause, over that pack, at the same nine tenths of the sequential
+scan's cost: a row-wise parent, a Motion, the core's aggregate, join or
+`Append`, then reads the table through Tessera, which the pack alone
+could not serve, since it gives batches only and computes no target.
+The node keeps every row, shows no `Batch Filter`, takes no hash join's
+Bloom filter, which only saves a clause's work, and forwards a limit's
+bound to the pack. A batch parent reads the pack itself, at the node's
+cost, through the node's `batch_input` callback, which
+`tess_batch_input_path` calls: the node stays only where it computes
+targets the pack does not have. Over ClickBench's table of 10 M rows by
+column on three segments, the queries whose aggregates stay the core's
+ran 10 to 20 % faster (Q19 406 ms against 507), and those of TessAgg kept
+their plans.
+
 Over a foreign table that a source reads ([source.md](source.md)), the
 node stands above the source's path, serial and partial, with the
 clauses the source does not check exactly; a source that checks them
@@ -929,7 +946,8 @@ the whole batch; an ordinary parent receives rows through the helper. With
 computed targets the helper publishes the projection provider's wrapper of
 each batch instead ([runtime.md](runtime.md)), which computes a column
 when a consumer asks, for the rows asked for: a limit above narrows the
-rows first. The node forwards no tuple bound, since it removes rows.
+rows first. The node forwards no tuple bound, since it removes rows,
+but without a clause.
 
 In a parallel plan the node shares only its counters: the leader lays
 their rows out in the node's chunk (`TessSharedStats`,
