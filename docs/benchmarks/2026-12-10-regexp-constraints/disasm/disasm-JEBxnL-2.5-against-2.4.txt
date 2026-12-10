@@ -1,0 +1,132 @@
+MACHINE CODE; baseline=77331ce18c2832c9243ee0992db061e848180a40, candidate=WORKTREE@0525f674e18c4181b42af4438b448a75a38fc0a6, target=this machine
+kernels: 4516 same, 33 changed (0 in immediates only, 0 in registers only), 2 only before, 1 only after
+  changed: <pg_regex::Matches>::next_looking
+  changed: <pg_regex::Matches>::next_match
+  changed: <pg_regex::Regex>::answer_covered::<false, pg_regex::search::First>
+  changed: <pg_regex::Regex>::answer_covered::<true, pg_regex::search::Character>
+  changed: <pg_regex::Regex>::answer_covered::<true, pg_regex::search::First>
+  changed: <pg_regex::Regex>::compile
+  changed: <pg_regex::Regex>::find
+  changed: <pg_regex::Regex>::find_batch_looking::<pg_regex::search::Character>
+  changed: <pg_regex::Regex>::find_batch_looking::<pg_regex::search::First>
+  changed: <pg_regex::parse::Parser>::alternation
+  changed: <pg_regex::parse::Parser>::constraint
+  changed: <pg_regex::replace::Replacement>::length
+  changed: <pg_regex::replace::Replacement>::write
+  changed: <pg_regex::search::Engine>::find_apart::<false, pg_regex::search::Covered, pg_regex::search::Character>
+  changed: <pg_regex::search::Engine>::find_apart::<false, u64, pg_regex::search::Character>
+  changed: <pg_regex::search::Engine>::find_apart::<false, u64, pg_regex::search::First>
+  changed: <pg_regex::search::Engine>::find_apart::<true, pg_regex::search::Covered, pg_regex::search::Character>
+  changed: <pg_regex::search::Engine>::find_apart::<true, u64, pg_regex::search::Character>
+  changed: <pg_regex::search::Engine>::find_apart::<true, u64, pg_regex::search::First>
+  changed: _filter_call
+  changed: _match_array_size.cold.N
+  changed: _match_call
+  changed: _regex_step_start.cold.N
+  changed: _replace_call
+  changed: _tess_text_regexp_filter
+  changed: _tess_text_regexp_find
+  changed: _tess_text_regexp_find_from
+  changed: _tess_text_regexp_match
+  changed: _tess_text_regexp_write_from
+  changed: pg_regex::parse::parse_with
+  changed: tessera_capi::c::regex::every
+  changed: tessera_capi::c::regex::first_from
+  changed: tessera_capi::c::regex::nth
+  only before: tessera_capi::c::regex::search::<tessera_capi::c::text::Bytes>
+  only before: tessera_capi::c::regex::search::<tessera_capi::c::text::Datums>
+  only after: tessera_capi::c::regex::sizing
+  place in a 64-byte line: the entry's offset, then each loop as the head's offset:instructions, innermost first
+  <pg_regex::Matches>::next_looking
+    before entry 0; loops 60:6 28:7 56:9 32:12 4:12 28:13 8:17 28:17
+    after  entry 8; loops 0:5 28:5 20:6 44:7 60:8 16:9 8:12 0:13
+  <pg_regex::Matches>::next_match
+    before entry 56; loops 20:6 20:7 20:10 20:11 44:12 16:16 36:17 40:17
+    after  entry 32; loops 60:6 60:7 60:10 28:11 52:12 24:16 44:17 48:17
+  <pg_regex::Regex>::answer_covered::<false, pg_regex::search::First>
+    before entry 24; loops 0:12 56:12 16:14 56:18 60:19 16:21 0:23 12:26
+    after  entry 60; loops 36:12 28:12 52:14 28:18 32:19 52:21 36:23 48:26
+  <pg_regex::Regex>::answer_covered::<true, pg_regex::search::Character>
+    before entry 40; loops 12:26
+    after  entry 36; loops 40:24 20:50
+  <pg_regex::Regex>::answer_covered::<true, pg_regex::search::First>
+    before entry 0; loops 0:12 52:12 60:14 52:18 60:19 60:21 0:23 44:26
+    after  entry 48; loops 36:5 16:5 0:5 44:13 16:13 60:15 40:19 16:19
+  <pg_regex::Regex>::compile
+    before entry 40; loops 36:5 20:5 52:5 40:5 16:5 36:5 44:5 40:6
+    after  entry 24; loops 28:5 36:5 4:5 40:5 0:5 4:5 24:6 60:6
+  <pg_regex::Regex>::find
+    before entry 20; loops 
+    after  entry 36; loops 
+  <pg_regex::Regex>::find_batch_looking::<pg_regex::search::Character>
+    before entry 4; loops 12:7 8:24
+    after  entry 28; loops 32:7 4:22 48:48
+  <pg_regex::Regex>::find_batch_looking::<pg_regex::search::First>
+    before entry 48; loops 56:7 44:24
+    after  entry 28; loops 32:7 56:22 36:48
+  <pg_regex::parse::Parser>::alternation
+    before entry 28; loops 48:5 40:5 48:5 60:6 40:6 48:7 60:7 52:9
+    after  entry 40; loops 60:5 52:5 0:5 12:6 56:6 60:7 12:7 0:9
+  <pg_regex::parse::Parser>::constraint
+    before entry 48; loops 4:8 48:10 0:11 12:11 0:13 16:19 40:21 20:27
+    after  entry 36; loops 0:8 36:10 60:11 8:11 60:11 36:21 16:25 16:32
+  <pg_regex::replace::Replacement>::length
+    before entry 48; loops 12:11 16:13 12:17 16:18 0:19 12:24 16:25 0:26
+    after  entry 52; loops 44:11 0:12 40:13 44:17 40:18 32:19 44:24 40:25
+  <pg_regex::replace::Replacement>::write
+    before entry 60; loops 12:11 40:13 12:16 12:18 40:18 32:19 40:20 56:32
+    after  entry 56; loops 40:11 60:13 40:16 40:18 60:18 60:20 20:32 40:34
+  <pg_regex::search::Engine>::find_apart::<false, pg_regex::search::Covered, pg_regex::search::Character>
+    before entry 56; loops 0:6 0:10 12:12 24:12 8:14 32:14 0:14 8:17
+    after  entry 0; loops 8:6 8:10 20:12 16:12 16:14 40:14 24:14 16:17
+  <pg_regex::search::Engine>::find_apart::<false, u64, pg_regex::search::Character>
+    before entry 8; loops 12:6 12:10 28:12 56:12 56:14 28:17 24:17 56:17
+    after  entry 36; loops 40:6 40:10 16:12 48:12 8:14 12:17 48:17 8:19
+  <pg_regex::search::Engine>::find_apart::<false, u64, pg_regex::search::First>
+    before entry 44; loops 44:12 36:12 8:14 40:17 36:17 8:19 0:20 44:20
+    after  entry 32; loops 4:11 16:12 60:12 20:14 12:17 60:17 20:19 16:20
+  <pg_regex::search::Engine>::find_apart::<true, pg_regex::search::Covered, pg_regex::search::Character>
+    before entry 48; loops 56:6 56:10 56:12 36:12 0:14 24:14 56:17 32:17
+    after  entry 60; loops 32:5 4:6 4:10 4:12 40:12 44:13 12:14 28:14
+  <pg_regex::search::Engine>::find_apart::<true, u64, pg_regex::search::Character>
+    before entry 12; loops 16:6 16:10 36:12 52:12 32:14 60:17 36:17 48:17
+    after  entry 52; loops 52:5 36:5 56:6 56:10 24:12 48:12 4:14 24:17
+  <pg_regex::search::Engine>::find_apart::<true, u64, pg_regex::search::First>
+    before entry 48; loops 4:12 44:12 52:14 0:17 44:17 52:19 4:20 56:20
+    after  entry 0; loops 36:5 24:5 20:5 48:8 0:12 44:12 32:14 60:17
+  _filter_call
+    before entry 32; loops 
+    after  entry 60; loops 
+  _match_call
+    before entry 60; loops 16:11 8:12 36:13 24:14 8:15 8:23 36:38 0:48
+    after  entry 4; loops 44:11 36:12 0:13 52:14 36:15 36:23 0:38 28:48
+  _replace_call
+    before entry 32; loops 44:16 8:38 36:45 24:136
+    after  entry 32; loops 52:16 16:38 44:45 32:136
+  _tess_text_regexp_filter
+    before entry 52; loops 32:7 52:9 28:13 20:13 16:14 52:16 16:19 20:33
+    after  entry 20; loops 4:5 8:5 40:5 56:5 12:7 40:10 0:10 52:10
+  _tess_text_regexp_find
+    before entry 20; loops 56:5 44:7 16:10 40:11 40:20 12:21 28:25 16:29
+    after  entry 52; loops 52:7 8:10 20:10 32:12 32:19 32:21 8:24 32:30
+  _tess_text_regexp_find_from
+    before entry 56; loops 24:5 60:5 8:5 12:7 40:7 20:7 16:10 4:10
+    after  entry 0; loops 44:5 52:5 32:7 40:7 16:7 36:10 24:10 0:13
+  _tess_text_regexp_match
+    before entry 60; loops 40:7 48:9 20:9 32:11 56:18 28:18 8:19 32:20
+    after  entry 4; loops 36:5 8:5 24:5 8:7 56:9 24:10 20:10 0:11
+  _tess_text_regexp_write_from
+    before entry 48; loops 0:5 56:5 60:7 40:10 52:10 56:10 4:10 28:13
+    after  entry 40; loops 4:5 12:5 56:7 40:10 56:10 12:10 40:10 60:13
+  pg_regex::parse::parse_with
+    before entry 4; loops 32:22 28:25 48:37 48:44 48:60 48:65 16:146 0:149
+    after  entry 16; loops 40:22 48:25 56:37 56:44 56:60 56:65 32:147 16:150
+  tessera_capi::c::regex::every
+    before entry 4; loops 0:13 0:18 48:24 0:25 36:29 40:30 0:32 12:36
+    after  entry 12; loops 4:13 4:18 52:24 4:25 40:29 44:30 4:32 16:36
+  tessera_capi::c::regex::first_from
+    before entry 4; loops 8:53
+    after  entry 8; loops 52:5 48:93
+  tessera_capi::c::regex::nth
+    before entry 28; loops 28:20 44:118
+    after  entry 28; loops 36:20 44:120

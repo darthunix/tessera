@@ -1,0 +1,327 @@
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+|\s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/p.txt
+200000 strings of 2999995 bytes, 15.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C; the medians of 5 readings after one
+"^\\s+|\\s+$" by "":
+  sizing        23.11 cycles and 121.20 instructions a byte,   346.7 cycles and  1818.1 instructions a string
+  write         24.27 cycles and 125.38 instructions a byte,   364.1 cycles and  1880.7 instructions a string
+  the call      47.39 cycles and 246.58 instructions a byte,   710.9 cycles and  3698.8 instructions a string
+  the reads      0.41 cycles and   0.41 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 47.45 (cores Some(15) to Some(15)), 47.34 (cores Some(15) to Some(16)), 47.39 (cores Some(16) to Some(16)), 47.47 (cores Some(16) to Some(12)), 47.29 (cores Some(12) to Some(13)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern ^\s+|\s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/p.txt
+200000 strings of 2999995 bytes, 15.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it; the medians of 5 readings after one
+"^\\s+|\\s+$" by "":
+  sizing        22.89 cycles and 120.37 instructions a byte,   343.3 cycles and  1805.6 instructions a string
+  write         24.00 cycles and 124.55 instructions a byte,   360.1 cycles and  1868.2 instructions a string
+  the call      46.87 cycles and 244.92 instructions a byte,   703.1 cycles and  3673.8 instructions a string
+  the reads      0.42 cycles and   0.41 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 46.86 (cores Some(12) to Some(15)), 46.87 (cores Some(15) to Some(14)), 46.81 (cores Some(14) to Some(16)), 46.89 (cores Some(16) to Some(13)), 46.92 (cores Some(13) to Some(16)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+ --pattern \s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/p.txt
+200000 strings of 2999995 bytes, 15.0 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C; the medians of 5 readings after one
+"^\\s+" by "":
+  match          2.61 cycles and  17.50 instructions a byte,    39.1 cycles and   262.5 instructions a string
+  replacement    2.80 cycles and   7.53 instructions a byte,    42.0 cycles and   113.0 instructions a string
+  the call       5.41 cycles and  25.03 instructions a byte,    81.1 cycles and   375.5 instructions a string
+  the reads      0.41 cycles and   0.41 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 150000 strings of 2325294 bytes match, 50000 of 674701 do not, 0 of 0 given up
+  matching       2.80 cycles and  18.58 instructions a byte,    43.4 cycles and   288.0 instructions a string
+  bound          2.17 cycles and  14.40 instructions a byte,    32.5 cycles and   216.0 instructions a string
+  not matching   2.49 cycles and  13.79 instructions a byte,    33.6 cycles and   186.0 instructions a string
+  the call's readings, cycles a byte: 5.46 (cores Some(15) to Some(16)), 5.41 (cores Some(16) to Some(14)), 5.37 (cores Some(14) to Some(13)), 5.34 (cores Some(13) to Some(16)), 5.45 (cores Some(16) to Some(17)); 0 blocks run again
+"\\s+$" by "":
+  match          2.90 cycles and  18.70 instructions a byte,    43.5 cycles and   280.5 instructions a string
+  replacement    2.86 cycles and   7.43 instructions a byte,    42.9 cycles and   111.5 instructions a string
+  the call       5.76 cycles and  26.13 instructions a byte,    86.4 cycles and   392.0 instructions a string
+  the reads      0.41 cycles and   0.41 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 150000 strings of 2324485 bytes match, 50000 of 675510 do not, 0 of 0 given up
+  matching       3.02 cycles and  19.62 instructions a byte,    46.8 cycles and   304.0 instructions a string
+  bound          2.34 cycles and  15.20 instructions a byte,    35.1 cycles and   228.0 instructions a string
+  not matching   2.90 cycles and  15.55 instructions a byte,    39.2 cycles and   210.0 instructions a string
+  the call's readings, cycles a byte: 5.79 (cores Some(14) to Some(17)), 5.76 (cores Some(17) to Some(12)), 5.74 (cores Some(12) to Some(15)), 5.76 (cores Some(15) to Some(13)), 5.73 (cores Some(13) to Some(16)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+|\s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/v.txt
+200000 strings of 15270412 bytes, 76.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C; the medians of 5 readings after one
+"^\\s+|\\s+$" by "":
+  sizing         8.63 cycles and  34.02 instructions a byte,   658.6 cycles and  2597.2 instructions a string
+  write          8.89 cycles and  34.90 instructions a byte,   678.5 cycles and  2664.8 instructions a string
+  the call      17.51 cycles and  68.92 instructions a byte,  1337.1 cycles and  5262.1 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 17.50 (cores Some(13) to Some(12)), 17.50 (cores Some(12) to Some(15)), 17.51 (cores Some(15) to Some(14)), 17.57 (cores Some(14) to Some(17)), 17.54 (cores Some(17) to Some(13)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+ --pattern \s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/v.txt
+200000 strings of 15270412 bytes, 76.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C; the medians of 5 readings after one
+"^\\s+" by "":
+  match          0.54 cycles and   3.44 instructions a byte,    41.0 cycles and   262.5 instructions a string
+  replacement    0.37 cycles and   1.52 instructions a byte,    28.0 cycles and   115.7 instructions a string
+  the call       0.91 cycles and   4.95 instructions a byte,    69.2 cycles and   378.2 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 150000 strings of 11528874 bytes match, 50000 of 3741538 do not, 0 of 0 given up
+  matching       0.57 cycles and   3.75 instructions a byte,    43.5 cycles and   288.0 instructions a string
+  bound          0.43 cycles and   2.83 instructions a byte,    32.6 cycles and   216.0 instructions a string
+  not matching   0.45 cycles and   2.49 instructions a byte,    33.7 cycles and   186.0 instructions a string
+  the call's readings, cycles a byte: 0.91 (cores Some(13) to Some(17)), 0.91 (cores Some(17) to Some(14)), 0.91 (cores Some(14) to Some(16)), 0.90 (cores Some(16) to Some(17)), 0.89 (cores Some(17) to Some(14)); 0 blocks run again
+"\\s+$" by "":
+  match          0.58 cycles and   3.67 instructions a byte,    44.6 cycles and   280.5 instructions a string
+  replacement    0.38 cycles and   1.50 instructions a byte,    28.7 cycles and   114.2 instructions a string
+  the call       0.96 cycles and   5.17 instructions a byte,    73.2 cycles and   394.7 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 150000 strings of 11527681 bytes match, 50000 of 3742731 do not, 0 of 0 given up
+  matching       0.63 cycles and   3.96 instructions a byte,    48.3 cycles and   304.0 instructions a string
+  bound          0.47 cycles and   2.99 instructions a byte,    36.2 cycles and   228.0 instructions a string
+  not matching   0.53 cycles and   2.81 instructions a byte,    39.5 cycles and   210.0 instructions a string
+  the call's readings, cycles a byte: 0.96 (cores Some(17) to Some(12)), 0.96 (cores Some(12) to Some(15)), 0.96 (cores Some(15) to Some(16)), 0.97 (cores Some(16) to Some(13)), 0.96 (cores Some(13) to Some(12)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \yphoto\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C; the medians of 5 readings after one
+"\\yphoto\\y" as a filter:
+  match          0.83 cycles and   4.65 instructions a byte,    60.6 cycles and   341.3 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     2.9 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 28612 strings of 2100719 bytes match, 171388 of 12569693 do not, 0 of 0 given up
+  matching       1.34 cycles and   7.55 instructions a byte,    98.7 cycles and   554.1 instructions a string
+  bound          0.19 cycles and   1.08 instructions a byte,    14.1 cycles and    79.3 instructions a string
+  not matching   0.71 cycles and   4.17 instructions a byte,    52.0 cycles and   305.8 instructions a string
+  the call's readings, cycles a byte: 0.83 (cores Some(16) to Some(12)), 0.82 (cores Some(12) to Some(15)), 0.82 (cores Some(15) to Some(14)), 0.83 (cores Some(14) to Some(16)), 0.83 (cores Some(16) to Some(17)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern \yphoto\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it; the medians of 5 readings after one
+"\\yphoto\\y" as a filter:
+  match          1.03 cycles and   5.38 instructions a byte,    75.2 cycles and   394.7 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 28612 strings of 2100719 bytes match, 171388 of 12569693 do not, 0 of 0 given up
+  matching       2.63 cycles and  12.63 instructions a byte,   192.8 cycles and   927.2 instructions a string
+  bound          0.38 cycles and   1.81 instructions a byte,    27.6 cycles and   132.6 instructions a string
+  not matching   0.73 cycles and   4.17 instructions a byte,    53.3 cycles and   305.8 instructions a string
+  the call's readings, cycles a byte: 1.03 (cores Some(15) to Some(17)), 1.03 (cores Some(17) to Some(16)), 1.02 (cores Some(16) to Some(12)), 1.02 (cores Some(12) to Some(15)), 1.03 (cores Some(15) to Some(17)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --filter --pattern photo /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps; the medians of 5 readings after one
+"photo" as a filter:
+  match          0.78 cycles and   4.43 instructions a byte,    57.4 cycles and   325.3 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 28612 strings of 2100719 bytes match, 171388 of 12569693 do not, 0 of 0 given up
+  matching       1.31 cycles and   6.89 instructions a byte,    96.0 cycles and   505.5 instructions a string
+  bound          0.19 cycles and   0.99 instructions a byte,    13.7 cycles and    72.3 instructions a string
+  not matching   0.68 cycles and   4.03 instructions a byte,    49.7 cycles and   295.2 instructions a string
+  the call's readings, cycles a byte: 0.78 (cores Some(16) to Some(14)), 0.78 (cores Some(14) to Some(17)), 0.78 (cores Some(17) to Some(13)), 0.78 (cores Some(13) to Some(16)), 0.78 (cores Some(16) to Some(15)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern \y[0-9]+\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it; the medians of 5 readings after one
+"\\y[0-9]+\\y" as a filter:
+  match          0.74 cycles and   2.65 instructions a byte,    59.3 cycles and   213.3 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 200000 strings, 0 past their own budget or past ASCII by every match, 200000 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 0 strings of 0 bytes match, 0 of 0 do not, 200000 of 16106158 given up
+  given up       0.73 cycles and   2.65 instructions a byte,    58.6 cycles and   213.3 instructions a string
+  the call's readings, cycles a byte: 0.74 (cores Some(16) to Some(13)), 0.82 (cores Some(13) to Some(8)), 0.77 (cores Some(8) to Some(17)), 0.73 (cores Some(17) to Some(15)), 0.73 (cores Some(15) to Some(16)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern \yphoto\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it; the medians of 5 readings after one
+"\\yphoto\\y" as a filter:
+  match          0.73 cycles and   3.87 instructions a byte,    58.8 cycles and   311.4 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 0 strings of 0 bytes match, 200000 of 16106158 do not, 0 of 0 given up
+  not matching   0.73 cycles and   3.87 instructions a byte,    58.5 cycles and   311.4 instructions a string
+  the call's readings, cycles a byte: 0.73 (cores Some(14) to Some(14)), 0.73 (cores Some(14) to Some(17)), 0.73 (cores Some(17) to Some(13)), 0.74 (cores Some(13) to Some(12)), 0.73 (cores Some(12) to Some(16)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --filter --pattern photo /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps; the medians of 5 readings after one
+"photo" as a filter:
+  match          0.73 cycles and   3.74 instructions a byte,    58.6 cycles and   300.8 instructions a string
+  the reads      0.04 cycles and   0.04 instructions a byte,     3.0 cycles and     3.0 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 0 strings of 0 bytes match, 200000 of 16106158 do not, 0 of 0 given up
+  not matching   0.72 cycles and   3.74 instructions a byte,    57.8 cycles and   300.8 instructions a string
+  the call's readings, cycles a byte: 0.73 (cores Some(17) to Some(15)), 0.73 (cores Some(15) to Some(14)), 0.74 (cores Some(14) to Some(16)), 0.73 (cores Some(16) to Some(13)), 0.71 (cores Some(13) to Some(13)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --pattern (^|/)www\. --replacement \1 /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps; the medians of 5 readings after one
+"(^|/)www\\." by "\\1":
+  match          1.80 cycles and  12.16 instructions a byte,   132.2 cycles and   891.8 instructions a string
+  replacement    0.57 cycles and   2.92 instructions a byte,    42.0 cycles and   214.4 instructions a string
+  the call       2.38 cycles and  15.08 instructions a byte,   174.3 cycles and  1106.1 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.2 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 150000 strings of 11091769 bytes match, 50000 of 3578643 do not, 0 of 0 given up
+  matching       1.84 cycles and  13.46 instructions a byte,   135.9 cycles and   995.6 instructions a string
+  bound          1.39 cycles and  10.18 instructions a byte,   102.0 cycles and   746.7 instructions a string
+  not matching   1.26 cycles and   4.08 instructions a byte,    89.8 cycles and   292.2 instructions a string
+  the call's readings, cycles a byte: 2.38 (cores Some(14) to Some(13)), 2.38 (cores Some(13) to Some(14)), 2.38 (cores Some(14) to Some(16)), 2.37 (cores Some(16) to Some(14)), 2.37 (cores Some(14) to Some(17)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --pattern /www\. --replacement / /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps; the medians of 5 readings after one
+"/www\\." by "/":
+  match          0.88 cycles and   6.02 instructions a byte,    64.8 cycles and   441.4 instructions a string
+  replacement    0.57 cycles and   2.89 instructions a byte,    42.0 cycles and   212.1 instructions a string
+  the call       1.46 cycles and   8.91 instructions a byte,   107.0 cycles and   653.5 instructions a string
+  the reads      0.08 cycles and   0.08 instructions a byte,     6.1 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 150000 strings of 11091769 bytes match, 50000 of 3578643 do not, 0 of 0 given up
+  matching       1.00 cycles and   6.63 instructions a byte,    74.3 cycles and   490.0 instructions a string
+  bound          0.76 cycles and   5.01 instructions a byte,    55.7 cycles and   367.5 instructions a string
+  not matching   1.04 cycles and   4.13 instructions a byte,    74.8 cycles and   295.4 instructions a string
+  the call's readings, cycles a byte: 1.49 (cores Some(15) to Some(17)), 1.46 (cores Some(17) to Some(15)), 1.45 (cores Some(15) to Some(14)), 1.45 (cores Some(14) to Some(16)), 1.46 (cores Some(16) to Some(13)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --pattern \Ahttps?://(?:www\.)?([^/]+)/.*\Z --pattern ^https?://(?:www\.)?([^/]+)/.*$ --replacement \1 /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps; the medians of 5 readings after one
+"\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z" by "\\1":
+  match          2.97 cycles and  17.77 instructions a byte,   218.0 cycles and  1303.6 instructions a string
+  replacement    0.33 cycles and   2.13 instructions a byte,    24.1 cycles and   156.4 instructions a string
+  the call       3.30 cycles and  19.90 instructions a byte,   242.2 cycles and  1460.0 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.3 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not, 0 of 0 given up
+  matching       2.95 cycles and  17.77 instructions a byte,   216.1 cycles and  1303.6 instructions a string
+  bound          2.95 cycles and  17.77 instructions a byte,   216.1 cycles and  1303.6 instructions a string
+  the call's readings, cycles a byte: 3.32 (cores Some(13) to Some(16)), 3.29 (cores Some(16) to Some(14)), 3.31 (cores Some(14) to Some(12)), 3.30 (cores Some(12) to Some(13)), 3.28 (cores Some(13) to Some(17)); 0 blocks run again
+"^https?://(?:www\\.)?([^/]+)/.*$" by "\\1":
+  match          2.96 cycles and  17.77 instructions a byte,   216.9 cycles and  1303.6 instructions a string
+  replacement    0.33 cycles and   2.13 instructions a byte,    23.9 cycles and   156.4 instructions a string
+  the call       3.28 cycles and  19.90 instructions a byte,   240.7 cycles and  1460.0 instructions a string
+  the reads      0.09 cycles and   0.08 instructions a byte,     6.3 cycles and     6.1 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+  split by the match: 200000 strings of 14670412 bytes match, 0 of 0 do not, 0 of 0 given up
+  matching       2.95 cycles and  17.77 instructions a byte,   216.2 cycles and  1303.6 instructions a string
+  bound          2.95 cycles and  17.77 instructions a byte,   216.2 cycles and  1303.6 instructions a string
+  the call's readings, cycles a byte: 3.28 (cores Some(12) to Some(13)), 3.30 (cores Some(13) to Some(15)), 3.28 (cores Some(15) to Some(13)), 3.29 (cores Some(13) to Some(15)), 3.26 (cores Some(15) to Some(14)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \Y --pattern a{0} --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/random.txt
+1000 strings of 2700743 bytes, 2700.7 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C; the medians of 5 readings after one
+"\\Y" by "":
+  sizing        56.92 cycles and 302.22 instructions a byte, 153732.5 cycles and 816230.8 instructions a string
+  write         63.61 cycles and 316.56 instructions a byte, 171788.5 cycles and 854952.0 instructions a string
+  the call     120.48 cycles and 618.79 instructions a byte, 325394.7 cycles and 1671182.8 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,     6.6 cycles and     6.2 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 120.60 (cores Some(17) to Some(14)), 120.48 (cores Some(14) to Some(15)), 120.55 (cores Some(15) to Some(16)), 120.03 (cores Some(16) to Some(16)), 120.46 (cores Some(16) to Some(14)); 0 blocks run again
+"a{0}" by "":
+  sizing        55.87 cycles and 287.54 instructions a byte, 150878.7 cycles and 776558.5 instructions a string
+  write         61.69 cycles and 301.87 instructions a byte, 166613.4 cycles and 815279.8 instructions a string
+  the call     117.53 cycles and 589.41 instructions a byte, 317423.0 cycles and 1591838.3 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,     6.6 cycles and     6.2 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 117.53 (cores Some(12) to Some(15)), 117.82 (cores Some(15) to Some(13)), 117.53 (cores Some(13) to Some(13)), 117.21 (cores Some(13) to Some(12)), 117.56 (cores Some(12) to Some(14)); 0 blocks run again
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \Y --pattern a{0} --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/repeated.txt
+1000 strings of 2700000 bytes, 2700.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C; the medians of 5 readings after one
+"\\Y" by "":
+  sizing        44.37 cycles and 298.31 instructions a byte, 119804.6 cycles and 805425.4 instructions a string
+  write         46.82 cycles and 312.65 instructions a byte, 126410.0 cycles and 844143.7 instructions a string
+  the call      91.11 cycles and 610.95 instructions a byte, 246008.3 cycles and 1649569.1 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,     6.4 cycles and     6.2 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 91.07 (cores Some(16) to Some(14)), 91.19 (cores Some(14) to Some(13)), 91.11 (cores Some(13) to Some(13)), 91.50 (cores Some(13) to Some(16)), 90.92 (cores Some(16) to Some(13)); 0 blocks run again
+"a{0}" by "":
+  sizing        47.10 cycles and 283.61 instructions a byte, 127172.4 cycles and 765752.4 instructions a string
+  write         48.87 cycles and 297.95 instructions a byte, 131938.6 cycles and 804470.7 instructions a string
+  the call      95.95 cycles and 581.56 instructions a byte, 259065.6 cycles and 1570223.1 instructions a string
+  the reads      0.00 cycles and   0.00 instructions a byte,     6.4 cycles and     6.2 instructions a string
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+  the call's readings, cycles a byte: 96.54 (cores Some(15) to Some(15)), 95.95 (cores Some(15) to Some(15)), 96.04 (cores Some(15) to Some(14)), 95.82 (cores Some(14) to Some(16)), 95.91 (cores Some(16) to Some(14)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+|\s+$ --pattern ^\s+ --pattern \s+$ --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"^\\s+|\\s+$" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    1163 cycles and 5334 instructions, the medians; cycles from 1001 to 2969
+  the readings, cycles: 9669 (core Some(15)) to warm up, then 1709 (core Some(15)), 1257 (core Some(15)), 1182 (core Some(15)), 2969 (core Some(15)), 1455 (core Some(15)), 1208 (core Some(15)), 1130 (core Some(15)), 1031 (core Some(15)), 1059 (core Some(15)), 2119 (core Some(15)), 1378 (core Some(15)), 1095 (core Some(15)), 1061 (core Some(15)), 1021 (core Some(15)), 2343 (core Some(15)), 1481 (core Some(15)), 1163 (core Some(15)), 1071 (core Some(15)), 1001 (core Some(15)), 1157 (core Some(15)), 1049 (core Some(15)); 0 blocks run again
+"^\\s+|\\s+$" by "", taken, holding 1004 bytes:
+  compiling    111032 cycles and 576260 instructions, the medians; cycles from 104338 to 171759
+  the readings, cycles: 337267 (core Some(15)) to warm up, then 171759 (core Some(15)), 137640 (core Some(15)), 132320 (core Some(15)), 117551 (core Some(15)), 122244 (core Some(15)), 115953 (core Some(15)), 112897 (core Some(15)), 111032 (core Some(15)), 110720 (core Some(15)), 111855 (core Some(15)), 110714 (core Some(15)), 111618 (core Some(15)), 112886 (core Some(15)), 109571 (core Some(15)), 106557 (core Some(15)), 105746 (core Some(15)), 104758 (core Some(15)), 109080 (core Some(15)), 106300 (core Some(15)), 104338 (core Some(15)), 107520 (core Some(15)); 0 blocks run again
+"^\\s+" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    581 cycles and 2786 instructions, the medians; cycles from 549 to 682
+  the readings, cycles: 1316 (core Some(15)) to warm up, then 682 (core Some(15)), 624 (core Some(15)), 643 (core Some(15)), 598 (core Some(15)), 591 (core Some(15)), 650 (core Some(15)), 621 (core Some(15)), 620 (core Some(15)), 568 (core Some(15)), 549 (core Some(15)), 599 (core Some(15)), 581 (core Some(15)), 654 (core Some(15)), 561 (core Some(15)), 563 (core Some(15)), 579 (core Some(15)), 555 (core Some(15)), 563 (core Some(15)), 558 (core Some(15)), 561 (core Some(15)), 558 (core Some(15)); 0 blocks run again
+"^\\s+" by "", taken, holding 324 bytes:
+  compiling    23818 cycles and 146266 instructions, the medians; cycles from 23375 to 27036
+  the readings, cycles: 38736 (core Some(15)) to warm up, then 27036 (core Some(15)), 25739 (core Some(15)), 24421 (core Some(15)), 24827 (core Some(15)), 23733 (core Some(15)), 23738 (core Some(15)), 24001 (core Some(15)), 24118 (core Some(15)), 24255 (core Some(15)), 23818 (core Some(15)), 23639 (core Some(15)), 23860 (core Some(15)), 23543 (core Some(15)), 23495 (core Some(15)), 23375 (core Some(15)), 24070 (core Some(15)), 23524 (core Some(15)), 24556 (core Some(15)), 23669 (core Some(15)), 23692 (core Some(15)), 23699 (core Some(15)); 0 blocks run again
+"\\s+$" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 0 of the pattern:
+  compiling    538 cycles and 2069 instructions, the medians; cycles from 459 to 620
+  the readings, cycles: 943 (core Some(15)) to warm up, then 602 (core Some(15)), 547 (core Some(15)), 538 (core Some(15)), 566 (core Some(15)), 534 (core Some(15)), 498 (core Some(15)), 616 (core Some(15)), 534 (core Some(15)), 503 (core Some(15)), 548 (core Some(15)), 503 (core Some(15)), 494 (core Some(15)), 620 (core Some(15)), 502 (core Some(15)), 560 (core Some(15)), 489 (core Some(15)), 558 (core Some(15)), 559 (core Some(15)), 561 (core Some(15)), 496 (core Some(15)), 459 (core Some(15)); 0 blocks run again
+"\\s+$" by "", taken, holding 316 bytes:
+  compiling    17446 cycles and 108095 instructions, the medians; cycles from 17047 to 18506
+  the readings, cycles: 20644 (core Some(15)) to warm up, then 18506 (core Some(15)), 17958 (core Some(15)), 17743 (core Some(15)), 17330 (core Some(15)), 17594 (core Some(15)), 17564 (core Some(15)), 17381 (core Some(15)), 17257 (core Some(15)), 17456 (core Some(15)), 17258 (core Some(15)), 17361 (core Some(15)), 17500 (core Some(15)), 17446 (core Some(15)), 17380 (core Some(15)), 17451 (core Some(15)), 17176 (core Some(15)), 17513 (core Some(15)), 17047 (core Some(15)), 17294 (core Some(15)), 17413 (core Some(15)), 17663 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern ^\s+|\s+$ --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it; the medians of 21 readings after one
+"^\\s+|\\s+$" by "", the step's first try, with no class given, refused: a class whose characters are not given at byte 1 of the pattern:
+  compiling    923 cycles and 4781 instructions, the medians; cycles from 850 to 1908
+  the readings, cycles: 2528 (core Some(14)) to warm up, then 1455 (core Some(14)), 1148 (core Some(14)), 1119 (core Some(14)), 966 (core Some(14)), 1908 (core Some(14)), 1301 (core Some(14)), 984 (core Some(14)), 934 (core Some(14)), 900 (core Some(14)), 886 (core Some(14)), 903 (core Some(14)), 866 (core Some(14)), 923 (core Some(14)), 894 (core Some(14)), 893 (core Some(14)), 871 (core Some(14)), 850 (core Some(14)), 872 (core Some(14)), 974 (core Some(14)), 871 (core Some(14)), 965 (core Some(14)); 0 blocks run again
+"^\\s+|\\s+$" by "", taken, holding 8120 bytes:
+  compiling    444873 cycles and 2382451 instructions, the medians; cycles from 440677 to 498118
+  the readings, cycles: 559166 (core Some(14)) to warm up, then 498118 (core Some(14)), 469191 (core Some(14)), 463739 (core Some(14)), 455576 (core Some(14)), 451593 (core Some(14)), 449601 (core Some(14)), 443470 (core Some(14)), 441735 (core Some(14)), 444873 (core Some(14)), 443686 (core Some(14)), 444693 (core Some(14)), 447014 (core Some(14)), 458639 (core Some(14)), 444023 (core Some(14)), 443350 (core Some(14)), 443658 (core Some(14)), 441038 (core Some(14)), 449534 (core Some(14)), 444877 (core Some(14)), 442516 (core Some(14)), 440677 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \yphoto\y
+Regex::with_options without the groups as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"\\yphoto\\y" as a filter, the step's first try, with no class given, refused: a bound of a word whose characters are not given at byte 0 of the pattern:
+  compiling    889 cycles and 4425 instructions, the medians; cycles from 819 to 2334
+  the readings, cycles: 7076 (core Some(14)) to warm up, then 1724 (core Some(14)), 1159 (core Some(14)), 1178 (core Some(14)), 1036 (core Some(14)), 988 (core Some(14)), 889 (core Some(14)), 2334 (core Some(14)), 1362 (core Some(14)), 1110 (core Some(14)), 890 (core Some(14)), 961 (core Some(14)), 839 (core Some(14)), 868 (core Some(14)), 842 (core Some(14)), 819 (core Some(14)), 876 (core Some(14)), 821 (core Some(14)), 819 (core Some(14)), 828 (core Some(14)), 868 (core Some(14)), 867 (core Some(14)); 0 blocks run again
+"\\yphoto\\y" as a filter, taken, holding 3065 bytes:
+  compiling    93521 cycles and 545925 instructions, the medians; cycles from 90417 to 130983
+  the readings, cycles: 236804 (core Some(14)) to warm up, then 130983 (core Some(14)), 111712 (core Some(14)), 108087 (core Some(14)), 100971 (core Some(14)), 97943 (core Some(14)), 94682 (core Some(14)), 95484 (core Some(14)), 93521 (core Some(14)), 93618 (core Some(14)), 92564 (core Some(14)), 92652 (core Some(14)), 92598 (core Some(14)), 92702 (core Some(14)), 94381 (core Some(14)), 93912 (core Some(14)), 93262 (core Some(14)), 90780 (core Some(14)), 90953 (core Some(14)), 91570 (core Some(14)), 90417 (core Some(14)), 92039 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern \yphoto\y --pattern \y[0-9]+\y
+Regex::with_options without the groups as Tessera compiles them, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it; the medians of 21 readings after one
+"\\yphoto\\y" as a filter, the step's first try, with no class given, refused: a bound of a word whose characters are not given at byte 0 of the pattern:
+  compiling    884 cycles and 4130 instructions, the medians; cycles from 830 to 2094
+  the readings, cycles: 2563 (core Some(15)) to warm up, then 2094 (core Some(15)), 1241 (core Some(15)), 1096 (core Some(15)), 934 (core Some(15)), 911 (core Some(15)), 1057 (core Some(15)), 960 (core Some(15)), 882 (core Some(15)), 847 (core Some(15)), 933 (core Some(15)), 851 (core Some(15)), 870 (core Some(15)), 840 (core Some(15)), 843 (core Some(15)), 830 (core Some(15)), 884 (core Some(15)), 842 (core Some(15)), 1235 (core Some(15)), 948 (core Some(15)), 845 (core Some(15)), 855 (core Some(15)); 0 blocks run again
+"\\yphoto\\y" as a filter, taken, holding 3065 bytes:
+  compiling    96431 cycles and 546057 instructions, the medians; cycles from 93682 to 119435
+  the readings, cycles: 135198 (core Some(15)) to warm up, then 119435 (core Some(15)), 109519 (core Some(15)), 101307 (core Some(15)), 100076 (core Some(15)), 96812 (core Some(15)), 97052 (core Some(15)), 96475 (core Some(15)), 98127 (core Some(15)), 97985 (core Some(15)), 97262 (core Some(15)), 96431 (core Some(15)), 94824 (core Some(15)), 94052 (core Some(15)), 96374 (core Some(15)), 96310 (core Some(15)), 94812 (core Some(15)), 94773 (core Some(15)), 94756 (core Some(15)), 93682 (core Some(15)), 95881 (core Some(15)), 94863 (core Some(15)); 0 blocks run again
+"\\y[0-9]+\\y" as a filter, the step's first try, with no class given, refused: a bound of a word whose characters are not given at byte 0 of the pattern:
+  compiling    833 cycles and 4006 instructions, the medians; cycles from 792 to 954
+  the readings, cycles: 1367 (core Some(15)) to warm up, then 954 (core Some(15)), 926 (core Some(15)), 902 (core Some(15)), 874 (core Some(15)), 842 (core Some(15)), 884 (core Some(15)), 900 (core Some(15)), 833 (core Some(15)), 827 (core Some(15)), 799 (core Some(15)), 807 (core Some(15)), 833 (core Some(15)), 810 (core Some(15)), 823 (core Some(15)), 833 (core Some(15)), 885 (core Some(15)), 824 (core Some(15)), 819 (core Some(15)), 792 (core Some(15)), 810 (core Some(15)), 801 (core Some(15)); 0 blocks run again
+"\\y[0-9]+\\y" as a filter, taken, holding 1116 bytes:
+  compiling    113527 cycles and 570603 instructions, the medians; cycles from 109718 to 122701
+  the readings, cycles: 136181 (core Some(15)) to warm up, then 122701 (core Some(15)), 121138 (core Some(15)), 121895 (core Some(15)), 119764 (core Some(15)), 115976 (core Some(15)), 114082 (core Some(15)), 117752 (core Some(15)), 112485 (core Some(15)), 116260 (core Some(15)), 111476 (core Some(15)), 110782 (core Some(15)), 109884 (core Some(15)), 113168 (core Some(15)), 111090 (core Some(15)), 113527 (core Some(15)), 110692 (core Some(15)), 115293 (core Some(15)), 110631 (core Some(15)), 113834 (core Some(15)), 110543 (core Some(15)), 109718 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --filter --pattern photo
+Regex::with_options without the groups as Tessera compiles them; the medians of 21 readings after one
+"photo" as a filter, taken, holding 1605 bytes:
+  compiling    63114 cycles and 354974 instructions, the medians; cycles from 61445 to 101851
+  the readings, cycles: 187066 (core Some(15)) to warm up, then 101851 (core Some(15)), 85099 (core Some(15)), 80361 (core Some(15)), 74151 (core Some(15)), 70593 (core Some(15)), 65567 (core Some(15)), 63602 (core Some(15)), 63919 (core Some(15)), 62921 (core Some(15)), 62264 (core Some(15)), 63114 (core Some(15)), 63066 (core Some(15)), 61585 (core Some(15)), 61530 (core Some(15)), 61783 (core Some(15)), 64067 (core Some(15)), 63006 (core Some(15)), 63188 (core Some(15)), 62128 (core Some(15)), 61445 (core Some(15)), 61711 (core Some(15)); 0 blocks run again
+exit 0
+== --compile --pattern (^|/)www\. --replacement \1
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"(^|/)www\\." by "\\1", taken, holding 6689 bytes:
+  compiling    160620 cycles and 843441 instructions, the medians; cycles from 154468 to 223531
+  the readings, cycles: 388375 (core Some(16)) to warm up, then 223531 (core Some(16)), 182961 (core Some(16)), 177904 (core Some(16)), 175022 (core Some(16)), 170971 (core Some(16)), 165920 (core Some(16)), 166151 (core Some(16)), 162382 (core Some(16)), 160620 (core Some(16)), 163023 (core Some(16)), 160407 (core Some(16)), 162079 (core Some(16)), 158134 (core Some(16)), 155927 (core Some(16)), 159396 (core Some(16)), 158175 (core Some(16)), 159799 (core Some(16)), 159986 (core Some(16)), 158054 (core Some(16)), 155480 (core Some(16)), 154468 (core Some(16)); 0 blocks run again
+exit 0
+== --compile --pattern /www\. --replacement /
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"/www\\." by "/", taken, holding 965 bytes:
+  compiling    63044 cycles and 328961 instructions, the medians; cycles from 59957 to 97425
+  the readings, cycles: 179056 (core Some(14)) to warm up, then 97425 (core Some(14)), 78896 (core Some(14)), 73818 (core Some(14)), 69999 (core Some(14)), 68033 (core Some(14)), 65865 (core Some(14)), 63725 (core Some(14)), 62889 (core Some(14)), 64473 (core Some(14)), 64326 (core Some(14)), 60809 (core Some(14)), 63026 (core Some(14)), 63044 (core Some(14)), 63095 (core Some(14)), 61389 (core Some(14)), 61084 (core Some(14)), 61666 (core Some(14)), 59957 (core Some(14)), 60697 (core Some(14)), 60769 (core Some(14)), 60321 (core Some(14)); 0 blocks run again
+exit 0
+== --compile --pattern \Ahttps?://(?:www\.)?([^/]+)/.*\Z --pattern ^https?://(?:www\.)?([^/]+)/.*$ --replacement \1
+Regex::with_options with the groups and Replacement::new as Tessera compiles them; the medians of 21 readings after one
+"\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z" by "\\1", taken, holding 19267 bytes:
+  compiling    570387 cycles and 2777499 instructions, the medians; cycles from 561833 to 673515
+  the readings, cycles: 918282 (core Some(16)) to warm up, then 673515 (core Some(16)), 625227 (core Some(16)), 606111 (core Some(16)), 598564 (core Some(16)), 592797 (core Some(16)), 577801 (core Some(16)), 577211 (core Some(16)), 574618 (core Some(16)), 568573 (core Some(16)), 569257 (core Some(16)), 567427 (core Some(16)), 570824 (core Some(16)), 566938 (core Some(16)), 567711 (core Some(16)), 566918 (core Some(16)), 569738 (core Some(16)), 596198 (core Some(16)), 570387 (core Some(16)), 566036 (core Some(16)), 561964 (core Some(16)), 561833 (core Some(16)); 0 blocks run again
+"^https?://(?:www\\.)?([^/]+)/.*$" by "\\1", taken, holding 19267 bytes:
+  compiling    561996 cycles and 2776611 instructions, the medians; cycles from 560425 to 570420
+  the readings, cycles: 569655 (core Some(16)) to warm up, then 564320 (core Some(16)), 563888 (core Some(16)), 562760 (core Some(16)), 560812 (core Some(16)), 561996 (core Some(16)), 562151 (core Some(16)), 561842 (core Some(16)), 561445 (core Some(16)), 561399 (core Some(16)), 561460 (core Some(16)), 561606 (core Some(16)), 570420 (core Some(16)), 563539 (core Some(16)), 562588 (core Some(16)), 561929 (core Some(16)), 562852 (core Some(16)), 560425 (core Some(16)), 561764 (core Some(16)), 564350 (core Some(16)), 560888 (core Some(16)), 570080 (core Some(16)); 0 blocks run again
+exit 0
+== --compile --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \Y --pattern a{0} --replacement 
+Regex::with_options with the groups and Replacement::new as Tessera compiles them, by the classes of C; the medians of 21 readings after one
+"\\Y" by "", the step's first try, with no class given, refused: a bound of a word whose characters are not given at byte 0 of the pattern:
+  compiling    519 cycles and 2133 instructions, the medians; cycles from 461 to 1004
+  the readings, cycles: 5763 (core Some(17)) to warm up, then 1004 (core Some(17)), 666 (core Some(17)), 627 (core Some(17)), 626 (core Some(17)), 604 (core Some(17)), 492 (core Some(17)), 523 (core Some(17)), 552 (core Some(17)), 552 (core Some(17)), 507 (core Some(17)), 548 (core Some(17)), 465 (core Some(17)), 519 (core Some(17)), 499 (core Some(17)), 461 (core Some(17)), 462 (core Some(17)), 466 (core Some(17)), 461 (core Some(17)), 520 (core Some(17)), 474 (core Some(17)), 465 (core Some(17)); 0 blocks run again
+"\\Y" by "", taken, holding 928 bytes:
+  compiling    47757 cycles and 280055 instructions, the medians; cycles from 46562 to 71538
+  the readings, cycles: 167125 (core Some(17)) to warm up, then 71538 (core Some(17)), 62767 (core Some(17)), 59867 (core Some(17)), 52151 (core Some(17)), 50370 (core Some(17)), 52172 (core Some(17)), 50513 (core Some(17)), 51159 (core Some(17)), 50376 (core Some(17)), 47255 (core Some(17)), 47391 (core Some(17)), 46660 (core Some(17)), 47757 (core Some(17)), 47148 (core Some(17)), 46840 (core Some(17)), 46929 (core Some(17)), 46562 (core Some(17)), 48998 (core Some(17)), 47389 (core Some(17)), 47673 (core Some(17)), 46714 (core Some(17)); 0 blocks run again
+"a{0}" by "", the step's first try, with no class given, taken, holding 252 bytes:
+  compiling    30263 cycles and 186671 instructions, the medians; cycles from 29351 to 33585
+  the readings, cycles: 45176 (core Some(17)) to warm up, then 33585 (core Some(17)), 31518 (core Some(17)), 31460 (core Some(17)), 30539 (core Some(17)), 30875 (core Some(17)), 30263 (core Some(17)), 30517 (core Some(17)), 30243 (core Some(17)), 30405 (core Some(17)), 29678 (core Some(17)), 30285 (core Some(17)), 30094 (core Some(17)), 29873 (core Some(17)), 29551 (core Some(17)), 30046 (core Some(17)), 31354 (core Some(17)), 30877 (core Some(17)), 30023 (core Some(17)), 29606 (core Some(17)), 29432 (core Some(17)), 29351 (core Some(17)); 0 blocks run again
+"a{0}" by "", taken, holding 252 bytes:
+  compiling    29591 cycles and 186463 instructions, the medians; cycles from 29290 to 30878
+  the readings, cycles: 32514 (core Some(17)) to warm up, then 29591 (core Some(17)), 29515 (core Some(17)), 29691 (core Some(17)), 29290 (core Some(17)), 29458 (core Some(17)), 30619 (core Some(17)), 29592 (core Some(17)), 30878 (core Some(17)), 29522 (core Some(17)), 30293 (core Some(17)), 29497 (core Some(17)), 29384 (core Some(17)), 29653 (core Some(17)), 29297 (core Some(17)), 29802 (core Some(17)), 29838 (core Some(17)), 29944 (core Some(17)), 29333 (core Some(17)), 29828 (core Some(17)), 29547 (core Some(17)), 29579 (core Some(17)); 0 blocks run again
+exit 0

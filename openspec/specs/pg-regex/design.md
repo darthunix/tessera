@@ -9,8 +9,13 @@ is in that set. In a pattern, `.` stands for any character, and a
 from m to n times. `|` separates **branches**, any of which may match.
 A **group** is a part of a pattern in parentheses that **captures**:
 the piece of the match it covers is reported, and a replacement can
-copy it; `(?:...)` groups without capturing. `^` and `$`, the
-**anchors**, tie the match to the start and the end of the string.
+copy it; `(?:...)` groups without capturing. A **constraint** matches
+no character: it looks at a place between two characters. `^` and `$`,
+the **anchors**, tie the match to the start and the end of the string,
+as `\A` and `\Z` do. The **bounds of a word** look at the characters
+beside the place: `\y` matches where one of them is a character of a
+word and the other is not, `\Y` where that is not so, `\m` and
+`[[:<:]]` at the start of a word, and `\M` and `[[:>:]]` at its end.
 
 PostgreSQL's `regexp_replace` finds the match of a pattern in a string,
 divides it among the pattern's groups, and writes a replacement in its
@@ -115,6 +120,15 @@ the group `b` in PostgreSQL and `bb` in Perl (see "PostgreSQL's tree").
   those classes; and a class of Unicode's size makes large automata, so
   the crate shrinks some of them and refuses the patterns that would
   take too long to build, by a measure, before any automaton.
+- **PostgreSQL's constraints, with no cost to the patterns without
+  them.** The crate reads the anchors anywhere and the bounds of a word
+  as the assertions of `regex-automata`, and gives each walk the bytes
+  beside its piece. The cost: those automata read a bound on bytes, so
+  where the collation's class of words may hold characters past ASCII
+  the crate gives up a string with a byte past ASCII where its search
+  would walk it, and its caller leaves that string to PostgreSQL; and
+  the search is kept twice, a copy for the patterns that hold a
+  constraint and one for the others, whose machine code stays as it was.
 - **A bound of the stack.** Compiling and every call take no more of
   the caller's stack than the crate documents, so that a caller whose
   process cannot catch an overflow can bound what it leaves below its
@@ -142,17 +156,24 @@ each part its piece of the match.
      v                                  and they give the starts
  PostgreSQL's tree of parts                  |
      |                                       v
-     v                                  the match: the leftmost
- the pattern's literals, and            start, the longest end
- the automata of regex-automata:             |
+     v                                  bounds of a word that may
+ the pattern's literals, and            read past ASCII: a string
+ the automata of regex-automata,        with a byte past it given up
+ a constraint as an assertion:               |
  the whole pattern, and the sides            v
- of each concatenation, with the        the division along the tree
- states from which every rest           (the left part's ends, the
- matches                                right part checked from the
-     |                                  last; walks that stop where
-     v                                  every rest matches)
- compiled pattern                            |
- (read-only, shared by threads)              v
+ of each concatenation, with the        the match: the leftmost
+ states from which every rest           start, the longest end, each
+ matches                                walk given the bytes beside
+     |                                  its piece
+     v                                       |
+ compiled pattern                            v
+ (read-only, shared by threads)         the division along the tree
+                                        (the left part's ends, the
+                                        right part checked from the
+                                        last; walks that stop where
+                                        every rest matches)
+                                             |
+                                             v
                                         bounds of the match and of
                                         each group, in bytes
                                              |
@@ -184,9 +205,10 @@ since the rest, `ex.com/a`, matches. The lower one gives the group the
 longest piece after which `/.*` matches the rest: `ex.com`. The
 replacement `\1` writes `ex.com`.
 
-The modules follow the picture: `parse.rs` reads the forms, folds a
-pattern read without regard to case by its caller's cases, reads its
-classes by its caller's ranges and measures it, `tree.rs`
+The modules follow the picture: `parse.rs` reads the forms and the
+constraints, folds a pattern read without regard to case by its
+caller's cases, reads its classes by its caller's ranges and measures
+it, `tree.rs`
 builds PostgreSQL's tree, `literals.rs` and `automata.rs` build what a
 call searches with, `search.rs` finds the match and divides it,
 `replace.rs` writes the replacement, and `lib.rs` is the API over them.
@@ -241,6 +263,42 @@ A match is seen a byte late in these automata. The state after a byte
 says whether a match ended before it, and the walk feeds the end of
 the input to see a match that ends at the end.
 
+**Assertions.** `regex-syntax` puts a constraint into an expression as
+an **assertion**, a `Look`: `Start` and `End`, of the whole input;
+`WordAscii`, a bound of a word, where one of the byte before and the
+byte after is a byte of a word, and `WordAsciiNegate`, no bound;
+`WordStartAscii`, no byte of a word before and one after, and
+`WordEndAscii`, its mirror. Its bytes of a word are `[0-9A-Za-z_]`,
+and a missing byte, before the input or after it, is none. A dense
+automaton takes them all, each in one of two ways:
+
+- **A look behind** is in the start state, which `regex-automata`
+  chooses by the byte before the walk, or by none at the input's start;
+  `Start` holds only with none. The start states differ only by the
+  looks the nondeterministic automaton reaches from its start before
+  any byte, so an automaton whose matches begin with no look has one
+  start state for every byte.
+- **A look ahead** is in the match seen a byte late: the state after
+  the byte past a piece says whether a match ended before that byte, as
+  `regex-automata`'s own search reads the byte past its span, and `End`
+  holds only on the end of the input.
+
+An automaton built reversed reverses each look, `Start` to `End` and
+the start of a word to its end, and its start state takes the byte
+after the piece. A look of a word splits the bytes into runs of bytes
+of a word and of other bytes, before the pattern's own classes, and
+marks the states a byte of a word enters, which can double the states.
+Over everyday patterns of bounds, as `\yphoto\y`, `\m[a-z]+\M` and
+`\y\w{1,20}\y`, no automaton grew past 1.5 times the states of its twin
+without them, and the memory about doubled where a bound splits the
+classes of bytes, as `\yphoto\y` from 8 classes to 16; beside `\w`,
+which splits there already, a bound adds no class. The bounds of a word
+beyond ASCII, `WordUnicode` and its kin, mean Unicode's `\w`, not a
+collation's, and a dense automaton takes them only where it quits on
+every byte past ASCII anywhere in the input. No setting takes a
+caller's characters of a word (see "The bounds of a word: read on
+ASCII, the rest given up").
+
 Refused:
 
 - The `regex` crate. Its groups follow Perl's rule, and its searches
@@ -286,20 +344,89 @@ is left out too:
   inside a bracket expression**, such as `[[.a.]]`, `[[=a=]]` and
   `[\n]`, and a `[` as a plain member of one: syntax the parser leaves
   out.
-- **Constraints** such as `\y`, which match no character but look at
-  the neighbours.
-- **`^` and `$` inside a pattern, flags other than `i`, embedded
-  options and directors.** Flags are the letters of `regexp_replace`'s
-  fourth argument that change how a pattern is compiled, such as `n` or
-  `x`. Options and directors, such as `***=` and `(?i)`, change how the
-  rest of the pattern is read. All of them are rare, and each is a rule
-  of its own. The flag `g` is no form of a pattern: it compiles
-  nothing, and its caller reads the matches one after another (see "The
-  matches of a string one after another"). The flag `i` is a reading of
-  the whole pattern, by the cases its caller gives (see "A pattern
-  without regard to case: the caller's cases").
-- **Anchors beside a `|` outside a group.** PostgreSQL splits a pattern
-  at `|` first, so `^a|b` is `^a` or `b`, and matches `b` in `/b`.
+- **Flags other than `i`, embedded options and directors.** Flags are
+  the letters of `regexp_replace`'s fourth argument that change how a
+  pattern is compiled, such as `n` or `x`. Options and directors, such
+  as `***=` and `(?i)`, change how the rest of the pattern is read. All
+  of them are rare, and each is a rule of its own. The flag `g` is no
+  form of a pattern: it compiles nothing, and its caller reads the
+  matches one after another (see "The matches of a string one after
+  another"). The flag `i` is a reading of the whole pattern, by the
+  cases its caller gives (see "A pattern without regard to case: the
+  caller's cases").
+- **The constraints that look ahead and behind**, as `(?=...)` and
+  `(?<!...)`, each of which holds a pattern of its own: `regex-syntax`
+  does not parse them, and `regex-automata` has no such assertion.
+
+**The constraints taken.** PostgreSQL makes a constraint into arcs of
+its automaton and no node of its tree (`parseqatom` in `regcomp.c`), so
+it is zero-width and changes no rule of preference. In an advanced
+expression `^` and `$` are anchors anywhere, also after `|` or `(`
+(`regc_lex.c`): PostgreSQL splits a pattern at `|` first, so `^a|b` is
+`^a` or `b`, and matches `b` in `/b`. `\A` and `\Z` are the start and
+the end of the string. The SQL functions compile a pattern with no
+flag `n` or `w`, under which `^` and `$` would also match beside a
+newline, so `^` is `\A` and `$` is `\Z`, as the crate reads them. Every
+reading takes, as the anchors read no fact of a collation:
+
+- `^`, `$`, `\A` and `\Z` anywhere a part may stand: beside a `|`
+  outside every group, as `^\s+|\s+$`; inside a group, as `(^|/)x` and
+  `x(,|$)`; alone and around nothing, as `^`, `$` and `^$`; one after
+  another, as `^^a`; and where they can never match, as `a^b`, which
+  matches nothing in both engines.
+- A quantified part that holds a constraint, where the forms take any
+  quantified group that does not capture, as `(?:^a)*` and `(?:\y)?`,
+  and `(^)+` read without its groups, which is `(?:^)+`. PostgreSQL
+  takes them, its own regression output among the proofs: `'a' ~
+  '($|^)*'` and `'a' ~ '(^)+^'` are true. They need checks, not code:
+  `regex-syntax` repeats at most once a part that matches the empty
+  piece alone, as `(?:\y)*`, which is the same language, and the tree
+  holds them in a plain part.
+
+And `Regex::with_options` takes the bounds of a word `\y`, `\Y`, `\m`,
+`\M`, and `[[:<:]]` and `[[:>:]]` as a whole bracket expression of
+seven characters, where the class `alnum` its `Classes` give, whole or
+over ASCII alone, holds among the characters of ASCII the letters and
+digits and no other (see "The bounds of a word: read on ASCII, the rest
+given up").
+
+It refuses, so that the caller leaves the pattern to PostgreSQL:
+
+- a quantifier right after a constraint, as `^*`, `\y+` and `$?`,
+  which PostgreSQL rejects as "quantifier operand invalid";
+- `(^)+` with its groups, a quantified group that captures, which the
+  crate's tree cannot divide, as for any such group;
+- `[[:<:]]` inside a larger bracket expression, as `[[:<:]a]`, an
+  unknown class to PostgreSQL; and a constraint's escape inside a
+  bracket expression, as `[\A]` or `[\y]`, which PostgreSQL rejects
+  too, as a bracket expression takes the escapes of a character and of
+  a class alone;
+- `\b`, a backspace to PostgreSQL, and `\B`, a backslash, as escapes
+  the forms leave out; and `\z`, an error to PostgreSQL;
+- a bound of a word compiled with no `alnum` given, as by `Regex::new`
+  and `Regex::new_without_groups`, or with an `alnum` whose characters
+  of ASCII are not the letters and digits.
+
+Each refusal is a form, at the byte of its form: the quantifier for
+the first, and the `\` or the `[` of a bound for the last.
+
+Refused, as ways to take the anchors:
+
+- **Every anchor as an assertion, the flags dropped** (see "The
+  match"). The comparison of the literals at the string's start, the
+  search with no walk for the start, the one match of `^` and the walk
+  back from the end with no tail would go, and the automata of every
+  anchored pattern taken before would change; query 29's key is one.
+- **The flags derived from the expression's properties**, as
+  `look_set_prefix` of `regex-syntax` says a pattern is anchored. It
+  would also tie `^a|^b` and `(^a)`, but strip an assertion out of an
+  expression the parser built, where the flags come from the parsed
+  pattern; no query asks `^a|^b`.
+- **An engine of constraints of the crate's own**, as a pattern split
+  at a `|` on top into branches, each with its flags, searched apart.
+  It takes `^\s+|\s+$` alone, not `(^|/)x` or `x(,|$)`, and the
+  leftmost and longest of several searches is a rule of its own to
+  keep.
 
 ## Limits
 
@@ -470,8 +597,16 @@ takes (`parse`, `parsebranch` and `parseqatom` in `regcomp.c`):
 PostgreSQL also keeps a plain node for a `^` with nothing else before
 the first group, and for a `$` with nothing else after the last. Each
 matches only the empty piece and takes it in every division. So the
-crate, which takes the anchors apart, drops both and divides every
-match the same.
+crate, which takes those anchors apart as flags (see "The match"),
+drops both and divides every match the same.
+
+A constraint elsewhere, as `\y` before a group or `^` after a `|`, is a
+part of its branch like any other: PostgreSQL's `parseqatom` puts it in
+the plain run of its branch, and the crate keeps it there, a leaf of
+zero width. It captures nothing and matches only the empty piece, so the
+rules of division and of preference do not change for it:
+`regexp_match('ab', '(^|a)(b?)')` is `{a,b}`, the longest match from 0,
+and `substring('xab' FROM '(a|^)b')` is `a`.
 
 The shape matters, because the division depends on where the
 concatenations are. On `abb`, `^a?(?:ab)?(b*)$` is a concatenation of
@@ -535,6 +670,13 @@ the start refuses such a string as soon. With `$` and no `^`, no literal
 is used: the walk from the end, which comes first, mostly stops in a
 byte or two, less than a scan.
 
+A constraint holds no character, and `regex-syntax` reads an
+assertion as the empty literal, so the literals pass through it:
+`\yphoto\y` begins with `photo`, and `(^|/)x` with `x` or `/x`. A run
+every match holds passes through a constraint too. Each literal so
+found is held by every match, whatever the characters beside it, and
+the walk from a possible start reads the constraint by its neighbours.
+
 A literal search is used only where `regex-automata` calls it fast. A
 set of many short literals, such as the ten digits, is not.
 
@@ -568,6 +710,142 @@ uses the pattern tied to the end, and the second is not made. With
 both, the match, if any, is the whole string. Then the division of the
 concatenation on top of the tree says whether the string matches, or,
 without one, a forward walk of the pattern.
+
+**The flags of an anchored pattern.** "With `^`" and "with `$`" above
+mean two flags of the parsed pattern, `start` and `end`. The parser
+reads every anchor as a node of a constraint. Then it takes the first
+part of a concatenation on top of the pattern for the flag `start`,
+where that part is the start of the string and what is left is not
+empty, and then the last part for the flag `end`, where it is the end
+of the string and what is left is not empty. So the flags stand where
+a `^` or `\A` first and a `$` or `\Z` last stand with no `|` outside a
+group, around a pattern that is not empty, and such a pattern builds
+automata with no assertion in them; `\Aabc\Z` is `^abc$`. Every other
+anchor stays a node, in the automata an assertion. A pattern with a
+flag may still hold such nodes, and keeps the fast paths of its flag:
+`^^a` is `start` and a node `^` before `a`; `a$$` a node `$` after `a`,
+then `end`; `(^|/)x$` a group of a node `^` or `/`, then `x`, then
+`end`; and `^$`, by the order above, `start` and a node `$`, as `end`
+would leave nothing. Each fast path stays right with nodes inside, as
+the walk from 0 starts with no byte before it, and the walk back from
+the end with none after it. `^a|b` keeps no flag, a node `^` in its
+first branch, and `(^a)` none, its top a group. The model reads the
+flags from the parsed pattern it shares with the crate, so a wrong
+flag would be wrong in both: PostgreSQL's answers in the corpus are the
+checks of the flags.
+
+**Each walk given the bytes beside its piece.** PostgreSQL's walk over
+a piece starts with the character before the piece, or the start of
+the string, and reads one character past a piece that ends inside the
+string (`longest` in `rege_dfa.c`). So every constraint of a part, in
+the search and in every division, sees its true neighbours. The
+crate's walks receive the whole string and the bounds of their piece,
+so each can do the same. A walker learns, when it is built, whether it
+looks behind and whether it looks ahead, each by a test that is exact
+or wider, never narrower, as a walker taken for one that looks at
+nothing feeds the end of the input where the byte beside it decides:
+
+- **Behind**: it asks its automaton for the start states of no byte, of
+  a byte of a word and of another byte, the three its assertions can
+  tell apart, and looks behind where they differ. That is exact:
+  `regex-automata` builds them apart by the looks reached before any
+  byte, the looks behind an empty part among them, as `^` in `x*^a`,
+  and gives equal states one id. So `photo\y` and `x(,|$)`, whose
+  matches begin with no look, keep one start state.
+- **Ahead**: it looks ahead where its expression holds `End` or a bound
+  anywhere, as `regex-syntax` reports an expression's looks; a walker
+  read backward, where it holds `Start` or a bound, as its automaton
+  reverses them. That is wider than exact, and safe: where no look is
+  pending at the end of a piece, the byte after it gives the match the
+  end of the input gives.
+
+A walk over a piece from `begin` to `end`, where its walker looks
+behind, starts in the start state of the byte before `begin`, or of
+none at the string's start: one of the three states the walker keeps,
+chosen by a test of the byte, with no call. Where it looks ahead and
+`end` lies inside the string, it ends by the state after the byte at
+`end`, a match there being one that ends at `end`; at the string's end
+it ends by the end of the input. That is the walk's one step at its
+end, as the end of the input is. A walk backward is the mirror. A
+walker that looks at no neighbour keeps one start state and the end of
+the input.
+
+So every walk sees the bytes beside its piece: the walk back to the
+leftmost start, whose end at the place of a search reads the byte
+before that place; the walks from the possible starts of the literals;
+the walk to the last end and the check of a match tied by both flags;
+and the walks of each division, the third automata among them. A
+constraint that a part which may be empty precedes or follows meets
+its true neighbours too: `regexp_match('abx', '(ab\yc?|a)(b*)')` is
+`{a,b}`, as the first branch's bound reads the `x` after `ab`, so the
+left side's longest piece is `a`.
+
+**A copy of the search for a pattern that holds a constraint.** The
+tests of what a walker looks at cost a pattern without a constraint a
+few instructions a walk, and a load from the stack in the loop of a
+division's walk within a count; over the patterns of a caller's
+queries they took up to 2.7 per cent more instructions. So the search
+is generic over whether its pattern holds a constraint, from a call
+down to each walk. The engine notes, when it is built, whether its
+expression holds an assertion, and each call chooses once, before
+anything else it does: `find_batch`, `find_batch_from` and
+`Matches::next_match` test the note, and the search of a pattern that
+holds a constraint is a call out of line, on a path marked cold. The
+walks of the other copy test no field of the walker: they start in its
+first start state and end on the end of the input, as they did before
+the crate took constraints. The walker keeps three start states, so
+that the compiler lays them after the automaton and the first lies
+where the one start state lay. Read in the machine code, every function
+of the copy for a pattern without a constraint is the one it was,
+instruction for instruction; what the choice adds is a test of the note
+at the start of each call.
+
+**The starts at a bound of characters.** The walk back for the
+leftmost start marks every place where a match starts, and an empty
+match seen inside a character means one at 0 too, further left (see
+above). With constraints that no longer holds: `\Y` alone of the forms
+can match inside a character, as between two bytes of `é` neither is a
+byte of a word, while PostgreSQL's places are characters. So for a
+pattern that holds `\Y`, the walk back takes a start only where the
+byte there begins a character, or at the string's end, in the search
+of the first match and in the marks of every match; the other patterns
+keep every place. A start inside a character can only be of an empty
+match, as every other part reads whole characters, and the divisions
+take a place among the ends of their left side, which lie at bounds of
+characters.
+
+Refused:
+
+- **The start state asked of `regex-automata` at each walk**: a call, a
+  classification and a check of an error a walk, where the walker can
+  keep the three states.
+- **The next byte fed at the end of every walk**, also of a walker that
+  looks at nothing: a load and a branch a walk for every pattern, for
+  an answer the end of the input already gives.
+- **The looks a match can end with, as `regex-syntax` counts them**
+  (`look_set_suffix_any`), for the test ahead. It stops at the first
+  part from the end whose longest match is not empty, also where that
+  part can match the empty piece, so it misses `\y` in `a\yb?`, `$` in
+  `x$a*` and `\y` in `x*\y\w+` read backward; a walker would then take
+  `ab\y` over the piece of `ab` in `abx`, whose `x` denies the bound.
+  And **the exact test over the built automaton**, a state whose match
+  after some byte differs from its match at the end of the input: more
+  code for what the wider test costs, a load and a branch at the end of
+  a walk of a pattern with a constraint.
+- **A tail of any characters in place of any bytes** for the walk back
+  of a pattern with `\Y`: more classes of bytes in that automaton, where
+  one test of a byte at a mark does.
+- **The tests in every walk, with no copy of the search.** Three shapes
+  were read in the machine code before the last: the tests as first
+  written put two loads from the stack in the loop of a division's walk
+  within a count and 6 or 7 instructions before a walk; the code of the
+  neighbours out of line changed the form of every loop over the bytes;
+  and the start state chosen by an index returned out of line kept that
+  change. The last, the step at the end inline, left every loop over
+  the bytes as it was but the division's walk within a count, one load
+  more, and still passed, in the counts above, the threshold they were
+  judged by, at most 2 per cent more instructions than the code before;
+  so the copy came.
 
 ## The division
 
@@ -652,6 +930,15 @@ walked as `regex-syntax`'s runs of UTF-8 bytes, a class of bytes at a
 time. This is done once, when the automaton is built, and the tests
 hold its time to a small part of the building. The set is a bit a
 state, from the pattern's memory.
+
+A walker that looks ahead (see "The match") adds a third condition: the
+state after the first byte of every character is a state of match, so
+that a match ends there whatever character follows, also at the end of
+a piece inside the string, where the walk reads the byte after the
+piece. Without a look ahead the third condition follows from the first,
+so the settled states of a pattern without a constraint do not change.
+The states searched are those reached from every start state the
+walker keeps.
 
 A match is seen a byte late, so a walk that meets a state of match
 asks whether the state before was settled, and stops there. That costs
@@ -1168,6 +1455,156 @@ Refused:
   under a limit of 3 790, which refuses `^(\w+)\s+(\w+)\s+(\w+)`,
   with its groups and as a filter, and the e-mail as a filter.
 
+## The bounds of a word: read on ASCII, the rest given up
+
+PostgreSQL's characters of a word are the class `alnum` of the call's
+collation and `_` (`wordchrs` in `regcomp.c`). Under the C character
+type `alnum` is the letters and digits of ASCII; under the builtin
+provider, ICU and libc for a language it holds letters and digits past
+ASCII too. Without regard to case the class does not change. The start
+and the end of the string count as no character of a word, so `\y`
+never matches the empty string, and `\Y` does.
+
+The automata of `regex-automata` know only bytes of a word, ASCII's
+(see "Automata of regex-automata"). A bound read on bytes is therefore
+the bound PostgreSQL reads on characters where every character beside
+it is of ASCII, and under a collation whose words hold no character
+past ASCII: there every byte of a character past ASCII is no byte of a
+word, as such a character is no character of a word, so the bytes
+agree with the characters, but for `\Y` inside a character (see "The
+match"). Under another collation, a bound beside a character past ASCII
+could be read wrong. So the crate takes the bounds under every
+collation, and gives up the strings it cannot read exactly, which its
+caller leaves to PostgreSQL.
+
+```
+ a string, under a pattern whose bounds read words past ASCII
+   │
+   ├─ the steps that read no bound: a count to a start, the
+   │  comparison at the start, the held literal, the literals a
+   │  match begins with ──────────► no match, PostgreSQL's answer
+   │
+   ├─ a check of its bytes, up to the first byte past ASCII
+   │     a byte past ASCII ──────► given up: CallError::GaveUp,
+   │                                and the caller asks PostgreSQL
+   │
+   └─ ASCII alone: the walks, every bound between characters of
+      ASCII, read exactly
+```
+
+**The test of `alnum`.** The crate learns `alnum` from the `Classes`
+its caller gives: whole, as for `\w`, or over ASCII alone, by
+[`Classes::with_ascii`](../../../crates/pg-regex/src/lib.rs). It takes
+a bound only where the class agrees on ASCII with PostgreSQL's words,
+and refuses it otherwise, so that the caller leaves the pattern to
+PostgreSQL; every provider's `alnum` agrees with ASCII's on ASCII, so
+the refusal is for a collation no known core has. A class given over
+ASCII alone serves the bounds alone, and is never read as a whole
+class. [`Regex::with_options`](../../../crates/pg-regex/src/lib.rs)
+states the test and the forms it refuses. A caller that knows `alnum`
+only over ASCII, as one that spares the test of every character of
+Unicode for a bound, gives it so.
+
+**Which strings are given up.** Where `alnum` holds or may hold
+characters past ASCII, one rule decides: a string that holds a byte
+past ASCII is given up where its search would walk it. The check of its
+bytes stands just before the first walk of an automaton over the
+string, the first step that can read a bound. It stands there, not
+before every step, because the steps before it read no bound: the
+count of the characters to a start, and the searches of the literals
+every match needs (see "Literals before the automata"). Each answers
+"no match" exactly under any class of words, as a constraint is the
+empty literal to `regex-syntax`, so each literal they search is held by
+every match whatever the characters of a word. So a filter by
+`\yphoto\y` over a column in another script gives up only the strings
+that hold `photo`, and the walks need no change of their own: every
+bound they read has neighbours of ASCII, and the automata of a bound
+are the same under every collation. Not every step is made for every
+string, as a batch drops the check of the held literal and a pattern
+tied to the end alone searches no literal, so which strings with such a
+byte are answered before a walk is not fixed by the string alone, and
+the crate does not promise it.
+[`Regex::find_batch`](../../../crates/pg-regex/src/lib.rs) states the
+steps and what is promised, under "The strings given up".
+
+The cost: a string with a character past ASCII far from any bound that
+holds the literals is given up too, as `фото photo` is for
+`\yphoto\y`, and so is every such string of a pattern with no literal
+the crate searches, as `\y[0-9]+\y`; and the check of each string's
+bytes, a unit of the budget of a call (see "The budget of a call").
+
+**An answer given up.** A string given up is a state of its answer,
+not a mask of the call: its slot holds an answer given up, which
+[`Captures::matched`](../../../crates/pg-regex/src/search.rs) gives as
+the error `CallError::GaveUp`, not as a `bool`, so that no caller can
+read it as no match. The calls of every match give the same error, as
+for a string past its own budget: a caller does the same for both
+reasons and leaves the string to PostgreSQL, so one error serves both.
+An answer given up is told by its first span, so `Captures` keeps its
+size. `matched`,
+[`Captures::get`](../../../crates/pg-regex/src/search.rs),
+[`Replacement::length`](../../../crates/pg-regex/src/replace.rs) and
+[`Replacement::write`](../../../crates/pg-regex/src/replace.rs) state
+what each does with such an answer.
+
+**The rule "PostgreSQL's answer or a refusal"** keeps its words: no
+pattern the crate takes has a match or a group other than PostgreSQL's,
+as an answer given up is an error to every caller of `matched`, which
+must handle it as it handles a string past its own budget. A caller
+that reads `Captures::get` alone, against its documentation, meets the
+debug assertion in its tests.
+
+**What a compiled pattern keeps.** The automata of a bound read
+ASCII's bytes of a word. Of `alnum`, a compiled pattern keeps one bit,
+whether its bounds read words it cannot see past ASCII, which is its
+rule of strings given up; not the ranges, their class or the collation.
+
+Refused:
+
+- **The bounds under the C character type alone.** Every row of a
+  pattern with a bound under `pg_c_utf8`, ICU and libc for a language
+  would stay PostgreSQL's, also the strings of ASCII alone.
+- **Every collation read exactly**, by an automaton of the crate's own
+  that removes each bound into the classes beside it, as PostgreSQL's
+  compiler does (`pullback` and `pushfwd` of `regc_nfa.c`): automata of
+  the crate's own in place of `regex-automata`'s for every pattern with
+  a bound, far more work than the strings it would keep.
+- **The same check before any step**, a simpler rule: it gives up the
+  strings a literal would answer, so a selective filter over a column
+  in another script would give every string up, most of them strings
+  without the word.
+- **The walkers quit on a byte past ASCII**, as `regex-automata`'s quit
+  bytes do for its bound of Unicode. A string would be given up only
+  where a walk reads such a byte, but the walk back for the leftmost
+  start reads the whole string, so a pattern with no literal would give
+  up the same strings; and every walk would take a quit state as a
+  string given up, the settled states would meet moves that quit, a
+  start state could not be had for a byte past ASCII before a piece,
+  and a pattern with a character past ASCII beside a bound, as `é\y`,
+  would quit on its own match.
+- **The check of the held literal made again before a string is given
+  up**, which would fix which strings are given up: a scan of each
+  string bound for PostgreSQL and a branch in the search's path, for
+  strings PostgreSQL answers right anyway.
+- **A state of the answer**, `matched` a `bool` false for an answer
+  given up: a caller that reads `matched` alone would take a string
+  PostgreSQL matches for one without a match. **The batch stopped at a
+  string given up**, as at a budget spent: an error that carries a
+  place, the batch's work before the first walk done again in each
+  call, and a loop in each caller where a column in another script
+  gives most strings up. **A mask of the strings given up, an argument
+  of `find_batch`**: a mask is a caller's shape, not the crate's. **A
+  call of its own** for the patterns that give strings up, which every
+  caller would have to choose; and **a kind of `CallError` apart from
+  `GaveUp`**, for a difference no caller acts on.
+- **A class of every character past ASCII added to ASCII's `alnum`**,
+  given whole, in place of a class over ASCII alone: the crate would
+  give up the same strings, but read a class that is not the
+  collation's as one, so a caller's fault, a `\w` it did not see, would
+  read the class wrong with no check to see it. **A flag of `Options`,
+  "words past ASCII"**, beside a class over ASCII given whole: the same
+  unseen fault.
+
 ## The replacement
 
 A replacement is parsed once, beside its pattern, into runs of
@@ -1232,7 +1669,12 @@ the matches after the first the same way. PostgreSQL's loop
 (`replace_text_regexp` in `varlena.c`) searches from a place, takes the
 leftmost match at or after it and the longest there, and searches again
 from the match's end, one character further after an empty match. A
-search from a place still ties `^` to the string's start.
+search from a place still ties `^` to the string's start, and a bound
+reads the character before the place: every match of `\yab` replaced in
+`abab` is the first alone, `Xab`, as the second search reads the `b`
+before its place. And an empty match right after a match that is not
+empty is a match, as `$` after the last `,` of `a,b,`:
+`regexp_replace('a,b,', '(,|$)', ';', 'g')` is `a;b;;`.
 
 [`Regex::matches`](../../../crates/pg-regex/src/lib.rs) sets a string's
 search up, and `Matches::next_match` gives its next match with its
@@ -1449,7 +1891,15 @@ characters before a start; a scan of the literals, or a check of a held
 literal or of the common start; a walk; the clearing of a division's
 words or of the marks, and a look down or up them; the step of a string
 or of a match a replacement replaces, and of each part; and the sizing,
-the copy or the giving of one piece of a replaced string.
+the copy or the giving of one piece of a replaced string. A walk with a
+constraint is a walk: a step a byte, and one at its end, whether that
+end reads the byte after its piece or the end of the input; the choice
+of a start state is no step, and the test of a byte at a mark of a
+start, for a pattern with `\Y`, is part of its walk. For a pattern that
+gives strings up past ASCII, the check of a string's bytes is a unit
+too, a step a byte up to the first byte past ASCII, made once a string
+before its first walk: at most one more step than the string has
+bytes, as for any unit.
 
 The call checks the budget before each unit and charges the unit's
 steps after it, what the unit did, not what it might have done: `^ab`
@@ -1472,9 +1922,10 @@ instructions a row of a match with two groups. Where what is left
 covers the most steps the units can take, known before they start, no
 unit could find the budget spent, so the call checks once before them
 and charges each unit as before: `find_batch` before a batch of strings
-of at most 4 KiB whose bound of work, which their lengths give, the
+of at most 4 KiB whose bound of work, which their lengths give, grown
+by a step a byte for a pattern that gives strings up past ASCII, the
 budget covers, and `find_batch_from` before one whose bound, grown by a
-step a byte for the count of the characters, the budget covers;
+step a byte for the count of the characters too, the budget covers;
 `length` before a string, whose most steps it knows before it visits a
 part, so that a string not covered is sized once, its units checked;
 and `write` before the call, its most steps a step a string and a part
@@ -1548,8 +1999,11 @@ answer; the [`CallError`](../../../crates/pg-regex/src/search.rs) it
 returns says which room was short. A write given a length other than
 its sizing's may write a part of its answer before its error, never
 past the buffer. The error says too that the call's budget ran out,
-`BudgetSpent`, or that a string passed its own budget, `GaveUp`; the
-enumeration is not exhaustive, so a later error is no break of the API.
+`BudgetSpent`, or that a string was given up, `GaveUp`: past its own
+budget, or, for a pattern whose bounds of a word read words past ASCII,
+for a byte past ASCII its search would walk (see "The bounds of a word:
+read on ASCII, the rest given up"). The enumeration is not exhaustive,
+so a later error is no break of the API.
 
 ## Tests against PostgreSQL
 
@@ -1571,10 +2025,10 @@ right by definition.
      the groups after it parses, so its verdict holds for both readings.
      Each way to compile must refuse each one rejected, take each one
      of the forms by its reading, and take no other. The tokens hold
-     the class escape `\d` and the class name `[[:alpha:]]` too, and
-     each pattern of both worlds is compiled twice, with no class given
-     and with the classes of `C`, the recognizer told which reading it
-     judges;
+     the class escape `\d`, the class name `[[:alpha:]]` and the bound
+     `\y` too, and each pattern of both worlds is compiled twice, with
+     no class given and with the classes of `C`, the recognizer told
+     which reading it judges;
    - the world of answers. A generator of the tool makes it, written
      beside the recognizer and apart from the crate's parser. Its base
      is every pattern of one to three parts with every shape of up to
@@ -1612,8 +2066,19 @@ right by definition.
      `<\1>` from the starts 1 and 2. The crate's matches, the first
      match of a batch from each start, and the strings of
      `replace_every` are compared with it;
+   - the **world of constraints**, under `C`: patterns of one or two
+     parts among `a`, a space, `.`, `a*`, the four anchors and the six
+     bounds, the bounds read with the classes of `C`, with a group that
+     captures around a part or none; of three parts of `a`, a space,
+     `a*` and `^` and `$`, or `\y` and `\Y`; a constraint beside a `|`
+     outside every group and inside one; and quantified groups that hold
+     a constraint and capture nothing. Over every string of up to three
+     characters of `a`, a space and `é`, a character of a word, one of
+     none and one past ASCII, it holds the match and its groups, every
+     match from the first and the second character, and every match
+     replaced by `[\&]`;
    - a list written by hand. It holds patterns that must be refused,
-     such as `^a|b`, and patterns that must be taken, with strings
+     such as `^*`, and patterns that must be taken, with strings
      chosen for each. Among them are query 29's pattern over addresses,
      three groups and more side by side and nested, counts near the
      limit, the edges of brackets, divisions past their budget, and
@@ -1640,8 +2105,22 @@ right by definition.
      `[[:upper:]]` and `[[:lower:]]` without regard to case, and the
      edges of a bracket expression with a class, as `[^\d]`, `[]\d]`,
      `[-\w]`, `[\s-]` and `[^[:alpha:]-]`; and patterns with classes it
-     refuses, as `[[:foo:]]`, `[[:<:]]`, `[[.a.]]`, `[[=a=]]`, `[\w-z]`
-     and `[a-\d]`;
+     refuses, as `[[:foo:]]`, `[[:<:]a]`, `[[.a.]]`, `[[=a=]]`, `[\w-z]`
+     and `[a-\d]`. With constraints it holds the trim `^\s+|\s+$` over
+     padded strings, `(^|/)x`, `x(,|$)`, `^$`, `^` and `$` alone with
+     every match replaced, `^^a`, `a$$`, `\A` and `\Z` beside `^` and
+     `$`, `^a|b` from a start past the first character, `\yword\y` over
+     a word alone, at the start and the end of a sentence, inside a
+     longer word and beside `_`, a digit and `é`, `\m\w+\M`, `[[:<:]]a`,
+     `\Y` beside `é`, every match of `\yab` from the first and the
+     second character, constraints that a part which may be empty
+     precedes or follows, as `x*\y\w+` from the third character and
+     `(ab\yc?|a)(b*)` over `abx`, and the refusals of a constraint, as
+     `^*`, `[\A]`, `[\y]` and `(^)+` with its groups; and under
+     `pg_c_utf8`, `pg_unicode_fast` and `und-x-icu`, `\y\w+\y`,
+     `[[:<:]]` and `[[:>:]]` over strings of ASCII and with characters
+     past ASCII, with the literal and without it, where an answer given
+     up is taken for a string with a byte past ASCII;
    - three **worlds of case**, under three collations whose cases do
      not depend on the machine: `C`, `pg_c_utf8` and ICU's `und-x-icu`,
      a file each. Each world's patterns are of the atoms `a`, `A`, `é`,
@@ -1736,31 +2215,41 @@ right by definition.
    of the worlds of case, by cases derived by the probe among the
    characters it compares. It draws classes among the atoms of half its
    patterns, by classes derived by the probe among the characters it
-   compares. Before its draws it writes the complete classes of `C`,
-   `pg_c_utf8` and `pg_unicode_fast`, of `und-x-icu` where the server
-   has ICU, and of a collation of libc it is given (see "The tool"),
-   and checks those of the corpus's four collations, among the
-   characters of the worlds of classes, against the classes the corpus
-   derives. It compiles the patterns of the gate (see 5. below) by the
-   classes of each collation but `C`: under the three the gate pins, it
-   fails where a pattern is taken or refused otherwise than pinned while
-   the server's classes are those of the gate's files, and where the
-   classes differ from the files' under the files' version of Unicode;
-   under another version it reports, as it reports the outcome under a
-   collation of libc, and a run of CI shows each report as a warning.
-   It runs in CI on PostgreSQL 18, 19 and master, under the C locale.
-   Every night it runs on that night's master with larger bounds, then
-   with CI's bounds in databases of collations other than `C`: ICU's
-   `en-US` and, by `--libc-locale`, libc's `en_US.UTF-8` and
+   compares. It
+   draws constraints under the C locale as parts of their own, never
+   followed by a quantifier, a group that holds one quantified only
+   where it captures nothing, so that it draws no form the crate
+   refuses for them. It compiles a pattern with a bound by the classes
+   it derives under each collation, and judges it by the `alnum` it
+   derived, not by the collation's name: where that class's characters
+   of ASCII are the letters and digits, the crate's answers are
+   compared for every string of ASCII alone, and a string with a
+   character past ASCII is either given up, and counted, or answered
+   and compared; where they are not, the crate must refuse the
+   pattern; else the run fails. Before its draws it writes the complete
+   classes of `C`, `pg_c_utf8` and `pg_unicode_fast`, of `und-x-icu`
+   where the server has ICU, and of a collation of libc it is given (see
+   "The tool"), and checks those of the corpus's four collations, among
+   the characters of the worlds of classes, against the classes the
+   corpus derives. It compiles the patterns of the gate (see 5. below)
+   by the classes of each collation but `C`: under the three the gate
+   pins, it fails where a pattern is taken or refused otherwise than
+   pinned while the server's classes are those of the gate's files, and
+   where the classes differ from the files' under the files' version of
+   Unicode; under another version it reports, as it reports the outcome
+   under a collation of libc, and a run of CI shows each report as a
+   warning. It runs in CI on PostgreSQL 18, 19 and master, under the C
+   locale. Every night it runs on that night's master with larger
+   bounds, then with CI's bounds in databases of collations other than
+   `C`: ICU's `en-US` and, by `--libc-locale`, libc's `en_US.UTF-8` and
    `tr_TR.UTF-8`, which the night's job makes. There a pattern that
    reads neither cases nor classes answers as under `C`, and the others
    follow each collation's cases and classes; the data of these
    collations differ between machines, so they are not kept in the
-   corpus. Where `GITHUB_ACTIONS` is set, a locale missing fails the
-   run rather than skip it. A drawn pattern that
-   the crate takes and PostgreSQL finds too complex is counted, not
-   failed; a pattern at a limit, or one of the list that must be taken,
-   must compile in both.
+   corpus. Where `GITHUB_ACTIONS` is set, a locale missing fails the run
+   rather than skip it. A drawn pattern that the crate takes and
+   PostgreSQL finds too complex is counted, not failed; a pattern at a
+   limit, or one of the list that must be taken, must compile in both.
 3. **The model.** It is a reference in the tests, written apart from
    the crate's tree, automata and division. It builds PostgreSQL's tree
    from the parsed pattern by code of its own. It decides whether a
@@ -1782,6 +2271,20 @@ right by definition.
    `i`, over strings with capitals; and patterns with classes, both
    ways, with regard to case and without it, by the classes of `C` and
    by classes drawn as ranges over the characters of the drawn strings.
+   The model reads a constraint as the empty piece at each boundary of
+   characters where it holds in the whole string, a character of a word
+   being an ASCII letter, a digit or `_`; its places are boundaries of
+   characters, so it never matches inside one. It gives up no string,
+   so the tests judge a string with a byte past ASCII, by classes of
+   words past ASCII, by the rule of the strings given up alone: given
+   up, or answered with no match; every string of ASCII alone is
+   compared with the model. The property tests draw anchors and bounds
+   as parts of their own, never quantified, in groups that may be,
+   both ways, with regard to case and without it, for the first match,
+   the first match from a start and every match, over strings of ASCII
+   letters, digits, `_`, spaces and characters of two to four bytes, by
+   the classes of `C`, by drawn classes whose `alnum` holds characters
+   past ASCII and by an `alnum` given over ASCII alone.
    It is compiled for
    the unit tests and under the feature `model`, off by default and
    outside the public API, which the fuzz target turns on. The mutants
@@ -1796,7 +2299,13 @@ right by definition.
    match from a drawn start and replaces every match in the two calls a
    caller makes, checks the first match from the start against the
    first of every match, and compares them with the model over short
-   strings of valid UTF-8.
+   strings of valid UTF-8. Where drawn classes hold characters past
+   ASCII, a string given up is no fault where it holds a byte past
+   ASCII, and a fault otherwise, and an answered string with such a
+   byte must have no match. A pattern read by drawn classes is taken
+   and refused as by the classes of `C`, but for the bounds of memory
+   and for a bound refused by a drawn `alnum` whose characters of ASCII
+   are not the letters and digits.
 5. **The gate.** A test of the crate, `the_classes_of_unicode` of
    `crates/pg-regex/src/tests.rs`, compiles in a build that optimizes,
    with their groups and as filters, the patterns of "The automata of a
@@ -1809,7 +2318,16 @@ right by definition.
    compilings a case, it is the calibration of the measure. The pins
    hold for the classes they were set with: under another version of
    Unicode a pattern near a bound may move, which the live comparison
-   reports without failing.
+   reports without failing. An assertion beside a class of Unicode's
+   size may make larger automata, so the gate holds patterns with
+   anchors inside, as `(?:^|\s)(\w+)`, `^\s+|\s+$` and `(^|/)(\w+)/`,
+   and bounds beside `\w`, as `\y\w+\y` and `\y\w{1,20}\y`, with those
+   near the limits, `(?:^|x)\w{1,4}` and `\y\w{1,4}` and their twins of
+   five. Timed, no case with a constraint passed 90 ms: the slowest
+   anchor, `(?:^|x)\w{1,4}`, took 82.5 to 82.9 ms, and the slowest
+   bound, `\y\w{1,4}`, 79.3 ms, both under `pg_c_utf8`. A bound alone
+   reads the bytes of a word of ASCII, so its automata are the same
+   under every collation.
 
 ## The tool
 
@@ -1875,8 +2393,15 @@ batch of 64 strings, and each pass, a budget of the crate's steps, and
 calls again as a caller in a database would: from the first string a
 call did not finish, and a string that a whole budget does not finish
 alone given up. Every count says how many strings were given up and
-how many calls a batch took. `--copy` counts the zeroing of a buffer
-allocated anew and the copy of as many bytes into it, with their times.
+how many calls a batch took: by the first match, those given up past
+ASCII, as a first match never passes its string's own budget; by every
+match, those past their own budget or past ASCII together, as the one
+error tells them no further. The first match packs the answers it keeps
+before it sizes them, as Tessera's entry points do. With `--classes`, a
+pattern whose bounds alone read `alnum` gets that class over ASCII
+alone, by `Classes::with_ascii`, as Tessera gives it. `--copy` counts
+the zeroing of a buffer allocated anew and the copy of as many bytes
+into it, with their times.
 
 The tool counted the match and the replacement by `\1` of batches of 64
 strings, over a million values of `Referer` on an Apple M5 Pro, the
@@ -1935,6 +2460,27 @@ some 25 ms at 4.5 GHz, the piece under `und-x-icu`, and the piece
 under `pg_unicode_fast` held the most memory, 1 517 743 bytes; under
 `C` at most 0.60 million cycles.
 
+With constraints the same tool counted, over 200 000 strings of each
+of the columns of a caller's cases, each pattern by the classes of its
+case's collation, at a budget of 125 506 000 steps: one call a batch of
+64, and no string given up but by `\y[0-9]+\y` over strings of many
+scripts under `pg_c_utf8`, every one of them, as that pattern has no
+literal the crate searches. The cycles a step of the patterns of those
+cases were 0.45 to 9.94, the most the trim `^\s+|\s+$` by every match
+over short strings, whose sizing and write each search the whole
+string, some 2.3 steps a byte, where each of its twins `^\s+` and
+`\s+$` stops in a few steps. Two passed the 17.17 cycles of the
+costliest steps above. `\Y` over a thousand strings of 900 characters
+of two to four bytes, drawn at random, took 19.97 cycles a step, where
+`a{0}`, which matches the same empty pieces with no constraint, took
+19.48: the cost is that of every match, some 350 cycles an empty match,
+not of the constraint, and over a repeated string the two took 15.10
+and 15.90. And `\y[0-9]+\y` over the strings of many scripts took 39.08
+cycles a step, as each string is given up in some 59 cycles at its
+first byte past ASCII, charged some 1.5 steps. Compiling took at most
+0.57 million cycles, query 29's key by `\A` and `\Z`, 0.13 ms at
+4.5 GHz.
+
 ## What we decided not to do
 
 - **Flags other than `i`, quantifiers that prefer the shortest, back
@@ -1946,10 +2492,19 @@ under `pg_unicode_fast` held the most memory, 1 517 743 bytes; under
   `[[=a=]]`, a `[` as a plain member of a bracket expression, and the
   escapes inside one other than the class escapes. Left to PostgreSQL:
   rare in queries, and each a rule of its own.
-- **The bounds of a word**, `\y`, `\m`, `\M`, `\Y`, `[[:<:]]` and
-  `[[:>:]]`. They look at the characters beside a place, which the
-  walks over a piece inside a string do not see; their characters of a
-  word would be the class `alnum` and `_` that `Classes` gives.
+- **The flags `n`, `p` and `w`.** Under `n` and `p`, `.` and a bracket
+  expression with `^` no longer match a newline, and under `n` and `w`
+  `^` and `$` match beside one, which `regex-automata`'s line anchors
+  could give; but the flags `start` and `end` would no longer tie a
+  match to the string, and the corpus needs PostgreSQL's answers under
+  the flags, over strings that hold a newline, as the strings of its
+  world of answers do.
+- **A bound read exactly beside a character past ASCII** under a
+  collation whose words go past ASCII: the strings that hold such a
+  character are given up (see "The bounds of a word: read on ASCII, the
+  rest given up"), which also names the ways refused for it.
+- **`^a|^b` tied by the flag `start`**: no query asks it; it is taken,
+  and walked with its assertions.
 - **Other functions of PostgreSQL**, such as `regexp_count`,
   `regexp_matches` and `regexp_split_to_table`. The crate gives the
   first match, the matches one after another from a start, their
@@ -1982,22 +2537,30 @@ under `pg_unicode_fast` held the most memory, 1 517 743 bytes; under
   feature model, and alloc-count for the tests under its cfg.
 - **`crates/pg-regex/README.md`**: the crate's page.
 - **`crates/pg-regex/src/lib.rs`**: the public API, Regex, Matches,
-  Cases, Class, Classes and Options, and the crate's documentation.
+  Cases, Class, Classes with its class over ASCII alone, and Options,
+  and the crate's documentation.
 - **`crates/pg-regex/src/parse.rs`**: the parser of the forms, its
   reading without groups, its folding by the caller's cases, its
-  classes by the caller's ranges, the limits of counts, of size and of
-  ranges, and the measure of a pattern that names a class.
-- **`crates/pg-regex/src/tree.rs`**: PostgreSQL's tree.
+  classes by the caller's ranges, the constraints, the flags start
+  and end taken from the parsed pattern and the bounds' test of
+  alnum, the limits of counts, of size and of ranges, and the measure
+  of a pattern that names a class.
+- **`crates/pg-regex/src/tree.rs`**: PostgreSQL's tree, a constraint a
+  plain leaf.
 - **`crates/pg-regex/src/literals.rs`**: the literals and their
   searches.
 - **`crates/pg-regex/src/automata.rs`**: the building of the automata
-  within the bounds of memory and of building, the walks backward
-  shrunk within their bound, the settled states, and the walks with
-  their charges of the budget.
+  within the bounds of memory and of building, the assertions of the
+  constraints, the walks backward shrunk within their bound, the
+  settled states, the start states and ends of a walker that looks at
+  the bytes beside its piece, and the walks with their charges of the
+  budget.
 - **`crates/pg-regex/src/search.rs`**: the match, the division, the
-  search from a place and its marks, the budgets of a call and of a
-  string's walks, the covered and the checked searches, the walkers of
-  the tree in boxes, Captures and CallError.
+  search from a place and its marks, the copy of the search for a
+  pattern that holds a constraint, the starts of no bound at bounds of
+  characters, the check of a string's bytes and the answer given up, the
+  budgets of a call and of a string's walks, the covered and the checked
+  searches, the walkers of the tree in boxes, Captures and CallError.
 - **`crates/pg-regex/src/replace.rs`**: Replacement, the replacement of
   every match and its budget.
 - **`crates/pg-regex/src/error.rs`**: Refusal.
@@ -2057,6 +2620,11 @@ under `pg_unicode_fast` held the most memory, 1 517 743 bytes; under
   reads its lines with classes under the same collations, and its
   patterns of classes refused; and the worlds of refusals compile each
   pattern with no class given and with the classes of `C`.
+  `the_world_of_constraints` reads the file of constraints, the match,
+  the groups, every match from two starts and the replacements; the
+  list written by hand reads its lines of constraints, an answer given
+  up taken where its string holds a byte past ASCII and its
+  collation's `alnum` goes past ASCII.
 - **`crates/pg-regex/src/model.rs`**: the model against the files of
   answers, of replacements and of the list written by hand, of a match
   and of a test.
@@ -2068,7 +2636,10 @@ under `pg_unicode_fast` held the most memory, 1 517 743 bytes; under
   `case_as_the_model_without_groups`, by drawn tables; the classes,
   `classes_as_the_model_with_groups` and
   `classes_as_the_model_without_groups`, by the classes of `C` and drawn
-  ones; a batch against
+  ones; the constraints, `bounds_as_the_model_with_groups` and
+  `bounds_as_the_model_without_groups`, and past ASCII,
+  `bounds_past_ascii_as_the_model` and
+  `bounds_over_ascii_as_the_model`; a batch against
   each string
   alone within the bound of work, and within budgets from none up to its
   whole work, each string answered as alone and the rest not finished;
@@ -2105,23 +2676,41 @@ under `pg_unicode_fast` held the most memory, 1 517 743 bytes; under
   overlapping; the places of refusals; the limit of ranges and a huge
   class; and the measure, its shapes, its limit and its order among the
   limits. The gate, `the_classes_of_unicode`, in a build that
-  optimizes, as "Tests against PostgreSQL" says.
+  optimizes, as "Tests against PostgreSQL" says. With constraints: the
+  parsed pattern and the flags of anchored patterns,
+  `the_flags_of_anchored_patterns`; `quantified_constraints`; the
+  bounds by the classes of `C`, `the_bounds_of_a_word`; refused and
+  taken by each shape of `alnum`, `bounds_refused_and_taken` and
+  `a_bound_by_other_classes`; by an `alnum` over ASCII alone,
+  `bounds_by_an_alnum_over_ascii`; and the strings given up by every
+  call within every budget, `strings_given_up_past_ascii`.
 - The tests beside the modules: in `automata.rs`, the time of finding
   the settled states, in the release build, and a walker refused for
-  its memory; in `literals.rs`, the literals taken; in `search.rs`, the
-  stops where every rest matches, the starts from the literals, the
+  its memory; walks over a piece inside a string that see the bytes
+  beside it, forward and back,
+  `the_walks_see_the_bytes_beside_their_piece`, a constraint beside a
+  part that may be empty,
+  `a_constraint_beside_a_part_that_may_be_empty`, the settled states of
+  a walker that looks ahead, and a walker that looks at nothing keeping
+  one start state; in `literals.rs`, the literals taken; in `search.rs`,
+  the stops where every rest matches, the starts from the literals, the
   check dropped after sixteen strings, the slots written again, the
   candidates down the words, the automata built, starts inside
   characters of two to four bytes, at the end and past it, the marks
   kept across divisions, the first match from a start by hand, and its
-  room too short; in `replace.rs`, the replacement, a write given a
-  length not its sizing's, and a write past its buffer.
+  room too short, a pattern without a constraint that looks at nothing,
+  and the starts of `\Y` at bounds of characters,
+  `the_starts_of_no_bound_at_characters`; in `replace.rs`, the
+  replacement, a write given a length not its sizing's, and a write past
+  its buffer.
 - **`crates/pg-regex/tests/alloc.rs`**: no allocation in a call, under
   `--cfg count_allocations`, with a pattern compiled any of the four
   ways, with classes among them, for every match and every replacement
   too, a string given up and calls stopped by their budget among them;
-  and a huge class refused with no copy of it,
-  `a_huge_class_is_not_copied`.
+  a huge class refused with no copy of it,
+  `a_huge_class_is_not_copied`; and strings given up past ASCII, with
+  bounds and `\Y` over characters of several bytes,
+  `strings_given_up_take_no_memory`.
 - **`crates/pg-regex/tests/stack.rs`**: the deepest shapes a search
   found, compiled and called each on a thread of the documented bound
   of the stack in a build that optimizes, and on a larger one where

@@ -1,0 +1,13 @@
+test,mode,run,reading,disk,plan
+guard_refused,on,1,234502687,0,TessAgg(TessHeapScan on bench_regexp)
+guard_refused,on,2,231834182,0,TessAgg(TessHeapScan on bench_regexp)
+guard_refused,on,3,234274949,0,TessAgg(TessHeapScan on bench_regexp)
+guard_refused,off,1,231305144,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+guard_refused,off,2,231713496,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+guard_refused,off,3,233437524,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+guard_filter_refused,on,1,156542760,0,TessAgg(TessFilter on bench_regexp(TessHeapScan on bench_regexp))
+guard_filter_refused,on,2,157016749,0,TessAgg(TessFilter on bench_regexp(TessHeapScan on bench_regexp))
+guard_filter_refused,on,3,156157721,0,TessAgg(TessFilter on bench_regexp(TessHeapScan on bench_regexp))
+guard_filter_refused,off,1,168464127,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+guard_filter_refused,off,2,170173298,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)
+guard_filter_refused,off,3,170042180,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp)

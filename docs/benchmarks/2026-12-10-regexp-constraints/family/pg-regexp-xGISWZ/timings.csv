@@ -1,0 +1,13 @@
+test,mode,run,reading,disk,plan
+regexp_trim_url_g,on,1,2625874092,0,TessAgg(TessHeapScan on bench_regexp_padded)
+regexp_trim_url_g,on,2,2625854705,0,TessAgg(TessHeapScan on bench_regexp_padded)
+regexp_trim_url_g,on,3,2625959745,0,TessAgg(TessHeapScan on bench_regexp_padded)
+regexp_trim_url_g,off,1,2624893962,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_padded)
+regexp_trim_url_g,off,2,2624884337,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_padded)
+regexp_trim_url_g,off,3,2624922425,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_padded)
+regexp_trim_url_twice,on,1,375346042,0,TessAgg(TessHeapScan on bench_regexp_padded)
+regexp_trim_url_twice,on,2,375169872,0,TessAgg(TessHeapScan on bench_regexp_padded)
+regexp_trim_url_twice,on,3,375353251,0,TessAgg(TessHeapScan on bench_regexp_padded)
+regexp_trim_url_twice,off,1,2554573579,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_padded)
+regexp_trim_url_twice,off,2,2554560386,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_padded)
+regexp_trim_url_twice,off,3,2554538373,0,Aggregate[Plain/Simple](Seq Scan on bench_regexp_padded)

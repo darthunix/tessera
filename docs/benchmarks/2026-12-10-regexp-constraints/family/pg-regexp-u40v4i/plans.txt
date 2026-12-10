@@ -1,0 +1,66 @@
+SET
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 0
+   Input Rows: 0
+   Kernel Calls: 0
+   ->  Custom Scan (TessFilter) on public.bench_regexp_scripts (actual rows=0.00 loops=1)
+         Batch Filter: ((bench_regexp_scripts.s)::text ~ '\yphoto\y'::text)
+         Rows Removed by Batch Filter: 200000
+         Input Batches: 5575
+         Input Rows: 200000
+         Output Rows: 0
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp_scripts (actual rows=200000.00 loops=1)
+               Output: s
+               Batch Size: 64
+               Batches: 5575
+               Pages: 2788
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(18 rows)
+
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (count(*))
+   Input Batches: 0
+   Input Rows: 0
+   Kernel Calls: 0
+   ->  Custom Scan (TessFilter) on public.bench_regexp_scripts (actual rows=0.00 loops=1)
+         Batch Filter: ((bench_regexp_scripts.s)::text ~ 'photo'::text)
+         Rows Removed by Batch Filter: 200000
+         Input Batches: 5575
+         Input Rows: 200000
+         Output Rows: 0
+         ->  Custom Scan (TessHeapScan) on public.bench_regexp_scripts (actual rows=200000.00 loops=1)
+               Output: s
+               Batch Size: 64
+               Batches: 5575
+               Pages: 2788
+               Deformed Datums: 200000
+               Restarted Datums: 0
+(18 rows)
+
+SET
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp_scripts (actual rows=0.00 loops=1)
+         Output: s
+         Filter: ((bench_regexp_scripts.s)::text ~ '\yphoto\y'::text)
+         Rows Removed by Filter: 200000
+(6 rows)
+
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: count(*)
+   ->  Seq Scan on public.bench_regexp_scripts (actual rows=0.00 loops=1)
+         Output: s
+         Filter: ((bench_regexp_scripts.s)::text ~ 'photo'::text)
+         Rows Removed by Filter: 200000
+(6 rows)
+

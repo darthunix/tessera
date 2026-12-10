@@ -1,0 +1,77 @@
+SET
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((p)::text, '^\s+|\s+$'::text, ''::text, 'g'::text)))
+   Input Batches: 4901
+   Input Rows: 200000
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp_padded (actual rows=200000.00 loops=1)
+         Output: p
+         Batch Size: 64
+         Batches: 4901
+         Pages: 3084
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(13 rows)
+
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace(regexp_replace((p)::text, '^\s+'::text, ''::text), '\s+$'::text, ''::text)))
+   Input Batches: 4901
+   Input Rows: 200000
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp_padded (actual rows=200000.00 loops=1)
+         Output: p
+         Batch Size: 64
+         Batches: 4901
+         Pages: 3084
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(13 rows)
+
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1.00 loops=1)
+   Output: (max(regexp_replace((p)::text, '^\s+|\s+$'::text, ''::text, 'g'::text)))
+   Input Batches: 4901
+   Input Rows: 200000
+   Kernel Calls: 0
+   Computed Datums: 200000
+   ->  Custom Scan (TessHeapScan) on public.bench_regexp_padded (actual rows=200000.00 loops=1)
+         Output: p
+         Batch Size: 64
+         Batches: 4901
+         Pages: 3084
+         Deformed Datums: 200000
+         Restarted Datums: 0
+(13 rows)
+
+SET
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((p)::text, '^\s+|\s+$'::text, ''::text, 'g'::text))
+   ->  Seq Scan on public.bench_regexp_padded (actual rows=200000.00 loops=1)
+         Output: p, v
+(4 rows)
+
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace(regexp_replace((p)::text, '^\s+'::text, ''::text), '\s+$'::text, ''::text))
+   ->  Seq Scan on public.bench_regexp_padded (actual rows=200000.00 loops=1)
+         Output: p, v
+(4 rows)
+
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Aggregate (actual rows=1.00 loops=1)
+   Output: max(regexp_replace((p)::text, '^\s+|\s+$'::text, ''::text, 'g'::text))
+   ->  Seq Scan on public.bench_regexp_padded (actual rows=200000.00 loops=1)
+         Output: p, v
+(4 rows)
+

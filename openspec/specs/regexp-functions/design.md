@@ -27,7 +27,14 @@ it takes from the core. And each of them takes patterns with
 **classes** of characters, as `\d`, `\w` and `[[:alpha:]]`, whose
 characters the call's collation decides: the step gives the crate the
 characters of each class a pattern names, which it builds by the
-core's own test of one character.
+core's own test of one character. And each of them takes patterns with
+**constraints**, which match no character but look at a place between
+two: `^` and `$` anywhere in a pattern, `\A` and `\Z`, and the **bounds
+of a word**, as `\y`, which read whether the characters beside a place
+belong to a word. The crate reads a bound on bytes, so where the
+collation's words may hold characters past ASCII it gives up a string
+with a character past ASCII that its search would walk, and the step
+gives that row to the core's function.
 
 The crate gives the core's answers for the patterns it takes, and every
 other case is left to the core's own function. Each call of the crate
@@ -202,6 +209,31 @@ and their siblings of `utils/pg_locale.h`, the functions the engine
 calls. PostgreSQL 18 keeps it static: a strategy chosen by the
 collation's provider, as for the cases, over the same functions.
 
+A **constraint** makes arcs of the core's automaton and no node of its
+tree (`parseqatom` in `regcomp.c`), so it is zero-width and changes no
+rule of preference. In an advanced expression `^` and `$` are anchors
+anywhere, also after `|` or `(`, and `\A` and `\Z` are the start and the
+end of the string (`regc_lex.c`). The SQL functions pass no flag of
+execution, so without the flags `n` and `w`, under which `^` and `$`
+also match beside a newline, `^` is `\A` and `$` is `\Z`. A **bound of
+a word**, `\y`, `\Y`, `\m`, `\M`, `[[:<:]]` or `[[:>:]]`, reads whether
+the characters beside its place are characters of a word: the class
+`alnum` of the collation and `_` (`wordchrs` in `regcomp.c`), so the
+ASCII letters and digits under the C character type, and letters and
+digits past ASCII too under the builtin provider, ICU and libc for a
+language. The start and the end of the string are no character of a
+word. A walk of the core's automaton over a piece starts with the
+character before the piece and reads one character past it
+(`rege_dfa.c`), and `regexp_replace` with `g`, a start or a count
+passes the whole string and the place of a search: so `^` matches in
+the first search alone, and a bound reads the character before the
+place. A quantifier right after a constraint, as `^*`, is an error of
+syntax, "quantifier operand invalid", raised at the first row the core
+evaluates, as for any invalid pattern; but a constant pattern of `~`
+its planner compiles while it estimates the rows the filter keeps (the
+estimate of a pattern's prefix), so that one is raised while planning,
+also over a table with no row, with Tessera on and off alike.
+
 Each of them turns the string into 4-byte characters in one allocation
 first, so a string longer than 268 435 454 bytes, some 256 MB, fails
 there; and it stops at a zero byte. The core keeps the 32 patterns it
@@ -239,7 +271,13 @@ string's answer, and nothing else. Every call over strings takes a
 which it lessens: it does at most its budget and one **unit** of work,
 and says which strings it did not finish. A string whose matches pass
 the string's own budget of work is **given up**: the crate gives no
-answer for it, and its caller leaves it to the core.
+answer for it, and its caller leaves it to the core. The crate takes
+the anchors anywhere, and, by the class `alnum` its caller gives, whole
+or over ASCII alone (`Classes::with_ascii`), the bounds of a word,
+which it reads on bytes: for a pattern whose bounds read an `alnum` that
+holds or may hold characters past ASCII, it gives up a string with a
+byte past ASCII where its search would walk it, and its first match
+says so, as `Captures::matched` gives `CallError::GaveUp` there.
 
 ## The problem
 
@@ -303,6 +341,17 @@ strings took 782.7 cycles a row, all of them the core's, where
 row, where `[0-9]+` took 0.445 of that. The core builds a class from
 the call's collation, so the crate could not take a class alone either.
 
+Patterns with constraints stayed the core's as well: the crate took
+`^` only as the first character of a pattern with no `|` outside a
+group and `$` only as its last, and refused every bound of a word. So
+the trim `regexp_replace(s, '^\s+|\s+$', '', 'g')` and a word found by
+`s ~ '\yword\y'`, the forms of everyday queries, were the core's a row
+at a time. Over the family `regexp`, the trim of short padded strings
+took some 1 943 cycles a row for the whole case, the filter by
+`\yphoto\y` over URLs some 1 184, and query 29's key written with `\A`
+and `\Z` some 10 809, where the same key with `^` and `$` took 396 with
+the crate.
+
 And a call of the crate over a word could not be stopped. Its walks
 have no place to check for a cancel, and a value of up to 256 MB with a
 pattern of 32 groups held one call some 50 s for its first match.
@@ -364,6 +413,14 @@ effect within seconds.
   compiling of its entry; a copy of PostgreSQL 18's strategies, ICU
   left to the core there; and a table of classes in the description of
   a collation.
+- **Constraints under every deterministic collation.** The cost: the
+  crate reads a bound of a word on bytes, so under a collation whose
+  `alnum` may hold characters past ASCII the step gives the core's
+  function the rows the crate gives up, after a check of their bytes
+  and a call of the crate; a mask of the rows given up in every call of
+  the first match, whose answers kept are packed; and a class `alnum`
+  over ASCII alone for a bound, one turn of the probe, with a bit of
+  the word of flags.
 - **A compiling within the stack the core keeps.** The crate's
   compiling recurses on the backend's stack, below the executor's last
   check of its depth. The cost: the core's check before each compiling,
@@ -412,6 +469,10 @@ effect within seconds.
    │         turn of "regexp class" every 65 536,    │
    │         then a second try with them; the        │
    │         tables freed after compiling            │
+   │       a bound of a word outside the C           │
+   │         character type: alnum over ASCII        │
+   │         alone, one turn, and the bit            │
+   │         TESS_REGEX_CLASSES_ASCII                │
    ├─ the budget of a call, the setting              │
    │   tessera.regexp_call_budget                    │
    ├─ for each word of 64 rows of the mask,          │
@@ -1212,6 +1273,47 @@ Refused: **the C character type alone on 18**, which leaves the
 builtin provider and libc to the core too; and **ICU linked into the
 kernels' module**, as above.
 
+### The class of words of a bound
+
+A bound of a word reads `alnum`, but the crate reads a bound on bytes,
+by the class's characters of ASCII alone, and gives up a string with a
+byte past ASCII where the class may hold more (see "The strings given
+up past ASCII"). So, outside the C character type, a bound needs only
+the characters of `alnum` among ASCII's, and the knowledge that the
+class may hold more: no probe of every character of Unicode.
+
+The scan names, for a bound, the escapes `y`, `Y`, `m` and `M` after an
+odd run of backslashes and the names `<` and `>` of `[[:<:]]` and
+`[[:>:]]`: `alnum` over ASCII alone. The builder makes a class so named
+over U+0001 to U+007F alone, one turn of the loop "regexp class", as it
+does for every class under the C character type, and the compiling
+sets the bit `TESS_REGEX_CLASSES_ASCII` beside the class it built.
+Under the C character type `alnum` stops at U+007F anyway, so it is
+given whole there, without the bit, and the crate gives no string up.
+Where the pattern names `\w`, `\W`, `[:alnum:]` or `[:word:]` beside a
+bound, `alnum` is probed whole for them, and the bound reads its
+characters of ASCII; the crate then gives up the strings with a byte
+past ASCII, as the class holds characters past it. The other classes a
+pattern names are probed as before. The crate's test of `alnum`, not
+the scan, decides which bounds are taken: were the scan to miss a `\w`
+beside a bound, the crate would refuse `\w` over a class given over
+ASCII alone, so a fault of the scan costs speed, never an answer. On
+PostgreSQL 18 under ICU the step gives no class, so the crate refuses a
+pattern with a bound there, and the core computes its rows.
+
+Refused:
+
+- **The full probe of `alnum` for a bound** outside the C character
+  type: some 2 to 19 ms once an entry in a backend, for characters the
+  crate reads on bytes anyway.
+- **A class of every character past ASCII added to ASCII's `alnum`**,
+  given whole, where the pattern reads `alnum` by its bounds alone: the
+  crate would give up the same strings, but get a class that is not
+  the collation's, which it cannot tell from one, so a `\w` the scan
+  missed would read the class wrong with no check to see it.
+- **A flag of the crate's `Options`, "words past ASCII"**, beside an
+  `alnum` over ASCII given as a whole class: the same unseen fault.
+
 ## The crate's answer for a filter
 
 A filter asks only whether a string holds a match. Its call uses the
@@ -1259,9 +1361,13 @@ match's bounds:
 ```c
 typedef struct TessRegex TessRegex;
 
-/* The bits of a pattern compiled without regard to case, by classes. */
+/*
+ * The bits of a pattern compiled without regard to case, by classes,
+ * and with alnum over ASCII alone.
+ */
 #define TESS_REGEX_CASE_INSENSITIVE 0x1
 #define TESS_REGEX_CLASSES 0x2
+#define TESS_REGEX_CLASSES_ASCII 0x4
 
 /* The facts of a collation, borrowed while compiling. */
 typedef struct TessRegexCollation
@@ -1295,7 +1401,8 @@ extern TessStatusCode tess_regex_compile_filter(const char *pattern,
 extern void tess_regex_free(TessRegex *regex);
 /*
  * The rows of word `word` of the mask, at most 64, within `budget`
- * steps of the crate; the rows not finished go to `unfinished`.
+ * steps of the crate; the rows not finished go to `unfinished`, and
+ * those given up to `given_up`.
  */
 extern TessStatusCode tess_text_regexp_find(TessRegex *regex,
                                             const TessTextArg *column,
@@ -1308,6 +1415,7 @@ extern TessStatusCode tess_text_regexp_find(TessRegex *regex,
                                             TessRowMask *non_nulls,
                                             TessRowMask *rest,
                                             TessRowMask *unfinished,
+                                            TessRowMask *given_up,
                                             TessStatus *status);
 /* The rows the last find answered, given as `rows`. */
 extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
@@ -1322,7 +1430,7 @@ extern TessStatusCode tess_text_regexp_write(const TessRegex *regex,
                                              TessStatus *status);
 /*
  * From the character `start` of each string, match `n`, or every
- * match for 0; the rows past their own budget go to `given_up`.
+ * match for 0; the rows given up go to `given_up`.
  */
 extern TessStatusCode tess_text_regexp_find_from(TessRegex *regex,
                                                  const TessTextArg *column,
@@ -1364,6 +1472,7 @@ extern TessStatusCode tess_text_regexp_filter(TessRegex *regex,
                                               Size budget,
                                               TessRowMask *rest,
                                               TessRowMask *unfinished,
+                                              TessRowMask *given_up,
                                               TessStatus *status);
 extern TessStatusCode tess_text_regexp_match(TessRegex *regex,
                                              const TessTextArg *column,
@@ -1378,6 +1487,7 @@ extern TessStatusCode tess_text_regexp_match(TessRegex *regex,
                                              TessRowMask *matched,
                                              TessRowMask *rest,
                                              TessRowMask *unfinished,
+                                             TessRowMask *given_up,
                                              TessStatus *status);
 ```
 
@@ -1433,6 +1543,19 @@ names a class of the collation is refused, as `Regex::new` refuses it.
 The two bits combine. The step sets the second where its entry's
 second try gives the classes its pattern names.
 
+The third bit, `TESS_REGEX_CLASSES_ASCII`, set beside
+`TESS_REGEX_CLASSES`, says that the table gives `alnum` over U+0000 to
+U+007F alone, and the entry points read that class with
+`Classes::with_ascii`. A class over ASCII alone serves `alnum` alone,
+as every form that reads another class reads it past ASCII and is
+refused, so one bit says it all. The description gains no field, and no
+size or padding is read for it: a caller that passes `sizeof`, 48,
+with padding that C does not promise to set, is read as without the
+bit. The bit without `TESS_REGEX_CLASSES`, without `alnum` in `given`,
+or with a row of `alnum` past U+007F fails the call. The step sets it
+where it gives a bound's class over ASCII alone (see "The class of
+words of a bound").
+
 Each call over a word reads the selected strings of the word in place,
 as the other text kernels do, gathers them in an array of 64 on its
 stack, and calls the crate into the compiled value's room, within the
@@ -1464,7 +1587,8 @@ the mask at once, with no look over the word. Then:
   replaced by `replace_every`. In each case it searches and sizes its
   first string before any other, so a call that does not finish its
   first string has spent its whole budget on it alone. The rows whose
-  string passed its own budget of work go to the mask `given_up`.
+  string passed its own budget of work, or was given up past ASCII, go
+  to the mask `given_up`.
   `tess_text_regexp_write_from` takes the rows the find answered, and
   the find's start, `n`, budget, length and a scratch area as its
   arguments, which the step keeps alive from the find to the write:
@@ -1492,6 +1616,63 @@ not in `rest`, `unfinished` or `given_up`, so the step gives them to
 the write as its rows, and the write needs no mask of its own. A
 compressed or external value is left in `rest`. The step unpacks it
 and computes it as a column of one row, as the other text kernels do.
+
+**The rows given up.** The find, the find from a start, the filter and
+the match set in the mask `given_up` the rows whose string the crate
+gave up: past its own budget of work, in the find from a start's every
+match and `n`th match, or, in every call, for a byte past ASCII that a
+bound of a word cannot read. Such a row is in none of the call's other
+answers: not in `unfinished`, not kept by the filter, not in `matched`,
+with no bounds written and no result counted. A call's rows in place
+fall into three sets apart: the rows answered; the rows given up; and
+the rows not finished, every row in place from the first one the call
+did not finish on. No row at or after that first row is reported given
+up: it is among the rows not finished, and the call over them again
+gives it up.
+
+**The answers packed.** The writers zip the strings of the rows they
+are given with the compiled value's answers. While a call left out a
+suffix of its rows alone, the answers kept were a prefix of the room; a
+row given up in the middle of a word would break that. So the find
+packs the answers it keeps: after `find_batch` the strings given up and
+their answers leave the batch, the k-th answer kept, at `answers[k]`,
+belongs to the k-th string answered and not given up, in the order of
+their rows, and `Replacement::length` sizes the packed strings and
+answers, so that it never meets an answer given up. The count it sized
+maps back to rows through the strings kept: where a budget cuts the
+sizing, the first row not finished is the row of the first string kept
+that it did not size, and only the rows given up before it are
+reported given up. The find sizes the strings answered first, as that
+sizing fails at an answer given up; only in a word with a row given up
+does it then find those rows, in a pass of its own, and size the
+strings before the first one given up again. The find from a start
+does the same for `n` of 1 within each of its parts, each part's
+answers written after those kept of the parts before it; for `n` of 2
+and more its answers are packed already, as its loop keeps only the
+answers it finished, and for 0 its write searches again. The filter and
+the match find the rows given up in the pass they make over the answers
+anyway. The writers' code holds as it was, and their comments say why.
+
+**One function of a word's outcomes.** The masks of the four calls and
+the map of the packed answers are made by one function of a word's
+outcomes: the rows selected and in place, how many strings the call
+answered, which of them it gave up, and how many of those it kept it
+finished. The masks are written after the work, only word `word` of
+each, so a call that fails writes no mask. The function reads no
+answer and builds no error, so Kani, a tool that proves properties of
+Rust code within bounds, compiles it, where the entry points' own
+checks build errors of `anyhow`, which it cannot. Kani proves of it
+that the rows answered, given up and not finished lie apart and within
+the rows selected and in place; that the rows not finished are every
+row in place from the first one on, with no row given up at or after
+it; that the k-th answer kept belongs to the k-th row answered and not
+given up; and that only word `word` of a mask of two words is written.
+Its bounds, written in the file's head, are up to 8 strings at any
+rows of the 64: each turn of the loops over the strings grows the
+proof, and a whole word of 64 strings passed CBMC's 1 500 s. Tests of
+words of 64 strings with rows given up late, under Miri too, cover the
+rest, and plain unit tests of the same function judge its mutants,
+which the proofs do not.
 
 Refused:
 
@@ -1558,6 +1739,15 @@ Refused:
   unpacks and gives to the crate again as a column of one row; and
   **one mask for both**: the step must tell a string a new budget may
   finish from one past its own budget, which no budget finishes.
+- **A mask or a count of each kind of string given up**, past its own
+  budget and past ASCII: an argument more in three entry points for a
+  difference no caller acts on, as the step gives both to the core's
+  function and counts them together.
+- **A word `ascii` in the description's padding**, the classes given
+  over ASCII alone, read only with the bit: the shape for a second
+  class over ASCII alone, which no form can use, at the cost of a
+  field, its size and offset, and two more errors with tests of
+  garbage and of bytes left unset in the padding.
 
 ## regexp_match's array, made on the C side
 
@@ -2323,14 +2513,14 @@ in another script without `photo` is answered.
 
 It was: the crate gave up a string only past its own budget of work,
 or as one that a whole budget of a call did not finish alone, and it
-refused every bound of a word, so the rule named those two. It will
-be: the crate gives up also the strings that hold a character past
-ASCII, for a pattern whose bounds of a word read a class of words it
-does not know past ASCII, an `alnum` that holds characters past ASCII
-or that its caller gives over ASCII alone, and the rule names them.
-Until the crate takes a bound of a word, it gives up no string so, and
-the review of the rule finds the masks of rows given up of the find
-from a start alone.
+refused every bound of a word, so the rule named those two. It is:
+the crate gives up also the strings that hold a character past ASCII,
+for a pattern whose bounds of a word read a class of words it does not
+know past ASCII, an `alnum` that holds characters past ASCII or that
+its caller gives over ASCII alone, and the rule names them. The calls
+of the filter and of the match leave those rows out of the rows they
+did, as they leave the rows not finished, so that the core's function
+computes each such row once.
 
 Why the words change: under a collation whose class of words goes
 past ASCII, the step sends to the core's function rows of a pattern
@@ -2351,10 +2541,11 @@ searches the literals a match begins with in every string.
 
 What is kept: the rule's purpose, that a fault cannot leave a taken
 pattern's rows to the core unseen. The new kind is named, counted by
-the step among the strings given up, and read by a test of the kernels'
-module that checks every row against the core's function and the count
-of the rows given up, which joins the rule's checks when it comes; the
-review reads the masks of rows given up in each call that has one.
+the step among the strings given up, and read by
+`tessera_test_kernels_module_regexp_constraints()` of the kernels'
+module, among the rule's checks, which checks every row against the
+core's function and counts the rows given up; the review reads the
+masks of rows given up in each call that has one.
 
 Refused:
 
@@ -2460,16 +2651,21 @@ any caller that wants PostgreSQL's answers for `~*` needs, as the
 crate links no library of collations; and the classes of a collation
 by the characters its caller gives, `Class`, `Classes` and
 `Options::classes`, which any caller that wants PostgreSQL's answers
-for `\w` under a collation needs, for the same reason. Beside them the
-crate shrinks some backward automata and measures a pattern that names
-a class, within its own bounds, and documents the stack its calls
-take, with no item of its API. None names a word of 64 rows, a mask, a
-setting or a table of the C API: the setting and its thousands, the
-masks of the rows not finished and given up, the turns of the step's
-loops, the pairs of a find and its write, the description of a
-collation and the choice of the rows, the pattern's characters and
-ASCII, the most ranges of a class and the scan of a pattern's classes,
-stay in `tessera-capi` and the kernels.
+for `\w` under a collation needs, for the same reason. For the
+constraints it changed one item and gained one: the first match's
+answer may be given up, which `Captures::matched` gives as
+`CallError::GaveUp`, as any caller of a bound under a collation whose
+words go past ASCII meets; and `Classes::with_ascii`, a class given
+over ASCII alone, for a caller that knows `alnum` only there. Beside
+them the crate shrinks some backward automata and measures a pattern
+that names a class, within its own bounds, and documents the stack its
+calls take, with no item of its API. None names a word of 64 rows, a
+mask, a setting or a table of the C API: the setting and its
+thousands, the masks of the rows not finished and given up, the answers
+kept packed, the turns of the step's loops, the pairs of a find and its
+write, the description of a collation and the choice of the rows, the
+pattern's characters and ASCII, the most ranges of a class and the scan
+of a pattern's classes, stay in `tessera-capi` and the kernels.
 
 The functions reach three parts outside this one. The subscript reaches
 the C API of batch functions, `tessera/function.h`, by a flag, whose
@@ -2629,9 +2825,36 @@ cycles deciding, instructions beside them; the runs are kept under
   patterns the crate refuses, all their rows the core's, took 1.001 and
   1.002 of their cycles, and a timed run gave 0.064 to 0.488 of the
   time by the median.
+- Constraints over the same family, each case under a named
+  collation but query 29's key, against the core's function a row at a
+  time, at the default budget of a call, the medians of two rounds: the
+  trim `^\s+|\s+$` with `g` over short padded strings 0.450 of the
+  cycles, some 874 a row for the whole case against 1 943, and 0.455
+  under `pg_c_utf8`; over padded URLs 0.604; the filter by `\yphoto\y`
+  over URLs 0.094 under `"C"` and 0.106 under `pg_c_utf8`, which
+  checks each URL's bytes; the same over strings of many scripts, none
+  of which holds `photo`, 0.072, as the crate answers each by its search
+  of `photo`; `(^|/)www\.` replaced 0.122; and query 29's key by `\A`
+  and `\Z` 0.037. Against their twins at the end: the trim 2.527 of the
+  cycles of `^\s+` then `\s+$` over the short strings and 4.548 over the
+  URLs, as the replacement of every match searches each string twice,
+  to size and to write, where each twin stops in a few steps;
+  `\yphoto\y` 1.025 of `photo`, and under `pg_c_utf8` 1.114 of the same
+  under `"C"`; over the strings of many scripts 1.038 of `photo`;
+  `(^|/)www\.` 1.323 of `/www\.`; query 29's key 1.008 of the same key
+  by `^` and `$`. Over the strings of many scripts `\y[0-9]+\y`, which
+  has no literal the crate searches, so that the crate gives every
+  string up, took 1.053 of the base's cycles, where the core's function
+  computed every row too, some 77 cycles a row for the check and the
+  call. The paths every call of the first match
+  shares, the masks and the answers packed among them, took 0.990 to
+  1.009 of the instructions of the cases the crate computed before, the
+  cycles within their spread and the control's move.
 - The crate alone, at the default, over the family's strings: no
   string given up, and one call a word of 64 strings, with regard to
-  case and without it, and with classes.
+  case and without it, and with classes; with constraints, no string
+  given up but every one of the strings of many scripts by
+  `\y[0-9]+\y` under `pg_c_utf8`.
 
 ## What we decided not to do
 
@@ -2649,9 +2872,14 @@ cycles deciding, instructions beside them; the runs are kept under
 - **The classes kept for the collation in the cache**, as "The classes
   of a collation" says.
 - **Collating elements and equivalence classes**, `[[.a.]]` and
-  `[[=a=]]`, a `[` as a plain member of a bracket expression, and the
-  bounds of a word, as `\y` and `[[:<:]]`: the crate refuses them, and
-  the core's function computes their rows.
+  `[[=a=]]`, and a `[` as a plain member of a bracket expression: the
+  crate refuses them, and the core's function computes their rows.
+- **A bound read exactly beside a character past ASCII** under a
+  collation whose words go past ASCII: the crate gives such strings up,
+  and the core's function computes them, as "The strings given up past
+  ASCII" says.
+- **The full probe of `alnum` for a bound**, as "The class of words of
+  a bound" says.
 - **`ILIKE`**, a pattern of LIKE, not of a regular expression.
 - **A replacement that names no group compiled without its groups**,
   as the core compiles it. It would take `(ab)+` in
@@ -2676,9 +2904,10 @@ cycles deciding, instructions beside them; the runs are kept under
 - `kernels/regexp.c`: the batch functions, their cache and its key's
   case, the reading of the flags, the table of cases and its builder by
   release, the scan of a pattern's classes and their builder by
-  release, the two tries of an entry with classes, the check of the
-  stack before compiling, the steps of a filter, a match, a piece and a
-  replacement,
+  release, the two tries of an entry with classes, the scan of a bound
+  and its class over ASCII alone, the check of the stack before
+  compiling, the steps of a filter, a match, a piece and a replacement,
+  the rows given up of every call given to the core's function,
   the forms of regexp_replace and their reading of the start and N, the
   reading of the budget, the calls of a word, the turns of the loops of
   interrupts, the check of an array's size, the rows of the core in a
@@ -2688,8 +2917,8 @@ cycles deciding, instructions beside them; the runs are kept under
 - `kernels/int.c`, `kernels/Makefile`: the functions registered at the
   module's start, and the file built.
 - `include/tessera/text.h`: the declarations of the entry points, the
-  word of flags and the description of a collation with its table of
-  classes.
+  masks of the rows given up, the word of flags and the description of
+  a collation with its table of classes.
 - `include/tessera/runtime_loop.h`: the turn of a loop that checks for
   interrupts.
 - `include/tessera/function.h`, `runtime/expr.c`,
@@ -2700,7 +2929,10 @@ cycles deciding, instructions beside them; the runs are kept under
 - `crates/tessera-capi/src/c/regex.rs`,
   `crates/tessera-capi/Cargo.toml`: the entry points, the check of the
   tables of cases and of classes, a compiled value's answers on the
-  heap, and the dependency on the crate.
+  heap, the function of a word's outcomes that makes the masks and
+  packs the answers kept, and the dependency on the crate.
+- `crates/tessera-capi/src/c/regex/proofs.rs`: the proofs by Kani of
+  that function, with their bounds.
 - `nodes/module.c`: the settings of the rows before a pattern is
   compiled and of the budget of a call.
 - `.github/entry-points.txt`: the classes of the entry points and the
@@ -2766,8 +2998,25 @@ cycles deciding, instructions beside them; the runs are kept under
   `classes_refused` and `without_the_bit`: descriptions allocated to 24
   and to 44 bytes, the classes of `C` and classes that hold `é`, `٣` and
   U+00A0, a table not aligned, rows of the classes 9, 32 and
-  `UINT32_MAX`, and each check of the table alone. Under Miri too, with
-  small patterns, as CI runs every test of the crate under Miri.
+  `UINT32_MAX`, and each check of the table alone. With constraints,
+  `regexp_calls_within_a_budget` and
+  `regexp_from_a_start_given_up_and_not_finished` take a word whose
+  rows given up lie before, between and after rows answered, by
+  `\y(ph)oto\y` and classes whose `alnum` holds `é`: found and written,
+  filtered, also negated, and matched; found from a start for `n` of 0,
+  1 and 2; within budgets that end in a sizing, so that a row past the
+  first row not finished is not finished and not given up;
+  `a_sizing_that_ends_before_a_row_given_up`;
+  `a_word_of_64_with_rows_given_up_late`, rows 37 and 62;
+  `classes_refused` with the three errors of
+  `TESS_REGEX_CLASSES_ASCII`; and the tests of too little room read the
+  masks unchanged after a failed call. Under Miri too, with small
+  patterns, as CI runs every test of the crate under Miri.
+- `crates/tessera-capi/src/c/regex/proofs.rs`: the proofs by Kani of
+  the function of a word's outcomes, `the_masks_of_a_word`,
+  `the_answers_packed` and `only_its_word_is_written`, as CI runs them.
+  The plain unit tests of the same function, `the_outcomes_of_a_word`,
+  are in `crates/tessera-capi/src/c/regex.rs`.
 - `crates/tessera-capi/tests/regexp_alloc.rs`: no allocation in a find
   and a write, in a find from a start and its write, for every match,
   the second and the first, nor in a filter and a match, with regard to
@@ -2779,8 +3028,8 @@ cycles deciding, instructions beside them; the runs are kept under
   crate's bound of the stack in a release build, and below 384 KiB
   where `cfg(debug_assertions)` stands for the workspace's dev profile.
 - `test/installed/layouts.c`: the offsets and the size of
-  `TessRegexCollation`'s fields and the codes of the classes, as the
-  spec draws them.
+  `TessRegexCollation`'s fields, the codes of the classes and the bit
+  `TESS_REGEX_CLASSES_ASCII`, as the spec draws them.
 - `test/tessera_kernels_module_test.c` and
   `test/sql/kernels_module.sql`: the steps over a column of 200 rows,
   four words, until each pattern passes the setting's rows, against the
@@ -2839,6 +3088,14 @@ cycles deciding, instructions beside them; the runs are kept under
   `tessera_test_kernels_module_regexp_stack()`: a compiling with the
   stack's base put past `max_stack_depth` raises 54001, the entry kept
   without a value, and compiles once the base is restored.
+  `tessera_test_kernels_module_regexp_constraints()`: the rows of
+  `^\s+|\s+$`, `(^|/)[a-z]+`, `\y\w+\y`, `\y[a-z]+\y` and `\yphoto\y`
+  under `"C"` and `pg_c_utf8` against the core's function, the rows the
+  crate computed, and the strings given up counted. The probe's tries
+  gain a bound alone under `pg_c_utf8` and under `"C"`, one turn each,
+  and `\y\d+` under `pg_c_utf8`, the turns of the probe of `digit` and
+  one more, each taken, with the rows the crate computed apart from
+  those given up.
 - `test/sql/types.sql`, over a table's `Datum` values, and
   `test/sql/source_scan.sql`, over the test source's bytes form: the
   spec's scenarios, Tessera on against off; many patterns in turns in a
@@ -2906,6 +3163,11 @@ cycles deciding, instructions beside them; the runs are kept under
   call to 1 or 2, so that strings given up and words in several calls
   meet the core's results, in the random queries of CI and of the
   nights.
+- `tools/tessera-crosscheck/src/generate.rs`,
+  `constraint_patterns_are_drawn`: seven patterns of constraints,
+  `^ +| +$`, `(^|p)p`, `e(,|$)`, `^a|e$`, `\yapp`, `\m[a-z]+\M` and
+  `(?:^a)*p`, drawn in `regexp_replace`, the matches and the filters,
+  each under each collation of the regular expressions.
 - `tools/pg-regex-check`: its own tests of the count over the strings
   of a file, of the count split by the match, of the counts of every
   match and of the first match from a start within a budget, of a

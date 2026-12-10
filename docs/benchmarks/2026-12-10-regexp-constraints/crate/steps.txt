@@ -1,0 +1,111 @@
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+|\s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/p.txt
+200000 strings of 2999995 bytes, 15.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"^\\s+|\\s+$" by "": sizing 2.317 steps a byte, 34.7 a string, 200000 words; write 2.317 a byte, 34.7 a string, 200000 words
+  in all 14299980 steps and words, 4.767 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern ^\s+|\s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/p.txt
+200000 strings of 2999995 bytes, 15.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it: the crate's steps
+"^\\s+|\\s+$" by "": sizing 2.317 steps a byte, 34.7 a string, 200000 words; write 2.317 a byte, 34.7 a string, 200000 words
+  in all 14299980 steps and words, 4.767 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+ --pattern \s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/p.txt
+200000 strings of 2999995 bytes, 15.0 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"^\\s+" by "": match 0.217 steps a byte, 3.2 a string, 0 words; replacement 1.933 a byte, 29.0 a string, 0 words
+  in all 6449990 steps and words, 2.150 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"\\s+$" by "": match 0.217 steps a byte, 3.2 a string, 0 words; replacement 1.933 a byte, 29.0 a string, 0 words
+  in all 6449990 steps and words, 2.150 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+|\s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/v.txt
+200000 strings of 15270412 bytes, 76.4 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"^\\s+|\\s+$" by "": sizing 2.062 steps a byte, 157.5 a string, 581762 words; write 2.062 a byte, 157.5 a string, 581762 words
+  in all 64145172 steps and words, 4.201 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern ^\s+ --pattern \s+$ --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/v.txt
+200000 strings of 15270412 bytes, 76.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"^\\s+" by "": match 0.043 steps a byte, 3.2 a string, 0 words; replacement 1.987 a byte, 151.7 a string, 0 words
+  in all 30990824 steps and words, 2.029 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"\\s+$" by "": match 0.043 steps a byte, 3.2 a string, 0 words; replacement 1.987 a byte, 151.7 a string, 0 words
+  in all 30990824 steps and words, 2.029 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \yphoto\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"\\yphoto\\y" as a filter: match 0.925 steps a byte, 67.9 a string, 0 words
+  in all 13576916 steps and words, 0.925 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern \yphoto\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it: the crate's steps
+"\\yphoto\\y" as a filter: match 1.071 steps a byte, 78.5 a string, 0 words
+  in all 15706247 steps and words, 1.071 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --filter --pattern photo /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"photo" as a filter: match 0.925 steps a byte, 67.9 a string, 0 words
+  in all 13576916 steps and words, 0.925 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern \y[0-9]+\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it: the crate's steps
+"\\y[0-9]+\\y" as a filter: match 0.019 steps a byte, 1.5 a string, 0 words
+  in all 303499 steps and words, 0.019 a byte
+  given up 200000 strings, 0 past their own budget or past ASCII by every match, 200000 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --filter --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-pg_c_utf8.txt --pattern \yphoto\y /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps, by the classes of pg_c_utf8, alnum over ASCII alone where a pattern's bounds alone read it: the crate's steps
+"\\yphoto\\y" as a filter: match 1.000 steps a byte, 80.5 a string, 0 words
+  in all 16106158 steps and words, 1.000 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --filter --pattern photo /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/s.txt
+200000 strings of 16106158 bytes, 80.5 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"photo" as a filter: match 1.000 steps a byte, 80.5 a string, 0 words
+  in all 16106158 steps and words, 1.000 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --pattern (^|/)www\. --replacement \1 /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"(^|/)www\\." by "\\1": match 0.557 steps a byte, 40.9 a string, 150000 words; replacement 1.966 a byte, 144.2 a string, 0 words
+  in all 37169467 steps and words, 2.534 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --pattern /www\. --replacement / /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"/www\\." by "/": match 0.384 steps a byte, 28.1 a string, 0 words; replacement 1.966 a byte, 144.2 a string, 0 words
+  in all 34469467 steps and words, 2.350 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --pattern \Ahttps?://(?:www\.)?([^/]+)/.*\Z --pattern ^https?://(?:www\.)?([^/]+)/.*$ --replacement \1 /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/u.txt
+200000 strings of 14670412 bytes, 73.4 on average, in batches of 64, a call's budget of 125506000 steps: the crate's steps
+"\\Ahttps?://(?:www\\.)?([^/]+)/.*\\Z" by "\\1": match 0.585 steps a byte, 42.9 a string, 760972 words; replacement 0.348 a byte, 25.6 a string, 0 words
+  in all 14450052 steps and words, 0.985 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+"^https?://(?:www\\.)?([^/]+)/.*$" by "\\1": match 0.585 steps a byte, 42.9 a string, 760972 words; replacement 0.348 a byte, 25.6 a string, 0 words
+  in all 14450052 steps and words, 0.985 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 3125 calls over 3125 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \Y --pattern a{0} --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/random.txt
+1000 strings of 2700743 bytes, 2700.7 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"\\Y" by "": sizing 3.001 steps a byte, 8104.5 a string, 42708 words; write 3.001 a byte, 8104.5 a string, 42708 words
+  in all 16294388 steps and words, 6.033 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+"a{0}" by "": sizing 3.001 steps a byte, 8104.5 a string, 42708 words; write 3.001 a byte, 8104.5 a string, 42708 words
+  in all 16294388 steps and words, 6.033 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+exit 0
+== --budget 125506000 --lines --every --classes /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/classes-C.txt --pattern \Y --pattern a{0} --replacement  /Users/darthunix/git/tessera-regexp-constraints/target/rcon31/crate/repeated.txt
+1000 strings of 2700000 bytes, 2700.0 on average, in batches of 64, every match from the character 1, a call's budget of 125506000 steps, by the classes of C: the crate's steps
+"\\Y" by "": sizing 3.001 steps a byte, 8103.0 a string, 43000 words; write 3.001 a byte, 8103.0 a string, 43000 words
+  in all 16292000 steps and words, 6.034 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+"a{0}" by "": sizing 3.001 steps a byte, 8103.0 a string, 43000 words; write 3.001 a byte, 8103.0 a string, 43000 words
+  in all 16292000 steps and words, 6.034 a byte
+  given up 0 strings, 0 past their own budget or past ASCII by every match, 0 past ASCII by the first and 0 past a call's; 16 calls over 16 batches of 64, 1 at most a batch
+exit 0

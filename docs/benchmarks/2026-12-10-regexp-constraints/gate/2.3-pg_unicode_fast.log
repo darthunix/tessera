@@ -1,0 +1,434 @@
+
+running 1 test
+test tests::the_classes_of_unicode ... the times: the median of 9 tries, in ms
+pg_unicode_fast: ranges alnum 807, alpha 761, digit 72, graph 741, lower 677, print 737, punct 199, space 10, upper 660
+pg_unicode_fast | groups | \w | size in ranges 808, utf-8 991, loops 808, utf-8 and loops 991 | taken, 719 KiB (Backward: shrunk) | 18.05 ms
+pg_unicode_fast | groups | \w+ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 735 KiB (Backward: shrunk) | 18.46 ms
+pg_unicode_fast | groups | \W+ | size in ranges 1616, utf-8 1838, loops 808, utf-8 and loops 919 | taken, 917 KiB (Backward: shrunk) | 23.91 ms
+pg_unicode_fast | groups | \s+ | size in ranges 20, utf-8 20, loops 10, utf-8 and loops 10 | taken, 5 KiB (Backward: shrunk) | 0.06 ms
+pg_unicode_fast | groups | \S+ | size in ranges 20, utf-8 50, loops 10, utf-8 and loops 25 | taken, 19 KiB (Backward: shrunk) | 0.16 ms
+pg_unicode_fast | groups | \d+ | size in ranges 144, utf-8 144, loops 72, utf-8 and loops 72 | taken, 63 KiB (Backward: shrunk) | 0.43 ms
+pg_unicode_fast | groups | \D+ | size in ranges 144, utf-8 412, loops 72, utf-8 and loops 206 | taken, 105 KiB (Backward: shrunk) | 1.96 ms
+pg_unicode_fast | groups | [[:alpha:]]+ | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 690 KiB (Backward: shrunk) | 17.15 ms
+pg_unicode_fast | groups | [^[:alpha:]]+ | size in ranges 1522, utf-8 1754, loops 761, utf-8 and loops 877 | taken, 864 KiB (Backward: shrunk) | 22.72 ms
+pg_unicode_fast | groups | [[:upper:]]+ | size in ranges 1320, utf-8 1352, loops 660, utf-8 and loops 676 | taken, 170 KiB (Backward: shrunk) | 1.93 ms
+pg_unicode_fast | groups | [[:lower:]]+ | size in ranges 1354, utf-8 1400, loops 677, utf-8 and loops 700 | taken, 185 KiB (Backward: shrunk) | 2.26 ms
+pg_unicode_fast | groups | [[:alnum:]]+ | size in ranges 1614, utf-8 1980, loops 807, utf-8 and loops 990 | taken, 735 KiB (Backward: shrunk) | 18.19 ms
+pg_unicode_fast | groups | [^[:alnum:]]+ | size in ranges 1614, utf-8 1836, loops 807, utf-8 and loops 918 | taken, 917 KiB (Backward: shrunk) | 23.72 ms
+pg_unicode_fast | groups | [[:punct:]]+ | size in ranges 398, utf-8 408, loops 199, utf-8 and loops 204 | taken, 210 KiB (Backward: shrunk) | 2.28 ms
+pg_unicode_fast | groups | [[:print:]]+ | size in ranges 1474, utf-8 1990, loops 737, utf-8 and loops 995 | taken, 870 KiB (Backward: shrunk) | 22.05 ms
+pg_unicode_fast | groups | [[:graph:]]+ | size in ranges 1482, utf-8 1994, loops 741, utf-8 and loops 997 | taken, 876 KiB (Backward: shrunk) | 22.07 ms
+pg_unicode_fast | groups | x\w+ | size in ranges 1617, utf-8 1983, loops 809, utf-8 and loops 992 | taken, 736 KiB (Backward: shrunk) | 18.45 ms
+pg_unicode_fast | groups | [\w.-]+@[\w.-]+ | size in ranges 3237, utf-8 3969, loops 1619, utf-8 and loops 1985 | taken, 1423 KiB (Backward: shrunk) | 36.87 ms
+pg_unicode_fast | groups | \w{1,20} | size in ranges 16160, utf-8 19820, loops 16160, utf-8 and loops 19820 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 19.70 ms
+pg_unicode_fast | groups | (\w+)@(\w+)\.(\w+) | size in ranges 4850, utf-8 5948, loops 2426, utf-8 and loops 2975 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 31.48 ms
+pg_unicode_fast | groups | ^\w+$ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 182 KiB | 1.13 ms
+pg_unicode_fast | groups | ^[[:alpha:]]+ | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 178 KiB | 1.08 ms
+pg_unicode_fast | groups | ^[^[:alpha:]]*([[:upper:]][[:lower:]]+) | size in ranges 2775, utf-8 2953, loops 2098, utf-8 and loops 2253 | taken, 616 KiB (Backward: shrunk) | 4.43 ms
+pg_unicode_fast | groups | ^\s*(\d+)\s+(\w+) | size in ranges 1790, utf-8 2156, loops 900, utf-8 and loops 1083 | taken, 1691 KiB (Backward: shrunk ×3) | 31.37 ms
+pg_unicode_fast | groups | \w+$ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 309 KiB (Backward: shrunk) | 8.70 ms
+pg_unicode_fast | groups | ^\W*(\w+) | size in ranges 2424, utf-8 2901, loops 1616, utf-8 and loops 1910 | taken, 984 KiB (Backward: shrunk) | 13.23 ms
+pg_unicode_fast | groups | \w{1,20}$ | size in ranges 16160, utf-8 19820, loops 16160, utf-8 and loops 19820 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 27.43 ms
+pg_unicode_fast | groups | ^(\w+)://(?:www\.)?[^/]+/(\w+) | size in ranges 3242, utf-8 3992, loops 1625, utf-8 and loops 2000 | taken, 1482 KiB (Backward: shrunk ×2) | 23.18 ms
+pg_unicode_fast | groups | ^(\w+)://(?:www\.)?[^/]+/(\w+) with i | size in ranges 3245, utf-8 3995, loops 1628, utf-8 and loops 2003 | taken, 1482 KiB (Backward: shrunk ×2) | 23.29 ms
+pg_unicode_fast | groups | [[:upper:]]+ with i | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 690 KiB (Backward: shrunk) | 17.20 ms
+pg_unicode_fast | groups | [[:lower:]]+ with i | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 690 KiB (Backward: shrunk) | 17.16 ms
+pg_unicode_fast | groups | \w{1,4} | size in ranges 3232, utf-8 3964, loops 3232, utf-8 and loops 3964 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 7.75 ms
+pg_unicode_fast | groups | \w{1,5} | size in ranges 4040, utf-8 4955, loops 4040, utf-8 and loops 4955 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 8.73 ms
+pg_unicode_fast | groups | \w{1,6} | size in ranges 4848, utf-8 5946, loops 4848, utf-8 and loops 5946 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 9.88 ms
+pg_unicode_fast | groups | \w{1,7} | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 10.93 ms
+pg_unicode_fast | groups | \w{5} | size in ranges 4040, utf-8 4955, loops 4040, utf-8 and loops 4955 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 8.47 ms
+pg_unicode_fast | groups | [^[:alnum:]]{1,3} | size in ranges 2421, utf-8 2754, loops 2421, utf-8 and loops 2754 | taken, 2617 KiB (Backward: shrunk) | 70.86 ms
+pg_unicode_fast | groups | [^[:alnum:]]{1,4} | size in ranges 3228, utf-8 3672, loops 3228, utf-8 and loops 3672 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 90.77 ms
+pg_unicode_fast | groups | \w{1,6}$ | size in ranges 4848, utf-8 5946, loops 4848, utf-8 and loops 5946 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 1570 KiB | 85.39 ms
+pg_unicode_fast | groups | \w{1,7}$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 1826 KiB | 100.97 ms
+pg_unicode_fast | groups | \w{1,8}$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 2081 KiB | 116.92 ms
+pg_unicode_fast | groups | \w{1,9}$ | size in ranges 7272, utf-8 8919, loops 7272, utf-8 and loops 8919 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 2336 KiB | 132.78 ms
+pg_unicode_fast | groups | \w{1,10}$ | size in ranges 8080, utf-8 9910, loops 8080, utf-8 and loops 9910 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 2595 KiB | 148.16 ms
+pg_unicode_fast | groups | \w{1,11}$ | size in ranges 8888, utf-8 10901, loops 8888, utf-8 and loops 10901 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 151.16 ms
+pg_unicode_fast | groups | \w{1,12}$ | size in ranges 9696, utf-8 11892, loops 9696, utf-8 and loops 11892 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 137.04 ms
+pg_unicode_fast | groups | \D{1,5} | size in ranges 360, utf-8 1030, loops 360, utf-8 and loops 1030 | taken, 442 KiB (Backward: shrunk) | 9.40 ms
+pg_unicode_fast | groups | \D{1,6} | size in ranges 432, utf-8 1236, loops 432, utf-8 and loops 1236 | taken, 530 KiB (Backward: shrunk) | 11.37 ms
+pg_unicode_fast | groups | \D{1,7} | size in ranges 504, utf-8 1442, loops 504, utf-8 and loops 1442 | taken, 618 KiB (Backward: shrunk) | 13.52 ms
+pg_unicode_fast | groups | \D{1,8} | size in ranges 576, utf-8 1648, loops 576, utf-8 and loops 1648 | taken, 707 KiB (Backward: shrunk) | 15.63 ms
+pg_unicode_fast | groups | \D{1,9} | size in ranges 648, utf-8 1854, loops 648, utf-8 and loops 1854 | taken, 795 KiB (Backward: shrunk) | 17.83 ms
+pg_unicode_fast | groups | \D{1,10} | size in ranges 720, utf-8 2060, loops 720, utf-8 and loops 2060 | taken, 883 KiB (Backward: shrunk) | 20.19 ms
+pg_unicode_fast | groups | \D{1,11} | size in ranges 792, utf-8 2266, loops 792, utf-8 and loops 2266 | taken, 972 KiB (Backward: shrunk) | 22.55 ms
+pg_unicode_fast | groups | \D{1,12} | size in ranges 864, utf-8 2472, loops 864, utf-8 and loops 2472 | taken, 1061 KiB (Backward: shrunk) | 24.91 ms
+pg_unicode_fast | groups | \D{1,13} | size in ranges 936, utf-8 2678, loops 936, utf-8 and loops 2678 | taken, 1150 KiB (Backward: shrunk) | 27.52 ms
+pg_unicode_fast | groups | \D{1,14} | size in ranges 1008, utf-8 2884, loops 1008, utf-8 and loops 2884 | taken, 1252 KiB (Backward: shrunk) | 30.27 ms
+pg_unicode_fast | groups | \D{1,15} | size in ranges 1080, utf-8 3090, loops 1080, utf-8 and loops 3090 | taken, 1355 KiB (Backward: shrunk) | 33.33 ms
+pg_unicode_fast | groups | \D{1,16} | size in ranges 1152, utf-8 3296, loops 1152, utf-8 and loops 3296 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 26.28 ms
+pg_unicode_fast | groups | \w{2,} | size in ranges 2424, utf-8 2973, loops 1616, utf-8 and loops 1982 | taken, 1425 KiB (Backward: shrunk) | 36.13 ms
+pg_unicode_fast | groups | \w{1,6}\w{1,6}$ | size in ranges 9696, utf-8 11892, loops 9696, utf-8 and loops 11892 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 69.20 ms
+pg_unicode_fast | groups | \w{1,4}\w{0,4}$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 46.18 ms
+pg_unicode_fast | groups | \w{1,4}\w{0,4} | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 12.72 ms
+pg_unicode_fast | groups | \w\w?\w?\w?\w?\w?\w?\w?$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.12 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 120.10 ms
+pg_unicode_fast | groups | \w\w\w\w\w\w\w\w$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.12 ms | past the measure: taken, 2101 KiB | 113.97 ms
+pg_unicode_fast | groups | \w{1,6}[[:alpha:]]{1,6}$ | size in ranges 9414, utf-8 11598, loops 9414, utf-8 and loops 11598 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 70.61 ms
+pg_unicode_fast | groups | (?:\w cut in 7){1,8}$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 2081 KiB | 117.31 ms
+pg_unicode_fast | groups | (?:\w cut in 7)+ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 735 KiB (Backward: shrunk) | 18.48 ms
+pg_unicode_fast | groups | ^(?:\w+\s+){3} | size in ranges 4908, utf-8 6006, loops 2454, utf-8 and loops 3003 | taken, 503 KiB | 3.29 ms
+pg_unicode_fast | groups | (?:\w+\s+){3} | size in ranges 4908, utf-8 6006, loops 2454, utf-8 and loops 3003 | taken, 1423 KiB (Backward: shrunk) | 33.30 ms
+pg_unicode_fast | groups | [[:punct:]]{1,4} | size in ranges 796, utf-8 816, loops 796, utf-8 and loops 816 | taken, 660 KiB (Backward: shrunk) | 7.76 ms
+pg_unicode_fast | groups | [[:punct:]]{1,4}$ | size in ranges 796, utf-8 816, loops 796, utf-8 and loops 816 | taken, 193 KiB (Backward: shrunk) | 1.40 ms
+pg_unicode_fast | groups | [[:punct:]]{1,5} | size in ranges 995, utf-8 1020, loops 995, utf-8 and loops 1020 | taken, 825 KiB (Backward: shrunk) | 9.90 ms
+pg_unicode_fast | groups | [[:punct:]]{1,5}$ | size in ranges 995, utf-8 1020, loops 995, utf-8 and loops 1020 | taken, 241 KiB (Backward: shrunk) | 1.74 ms
+pg_unicode_fast | groups | [[:punct:]]{1,6} | size in ranges 1194, utf-8 1224, loops 1194, utf-8 and loops 1224 | taken, 989 KiB (Backward: shrunk) | 12.09 ms
+pg_unicode_fast | groups | [[:punct:]]{1,6}$ | size in ranges 1194, utf-8 1224, loops 1194, utf-8 and loops 1224 | taken, 288 KiB (Backward: shrunk) | 2.08 ms
+pg_unicode_fast | groups | [[:punct:]]{1,7} | size in ranges 1393, utf-8 1428, loops 1393, utf-8 and loops 1428 | taken, 1154 KiB (Backward: shrunk) | 14.34 ms
+pg_unicode_fast | groups | [[:punct:]]{1,7}$ | size in ranges 1393, utf-8 1428, loops 1393, utf-8 and loops 1428 | taken, 336 KiB (Backward: shrunk) | 2.41 ms
+pg_unicode_fast | groups | [[:punct:]]{1,8} | size in ranges 1592, utf-8 1632, loops 1592, utf-8 and loops 1632 | taken, 1318 KiB (Backward: shrunk) | 16.69 ms
+pg_unicode_fast | groups | [[:punct:]]{1,8}$ | size in ranges 1592, utf-8 1632, loops 1592, utf-8 and loops 1632 | taken, 384 KiB (Backward: shrunk) | 2.78 ms
+pg_unicode_fast | groups | [[:upper:]]{1,4} | size in ranges 2640, utf-8 2704, loops 2640, utf-8 and loops 2704 | taken, 480 KiB (Backward: shrunk) | 6.38 ms
+pg_unicode_fast | groups | [[:upper:]]{1,4}$ | size in ranges 2640, utf-8 2704, loops 2640, utf-8 and loops 2704 | taken, 181 KiB (Backward: shrunk) | 1.85 ms
+pg_unicode_fast | groups | [[:upper:]]{1,5} | size in ranges 3300, utf-8 3380, loops 3300, utf-8 and loops 3380 | taken, 598 KiB (Backward: shrunk) | 8.13 ms
+pg_unicode_fast | groups | [[:upper:]]{1,5}$ | size in ranges 3300, utf-8 3380, loops 3300, utf-8 and loops 3380 | taken, 225 KiB (Backward: shrunk) | 2.31 ms
+pg_unicode_fast | groups | [[:upper:]]{1,6} | size in ranges 3960, utf-8 4056, loops 3960, utf-8 and loops 4056 | taken, 717 KiB (Backward: shrunk) | 9.97 ms
+pg_unicode_fast | groups | [[:upper:]]{1,6}$ | size in ranges 3960, utf-8 4056, loops 3960, utf-8 and loops 4056 | taken, 269 KiB (Backward: shrunk) | 2.72 ms
+pg_unicode_fast | groups | [[:upper:]]{1,7} | size in ranges 4620, utf-8 4732, loops 4620, utf-8 and loops 4732 | taken, 836 KiB (Backward: shrunk) | 11.90 ms
+pg_unicode_fast | groups | [[:upper:]]{1,7}$ | size in ranges 4620, utf-8 4732, loops 4620, utf-8 and loops 4732 | taken, 313 KiB (Backward: shrunk) | 3.16 ms
+pg_unicode_fast | groups | [[:upper:]]{1,8} | size in ranges 5280, utf-8 5408, loops 5280, utf-8 and loops 5408 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 45.10 ms
+pg_unicode_fast | groups | [[:upper:]]{1,8}$ | size in ranges 5280, utf-8 5408, loops 5280, utf-8 and loops 5408 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 360 KiB | 10.59 ms
+pg_unicode_fast | groups | [[:lower:]]{1,4} | size in ranges 2708, utf-8 2800, loops 2708, utf-8 and loops 2800 | taken, 534 KiB (Backward: shrunk) | 7.59 ms
+pg_unicode_fast | groups | [[:lower:]]{1,4}$ | size in ranges 2708, utf-8 2800, loops 2708, utf-8 and loops 2800 | taken, 181 KiB (Backward: shrunk) | 2.10 ms
+pg_unicode_fast | groups | [[:lower:]]{1,5} | size in ranges 3385, utf-8 3500, loops 3385, utf-8 and loops 3500 | taken, 666 KiB (Backward: shrunk) | 9.65 ms
+pg_unicode_fast | groups | [[:lower:]]{1,5}$ | size in ranges 3385, utf-8 3500, loops 3385, utf-8 and loops 3500 | taken, 224 KiB (Backward: shrunk) | 2.61 ms
+pg_unicode_fast | groups | [[:lower:]]{1,6} | size in ranges 4062, utf-8 4200, loops 4062, utf-8 and loops 4200 | taken, 798 KiB (Backward: shrunk) | 11.85 ms
+pg_unicode_fast | groups | [[:lower:]]{1,6}$ | size in ranges 4062, utf-8 4200, loops 4062, utf-8 and loops 4200 | taken, 268 KiB (Backward: shrunk) | 3.10 ms
+pg_unicode_fast | groups | [[:lower:]]{1,7} | size in ranges 4739, utf-8 4900, loops 4739, utf-8 and loops 4900 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 54.29 ms
+pg_unicode_fast | groups | [[:lower:]]{1,7}$ | size in ranges 4739, utf-8 4900, loops 4739, utf-8 and loops 4900 | taken, 315 KiB | 11.18 ms
+pg_unicode_fast | groups | [[:lower:]]{1,8} | size in ranges 5416, utf-8 5600, loops 5416, utf-8 and loops 5600 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 54.45 ms
+pg_unicode_fast | groups | [[:lower:]]{1,8}$ | size in ranges 5416, utf-8 5600, loops 5416, utf-8 and loops 5600 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 362 KiB | 12.93 ms
+pg_unicode_fast | groups | [[:punct:]]{1,12}$ | size in ranges 2388, utf-8 2448, loops 2388, utf-8 and loops 2448 | taken, 575 KiB (Backward: shrunk) | 4.14 ms
+pg_unicode_fast | groups | [[:punct:]]{1,16}$ | size in ranges 3184, utf-8 3264, loops 3184, utf-8 and loops 3264 | taken, 769 KiB (Backward: shrunk) | 5.48 ms
+pg_unicode_fast | groups | \D{1,8}$ | size in ranges 576, utf-8 1648, loops 576, utf-8 and loops 1648 | taken, 191 KiB (Backward: shrunk) | 7.69 ms
+pg_unicode_fast | groups | \D{1,16}$ | size in ranges 1152, utf-8 3296, loops 1152, utf-8 and loops 3296 | taken, 384 KiB | 12.15 ms
+pg_unicode_fast | groups | \D{1,32}$ | size in ranges 2304, utf-8 6592, loops 2304, utf-8 and loops 6592 | refused: a measure past 5 000 | 0.00 ms | past the measure: taken, 778 KiB | 24.39 ms
+pg_unicode_fast | groups | \D{1,64}$ | size in ranges 4608, utf-8 13184, loops 4608, utf-8 and loops 13184 | refused: a measure past 5 000 | 0.00 ms | past the measure: taken, 1562 KiB | 49.05 ms
+pg_unicode_fast | groups | \w{7} | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 10.55 ms
+pg_unicode_fast | groups | [^[:alpha:]]{1,4} | size in ranges 3044, utf-8 3508, loops 3044, utf-8 and loops 3508 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 91.11 ms
+pg_unicode_fast | groups | [^[:alpha:]]{1,6}$ | size in ranges 4566, utf-8 5262, loops 4566, utf-8 and loops 5262 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1510 KiB | 52.69 ms
+pg_unicode_fast | groups | [^[:upper:]]+ | size in ranges 1320, utf-8 1466, loops 660, utf-8 and loops 733 | taken, 277 KiB (Backward: shrunk) | 7.18 ms
+pg_unicode_fast | groups | [^\w.-]+ | size in ranges 1618, utf-8 1840, loops 809, utf-8 and loops 920 | taken, 917 KiB (Backward: shrunk) | 24.22 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,2} | size in ranges 398, utf-8 810, loops 398, utf-8 and loops 810 | taken, 586 KiB (Backward: shrunk) | 20.60 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,2}$ | size in ranges 398, utf-8 810, loops 398, utf-8 and loops 810 | taken, 108 KiB (Backward: shrunk) | 11.80 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,3} | size in ranges 597, utf-8 1215, loops 597, utf-8 and loops 1215 | taken, 878 KiB (Backward: shrunk) | 30.95 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,3}$ | size in ranges 597, utf-8 1215, loops 597, utf-8 and loops 1215 | taken, 162 KiB (Backward: shrunk) | 17.07 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,4} | size in ranges 796, utf-8 1620, loops 796, utf-8 and loops 1620 | taken, 1171 KiB (Backward: shrunk) | 41.77 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,4}$ | size in ranges 796, utf-8 1620, loops 796, utf-8 and loops 1620 | taken, 219 KiB (Backward: shrunk) | 22.44 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,5} | size in ranges 995, utf-8 2025, loops 995, utf-8 and loops 2025 | taken, 1463 KiB (Backward: shrunk) | 52.82 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,5}$ | size in ranges 995, utf-8 2025, loops 995, utf-8 and loops 2025 | taken, 273 KiB (Backward: shrunk) | 27.78 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,6} | size in ranges 1194, utf-8 2430, loops 1194, utf-8 and loops 2430 | taken, 1756 KiB (Backward: shrunk) | 64.46 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,6}$ | size in ranges 1194, utf-8 2430, loops 1194, utf-8 and loops 2430 | taken, 326 KiB (Backward: shrunk) | 33.16 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,7} | size in ranges 1393, utf-8 2835, loops 1393, utf-8 and loops 2835 | taken, 2049 KiB (Backward: shrunk) | 76.38 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,7}$ | size in ranges 1393, utf-8 2835, loops 1393, utf-8 and loops 2835 | taken, 380 KiB (Backward: shrunk) | 38.33 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,8} | size in ranges 1592, utf-8 3240, loops 1592, utf-8 and loops 3240 | taken, 2342 KiB (Backward: shrunk) | 88.42 ms
+pg_unicode_fast | groups | [^[:punct:]]{1,8}$ | size in ranges 1592, utf-8 3240, loops 1592, utf-8 and loops 3240 | taken, 433 KiB (Backward: shrunk) | 43.75 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,2} | size in ranges 1320, utf-8 1466, loops 1320, utf-8 and loops 1466 | taken, 466 KiB (Backward: shrunk) | 13.26 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,2}$ | size in ranges 1320, utf-8 1466, loops 1320, utf-8 and loops 1466 | taken, 101 KiB (Backward: shrunk) | 7.26 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,3} | size in ranges 1980, utf-8 2199, loops 1980, utf-8 and loops 2199 | taken, 702 KiB (Backward: shrunk) | 20.04 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,3}$ | size in ranges 1980, utf-8 2199, loops 1980, utf-8 and loops 2199 | taken, 149 KiB (Backward: shrunk) | 10.37 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,4} | size in ranges 2640, utf-8 2932, loops 2640, utf-8 and loops 2932 | taken, 939 KiB (Backward: shrunk) | 27.26 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,4}$ | size in ranges 2640, utf-8 2932, loops 2640, utf-8 and loops 2932 | taken, 197 KiB (Backward: shrunk) | 13.64 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,5} | size in ranges 3300, utf-8 3665, loops 3300, utf-8 and loops 3665 | taken, 1175 KiB (Backward: shrunk) | 34.59 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,5}$ | size in ranges 3300, utf-8 3665, loops 3300, utf-8 and loops 3665 | taken, 255 KiB (Backward: shrunk) | 16.73 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,6} | size in ranges 3960, utf-8 4398, loops 3960, utf-8 and loops 4398 | taken, 1412 KiB (Backward: shrunk) | 42.22 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,6}$ | size in ranges 3960, utf-8 4398, loops 3960, utf-8 and loops 4398 | taken, 303 KiB (Backward: shrunk) | 20.01 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,7} | size in ranges 4620, utf-8 5131, loops 4620, utf-8 and loops 5131 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 120.87 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,7}$ | size in ranges 4620, utf-8 5131, loops 4620, utf-8 and loops 5131 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 345 KiB | 22.17 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,8} | size in ranges 5280, utf-8 5864, loops 5280, utf-8 and loops 5864 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 120.83 ms
+pg_unicode_fast | groups | [^[:upper:]]{1,8}$ | size in ranges 5280, utf-8 5864, loops 5280, utf-8 and loops 5864 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 393 KiB | 25.53 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,2} | size in ranges 1354, utf-8 1512, loops 1354, utf-8 and loops 1512 | taken, 482 KiB (Backward: shrunk) | 13.82 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,2}$ | size in ranges 1354, utf-8 1512, loops 1354, utf-8 and loops 1512 | taken, 104 KiB (Backward: shrunk) | 7.33 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,3} | size in ranges 2031, utf-8 2268, loops 2031, utf-8 and loops 2268 | taken, 720 KiB (Backward: shrunk) | 20.85 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,3}$ | size in ranges 2031, utf-8 2268, loops 2031, utf-8 and loops 2268 | taken, 153 KiB (Backward: shrunk) | 10.53 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,4} | size in ranges 2708, utf-8 3024, loops 2708, utf-8 and loops 3024 | taken, 959 KiB (Backward: shrunk) | 27.94 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,4}$ | size in ranges 2708, utf-8 3024, loops 2708, utf-8 and loops 3024 | taken, 203 KiB (Backward: shrunk) | 13.72 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,5} | size in ranges 3385, utf-8 3780, loops 3385, utf-8 and loops 3780 | taken, 1198 KiB (Backward: shrunk) | 35.52 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,5}$ | size in ranges 3385, utf-8 3780, loops 3385, utf-8 and loops 3780 | taken, 252 KiB (Backward: shrunk) | 16.90 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,6} | size in ranges 4062, utf-8 4536, loops 4062, utf-8 and loops 4536 | taken, 1436 KiB (Backward: shrunk) | 43.46 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,6}$ | size in ranges 4062, utf-8 4536, loops 4062, utf-8 and loops 4536 | taken, 302 KiB (Backward: shrunk) | 20.17 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,7} | size in ranges 4739, utf-8 5292, loops 4739, utf-8 and loops 5292 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 113.17 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,7}$ | size in ranges 4739, utf-8 5292, loops 4739, utf-8 and loops 5292 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 365 KiB | 24.69 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,8} | size in ranges 5416, utf-8 6048, loops 5416, utf-8 and loops 6048 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 113.48 ms
+pg_unicode_fast | groups | [^[:lower:]]{1,8}$ | size in ranges 5416, utf-8 6048, loops 5416, utf-8 and loops 6048 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 414 KiB | 28.24 ms
+pg_unicode_fast | groups | \W{1,2} | size in ranges 1616, utf-8 1838, loops 1616, utf-8 and loops 1838 | taken, 1739 KiB (Backward: shrunk) | 47.06 ms
+pg_unicode_fast | groups | \W{1,2}$ | size in ranges 1616, utf-8 1838, loops 1616, utf-8 and loops 1838 | taken, 572 KiB (Backward: shrunk) | 18.89 ms
+pg_unicode_fast | groups | \W{1,3} | size in ranges 2424, utf-8 2757, loops 2424, utf-8 and loops 2757 | taken, 2617 KiB (Backward: shrunk) | 71.73 ms
+pg_unicode_fast | groups | \W{1,3}$ | size in ranges 2424, utf-8 2757, loops 2424, utf-8 and loops 2757 | taken, 904 KiB (Backward: shrunk) | 27.80 ms
+pg_unicode_fast | groups | \W{1,4} | size in ranges 3232, utf-8 3676, loops 3232, utf-8 and loops 3676 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 89.94 ms
+pg_unicode_fast | groups | \W{1,4}$ | size in ranges 3232, utf-8 3676, loops 3232, utf-8 and loops 3676 | taken, 1166 KiB (Backward: shrunk) | 36.31 ms
+pg_unicode_fast | groups | \W{1,5} | size in ranges 4040, utf-8 4595, loops 4040, utf-8 and loops 4595 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 8.87 ms
+pg_unicode_fast | groups | \W{1,5}$ | size in ranges 4040, utf-8 4595, loops 4040, utf-8 and loops 4595 | taken, 1296 KiB | 45.00 ms
+pg_unicode_fast | groups | \W{1,6} | size in ranges 4848, utf-8 5514, loops 4848, utf-8 and loops 5514 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 9.98 ms
+pg_unicode_fast | groups | \W{1,6}$ | size in ranges 4848, utf-8 5514, loops 4848, utf-8 and loops 5514 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1552 KiB | 54.78 ms
+pg_unicode_fast | groups | \W{1,7} | size in ranges 5656, utf-8 6433, loops 5656, utf-8 and loops 6433 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 11.01 ms
+pg_unicode_fast | groups | \W{1,7}$ | size in ranges 5656, utf-8 6433, loops 5656, utf-8 and loops 6433 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1808 KiB | 64.43 ms
+pg_unicode_fast | groups | \W{1,8} | size in ranges 6464, utf-8 7352, loops 6464, utf-8 and loops 7352 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 12.07 ms
+pg_unicode_fast | groups | \W{1,8}$ | size in ranges 6464, utf-8 7352, loops 6464, utf-8 and loops 7352 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 2067 KiB | 74.09 ms
+pg_unicode_fast | groups | ^(\w+)\s+(\w+)\s+(\w+) | size in ranges 4888, utf-8 5986, loops 2444, utf-8 and loops 2993 | taken, 3671 KiB (Backward: shrunk ×4) | 62.81 ms
+pg_unicode_fast | groups | (\w+)\s+(\w+)\s+(\w+) | size in ranges 4888, utf-8 5986, loops 2444, utf-8 and loops 2993 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 31.91 ms
+pg_unicode_fast | groups | ^(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 6524, utf-8 7988, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 3.07 ms
+pg_unicode_fast | groups | (\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 6524, utf-8 7988, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.82 ms
+pg_unicode_fast | groups | ^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 8160, utf-8 9990, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.39 ms
+pg_unicode_fast | groups | (\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 8160, utf-8 9990, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.33 ms
+pg_unicode_fast | groups | ^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 9796, utf-8 11992, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.00 ms
+pg_unicode_fast | groups | (\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 9796, utf-8 11992, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 1.87 ms
+pg_unicode_fast | groups | ^(\w*)\s+(\w*)\s+(\w*) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | taken, 3344 KiB (Backward: shrunk ×4, ToTheEnd: refused by its share of building) | 63.82 ms
+pg_unicode_fast | groups | (\w*)\s+(\w*)\s+(\w*) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 3.90 ms
+pg_unicode_fast | groups | ^(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 3.08 ms
+pg_unicode_fast | groups | (\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.80 ms
+pg_unicode_fast | groups | ^(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.37 ms
+pg_unicode_fast | groups | (\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.32 ms
+pg_unicode_fast | groups | ^(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 1.99 ms
+pg_unicode_fast | groups | (\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 1.91 ms
+pg_unicode_fast | groups | ^(\w?)\s+(\w?)\s+(\w?) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | taken, 3292 KiB (Backward: shrunk ×4, ToTheEnd: refused by its share of building) | 62.38 ms
+pg_unicode_fast | groups | (\w?)\s+(\w?)\s+(\w?) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 3.66 ms
+pg_unicode_fast | groups | ^(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.82 ms
+pg_unicode_fast | groups | (\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.68 ms
+pg_unicode_fast | groups | ^(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.28 ms
+pg_unicode_fast | groups | (\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 2.22 ms
+pg_unicode_fast | groups | ^(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 1.91 ms
+pg_unicode_fast | groups | (\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 1.79 ms
+pg_unicode_fast | groups | \w{7}$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1801 KiB | 98.59 ms
+pg_unicode_fast | groups | \w\w?\w?\w?\w?\w?\w?$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.10 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 104.39 ms
+pg_unicode_fast | groups | \w{1,4}\w{0,3}$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 96.78 ms
+pg_unicode_fast | groups | (?:^|\s)(\w+) | size in ranges 1627, utf-8 1993, loops 819, utf-8 and loops 1002 | taken, 1240 KiB (Backward: shrunk ×2) | 28.90 ms
+pg_unicode_fast | groups | (\w+)(?:\s|$) | size in ranges 1627, utf-8 1993, loops 819, utf-8 and loops 1002 | taken, 682 KiB (Backward: shrunk ×2) | 13.33 ms
+pg_unicode_fast | groups | ^\s+|\s+$ | size in ranges 42, utf-8 42, loops 22, utf-8 and loops 22 | taken, 7 KiB (Backward: shrunk) | 0.10 ms
+pg_unicode_fast | groups | (^|/)(\w+)/ | size in ranges 1619, utf-8 1985, loops 811, utf-8 and loops 994 | taken, 1104 KiB (Backward: shrunk ×3) | 21.36 ms
+pg_unicode_fast | groups | (?:^|x)\w{1,4} | size in ranges 3234, utf-8 3966, loops 3234, utf-8 and loops 3966 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 11.32 ms
+pg_unicode_fast | groups | (?:^|x)\w{1,5} | size in ranges 4042, utf-8 4957, loops 4042, utf-8 and loops 4957 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 13.53 ms
+pg_unicode_fast | groups | ................  | size in ranges 17, utf-8 17, loops 17, utf-8 and loops 17 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 21.73 ms
+pg_unicode_fast | groups | .{1,4} | size in ranges 4, utf-8 4, loops 4, utf-8 and loops 4 | taken, 5 KiB (Backward: shrunk) | 0.08 ms
+pg_unicode_fast | groups | .{1,8} | size in ranges 8, utf-8 8, loops 8, utf-8 and loops 8 | taken, 10 KiB (Backward: shrunk) | 0.15 ms
+pg_unicode_fast | groups | .{1,16} | size in ranges 16, utf-8 16, loops 16, utf-8 and loops 16 | taken, 21 KiB (Backward: shrunk) | 0.30 ms
+pg_unicode_fast | groups | .{1,32} | size in ranges 32, utf-8 32, loops 32, utf-8 and loops 32 | taken, 42 KiB (Backward: shrunk) | 0.71 ms
+pg_unicode_fast | groups | (.+) ×24 by / | size in ranges 71, utf-8 71, loops 47, utf-8 and loops 47 | taken, 1566 KiB (Backward: shrunk ×47) | 16.76 ms
+pg_unicode_fast | groups | (.+) ×28 by / | size in ranges 83, utf-8 83, loops 55, utf-8 and loops 55 | taken, 2081 KiB (Backward: shrunk ×55) | 23.81 ms
+pg_unicode_fast | groups | (.+) ×32 by / | size in ranges 95, utf-8 95, loops 63, utf-8 and loops 63 | taken, 2211 KiB (Backward: shrunk ×63, ToTheEnd: refused by its share of building ×12) | 31.21 ms
+pg_unicode_fast | groups | (.+.) ×20 by / | size in ranges 79, utf-8 79, loops 59, utf-8 and loops 59 | taken, 2294 KiB (Backward: shrunk ×39) | 26.45 ms
+pg_unicode_fast | groups | (.+.) ×21 by / | size in ranges 83, utf-8 83, loops 62, utf-8 and loops 62 | taken, 2420 KiB (Backward: shrunk ×41, ToTheEnd: refused by its share of building ×2) | 29.25 ms
+pg_unicode_fast | groups | (.+.) ×22 by / | size in ranges 87, utf-8 87, loops 65, utf-8 and loops 65 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 2.01 ms
+pg_unicode_fast | groups | (a) ×32 | size in ranges 32, utf-8 32, loops 32, utf-8 and loops 32 | taken, 111 KiB (Backward: shrunk ×32) | 0.59 ms
+pg_unicode_fast | groups | (a+) ×32 by - | size in ranges 95, utf-8 95, loops 63, utf-8 and loops 63 | taken, 326 KiB (Backward: shrunk ×63) | 4.46 ms
+pg_unicode_fast | groups | (?:.{100}){20}$ | size in ranges 2000, utf-8 2000, loops 2000, utf-8 and loops 2000 | taken, 750 KiB | 7.89 ms
+pg_unicode_fast | groups | ^(.*)a(?:a|b){20}$ | size in ranges 42, utf-8 42, loops 42, utf-8 and loops 42 | taken, 5 KiB (Backward: shrunk) | 0.03 ms
+pg_unicode_fast | filter | \w | size in ranges 808, utf-8 991, loops 808, utf-8 and loops 991 | taken, 719 KiB (Backward: shrunk) | 18.07 ms
+pg_unicode_fast | filter | \w+ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 735 KiB (Backward: shrunk) | 18.37 ms
+pg_unicode_fast | filter | \W+ | size in ranges 1616, utf-8 1838, loops 808, utf-8 and loops 919 | taken, 917 KiB (Backward: shrunk) | 24.15 ms
+pg_unicode_fast | filter | \s+ | size in ranges 20, utf-8 20, loops 10, utf-8 and loops 10 | taken, 5 KiB (Backward: shrunk) | 0.06 ms
+pg_unicode_fast | filter | \S+ | size in ranges 20, utf-8 50, loops 10, utf-8 and loops 25 | taken, 19 KiB (Backward: shrunk) | 0.16 ms
+pg_unicode_fast | filter | \d+ | size in ranges 144, utf-8 144, loops 72, utf-8 and loops 72 | taken, 63 KiB (Backward: shrunk) | 0.42 ms
+pg_unicode_fast | filter | \D+ | size in ranges 144, utf-8 412, loops 72, utf-8 and loops 206 | taken, 105 KiB (Backward: shrunk) | 1.99 ms
+pg_unicode_fast | filter | [[:alpha:]]+ | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 690 KiB (Backward: shrunk) | 17.31 ms
+pg_unicode_fast | filter | [^[:alpha:]]+ | size in ranges 1522, utf-8 1754, loops 761, utf-8 and loops 877 | taken, 864 KiB (Backward: shrunk) | 22.67 ms
+pg_unicode_fast | filter | [[:upper:]]+ | size in ranges 1320, utf-8 1352, loops 660, utf-8 and loops 676 | taken, 170 KiB (Backward: shrunk) | 1.93 ms
+pg_unicode_fast | filter | [[:lower:]]+ | size in ranges 1354, utf-8 1400, loops 677, utf-8 and loops 700 | taken, 185 KiB (Backward: shrunk) | 2.26 ms
+pg_unicode_fast | filter | [[:alnum:]]+ | size in ranges 1614, utf-8 1980, loops 807, utf-8 and loops 990 | taken, 735 KiB (Backward: shrunk) | 18.23 ms
+pg_unicode_fast | filter | [^[:alnum:]]+ | size in ranges 1614, utf-8 1836, loops 807, utf-8 and loops 918 | taken, 917 KiB (Backward: shrunk) | 23.76 ms
+pg_unicode_fast | filter | [[:punct:]]+ | size in ranges 398, utf-8 408, loops 199, utf-8 and loops 204 | taken, 210 KiB (Backward: shrunk) | 2.28 ms
+pg_unicode_fast | filter | [[:print:]]+ | size in ranges 1474, utf-8 1990, loops 737, utf-8 and loops 995 | taken, 870 KiB (Backward: shrunk) | 22.25 ms
+pg_unicode_fast | filter | [[:graph:]]+ | size in ranges 1482, utf-8 1994, loops 741, utf-8 and loops 997 | taken, 876 KiB (Backward: shrunk) | 22.19 ms
+pg_unicode_fast | filter | x\w+ | size in ranges 1617, utf-8 1983, loops 809, utf-8 and loops 992 | taken, 736 KiB (Backward: shrunk) | 18.46 ms
+pg_unicode_fast | filter | [\w.-]+@[\w.-]+ | size in ranges 3237, utf-8 3969, loops 1619, utf-8 and loops 1985 | taken, 1423 KiB (Backward: shrunk) | 36.79 ms
+pg_unicode_fast | filter | \w{1,20} | size in ranges 16160, utf-8 19820, loops 16160, utf-8 and loops 19820 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 19.72 ms
+pg_unicode_fast | filter | (\w+)@(\w+)\.(\w+) | size in ranges 4850, utf-8 5948, loops 2426, utf-8 and loops 2975 | taken, 2120 KiB (Backward: shrunk) | 54.37 ms
+pg_unicode_fast | filter | ^\w+$ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 182 KiB | 1.15 ms
+pg_unicode_fast | filter | ^[[:alpha:]]+ | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 178 KiB | 1.08 ms
+pg_unicode_fast | filter | ^[^[:alpha:]]*([[:upper:]][[:lower:]]+) | size in ranges 2775, utf-8 2953, loops 2098, utf-8 and loops 2253 | taken, 246 KiB | 1.59 ms
+pg_unicode_fast | filter | ^\s*(\d+)\s+(\w+) | size in ranges 1790, utf-8 2156, loops 900, utf-8 and loops 1083 | taken, 204 KiB | 1.30 ms
+pg_unicode_fast | filter | \w+$ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 309 KiB (Backward: shrunk) | 8.74 ms
+pg_unicode_fast | filter | ^\W*(\w+) | size in ranges 2424, utf-8 2901, loops 1616, utf-8 and loops 1910 | taken, 337 KiB | 2.29 ms
+pg_unicode_fast | filter | \w{1,20}$ | size in ranges 16160, utf-8 19820, loops 16160, utf-8 and loops 19820 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 27.39 ms
+pg_unicode_fast | filter | ^(\w+)://(?:www\.)?[^/]+/(\w+) | size in ranges 3242, utf-8 3992, loops 1625, utf-8 and loops 2000 | taken, 357 KiB | 2.33 ms
+pg_unicode_fast | filter | ^(\w+)://(?:www\.)?[^/]+/(\w+) with i | size in ranges 3245, utf-8 3995, loops 1628, utf-8 and loops 2003 | taken, 356 KiB | 2.38 ms
+pg_unicode_fast | filter | [[:upper:]]+ with i | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 690 KiB (Backward: shrunk) | 17.26 ms
+pg_unicode_fast | filter | [[:lower:]]+ with i | size in ranges 1522, utf-8 1884, loops 761, utf-8 and loops 942 | taken, 690 KiB (Backward: shrunk) | 17.28 ms
+pg_unicode_fast | filter | \w{1,4} | size in ranges 3232, utf-8 3964, loops 3232, utf-8 and loops 3964 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 7.74 ms
+pg_unicode_fast | filter | \w{1,5} | size in ranges 4040, utf-8 4955, loops 4040, utf-8 and loops 4955 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 8.74 ms
+pg_unicode_fast | filter | \w{1,6} | size in ranges 4848, utf-8 5946, loops 4848, utf-8 and loops 5946 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 9.84 ms
+pg_unicode_fast | filter | \w{1,7} | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 10.93 ms
+pg_unicode_fast | filter | \w{5} | size in ranges 4040, utf-8 4955, loops 4040, utf-8 and loops 4955 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 8.37 ms
+pg_unicode_fast | filter | [^[:alnum:]]{1,3} | size in ranges 2421, utf-8 2754, loops 2421, utf-8 and loops 2754 | taken, 2617 KiB (Backward: shrunk) | 71.33 ms
+pg_unicode_fast | filter | [^[:alnum:]]{1,4} | size in ranges 3228, utf-8 3672, loops 3228, utf-8 and loops 3672 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 91.51 ms
+pg_unicode_fast | filter | \w{1,6}$ | size in ranges 4848, utf-8 5946, loops 4848, utf-8 and loops 5946 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1570 KiB | 86.45 ms
+pg_unicode_fast | filter | \w{1,7}$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1826 KiB | 101.74 ms
+pg_unicode_fast | filter | \w{1,8}$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 2081 KiB | 117.04 ms
+pg_unicode_fast | filter | \w{1,9}$ | size in ranges 7272, utf-8 8919, loops 7272, utf-8 and loops 8919 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 2336 KiB | 132.65 ms
+pg_unicode_fast | filter | \w{1,10}$ | size in ranges 8080, utf-8 9910, loops 8080, utf-8 and loops 9910 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 2595 KiB | 148.51 ms
+pg_unicode_fast | filter | \w{1,11}$ | size in ranges 8888, utf-8 10901, loops 8888, utf-8 and loops 10901 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 150.87 ms
+pg_unicode_fast | filter | \w{1,12}$ | size in ranges 9696, utf-8 11892, loops 9696, utf-8 and loops 11892 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 136.63 ms
+pg_unicode_fast | filter | \D{1,5} | size in ranges 360, utf-8 1030, loops 360, utf-8 and loops 1030 | taken, 442 KiB (Backward: shrunk) | 9.44 ms
+pg_unicode_fast | filter | \D{1,6} | size in ranges 432, utf-8 1236, loops 432, utf-8 and loops 1236 | taken, 530 KiB (Backward: shrunk) | 11.36 ms
+pg_unicode_fast | filter | \D{1,7} | size in ranges 504, utf-8 1442, loops 504, utf-8 and loops 1442 | taken, 618 KiB (Backward: shrunk) | 13.50 ms
+pg_unicode_fast | filter | \D{1,8} | size in ranges 576, utf-8 1648, loops 576, utf-8 and loops 1648 | taken, 707 KiB (Backward: shrunk) | 15.57 ms
+pg_unicode_fast | filter | \D{1,9} | size in ranges 648, utf-8 1854, loops 648, utf-8 and loops 1854 | taken, 795 KiB (Backward: shrunk) | 17.79 ms
+pg_unicode_fast | filter | \D{1,10} | size in ranges 720, utf-8 2060, loops 720, utf-8 and loops 2060 | taken, 883 KiB (Backward: shrunk) | 20.08 ms
+pg_unicode_fast | filter | \D{1,11} | size in ranges 792, utf-8 2266, loops 792, utf-8 and loops 2266 | taken, 972 KiB (Backward: shrunk) | 22.41 ms
+pg_unicode_fast | filter | \D{1,12} | size in ranges 864, utf-8 2472, loops 864, utf-8 and loops 2472 | taken, 1061 KiB (Backward: shrunk) | 25.03 ms
+pg_unicode_fast | filter | \D{1,13} | size in ranges 936, utf-8 2678, loops 936, utf-8 and loops 2678 | taken, 1150 KiB (Backward: shrunk) | 27.38 ms
+pg_unicode_fast | filter | \D{1,14} | size in ranges 1008, utf-8 2884, loops 1008, utf-8 and loops 2884 | taken, 1252 KiB (Backward: shrunk) | 30.20 ms
+pg_unicode_fast | filter | \D{1,15} | size in ranges 1080, utf-8 3090, loops 1080, utf-8 and loops 3090 | taken, 1355 KiB (Backward: shrunk) | 33.28 ms
+pg_unicode_fast | filter | \D{1,16} | size in ranges 1152, utf-8 3296, loops 1152, utf-8 and loops 3296 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 26.35 ms
+pg_unicode_fast | filter | \w{2,} | size in ranges 2424, utf-8 2973, loops 1616, utf-8 and loops 1982 | taken, 1425 KiB (Backward: shrunk) | 36.15 ms
+pg_unicode_fast | filter | \w{1,6}\w{1,6}$ | size in ranges 9696, utf-8 11892, loops 9696, utf-8 and loops 11892 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 69.39 ms
+pg_unicode_fast | filter | \w{1,4}\w{0,4}$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 46.12 ms
+pg_unicode_fast | filter | \w{1,4}\w{0,4} | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 12.68 ms
+pg_unicode_fast | filter | \w\w?\w?\w?\w?\w?\w?\w?$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.12 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 119.24 ms
+pg_unicode_fast | filter | \w\w\w\w\w\w\w\w$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.12 ms | past the measure: taken, 2101 KiB | 113.80 ms
+pg_unicode_fast | filter | \w{1,6}[[:alpha:]]{1,6}$ | size in ranges 9414, utf-8 11598, loops 9414, utf-8 and loops 11598 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 70.57 ms
+pg_unicode_fast | filter | (?:\w cut in 7){1,8}$ | size in ranges 6464, utf-8 7928, loops 6464, utf-8 and loops 7928 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 2081 KiB | 117.04 ms
+pg_unicode_fast | filter | (?:\w cut in 7)+ | size in ranges 1616, utf-8 1982, loops 808, utf-8 and loops 991 | taken, 735 KiB (Backward: shrunk) | 18.30 ms
+pg_unicode_fast | filter | ^(?:\w+\s+){3} | size in ranges 4908, utf-8 6006, loops 2454, utf-8 and loops 3003 | taken, 503 KiB | 3.28 ms
+pg_unicode_fast | filter | (?:\w+\s+){3} | size in ranges 4908, utf-8 6006, loops 2454, utf-8 and loops 3003 | taken, 1423 KiB (Backward: shrunk) | 33.29 ms
+pg_unicode_fast | filter | [[:punct:]]{1,4} | size in ranges 796, utf-8 816, loops 796, utf-8 and loops 816 | taken, 660 KiB (Backward: shrunk) | 7.78 ms
+pg_unicode_fast | filter | [[:punct:]]{1,4}$ | size in ranges 796, utf-8 816, loops 796, utf-8 and loops 816 | taken, 193 KiB (Backward: shrunk) | 1.40 ms
+pg_unicode_fast | filter | [[:punct:]]{1,5} | size in ranges 995, utf-8 1020, loops 995, utf-8 and loops 1020 | taken, 825 KiB (Backward: shrunk) | 9.83 ms
+pg_unicode_fast | filter | [[:punct:]]{1,5}$ | size in ranges 995, utf-8 1020, loops 995, utf-8 and loops 1020 | taken, 241 KiB (Backward: shrunk) | 1.73 ms
+pg_unicode_fast | filter | [[:punct:]]{1,6} | size in ranges 1194, utf-8 1224, loops 1194, utf-8 and loops 1224 | taken, 989 KiB (Backward: shrunk) | 12.03 ms
+pg_unicode_fast | filter | [[:punct:]]{1,6}$ | size in ranges 1194, utf-8 1224, loops 1194, utf-8 and loops 1224 | taken, 288 KiB (Backward: shrunk) | 2.07 ms
+pg_unicode_fast | filter | [[:punct:]]{1,7} | size in ranges 1393, utf-8 1428, loops 1393, utf-8 and loops 1428 | taken, 1154 KiB (Backward: shrunk) | 14.32 ms
+pg_unicode_fast | filter | [[:punct:]]{1,7}$ | size in ranges 1393, utf-8 1428, loops 1393, utf-8 and loops 1428 | taken, 336 KiB (Backward: shrunk) | 2.41 ms
+pg_unicode_fast | filter | [[:punct:]]{1,8} | size in ranges 1592, utf-8 1632, loops 1592, utf-8 and loops 1632 | taken, 1318 KiB (Backward: shrunk) | 16.61 ms
+pg_unicode_fast | filter | [[:punct:]]{1,8}$ | size in ranges 1592, utf-8 1632, loops 1592, utf-8 and loops 1632 | taken, 384 KiB (Backward: shrunk) | 2.76 ms
+pg_unicode_fast | filter | [[:upper:]]{1,4} | size in ranges 2640, utf-8 2704, loops 2640, utf-8 and loops 2704 | taken, 480 KiB (Backward: shrunk) | 6.35 ms
+pg_unicode_fast | filter | [[:upper:]]{1,4}$ | size in ranges 2640, utf-8 2704, loops 2640, utf-8 and loops 2704 | taken, 181 KiB (Backward: shrunk) | 1.82 ms
+pg_unicode_fast | filter | [[:upper:]]{1,5} | size in ranges 3300, utf-8 3380, loops 3300, utf-8 and loops 3380 | taken, 598 KiB (Backward: shrunk) | 8.07 ms
+pg_unicode_fast | filter | [[:upper:]]{1,5}$ | size in ranges 3300, utf-8 3380, loops 3300, utf-8 and loops 3380 | taken, 225 KiB (Backward: shrunk) | 2.27 ms
+pg_unicode_fast | filter | [[:upper:]]{1,6} | size in ranges 3960, utf-8 4056, loops 3960, utf-8 and loops 4056 | taken, 717 KiB (Backward: shrunk) | 9.93 ms
+pg_unicode_fast | filter | [[:upper:]]{1,6}$ | size in ranges 3960, utf-8 4056, loops 3960, utf-8 and loops 4056 | taken, 269 KiB (Backward: shrunk) | 2.73 ms
+pg_unicode_fast | filter | [[:upper:]]{1,7} | size in ranges 4620, utf-8 4732, loops 4620, utf-8 and loops 4732 | taken, 836 KiB (Backward: shrunk) | 11.88 ms
+pg_unicode_fast | filter | [[:upper:]]{1,7}$ | size in ranges 4620, utf-8 4732, loops 4620, utf-8 and loops 4732 | taken, 313 KiB (Backward: shrunk) | 3.15 ms
+pg_unicode_fast | filter | [[:upper:]]{1,8} | size in ranges 5280, utf-8 5408, loops 5280, utf-8 and loops 5408 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 45.09 ms
+pg_unicode_fast | filter | [[:upper:]]{1,8}$ | size in ranges 5280, utf-8 5408, loops 5280, utf-8 and loops 5408 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 360 KiB | 10.56 ms
+pg_unicode_fast | filter | [[:lower:]]{1,4} | size in ranges 2708, utf-8 2800, loops 2708, utf-8 and loops 2800 | taken, 534 KiB (Backward: shrunk) | 7.48 ms
+pg_unicode_fast | filter | [[:lower:]]{1,4}$ | size in ranges 2708, utf-8 2800, loops 2708, utf-8 and loops 2800 | taken, 181 KiB (Backward: shrunk) | 2.09 ms
+pg_unicode_fast | filter | [[:lower:]]{1,5} | size in ranges 3385, utf-8 3500, loops 3385, utf-8 and loops 3500 | taken, 666 KiB (Backward: shrunk) | 9.60 ms
+pg_unicode_fast | filter | [[:lower:]]{1,5}$ | size in ranges 3385, utf-8 3500, loops 3385, utf-8 and loops 3500 | taken, 224 KiB (Backward: shrunk) | 2.58 ms
+pg_unicode_fast | filter | [[:lower:]]{1,6} | size in ranges 4062, utf-8 4200, loops 4062, utf-8 and loops 4200 | taken, 798 KiB (Backward: shrunk) | 11.81 ms
+pg_unicode_fast | filter | [[:lower:]]{1,6}$ | size in ranges 4062, utf-8 4200, loops 4062, utf-8 and loops 4200 | taken, 268 KiB (Backward: shrunk) | 3.08 ms
+pg_unicode_fast | filter | [[:lower:]]{1,7} | size in ranges 4739, utf-8 4900, loops 4739, utf-8 and loops 4900 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 54.50 ms
+pg_unicode_fast | filter | [[:lower:]]{1,7}$ | size in ranges 4739, utf-8 4900, loops 4739, utf-8 and loops 4900 | taken, 315 KiB | 11.21 ms
+pg_unicode_fast | filter | [[:lower:]]{1,8} | size in ranges 5416, utf-8 5600, loops 5416, utf-8 and loops 5600 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 54.68 ms
+pg_unicode_fast | filter | [[:lower:]]{1,8}$ | size in ranges 5416, utf-8 5600, loops 5416, utf-8 and loops 5600 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 362 KiB | 13.00 ms
+pg_unicode_fast | filter | [[:punct:]]{1,12}$ | size in ranges 2388, utf-8 2448, loops 2388, utf-8 and loops 2448 | taken, 575 KiB (Backward: shrunk) | 4.14 ms
+pg_unicode_fast | filter | [[:punct:]]{1,16}$ | size in ranges 3184, utf-8 3264, loops 3184, utf-8 and loops 3264 | taken, 769 KiB (Backward: shrunk) | 5.47 ms
+pg_unicode_fast | filter | \D{1,8}$ | size in ranges 576, utf-8 1648, loops 576, utf-8 and loops 1648 | taken, 191 KiB (Backward: shrunk) | 7.69 ms
+pg_unicode_fast | filter | \D{1,16}$ | size in ranges 1152, utf-8 3296, loops 1152, utf-8 and loops 3296 | taken, 384 KiB | 12.09 ms
+pg_unicode_fast | filter | \D{1,32}$ | size in ranges 2304, utf-8 6592, loops 2304, utf-8 and loops 6592 | refused: a measure past 5 000 | 0.00 ms | past the measure: taken, 778 KiB | 24.42 ms
+pg_unicode_fast | filter | \D{1,64}$ | size in ranges 4608, utf-8 13184, loops 4608, utf-8 and loops 13184 | refused: a measure past 5 000 | 0.00 ms | past the measure: taken, 1562 KiB | 49.13 ms
+pg_unicode_fast | filter | \w{7} | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 10.61 ms
+pg_unicode_fast | filter | [^[:alpha:]]{1,4} | size in ranges 3044, utf-8 3508, loops 3044, utf-8 and loops 3508 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 91.76 ms
+pg_unicode_fast | filter | [^[:alpha:]]{1,6}$ | size in ranges 4566, utf-8 5262, loops 4566, utf-8 and loops 5262 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1510 KiB | 53.03 ms
+pg_unicode_fast | filter | [^[:upper:]]+ | size in ranges 1320, utf-8 1466, loops 660, utf-8 and loops 733 | taken, 277 KiB (Backward: shrunk) | 7.15 ms
+pg_unicode_fast | filter | [^\w.-]+ | size in ranges 1618, utf-8 1840, loops 809, utf-8 and loops 920 | taken, 917 KiB (Backward: shrunk) | 24.31 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,2} | size in ranges 398, utf-8 810, loops 398, utf-8 and loops 810 | taken, 586 KiB (Backward: shrunk) | 20.65 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,2}$ | size in ranges 398, utf-8 810, loops 398, utf-8 and loops 810 | taken, 108 KiB (Backward: shrunk) | 11.82 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,3} | size in ranges 597, utf-8 1215, loops 597, utf-8 and loops 1215 | taken, 878 KiB (Backward: shrunk) | 30.85 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,3}$ | size in ranges 597, utf-8 1215, loops 597, utf-8 and loops 1215 | taken, 162 KiB (Backward: shrunk) | 17.03 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,4} | size in ranges 796, utf-8 1620, loops 796, utf-8 and loops 1620 | taken, 1171 KiB (Backward: shrunk) | 41.73 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,4}$ | size in ranges 796, utf-8 1620, loops 796, utf-8 and loops 1620 | taken, 219 KiB (Backward: shrunk) | 22.37 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,5} | size in ranges 995, utf-8 2025, loops 995, utf-8 and loops 2025 | taken, 1463 KiB (Backward: shrunk) | 52.76 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,5}$ | size in ranges 995, utf-8 2025, loops 995, utf-8 and loops 2025 | taken, 273 KiB (Backward: shrunk) | 27.73 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,6} | size in ranges 1194, utf-8 2430, loops 1194, utf-8 and loops 2430 | taken, 1756 KiB (Backward: shrunk) | 64.48 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,6}$ | size in ranges 1194, utf-8 2430, loops 1194, utf-8 and loops 2430 | taken, 326 KiB (Backward: shrunk) | 33.01 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,7} | size in ranges 1393, utf-8 2835, loops 1393, utf-8 and loops 2835 | taken, 2049 KiB (Backward: shrunk) | 76.16 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,7}$ | size in ranges 1393, utf-8 2835, loops 1393, utf-8 and loops 2835 | taken, 380 KiB (Backward: shrunk) | 38.31 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,8} | size in ranges 1592, utf-8 3240, loops 1592, utf-8 and loops 3240 | taken, 2342 KiB (Backward: shrunk) | 88.48 ms
+pg_unicode_fast | filter | [^[:punct:]]{1,8}$ | size in ranges 1592, utf-8 3240, loops 1592, utf-8 and loops 3240 | taken, 433 KiB (Backward: shrunk) | 43.59 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,2} | size in ranges 1320, utf-8 1466, loops 1320, utf-8 and loops 1466 | taken, 466 KiB (Backward: shrunk) | 13.37 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,2}$ | size in ranges 1320, utf-8 1466, loops 1320, utf-8 and loops 1466 | taken, 101 KiB (Backward: shrunk) | 7.25 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,3} | size in ranges 1980, utf-8 2199, loops 1980, utf-8 and loops 2199 | taken, 702 KiB (Backward: shrunk) | 20.14 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,3}$ | size in ranges 1980, utf-8 2199, loops 1980, utf-8 and loops 2199 | taken, 149 KiB (Backward: shrunk) | 10.37 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,4} | size in ranges 2640, utf-8 2932, loops 2640, utf-8 and loops 2932 | taken, 939 KiB (Backward: shrunk) | 27.24 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,4}$ | size in ranges 2640, utf-8 2932, loops 2640, utf-8 and loops 2932 | taken, 197 KiB (Backward: shrunk) | 13.53 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,5} | size in ranges 3300, utf-8 3665, loops 3300, utf-8 and loops 3665 | taken, 1175 KiB (Backward: shrunk) | 34.65 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,5}$ | size in ranges 3300, utf-8 3665, loops 3300, utf-8 and loops 3665 | taken, 255 KiB (Backward: shrunk) | 16.80 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,6} | size in ranges 3960, utf-8 4398, loops 3960, utf-8 and loops 4398 | taken, 1412 KiB (Backward: shrunk) | 42.27 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,6}$ | size in ranges 3960, utf-8 4398, loops 3960, utf-8 and loops 4398 | taken, 303 KiB (Backward: shrunk) | 19.88 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,7} | size in ranges 4620, utf-8 5131, loops 4620, utf-8 and loops 5131 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 120.88 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,7}$ | size in ranges 4620, utf-8 5131, loops 4620, utf-8 and loops 5131 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 345 KiB | 22.20 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,8} | size in ranges 5280, utf-8 5864, loops 5280, utf-8 and loops 5864 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 120.63 ms
+pg_unicode_fast | filter | [^[:upper:]]{1,8}$ | size in ranges 5280, utf-8 5864, loops 5280, utf-8 and loops 5864 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 393 KiB | 25.72 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,2} | size in ranges 1354, utf-8 1512, loops 1354, utf-8 and loops 1512 | taken, 482 KiB (Backward: shrunk) | 13.73 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,2}$ | size in ranges 1354, utf-8 1512, loops 1354, utf-8 and loops 1512 | taken, 104 KiB (Backward: shrunk) | 7.21 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,3} | size in ranges 2031, utf-8 2268, loops 2031, utf-8 and loops 2268 | taken, 720 KiB (Backward: shrunk) | 20.91 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,3}$ | size in ranges 2031, utf-8 2268, loops 2031, utf-8 and loops 2268 | taken, 153 KiB (Backward: shrunk) | 10.46 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,4} | size in ranges 2708, utf-8 3024, loops 2708, utf-8 and loops 3024 | taken, 959 KiB (Backward: shrunk) | 27.94 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,4}$ | size in ranges 2708, utf-8 3024, loops 2708, utf-8 and loops 3024 | taken, 203 KiB (Backward: shrunk) | 13.60 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,5} | size in ranges 3385, utf-8 3780, loops 3385, utf-8 and loops 3780 | taken, 1198 KiB (Backward: shrunk) | 35.46 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,5}$ | size in ranges 3385, utf-8 3780, loops 3385, utf-8 and loops 3780 | taken, 252 KiB (Backward: shrunk) | 16.88 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,6} | size in ranges 4062, utf-8 4536, loops 4062, utf-8 and loops 4536 | taken, 1436 KiB (Backward: shrunk) | 43.38 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,6}$ | size in ranges 4062, utf-8 4536, loops 4062, utf-8 and loops 4536 | taken, 302 KiB (Backward: shrunk) | 19.99 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,7} | size in ranges 4739, utf-8 5292, loops 4739, utf-8 and loops 5292 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 112.83 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,7}$ | size in ranges 4739, utf-8 5292, loops 4739, utf-8 and loops 5292 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 365 KiB | 24.85 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,8} | size in ranges 5416, utf-8 6048, loops 5416, utf-8 and loops 6048 | refused: a measure past 5 000 | 0.01 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 113.66 ms
+pg_unicode_fast | filter | [^[:lower:]]{1,8}$ | size in ranges 5416, utf-8 6048, loops 5416, utf-8 and loops 6048 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 414 KiB | 28.32 ms
+pg_unicode_fast | filter | \W{1,2} | size in ranges 1616, utf-8 1838, loops 1616, utf-8 and loops 1838 | taken, 1739 KiB (Backward: shrunk) | 47.21 ms
+pg_unicode_fast | filter | \W{1,2}$ | size in ranges 1616, utf-8 1838, loops 1616, utf-8 and loops 1838 | taken, 572 KiB (Backward: shrunk) | 18.94 ms
+pg_unicode_fast | filter | \W{1,3} | size in ranges 2424, utf-8 2757, loops 2424, utf-8 and loops 2757 | taken, 2617 KiB (Backward: shrunk) | 71.98 ms
+pg_unicode_fast | filter | \W{1,3}$ | size in ranges 2424, utf-8 2757, loops 2424, utf-8 and loops 2757 | taken, 904 KiB (Backward: shrunk) | 27.93 ms
+pg_unicode_fast | filter | \W{1,4} | size in ranges 3232, utf-8 3676, loops 3232, utf-8 and loops 3676 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 90.38 ms
+pg_unicode_fast | filter | \W{1,4}$ | size in ranges 3232, utf-8 3676, loops 3232, utf-8 and loops 3676 | taken, 1166 KiB (Backward: shrunk) | 36.37 ms
+pg_unicode_fast | filter | \W{1,5} | size in ranges 4040, utf-8 4595, loops 4040, utf-8 and loops 4595 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 8.93 ms
+pg_unicode_fast | filter | \W{1,5}$ | size in ranges 4040, utf-8 4595, loops 4040, utf-8 and loops 4595 | taken, 1296 KiB | 44.92 ms
+pg_unicode_fast | filter | \W{1,6} | size in ranges 4848, utf-8 5514, loops 4848, utf-8 and loops 5514 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 10.01 ms
+pg_unicode_fast | filter | \W{1,6}$ | size in ranges 4848, utf-8 5514, loops 4848, utf-8 and loops 5514 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1552 KiB | 54.51 ms
+pg_unicode_fast | filter | \W{1,7} | size in ranges 5656, utf-8 6433, loops 5656, utf-8 and loops 6433 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 11.00 ms
+pg_unicode_fast | filter | \W{1,7}$ | size in ranges 5656, utf-8 6433, loops 5656, utf-8 and loops 6433 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 1808 KiB | 64.26 ms
+pg_unicode_fast | filter | \W{1,8} | size in ranges 6464, utf-8 7352, loops 6464, utf-8 and loops 7352 | refused: a measure past 5 000 | 0.02 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 12.08 ms
+pg_unicode_fast | filter | \W{1,8}$ | size in ranges 6464, utf-8 7352, loops 6464, utf-8 and loops 7352 | refused: a measure past 5 000 | 0.02 ms | past the measure: taken, 2067 KiB | 74.24 ms
+pg_unicode_fast | filter | ^(\w+)\s+(\w+)\s+(\w+) | size in ranges 4888, utf-8 5986, loops 2444, utf-8 and loops 2993 | taken, 525 KiB | 3.41 ms
+pg_unicode_fast | filter | (\w+)\s+(\w+)\s+(\w+) | size in ranges 4888, utf-8 5986, loops 2444, utf-8 and loops 2993 | taken, 2154 KiB (Backward: shrunk) | 57.00 ms
+pg_unicode_fast | filter | ^(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 6524, utf-8 7988, loops 3262, utf-8 and loops 3994 | taken, 695 KiB | 4.49 ms
+pg_unicode_fast | filter | (\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 6524, utf-8 7988, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 7.89 ms
+pg_unicode_fast | filter | ^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 8160, utf-8 9990, loops 4080, utf-8 and loops 4995 | taken, 865 KiB | 5.56 ms
+pg_unicode_fast | filter | (\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 8160, utf-8 9990, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 9.00 ms
+pg_unicode_fast | filter | ^(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 9796, utf-8 11992, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: taken, 1035 KiB | 6.55 ms
+pg_unicode_fast | filter | (\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+)\s+(\w+) | size in ranges 9796, utf-8 11992, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 10.06 ms
+pg_unicode_fast | filter | ^(\w*)\s+(\w*)\s+(\w*) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | taken, 678 KiB | 4.55 ms
+pg_unicode_fast | filter | (\w*)\s+(\w*)\s+(\w*) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | taken, 2188 KiB (Backward: shrunk) | 59.93 ms
+pg_unicode_fast | filter | ^(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | taken, 1179 KiB | 8.39 ms
+pg_unicode_fast | filter | (\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 11.80 ms
+pg_unicode_fast | filter | ^(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | taken, 1843 KiB | 13.79 ms
+pg_unicode_fast | filter | (\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 17.27 ms
+pg_unicode_fast | filter | ^(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: taken, 2673 KiB | 21.08 ms
+pg_unicode_fast | filter | (\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*)\s+(\w*) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 24.78 ms
+pg_unicode_fast | filter | ^(\w?)\s+(\w?)\s+(\w?) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | taken, 676 KiB | 4.25 ms
+pg_unicode_fast | filter | (\w?)\s+(\w?)\s+(\w?) | size in ranges 2464, utf-8 3013, loops 2444, utf-8 and loops 2993 | taken, 2253 KiB (Backward: shrunk) | 61.33 ms
+pg_unicode_fast | filter | ^(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | taken, 1175 KiB | 7.65 ms
+pg_unicode_fast | filter | (\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 3292, utf-8 4024, loops 3262, utf-8 and loops 3994 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 11.25 ms
+pg_unicode_fast | filter | ^(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | taken, 1836 KiB | 12.37 ms
+pg_unicode_fast | filter | (\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4120, utf-8 5035, loops 4080, utf-8 and loops 4995 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 15.83 ms
+pg_unicode_fast | filter | ^(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: taken, 2661 KiB | 18.75 ms
+pg_unicode_fast | filter | (\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?)\s+(\w?) | size in ranges 4948, utf-8 6046, loops 4898, utf-8 and loops 5996 | refused: a measure past 5 000 | 0.09 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 22.25 ms
+pg_unicode_fast | filter | \w{7}$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.01 ms | past the measure: taken, 1801 KiB | 99.06 ms
+pg_unicode_fast | filter | \w\w?\w?\w?\w?\w?\w?$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.11 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 108.46 ms
+pg_unicode_fast | filter | \w{1,4}\w{0,3}$ | size in ranges 5656, utf-8 6937, loops 5656, utf-8 and loops 6937 | refused: a measure past 5 000 | 0.03 ms | past the measure: refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 98.00 ms
+pg_unicode_fast | filter | (?:^|\s)(\w+) | size in ranges 1627, utf-8 1993, loops 819, utf-8 and loops 1002 | taken, 755 KiB (Backward: shrunk) | 19.18 ms
+pg_unicode_fast | filter | (\w+)(?:\s|$) | size in ranges 1627, utf-8 1993, loops 819, utf-8 and loops 1002 | taken, 499 KiB (Backward: shrunk) | 12.33 ms
+pg_unicode_fast | filter | ^\s+|\s+$ | size in ranges 42, utf-8 42, loops 22, utf-8 and loops 22 | taken, 7 KiB (Backward: shrunk) | 0.10 ms
+pg_unicode_fast | filter | (^|/)(\w+)/ | size in ranges 1619, utf-8 1985, loops 811, utf-8 and loops 994 | taken, 471 KiB (Backward: shrunk) | 10.66 ms
+pg_unicode_fast | filter | (?:^|x)\w{1,4} | size in ranges 3234, utf-8 3966, loops 3234, utf-8 and loops 3966 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 11.41 ms
+pg_unicode_fast | filter | (?:^|x)\w{1,5} | size in ranges 4042, utf-8 4957, loops 4042, utf-8 and loops 4957 | refused: automata past 4 MiB or their building past 16 MiB (Backward: refused by its share of building) | 13.59 ms
+pg_unicode_fast | filter | ................  | size in ranges 17, utf-8 17, loops 17, utf-8 and loops 17 | refused: automata past 4 MiB or their building past 16 MiB (Backward: shrunk, Backward: refused by its share of building) | 22.04 ms
+pg_unicode_fast | filter | .{1,4} | size in ranges 4, utf-8 4, loops 4, utf-8 and loops 4 | taken, 5 KiB (Backward: shrunk) | 0.08 ms
+pg_unicode_fast | filter | .{1,8} | size in ranges 8, utf-8 8, loops 8, utf-8 and loops 8 | taken, 10 KiB (Backward: shrunk) | 0.15 ms
+pg_unicode_fast | filter | .{1,16} | size in ranges 16, utf-8 16, loops 16, utf-8 and loops 16 | taken, 21 KiB (Backward: shrunk) | 0.31 ms
+pg_unicode_fast | filter | .{1,32} | size in ranges 32, utf-8 32, loops 32, utf-8 and loops 32 | taken, 42 KiB (Backward: shrunk) | 0.71 ms
+pg_unicode_fast | filter | (.+) ×24 by / | size in ranges 71, utf-8 71, loops 47, utf-8 and loops 47 | taken, 62 KiB (Backward: shrunk) | 0.85 ms
+pg_unicode_fast | filter | (.+) ×28 by / | size in ranges 83, utf-8 83, loops 55, utf-8 and loops 55 | taken, 72 KiB (Backward: shrunk) | 1.06 ms
+pg_unicode_fast | filter | (.+) ×32 by / | size in ranges 95, utf-8 95, loops 63, utf-8 and loops 63 | taken, 82 KiB (Backward: shrunk) | 1.28 ms
+pg_unicode_fast | filter | (.+.) ×20 by / | size in ranges 79, utf-8 79, loops 59, utf-8 and loops 59 | taken, 117 KiB (Backward: shrunk) | 1.84 ms
+pg_unicode_fast | filter | (.+.) ×21 by / | size in ranges 83, utf-8 83, loops 62, utf-8 and loops 62 | taken, 123 KiB (Backward: shrunk) | 1.96 ms
+pg_unicode_fast | filter | (.+.) ×22 by / | size in ranges 87, utf-8 87, loops 65, utf-8 and loops 65 | taken, 129 KiB (Backward: shrunk) | 2.12 ms
+pg_unicode_fast | filter | (a) ×32 | size in ranges 32, utf-8 32, loops 32, utf-8 and loops 32 | taken, 3 KiB (Backward: shrunk) | 0.03 ms
+pg_unicode_fast | filter | (a+) ×32 by - | size in ranges 95, utf-8 95, loops 63, utf-8 and loops 63 | taken, 8 KiB (Backward: shrunk) | 0.10 ms
+pg_unicode_fast | filter | (?:.{100}){20}$ | size in ranges 2000, utf-8 2000, loops 2000, utf-8 and loops 2000 | taken, 750 KiB | 8.43 ms
+pg_unicode_fast | filter | ^(.*)a(?:a|b){20}$ | size in ranges 42, utf-8 42, loops 42, utf-8 and loops 42 | refused: automata past 4 MiB or their building past 16 MiB (ToTheEnd: refused by its share of building) | 17.01 ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 130 filtered out; finished in 108.38s
+
