@@ -1,4 +1,17 @@
-## ADDED Requirements
+# greengage Specification
+
+## Purpose
+Tessera on Greengage 7, a fork of PostgreSQL 12 that spreads a table
+over many servers, the **segments**, and runs one query on all of them
+at once. A **coordinator** plans the query and cuts the plan into
+**slices**; a **Motion** passes rows from the slices of one set of
+servers to another. The same tree builds Tessera for either core, and
+Tessera's nodes run inside the slices, on every segment that holds a
+table's rows. This spec says when Tessera's nodes run there, what
+plans they take part in, and what stays the core's. How the port is
+built is in [design.md](design.md).
+
+## Requirements
 
 ### Requirement: The switch on Greengage
 Greengage 7 is an MPP fork of PostgreSQL 12: a coordinator plans a

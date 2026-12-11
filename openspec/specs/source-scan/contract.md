@@ -94,7 +94,15 @@ and not the scan planner.
 A table whose access method is not heap, read through a source: the scan
 planner's walk, which would offer the source a sequential scan of such a
 table, and its choice of relations. Not the heap scan node, and not the
-runtime's calls.
+runtime's calls. A batch node may read such a table instead over the
+core's own scan, as `TessPack` reads Greengage's append-optimized
+blocks; then no file of this part changes.
+
+### A core older than 18
+A core whose interfaces of lists or of planning differ, as Greengage 7
+on PostgreSQL 12: the registry's walk of its sources, and any call of
+the scan planner that reads such an interface, through `compat.h`. Not
+the sources or the batch contract.
 
 ### Keys of a join handed to a source
 A source's node that takes the key filter of a hash join above it. A

@@ -99,3 +99,7 @@ under every collation and every version of ICU and of the C library.
 - **Another columnar source, such as Arrow's own files.** Its node gives
   the form from its own arrays: that node and its reader; not the
   structures of the form, nor its consumers.
+- **A core older than 18**, as Greengage 7 on PostgreSQL 12: the rule
+  of a key's bytes, which asks the catalog whether a collation is
+  deterministic where the core's locale does not say; not the
+  producers, the form or its consumers.

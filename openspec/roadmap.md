@@ -154,8 +154,7 @@ the AVX2 kernels are done, so these wait for the queue alone:
 ## Not ordered
 
 These have no place in the queue. The maintainer places an entry when it
-is wanted; several wait for a measured case. `greengage-port` and
-`tpch-on-greengage` came down here from "Later" on 2026-10-05.
+is wanted; several wait for a measured case.
 
 - `projection-whole-row`: a whole row and `tableoid` computed by the
   runtime's projection, so that a batch node serves them
@@ -217,8 +216,14 @@ is wanted; several wait for a measured case. `greengage-port` and
   in `min` and `max` of a string and in joins by a string
 - `datum-fallback-native-forms`: Datum fallback for date, timestamp and
   text representations
-- `greengage-port`: Greengage 7 port
-- `tpch-on-greengage`: TPC-H on Greengage over AOCO
+- `greengage-gporca`, `greengage-parquet`, `greengage-segment-counters`,
+  `greengage-index-paths`, `greengage-two-stage-aggregates`,
+  `greengage-cluster-shapes`: what the
+  change `greengage-port` left undone
+- `string-bytes-boundary`: the rule of a key's bytes, which a core
+  older than 18 crossed beside the forecast
+- `source-scan-boundary`: the walk of the registry of sources, which a
+  core older than 18 crossed beside the forecast
 - `types-outside-tpch`: Types outside TPC-H
 - `remaining-expression-forms`: Expression and aggregate forms still on
   the row path or with the core
@@ -1411,8 +1416,63 @@ regexp-functions.
   a collation, as the characters of the classes, in the one builder,
   `TessRegexCollation` and the crate's `Options`, and a supported
   release dropped, which takes the copy of 18's strategies with it.
+  The change `greengage-port` departed from the forecast over another
+  boundary, between the step's builders of a collation's facts and the
+  core's release: on Greengage 7, PostgreSQL 12, `kernels/regexp.c`
+  reads the classes and the cases of a collation through what that
+  core has, under `TESS_PG_MAJOR` (7f926ca2), where the forecast named
+  a supported release dropped, not an older core added. Nothing crossed
+  into the compiler, so the diagnosis above is not due. The forecast now
+  names a core older than 18: the builders and the generated list of
+  the core's functions under `include/compat`; not the crate, the
+  cache, the entry points or the compiler.
 - **Depends on:** nothing.
 - **Capabilities:** regexp-functions
+- **Size:** small.
+
+### string-bytes-boundary
+
+The rule of a key's bytes and the core's locale. Opened by the change
+`greengage-port`, which crossed it beside the forecast of the contract
+of string-bytes.
+
+- **What:** Find whether the rule that tells a key compared by its
+  bytes, `nodes/key_kind.h`, should read whether a collation is
+  deterministic through one call of `include/tessera/compat.h`, and
+  simplify it if so, before the next change of the rule adds to it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed.
+- **Known:** Before 18 the core's locale of the default collation is
+  NULL, so the rule asks the catalog, `get_collation_isdeterministic`,
+  in place of the locale (87dfe217). The forecast now names a core
+  older than 18: the rule of a key's bytes; not the producers, the
+  form or its consumers.
+- **Depends on:** nothing.
+- **Capabilities:** string-bytes
+- **Size:** small.
+
+### source-scan-boundary
+
+The walk of the registry of sources across cores. Opened by the change
+`greengage-port`, which crossed it beside the forecast of the contract
+of source-scan.
+
+- **What:** Find whether the registry of sources, `bridge/source.c`,
+  should walk its list through `include/tessera/compat.h` rather than
+  by a loop of its own, and simplify it if so, before the next change
+  of the registry adds to it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed.
+- **Known:** The walk finds the source after a given one without
+  `lnext`, whose arguments differ in PostgreSQL 12 (5d575beb). The
+  forecast of tables of another access method expected a source; the
+  port read Greengage's append-optimized tables through `TessPack`
+  instead and touched no other file of the part. The forecast now
+  names both.
+- **Depends on:** nothing.
+- **Capabilities:** source-scan
 - **Size:** small.
 
 ### pg-regex-test-call
@@ -3086,8 +3146,7 @@ Compressed test table AM. From plan 6.5 and 2.8, lines 6002–6003,
   (line 7478). Checked in the code: no PRUNE_ONLY classification exists.
 - **Depends on:** `source-scan`, which took the planning contract on
   2026-11-20, when the maintainer made the Parquet wrapper its first
-  source. `greengage-port` step 7.5 (registry walk over sources)
-  touches the same contract.
+  source.
 - **Capabilities:** source-scan, batch-format, bridge-api,
   node-contract, kernel-abi, filter, planner-coverage
 - **Size:** large.
@@ -3187,81 +3246,103 @@ Datum fallback for date, timestamp and text representations. From plan
 - **Capabilities:** type-support, batch-format
 - **Size:** small.
 
-### greengage-port
+### greengage-gporca
 
-Greengage 7 port. From plan 7.1–7.10, lines 6013–6141.
+GPORCA's plans on Greengage. Left by the change `greengage-port`.
 
-- **What:** One tree and one set of modules for PostgreSQL and Greengage
-  7 (PostgreSQL 12.22), with the differences kept in narrow seams.
-  Steps, in the log's order:
-  1. 7.1 Compatibility layer and build: `include/tessera/compat.h`,
-     point edits, the `TESS_PARALLEL_QUERY` flag, Makefile that detects
-     the core.
-  2. 7.2 Own deform metadata (`TessDeformLayout`), no `CompactAttribute`
-     or master-only fields; tax/win measured before and after on
-     PostgreSQL.
-  3. 7.3 Fork patches in a branch of the Greengage tree:
-     `ExecSquelchNode` for `T_CustomScanState`, `planstate_walk_kids`,
-     `plan_tree_mutator`; the maintainer rebuilds and restarts the
-     cluster.
-  4. 7.4 Smoke test on the demo cluster: filter and aggregate over a
-     heap table through Tessera nodes on every segment; LIMIT, join,
-     sort above the node; result in `docs/greengage.md`.
-  5. 7.5 Walk of the node registry (`each`), `tess_batch_scan_path` over
-     all sources.
-  6. 7.6 `TessAocsScan` in `sources/aocs/` for ao_column tables, suites
-     and timing.
-  7. 7.7 TessAgg over two-stage aggregation (`agg_host_gg.c`).
-  8. 7.8 `TessAoScan` for ao_row.
-  9. 7.9 Tests on Greengage: `dynamic_library_path`, alternative
-     expected files, `\if` by version, `make installcheck` against the
-     demo cluster.
-  10. 7.10 Later, by need: counters from segments in EXPLAIN, RLE runs
-      as input to kernels, rewriting ORCA plans through `planner_hook`.
-- **Why:** Greengage gives AO/AOCO tables and compression that
-  PostgreSQL lacks; AOCO stores fixed-width values of a block in a row,
-  which is real columnar input (lines 6017–6018, 6053–6055).
-- **Known:** The maintainer's decision 2026-10-05: lowered, no place in
-  the queue. Decision 2026-09-22, design only, no code. Facts from the
-  fork's sources: ORCA bypasses path hooks, so `optimizer = off` is
-  needed; there are no PostgreSQL parallel queries; plans travel to
-  segments and modules must be preloaded in every segment backend;
-  `ExecSquelchNode` crashes on a custom scan, so nothing runs without
-  the fork patch; aggregation is two-stage; `-Werror` is on in the fork
-  (lines 6038–6051). Elsewhere in the log: the node skeleton of 9.11 was
-  written with Greengage nodes in mind (line 6911); the run-time
-  partition pruning API differs and lands as one branch in `compat.h`
-  (line 4490–4492); the own partial state format of sums was chosen
-  partly because Greengage 7 lacks `numericvar_serialize` (line
-  1617–1618); the builtin collation provider does not exist there (line
-  3837); a batch motion is "a separate 7.x topic with fork patches"
-  (line 5923–5925). Stale details in the item text: step 7.4 preloads
-  `tessera_limit`, a module removed in 4.32; the checks speak of 30
-  suites where there are 42 now.
-- **Depends on:** the log treats 7.1 as doable in parallel with section
-  8 (line 2798). There is no `compat.h` yet: the differences of
-  PostgreSQL 19 and 18 from master are branches where they are used,
-  the Append path of the two planners a branch in each; 7.1 creates the
-  header.
-- **Capabilities:** greengage, bridge-api, scan-heap, aggregate,
-  node-contract, planner-coverage
-- **Size:** large — a series; steps 7.1–7.4 are the first milestone
-  (line 6138–6139).
+- **What:** Take the plans of GPORCA, Greengage's default planner, by a
+  rewrite of a finished plan: replace its scans, joins, aggregates and
+  sorts by Tessera's nodes where the rules of the PostgreSQL planner's
+  paths would, then let `tessera.enable` and `optimizer` be on
+  together.
+- **Why:** A Greengage cluster plans with GPORCA by default, and GPORCA
+  calls none of Tessera's hooks of paths, so today a session turns
+  `optimizer` off to use Tessera, and a query with both on fails.
+- **Known:** The maintainer put it last on 2026-12-08. The run of
+  2026-12-10 compares both modes with `optimizer` off; GPORCA's plans
+  as a base are not measured.
+- **Depends on:** nothing.
+- **Capabilities:** greengage
+- **Size:** an OpenSpec change.
 
-### tpch-on-greengage
+### greengage-parquet
 
-TPC-H on Greengage over AOCO. From plan section 8, list A item 6, line
-6384–6385.
+The Parquet wrapper on Greengage. Left by the change `greengage-port`.
 
-- **What:** Run the TPC-H-derived queries on Greengage over AOCO tables
-  through `TessAocsScan`.
-- **Why:** Listed among the "later, by the facts of the runs" items of
-  the TPC-H track.
-- **Known:** Only the line "tpch on Greengage over AOCO (after 7.6)". The
-  log does not say how the tool would talk to a Greengage cluster.
-- **Depends on:** `greengage-port` step 7.6.
-- **Capabilities:** greengage, bench
-- **Size:** the log does not say.
+- **What:** Build `tessera_parquet` against PostgreSQL 12's interfaces
+  and run its suites on a cluster, each segment reading its own files
+  or one reading for all.
+- **Why:** The wrapper is not built on Greengage: the `Makefile` leaves
+  it out.
+- **Known:** The maintainer put it after the benchmarks on 2026-12-08.
+  Where the files of a foreign table live on a cluster, on every
+  segment or on the coordinator, decides the plan.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, parquet-fdw
+- **Size:** an OpenSpec change.
+
+### greengage-segment-counters
+
+Tessera's counters of the segments' nodes in `EXPLAIN ANALYZE`. Left by
+the change `greengage-port`.
+
+- **What:** Send the counters of Tessera's nodes on the segments, such
+  as the rows rebuilt or spilled, to the coordinator, as the core sends
+  its own nodes' statistics, and print them.
+- **Why:** On Greengage a node's own counters on a segment read zero in
+  `EXPLAIN ANALYZE`; only the core's counts of rows and times come
+  back.
+- **Known:** It was step 7.10 of the port's plan.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, explain
+- **Size:** medium.
+
+### greengage-index-paths
+
+Tessera's index paths on Greengage. Left by the change
+`greengage-port`.
+
+- **What:** The heap scan's modes by index and by bitmap, and the
+  join's lookups by index, on Greengage.
+- **Why:** The scan's modes are built on PostgreSQL 18's interfaces of
+  index scans, and the join's lookups do not check on which segment an
+  index's rows are, so both are off on the family.
+- **Known:** The maintainer put them to wait on 2026-12-08.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, scan-heap, scan-index, join-hash
+- **Size:** medium.
+
+### greengage-two-stage-aggregates
+
+The aggregates that stay with the core in two stages on Greengage. Left
+by the change `greengage-port`.
+
+- **What:** Stages of `TessAgg` for the shapes of `DISTINCT` aggregates
+  the core keeps: two or more beside others, `HAVING` with one, and a
+  `FILTER` of the `DISTINCT` one.
+- **Why:** Those groupings stay whole with the core
+  ([docs/limitations.md](../docs/limitations.md)).
+- **Known:** The node takes the core's stages for one `DISTINCT`
+  aggregate, alone or beside others, and makes the stages itself where
+  the core kept its one-stage sorted grouping.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, aggregate
+- **Size:** medium.
+
+### greengage-cluster-shapes
+
+Suites on other shapes of a Greengage cluster. Left by the change
+`greengage-port`.
+
+- **What:** Run Greengage's suites on a cluster with mirrors, through a
+  standby's failover, with resource groups, and on several hosts.
+- **Why:** The suites run on one shape, three primaries on one machine;
+  plans that depend on the number of segments are checked for three
+  alone.
+- **Known:** No measurement covers several hosts either.
+- **Depends on:** nothing.
+- **Capabilities:** greengage
+- **Size:** medium.
 
 ### types-outside-tpch
 
@@ -4368,13 +4449,13 @@ with NULLs, RLE or delta. From the comparison with pg_vexec on
 2026-12-06.
 
 - **What:** Two steps of the reader of append-only blocks that the
-  Greengage port builds (`greengage-port`, its append-only sources).
+  Greengage port built (`nodes/ao_reader.c`).
   First, the reader reads its blocks when the scan has clauses:
   Tessera's filter runs over the reader's batches, in place of the
   core's scan with the clauses under TessPack. Second, a block of
   `ao_column` with NULLs, RLE or delta encoding is decoded a batch at a
   time, as a block of fixed-width values without them is today.
-- **Why:** On the branch `greengage-ao-reader` the reader stands aside
+- **Why:** The reader stands aside
   whenever the scan has a clause: `nodes/pack.c` refuses a path with
   `baserestrictinfo` and a plan with a `qual`. A query with a `WHERE`
   over an append-only table then reads its rows one at a time through
@@ -4393,7 +4474,7 @@ with NULLs, RLE or delta. From the comparison with pg_vexec on
   NULLs could be handed as a pointer into the block, as
   `get_datum_column` already returns one; it saves a copy of 512 bytes
   a batch, too little to come first.
-- **Depends on:** `greengage-port`, its append-only sources.
+- **Depends on:** nothing.
 - **Capabilities:** greengage, pack, batch-expressions
 - **Size:** medium: a pull request for each step.
 

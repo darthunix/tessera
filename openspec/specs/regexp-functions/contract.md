@@ -118,6 +118,11 @@ crates share do not take the crate's automata and their dependencies.
   on it, and the part of a kind of the rule "The crate computes a taken
   pattern" that names it; not the steps, the cache or the entry
   points.
+- **A core older than 18**, as Greengage 7 on PostgreSQL 12: the
+  builders of a collation's facts in the step, which read its classes
+  and its cases through what that core has; the generated list of the
+  core's functions under `include/compat`; not the crate, the cache,
+  the entry points or the compiler.
 - **Strings given up by the calls of the first match for a new
   reason**, as the crate would give up a string of back references
   past its own budget. The entry points of the find, the filter and the
