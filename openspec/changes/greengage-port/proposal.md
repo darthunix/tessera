@@ -60,7 +60,8 @@ Tessera promises on Greengage.
     besides the heap, and fits the rows kept before a rebuild to the
     memory left: a bound under little memory stays a top-N, rebuilt
     more often, and a bound near the old limit, which the old test let
-    past the node's memory, sorts every row.
+    past the node's memory, sorts every row. A top-N also rebuilds once
+    the bytes of its rows, values by reference too, reach the memory.
 - **Tests and CI.** Eleven suites in `test/greengage`, run on a demo
   cluster by `make installcheck`; the CI jobs `greengage` and
   `greengage-asan`; the kernels' Rust tests with Greengage's headers.

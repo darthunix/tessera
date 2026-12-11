@@ -24,6 +24,40 @@
 
 static void compact_rows(TessSortState *state);
 
+/* The rows a rebuild waits for at least: each then drops half of them. */
+static inline double
+topn_least_rows(const TessSortState *state)
+{
+	return Max(2.0 * state->bound, SORT_ROWS);
+}
+
+/*
+ * Whether the rows are made anew from the heap's after a batch: past the
+ * rows sort_choose_topn let them wait for, or past the memory. The bytes
+ * of the rows count the copies of values by reference, which that count
+ * of records does not see: with the copy a rebuild makes of the kept
+ * rows, the bound's share of those bytes, they may not pass the memory
+ * left besides the heap and a chunk of slack for the new table. A rebuild
+ * still waits for the least rows, and for twice the bytes the last one
+ * left, so that each drops half the rows and half the bytes at least and
+ * rebuilds stay linear in what is appended, kept rows of large values
+ * too; the bound's own rows may pass the memory, as in the core's bounded
+ * sort.
+ */
+static bool
+topn_rebuild_due(TessSortState *state, double heap)
+{
+	double		rows = (double) tess_rows_count(state->rows);
+	double		bytes = (double) tess_rows_memory(state->rows);
+
+	if (rows > state->rebuild_rows)
+		return true;
+	return rows >= topn_least_rows(state) &&
+		bytes >= 2.0 * (double) state->rebuilt_bytes &&
+		bytes + bytes / rows * (double) state->bound >
+		(double) TESS_NODE_WORK_LIMIT(state) - heap - (double) state->rows_config.chunk_len;
+}
+
 /* The reference of a heap item: the low 32 bits of its last word. */
 static uint32
 item_ref(TessSortState *state, uint64 item)
@@ -239,6 +273,7 @@ sort_top_batch_generic(TessSortState *state, TessBatch *batch)
 	int			row = -1;
 	int			lane = 0;
 	bool		by_bytes;
+	double		heap;
 	TessBytesColumn bytes;
 	uint64	   *ties = NULL;
 
@@ -410,8 +445,9 @@ sort_top_batch_generic(TessSortState *state, TessBatch *batch)
 		pfree(values);
 		pfree(isnull);
 	}
-	sort_note_memory(state, (Size) sort_topn_heap_bytes(state, state->heap_capacity));
-	if (tess_rows_count(state->rows) > state->rebuild_rows)
+	heap = sort_topn_heap_bytes(state, (double) state->heap_capacity);
+	sort_note_memory(state, (Size) heap);
+	if (topn_rebuild_due(state, heap))
 		compact_rows(state);
 }
 
@@ -496,6 +532,7 @@ compact_rows(TessSortState *state)
 	pfree(columns);
 	tess_rows_free(state->rows);
 	state->rows = rows;
+	state->rebuilt_bytes = tess_rows_memory(rows);
 	state->compactions++;
 }
 
@@ -507,6 +544,8 @@ compact_rows(TessSortState *state)
 void
 sort_top_batch(TessSortState *state, TessBatch *batch)
 {
+	double		heap;
+
 	sort_batch_keys(state, batch);
 	if (state->heap_len == state->heap_capacity)
 	{
@@ -530,8 +569,9 @@ sort_top_batch(TessSortState *state, TessBatch *batch)
 	tess_rows_top_push(state->rows, state->ext_keys, state->batch_refs,
 					   &batch->rows, state->heap, state->heap_capacity,
 					   &state->heap_len);
-	sort_note_memory(state, (Size) sort_topn_heap_bytes(state, state->heap_capacity));
-	if (tess_rows_count(state->rows) > state->rebuild_rows)
+	heap = sort_topn_heap_bytes(state, (double) state->heap_capacity);
+	sort_note_memory(state, (Size) heap);
+	if (topn_rebuild_due(state, heap))
 		compact_rows(state);
 }
 
@@ -545,6 +585,8 @@ sort_top_batch(TessSortState *state, TessBatch *batch)
  * holds. The rows are four times the bound, or 65536 if more, as the room
  * allows; under less room, as many as fit but twice the bound or a batch
  * at least, rebuilt more often: a top-N as long as that floor fits.
+ * Values by reference are not known here; their bytes bring a rebuild
+ * sooner once the rows hold them (topn_rebuild_due).
  */
 bool
 sort_choose_topn(TessSortState *state)
@@ -564,7 +606,8 @@ sort_choose_topn(TessSortState *state)
 	fit = floor(((double) TESS_NODE_WORK_LIMIT(state) - heap -
 				 2.0 * (double) state->rows_config.chunk_len) / record -
 				SORT_ROWS - (double) state->bound);
-	least = Max(2.0 * state->bound, SORT_ROWS);
+	least = topn_least_rows(state);
 	state->rebuild_rows = Max(least, Min(Max(4.0 * state->bound, 65536.0), fit));
+	state->rebuilt_bytes = 0;
 	return least <= fit;
 }

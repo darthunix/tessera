@@ -2807,7 +2807,15 @@ fewer, as many as the memory left holds but twice the bound or a batch
 at least, the rows are made anew from the heap's (`Rows Rebuilt` in
 `EXPLAIN (ANALYZE, VERBOSE)`), so that keys in the reverse of the order,
 each row beating the ones kept, take bounded memory; under little
-memory a bound stays a top-N, rebuilt more often. At the end the heap's
+memory a bound stays a top-N, rebuilt more often. The records leave out
+the copies of values by reference: a rebuild also comes once the rows'
+bytes, those copies too, with the kept rows' share of them that a
+rebuild copies, would pass the memory left beside the heap and a chunk
+of slack. It still waits for twice the bound or a batch of rows, and
+for twice the bytes the last rebuild left, so that each drops half of
+both and rebuilds stay linear in what is appended, kept rows of large
+values too; the bound's own rows may pass the memory, as in the core's
+bounded sort. At the end the heap's
 items sorted give the rows in order. A rescan with a bound larger
 than the rows kept reads the child
 again; a smaller one returns the first of them. `Sort Method: top-N in

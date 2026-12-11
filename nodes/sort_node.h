@@ -215,6 +215,8 @@ typedef struct TessSortState
 	uint64		compactions;
 	/* The rows past which the rows are made anew from the heap's (sort_choose_topn). */
 	double		rebuild_rows;
+	/* The rows' bytes after the last rebuild, 0 before one (topn_rebuild_due). */
+	Size		rebuilt_bytes;
 	/*
 	 * Top-N of a generic key: the heap is the node's, in C, one slot more
 	 * than the bound for the row coming in, ordered by the items' words and

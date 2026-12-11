@@ -173,6 +173,30 @@ SELECT sort_explain($$SELECT i, t FROM sort_seq ORDER BY i DESC LIMIT 10$$);
 SELECT sort_same($$SELECT i, t FROM sort_seq ORDER BY i DESC LIMIT 50000$$);
 -- A bound of 50000: the rows are made anew past four times it, 200000.
 SELECT sort_explain($$SELECT i, t FROM sort_seq ORDER BY i DESC LIMIT 50000$$);
+-- The same over values by reference that fill the memory before the
+-- records do: at 64 kB the records leave room for about 950 rows, whose
+-- values of 1504 bytes would take 1.5 MB; the rows are made anew as their
+-- bytes reach the memory.
+CREATE TABLE sort_wide AS SELECT i, repeat(md5(i::text), 47) AS w FROM generate_series(1, 5000) AS i;
+ANALYZE sort_wide;
+CREATE FUNCTION sort_memory_kb(query text) RETURNS bigint
+LANGUAGE plpgsql AS $f$
+DECLARE
+    line text;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || query LOOP
+        IF line ~ 'Memory Usage: \d+ kB' THEN
+            RETURN substring(line FROM 'Memory Usage: (\d+) kB')::bigint;
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END $f$;
+SET work_mem = '64kB';
+SELECT sort_same($$SELECT i, w FROM sort_wide ORDER BY i DESC LIMIT 10$$);
+SELECT sort_memory_kb($$SELECT i, w FROM sort_wide ORDER BY i DESC LIMIT 10$$) < 512 AS rebuilt_by_bytes;
+SET work_mem = '64MB';
+DROP FUNCTION sort_memory_kb(text);
+DROP TABLE sort_wide;
 RESET max_parallel_workers_per_gather;
 DROP TABLE sort_seq;
 -- Past work_mem: sorted runs on disk, merged. At 64 kB sort_big, text of
