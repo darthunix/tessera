@@ -168,10 +168,11 @@ the tree. A name is defined only where Greengage's function of that
 number has the same name, arguments and result. Code that needs another
 is compiled out on the family.
 
-Code that follows an interface of PostgreSQL tests `TESS_PG_MAJOR`;
-code that follows the family tests `TESS_MPP`. No code names
-Greengage. A later fork of the family, or Greengage on a newer
-PostgreSQL, needs its properties written in `compat.h` and little else.
+Code that follows an interface of PostgreSQL tests `TESS_PG_MAJOR`; code
+that follows the family tests `TESS_MPP`. No macro, function or type
+names Greengage; comments do, where they explain what the family does. A
+later fork of the family, or Greengage on a newer PostgreSQL, needs its
+properties written in `compat.h` and little else.
 
 On the family the top `Makefile` builds the three modules and the
 runtime library alone. The Parquet wrapper is not ported, and

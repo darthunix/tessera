@@ -51,6 +51,16 @@ Tessera promises on Greengage.
 - **Memory.** A node takes the query's share of `statement_mem`; its
   temporary files are workfiles of Greengage's manager, under its
   limits.
+- **On PostgreSQL too.** Two changes made for Greengage hold on
+  every core, by the maintainer's decision of 2026-12-11:
+  - a grouping of keys alone, such as the `DISTINCT` over a grouped
+    query's output, no longer pays in its cost for the query's
+    aggregates, which it does not compute;
+  - the test of `TessSort` for a top-N counts what a rebuild holds
+    besides the heap, and fits the rows kept before a rebuild to the
+    memory left: a bound under little memory stays a top-N, rebuilt
+    more often, and a bound near the old limit, which the old test let
+    past the node's memory, sorts every row.
 - **Tests and CI.** Eleven suites in `test/greengage`, run on a demo
   cluster by `make installcheck`; the CI jobs `greengage` and
   `greengage-asan`; the kernels' Rust tests with Greengage's headers.
@@ -74,8 +84,9 @@ Tessera promises on Greengage.
 ### Modified Capabilities
 
 None. The port changes no promise that a capability of PostgreSQL
-states: the parts it touches keep their behavior there, and the
-suites of PostgreSQL pass with their expected outputs.
+states: the two changes above move costs and the use of memory,
+which no spec promises, and the suites of PostgreSQL pass with their
+expected outputs.
 
 ## Impact
 
