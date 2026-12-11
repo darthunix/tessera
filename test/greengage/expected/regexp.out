@@ -145,3 +145,25 @@ SELECT tess_same_rows('SELECT k, regexp_match(t, ''([[:alpha:]]+)\W*(\d*)'') FRO
  3400 rows by TessHeapScan
 (1 row)
 
+-- Constraints: the bounds of a word, \A and \Z, and anchors inside a
+-- pattern, under the default collation and under "C". The kernels learn
+-- whether a collation's character type is C by the core's call on
+-- PostgreSQL 12, where the default collation has no locale of its own.
+SELECT tess_same_rows('SELECT k, regexp_replace(t, ''\y'', ''|'', ''g'') FROM rx');
+      tess_same_rows       
+---------------------------
+ 3400 rows by TessHeapScan
+(1 row)
+
+SELECT tess_same_rows('SELECT k, regexp_match(t COLLATE "C", ''\m(\w+)\M\s*(\d*)\Z'') FROM rx');
+      tess_same_rows       
+---------------------------
+ 3400 rows by TessHeapScan
+(1 row)
+
+SELECT tess_same_rows('SELECT k, regexp_replace(t, ''\A\s+|(^|x)_'', ''#'', ''g'') FROM rx');
+      tess_same_rows       
+---------------------------
+ 3400 rows by TessHeapScan
+(1 row)
+

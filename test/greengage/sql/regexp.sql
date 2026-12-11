@@ -66,3 +66,10 @@ SET tessera.enable = on;
 -- has no kernel.
 SELECT tess_same_rows('SELECT k, regexp_replace(t, ''[[:digit:][:space:]]+'', ''#'', ''g'') FROM rx');
 SELECT tess_same_rows('SELECT k, regexp_match(t, ''([[:alpha:]]+)\W*(\d*)'') FROM rx');
+-- Constraints: the bounds of a word, \A and \Z, and anchors inside a
+-- pattern, under the default collation and under "C". The kernels learn
+-- whether a collation's character type is C by the core's call on
+-- PostgreSQL 12, where the default collation has no locale of its own.
+SELECT tess_same_rows('SELECT k, regexp_replace(t, ''\y'', ''|'', ''g'') FROM rx');
+SELECT tess_same_rows('SELECT k, regexp_match(t COLLATE "C", ''\m(\w+)\M\s*(\d*)\Z'') FROM rx');
+SELECT tess_same_rows('SELECT k, regexp_replace(t, ''\A\s+|(^|x)_'', ''#'', ''g'') FROM rx');
