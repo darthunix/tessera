@@ -1,0 +1,461 @@
+## ADDED Requirements
+
+### Requirement: The switch on Greengage
+Greengage 7 is an MPP fork of PostgreSQL 12: a coordinator plans a
+query and cuts the plan into slices, and the segments, the servers
+that hold the data, run them. There, `tessera.enable` SHALL be off by
+default. While `optimizer` is on, the coordinator plans a query with
+GPORCA, which adds no node of Tessera: a query that the coordinator
+would give to GPORCA with `tessera.enable` and `optimizer` both on
+SHALL fail with the error "tessera.enable conflicts with optimizer",
+SQLSTATE `0A000`. A query that the core itself keeps from GPORCA, a
+parallel retrieve cursor's and a `COPY ... IGNORE EXTERNAL
+PARTITIONS`, SHALL be planned.
+
+#### Scenario: Both settings on
+- **WHEN** the default of `tessera.enable` is read, and a query runs
+  with `optimizer` and `tessera.enable` on, then with either off
+- **THEN** the default is off, the first query fails with the error
+  "tessera.enable conflicts with optimizer", and the others run
+- **Verified by:**
+  `test/greengage/sql/orca.sql::GPORCA calls none of the hooks that
+  add Tessera's paths: on Greengage`
+
+#### Scenario: Queries the core keeps from GPORCA
+- **WHEN** a parallel retrieve cursor is declared and a `COPY ...
+  IGNORE EXTERNAL PARTITIONS` runs with both settings on
+- **THEN** both are planned and run
+- **Verified by:**
+  `test/greengage/sql/orca.sql::Queries the core keeps from GPORCA are
+  planned.`
+
+### Requirement: Tessera's settings on the segments
+Every setting of Tessera SHALL have, on every segment, the value it has
+on the coordinator for the query: in the process of the query's first
+slice, in the processes of its further slices, which start with the
+settings marked to be synchronized alone, and in those that the
+session started before, which take the settings with each query.
+`SET LOCAL` SHALL last the transaction there too. With
+`tessera.enable` off, no node of Tessera SHALL be planned.
+
+#### Scenario: Settings off their defaults
+- **WHEN** every setting of Tessera is set off its default, and read
+  on every segment from the first slice and from a further one
+- **THEN** every segment shows the coordinator's value
+- **Verified by:**
+  `test/greengage/sql/settings.sql::Every setting off its default, a
+  switch turned over, a number halved`
+
+#### Scenario: SET LOCAL
+- **WHEN** settings are set by `SET LOCAL` in a transaction, read on
+  the segments, and read again after its end
+- **THEN** the segments show the transaction's value inside it and the
+  session's after it
+- **Verified by:**
+  `test/greengage/sql/settings.sql::SET LOCAL lasts the transaction,
+  on the segments too, in the writers`
+
+#### Scenario: The switch decides the plan
+- **WHEN** a query is planned with `tessera.enable` on, then off
+- **THEN** the first plan holds nodes of Tessera and the second none
+- **Verified by:**
+  `test/greengage/sql/settings.sql::tessera.enable decides the plan.`
+
+### Requirement: Tables read in batches on the segments
+A scan of a heap table that Tessera takes on the segments SHALL be a
+`TessHeapScan`. A scan of a table append-optimized by row or by
+column, compressed or not, that Tessera takes SHALL be a `TessPack`
+over the core's `Seq Scan`: the pack reads the table's blocks itself,
+and `EXPLAIN ANALYZE` shows the `Seq Scan` never executed. A scan that
+returns system columns, the segment of a row, its place or its table,
+SHALL be a `TessPack` over the core's scan of a heap or an
+append-optimized table, which then runs and returns them. The rows
+SHALL be those of the core's scan: rows deleted or updated left out,
+a column added after rows were written read as its missing value, and
+partitions pruned when planned, at the start of a generic plan and by
+an InitPlan's value. An error raised on a segment SHALL reach the
+client as the core's does.
+
+#### Scenario: Append-optimized tables read by Tessera
+- **WHEN** tables append-optimized by row and by column, compressed,
+  with NULLs of fixed and of variable width, are read with Tessera on
+  and off
+- **THEN** the rows are the same, and the pack read the blocks
+- **Verified by:**
+  `test/greengage/sql/ao_reader.sql::ao_row and ao_column, compressed,
+  with NULLs of fixed and of variable`;
+  `test/greengage/sql/scan.sql::TessPack reads an append-optimized
+  table itself, by Greengage's`
+
+#### Scenario: Rows deleted, updated and added to
+- **WHEN** a heap and an append-optimized table hold deleted rows and
+  old versions of updated ones, and a table by row has a column added
+  after rows were written
+- **THEN** the scans return the rows of the core's
+- **Verified by:**
+  `test/greengage/sql/scan.sql::Rows deleted and rows updated, whose
+  old versions a scan must skip.`;
+  `test/greengage/sql/ao_reader.sql::Deleted and updated rows, which
+  the visibility map hides, over several`;
+  `test/greengage/sql/ao_reader.sql::ao_row: columns added after rows
+  were written, which those rows do not`
+
+#### Scenario: System columns
+- **WHEN** the segment, the place and the table of rows are read from
+  a heap and an append-optimized table
+- **THEN** the core's scan runs under `TessPack`, and the rows are the
+  core's
+- **Verified by:**
+  `test/greengage/sql/scan.sql::System columns: the segment of a row,
+  its place and its table, which`
+
+#### Scenario: Partitions pruned
+- **WHEN** a table partitioned by month is read with partitions pruned
+  when planned, at the start of a generic plan and by an InitPlan
+- **THEN** the rows are the core's, and the pruned partitions are not
+  read
+- **Verified by:**
+  `test/greengage/sql/scan.sql::Pruned when planned.`;
+  `test/greengage/sql/scan.sql::Pruned at the start of a generic plan`;
+  `test/greengage/sql/scan.sql::Bounded by InitPlans, whose values
+  prune`
+
+#### Scenario: An error on a segment
+- **WHEN** a clause of the filter raises an error on a segment in the
+  middle of its rows
+- **THEN** the query fails with the core's error
+- **Verified by:**
+  `test/greengage/sql/scan.sql::An error on a segment, in a clause of
+  the filter, in the middle of a`
+
+### Requirement: Aggregation in Greengage's stages
+A Motion moves rows between slices: it gathers them, redistributes them
+by a hash of keys, or sends them to every segment. A grouping that the
+core plans in two stages, and that Tessera takes where its cost is
+lower, SHALL be a `TessAgg` in each: the partial one on each segment,
+whose partial values cross the Motion, and the final one where the
+Motion brings each group together. A grouping by the key of distribution
+SHALL be one `TessAgg` on the segment of each group. One `DISTINCT`
+aggregate that Tessera takes, alone or beside others, SHALL take
+Greengage's stages, each a `TessAgg`, also where the core kept none but
+its one-stage sorted grouping. The core's aggregates that Tessera
+computes a row at a time SHALL take both stages through their own
+combine functions. Grouping sets SHALL leave the grouping to the core,
+and so SHALL a `DISTINCT` aggregate beside an aggregate without a
+combine function, under a key named twice or as its argument under a
+relabeling, or with `gp_enable_agg_distinct` off. The results SHALL be
+the core's, with no rows on some segments or on all.
+
+#### Scenario: Two stages
+- **WHEN** counts, sums, averages and extremes of each type, and
+  aggregates that Tessera computes through the core's functions, are
+  grouped in two stages
+- **THEN** the rows are the core's, and both stages are `TessAgg`
+- **Verified by:**
+  `test/greengage/sql/agg.sql::Two stages: counts, sums, averages and
+  extremes of each type a word`;
+  `test/greengage/sql/agg.sql::The core's aggregates in two stages: the
+  partial one sends its`
+
+#### Scenario: One stage on the segment of each group
+- **WHEN** rows are grouped by their key of distribution
+- **THEN** one `TessAgg` on each segment gives the core's rows
+- **Verified by:**
+  `test/greengage/sql/agg.sql::One stage, grouped by the key of
+  distribution of agg_g: each group on`
+
+#### Scenario: A DISTINCT aggregate
+- **WHEN** one `DISTINCT` aggregate is computed alone and beside others,
+  also over a few groups after a selective filter, and beside an
+  aggregate without a combine function, under a key named twice, of
+  an argument relabeled, and with `gp_enable_agg_distinct` off
+- **THEN** the rows are the core's; each of Greengage's stages is a
+  `TessAgg` where Tessera takes the grouping, and the last four are
+  grouped by the core
+- **Verified by:**
+  `test/greengage/sql/agg.sql::One DISTINCT aggregate beside others:
+  Greengage's stages by the keys`;
+  `test/greengage/sql/agg.sql::The same with a DISTINCT aggregate: the
+  core keeps only its one-stage`
+
+#### Scenario: Grouping sets
+- **WHEN** rows are grouped by `ROLLUP`
+- **THEN** the core groups them over Tessera's scan, and the rows are
+  the core's
+- **Verified by:**
+  `test/greengage/sql/agg.sql::Grouping sets and ROLLUP, which the core
+  computes over Tessera's scan.`
+
+#### Scenario: No rows
+- **WHEN** no segment, or all but one, has rows to group
+- **THEN** the rows are the core's
+- **Verified by:**
+  `test/greengage/sql/agg.sql::No rows on any segment, an InitPlan's
+  bound leaving none when the`
+
+### Requirement: Hash joins under the core's Motions
+A hash join that Tessera takes SHALL be a `TessHashJoin` on the
+segments over the sides that the core's Motions bring together: both
+moved by the key, a small side sent to every segment, a replicated
+side, or sides already together on the key of distribution. Every type
+of join SHALL give the core's rows. A semi join that the core plans as
+an inner join under a `Unique` by a row's id SHALL be a `TessHashJoin`
+under the core's `Unique`. `NOT IN`, and a join by a key whose
+partitions the core's Partition Selector prunes and Tessera's join
+cannot, SHALL stay the core's. Rows deleted or updated through a join
+SHALL each go back to the segment that holds them.
+
+#### Scenario: Every type of join
+- **WHEN** two tables are joined by every type of join, with the
+  Motions the core places for each
+- **THEN** the rows are the core's
+- **Verified by:**
+  `test/greengage/sql/join.sql::Every type of join on a, with the
+  Motions the core places for it: the`
+
+#### Scenario: A side sent to every segment
+- **WHEN** the small side is sent to every segment, or is replicated
+- **THEN** the rows are the core's
+- **Verified by:**
+  `test/greengage/sql/join.sql::The small side sent to every segment,
+  as inner side; a replicated`
+
+#### Scenario: Greengage's semi join
+- **WHEN** the core plans a semi join as an inner join under a `Unique`
+- **THEN** the join is a `TessHashJoin`, and the rows are the core's
+- **Verified by:**
+  `test/greengage/sql/join.sql::A semi join the core plans as an inner
+  join, whose pairs its Unique`
+
+#### Scenario: Joins the core keeps
+- **WHEN** a query holds `NOT IN`, and a join by a text key prunes the
+  partitions of its other side
+- **THEN** the core's nodes compute them, over Tessera's scans, and the
+  rows are the core's
+- **Verified by:**
+  `test/greengage/sql/join.sql::NOT IN, which the core computes.`;
+  `test/greengage/sql/join.sql::Partitions by a text key, which
+  Tessera's join does not prune: the`
+
+#### Scenario: Rows changed through a join
+- **WHEN** rows are deleted and updated through a join, the key of
+  distribution among them
+- **THEN** the table holds the rows of the core's statement
+- **Verified by:**
+  `test/greengage/sql/join.sql::Rows deleted and updated through a
+  join: the Explicit Redistribute`
+
+### Requirement: Sorts and limits on the segments
+A sort that Tessera takes under the Motion that merges the segments'
+rows SHALL be a `TessSort` on each segment, by the same keys. The limit
+that the core puts on each segment below that Motion over such a sort
+SHALL be a `TessLimit`, and its bound, from constants or from a generic
+plan's parameters, SHALL reach the sort below, which sorts only the
+bound's rows where all the memory that takes fits its own, and sorts
+every row otherwise. A sort whose first key is a `float8` under a limit,
+and one over a `UNION ALL` of columns of different types, SHALL stay the
+core's. The rows SHALL be the core's, in the core's order, for a cursor
+read in parts too.
+
+#### Scenario: Sorted on each segment
+- **WHEN** rows are sorted by keys of every kind, both directions and
+  both places of NULL
+- **THEN** the rows come in the core's order, sorted by `TessSort` on
+  each segment
+- **Verified by:**
+  `test/greengage/sql/sort_limit.sql::TessSort on each segment, the
+  Gather Motion merging by its keys.`
+
+#### Scenario: A limit on each segment
+- **WHEN** a sorted query has a limit
+- **THEN** each segment's `TessLimit` bounds its `TessSort`, and the
+  rows are the core's
+- **Verified by:**
+  `test/greengage/sql/sort_limit.sql::A limit: the core limits each
+  segment's rows before the Gather Motion`
+
+#### Scenario: Sorts the core keeps
+- **WHEN** a query sorts by a `float8` first under a limit, and a
+  query sorts a `UNION ALL` of an `int` and a `bigint` column
+- **THEN** the core sorts, and the rows are the core's, in its order
+- **Verified by:**
+  `test/greengage/sql/sort_limit.sql::A first key of float8 under a
+  limit: the core sorts, by design.`;
+  `test/greengage/sql/sort_limit.sql::A set operation the planner does
+  not make one relation of: UNION ALL`
+
+#### Scenario: A cursor
+- **WHEN** a cursor over a sort is read in parts
+- **THEN** the rows are the core's, in its order
+- **Verified by:**
+  `test/greengage/sql/sort_limit.sql::A cursor reads the rows in parts:
+  the same rows with Tessera on and`
+
+### Requirement: Set operations
+`UNION` without `ALL` that Tessera takes SHALL be a `TessAgg` over the
+Motion that brings the copies of a row to one segment, or over the
+`Append` of branches that are on every segment alike. `INTERSECT` and
+`EXCEPT`, with `ALL` or not, that Tessera takes SHALL be a `TessAgg` in
+place of the core's `SetOp`, over its two sides and their flag. The
+rows SHALL be the core's. A set operation under `ORDER BY`, in `CREATE
+TABLE AS`, in a correlated subquery, or with a branch's constant
+column SHALL stay the core's, as SHALL one whose grouping the core
+costs lower, such as one of a single column or of text.
+
+#### Scenario: UNION
+- **WHEN** branches with NULLs and duplicates are combined by `UNION`
+- **THEN** the rows are the core's, grouped by `TessAgg`
+- **Verified by:**
+  `test/greengage/sql/setop.sql::Two columns of words; NULL is a value
+  of its own, duplicates within a`
+
+#### Scenario: INTERSECT and EXCEPT
+- **WHEN** two sides are combined by `INTERSECT` and `EXCEPT`, with
+  `ALL` and without
+- **THEN** the rows are the core's, grouped by `TessAgg`
+- **Verified by:**
+  `test/greengage/sql/setop.sql::INTERSECT and EXCEPT, with ALL or not:
+  both sides grouped by every`
+
+#### Scenario: Set operations the core keeps
+- **WHEN** a set operation stands under `ORDER BY`, in `CREATE TABLE
+  AS` or in a correlated subquery, has a branch's constant column, or
+  groups one column
+- **THEN** the plan holds the core's node for it, and the rows are the
+  core's
+- **Verified by:**
+  `test/greengage/sql/setop.sql::The core's under ORDER BY and CREATE
+  TABLE AS, and in a correlated`;
+  `test/greengage/sql/setop.sql::A branch's constant column: the
+  core's`;
+  `test/greengage/sql/setop.sql::One column: the core's grouping costs
+  less than the node's batches of`
+
+### Requirement: Nodes read again
+A node of Tessera that the core reads again, in a SubPlan for each
+outer row, under a nested loop, in a common table expression read
+twice, in a recursive query or in a generic plan run again, SHALL give
+the rows of the core's plan each time, on the segments and on the
+coordinator.
+
+#### Scenario: In a SubPlan
+- **WHEN** a correlated subquery aggregates, then sorts and limits, the
+  rows below its outer row's value, on the coordinator and on the
+  segments
+- **THEN** each outer row gets the core's result
+- **Verified by:**
+  `test/greengage/sql/rescan.sql::An aggregate of the rows in a range
+  below the outer row's a: TessAgg and`;
+  `test/greengage/sql/rescan.sql::The same with the outer rows on the
+  segments, which run the SubPlans,`;
+  `test/greengage/sql/rescan.sql::The first row in an order, then the
+  second and third, of the rows`
+
+#### Scenario: A hash join read again
+- **WHEN** a `TessHashJoin` runs in a SubPlan whose outer rows differ
+- **THEN** each outer row gets the core's result
+- **Verified by:**
+  `test/greengage/sql/rescan.sql::TessHashJoin in a SubPlan: the outer
+  side's rows differ from row to`
+
+#### Scenario: Shared and recursive
+- **WHEN** a common table expression is read twice, and a recursive
+  query aggregates in its recursive term
+- **THEN** the rows are the core's
+- **Verified by:**
+  `test/greengage/sql/rescan.sql::A common table expression read twice:
+  shared, its producer runs once`;
+  `test/greengage/sql/rescan.sql::A recursive query, whose recursive
+  term's SubPlan aggregates anew at`
+
+### Requirement: Temporary files as workfiles
+A workfile is a temporary file that Greengage's manager counts and
+removes with the query that made it. A temporary file of Tessera on
+Greengage SHALL be a workfile: the limits of workfiles per query,
+`gp_workfile_limit_per_query` and `gp_workfile_limit_files_per_query`,
+SHALL count it and fail the query as they fail the core's, in a
+cursor's reader processes too. It SHALL be removed when the query,
+the cursor, its transaction or the subtransaction that made it ends:
+completed, committed, rolled back, cancelled or failed.
+
+#### Scenario: Held by a cursor
+- **WHEN** a cursor over a sort that spilled is open, then closes, ends
+  with its transaction, goes with a savepoint's rollback, or is kept
+  past its commit
+- **THEN** the file is on every segment while the cursor is open in its
+  transaction, and none is left after; a cursor kept past its commit
+  still gives its rows
+- **Verified by:**
+  `test/greengage/sql/memory.sql::An open cursor over a sort that
+  spilled holds Tessera's file on every`;
+  `test/greengage/sql/memory.sql::A cursor opened in a savepoint goes
+  with it when the transaction rolls`;
+  `test/greengage/sql/memory.sql::A cursor kept past its transaction:
+  its rows are kept on the`
+
+#### Scenario: A cancel and an error
+- **WHEN** a query that spilled is cancelled, or fails in an exception
+  block
+- **THEN** no file of Tessera is left
+- **Verified by:**
+  `test/greengage/sql/memory.sql::A cancel: a cursor whose rows come
+  slowly, a volatile column computed`;
+  `test/greengage/sql/memory.sql::An exception block: a loop over the
+  rows of a sort that spilled raises`
+
+#### Scenario: The limits per query
+- **WHEN** a sort, a grouping and a join spill past the limits of
+  workfiles per query, by size and by number, with Tessera on and off
+- **THEN** each fails as the core's does, and no file is left
+- **Verified by:**
+  `test/greengage/sql/memory.sql::The limits of workfiles per query
+  count Tessera's files, with Tessera`
+
+### Requirement: Kernels on the segments
+The kernels SHALL compute on the segments, a batch at a time, the
+filters by `~`, `!~` and `~*`, `regexp_replace` and `regexp_match`,
+with classes of characters, under the database's default collation,
+`"C"` and another collation of libc, and `EXTRACT` of a timestamp and
+of a timestamptz, which is `date_part` of a `float8` on PostgreSQL 12,
+but for the Julian day, the epoch, the zone and the infinities, which
+the core's function computes a row at a time. The results SHALL be the
+core's. A varlena value is one of variable
+length, whose header holds its length: Greengage writes the header in
+network byte order, PostgreSQL in the machine's. The kernels read it in
+the order they were built for; loaded into a server that writes the
+other, they SHALL fail to load, SQLSTATE `55000`.
+
+#### Scenario: Classes under the collations
+- **WHEN** patterns with classes filter Latin, Greek and Cyrillic words
+  under `"C"` and under a collation of libc other than the default
+- **THEN** the rows are the core's
+- **Verified by:**
+  `test/greengage/sql/regexp.sql::"C": the classes hold ASCII alone.`;
+  `test/greengage/sql/regexp.sql::A collation of libc other than the
+  default, by its locale.`
+
+#### Scenario: Replacement and match
+- **WHEN** `regexp_replace` and `regexp_match` are computed in a scan's
+  output
+- **THEN** the values are the core's
+- **Verified by:**
+  `test/greengage/sql/regexp.sql::The replacement and the match in a
+  scan's output, where the kernels`
+
+#### Scenario: EXTRACT
+- **WHEN** every field of a timestamp, and of a timestamptz the fields
+  of its time, its day, week, year, ISO year, day of the week and of
+  the year and its zone, are extracted in a filter, over infinities
+  and NULLs too
+- **THEN** the values are the core's, to the last bit
+- **Verified by:**
+  `test/greengage/sql/scan.sql::EXTRACT of a timestamp and of a
+  timestamptz, before PostgreSQL 14`
+
+#### Scenario: Kernels of the other byte order
+- **WHEN** the kernels built for one byte order of varlena headers are
+  preloaded into a server that writes the other
+- **THEN** the module fails to load, SQLSTATE `55000`
+- **Verified by:** review only — no suite builds the kernels for the
+  byte order the server does not write; every run of CI loads the
+  right one.
