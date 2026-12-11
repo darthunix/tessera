@@ -157,10 +157,11 @@ jobs:
       UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1:halt_on_error=1
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       RUST_SANITIZER: address
-      # What the queries reach, as in CI's job of the sanitizers.
+      # What the queries reach, as in CI's job of the sanitizers, a pool
+      # of profiles for each module.
       PG_CFLAGS: --coverage
       RUST_COVERAGE: 1
-      LLVM_PROFILE_FILE: ${{ github.workspace }}/coverage/profiles/%4m.profraw
+      LLVM_PROFILE_FILE: ${{ github.workspace }}/coverage/profiles/%b-%4m.profraw
     steps:
       - uses: actions/checkout@v4
       - name: Revision

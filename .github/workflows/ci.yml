@@ -610,10 +610,15 @@ jobs:
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       RUST_SANITIZER: address
       # What the runs reach, C and Rust (coverage-report.sh); the run on
-      # AArch64, whose C is clang's, is not measured.
+      # AArch64, whose C is clang's, is not measured. Each module keeps
+      # its pool of profiles by its build id (%b): the kernels' module and
+      # the test modules link the same Rust, and the signature of %m,
+      # taken from the sizes of its sections, can be one for two of them
+      # whose counts are laid out apart; the second's counts were then
+      # refused as not compatible, and lost.
       PG_CFLAGS: ${{ matrix.coverage && '--coverage' || '' }}
       RUST_COVERAGE: ${{ matrix.coverage && '1' || '' }}
-      LLVM_PROFILE_FILE: ${{ github.workspace }}/coverage/profiles/%4m.profraw
+      LLVM_PROFILE_FILE: ${{ github.workspace }}/coverage/profiles/%b-%4m.profraw
     steps:
       - uses: actions/checkout@v4
       - name: Revision
