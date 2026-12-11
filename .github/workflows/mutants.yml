@@ -35,13 +35,18 @@ jobs:
     name: Mutants of the changed lines, shard ${{ matrix.shard }} of 6
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      # A mutant takes 20 s, its build and the tests that catch it, two
-      # at once: the 268 mutants of plan 9.17 took 7 to 10 minutes a
-      # shard, 30 to 40 on three macOS runners. Six shards leave fourteen
-      # of the account's twenty Linux runners to CI.
+      # A mutant takes its build and the tests of every crate of the
+      # product, two at once: 20 s when the 268 mutants of plan 9.17 took
+      # 7 to 10 minutes a shard; some 50 s for one of pg-regex and 120 s
+      # for one of tessera-capi when the 364 of regexp-constraints took 18
+      # to 27 minutes a shard of pg-regex and past 30 a shard of
+      # tessera-capi. The shards take the mutants in turn, so that a slow
+      # crate's spread over all six, and an hour holds such a pull
+      # request. Six shards leave fourteen of the account's twenty Linux
+      # runners to CI.
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
     steps:
@@ -73,7 +78,7 @@ jobs:
           # 3, a timeout, outranks 2, a missed mutant, in cargo-mutants'
           # code: the list of the missed decides.
           code=0
-          cargo mutants --in-diff target/pr.diff --shard ${{ matrix.shard }}/6 --no-shuffle --jobs 2 || code=$?
+          cargo mutants --in-diff target/pr.diff --shard ${{ matrix.shard }}/6 --sharding round-robin --no-shuffle --jobs 2 || code=$?
           test "$code" -eq 0 || test "$code" -eq 3
           test ! -s mutants.out/missed.txt
       - name: The mutants' outcomes

@@ -236,6 +236,10 @@ exclude_globs = [
 # (Regex::answer_each): no search of such a pattern gives a string up, so
 # the guard turned to true answers the same, and only the machine code
 # tells them apart.
+# tessera-capi's find from a start (find_from) replaced by a constant
+# answers every call alike, and the tests that call again until every
+# row is finished never end: 32 mutants, a timeout each, never a
+# verdict; the tests of tess_text_regexp_find_from check its masks.
 exclude_re = [
     "<impl [a-z:]*Debug for ",
     "<impl Iterator for Ones>::next",
@@ -336,6 +340,7 @@ exclude_re = [
     "replace <impl Word for AtomicU64>::load -> u64 with 0$",
     "pg-regex/src/search\\.rs:[0-9]+:[0-9]+: replace && with \\|\\| in Engine::start(_from)?$",
     "pg-regex/src/lib\\.rs:[0-9]+:[0-9]+: replace match guard LOOKS with true in Regex::answer_each$",
+    "tessera-capi/src/c/regex\\.rs:[0-9]+:[0-9]+: replace find_from -> Result<\\(u64, u64, u64, u64, usize\\)> with Ok\\(",
     "relhash/src/table/pass\\.rs:26:45: replace - with \\+$",
 ]
 
