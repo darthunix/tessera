@@ -240,6 +240,15 @@ exclude_globs = [
 # answers every call alike, and the tests that call again until every
 # row is finished never end: 32 mutants, a timeout each, never a
 # verdict; the tests of tess_text_regexp_find_from check its masks.
+# A varlena's header for tests (short_header, compressed_header) sets
+# bits that the size leaves clear: the low bits of the size shifted left,
+# in the little-endian layout, and the high bits of a size within its
+# bound, in the network one. The | turned to ^ sets the same bits, so
+# both read the same header. The network layout of varlena.rs, for
+# Greengage, is compiled only with the feature network-varlena, which a
+# mutant's build lacks: its mutants would survive unseen. Its tests run
+# with the feature in CI's jobs of the tests and of Miri; the lines are
+# named, and move with them.
 exclude_re = [
     "<impl [a-z:]*Debug for ",
     "<impl Iterator for Ones>::next",
@@ -342,6 +351,8 @@ exclude_re = [
     "pg-regex/src/lib\\.rs:[0-9]+:[0-9]+: replace match guard LOOKS with true in Regex::answer_each$",
     "tessera-capi/src/c/regex\\.rs:[0-9]+:[0-9]+: replace find_from -> Result<\\(u64, u64, u64, u64, usize\\)> with Ok\\(",
     "relhash/src/table/pass\\.rs:26:45: replace - with \\+$",
+    "replace \\| with \\^ in (short_header|compressed_header)$",
+    "tessera-kernels/src/varlena\\.rs:(5[4-8]|71|83|151|163):[0-9]+: ",
 ]
 
 # A mutant that makes a loop endless is stopped at three times the
