@@ -1,0 +1,714 @@
+@@ Q1 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q2 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessFilter) on hits
+                          Batch Filter: (advengineid <> 0)
+                          ->  Custom Scan (TessPack)
+                                ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q3 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q4 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q5 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessAgg)
+                          Group Key: userid
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: userid
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: userid
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q6 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchphrase
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: searchphrase
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q7 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q8 on
+Gather Motion 3:1  (slice1; segments: 3)
+  Merge Key: (count(*))
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: advengineid
+              Partial Mode: Finalize
+              ->  Custom Scan (TessPack)
+                    ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                          Hash Key: advengineid
+                          ->  Custom Scan (TessAgg)
+                                Group Key: advengineid
+                                Partial Mode: Partial
+                                ->  Custom Scan (TessFilter) on hits
+                                      Batch Filter: (advengineid <> 0)
+                                      ->  Custom Scan (TessPack)
+                                            ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q9 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(DISTINCT userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(DISTINCT userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: regionid
+                          ->  Custom Scan (TessAgg)
+                                Group Key: regionid, userid
+                                ->  Custom Scan (TessPack)
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: regionid
+                                            ->  Custom Scan (TessAgg)
+                                                  Group Key: regionid, userid
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q10 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: regionid
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessAgg)
+                                Group Key: regionid, userid
+                                Partial Mode: Intermediate
+                                ->  Custom Scan (TessPack)
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: regionid
+                                            ->  Custom Scan (TessAgg)
+                                                  Group Key: regionid, userid
+                                                  Partial Mode: Partial
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q11 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(DISTINCT userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(DISTINCT userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: mobilephonemodel
+                          ->  Custom Scan (TessAgg)
+                                Group Key: mobilephonemodel, userid
+                                ->  Custom Scan (TessPack)
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: mobilephonemodel
+                                            ->  Custom Scan (TessAgg)
+                                                  Group Key: mobilephonemodel, userid
+                                                  ->  Custom Scan (TessFilter) on hits
+                                                        Batch Filter: (mobilephonemodel <> ''::text)
+                                                        ->  Custom Scan (TessPack)
+                                                              ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q12 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(DISTINCT userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(DISTINCT userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: mobilephone, mobilephonemodel
+                          ->  Custom Scan (TessAgg)
+                                Group Key: mobilephone, mobilephonemodel, userid
+                                ->  Custom Scan (TessPack)
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: mobilephone, mobilephonemodel
+                                            ->  Custom Scan (TessAgg)
+                                                  Group Key: mobilephone, mobilephonemodel, userid
+                                                  ->  Custom Scan (TessFilter) on hits
+                                                        Batch Filter: (mobilephonemodel <> ''::text)
+                                                        ->  Custom Scan (TessPack)
+                                                              ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q13 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchphrase
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchphrase
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: searchphrase
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: (searchphrase <> ''::text)
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q14 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(DISTINCT userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(DISTINCT userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchphrase
+                          ->  Custom Scan (TessAgg)
+                                Group Key: searchphrase, userid
+                                ->  Custom Scan (TessPack)
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: searchphrase
+                                            ->  Custom Scan (TessAgg)
+                                                  Group Key: searchphrase, userid
+                                                  ->  Custom Scan (TessFilter) on hits
+                                                        Batch Filter: (searchphrase <> ''::text)
+                                                        ->  Custom Scan (TessPack)
+                                                              ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q15 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchengineid, searchphrase
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchengineid, searchphrase
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: searchengineid, searchphrase
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: (searchphrase <> ''::text)
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q16 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: userid
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: userid
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: userid
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q17 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: userid, searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: userid, searchphrase
+                                      ->  Custom Scan (TessFilter) on hits
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q18 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessAgg)
+                    Group Key: userid, searchphrase
+                    ->  Custom Scan (TessPack)
+                          ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                Hash Key: userid, searchphrase
+                                ->  Custom Scan (TessFilter) on hits
+                                      ->  Custom Scan (TessPack)
+                                            ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q19 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: userid, date_part('minute'::text, eventtime), searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: userid, (date_part('minute'::text, eventtime)), searchphrase
+                                      ->  Custom Scan (TessFilter) on hits
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q20 on
+Gather Motion 3:1  (slice1; segments: 3)
+  ->  Custom Scan (TessFilter) on hits
+        Batch Filter: (userid = '435090932899640449'::bigint)
+        ->  Custom Scan (TessPack)
+              ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q21 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessFilter) on hits
+                          Batch Filter: (url ~~ '%google%'::text)
+                          ->  Custom Scan (TessPack)
+                                ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q22 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  GroupAggregate
+                                Group Key: searchphrase
+                                ->  Sort
+                                      Sort Key: searchphrase
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: searchphrase
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: ((url ~~ '%google%'::text) AND (searchphrase <> ''::text))
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q23 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  GroupAggregate
+                                Group Key: searchphrase
+                                ->  Sort
+                                      Sort Key: searchphrase
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: searchphrase
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q24 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: eventtime
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: eventtime
+                    ->  Custom Scan (TessFilter) on hits
+                          Batch Filter: (url ~~ '%google%'::text)
+                          ->  Custom Scan (TessPack)
+                                ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q25 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: eventtime
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: eventtime
+                    ->  Custom Scan (TessFilter) on hits
+                          Batch Filter: (searchphrase <> ''::text)
+                          ->  Custom Scan (TessPack)
+                                ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q26 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: searchphrase
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: searchphrase
+                    ->  Custom Scan (TessFilter) on hits
+                          Batch Filter: (searchphrase <> ''::text)
+                          ->  Custom Scan (TessPack)
+                                ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q27 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: eventtime, searchphrase
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: eventtime, searchphrase
+                    ->  Custom Scan (TessFilter) on hits
+                          Batch Filter: (searchphrase <> ''::text)
+                          ->  Custom Scan (TessPack)
+                                ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q28 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (avg(length(url)))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (avg(length(url))) DESC
+                    ->  Custom Scan (TessAgg)
+                          Filter: ((count(*)) > 100000)
+                          Group Key: counterid
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: counterid
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: counterid
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: (url <> ''::text)
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q29 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (avg(length(referer)))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (avg(length(referer))) DESC
+                    ->  Custom Scan (TessAgg)
+                          Filter: ((count(*)) > 100000)
+                          Group Key: regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text)
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: (regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text))
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text)
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: (referer <> ''::text)
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q30 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q31 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchengineid, clientip
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchengineid, clientip
+                                      ->  Custom Scan (TessFilter) on hits
+                                            Batch Filter: (searchphrase <> ''::text)
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q32 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: watchid, clientip
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: watchid, clientip
+                                      ->  Custom Scan (TessFilter) on hits
+                                            Batch Filter: (searchphrase <> ''::text)
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q33 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: watchid, clientip
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: watchid, clientip
+                                      ->  Custom Scan (TessFilter) on hits
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q34 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: url
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: url
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: url
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q35 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: 1, url
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: 1, url
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: 1, url
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q36 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: clientip, ((clientip - 1)), ((clientip - 2)), ((clientip - 3))
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q37 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: url
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: url
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: url
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (url <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q38 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: title
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: title
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: title
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (title <> ''::text) AND (counterid = 62) AND (dontcounthits = 0) AND (isrefresh = 0))
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q39 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: url
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: url
+                                      ->  Custom Scan (TessFilter) on hits
+                                            Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (islink <> 0) AND (counterid = 62) AND (isrefresh = 0) AND (isdownload = 0))
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q40 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: traficsourceid, searchengineid, advengineid, CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END, url
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: traficsourceid, searchengineid, advengineid, (CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END), url
+                                      ->  Custom Scan (TessFilter) on hits
+                                            Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0))
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q41 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  GroupAggregate
+                                Group Key: urlhash, eventdate
+                                ->  Sort
+                                      Sort Key: urlhash, eventdate
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: urlhash, eventdate
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (traficsourceid = ANY ('{-1,6}'::integer[])) AND (counterid = 62) AND (isrefresh = 0) AND (refererhash = '3594120000172545465'::bigint))
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q42 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  GroupAggregate
+                                Group Key: windowclientwidth, windowclientheight
+                                ->  Sort
+                                      Sort Key: windowclientwidth, windowclientheight
+                                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                            Hash Key: windowclientwidth, windowclientheight
+                                            ->  Custom Scan (TessFilter) on hits
+                                                  Batch Filter: ((eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0) AND (urlhash = '2868770270353813622'::bigint))
+                                                  ->  Custom Scan (TessPack)
+                                                        ->  Seq Scan on hits
+Optimizer: Postgres-based planner
+@@ Q43 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (date_trunc('minute'::text, eventtime))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (date_trunc('minute'::text, eventtime))
+                    ->  Custom Scan (TessAgg)
+                          Group Key: date_trunc('minute'::text, eventtime)
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: (date_trunc('minute'::text, eventtime))
+                                      ->  Custom Scan (TessFilter) on hits
+                                            Batch Filter: ((eventdate >= '2013-07-14'::date) AND (eventdate <= '2013-07-15'::date) AND (counterid = 62) AND (isrefresh = 0) AND (dontcounthits = 0))
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Seq Scan on hits
+Optimizer: Postgres-based planner

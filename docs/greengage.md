@@ -2,59 +2,237 @@
 
 Greengage 7 is an MPP fork of PostgreSQL 12: a coordinator plans a
 query and sends its slices to the segments, which hold the data and run
-them. Tessera's modules build against it from the same tree, and its
-nodes run on every segment. The port is experimental: Tessera adds its
-nodes to the plans of the PostgreSQL planner alone, not to GPORCA's,
-and fewer suites check it than on PostgreSQL.
+them. Tessera builds against it from the same tree, and its nodes run
+in the slices, on every segment and on the coordinator.
 
-## The core
-
-Greengage 7.x from commit `1da153c0601` on. It has the custom scans
-with children that Tessera's nodes need
+**Status:** experimental. Greengage 7.x from commit `1da153c0601` on,
+which no release carries yet: it has the custom scans with children
 ([#691](https://github.com/GreengageDB/greengage/pull/691)) and the
-scan of append-optimized tables that its reader of AO blocks takes
-apart ([#695](https://github.com/GreengageDB/greengage/pull/695)).
+scan of append-optimized tables
+([#695](https://github.com/GreengageDB/greengage/pull/695)) that
+Tessera needs. Tessera's nodes go into the plans of the PostgreSQL
+planner, not GPORCA's.
 
-## Building
+- **Faster on the same cluster.** Queries derived from TPC-H run 2.1
+  to 2.7 times faster by the geometric mean, by the storage of the
+  tables, and ClickBench's 43 queries 1.6 to 3.1 times, against
+  Greengage's own executor under the same planner.
+- **Append-optimized tables in batches.** Tessera reads the blocks of
+  append-optimized tables, by row and by column, compressed too, and
+  heap tables by their pages.
+- **Greengage's plan, in batches.** The Motions stay where the core
+  puts them, and Tessera's nodes run on both sides: an aggregation in
+  two stages sends Tessera's partial values through the Motion, and a
+  `DISTINCT` aggregate takes Greengage's three stages.
+- **The cluster's limits hold.** Tessera's temporary files are
+  workfiles of Greengage's manager, counted and limited per query as
+  the core's are, and its settings reach every segment.
 
-```sh
-make PG_CONFIG=<greengage>/bin/pg_config
-make install PG_CONFIG=<greengage>/bin/pg_config
+## See it
+
+TPC-H's Q01, a grouping of `lineitem` append-optimized by column, on
+three segments. With Tessera every node but the Motions works in
+batches; without it, Greengage's own plan runs, of the same shape:
+
+```
+-- tessera.enable = on: 198 ms
+Gather Motion 3:1  (slice1; segments: 3)
+  ->  Custom Scan (TessSort)
+        ->  Custom Scan (TessAgg)
+              Partial Mode: Finalize
+              ->  Custom Scan (TessPack)
+                    ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                          ->  Custom Scan (TessAgg)
+                                Partial Mode: Partial
+                                ->  Custom Scan (TessFilter) on lineitem
+                                      ->  Custom Scan (TessPack)
+                                            ->  Seq Scan on lineitem
+
+-- tessera.enable = off: 645 ms
+Gather Motion 3:1  (slice1; segments: 3)
+  ->  Sort
+        ->  Finalize HashAggregate
+              ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                    ->  Partial HashAggregate
+                          ->  Seq Scan on lineitem
 ```
 
-The build knows Greengage by `pg_config --gp_version` and leaves out
-the Parquet wrapper and PostgreSQL's suites, which are not ported.
-Greengage writes varlena headers in network byte order, so the kernels
-are built with the Cargo feature `network-varlena`, and they check at
-load that the core writes the headers as they read them. Every host of
-a cluster needs the same installation.
+Each segment filters its rows and groups them into partial groups; the
+Motion sends each group to one segment, which finishes it, and the
+coordinator merges the sorted results. The Motions are Greengage's and
+pass rows: the `TessPack` above one makes batches of them again. The
+lowest `TessPack` reads the table's blocks itself, so the `Seq Scan`
+under it never runs. Keys and filters are left out of the plans here
+([in full](benchmarks/2026-12-10-greengage/cited-plans.md)). The times
+are medians of 11 runs on a demo cluster on one Apple M5 Pro
+([the run](benchmarks/2026-12-10-greengage/README.md)).
 
-## Loading
+## Know the limits first
+
+- **Only the PostgreSQL planner.** A session plans with it while
+  `optimizer` is off. With both `optimizer` and `tessera.enable` on, a
+  query fails rather than run without Tessera.
+- **Tables:** heap and append-optimized, by row and by column; the
+  suites read compressed ones with `zstd` and RLE. The Parquet wrapper
+  is not built on Greengage.
+- **Tessera reads; the core writes.** `INSERT`, `UPDATE` and `DELETE`
+  stay the core's nodes, over rows Tessera may have computed.
+- **One installation on every host.** The segments load the same
+  modules as the coordinator.
+- **Tested on one cluster shape:** a demo cluster of three primaries
+  without mirrors. Mirrors, a standby's failover and resource groups
+  have no suite yet.
+- **No release yet.** The core's support for Tessera's nodes is in
+  7.x only: build Greengage from its source.
+
+## Quick start
+
+Tessera builds against a Greengage tree installed from 7.x at commit
+`1da153c0601` or later: its `pg_config`, a C compiler, `make`, and
+[rustup](https://rustup.rs/), which installs the Rust toolchain the
+repository selects.
+
+```sh
+export PG_CONFIG=/path/to/greengage/bin/pg_config
+make
+make install       # on every host of the cluster
+```
+
+The build knows Greengage by `pg_config --gp_version`. Greengage writes
+the headers of varlena values in network byte order, so the kernels are
+built to read them so (the Cargo feature `network-varlena`), and they
+check at load that the core writes them as they read them.
+
+Preload the modules, the bridge first, on every segment, and restart
+the cluster. `gpconfig` replaces the whole list: add the modules already
+preloaded to it.
 
 ```sh
 gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
 gpstop -ar
 ```
 
-`gpconfig` writes the line on the coordinator and on every segment, and
-the restart loads the modules. It replaces the value: modules already
-preloaded go into the list too. Then, in a session or in the
-configuration:
+Then run a query with Tessera and without it. `tessera.enable` is off
+by default on Greengage, and `optimizer` must be off for it:
 
 ```sql
+CREATE EXTENSION tessera;
 SET optimizer = off;
 SET tessera.enable = on;
+
+CREATE TABLE demo (id bigint, x int)
+  WITH (appendonly = true, orientation = column, compresstype = zstd)
+  DISTRIBUTED BY (id);
+INSERT INTO demo SELECT g, g % 1000 FROM generate_series(1, 5000000) AS g;
+ANALYZE demo;
+
+EXPLAIN ANALYZE SELECT x, count(*), sum(id) FROM demo GROUP BY x;
+SET tessera.enable = off;   -- the same query, Greengage's plan
+EXPLAIN ANALYZE SELECT x, count(*), sum(id) FROM demo GROUP BY x;
 ```
 
-`tessera.enable` is off by default on Greengage. While `optimizer` is
-on, the coordinator plans with GPORCA, which calls none of the hooks by
-which Tessera adds its nodes, so the two settings together are refused
-with an error rather than planned without Tessera
-([node.md](node.md#the-enable-switch)). A query the core itself keeps
-from GPORCA is planned as before: a parallel retrieve cursor's, and
-`COPY ... IGNORE EXTERNAL PARTITIONS`. With `pg_hint_plan`, list it
-after `tessera_nodes`: its planner hook then applies a hint's
-`Set(optimizer ...)` before Tessera's checks the setting.
+On the machine of [the run](benchmarks/2026-12-10-greengage/README.md),
+the query takes about 45 ms with Tessera and 119 ms without. In
+`EXPLAIN ANALYZE` on Greengage, a node that runs on the segments shows
+the rows of the segment that returned the most, and the counters of
+such a node of Tessera's, as `TessAgg`'s `Memory Usage`, read zero.
+
+With `optimizer` on, the coordinator plans with GPORCA, which calls
+none of the hooks by which Tessera adds its nodes, so the two settings
+together are refused:
+
+```
+ERROR:  tessera.enable conflicts with optimizer
+DETAIL:  Tessera adds its nodes to the plans of the PostgreSQL planner only.
+HINT:  Set optimizer to off to run Tessera, or tessera.enable to off to plan with GPORCA.
+```
+
+The queries the core itself keeps from GPORCA, a parallel retrieve
+cursor's and `COPY ... IGNORE EXTERNAL PARTITIONS`, are not refused:
+the PostgreSQL planner plans them, as before. With `pg_hint_plan`,
+list it after `tessera_nodes`: its planner hook then applies a hint's
+`Set(optimizer ...)` before Tessera's checks the setting
+([the switch](node.md#the-enable-switch)).
+
+## What runs in batches on Greengage
+
+The table of the [README](../README.md#what-runs-in-batches) holds,
+with these differences. **batch**: a batch node computes it, on each
+segment or on the coordinator. **core**: Greengage's own node.
+
+| What                                 | How   | Node                    |
+|--------------------------------------|-------|-------------------------|
+| Heap tables                          | batch | `TessHeapScan`          |
+| Append-optimized tables              | batch | `TessPack`              |
+| Aggregates in two stages             | batch | `TessAgg`               |
+| A `DISTINCT` aggregate's stages      | batch | `TessAgg`               |
+| Hash joins, with the core's Motions  | batch | `TessHashJoin`          |
+| The semi join as an inner join       | batch | `TessHashJoin`          |
+| `ORDER BY`, top-N on each segment    | batch | `TessSort`, `TessLimit` |
+| `UNION`, `INTERSECT`, `EXCEPT`       | batch | `TessAgg`               |
+| Motions, Partition Selector          | core  |                         |
+| Plans of GPORCA                      | core  |                         |
+
+Greengage does a semi join as an inner join under a `Unique` by a
+row's id, which stays the core's. The set operations stay the core's
+under `ORDER BY`, in `CREATE TABLE AS`, with a branch's constant
+column, in a correlated subquery, and where the core's costs favor its
+own grouping; a recursive union and a `UNION` in a materialized view
+too.
+
+A join of `demo` with a small heap table distributed by its own key:
+Greengage sends the small side to every segment, and Tessera's nodes
+run on both sides of the Motion:
+
+```sql
+SET tessera.enable = on;
+CREATE TABLE dim (x int, name text) DISTRIBUTED BY (x);
+INSERT INTO dim SELECT g, 'name ' || g % 50 FROM generate_series(0, 999) AS g;
+ANALYZE dim;
+EXPLAIN (COSTS off)
+  SELECT d.name, count(*) FROM demo f JOIN dim d ON d.x = f.x GROUP BY d.name;
+```
+
+```
+Gather Motion 3:1  (slice1; segments: 3)
+  ->  Custom Scan (TessAgg)
+        Partial Mode: Finalize
+        ->  Custom Scan (TessPack)
+              ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                    ->  Custom Scan (TessAgg)
+                          Partial Mode: Partial
+                          ->  Custom Scan (TessHashJoin)
+                                Hash Cond: (f.x = d.x)
+                                ->  Custom Scan (TessPack)
+                                      ->  Seq Scan on demo f
+                                ->  Custom Scan (TessPack)
+                                      ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                            ->  Custom Scan (TessHeapScan) on dim d
+```
+
+[What stays with the core](limitations.md) gives the details, the
+Greengage ones among them.
+
+## How fast is it?
+
+Each figure compares one cluster, one machine and the same data with
+`tessera.enable` on and off. Both modes plan with PostgreSQL's planner,
+so the base is Greengage's executor, not GPORCA's plans. The cluster
+is a demo one of three primaries on an Apple M5 Pro, sharing its
+cores, with the interconnect over TCP
+([the run](benchmarks/2026-12-10-greengage/README.md)).
+
+- **TPC-H-derived queries**, scale factor 1, in 11 pairs: by the
+  geometric mean 2.1 times faster over heap tables, 2.3 over
+  append-optimized ones by row and 2.7 by column. Each query is 1.1 to
+  4.9 times faster, except Q22 over the heap, which is even. All 22
+  answers are the published ones.
+- **ClickBench**, 43 queries over 10 M rows, the hot times: by the
+  geometric mean 1.6 times faster over a heap table, 3.1 by row and 2.9
+  by column. Each query is 1.2 to 15 times faster, with the same
+  answers.
+- **Not measured yet:** a cluster of several hosts, mirrors, and
+  GPORCA's plans as the base.
 
 ## Testing
 
@@ -68,110 +246,29 @@ On Greengage, `installcheck` at the root runs the suites of
 cluster, source `gpAux/gpdemo/gpdemo-env.sh` of Greengage's tree first.
 A temporary instance does not serve, as a cluster is many servers. The
 suites recreate the database `contrib_regression`, create the extension
-`tessera` in it and set `optimizer` themselves:
+`tessera` in it and set `optimizer` themselves. Each compares the rows
+with Tessera on and off and names Tessera's nodes in the plan:
 
 - `ao_reader`: append-optimized tables, by row and by column, read by
-  Tessera's reader of AO blocks and by the core's scan, with the same
-  rows;
+  Tessera's reader of blocks and by the core's scan;
 - `orca`: the default of `tessera.enable` and the refusal of GPORCA;
-- `settings`: every one of Tessera's settings at the coordinator's
-  value on the segments, in the processes of a query's further slices
-  too, which start with the synchronized settings alone, and in those
-  the session started before, which take a setting with each query;
-  `SET LOCAL` and its end; `tessera.enable` deciding the plan.
-- `scan`: Tessera's scan of heap tables and its filter over heap and
-  compressed append-optimized ones, which TessPack reads itself where
-  the core's scan under it would only read their columns (that scan
-  never runs then; for system columns it does), by key, at random and
-  replicated; such a table without clauses through TessFilter without
-  a clause under the core's nodes and the pack alone under Tessera's,
-  a limit's bound through the filter, an empty table;
-  text in every form of varlena; rows deleted and updated; rows
-  through a Motion; an error on a segment; system columns; partitions
-  pruned when planned, at the start of a generic plan and by an
-  InitPlan's value, and partitions whose columns lie in other orders;
-  `EXTRACT`, PostgreSQL 12's `date_part` of a float8, in the filter by
-  the kernels, every field to the last bit of the core's.
-- `agg`: aggregation in two stages, the partial values crossing the
-  Motion, and in one on the segment of each group; the core's aggregates
-  in two stages, whose states the final stage combines by the core's
-  functions, spilled too; DISTINCT, alone and beside other aggregates
-  in Greengage's three stages, spilled with no pair put out twice, NaN
-  in a numeric sum beside it; a few groups after a selective filter,
-  whose cost ties the core's sorted grouping, with and without a
-  DISTINCT aggregate; grouping sets, HAVING; no
-  rows,
-  on every segment or on all but one, whose partial values merge with
-  the empty ones of the others; spills in one stage and in two; rows
-  written to tables by key, by another column and replicated, each on
-  the segment the core puts it.
-- `join`: every type of join with the Motions the core places for it,
-  by key, broadcast, replicated, together on the distribution key and
-  at random; keys with NULLs, of two columns and of text; residual
-  clauses; an empty side, the outer one behind a Motion left unread; a
-  LIMIT above the join; three tables; partitions the join's keys prune
-  and those the core's Partition Selector prunes; a spill; rows written
-  by another column; rows deleted and updated through the join, the
-  key of distribution too, each sent back to its segment; a catalog's
-  rows joined; Greengage's semi join as an inner join under the core's
-  Unique by a row's id, the id carried from TessHeapScan, TessFilter and
-  TessHashJoin, a replicated side, a Unique by sort, spilled.
-- `sort_limit`: rows in the same order with Tessera on and off: TessSort
-  on each segment under the Gather Motion that merges them, keys of
-  every kind, both directions and places of NULL; the preliminary limit
-  on each segment as TessLimit, its bound making the sort a top-N one,
-  from constants and a generic plan's parameters, also below the Result
-  that computes a volatile column; a query sent to one
-  segment, a replicated table, a sort on the coordinator, sorts above an
-  aggregation, a join and partitions; a sort spilled to disk, and its
-  top-N kept in memory; cursors, read in parts and kept past a commit,
-  and their plans; the rows of a prepared statement and of a cursor in
-  their order. Each comparison names Tessera's nodes in its plan.
-- `rescan`: Tessera's nodes read again. In a correlated SubPlan, on the
-  coordinator and on the segments, TessAgg, TessSort, TessLimit and
-  TessPack over the Materialize that Greengage puts under the outer
-  row's clauses, with a parameter that changes, NULL and empty ranges,
-  and a limit from the outer row; TessSort and TessLimit read again
-  under the parameter's clause; a nested loop in a SubPlan that stops a
-  grouped TessAgg and starts it again; an inner side read again with no
-  parameter changed, TessPack over an append-optimized table too, and
-  TessFilter without a clause over it;
-  TessHashJoin in a SubPlan; a common table expression shared and not; a
-  recursive query; generic plans run again for other parameters.
-- `memory`: Tessera's temporary files, workfiles of Greengage's manager,
-  counted on every segment and the coordinator: held by an open cursor
-  and gone when it closes, at the end of its transaction, at a rollback
-  to a savepoint, at a cancel and in an exception block; the limits of
-  workfiles per query, by size and by number, fail Tessera's queries as
-  the core's, also in a cursor's reader processes; nothing left after
-  an error or a query that completes.
-- `setop`: UNION without ALL as TessAgg over the Redistribute Motion
-  that brings the copies of a row together, or over the Append of
-  branches on one segment or on the coordinator: NULLs and duplicates,
-  three branches, an append-optimized, a replicated and a catalog's
-  one, a cast column, a query on one segment; an aggregate and a limit
-  above, a common table expression read twice, IN, INSERT, a UNION
-  within UNION ALL; in place of the core's Sort and Unique, with text
-  keys too, and spilled. The core keeps the set operations whose
-  columns it would look up below by expression, under ORDER BY, in
-  CREATE TABLE AS and a materialized view, and by its costs those of
-  one column or of text over its hashed grouping; also a branch's
-  constant column, a recursive union and a correlated subquery.
-  INTERSECT and EXCEPT, with ALL or not, as TessAgg over the core's two
-  sides with their flag column, in place of its hashed and sorted
-  SetOp: sides redistributed, append-optimized, replicated, a catalog's
-  and a function's, the smaller first; an empty left side, whose right
-  side is read, as the core's; an aggregate, IN, INSERT and a limit
-  past the rows above, the segments' limit the core's; within UNION, and
-  around a set operation the core keeps; text keys and spilled. The
-  core keeps them under ORDER BY, CREATE TABLE AS and a smaller limit
-  (by its costs), with text over its hashed SetOp and a side's constant
-  column, and in a correlated subquery.
-- `regexp`: the kernels of regular expressions on the segments, as the
-  core's: filters by `~`, `!~` and `~*`, `regexp_replace` and
-  `regexp_match`, with classes of characters and their escapes, under
-  the database's default collation, "C" and another of libc, over
-  Latin, Greek and Cyrillic letters.
+- `settings`: Tessera's settings on the segments, in every slice's
+  process, and `SET LOCAL`;
+- `scan`: the scan and the filter over heap and append-optimized
+  tables, rows through a Motion, partitions pruned, system columns;
+- `agg`: aggregation in one stage and in two, `DISTINCT` in
+  Greengage's stages, empty segments, spills;
+- `join`: every type of join with the core's Motions, partitions
+  pruned by the join's keys, Greengage's semi join, spills;
+- `sort_limit`: sorts on each segment under the merging Motion,
+  top-N, cursors;
+- `rescan`: Tessera's nodes read again in SubPlans, with and without
+  a changed parameter;
+- `memory`: Tessera's workfiles, freed at every end of a query, and
+  the limits of workfiles per query;
+- `setop`: `UNION`, `INTERSECT` and `EXCEPT` over the core's Motions;
+- `regexp`: the kernels of regular expressions, under several
+  collations.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
@@ -180,39 +277,41 @@ expect `autovacuum` off (`gpconfig -c autovacuum -v off`, then
 `gpstop -ar`): Greengage's autovacuum analyzes user tables and
 catalogs on the coordinator, from a sample, and a suite's table counts
 as changed when the counts of its inserts reach the statistics
-collector after the suite's own ANALYZE.
+collector after the suite's own `ANALYZE`.
 
 ## In CI
 
 The job `greengage` runs these suites at the commit of 7.x that
 `.github/greengage.env` names, in the public image of Greengage's CI
-for that commit, whose core has assertions. In a container of it the
-modules are built with warnings as errors, once with the release
-kernels and once with the debug ones, and the suites run on a demo
-cluster of three primaries without mirrors, in the locale
-`en_US.UTF-8`, with Tessera preloaded and autovacuum off. A failed run
-keeps the differences and the servers' logs as an artifact.
+for that commit, whose core has assertions. The modules are built with
+warnings as errors, once with the release kernels and once with the
+debug ones, and the suites run on a demo cluster of three primaries
+without mirrors, in the locale `en_US.UTF-8`, with Tessera preloaded
+and autovacuum off. A failed run keeps the differences and the
+servers' logs as an artifact.
 
 The job `greengage-asan` runs them under AddressSanitizer: Greengage
 built with `--enable-asan` at the commit `GREENGAGE_ASAN` of
 `.github/greengage.env` (the head of Greengage's pull request 773,
-whose palloc poisons each chunk to its exact size), in the same image,
-and kept in CI's cache by that commit. Tessera's C is built with
-UndefinedBehaviorSanitizer too, its Rust with ASan. The sanitizers'
-options reach every process of the cluster through the core's
-`etc/environment.d`, which `greengage_path.sh` reads for each command
-the cluster's tools run over ssh; their reports go to a directory of
-their own, which must stay empty. The job prints the most memory the
-cluster's container took. A second flavour builds the core with a
-`malloc()` block for each chunk of palloc (`ALLOCSET_MALLOC_EVERY_CHUNK`
-of the same pull request), so that ASan's quarantine catches a chunk
-used after `pfree` even once its memory is given out again; it changes
-when a node counting its memory spills, so its suites pass on the
-sanitizers' reports, failed assertions and crashes alone. Last, that
-flavour makes a fault on purpose in the keys TessAgg keeps on the
-segments (`.github/sanitizer-faults/value-kept-past-its-batch.patch`),
-runs the suite `memory` and requires ASan's report of it from a
-segment's process, so that a run with no report cannot mean that the
-reports of the segments are lost. With the poisoning alone the fault
-is not always reported: the next batch may take the stale key's memory
-again first.
+whose palloc poisons each chunk to its exact size), kept in CI's cache
+by that commit. Tessera's C is built with UndefinedBehaviorSanitizer
+too, its Rust with ASan. The sanitizers' options reach every process
+of the cluster through the core's `etc/environment.d`, which
+`greengage_path.sh` reads for each command the cluster's tools run
+over ssh; their reports go to a directory of their own, which must
+stay empty. The job prints the most memory the cluster's container
+took.
+
+A second flavour builds the core with a `malloc()` block for each
+chunk of palloc (`ALLOCSET_MALLOC_EVERY_CHUNK` of the same pull
+request), so that ASan's quarantine catches a chunk used after `pfree`
+even once its memory is given out again. It changes when a node
+counting its memory spills, so its suites pass on the sanitizers'
+reports, failed assertions and crashes alone. Last, that flavour makes
+a fault on purpose in the keys TessAgg keeps on the segments
+(`.github/sanitizer-faults/value-kept-past-its-batch.patch`), runs the
+suite `memory` and requires ASan's report of it from a segment's
+process, so that a run with no report cannot mean that the reports of
+the segments are lost. With the poisoning alone the fault is not
+always reported: the next batch may take the stale key's memory again
+first.

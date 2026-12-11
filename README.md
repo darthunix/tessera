@@ -227,6 +227,12 @@ server.
   each: 1.19 times DuckDB's CPU cycles by the geometric mean, fewer on
   14 queries
   ([run](docs/benchmarks/2026-12-03-clickbench-equal-memory/README.md)).
+- **Greengage 7**, a demo cluster of three segments on the same
+  machine, against Greengage's executor under the same planner:
+  queries derived from TPC-H 2.1 to 2.7 times faster by the geometric
+  mean, by the storage of the tables, and ClickBench's 43 queries 1.6
+  to 3.1 times
+  ([run](docs/benchmarks/2026-12-10-greengage/README.md)).
 - **Slower:** a sort that feeds a window function, about 1.2 times;
   one ClickBench query over the heap, 1.08 times; planning, a few
   hundredths of a millisecond more.
@@ -304,14 +310,11 @@ To write your own, start with the [bridge](docs/bridge.md) and
 [nodes](docs/nodes.md), [hash table](docs/table.md),
 [spill](docs/spill.md), [costs](docs/costs.md).
 
-**Greengage.** Greengage 7 is an MPP fork of PostgreSQL 12. Tessera
-builds against its 7.x branch, which has the custom scans with children
-([#691](https://github.com/GreengageDB/greengage/pull/691)) and the
-scan of append-optimized tables
-([#695](https://github.com/GreengageDB/greengage/pull/695)) that its
-nodes need. The port is experimental: GPORCA's plans get no Tessera
-nodes. [Greengage](docs/greengage.md) shows how to build, load and test
-it.
+**Greengage.** Greengage 7 is an MPP fork of PostgreSQL 12, and
+Tessera builds against its 7.x branch. The port is experimental:
+GPORCA's plans get no Tessera nodes. [Greengage](docs/greengage.md)
+shows its plans and its limits, how to build, load and test it, and
+how fast it is.
 
 ## Contributing
 

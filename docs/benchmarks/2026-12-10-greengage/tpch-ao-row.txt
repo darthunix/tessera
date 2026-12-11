@@ -1,0 +1,37 @@
+# Queries derived from TPC-H, run ftVYb9
+
+SF 1, schema pk, serial, work_mem 256MB, jit off, 11 pairs ABBA after 1 warm-up, Greengage with 3 segments, ao-row, statement_mem 1GB; d54676eb6238 at 2026-12-10 21:45:51.431226+07, PostgreSQL 12.22, AC Power
+
+| query | answer | Tessera nodes | rows via Tessera | off, ms | on, ms | on/off | 95 % interval |
+|---|---|--:|--:|--:|--:|--:|--:|
+| Q01 pricing summary report | same | 6 | 100 % | 738.8 | 238.8 | 0.323 | 0.320–0.328 |
+| Q02 minimum cost supplier | same | 29 | 100 % | 66.3 | 36.0 | 0.543 | 0.536–0.552 |
+| Q03 shipping priority | same | 12 | 100 % | 260.6 | 92.3 | 0.354 | 0.352–0.355 |
+| Q04 order priority checking | same | 10 | 100 % | 253.1 | 88.8 | 0.351 | 0.349–0.351 |
+| Q05 local supplier volume | same | 20 | 100 % | 247.0 | 99.9 | 0.404 | 0.402–0.406 |
+| Q06 forecasting revenue change | same | 5 | 100 % | 173.4 | 72.3 | 0.417 | 0.416–0.419 |
+| Q07 volume shipping | same | 18 | 100 % | 241.7 | 97.7 | 0.404 | 0.399–0.406 |
+| Q08 national market share | same | 25 | 100 % | 257.2 | 100.0 | 0.389 | 0.384–0.390 |
+| Q09 product type profit measure | same | 16 | 100 % | 431.5 | 186.5 | 0.432 | 0.428–0.441 |
+| Q10 returned item reporting | same | 15 | 100 % | 239.8 | 106.7 | 0.445 | 0.440–0.450 |
+| Q11 important stock identification | same | 21 | 100 % | 48.0 | 29.1 | 0.606 | 0.595–0.610 |
+| Q12 shipping modes and order priority | same | 8 | 100 % | 248.6 | 102.8 | 0.414 | 0.410–0.415 |
+| Q13 customer distribution | same | 11 | 100 % | 138.6 | 56.9 | 0.411 | 0.402–0.425 |
+| Q14 promotion effect | same | 8 | 100 % | 177.3 | 72.6 | 0.409 | 0.407–0.418 |
+| Q15 top supplier | same | 14 | 100 % | 371.8 | 157.3 | 0.423 | 0.421–0.430 |
+| Q16 parts/supplier relationship | same | 8 | 100 % | 77.4 | 48.0 | 0.620 | 0.554–0.631 |
+| Q17 small-quantity-order revenue | same | 14 | 100 % | 801.3 | 217.8 | 0.272 | 0.267–0.273 |
+| Q18 large volume customer | same | 14 | 100 % | 664.6 | 242.7 | 0.365 | 0.364–0.367 |
+| Q19 discounted revenue | same | 9 | 100 % | 202.8 | 81.8 | 0.403 | 0.401–0.405 |
+| Q20 potential part promotion | same | 20 | 100 % | 275.5 | 131.2 | 0.476 | 0.412–0.494 |
+| Q21 suppliers who kept orders waiting | same | 21 | 100 % | 718.1 | 274.1 | 0.382 | 0.381–0.386 |
+| Q22 global sales opportunity | same | 11 | 100 % | 75.0 | 59.9 | 0.799 | 0.774–0.881 |
+
+- answers: 22 of 22 the same as the published ones and in both modes
+- geometric mean of on/off: 0.426 over 22 queries, 0.426 over the 22 with Tessera nodes
+- sum of the medians: off 6.71 s, on 2.59 s
+- beyond 3 %: 22 faster, 0 slower; 0 even
+
+The ratio is the median time with Tessera on over the median with it off: below one Tessera is faster. The interval is the 95 % bootstrap interval of the ratio over the pairs. Rows via Tessera is the share of the rows read from the tables that TessHeapScan read.
+
+Derived from TPC-H: the queries and data of the TPC Benchmark H, run with fixed validation parameters on data from tpchgen rather than DBGen, without the refresh functions and the throughput test. The results are not comparable to published TPC-H results.

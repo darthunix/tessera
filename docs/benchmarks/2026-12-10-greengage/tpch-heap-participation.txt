@@ -1,0 +1,49 @@
+# scanned: rows every scan read, as it returned them plus those its filter removed, times its loops
+# via Tessera: rows TessHeapScan, or a TessPack over a scan it spared, read, and their share of all
+# batch, bloom, residual: rows TessFilter removed by its batch clauses, a join's key filter, the clauses left to the core
+# materialize: Materialize nodes over a Tessera node, for a backward scan or mark/restore it lacks
+query mode     scanned via Tessera share       batch       bloom    residual  mat. nodes  Tessera nodes
+Q01   on       2001239     2001239  100%           0           0           0     0     8  2 TessAgg, TessFilter, TessHeapScan, TessPack, TessSort
+Q01   off      2001239           0    0%           0           0           0     0     6  -
+Q02   on        607195      607195  100%           0           0           0     0    40  TessAgg, 3 TessFilter, 7 TessHashJoin, 9 TessHeapScan, TessLimit, 7 TessPack, TessSort
+Q02   off       607137           0    0%           0           0           0     0    36  -
+Q03   on       2551810     2551810  100%           0           0           0     0    15  TessAgg, 3 TessFilter, 2 TessHashJoin, 3 TessHeapScan, TessLimit, TessPack, TessSort
+Q03   off      2551607           0    0%           0           0           0     0    13  -
+Q04   on       2501688     2501688  100%           0           0           0     0    14  2 TessAgg, 2 TessFilter, TessHashJoin, 2 TessHeapScan, 2 TessPack, TessSort
+Q04   off      2500487           0    0%           0           0           0     0    11  -
+Q05   on       2555208     2555208  100%           0           0           0     0    27  2 TessFilter, 5 TessHashJoin, 6 TessHeapScan, 5 TessPack, TessSort
+Q05   off      2555208           0    0%           0           0           0     0    26  -
+Q06   on       2001239     2001239  100%           0           0           0     0     6  2 TessAgg, TessFilter, TessHeapScan, TessPack
+Q06   off      2001239           0    0%           0           0           0     0     4  -
+Q07   on       2555215     2555215  100%           0           0           0     0    26  3 TessFilter, 5 TessHashJoin, 6 TessHeapScan, 4 TessPack
+Q07   off      2554396           0    0%           0           0           0     0    24  -
+Q08   on       2621929     2621929  100%           0           0           0     0    34  3 TessFilter, 7 TessHashJoin, 8 TessHeapScan, 6 TessPack
+Q08   off      2621853           0    0%           0           0           0     0    32  -
+Q09   on       2838638     2838638  100%           0           0           0     0    22  TessFilter, 5 TessHashJoin, 6 TessHeapScan, 3 TessPack
+Q09   off      2838638           0    0%           0           0           0     0    25  -
+Q10   on       2551820     2551820  100%           0           0           0     0    19  2 TessFilter, 3 TessHashJoin, 4 TessHeapScan, TessLimit, 3 TessPack, TessSort
+Q10   off      2549755           0    0%           0           0           0     0    17  -
+Q11   on        540478      540478  100%           0           0           0     0    27  3 TessAgg, 2 TessFilter, 4 TessHashJoin, 6 TessHeapScan, 5 TessPack, TessSort
+Q11   off       540478           0    0%           0           0           0     0    24  -
+Q12   on       2501688     2501688  100%           0           0           0     0    10  2 TessAgg, TessFilter, TessHashJoin, 2 TessHeapScan, TessPack, TessSort
+Q12   off      2501688           0    0%           0           0           0     0     9  -
+Q13   on        550571      550571  100%           0           0           0     0    15  3 TessAgg, TessFilter, TessHashJoin, 2 TessHeapScan, 3 TessPack, TessSort
+Q13   off       550571           0    0%           0           0           0     0    11  -
+Q14   on       2067950     2067950  100%           0           0           0     0    10  2 TessAgg, TessFilter, TessHashJoin, 2 TessHeapScan, 2 TessPack
+Q14   off      2066267           0    0%           0           0           0     0     8  -
+Q15   on       4005725     4005725  100%           0           0           0     0    22  4 TessAgg, 2 TessFilter, 3 TessHeapScan, 3 TessPack, TessSort
+Q15   off      4004087           0    0%           0           0           0     0    17  -
+Q16   on        336940      336940  100%           0           0           0     0    15  2 TessFilter, TessHashJoin, 3 TessHeapScan, TessPack, TessSort
+Q16   off       336744           0    0%           0           0           0     0    13  -
+Q17   on       4069189     4069189  100%           0           0           0     0    18  4 TessAgg, TessFilter, 2 TessHashJoin, 3 TessHeapScan, 4 TessPack
+Q17   off      4069131           0    0%           0           0           0     0    14  -
+Q18   on       4553049     4553049  100%           0           0           0     0    17  TessAgg, 3 TessHashJoin, 4 TessHeapScan, TessLimit, 3 TessPack, TessSort
+Q18   off      4553049           0    0%           0           0           0     0    18  -
+Q19   on       2067950     2067950  100%           0           0           0     0    11  2 TessAgg, 2 TessFilter, TessHashJoin, 2 TessHeapScan, 2 TessPack
+Q19   off      2067875           0    0%           0           0           0     0     8  -
+Q20   on       2338189     2338189  100%           0           0           0     0    27  TessAgg, 3 TessFilter, 4 TessHashJoin, 5 TessHeapScan, 6 TessPack, TessSort
+Q20   off      2338131           0    0%           0           0           0     0    21  -
+Q21   on       6507561     6507561  100%           0           0           0     0    31  4 TessFilter, 5 TessHashJoin, 6 TessHeapScan, TessLimit, 4 TessPack, TessSort
+Q21   off      6505919           0    0%           0           0           0     0    28  -
+Q22   on        600693      600693  100%           0           0           0     0    16  2 TessAgg, 2 TessFilter, TessHashJoin, 3 TessHeapScan, 2 TessPack
+Q22   off       600490           0    0%           0           0           0     0    13  -

@@ -18,6 +18,13 @@ with the plans of the cases the README cites, newest first:
   cycles; 0.037 to 0.604 of the base's cycles for the cases the crate
   computes, and 1.053 for every row given up past ASCII; Apple M5 Pro,
   PostgreSQL 19rc2.
+- [2026-12-10, Tessera on Greengage 7](2026-12-10-greengage/README.md):
+  the queries derived from TPC-H at scale factor 1 and ClickBench's 43
+  over 10 M rows, on a demo cluster of three primaries, over heap
+  tables and append-optimized ones by row and by column, against
+  Greengage's executor under the same planner; by the geometric mean
+  0.476, 0.426 and 0.366 of its time in TPC-H, 0.631, 0.322 and 0.348
+  in ClickBench, every answer the same; Apple M5 Pro, Greengage 7.x.
 - [2026-12-08, classes of characters in batches,
   `regexp-class-escapes`](2026-12-08-regexp-class-escapes/README.md):
   the family `regexp`'s twelve cases of `\d`, `\s`, `\w` and named
