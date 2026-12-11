@@ -775,7 +775,7 @@ sort_begin(CustomScanState *css, EState *estate, int eflags)
 	rows.typbyvals = typbyvals;
 	/* Chunks of an eighth of the node's memory, so that runs fill it evenly. */
 	state->memory_limit = tess_node_memory_limit(&css->ss.ps, tess_work_memory_limit());
-	rows.chunk_len = Max(state->memory_limit / 8, (Size) 8192);
+	rows.chunk_len = Max(TESS_NODE_WORK_LIMIT(state) / 8, (Size) 8192);
 	state->rows_config = rows;
 	state->rows = tess_rows_create(&rows);
 	state->bound = -1;
@@ -1037,7 +1037,7 @@ sort_rows(TessSortState *state)
 				.kind = TESS_RUNS_GROWN,
 				.memory = tess_rows_memory(state->rows),
 				.rows = tess_rows_count(state->rows),
-				.limit = state->memory_limit,
+				.limit = TESS_NODE_WORK_LIMIT(state),
 			});
 
 			if (action.kind == TESS_RUNS_RUN)
@@ -1361,7 +1361,7 @@ sort_set_tuple_bound(CustomScanState *css, int64 tuples_needed)
 static void
 sort_counters(TessSortState *state, uint64 *values)
 {
-	Size		limit = state->memory_limit;
+	Size		limit = TESS_NODE_WORK_LIMIT(state);
 
 	if (state->released)
 	{

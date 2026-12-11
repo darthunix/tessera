@@ -112,4 +112,19 @@ tess_work_memory_limit(void)
 	return tess_table_memory_limit((Size) work_mem * 1024);
 }
 
+/*
+ * The limit a node fills at a decision, from a state whose memory_limit
+ * tess_node_memory_limit set when the node began. On a core of the family
+ * that value, the share of the query's memory, fixed for the query.
+ * Elsewhere hash_mem or work_mem as in force at the decision, so that a
+ * table rebuilt after the setting fell within a query takes the new limit.
+ */
+#if TESS_MPP
+#define TESS_NODE_HASH_LIMIT(state) ((state)->memory_limit)
+#define TESS_NODE_WORK_LIMIT(state) ((state)->memory_limit)
+#else
+#define TESS_NODE_HASH_LIMIT(state) tess_hash_memory_limit()
+#define TESS_NODE_WORK_LIMIT(state) tess_work_memory_limit()
+#endif
+
 #endif							/* TESSERA_NODES_MEMORY_LIMIT_H */

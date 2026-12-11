@@ -5548,6 +5548,28 @@ SELECT join_explain($$SELECT s.n, set_config('work_mem', CASE s.n WHEN 1 THEN '8
                        ->  Custom Scan (TessHeapScan) on jgbound b (actual rows=262150.00 loops=2)
 (12 rows)
 
+-- The same with an empty first build, so that the second makes the
+-- peak: its chunks of 64 kB keep it under the new limit, where chunks of
+-- the 1 MiB that 8 MiB gives would pass it.
+CREATE FUNCTION join_memory_kb(query text) RETURNS bigint
+LANGUAGE plpgsql AS $f$
+DECLARE
+    line text;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || query LOOP
+        IF line ~ 'Memory Usage: \d+ kB' THEN
+            RETURN substring(line FROM 'Memory Usage: (\d+) kB')::bigint;
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END $f$;
+SELECT join_memory_kb($$SELECT s.n, set_config('work_mem', CASE s.n WHEN 1 THEN '8MB' ELSE '512kB' END, true) AS w, (SELECT count(*) FROM jgprobe p JOIN jgbound b ON p.k = b.k WHERE b.k <= CASE s.n WHEN 1 THEN 0 ELSE 3000 END) FROM generate_series(1, 2) AS s(n)$$) <= 512 AS within_the_lower_limit;
+ within_the_lower_limit 
+------------------------
+ t
+(1 row)
+
+DROP FUNCTION join_memory_kb(text);
 RESET work_mem;
 RESET hash_mem_multiplier;
 RESET max_parallel_workers_per_gather;

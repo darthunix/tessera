@@ -1436,6 +1436,23 @@ SELECT join_explain($$SELECT count(*) FROM jgprobe p JOIN jgbound b USING (k) WH
 SET work_mem = '8MB';
 -- spec: table-memory/A table rebuilt at a lower limit
 SELECT join_explain($$SELECT s.n, set_config('work_mem', CASE s.n WHEN 1 THEN '8MB' ELSE '512kB' END, true) AS w, (SELECT count(*) FROM jgprobe p JOIN jgbound b ON p.k = b.k WHERE b.k <= 3000 + s.n - s.n) FROM generate_series(1, 2) AS s(n)$$, false);
+-- The same with an empty first build, so that the second makes the
+-- peak: its chunks of 64 kB keep it under the new limit, where chunks of
+-- the 1 MiB that 8 MiB gives would pass it.
+CREATE FUNCTION join_memory_kb(query text) RETURNS bigint
+LANGUAGE plpgsql AS $f$
+DECLARE
+    line text;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || query LOOP
+        IF line ~ 'Memory Usage: \d+ kB' THEN
+            RETURN substring(line FROM 'Memory Usage: (\d+) kB')::bigint;
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END $f$;
+SELECT join_memory_kb($$SELECT s.n, set_config('work_mem', CASE s.n WHEN 1 THEN '8MB' ELSE '512kB' END, true) AS w, (SELECT count(*) FROM jgprobe p JOIN jgbound b ON p.k = b.k WHERE b.k <= CASE s.n WHEN 1 THEN 0 ELSE 3000 END) FROM generate_series(1, 2) AS s(n)$$) <= 512 AS within_the_lower_limit;
+DROP FUNCTION join_memory_kb(text);
 RESET work_mem;
 RESET hash_mem_multiplier;
 RESET max_parallel_workers_per_gather;

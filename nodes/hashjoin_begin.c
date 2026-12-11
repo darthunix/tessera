@@ -405,7 +405,7 @@ join_rescan(CustomScanState *css)
 static void
 join_counters(TessHashJoinState *state, uint64 *values)
 {
-	Size		limit = state->memory_limit;
+	Size		limit = TESS_NODE_HASH_LIMIT(state);
 
 	memcpy(values, state->counters, sizeof(state->counters));
 	if (state->qual != NULL)
@@ -588,7 +588,7 @@ static void
 init_shared(TessHashJoinState *state, int participants, dsm_segment *segment)
 {
 	dsa_area   *area = join_query_dsa(state);
-	Size		budget = state->memory_limit;
+	Size		budget = TESS_NODE_HASH_LIMIT(state);
 
 	BarrierInit(&state->parallel.shared->build, 0);
 	state->parallel.shared->index = InvalidDsaPointer;
@@ -726,7 +726,7 @@ join_initialize_worker(CustomScanState *css, shm_toc *toc, void *coordinate)
 
 		state->parallel.shared = coordinate;
 		state->parallel.shared_budget =
-			tess_table_memory_limit(Min(state->memory_limit,
+			tess_table_memory_limit(Min(TESS_NODE_HASH_LIMIT(state),
 										SIZE_MAX / Max(state->parallel.shared->participants, 1)) *
 									state->parallel.shared->participants);
 		/* The files, through the segment the worker already maps. */

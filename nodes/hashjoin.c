@@ -230,7 +230,7 @@ void
 join_note_memory(TessHashJoinState *state)
 {
 	Size		memory = join_memory(state);
-	Size		limit = state->memory_limit;
+	Size		limit = TESS_NODE_HASH_LIMIT(state);
 
 	state->peak_memory = Max(state->peak_memory, memory);
 	/* A batch's table: its excess over the node's memory as it grows. */
@@ -372,7 +372,7 @@ Size
 join_table_chunk_len(TessHashJoinState *state)
 {
 	if (state->chunk_len == 0)
-		state->chunk_len = table_chunk_len(state->kernels, state->memory_limit,
+		state->chunk_len = table_chunk_len(state->kernels, TESS_NODE_HASH_LIMIT(state),
 										   &state->status);
 	return state->chunk_len;
 }

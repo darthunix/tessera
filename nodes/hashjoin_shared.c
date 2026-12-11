@@ -584,7 +584,7 @@ join_build_shared(TessHashJoinState *state)
 		.start = tess_join_spill_start,
 		.target = tess_join_spill_target,
 		.spilled = tess_join_spill_spilled_weight,
-		.limit = state->memory_limit,
+		.limit = TESS_NODE_HASH_LIMIT(state),
 		.max_chunks = TESS_TABLE_MAX_CHUNKS,
 		.per_check = (uint32) tess_join_shared_spill_evictions,
 		.preserve = state->preserve_inner ? 1 : 0,
@@ -819,7 +819,7 @@ side_share(TessHashJoinState *state, SpillSide *side, const char *prefix, bool m
 	config.shared = &state->parallel.shared->fileset;
 	config.participant = state->parallel.spill_participant;
 	config.name = psprintf("%s%d", prefix, state->css.ss.ps.plan->plan_node_id);
-	config.buffer_len = TESS_SPILL_BUFFER_LEN(state->memory_limit);
+	config.buffer_len = TESS_SPILL_BUFFER_LEN(TESS_NODE_HASH_LIMIT(state));
 	side->file = tess_spill_create(&config);
 	side->shared_files = true;
 	if (!memory)
@@ -853,7 +853,7 @@ shared_split(TessHashJoinState *state)
 	TessSpillLevel level = {
 		.expected = state->kernels->spill_expected(held, (double) state->build_rows,
 												   state->inner_rows, (uint32) participants),
-		.limit = state->memory_limit,
+		.limit = TESS_NODE_HASH_LIMIT(state),
 		.at_least = 2 * (uint32) participants,
 	};
 	TessSpillPlan plan;

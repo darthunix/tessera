@@ -561,7 +561,7 @@ sort_choose_topn(TessSortState *state)
 									 (tess_spill_columns_null_lanes(state->ncolumns) +
 									  state->ncolumns));
 	heap = sort_topn_heap_bytes(state, (double) state->bound);
-	fit = floor(((double) state->memory_limit - heap -
+	fit = floor(((double) TESS_NODE_WORK_LIMIT(state) - heap -
 				 2.0 * (double) state->rows_config.chunk_len) / record -
 				SORT_ROWS - (double) state->bound);
 	least = Max(2.0 * state->bound, SORT_ROWS);

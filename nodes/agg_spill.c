@@ -205,7 +205,7 @@ void
 agg_spill_begin(TessAggState *state)
 {
 	state->spill_params = (TessGroupParams) {
-		.limit = state->memory_limit,
+		.limit = TESS_NODE_HASH_LIMIT(state),
 		.shape = agg_spill_shape(state),
 		.merged = state->record_size + 2 * sizeof(uint64),
 		.fill = AGG_SPILL_FILL,
@@ -316,7 +316,7 @@ agg_spill_create(TessAggState *state, AggSpill *parent, const TessSpillPlan *pla
 	config.npartitions = npartitions;
 	config.level = spill->level;
 	config.max_chunk = spill->chunk_len;
-	config.buffer_len = TESS_SPILL_BUFFER_LEN(state->memory_limit);
+	config.buffer_len = TESS_SPILL_BUFFER_LEN(TESS_NODE_HASH_LIMIT(state));
 	spill->file = tess_spill_create(&config);
 	state->partitions = Max(state->partitions, (uint64) npartitions);
 	/* The machine clears the words for the level's partitions. */
@@ -1167,7 +1167,7 @@ void
 rows_machine_begin(TessAggState *state)
 {
 	state->rows_params = (TessRowsParams) {
-		.limit = state->memory_limit,
+		.limit = TESS_NODE_HASH_LIMIT(state),
 		.shape = rows_shape(state),
 		.fill = AGG_SPILL_FILL,
 		.least = AGG_GROUP_ROWS,
@@ -1208,7 +1208,7 @@ level_create(TessAggState *state, const TessRowsAction *freeze, const TessRowsMa
 	config.level = freeze->level;
 	config.fingerprint = (uint64) words;
 	config.max_chunk = chunk_len;
-	config.buffer_len = TESS_SPILL_BUFFER_LEN(state->memory_limit);
+	config.buffer_len = TESS_SPILL_BUFFER_LEN(TESS_NODE_HASH_LIMIT(state));
 	spill->file = tess_spill_create(&config);
 	spill->level = (int) freeze->level;
 	spill->shift = freeze->plan.shift;
@@ -1607,7 +1607,7 @@ pairs_params_init(TessAggState *state, int sets)
 		sizeof(uint64) * ROWS_BLOCK_ROWS * (null_lanes + PAIRS_WORDS);
 
 	state->pairs_params = (TessRowsParams) {
-		.limit = state->memory_limit,
+		.limit = TESS_NODE_HASH_LIMIT(state),
 		.shape = (TessSpillShape) {
 			.reserve = len,
 			.share = (Size) sets,

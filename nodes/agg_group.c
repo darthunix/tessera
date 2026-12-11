@@ -80,7 +80,7 @@ note_memory(TessAggState *state)
 uint64
 first_capacity(const TessAggState *state, uint64 capacity)
 {
-	uint64		buckets = pg_prevpower2_64(Max(state->memory_limit / 16, 1));
+	uint64		buckets = pg_prevpower2_64(Max(TESS_NODE_HASH_LIMIT(state) / 16, 1));
 
 	return Max(Min(capacity, buckets / 2), AGG_INITIAL_GROUPS);
 }
@@ -166,7 +166,7 @@ add_chunk(TessAggState *state)
 {
 	int			chunk = state->table.nchunks;
 	Size		len = chunk == 0 ? TABLE_FIRST_CHUNK :
-		table_chunk_len(state->kernels, state->memory_limit, &state->status);
+		table_chunk_len(state->kernels, TESS_NODE_HASH_LIMIT(state), &state->status);
 	void	   *base;
 
 	agg_reserve_chunks(state, chunk + 1);
@@ -792,7 +792,7 @@ static void
 distinct_read_back(TessAggState *state)
 {
 	bool		crowded = groups_memory(state) >
-		(Size) (state->memory_limit / 8 * AGG_SPILL_FILL);
+		(Size) (TESS_NODE_HASH_LIMIT(state) / 8 * AGG_SPILL_FILL);
 
 	reserve_rows(state, AGG_GROUP_ROWS);
 	for (int index = 0; index < state->nvalues; index++)
@@ -1015,7 +1015,7 @@ floor_rescan(TessAggState *state)
 static void
 floor_first(TessAggState *state, uint64 groups)
 {
-	Size		limit = state->memory_limit;
+	Size		limit = TESS_NODE_HASH_LIMIT(state);
 	double		rows = Max(state->child->plan->plan_rows, (double) state->floor_rows);
 	uint64		keys = (uint64) Min((double) groups * rows / Max(state->floor_rows, 1),
 									(double) PG_INT64_MAX);
@@ -1076,7 +1076,7 @@ floor_watch(TessAggState *state)
 	}
 	/* The groups' records, not the index the planner's estimate sized. */
 	check(state, state->kernels->table_stats(&state->table, &stats, &state->status));
-	if (stats.records * state->record_size < state->memory_limit / AGG_FLOOR_SHARE)
+	if (stats.records * state->record_size < TESS_NODE_HASH_LIMIT(state) / AGG_FLOOR_SHARE)
 		return;
 	if (stats.records * AGG_FLOOR_BAR < state->floor_rows)
 	{
@@ -1196,7 +1196,7 @@ floor_first_batch(TessAggState *state, TessBatch *batch)
 	 * A sample past hash_mem gives the floor up: the grouping of today from
 	 * the first row, once the batch is done (agg_group_drain).
 	 */
-	if (groups_memory(state) > state->memory_limit / 8 * AGG_SPILL_FILL)
+	if (groups_memory(state) > TESS_NODE_HASH_LIMIT(state) / 8 * AGG_SPILL_FILL)
 		state->floor_give_up = true;
 }
 
