@@ -118,7 +118,7 @@ cluster runs with Greengage's environment sourced (`greengage_path.sh`,
 
 ## 13. The close
 
-- [ ] 13.1 The design of the capability `greengage`, in
+- [x] 13.1 The design of the capability `greengage`, in
       `openspec/specs/greengage/design.md`, in a commit of its own.
       Check: `.github/scripts/check-specs.sh`.
 - [ ] 13.2 The change closed, once the maintainer approves the
