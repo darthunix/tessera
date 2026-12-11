@@ -432,6 +432,10 @@ on the coordinator are right.
   at the commit the same file names for it, and runs the suites
   there.
 - The Rust tests and Miri run with the feature `network-varlena` too.
+- The rules of the part's build, that no code names Greengage and
+  that Tessera builds no Motion of its own, are its contract,
+  [contract.md](contract.md); `.github/scripts/check-greengage.sh`
+  checks both in CI.
 
 ## What we decided not to do
 
@@ -494,3 +498,5 @@ on the coordinator are right.
 - `test/greengage/sql/memory.sql`: the workfiles.
 - `test/greengage/sql/regexp.sql`: the kernels on the segments.
 - `test/greengage/sql/include/helpers.sql`: the comparisons on and off.
+- `.github/scripts/test-check-greengage.sh`: the cases of the check of
+  the contract.

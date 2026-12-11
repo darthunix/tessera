@@ -453,6 +453,8 @@ jobs:
         run: .github/scripts/test-check-contracts.sh
       - name: The cases of the check of trust points
         run: .github/scripts/test-check-trust.sh
+      - name: The cases of the check of Greengage's rules
+        run: .github/scripts/test-check-greengage.sh
       - name: The cases of the check of entry points
         run: .github/scripts/test-check-entry-points.sh
       - name: The cases of the list of the sanitizers' sites
