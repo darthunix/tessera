@@ -107,30 +107,39 @@ keeps old partitions by columns, he took `agg-count-floor` (done) out
 of turn, first, and placed after it, in this order, `agg-derived-keys`,
 `parquet-min-max-statistics`, `agg-limit-groups` and
 `crosscheck-limit-ties`. On 2026-12-07 he placed
-`parquet-dynamic-filters` after them. The queue:
+`parquet-dynamic-filters` after them. On 2026-12-13, after a review of
+what Greengage's plans leave to the core, he took three entries out of
+turn and first, in this order: `greengage-not-in`,
+`greengage-two-stage-aggregates` and `greengage-setop-columns`. The
+queue:
 
-1. `whole-word-decisions`: When and where a driver takes a word whole,
+1. `greengage-not-in`: `NOT IN` on Greengage through Tessera's hash join
+2. `greengage-two-stage-aggregates`: The aggregates that stay with the
+   core in two stages on Greengage
+3. `greengage-setop-columns`: A set operation of Tessera's under
+   `ORDER BY` and in `CREATE TABLE AS` on Greengage
+4. `whole-word-decisions`: When and where a driver takes a word whole,
    on both machines
-2. `relhash-prefetch-by-size`: The prefetch hint of `relhash` by the
+5. `relhash-prefetch-by-size`: The prefetch hint of `relhash` by the
    size of the table
-3. `explain-rows-per-loop`: The rows a node removed, per loop as the
+6. `explain-rows-per-loop`: The rows a node removed, per loop as the
    core shows them
-4. `join-pruning-cost`: The cost of a pruning join over the partitions
+7. `join-pruning-cost`: The cost of a pruning join over the partitions
    left
-5. `bench-in-four-cells`: `tessera-bench` in the four cells of the
+8. `bench-in-four-cells`: `tessera-bench` in the four cells of the
    counters
-6. `linux-x86-support`: Linux on x86-64 checked as the target platform
-7. `oltp-guard-bench`: OLTP guard family of benchmarks
-8. `runs-left-from-section-9`: Runs left to the maintainer from
-   section 9
-9. `tpch-short-set`: TPC-H step 7: the short query set for A/B
-10. `tpch-parallel-and-jit`: TPC-H step 8: parallel series and the
+9. `linux-x86-support`: Linux on x86-64 checked as the target platform
+10. `oltp-guard-bench`: OLTP guard family of benchmarks
+11. `runs-left-from-section-9`: Runs left to the maintainer from
+    section 9
+12. `tpch-short-set`: TPC-H step 7: the short query set for A/B
+13. `tpch-parallel-and-jit`: TPC-H step 8: parallel series and the
     `jit = on` control run
-11. `tpch-indexed-schema`: TPC-H step 9: schema with indexes on foreign
+14. `tpch-indexed-schema`: TPC-H step 9: schema with indexes on foreign
     keys and dates
-12. `tpch-sf10`: TPC-H step 10: SF10
-13. `backward-scan-mark-restore`: Backward scan and mark/restore
-14. `pg-duckdb-comparison`: Comparison with pg_duckdb
+15. `tpch-sf10`: TPC-H step 10: SF10
+16. `backward-scan-mark-restore`: Backward scan and mark/restore
+17. `pg-duckdb-comparison`: Comparison with pg_duckdb
 
 ## By measurement
 
@@ -217,9 +226,8 @@ is wanted; several wait for a measured case.
 - `datum-fallback-native-forms`: Datum fallback for date, timestamp and
   text representations
 - `greengage-gporca`, `greengage-parquet`, `greengage-segment-counters`,
-  `greengage-index-paths`, `greengage-two-stage-aggregates`,
-  `greengage-cluster-shapes`: what the
-  change `greengage-port` left undone
+  `greengage-index-paths`, `greengage-cluster-shapes`: what the change
+  `greengage-port` left undone
 - `string-bytes-boundary`: the rule of a key's bytes, which a core
   older than 18 crossed beside the forecast
 - `source-scan-boundary`: the walk of the registry of sources, which a
@@ -3022,6 +3030,14 @@ it in "Later" on 2026-10-09, in the review of pull request 51.
   collation does not prune. A participant of a shared table must hand
   its values to the others through shared memory, in place of the
   words of 8 bytes the list holds now.
+  On Greengage such a join stays the core's whole where the core's
+  Partition Selector prunes the same side (`core_selects_partitions`):
+  the node, which would read every partition, must not win the join from
+  it. The review of 2026-12-13 weighed this entry for that case: Codex
+  would build it, as PostgreSQL gains too; Fable would first count the
+  core's pruned join against Tessera's join that reads every partition,
+  on a real key type, since the design refused keys of other types. The
+  maintainer kept it here: a measurement first.
 - **Depends on:** nothing.
 - **Capabilities:** partition-pruning, join-hash
 - **Size:** medium.
@@ -3312,21 +3328,138 @@ Tessera's index paths on Greengage. Left by the change
 - **Capabilities:** greengage, scan-heap, scan-index, join-hash
 - **Size:** medium.
 
+### greengage-not-in
+
+`NOT IN` on Greengage through Tessera's hash join. Found in the review
+of what Greengage's plans leave to the core; the maintainer placed it
+first on 2026-12-13.
+
+- **What:** `TessHashJoin` takes the join Greengage plans for `NOT IN`,
+  a type of join of its own (`JOIN_LASJ_NOTIN`), in two pull requests.
+  First where neither side's key can be NULL: the core then adds no
+  clause for NULLs, and the join is an anti join by meaning, as in
+  TPC-H's Q16, whose `ps_suppkey` and `s_suppkey` are `NOT NULL`. Then
+  where a key can be NULL: a segment whose inner side holds a NULL key
+  returns no row, and an outer row with a NULL key is dropped unless the
+  inner side is empty, as the core's hash join does (`nodeHashjoin.c`).
+- **Why:** The join stays the core's whole today, under a `TessPack`; in
+  Q16 it is the one join of two that is not Tessera's. PostgreSQL gains
+  nothing: on master a `NOT IN` whose sides cannot be NULL becomes an
+  anti join, which `TessHashJoin` takes, and otherwise, and on 18 and
+  19, a hashed SubPlan, which `TessFilter` takes.
+- **Known:**
+  - The rules for NULLs hold on a segment only if it sees the whole
+    inner side. The clause the core adds for NULLs,
+    `(a = b) IS NOT FALSE`, is not mergejoinable, and the core moves
+    rows only by a mergejoinable clause
+    (`select_cdb_redistribute_clauses`), so it sends the inner side to
+    every segment or brings both to one; in Q16 the inner side comes
+    through a Broadcast Motion. The node checks the inner side's
+    distribution itself and declines any other.
+  - The NULL and the emptiness of the inner side are noted before a
+    spill; a join that returns nothing squelches its outer side. A key
+    of several columns stays the core's.
+  - Tests: a NULL on the inner side of one segment only; an inner side
+    empty on some segments; an outer NULL over an empty and a non-empty
+    inner side; a spill; an early end.
+  - Fable and Codex, consulted on 2026-12-13, agree on both steps and on
+    the check of the inner side.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, join-hash
+- **Size:** medium.
+
 ### greengage-two-stage-aggregates
 
 The aggregates that stay with the core in two stages on Greengage. Left
-by the change `greengage-port`.
+by the change `greengage-port`; the maintainer placed it second on
+2026-12-13.
 
-- **What:** Stages of `TessAgg` for the shapes of `DISTINCT` aggregates
-  the core keeps: two or more beside others, `HAVING` with one, and a
-  `FILTER` of the `DISTINCT` one.
-- **Why:** Those groupings stay whole with the core
+- **What:** Stages of `TessAgg` for two shapes of `DISTINCT` aggregates
+  the core keeps, in two pull requests: first `HAVING` with a `DISTINCT`
+  aggregate, then `DISTINCT` aggregates of different arguments, which
+  the core splits by its node TupleSplit.
+- **Why:** On Greengage a query with a `DISTINCT` aggregate goes to
+  Tessera only in the shapes the node copies from the core's plans; any
+  other stays the core's whole
   ([docs/limitations.md](../docs/limitations.md)).
-- **Known:** The node takes the core's stages for one `DISTINCT`
-  aggregate, alone or beside others, and makes the stages itself where
-  the core kept its one-stage sorted grouping.
+- **Known:**
+  - Already Tessera's: one `DISTINCT` aggregate, alone or beside others;
+    several of one argument, such as
+    `count(DISTINCT g), sum(DISTINCT g)`; the stages the node builds
+    where the core kept its one-stage sorted grouping.
+  - `HAVING`: three checks refuse it (`add_cdb_distinct_paths` twice,
+    `own_dqa_template`). The core passes `HAVING` to its final stage as
+    it is. The node collects the aggregates of `HAVING` with those of
+    the targets, carries their states through the stages and applies
+    `HAVING` once at the end. A second `DISTINCT` aggregate of another
+    argument, only in `HAVING`, is TupleSplit's shape and waits for it.
+  - TupleSplit copies each row once for each `DISTINCT` argument, with
+    its `FILTER`, and tags the copy with the argument's number
+    (`AggExprId`): aggregates of one argument and one filter share it,
+    and the tag the rows carry counts from zero where the planner's
+    number counts from one (`execExpr.c`). Below the Motion the core
+    drops duplicates first, in a streaming grouping
+    (`gp_enable_dqa_pruning`, on by default). TupleSplit and the Motion
+    stay the core's; `TessAgg` takes the groupings around them: the
+    streaming one below the Motion, the one above it that drops
+    duplicates by the keys, the tag and the argument, the partial one
+    and the final one. Each `DISTINCT` aggregate counts only the rows of
+    its tag, through the machinery of `FILTER`, not through the NULLs
+    TupleSplit leaves in the other arguments. Grouped and alone first:
+    without groups, and beside ordinary aggregates, the core builds the
+    stages otherwise (`cdbgroupingpaths.c`).
+  - Tests: NULL arguments; two aggregates of one argument; an argument
+    that is also a key; empty segments; no groups; the spill of the
+    stage that drops duplicates; `HAVING` on an aggregate absent from
+    the targets; a bound a group passes only once its stages merge.
+  - TPC-H's Q16 keeps its `count(DISTINCT)` with the core for another
+    reason, under "Not placed": the core's estimate of the anti join
+    below it.
+  - A `FILTER` of the `DISTINCT` aggregate is not part of it ("Decided
+    against").
 - **Depends on:** nothing.
 - **Capabilities:** greengage, aggregate
+- **Size:** medium.
+
+### greengage-setop-columns
+
+A set operation of Tessera's under `ORDER BY`, in `CREATE TABLE AS` and
+in a materialized view on Greengage. Found in the review of what
+Greengage's plans leave to the core; the maintainer placed it third on
+2026-12-13.
+
+- **What:** The `TessAgg` of a `UNION`, `INTERSECT` or `EXCEPT` shows
+  the plan above it the set operation's own columns, so that the core's
+  Motion above finds them.
+- **Why:** The Motion that merges the rows of an `ORDER BY`, and the one
+  that distributes the rows of `CREATE TABLE AS` and of a refreshed
+  materialized view, look the set operation's columns up by expression
+  in the plan below (`createplan.c`, pathkeys and distribution keys).
+  Tessera's plan shows the first branch's targets in their place
+  (`tess_plan_setop_columns`), so these set operations stay the core's
+  (`setop_columns_searched`). One fix serves all three.
+- **Known:**
+  - Two ways, each tried first by a probe on a branch never merged. One
+    keeps the set operation's columns in the node's targets and gives
+    the first branch's only inside the node (`custom_scan_tlist`) and to
+    EXPLAIN; but on Greengage those columns are `OUTER_VAR`s
+    (`prepunion.c`), which setrefs looks for in the custom scan's tuple
+    and fails where they are absent (`setrefs.c`), and on PostgreSQL
+    they are of no relation, which setrefs offsets as a relation's
+    ([docs/runtime.md](../docs/runtime.md)). The other puts the core's
+    `Append` of one child above `TessAgg`, which shows the operation's
+    columns, a wrapper Greengage itself keeps for its parents'
+    references and removes later (`createplan.c`, `setrefs.c`). Fable
+    proposed the first, Codex the second.
+  - The code is common to every core: the suites run on 18, 19 and
+    master too.
+  - Tests: `ORDER BY` a column whose type differs between branches;
+    `CREATE TABLE AS` distributed by a column not the first, each row's
+    segment checked, and distributed randomly, its rows compared as a
+    whole; a refresh of a materialized view; `EXPLAIN VERBOSE`.
+- **Depends on:** nothing.
+- **Capabilities:** greengage; the set operations, still described in
+  [docs/nodes.md](../docs/nodes.md)
 - **Size:** medium.
 
 ### greengage-cluster-shapes
@@ -5400,6 +5533,22 @@ becomes an entry, joins one, or is dropped.
   of a batch's values in vectors would take a few instructions a row.
   TPC-H's Q6 checks five clauses. Suggested: read the machine code of
   a clause's pass with `tessera-bench --disasm` before any change.
+- **Greengage's estimate of an anti join** (the review of what
+  Greengage's plans leave to the core, 2026-12-13). In TPC-H's Q16, at
+  scale 1 on the heap, on the demo cluster of three segments, `partsupp`
+  anti-joined with the few rows of `supplier` is estimated at 7 rows a
+  segment, and EXPLAIN ANALYZE counts 266 736 on the busiest one, for
+  `NOT IN` and `NOT EXISTS` alike, with Tessera off too. Over the 6
+  groups expected above it, the core's one-stage grouping with
+  `count(DISTINCT)` costs 5444.726, and the stages Tessera builds for it
+  5444.735, so the grouping stays the core's. The cause is in the core:
+  for an ANTI or a LASJ join `clauselist_selectivity` returns one less
+  the product of its clauses (`clausesel.c`), so for the join's empty
+  list of pushed-down clauses it gives 0, not 1;
+  `calc_joinrel_size_estimate` multiplies by it and then raises the zero
+  to the log2 of the larger side (`costsize.c`), about 20 rows, 7 a
+  segment. The arithmetic matches; it was not traced in a debugger.
+  Suggested: confirm it on a minimal query and report it to Greengage.
 
 ## Decided against
 
@@ -5424,6 +5573,22 @@ fact. An idea that was measured and closed is in
   its file and a hash join or a hash aggregate then writes to its own:
   nothing reads them back, and the job of Memcheck suppresses its
   report (the maintainer, 2026-12-06).
+- On Greengage, a `FILTER` of a `DISTINCT` aggregate, which the stage
+  that counts the argument after its duplicates are dropped would apply,
+  as no combining stage does: a rare form, whose general case needs the
+  filter's result carried through the stage that drops duplicates. It
+  comes back if the stages over TupleSplit take it as they are, since
+  the core moves such a filter into TupleSplit where it splits several
+  `DISTINCT` aggregates (the maintainer, 2026-12-13).
+- On Greengage, a set operation in a correlated subquery, whose rows
+  stay where the outer query runs: the subquery runs again for each
+  outer row, where batches gain little, and its plan must keep the
+  parameters and the `Material` above a Motion (the maintainer,
+  2026-12-13).
+- On Greengage, `TessLimit` over `INTERSECT` or `EXCEPT` of PostgreSQL
+  12, whose rows carry their side's flag past the operation's columns:
+  the set operation below can be Tessera's already, and only the limit's
+  own row node stays the core's (the maintainer, 2026-12-13).
 - Batches longer than 64 rows; parallel RIGHT and FULL joins without the
   shared table (4.27, line 2127).
 - An own radix sort; an external crate only when clearly better and
