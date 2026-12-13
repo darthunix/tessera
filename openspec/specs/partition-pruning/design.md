@@ -221,15 +221,15 @@ of them need a reason:
   no outer row without a pair, so an outer partition without a pair can
   be skipped.
   A LEFT, ANTI or FULL join returns such rows, and must read them.
-- **The key.** The join hands TessAppend the values of its keys, and
-  the core's pruning compares those values with the partition bounds.
-  So the key must be a value the join keeps whole: an integer, a date,
-  a boolean or a timestamp, which fit a word of 8 bytes. A key the join
-  keeps only as a hash, such as text, has no value to compare. The key
-  must also be the first column of a partition key, at the top level or
-  a lower one: the core's pruning matches a clause to the partition key
-  column by column from the first, and a clause on a later column alone
-  prunes nothing.
+- **The key.** The join hands TessAppend the values of its keys, and the
+  core's pruning compares those values with the partition bounds. So the
+  key must be a value the join keeps whole: an integer, a date, a
+  boolean, a timestamp or a time, which fit a word of 8 bytes. A key the
+  join keeps only as a hash, such as text, has no value to compare. The
+  key must also be the first column of a partition key, at the top level
+  or a lower one: the core's pruning matches a clause to the partition
+  key column by column from the first, and a clause on a later column
+  alone prunes nothing.
 
 ### Descriptions over parameters
 
@@ -456,13 +456,13 @@ five times the data 36.6, 34.4 and 23.6 ms.
   kind of value, without the leader, rescanned, and with nothing left;
   `enable_partition_pruning` off.
 - `test/sql/join.sql`: a join's pruning, compared with the core's
-  results. Range, list, hash and two-level partitionings; keys of int4
-  and int8; a list of keys at its bound and past it; join types that
-  prune and do not; a join of two keys and a key on a second column;
-  keys all NULL in an INNER and a RIGHT join; with the node's own
-  pruning; rescans that keep and rebuild the table; a table that
-  spills; a shared table, tables of each participant, and the leader
-  not taking part; `Subplans Removed by Join` without the leader; the
-  planner's expectation by statistics, by clauses either way round, at
-  a second level, none for a hash partitioning; the divided `Append`
-  under a gather.
+  results. Range, list, hash and two-level partitionings; keys of every
+  type that prunes; a list of keys at its bound and past it; join types
+  that prune and do not; a join of two keys and a key on a second
+  column; keys all NULL in an INNER and a RIGHT join; with the node's
+  own pruning; rescans that keep and rebuild the table; a table that
+  spills; a shared table, tables of each participant, and the leader not
+  taking part; `Subplans Removed by Join` without the leader; the
+  planner's expectation by statistics, by clauses either way round, at a
+  second level, none for a hash partitioning; the divided `Append` under
+  a gather.

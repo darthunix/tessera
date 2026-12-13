@@ -529,6 +529,58 @@ SELECT join_pruned($$SELECT count(*) FROM jpr JOIN jk1024 ON jpr.k = jk1024.k$$)
        join_pruned($$SELECT count(*) FROM jpr JOIN jk1025 ON jpr.k = jk1025.k$$) AS range_1025;
 SELECT join_same($$SELECT jpr.k, count(*) FROM jpr JOIN jk1024 ON jpr.k = jk1024.k GROUP BY jpr.k$$);
 SELECT join_same($$SELECT jpr.k, count(*) FROM jpr JOIN jk1025 ON jpr.k = jk1025.k GROUP BY jpr.k$$);
+-- Keys of every other type the join prunes by: int2, date, timestamp,
+-- timestamptz and time, each by three ranges, and bool by a list of
+-- two. The inner keys reach one partition of each, which keeps it alone.
+CREATE TABLE jpt_i2 (k int2, v int) PARTITION BY RANGE (k);
+CREATE TABLE jpt_i2_1 PARTITION OF jpt_i2 FOR VALUES FROM (0) TO (100);
+CREATE TABLE jpt_i2_2 PARTITION OF jpt_i2 FOR VALUES FROM (100) TO (200);
+CREATE TABLE jpt_i2_3 PARTITION OF jpt_i2 FOR VALUES FROM (200) TO (300);
+INSERT INTO jpt_i2 SELECT g % 300, g FROM generate_series(1, 3000) AS g;
+CREATE TABLE jpt_d (k date, v int) PARTITION BY RANGE (k);
+CREATE TABLE jpt_d_1 PARTITION OF jpt_d FOR VALUES FROM ('2026-01-01') TO ('2026-04-11');
+CREATE TABLE jpt_d_2 PARTITION OF jpt_d FOR VALUES FROM ('2026-04-11') TO ('2026-07-20');
+CREATE TABLE jpt_d_3 PARTITION OF jpt_d FOR VALUES FROM ('2026-07-20') TO ('2026-10-28');
+INSERT INTO jpt_d SELECT date '2026-01-01' + g % 300, g FROM generate_series(1, 3000) AS g;
+CREATE TABLE jpt_ts (k timestamp, v int) PARTITION BY RANGE (k);
+CREATE TABLE jpt_ts_1 PARTITION OF jpt_ts FOR VALUES FROM ('2026-01-01 00:00') TO ('2026-01-05 04:00');
+CREATE TABLE jpt_ts_2 PARTITION OF jpt_ts FOR VALUES FROM ('2026-01-05 04:00') TO ('2026-01-09 08:00');
+CREATE TABLE jpt_ts_3 PARTITION OF jpt_ts FOR VALUES FROM ('2026-01-09 08:00') TO ('2026-01-13 12:00');
+INSERT INTO jpt_ts SELECT timestamp '2026-01-01 00:00' + (g % 300) * interval '1 hour', g
+FROM generate_series(1, 3000) AS g;
+CREATE TABLE jpt_tz (k timestamptz, v int) PARTITION BY RANGE (k);
+CREATE TABLE jpt_tz_1 PARTITION OF jpt_tz FOR VALUES FROM ('2026-01-01 00:00+00') TO ('2026-01-05 04:00+00');
+CREATE TABLE jpt_tz_2 PARTITION OF jpt_tz FOR VALUES FROM ('2026-01-05 04:00+00') TO ('2026-01-09 08:00+00');
+CREATE TABLE jpt_tz_3 PARTITION OF jpt_tz FOR VALUES FROM ('2026-01-09 08:00+00') TO ('2026-01-13 12:00+00');
+INSERT INTO jpt_tz SELECT timestamptz '2026-01-01 00:00+00' + (g % 300) * interval '1 hour', g
+FROM generate_series(1, 3000) AS g;
+CREATE TABLE jpt_t (k time, v int) PARTITION BY RANGE (k);
+CREATE TABLE jpt_t_1 PARTITION OF jpt_t FOR VALUES FROM ('00:00') TO ('01:40');
+CREATE TABLE jpt_t_2 PARTITION OF jpt_t FOR VALUES FROM ('01:40') TO ('03:20');
+CREATE TABLE jpt_t_3 PARTITION OF jpt_t FOR VALUES FROM ('03:20') TO ('05:00');
+INSERT INTO jpt_t SELECT time '00:00' + (g % 300) * interval '1 minute', g FROM generate_series(1, 3000) AS g;
+CREATE TABLE jpt_b (k bool, v int) PARTITION BY LIST (k);
+CREATE TABLE jpt_b_f PARTITION OF jpt_b FOR VALUES IN (false);
+CREATE TABLE jpt_b_t PARTITION OF jpt_b FOR VALUES IN (true);
+INSERT INTO jpt_b SELECT g % 2 = 0, g FROM generate_series(1, 3000) AS g;
+CREATE TABLE jkt (i2 int2, d date, ts timestamp, tz timestamptz, t time, b bool);
+INSERT INTO jkt SELECT 150 + g, date '2026-05-01' + g, timestamp '2026-01-06 00:00' + g * interval '1 hour',
+    timestamptz '2026-01-06 00:00+00' + g * interval '1 hour', time '02:00' + g * interval '1 minute', true
+FROM generate_series(0, 1) AS g;
+ANALYZE jpt_i2, jpt_d, jpt_ts, jpt_tz, jpt_t, jpt_b, jkt;
+SELECT join_pruned($$SELECT count(*), sum(p.v) FROM jpt_i2 p JOIN jkt ON p.k = jkt.i2$$) AS int2,
+       join_pruned($$SELECT count(*), sum(p.v) FROM jpt_d p JOIN jkt ON p.k = jkt.d$$) AS date,
+       join_pruned($$SELECT count(*), sum(p.v) FROM jpt_ts p JOIN jkt ON p.k = jkt.ts$$) AS timestamp,
+       join_pruned($$SELECT count(*), sum(p.v) FROM jpt_tz p JOIN jkt ON p.k = jkt.tz$$) AS timestamptz,
+       join_pruned($$SELECT count(*), sum(p.v) FROM jpt_t p JOIN jkt ON p.k = jkt.t$$) AS time,
+       join_pruned($$SELECT count(*), sum(p.v) FROM jpt_b p JOIN jkt ON p.k = jkt.b$$) AS bool;
+SELECT join_same($$SELECT p.k, p.v FROM jpt_i2 p JOIN jkt ON p.k = jkt.i2$$);
+SELECT join_same($$SELECT p.k, p.v FROM jpt_d p JOIN jkt ON p.k = jkt.d$$);
+SELECT join_same($$SELECT p.k, p.v FROM jpt_ts p JOIN jkt ON p.k = jkt.ts$$);
+SELECT join_same($$SELECT p.k, p.v FROM jpt_tz p JOIN jkt ON p.k = jkt.tz$$);
+SELECT join_same($$SELECT p.k, p.v FROM jpt_t p JOIN jkt ON p.k = jkt.t$$);
+SELECT join_same($$SELECT p.k, p.v FROM jpt_b p JOIN jkt ON p.k = jkt.b$$);
+DROP TABLE jpt_i2, jpt_d, jpt_ts, jpt_tz, jpt_t, jpt_b, jkt;
 -- The key that prunes: the first that can, here the second key; a key
 -- that is the partition key's second column cannot; nor can any with
 -- enable_partition_pruning off.
