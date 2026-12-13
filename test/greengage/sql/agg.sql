@@ -154,7 +154,10 @@ SELECT line FROM tess_plan('SELECT count(*), sum(c) FROM (SELECT h, count(*) c F
 -- aggregates, alone, under LIMIT, and with the argument a key. An
 -- aggregate without a combine function, a key named twice or as the
 -- argument under a relabeling, or Greengage's setting against DISTINCT
--- stages leaves the grouping to the core.
+-- stages leaves the grouping to the core; so does the argument under a
+-- relabeling alone, where the core's own stages drop the duplicates by
+-- the key and the argument, which its flat target lists keep as one
+-- column, and under HAVING.
 SELECT tess_same_order('SELECT h, count(DISTINCT g), sum(v), count(*), max(t) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1');
 SELECT line FROM tess_plan('SELECT h, count(DISTINCT g), sum(v), count(*), max(t) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1') ORDER BY n;
 SELECT tess_same_order('SELECT h, count(DISTINCT g) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 2 DESC, 1');
@@ -163,6 +166,10 @@ SELECT tess_same_order('SELECT h, count(DISTINCT h), count(*) FROM agg_t WHERE k
 SELECT tess_same_order('SELECT h, count(DISTINCT g), string_agg(h::text, '','') FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 2 DESC, 1');
 SELECT tess_same_order('SELECT h, h, count(DISTINCT g) FROM agg_t WHERE k < 300 GROUP BY 1, 2 ORDER BY 3 DESC, 1');
 SELECT tess_same_order('SELECT t, count(DISTINCT t::varchar), count(*) FROM agg_t WHERE k < 300 GROUP BY t ORDER BY 3 DESC, 1');
+\set q 'SELECT t, count(DISTINCT t::varchar) FROM agg_t GROUP BY t HAVING count(DISTINCT t::varchar) > 0'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows(:'q');
+SELECT tess_same_rows('SELECT t, count(DISTINCT t::varchar) FROM agg_t GROUP BY t');
 SET gp_enable_agg_distinct = off;
 SELECT tess_same_order('SELECT h, count(DISTINCT g), sum(v), count(*), max(t) FROM agg_t WHERE k < 300 GROUP BY h ORDER BY 3 DESC, 1');
 RESET gp_enable_agg_distinct;
