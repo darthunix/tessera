@@ -71,5 +71,9 @@ extern void parquet_write_rewrite(Gather *gather, int32 compression);
 extern void parquet_write_attach(PlanState *planstate, int fd, const char *path,
 								 uint64_t device, uint64_t inode);
 extern uint64_t parquet_write_groups(PlanState *planstate);
+#if TESS_MPP
+extern void parquet_write_on_segments(PlannedStmt *plan, const char *target,
+									  int32 compression);
+#endif
 
 #endif							/* TESSERA_PARQUET_COPY_H */

@@ -226,11 +226,22 @@ and no dispatch to one segment. On top of the finished plan it puts
 of a copy. On each segment the node replaces the tokens, checks its
 path, writes its input's rows into a temporary file through the writer
 of the serial copy, renames the file over the target when its input
-ends, and adds its rows to the executor's count, as the core's node of
-inserts does; the coordinator sums the counts as for the core's copy.
-`COPY table_name` becomes the query of its columns, as it does on
-PostgreSQL. Each segment's file holds what the core's would, in the
-cases of the probe too: the core's planner places every row.
+ends, and adds its rows to the executor's count. `COPY table_name`
+becomes the query of its columns, as it does on PostgreSQL. Each
+segment's file holds what the core's would, in the cases of the probe
+too: the core's planner places every row.
+
+The coordinator learns a segment's rows from the segment's reply to
+the dispatched plan. It sums the counts those replies name, as for the
+core's copy and for an insert. A segment runs the plan in a portal
+whose tag names the role of the command, `MPPEXEC SELECT`, and its
+reply names a count only when the tag is `SELECT`: the core gets its
+counts by a different run of the portal, which also puts its own
+receiver of a copy in place. So the node, once it has written its
+file, sets the tag of the segment's active portal to `SELECT`, and the
+reply names its rows. This happens only in a segment's process; a
+backend in utility mode, alone, writes its file as a segment and keeps
+its tag.
 
 ```
 coordinator                      each segment
@@ -257,7 +268,15 @@ Refused:
   differently from the core where the core gathers the rows to one
   segment or reads them on each.
 - **The core's receiver of a copy** (`copyIntoClause`): it writes the
-  core's text formats only.
+  core's text formats only. Set beside the node, to get the counts by
+  the core's run of the portal, it still opens and empties the target
+  on each segment before the node writes.
+- **A plan marked as holding a modifying CTE**, which also gets that
+  run: the executor then takes a command id and keeps the triggers on
+  every segment, and a transaction that only reads refuses the copy.
+- **Reading the segments' replies on the coordinator** before the
+  executor frees them: it needs the dispatcher's own structures and
+  still finds no count in the replies.
 - **Refusing the shapes where the core writes the same rows on every
   segment**, a replicated table or a function: the module writes what
   the core writes, and a user who copies such a table on every segment
@@ -290,6 +309,12 @@ the coordinator it runs as on PostgreSQL, and on a segment over that
 segment's files.
 
 ## Risks / Trade-offs
+
+- [The tag of a segment's portal] The count reaches the coordinator
+  through a tag the core reads in its own run of a portal. A core that
+  reads the count apart from that tag reports `COPY 0` while the files
+  are whole. → The suite checks the count of every copy on every
+  segment.
 
 - [A mirror takes over a segment] Its files are not in the write-ahead
   log, so after the takeover that segment's scan raises `58P01` unless

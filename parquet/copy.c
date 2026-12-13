@@ -123,8 +123,8 @@ static const char *const core_options[] = {
 #endif
 	"on_error", "log_verbosity", "reject_limit",
 #if TESS_MPP
-	/* The family's own. shortcut: on_segment, until the module writes on segments. */
-	"fill_missing_fields", "newline", "sreh", "on_segment", "skip_foreign_partitions",
+	/* The family's own, but on_segment. */
+	"fill_missing_fields", "newline", "sreh", "skip_foreign_partitions",
 #endif
 };
 
@@ -137,6 +137,7 @@ static const char *const other_codecs[] = {
 typedef struct CopyOptions
 {
 	int32		compression;	/* TESS_PARQUET_COMPRESSION_* */
+	bool		on_segment;		/* each segment of the family its file */
 } CopyOptions;
 
 /*
@@ -179,9 +180,10 @@ listed(const char *name, const char *const *names, int count)
 static CopyOptions
 parse_options(ParseState *pstate, const List *options)
 {
-	CopyOptions result = {TESS_PARQUET_COMPRESSION_SNAPPY};
+	CopyOptions result = {TESS_PARQUET_COMPRESSION_SNAPPY, false};
 	bool		format_seen = false;
 	bool		compression_seen = false;
+	bool		on_segment_seen = false;
 	ListCell   *lc;
 
 	foreach(lc, options)
@@ -217,6 +219,13 @@ parse_options(ParseState *pstate, const List *options)
 						(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 						 errmsg("COPY compression \"%s\" not recognized", codec),
 						 parser_errposition(pstate, def->location)));
+		}
+		else if (TESS_MPP && strcmp(def->defname, "on_segment") == 0)
+		{
+			if (on_segment_seen)
+				errorConflictingDefElem(def, pstate);
+			on_segment_seen = true;
+			result.on_segment = defGetBoolean(def);
 		}
 		else if (listed(def->defname, core_options, lengthof(core_options)))
 			ereport(ERROR,
@@ -730,6 +739,7 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	return copy_file_end(r);
 }
 
+
 /* The receiver of the tails the Gather collects, in pieces. */
 typedef struct TailReceiver
 {
@@ -919,6 +929,41 @@ run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
 	drop_copy_file(file);
 	return footer.rows;
 }
+
+#if TESS_MPP
+/*
+ * Runs a copy's plan on every segment of the Greenplum family and returns
+ * the rows the segments wrote: the write node on top of the plan, each
+ * segment its whole file, its rows added to the executor's count, which
+ * the coordinator sums as for the core's copy on every segment. The
+ * node's id is one past the largest of the plan's.
+ */
+static uint64_t
+run_on_segments(PlannedStmt *plan, const char *source, const char *target,
+				const CopyOptions *options)
+{
+	QueryDesc  *desc;
+	uint64_t	processed;
+	int			largest = largest_id(plan->planTree);
+
+	foreach_ptr(Plan, subplan, plan->subplans)
+		largest = Max(largest, largest_id(subplan));
+	parquet_write_on_segments(plan, target, options->compression);
+	plan->planTree->plan_node_id = largest + 1;
+	PushCopiedSnapshot(GetActiveSnapshot());
+	UpdateActiveSnapshotCommandId();
+	desc = CreateQueryDesc(plan, source, GetActiveSnapshot(), InvalidSnapshot,
+						   None_Receiver, NULL, NULL, 0);
+	ExecutorStart(desc, 0);
+	tess_executor_run(desc, ForwardScanDirection, 0);
+	ExecutorFinish(desc);
+	ExecutorEnd(desc);
+	processed = desc->es_processed;
+	FreeQueryDesc(desc);
+	PopActiveSnapshot();
+	return processed;
+}
+#endif
 
 /*
  * The kinds of relation BeginCopyTo refuses for a table read without row
@@ -1263,6 +1308,17 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		raw = table_query(pstate, stmt, pstmt, &relid);
 
 	options = parse_options(pstate, stmt->options);
+#if TESS_MPP
+	/* Each segment's path, absolute there, checked before any row is read. */
+	if (options.on_segment)
+	{
+		if (!is_absolute_path(stmt->filename) && !parquet_in_data_dir(stmt->filename))
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_NAME),
+					 errmsg("relative path not allowed for COPY to file")));
+		parquet_check_segment_path(stmt->filename);
+	}
+#endif
 
 	if (raw == NULL)
 	{
@@ -1273,7 +1329,20 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		raw->stmt_len = pstmt->stmt_len;
 	}
 	query = analyze_query(pstate, raw);
-	plan = plan_copy(query, pstate->p_sourcetext, stmt->relation != NULL, &parallel);
+#if TESS_MPP
+	/*
+	 * Planned as the core plans the query of its copy on every segment: its
+	 * top slice runs on every segment, with no Motion to the coordinator.
+	 */
+	if (options.on_segment)
+	{
+		query->parentStmtType = PARENTSTMTTYPE_COPY;
+		plan = plan_query(query, pstate->p_sourcetext);
+		parallel = false;
+	}
+	else
+#endif
+		plan = plan_copy(query, pstate->p_sourcetext, stmt->relation != NULL, &parallel);
 
 	/*
 	 * The plan reads the table locked, as the core checks it of a table
@@ -1283,6 +1352,11 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		ereport(ERROR,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 				 errmsg("relation referenced by COPY statement has changed")));
+#if TESS_MPP
+	if (options.on_segment)
+		processed = run_on_segments(plan, pstate->p_sourcetext, stmt->filename, &options);
+	else
+#endif
 	if (parallel)
 		processed = run_in_parallel(plan, pstate->p_sourcetext, stmt->filename, &options);
 	else

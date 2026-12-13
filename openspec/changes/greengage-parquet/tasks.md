@@ -62,19 +62,20 @@ PostgreSQL suites.
 
 ## 3. COPY on every segment
 
-- [ ] 3.1 `on_segment`: first a probe on the cluster that the marked
-  query gets the core's plan of a copy, that a node on top of it runs on
-  every segment, and that the executor's counts reach the coordinator;
-  then the hook's checks on the coordinator, the query marked, and
+- [x] 3.1 `on_segment`: a probe on the cluster first, which found that
+  the marked query gets the core's plan of a copy and that a node on
+  top of it runs on every segment, but that a segment's count reaches
+  the coordinator only when its portal's tag is `SELECT`; then the
+  hook's checks on the coordinator, the query marked, and
   `TessParquetWrite` on top writing each segment's whole file through
-  the serial writer and adding its rows to the count. Tests: a table
-  and a query to every segment read back by a table on every segment;
-  the cases of the probe, each segment's Parquet file against the
-  core's CSV file of the same statement; a path without `<SEGID>`, one
-  with `*`, and a directory at one segment's path. `docs/greengage.md`:
-  the set of files is not replaced at once, and the switch to a new
-  directory. Checks: the Greengage suites, the PostgreSQL suites, the
-  spec check.
+  the serial writer, adding its rows to the count and setting that tag.
+  Tests: a table and a query to every segment read back by a table on
+  every segment; the cases of the probe, each segment's Parquet file
+  against the core's CSV file of the same statement; a path without
+  `<SEGID>`, one with `*`, and a directory at one segment's path.
+  `docs/greengage.md`: the set of files is not replaced at once, and
+  the switch to a new directory. Checks: the Greengage suites, the
+  PostgreSQL suites, the spec check.
 
 ## 4. The close
 

@@ -2,7 +2,7 @@
 -- read back through a foreign table on the coordinator, with Tessera on
 -- and off, and the placements and options the module refuses; tables
 -- read on every segment, each its own files, their items refused, and
--- their ANALYZE. The files
+-- their ANALYZE; copies on every segment, against the core's. The files
 -- go to results/ of the build, on the coordinator's host; pg_regress
 -- writes their directory into this suite from input/parquet.source.
 \set ECHO none
@@ -152,7 +152,99 @@ SELECT pq_plan_rows('SELECT * FROM pq_segments') AS analyzed, reltuples
 FROM pg_class WHERE relname = 'pq_segments';
 SELECT attname FROM pg_stats WHERE tablename = 'pq_segments' ORDER BY attname;
 
+-- spec: greengage/A table and a query to every segment
+-- A table, and a query over it, copied on every segment, each segment
+-- its file, the second into each segment's data directory; tables read
+-- on every segment return their rows, and each copy counts its rows.
+COPY pq_source TO '@abs_builddir@/results/parquet_copy_<SEGID>.parquet' (FORMAT parquet, on_segment);
+SELECT :ROW_COUNT AS table_rows;
+COPY (SELECT id, name FROM pq_source WHERE id <= 100)
+TO '<SEG_DATA_DIR>/tessera_parquet_copy_<SEGID>.parquet' (FORMAT parquet, on_segment);
+SELECT :ROW_COUNT AS query_rows;
+CREATE FOREIGN TABLE pq_copied (id int, name text, amount float8, day date, flag bool)
+SERVER pq OPTIONS (files '@abs_builddir@/results/parquet_copy_<SEGID>.parquet', mpp_execute 'all segments');
+CREATE FOREIGN TABLE pq_copied_query (id int, name text)
+SERVER pq OPTIONS (files '<SEG_DATA_DIR>/tessera_parquet_copy_<SEGID>.parquet', mpp_execute 'all segments');
+SELECT count(*) FROM ((SELECT * FROM pq_copied EXCEPT ALL SELECT * FROM pq_source)
+	UNION ALL (SELECT * FROM pq_source EXCEPT ALL SELECT * FROM pq_copied)) differ;
+SELECT count(*), sum(id), sum(length(name)) FROM pq_copied_query;
+
+-- spec: greengage/The rows of each segment, as the core's
+-- Four statements copied on every segment to Parquet and to CSV; each
+-- segment's Parquet file read on the coordinator against its CSV file:
+-- the rows of both, the rows that differ, the segments with rows.
+CREATE TABLE pq_replicated (id int, name text) DISTRIBUTED REPLICATED;
+INSERT INTO pq_replicated SELECT g, 'r' || g FROM generate_series(1, 6) g;
+CREATE FUNCTION pq_against_csv(name text, columns text)
+RETURNS TABLE (parquet_rows bigint, csv_rows bigint, differ bigint, segments_with_rows int)
+LANGUAGE plpgsql AS $$
+DECLARE
+	seg int;
+	p bigint;
+	c bigint;
+	d bigint;
+BEGIN
+	parquet_rows := 0;
+	csv_rows := 0;
+	differ := 0;
+	segments_with_rows := 0;
+	FOR seg IN SELECT content FROM gp_segment_configuration WHERE role = 'p' AND content >= 0 LOOP
+		EXECUTE format('CREATE FOREIGN TABLE pq_one (%s) SERVER pq OPTIONS (files %L)', columns,
+					   format('@abs_builddir@/results/%s_%s.parquet', name, seg));
+		EXECUTE format('CREATE TEMP TABLE pq_csv (%s) DISTRIBUTED RANDOMLY', columns);
+		EXECUTE format('COPY pq_csv FROM %L (FORMAT csv)',
+					   format('@abs_builddir@/results/%s_%s.csv', name, seg));
+		SELECT count(*) INTO p FROM pq_one;
+		SELECT count(*) INTO c FROM pq_csv;
+		SELECT count(*) INTO d FROM ((TABLE pq_one EXCEPT ALL TABLE pq_csv)
+			UNION ALL (TABLE pq_csv EXCEPT ALL TABLE pq_one)) differ;
+		parquet_rows := parquet_rows + p;
+		csv_rows := csv_rows + c;
+		differ := differ + d;
+		IF p > 0 THEN
+			segments_with_rows := segments_with_rows + 1;
+		END IF;
+		DROP FOREIGN TABLE pq_one;
+		DROP TABLE pq_csv;
+	END LOOP;
+	RETURN NEXT;
+END $$;
+COPY (SELECT id, name FROM pq_source WHERE id = 7)
+TO '@abs_builddir@/results/parquet_key_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY (SELECT id, name FROM pq_source WHERE id = 7)
+TO '@abs_builddir@/results/parquet_key_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_key', 'id int, name text');
+COPY pq_replicated TO '@abs_builddir@/results/parquet_replicated_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY pq_replicated TO '@abs_builddir@/results/parquet_replicated_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_replicated', 'id int, name text');
+COPY (SELECT count(*) AS n, sum(id) AS total FROM pq_source)
+TO '@abs_builddir@/results/parquet_total_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY (SELECT count(*) AS n, sum(id) AS total FROM pq_source)
+TO '@abs_builddir@/results/parquet_total_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_total', 'n bigint, total bigint');
+COPY (SELECT id FROM pq_source ORDER BY id LIMIT 5)
+TO '@abs_builddir@/results/parquet_limit_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY (SELECT id FROM pq_source ORDER BY id LIMIT 5)
+TO '@abs_builddir@/results/parquet_limit_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_limit', 'id int');
+
+-- spec: greengage/Paths refused
+-- A path without <SEGID> and one with a character of a pattern, refused
+-- on the coordinator before any file is written; a directory at one
+-- segment's path, refused by that segment, stays a directory.
+COPY pq_source TO '@abs_builddir@/results/parquet_one.parquet' (FORMAT parquet, on_segment);
+SELECT pg_stat_file('@abs_builddir@/results/parquet_one.parquet', true) IS NULL AS no_file;
+COPY pq_source TO '@abs_builddir@/results/parquet_*_<SEGID>.parquet' (FORMAT parquet, on_segment);
+COPY (SELECT 1) TO PROGRAM 'mkdir -p @abs_builddir@/results/parquet_dir_1.parquet';
+COPY pq_source TO '@abs_builddir@/results/parquet_dir_<SEGID>.parquet' (FORMAT parquet, on_segment);
+SELECT (pg_stat_file('@abs_builddir@/results/parquet_dir_1.parquet')).isdir;
+
 DROP FUNCTION pq_plan_rows(text);
+DROP FUNCTION pq_against_csv(text, text);
 DROP SERVER pq, pq_any_server CASCADE;
-DROP TABLE pq_source;
+DROP TABLE pq_source, pq_replicated;
 DROP EXTENSION tessera_parquet;

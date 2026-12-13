@@ -1,7 +1,10 @@
 /*
  * The write node of COPY ... TO ... (FORMAT parquet) written in
  * parallel: a custom scan the module puts between the core's Gather at
- * the top of a copy's plan and the Gather's input. In each participant,
+ * the top of a copy's plan and the Gather's input. In the Greenplum
+ * family the same node, on top of the plan of a copy on every segment,
+ * writes each segment's whole file through the receiver of a copy by the
+ * backend alone (see "A copy on every segment" below). In each participant,
  * each worker and the backend, it packs the rows of its share into
  * portions, gives them to a writer of fragments of crates/tessera-parquet,
  * writes each group the writer closes into a range of the temporary file
@@ -35,6 +38,11 @@
 #include "utils/memutils.h"
 #include "utils/resowner.h"
 #include "varatt.h"
+
+#if TESS_MPP
+#include "cdb/cdbvars.h"
+#include "tcop/pquery.h"
+#endif
 
 #include "copy.h"
 #include "tessera_parquet.h"
@@ -165,11 +173,21 @@ parquet_write_rewrite(Gather *gather, int32 compression)
 								   1, pstrdup("piece"), false));
 }
 
+#if TESS_MPP
+static Node *create_segment_state(CustomScan *cscan);
+#endif
+
 static Node *
 create_state(CustomScan *cscan)
 {
-	WriteState *state = palloc0_object(WriteState);
+	WriteState *state;
 
+#if TESS_MPP
+	/* A copy on every segment keeps its target as a fifth item. */
+	if (list_length(cscan->custom_private) == 5)
+		return create_segment_state(cscan);
+#endif
+	state = palloc0_object(WriteState);
 	NodeSetTag(state, T_CustomScanState);
 	state->css.methods = &exec_methods;
 	state->fd = -1;
@@ -492,3 +510,133 @@ write_rescan(CustomScanState *node)
 {
 	elog(ERROR, "the write node of a copy cannot be rescanned");
 }
+
+#if TESS_MPP
+/*
+ * A copy on every segment of the Greenplum family. The node stands on top
+ * of the plan the core makes for the query of its own copy on every
+ * segment, in the top slice, which runs on every segment; on each it
+ * writes its input's rows into the segment's file at the target, its
+ * tokens replaced, through the receiver of a copy by the backend alone,
+ * adds them to the executor's count, which the coordinator sums, and
+ * returns no row. The coordinator initializes the node and runs it not.
+ */
+typedef struct SegmentWriteState
+{
+	CustomScanState css;
+	TupleDesc	columns;		/* the copy's columns, by their names */
+	int32		compression;
+	const char *target;			/* with the tokens */
+	bool		done;
+} SegmentWriteState;
+
+static void segment_begin(CustomScanState *node, EState *estate, int eflags);
+static TupleTableSlot *segment_exec(CustomScanState *node);
+static void segment_end(CustomScanState *node);
+
+static const CustomExecMethods segment_methods = {
+	.CustomName = "TessParquetWrite",
+	.BeginCustomScan = segment_begin,
+	.ExecCustomScan = segment_exec,
+	.EndCustomScan = segment_end,
+	.ReScanCustomScan = write_rescan,
+};
+
+/*
+ * Puts the write node on top of `plan`, a copy's on every segment, with
+ * the copy's columns, the codec and the target; the node returns no
+ * column.
+ */
+void
+parquet_write_on_segments(PlannedStmt *plan, const char *target, int32 compression)
+{
+	CustomScan *cscan = makeNode(CustomScan);
+	Plan	   *input = plan->planTree;
+	List	   *names = NIL;
+	List	   *types = NIL;
+	List	   *typmods = NIL;
+
+	/* The columns the copy writes; the junk ones come after them. */
+	foreach_node(TargetEntry, entry, input->targetlist)
+	{
+		if (entry->resjunk)
+			continue;
+		names = lappend(names, makeString(pstrdup(entry->resname != NULL ?
+												  entry->resname : "?column?")));
+		types = lappend_oid(types, exprType((Node *) entry->expr));
+		typmods = lappend_int(typmods, exprTypmod((Node *) entry->expr));
+	}
+	cscan->scan.plan.startup_cost = input->startup_cost;
+	cscan->scan.plan.total_cost = input->total_cost;
+	cscan->scan.plan.plan_rows = input->plan_rows;
+	cscan->scan.plan.plan_width = input->plan_width;
+	cscan->scan.plan.extParam = bms_copy(input->extParam);
+	cscan->scan.plan.allParam = bms_copy(input->allParam);
+	cscan->scan.scanrelid = 0;
+	cscan->custom_plans = list_make1(input);
+	cscan->custom_private = list_make5(names, types, typmods, makeInteger(compression),
+									   makeString(pstrdup(target)));
+	cscan->methods = &scan_methods;
+	plan->planTree = &cscan->scan.plan;
+}
+
+static Node *
+create_segment_state(CustomScan *cscan)
+{
+	SegmentWriteState *state = palloc0_object(SegmentWriteState);
+
+	NodeSetTag(state, T_CustomScanState);
+	state->css.methods = &segment_methods;
+	return (Node *) state;
+}
+
+static void
+segment_begin(CustomScanState *node, EState *estate, int eflags)
+{
+	SegmentWriteState *state = (SegmentWriteState *) node;
+	CustomScan *cscan = (CustomScan *) node->ss.ps.plan;
+
+	state->columns = columns_of(cscan);
+	state->compression = intVal(lfourth(cscan->custom_private));
+	state->target = strVal(list_nth(cscan->custom_private, 4));
+	node->custom_ps = list_make1(ExecInitNode(linitial(cscan->custom_plans), estate, eflags));
+}
+
+static TupleTableSlot *
+segment_exec(CustomScanState *node)
+{
+	SegmentWriteState *state = (SegmentWriteState *) node;
+	PlanState  *input = linitial(node->custom_ps);
+	DestReceiver *file;
+
+	if (state->done)
+		return ExecClearTuple(node->ss.ss_ScanTupleSlot);
+	file = copy_file_begin(state->columns, parquet_segment_path(state->target),
+						   state->compression);
+	for (;;)
+	{
+		TupleTableSlot *slot = ExecProcNode(input);
+
+		if (TupIsNull(slot))
+			break;
+		file->receiveSlot(slot, file);
+	}
+	node->ss.ps.state->es_processed += copy_file_end(file);
+
+	/*
+	 * A segment's reply names the rows the coordinator sums by the portal's
+	 * tag, which only "SELECT" gets the count in: the segment runs the plan
+	 * in a portal of its own, whose tag names the role of the command.
+	 */
+	if (Gp_role == GP_ROLE_EXECUTE && ActivePortal != NULL)
+		ActivePortal->commandTag = "SELECT";
+	state->done = true;
+	return ExecClearTuple(node->ss.ss_ScanTupleSlot);
+}
+
+static void
+segment_end(CustomScanState *node)
+{
+	ExecEndNode(linitial(node->custom_ps));
+}
+#endif
