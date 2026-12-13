@@ -6,6 +6,7 @@
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_language.h"
+#include "catalog/pg_operator_d.h"
 #include "catalog/pg_proc.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
@@ -2848,11 +2849,14 @@ dedup_stage(const AggPath *agg, List **keys)
  * The dedup stages at the top of path, with the Motions between them, as
  * TessAgg groupings, which spill as any grouping does: the family drops
  * the duplicates of a DISTINCT aggregate's argument on each segment, then
- * again after the Motion that brings each group together. The path
- * itself where it holds none; NULL where the node cannot take one.
+ * again after the Motion that brings each group together. Those below a
+ * Motion only where below_motion: over the core's TupleSplit, a node of
+ * rows, the stage on each segment stays the core's, as the node would
+ * pack every row TupleSplit makes before it groups them. The path itself
+ * where it holds none; NULL where the node cannot take one.
  */
 static Path *
-tess_dedup_stages(PlannerInfo *root, Path *path)
+tess_dedup_stages(PlannerInfo *root, Path *path, bool below_motion)
 {
 	List	   *keys;
 
@@ -2862,7 +2866,7 @@ tess_dedup_stages(PlannerInfo *root, Path *path)
 		CustomPath *built;
 
 		*template = *(AggPath *) path;
-		template->subpath = tess_dedup_stages(root, template->subpath);
+		template->subpath = tess_dedup_stages(root, template->subpath, below_motion);
 		if (template->subpath == NULL)
 			return NULL;
 		built = make_agg_path(root, template, add_to_flat_tlist(NIL, keys),
@@ -2873,7 +2877,8 @@ tess_dedup_stages(PlannerInfo *root, Path *path)
 	{
 		CdbMotionPath *motion = (CdbMotionPath *) path;
 		CdbMotionPath *moved;
-		Path	   *below = tess_dedup_stages(root, motion->subpath);
+		Path	   *below = below_motion ?
+			tess_dedup_stages(root, motion->subpath, below_motion) : motion->subpath;
 
 		if (below == NULL || below == motion->subpath)
 			return below == NULL ? NULL : path;
@@ -3021,6 +3026,26 @@ has_ordinary_aggregate(List *tlist)
 		if (IsA(entry->expr, Aggref) && ((Aggref *) entry->expr)->aggdistinct == NIL)
 			return true;
 	return false;
+}
+
+/*
+ * The core's TupleSplit below the stages of path, which makes a row of
+ * each row for each DISTINCT argument, or NULL; *filters set where it
+ * filters rows: the family moves an aggregate's FILTER into it and
+ * clears the aggregate's own.
+ */
+static TupleSplitPath *
+split_below(Path *path, bool *filters)
+{
+	*filters = false;
+	while (IsA(path, AggPath) || IsA(path, CdbMotionPath))
+		path = IsA(path, AggPath) ? ((AggPath *) path)->subpath :
+			((CdbMotionPath *) path)->subpath;
+	if (!IsA(path, TupleSplitPath))
+		return NULL;
+	foreach_node(DQAExpr, split, ((TupleSplitPath *) path)->dqa_expr_lst)
+		*filters |= split->agg_filter != NULL;
+	return (TupleSplitPath *) path;
 }
 
 /*
@@ -3261,7 +3286,7 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 				list_length(tlist) == list_length(keys) || has_ordinary_aggregate(tlist) ||
 				!states_fit(tlist, list_length(keys), false))
 				continue;
-			below = tess_dedup_stages(root, top->subpath);
+			below = tess_dedup_stages(root, top->subpath, true);
 			if (below == NULL || below == top->subpath)
 				continue;
 			template = makeNode(AggPath);
@@ -3278,24 +3303,36 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 				paths = lappend(paths, built);
 		}
 		else if (top->aggsplit == (AGGSPLIT_FINAL_DESERIAL | AGGSPLITOP_DEDUPLICATED) &&
-				 top->groupClause == NIL &&
 				 IsA(top->subpath, CdbMotionPath) &&
 				 IsA(((CdbMotionPath *) top->subpath)->subpath, AggPath))
 		{
-			/* Without groups: the two stages of the plain aggregate over them. */
+			/*
+			 * The two stages of the aggregates over the dedup ones: without
+			 * groups, of one DISTINCT argument; with groups, of several,
+			 * over the core's TupleSplit, whose rows each aggregate reads
+			 * by their tag (split_tag), and which filters none. Without
+			 * groups the core drops no duplicate after the Motion above
+			 * TupleSplit, and its partial stage keeps DISTINCT: left to it.
+			 */
 			AggPath    *partial = (AggPath *) ((CdbMotionPath *) top->subpath)->subpath;
 			CustomPath *built;
+			bool		filters;
 
-			tlist = NIL;
-			if (partial->aggsplit != (AGGSPLIT_INITIAL_SERIAL | AGGSPLITOP_DEDUPLICATED) ||
+			keys = top->groupClause != NIL ? agg_path_keys(top) : NIL;
+			tlist = keys != NIL ? add_to_flat_tlist(NIL, keys) : NIL;
+			if ((top->groupClause != NIL && keys == NIL) ||
+				(keys != NIL) != (split_below(partial->subpath, &filters) != NULL) || filters ||
+				list_length(keys) > TESS_TABLE_MAX_KEYS ||
+				partial->aggsplit != (AGGSPLIT_INITIAL_SERIAL | AGGSPLITOP_DEDUPLICATED) ||
 				(!IsA(partial->subpath, AggPath) && !IsA(partial->subpath, CdbMotionPath)) ||
-				!collect_aggregates(final_expressions(root, top), NIL, &tlist) ||
-				tlist == NIL || has_ordinary_aggregate(tlist) || !states_fit(tlist, 0, false))
+				!collect_aggregates(final_expressions(root, top), keys, &tlist) ||
+				list_length(tlist) == list_length(keys) || has_ordinary_aggregate(tlist) ||
+				!states_fit(tlist, list_length(keys), false))
 				continue;
-			below = tess_dedup_stages(root, partial->subpath);
+			below = tess_dedup_stages(root, partial->subpath, keys == NIL);
 			if (below == NULL || below == partial->subpath)
 				continue;
-			built = make_cdb_stage_path(root, top, NIL, tlist, below, AGG_PATH_DEDUPLICATED);
+			built = make_cdb_stage_path(root, top, keys, tlist, below, AGG_PATH_DEDUPLICATED);
 			if (built != NULL)
 				paths = lappend(paths, built);
 		}
@@ -3544,6 +3581,39 @@ collect_params(Node *node, List **params)
 	}
 	return expression_tree_walker(node, collect_params, params);
 }
+
+#if TESS_MPP
+/*
+ * The rows an aggregate reads above the family's TupleSplit, which makes a
+ * row of each row for each DISTINCT argument and tags it (AggExprId), a
+ * column the stages between carry: those of its own tag, as the core's
+ * aggregate reads them (execExpr.c). The tag counts from zero and the
+ * aggregate's number from one. A condition beside the aggregate's FILTER,
+ * resolved as one; the filter itself where the child holds no tag.
+ */
+static Expr *
+split_tag(Expr *filter, const Aggref *agg, const Plan *child)
+{
+	foreach_node(TargetEntry, entry, child->targetlist)
+	{
+		Expr	   *own;
+
+		if (!IsA(entry->expr, AggExprId))
+			continue;
+		/* An aggregate without a number would read no row: a wrong answer. */
+		if (agg->agg_expr_id < 1)
+			elog(ERROR, "TessAgg aggregate over TupleSplit's rows has no tag");
+		own = make_opclause(Int4EqualOperator, BOOLOID, false, copyObject(entry->expr),
+							(Expr *) makeConst(INT4OID, -1, InvalidOid, sizeof(int32),
+											   Int32GetDatum(agg->agg_expr_id - 1), false,
+											   true),
+							InvalidOid, InvalidOid);
+		set_opfuncid((OpExpr *) own);
+		return filter == NULL ? own : make_andclause(list_make2(filter, own));
+	}
+	return filter;
+}
+#endif
 
 /*
  * The scan tuple is the aggregates themselves, so that the planner turns
@@ -3934,6 +4004,9 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		}
 		/* FILTER (WHERE ...): which rows the aggregate reads, NULL for every row. */
 		filter = agg->aggfilter;
+#if TESS_MPP
+		filter = split_tag(filter, agg, child.plan);
+#endif
 		filters = lappend(filters, filter == NULL ? NULL :
 						  resolve_argument(filter_value(copyObject(filter)), &child));
 		argument = aggregate_argument(agg);

@@ -166,8 +166,10 @@ alone or beside other aggregates, SHALL take these stages, each a
 `TessAgg`, also where the core kept none but its one-stage sorted
 grouping, and also under `HAVING`. `DISTINCT` aggregates of different
 arguments, with groups and with no other aggregate, SHALL take each
-grouping of the core's stages as a `TessAgg`, where the core's plan
-holds them, TupleSplit and the Motions staying the core's. The grouping
+grouping of the core's stages above its first Motion as a `TessAgg`,
+where the core's plan holds them and Tessera's cost is lower,
+TupleSplit, the grouping below that Motion and the Motions staying the
+core's. The grouping
 SHALL stay the core's for a `DISTINCT` aggregate with a `FILTER`, for
 different arguments without groups or beside other aggregates, for an
 ordinary aggregate that `HAVING` alone names where every aggregate of
@@ -207,22 +209,29 @@ SHALL be the core's.
 - **WHEN** rows are grouped with `DISTINCT` aggregates of two and of
   three arguments, two aggregates sharing one, an argument also a key,
   NULLs among them, one only in `HAVING`
-- **THEN** TupleSplit and the Motions are the core's, each grouping
-  around them is a `TessAgg`, and the rows are the core's
-- **Verified by:** pending
+- **THEN** TupleSplit, the grouping below the first Motion and the
+  Motions are the core's, each grouping above is a `TessAgg`, and the
+  rows are the core's
+- **Verified by:**
+  `test/greengage/sql/agg.sql::DISTINCT aggregates of different
+  arguments: the core's TupleSplit`
 
 #### Scenario: Different arguments without pruning, and spilled
 - **WHEN** the same is computed with `gp_enable_agg_distinct_pruning`
   off, and with more distinct values than the node's memory holds
 - **THEN** the rows are the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/agg.sql::DISTINCT aggregates of different
+  arguments, 200000 values of one and`
 
 #### Scenario: Different arguments the core keeps
 - **WHEN** `DISTINCT` aggregates of different arguments have no groups,
   or stand beside an ordinary aggregate, or one has a `FILTER`
 - **THEN** the core groups the rows over Tessera's scan, and the rows
   are the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/agg.sql::Different arguments the core groups:
+  without groups, where its stage`
 
 ### Requirement: NOT IN on the segments
 Greengage plans `NOT IN` as a hash join of its own type. It returns an

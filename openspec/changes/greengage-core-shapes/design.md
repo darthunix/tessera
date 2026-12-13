@@ -161,18 +161,15 @@ more.
 argument, the core's stages go through its node TupleSplit, which no
 planner of Tessera knows, and every grouping stays the core's.
 
-**Will be:** TupleSplit and the two Motions stay the core's. The
-planner puts `TessAgg` in place of each grouping around them, as it
+**Will be:** TupleSplit, the two Motions and the streaming grouping
+between TupleSplit and the first Motion stay the core's. The planner
+puts `TessAgg` in place of each grouping above the first Motion, as it
 does for one `DISTINCT` aggregate:
 
-- **Below the Motion, a streaming grouping**, which drops duplicates of
-  the keys, the tag and the argument before they cross the Motion. The
-  core builds it while `gp_enable_agg_distinct_pruning` is on, its
-  default. `TessAgg` groups the rows whole and spills past its memory,
-  where the core's sends on what it holds when its memory fills. The
-  rows above are the same.
-- **Above the Motion, the grouping that drops duplicates** by the same
-  columns.
+- **The grouping that drops duplicates** of the keys, the tag and the
+  argument after the Motion. Below it the core's streaming grouping
+  drops them on each segment while `gp_enable_agg_distinct_pruning` is
+  on, its default.
 - **The partial and the final stage**, with a Gather Motion between
   them, of the core.
 
@@ -197,8 +194,22 @@ The planner takes these stages where:
   itself: the core's planner of these stages is not exported. Where a
   one-stage grouping of the core wins, the query stays the core's.
 
+The streaming grouping stays the core's, which departs from the design
+the maintainer approved, where `TessAgg` took it too. That way was built
+and weighed: it reads TupleSplit's rows, a node of the core's, which the
+node packs into batches before it groups them, and the planner's costs
+put packing and grouping every row TupleSplit makes above the core's
+streaming grouping, which the core costs by one key of its four. On 100
+000 rows in seven groups and two arguments the whole plan with it cost
+1282 against the core's 856, so the core kept its own; with the
+streaming grouping left to the core it costs 840, and `TessAgg` takes
+the stages above. Since the first never wins by these costs, the planner
+does not build it.
+
 Refused:
 
+- **`TessAgg` in place of the streaming grouping below the Motion**, for
+  the costs above.
 - **A plan of Tessera's own for several `DISTINCT` arguments**, such as
   one table of each argument in one node. It would need Motions of
   Tessera's own, which the contract forbids.
@@ -259,9 +270,9 @@ too; it is not a goal of the change.
 - [The tag of TupleSplit is read wrong, and an aggregate counts the
   rows of another] → the tests hold two aggregates of one argument, an
   argument that is also a key, and NULL arguments.
-- [The streaming grouping spills where the core's would not] → the
-  rows are the same; the node's cost counts the spill, and the core
-  keeps the plan where it is cheaper.
+- [The grouping after the Motion spills where the core's would not]
+  → the rows are the same; the node's cost counts the spill, and the
+  core keeps the plan where it is cheaper.
 - [The wrapper of a set operation stays in a plan] → the tests read
   each plan; `EXPLAIN` would show an `Append` of one child.
 - [The contract's forecast names no change of this kind] → the pull
