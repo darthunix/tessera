@@ -1,10 +1,11 @@
 MODULE_big = tessera_parquet
 OBJS = analyze.o copy.o fdw.o files.o node.o options.o portion.o scan.o write_node.o
-PG_CPPFLAGS = -I$(srcdir)/../include
+PG_CPPFLAGS = -I$(srcdir)/../include $(TESS_HOST_CPPFLAGS)
 
 EXTENSION = tessera_parquet
 DATA = tessera_parquet--0.1.sql
 PG_CONFIG ?= pg_config
+include ../host.mk
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
 

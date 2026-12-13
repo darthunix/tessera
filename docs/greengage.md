@@ -73,8 +73,9 @@ are medians of 11 runs on a demo cluster on one Apple M5 Pro
   `optimizer` is off. With both `optimizer` and `tessera.enable` on, a
   query fails rather than run without Tessera.
 - **Tables:** heap and append-optimized, by row and by column; the
-  suites read compressed ones with `zstd` and RLE. The Parquet wrapper
-  is not built on Greengage.
+  suites read compressed ones with `zstd` and RLE. The Parquet module
+  is built on Greengage, but its tables and `COPY` have no suite there
+  yet: do not use them.
 - **Tessera reads; the core writes.** `INSERT`, `UPDATE` and `DELETE`
   stay the core's nodes, over rows Tessera may have computed.
 - **One installation on every host.** The segments load the same

@@ -20,7 +20,7 @@ PostgreSQL suites.
 
 ## 1. The module on the family
 
-- [ ] 1.1 The build: `parquet` in the `Makefile`'s modules on the
+- [x] 1.1 The build: `parquet` in the `Makefile`'s modules on the
   family, `host.mk` in `parquet/Makefile`, and PostgreSQL 12's forms of
   the module's calls in `compat.h` and `include/compat`, each under the
   release that added the interface: `PG_FINALLY`, external file

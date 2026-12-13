@@ -673,7 +673,7 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	check_target(target, &exists, &mode);
 	r->fd = make_temp(file, target, exists, mode);
 
-	ExecutorRun(desc, ForwardScanDirection, 0);
+	tess_executor_run(desc, ForwardScanDirection, 0);
 	if (r->portion->rows > 0)
 		write_portion(r);
 	ExecutorFinish(desc);
@@ -860,7 +860,7 @@ run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
 	node = outerPlanState(desc->planstate);
 	parquet_write_attach(node, fd, file->temp, (uint64_t) st.st_dev, (uint64_t) st.st_ino);
 
-	ExecutorRun(desc, ForwardScanDirection, 0);
+	tess_executor_run(desc, ForwardScanDirection, 0);
 	last_workers = ((GatherState *) desc->planstate)->nworkers_launched;
 	last_backend_groups = parquet_write_groups(node);
 	ExecutorFinish(desc);
@@ -989,8 +989,12 @@ table_query(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt, 
 {
 	Relation	rel = table_openrv(stmt->relation, AccessShareLock);
 	TupleDesc	desc = RelationGetDescr(rel);
+#if TESS_PG_MAJOR >= 16
 	ParseNamespaceItem *nsitem;
 	RTEPermissionInfo *perminfo;
+#else
+	RangeTblEntry *perminfo;
+#endif
 	List	   *attnums;
 	List	   *targets = NIL;
 	SelectStmt *select = makeNode(SelectStmt);
@@ -998,14 +1002,23 @@ table_query(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt, 
 	RawStmt    *raw = makeNode(RawStmt);
 
 	*relid = RelationGetRelid(rel);
+#if TESS_PG_MAJOR >= 16
 	nsitem = addRangeTableEntryForRelation(pstate, rel, AccessShareLock, NULL, false, false);
 	perminfo = nsitem->p_perminfo;
+#else
+	/* The rights in the entry of the range table (PostgreSQL 12). */
+	perminfo = addRangeTableEntryForRelation(pstate, rel, AccessShareLock, NULL, false, false);
+#endif
 	perminfo->requiredPerms = ACL_SELECT;
 	attnums = CopyGetAttnums(desc, rel, stmt->attlist);
 	foreach_int(attnum, attnums)
 		perminfo->selectedCols = bms_add_member(perminfo->selectedCols,
 												attnum - FirstLowInvalidHeapAttributeNumber);
+#if TESS_PG_MAJOR >= 16
 	ExecCheckPermissions(pstate->p_rtable, list_make1(perminfo), true);
+#else
+	ExecCheckRTPerms(pstate->p_rtable, true);
+#endif
 
 	if (check_enable_rls(*relid, InvalidOid, false) == RLS_ENABLED)
 	{
@@ -1052,8 +1065,11 @@ plan_query(Query *query, const char *source)
 {
 #if PG_VERSION_NUM >= 190000
 	return pg_plan_query(query, source, CURSOR_OPT_PARALLEL_OK, NULL, NULL);
-#else
+#elif TESS_PG_MAJOR >= 13
 	return pg_plan_query(query, source, CURSOR_OPT_PARALLEL_OK, NULL);
+#else
+	(void) source;
+	return pg_plan_query(query, CURSOR_OPT_PARALLEL_OK, NULL);
 #endif
 }
 
@@ -1226,12 +1242,22 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		SetQueryCompletion(qc, CMDTAG_COPY, processed);
 }
 
+/*
+ * The hook of utility statements. Before PostgreSQL 14 the core passes no
+ * read_only_tree, and a statement is copied always.
+ */
 static void
 parquet_utility(PlannedStmt *pstmt, const char *query_string,
-				bool read_only_tree, ProcessUtilityContext context,
+#if TESS_PG_MAJOR >= 14
+				bool read_only_tree,
+#endif
+				ProcessUtilityContext context,
 				ParamListInfo params, QueryEnvironment *query_env,
 				DestReceiver *dest, QueryCompletion *qc)
 {
+#if TESS_PG_MAJOR < 14
+	bool		read_only_tree = true;
+#endif
 	Node	   *tree = pstmt->utilityStmt;
 
 	if (IsA(tree, CopyStmt) && names_parquet((const CopyStmt *) tree))
@@ -1251,12 +1277,19 @@ parquet_utility(PlannedStmt *pstmt, const char *query_string,
 		free_parsestate(pstate);
 		return;
 	}
+#if TESS_PG_MAJOR < 14
+	if (previous_utility != NULL)
+		previous_utility(pstmt, query_string, context, params, query_env, dest, qc);
+	else
+		standard_ProcessUtility(pstmt, query_string, context, params, query_env, dest, qc);
+#else
 	if (previous_utility != NULL)
 		previous_utility(pstmt, query_string, read_only_tree, context, params,
 						 query_env, dest, qc);
 	else
 		standard_ProcessUtility(pstmt, query_string, read_only_tree, context,
 								params, query_env, dest, qc);
+#endif
 }
 
 void

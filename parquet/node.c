@@ -1582,13 +1582,13 @@ node_explain(CustomScanState *css, List *ancestors, ExplainState *es)
 
 	if (cscan->custom_exprs != NIL)
 	{
-		List	   *context = set_deparse_context_plan(es->deparse_cxt, css->ss.ps.plan,
-													   ancestors);
+		List	   *context = tess_deparse_context(es, &css->ss.ps, ancestors);
 
 		/* Prefixed as TessFilter shows its clauses. */
 		ExplainPropertyText("Source Exact",
 							deparse_expression((Node *) make_ands_explicit(cscan->custom_exprs),
-											   context, es->rtable_size > 1 || es->verbose,
+											   context,
+											   tess_explain_rtable_size(es) > 1 || es->verbose,
 											   false),
 							es);
 	}

@@ -127,6 +127,27 @@ pg_nextpower2_64(uint64 num)
 #define tess_deparse_context(es, ps, ancestors) \
 	set_deparse_context_planstate((es)->deparse_cxt, (Node *) (ps), (ancestors))
 #define tess_limit_with_ties(parse) ((void) (parse), false)
+
+/*
+ * No account of the descriptors a module opens itself (PostgreSQL 13):
+ * fd.c closes its own files to make room when open() runs out, and a
+ * module's open() that still fails raises its error.
+ */
+#define AcquireExternalFD() true
+#define ReleaseExternalFD() ((void) 0)
+
+/* An unsigned property of EXPLAIN (PostgreSQL 13), within int64's range. */
+#define ExplainPropertyUInteger(qlabel, unit, value, es) \
+	ExplainPropertyInteger((qlabel), (unit), (int64) (value), (es))
+
+/*
+ * A command's completion (PostgreSQL 13): its tag, written into the
+ * buffer an older core passes, of COMPLETION_TAG_BUFSIZE bytes.
+ */
+typedef char QueryCompletion;
+#define CMDTAG_COPY "COPY"
+#define SetQueryCompletion(qc, tag, rows) \
+	snprintf((qc), COMPLETION_TAG_BUFSIZE, "%s " UINT64_FORMAT, (tag), (uint64) (rows))
 #else
 #define tess_deparse_context(es, ps, ancestors) \
 	set_deparse_context_plan((es)->deparse_cxt, (ps)->plan, (ancestors))
@@ -177,6 +198,13 @@ int64_div_fast_to_numeric(int64 value, int scale)
 
 /* Numerics without infinities. */
 #define numeric_is_inf(num) ((void) (num), false)
+
+/* The roles' names of PostgreSQL 14. */
+#define ROLE_PG_READ_SERVER_FILES DEFAULT_ROLE_READ_SERVER_FILES
+#define ROLE_PG_WRITE_SERVER_FILES DEFAULT_ROLE_WRITE_SERVER_FILES
+
+#define RelationIsPermanent(relation) \
+	((relation)->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT)
 
 #define VARHDRSZ_COMPRESSED offsetof(varattrib_4b, va_compressed.va_data)
 
@@ -281,6 +309,22 @@ list_copy_head(const List *list, int n)
 #ifndef CUSTOMPATH_SUPPORT_PROJECTION
 #define CUSTOMPATH_SUPPORT_PROJECTION 0x0004
 #endif
+
+#define strtou64(str, endptr, base) pg_strtouint64((str), (endptr), (base))
+
+#define pg_analyze_and_rewrite_fixedparams(tree, text, types, count, env) \
+	pg_analyze_and_rewrite((tree), (text), (types), (count), (env))
+
+/* The error of an option given twice (PostgreSQL 15). */
+#define errorConflictingDefElem(defel, pstate) \
+	ereport(ERROR, \
+			(errcode(ERRCODE_SYNTAX_ERROR), \
+			 errmsg("conflicting or redundant options"), \
+			 parser_errposition((pstate), (defel)->location)))
+
+/* A string node (PostgreSQL 15): a Value tagged T_String before. */
+#include "nodes/value.h"
+typedef Value String;
 #endif
 
 /* ---------------------------------------------- what PostgreSQL 16 added */
@@ -406,6 +450,39 @@ tess_foreach_start(const List *list)
 
 typedef Datum bh_node_type;
 
+/*
+ * The resources a module keeps with a resource owner (PostgreSQL 17).
+ * An older core has its own kinds only: runtime/resowner.c keeps a
+ * module's in a list and releases those of an owner as the core
+ * releases it. shortcut: the priority is not kept; a module's resources
+ * go after the core's of the same phase, which matters to none of
+ * Tessera's.
+ */
+#include "utils/resowner.h"
+
+typedef struct ResourceOwnerDesc
+{
+	const char *name;
+	ResourceReleasePhase release_phase;
+	uint32		release_priority;
+	void		(*ReleaseResource) (Datum res);
+	char	   *(*DebugPrint) (Datum res);
+} ResourceOwnerDesc;
+
+#define RELEASE_PRIO_FIRST 1
+
+extern void tess_resource_owner_enlarge(ResourceOwner owner);
+extern void tess_resource_owner_remember(ResourceOwner owner, Datum value,
+										 const ResourceOwnerDesc *kind);
+extern void tess_resource_owner_forget(ResourceOwner owner, Datum value,
+									   const ResourceOwnerDesc *kind);
+
+#define ResourceOwnerEnlarge(owner) tess_resource_owner_enlarge(owner)
+#define ResourceOwnerRemember(owner, value, kind) \
+	tess_resource_owner_remember((owner), (value), (kind))
+#define ResourceOwnerForget(owner, value, kind) \
+	tess_resource_owner_forget((owner), (value), (kind))
+
 /* The 64-bit finalizer of MurmurHash3 (PostgreSQL 17), as master's. */
 static inline uint64
 murmurhash64(uint64 data)
@@ -439,8 +516,27 @@ murmurhash64(uint64 data)
 /* An older magic block names no module. */
 #define PG_MODULE_MAGIC_EXT(...) PG_MODULE_MAGIC
 #define tess_explain_rtable_size(es) list_length((es)->rtable)
+/* A plan run once, as every run is from PostgreSQL 18. */
+#define tess_executor_run(desc, direction, count) \
+	ExecutorRun((desc), (direction), (count), true)
+/*
+ * A foreign path without the count of its disabled nodes (PostgreSQL 18)
+ * and, on PostgreSQL 12, without the clauses it keeps (17), which no
+ * caller passes there.
+ */
+#define tess_create_foreignscan_path(root, rel, target, rows, disabled_nodes, startup, total, \
+									 pathkeys, outer, outer_path, restrictinfo, private) \
+	(AssertMacro((disabled_nodes) == 0 && (restrictinfo) == NIL), \
+	 create_foreignscan_path((root), (rel), (target), (rows), (startup), (total), \
+							 (pathkeys), (outer), (outer_path), (private)))
 #else
 #define tess_explain_rtable_size(es) ((es)->rtable_size)
+#define tess_executor_run(desc, direction, count) ExecutorRun((desc), (direction), (count))
+#define tess_create_foreignscan_path(root, rel, target, rows, disabled_nodes, startup, total, \
+									 pathkeys, outer, outer_path, restrictinfo, private) \
+	create_foreignscan_path((root), (rel), (target), (rows), (disabled_nodes), (startup), \
+							(total), (pathkeys), (outer), (outer_path), (restrictinfo), \
+							(private))
 #endif
 
 /* ---------------------------------------- the forks of the Greenplum family */
