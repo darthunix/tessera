@@ -16,7 +16,9 @@ there, SHALL be refused when a query is planned, `22023`.
 `mpp_execute 'any'` SHALL be refused when a query is planned, `22023`,
 as the core's `file_fdw` refuses it. Greengage's own options of `COPY`
 other than `on_segment` SHALL be refused as options of the core's
-other formats are, `0A000`.
+other formats are, `0A000`. `COPY table_name` SHALL copy a partitioned
+table with its partitions and refuse a materialized view, `42809`, as
+Greengage's `COPY` does.
 
 #### Scenario: A table and a copy on the coordinator
 - **WHEN** a table is copied with `FORMAT parquet` to a file, and a
@@ -156,8 +158,9 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
 #### Scenario: The rows of each segment, as the core's
 - **WHEN** a query over a distributed table that names one value of its
   key, a replicated table and a query over it, an aggregate without
-  groups, a query with `LIMIT` and a function's rows are copied with
-  `FORMAT parquet` and with `FORMAT csv`, each with `on_segment`
+  groups, a query with `LIMIT`, a function's rows and a partitioned
+  table are copied with `FORMAT parquet` and with `FORMAT csv`, each
+  with `on_segment`
 - **THEN** each segment's Parquet file holds the rows of its file in
   CSV, and both statements report the same count
 - **Verified by:**
@@ -176,8 +179,9 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
 #### Scenario: Statements refused
 - **WHEN** a query that deletes rows, a query whose `WITH` query
   updates rows and a query over a table read on the coordinator are
-  copied with `on_segment`
-- **THEN** each raises `0A000`, and no row changes
+  copied with `on_segment`, and a materialized view is copied
+- **THEN** the first three raise `0A000` and change no row, and the
+  last raises `42809`
 - **Verified by:**
   `test/greengage/input/parquet.source::spec: greengage/Statements
   refused`

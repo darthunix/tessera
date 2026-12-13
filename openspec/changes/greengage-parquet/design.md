@@ -260,9 +260,10 @@ query that only reads. A query that changes rows, or whose `WITH`
 query does, is refused, `0A000`: the core gathers the rows of a change
 to the coordinator, which would write one file numbered `-1`, and
 counts the change of a `WITH` query apart from the rows written. The
-option is taken by its presence, as the core takes it. A path holds no
-comma and no space at its end, so that it is one item of `files` as
-written.
+option is taken by its presence, and `COPY table_name` copies a
+partitioned table with its partitions and refuses a materialized view,
+as Greengage's `COPY` does. A path holds no comma and no space at its
+end, so that it is one item of `files` as written.
 
 ```
 coordinator                      each segment

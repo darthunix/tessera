@@ -265,7 +265,9 @@ every segment, as the quick start does.
 - `COPY ... TO` a file with `FORMAT parquet` writes one file on the
   coordinator. A path's `<SEGID>` and `<SEG_DATA_DIR>` stay as they are
   written, as in the core's `COPY` without `ON SEGMENT`. Greengage's
-  other options of `COPY` are refused with the format, `0A000`.
+  other options of `COPY` are refused with the format, `0A000`. As
+  Greengage's `COPY` does, a partitioned table is copied with its
+  partitions and a materialized view is refused.
 - With `on_segment` every segment writes its own file: the rows the
   core's `COPY ... ON SEGMENT` writes there, as in a file of the core's
   formats. The path follows the rules of an item of a table on every

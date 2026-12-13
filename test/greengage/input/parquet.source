@@ -206,6 +206,10 @@ SELECT count(*) FROM ((SELECT * FROM pq_copied_query EXCEPT ALL SELECT id, name 
 -- the rows of both, the rows that differ, the segments with rows.
 CREATE TABLE pq_replicated (id int, name text) DISTRIBUTED REPLICATED;
 INSERT INTO pq_replicated SELECT g, 'r' || g FROM generate_series(1, 6) g;
+CREATE TABLE pq_parted (id int, v int) DISTRIBUTED BY (id) PARTITION BY RANGE (v);
+CREATE TABLE pq_parted_low PARTITION OF pq_parted FOR VALUES FROM (0) TO (10);
+CREATE TABLE pq_parted_high PARTITION OF pq_parted FOR VALUES FROM (10) TO (20);
+INSERT INTO pq_parted SELECT g, g % 20 FROM generate_series(1, 100) g;
 CREATE FUNCTION pq_against_csv(name text, columns text)
 RETURNS TABLE (parquet_rows bigint, csv_rows bigint, differ bigint, segments_with_rows int)
 LANGUAGE plpgsql AS $$
@@ -262,6 +266,10 @@ TO '@abs_builddir@/results/parquet_function_<SEGID>.parquet' (FORMAT parquet, on
 COPY (SELECT g FROM generate_series(1, 4) g)
 TO '@abs_builddir@/results/parquet_function_<SEGID>.csv' (FORMAT csv, on_segment);
 SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_function', 'g int');
+COPY pq_parted TO '@abs_builddir@/results/parquet_parted_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY pq_parted TO '@abs_builddir@/results/parquet_parted_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_parted', 'id int, v int');
 COPY (SELECT count(*) AS n, sum(id) AS total FROM pq_source)
 TO '@abs_builddir@/results/parquet_total_<SEGID>.parquet' (FORMAT parquet, on_segment);
 \set parquet_count :ROW_COUNT
@@ -295,7 +303,8 @@ SELECT (pg_stat_file('@abs_builddir@/results/parquet_dir_1.parquet')).isdir;
 
 -- spec: greengage/Statements refused
 -- On every segment, a query that changes rows, one whose WITH query does,
--- and a query over a table read on the coordinator, refused, 0A000.
+-- and a query over a table read on the coordinator, refused, 0A000; a
+-- materialized view refused, as the core refuses it, 42809.
 COPY (DELETE FROM pq_source WHERE id = 7 RETURNING id)
 TO '@abs_builddir@/results/parquet_delete_<SEGID>.parquet' (FORMAT parquet, on_segment);
 \echo :SQLSTATE
@@ -303,6 +312,9 @@ COPY (WITH changed AS (UPDATE pq_source SET flag = flag WHERE id = 7 RETURNING i
 TO '@abs_builddir@/results/parquet_with_<SEGID>.parquet' (FORMAT parquet, on_segment);
 \echo :SQLSTATE
 COPY (SELECT id FROM pq_table) TO '@abs_builddir@/results/parquet_coordinator_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\echo :SQLSTATE
+CREATE MATERIALIZED VIEW pq_view AS SELECT id FROM pq_source DISTRIBUTED BY (id);
+COPY pq_view TO '@abs_builddir@/results/parquet_view.parquet' (FORMAT parquet);
 \echo :SQLSTATE
 SELECT count(*) FROM pq_source WHERE id = 7;
 
@@ -361,5 +373,6 @@ DROP FUNCTION pq_plan_rows(text);
 DROP FUNCTION pq_against_csv(text, text);
 DROP FUNCTION pq_late_files();
 DROP SERVER pq, pq_any_server, pq_two CASCADE;
-DROP TABLE pq_source, pq_replicated;
+DROP MATERIALIZED VIEW pq_view;
+DROP TABLE pq_source, pq_replicated, pq_parted;
 DROP EXTENSION tessera_parquet;

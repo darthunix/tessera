@@ -985,8 +985,9 @@ run_on_segments(PlannedStmt *plan, const char *source, const char *target,
 /*
  * The kinds of relation BeginCopyTo refuses for a table read without row
  * security, by the core's version: a partitioned table is copied with its
- * partitions on PostgreSQL 19 and later, unless one is a foreign table,
- * and refused on 18.
+ * partitions on PostgreSQL 19 and later and in the Greenplum family,
+ * unless one is a foreign table, and refused on 18; the family refuses a
+ * materialized view.
  */
 static void
 refuse_relation(Relation rel)
@@ -999,6 +1000,13 @@ refuse_relation(Relation rel)
 				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
 				 errmsg("cannot copy from view \"%s\"", name),
 				 errhint("Try the COPY (SELECT ...) TO variant.")));
+#if TESS_MPP
+	if (relkind == RELKIND_MATVIEW)
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("cannot copy from materialized view \"%s\"", name),
+				 errhint("Try the COPY (SELECT ...) TO variant.")));
+#endif
 	if (relkind == RELKIND_MATVIEW && !RelationIsPopulated(rel))
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -1015,7 +1023,7 @@ refuse_relation(Relation rel)
 				 errmsg("cannot copy from sequence \"%s\"", name)));
 	if (relkind == RELKIND_PARTITIONED_TABLE)
 	{
-#if PG_VERSION_NUM >= 190000
+#if PG_VERSION_NUM >= 190000 || TESS_MPP
 		foreach_oid(child, find_all_inheritors(RelationGetRelid(rel), AccessShareLock, NULL))
 		{
 			char		child_kind = get_rel_relkind(child);
@@ -1081,7 +1089,8 @@ column_target(Node *field)
  * security the query is the one DoCopy builds, SELECT * or the list;
  * without it, SELECT of the columns CopyGetAttnums gave. Both read the
  * table qualified by its schema, ONLY but for a partitioned table on 19
- * and later. The table stays locked; its OID goes to relid.
+ * and later and in the Greenplum family. The table stays locked; its OID
+ * goes to relid.
  */
 static RawStmt *
 table_query(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt, Oid *relid)
@@ -1144,7 +1153,7 @@ table_query(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt, 
 
 	from = makeRangeVar(get_namespace_name(RelationGetNamespace(rel)),
 						pstrdup(RelationGetRelationName(rel)), -1);
-#if PG_VERSION_NUM >= 190000
+#if PG_VERSION_NUM >= 190000 || TESS_MPP
 	from->inh = rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE;
 #else
 	from->inh = false;

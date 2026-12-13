@@ -270,7 +270,7 @@ COPY (SELECT * FROM pq_source WHERE gp_segment_id = 1) TO '@abs_builddir@/result
 CREATE FOREIGN TABLE pq_pair (id int) SERVER pq
 OPTIONS (files '@abs_builddir@/results/parquet_part_<SEGID>.parquet, @abs_builddir@/results/parquet_pair_<SEGID>.parquet', mpp_execute 'all segments');
 SELECT count(*) FROM pq_pair;
-ERROR:  Parquet file "@abs_builddir@/results/parquet_pair_2.parquet" does not exist  (seg2 slice1 127.0.0.1:7404 pid=59718)
+ERROR:  Parquet file "@abs_builddir@/results/parquet_pair_2.parquet" does not exist  (seg2 slice1 127.0.0.1:7404 pid=18896)
 \echo :SQLSTATE
 58P01
 CREATE SERVER pq_two FOREIGN DATA WRAPPER tessera_parquet OPTIONS (num_segments '2');
@@ -370,6 +370,12 @@ SELECT count(*) FROM ((SELECT * FROM pq_copied_query EXCEPT ALL SELECT id, name 
 -- the rows of both, the rows that differ, the segments with rows.
 CREATE TABLE pq_replicated (id int, name text) DISTRIBUTED REPLICATED;
 INSERT INTO pq_replicated SELECT g, 'r' || g FROM generate_series(1, 6) g;
+CREATE TABLE pq_parted (id int, v int) DISTRIBUTED BY (id) PARTITION BY RANGE (v);
+CREATE TABLE pq_parted_low PARTITION OF pq_parted FOR VALUES FROM (0) TO (10);
+NOTICE:  table has parent, setting distribution columns to match parent table
+CREATE TABLE pq_parted_high PARTITION OF pq_parted FOR VALUES FROM (10) TO (20);
+NOTICE:  table has parent, setting distribution columns to match parent table
+INSERT INTO pq_parted SELECT g, g % 20 FROM generate_series(1, 100) g;
 CREATE FUNCTION pq_against_csv(name text, columns text)
 RETURNS TABLE (parquet_rows bigint, csv_rows bigint, differ bigint, segments_with_rows int)
 LANGUAGE plpgsql AS $$
@@ -446,6 +452,15 @@ SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_again
             12 |        12 |           12 |       12 |      0 |                  3
 (1 row)
 
+COPY pq_parted TO '@abs_builddir@/results/parquet_parted_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY pq_parted TO '@abs_builddir@/results/parquet_parted_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_parted', 'id int, v int');
+ parquet_count | csv_count | parquet_rows | csv_rows | differ | segments_with_rows 
+---------------+-----------+--------------+----------+--------+--------------------
+           100 |       100 |          100 |      100 |      0 |                  3
+(1 row)
+
 COPY (SELECT count(*) AS n, sum(id) AS total FROM pq_source)
 TO '@abs_builddir@/results/parquet_total_<SEGID>.parquet' (FORMAT parquet, on_segment);
 \set parquet_count :ROW_COUNT
@@ -501,7 +516,7 @@ HINT:  A path names one file of each segment, whole.
 22023
 COPY (SELECT 1) TO PROGRAM 'mkdir -p @abs_builddir@/results/parquet_dir_1.parquet';
 COPY pq_source TO '@abs_builddir@/results/parquet_dir_<SEGID>.parquet' (FORMAT parquet, on_segment);
-ERROR:  "@abs_builddir@/results/parquet_dir_1.parquet" is a directory  (seg1 127.0.0.1:7403 pid=59717)
+ERROR:  "@abs_builddir@/results/parquet_dir_1.parquet" is a directory  (seg1 127.0.0.1:7403 pid=18895)
 \echo :SQLSTATE
 42809
 SELECT (pg_stat_file('@abs_builddir@/results/parquet_dir_1.parquet')).isdir;
@@ -512,7 +527,8 @@ SELECT (pg_stat_file('@abs_builddir@/results/parquet_dir_1.parquet')).isdir;
 
 -- spec: greengage/Statements refused
 -- On every segment, a query that changes rows, one whose WITH query does,
--- and a query over a table read on the coordinator, refused, 0A000.
+-- and a query over a table read on the coordinator, refused, 0A000; a
+-- materialized view refused, as the core refuses it, 42809.
 COPY (DELETE FROM pq_source WHERE id = 7 RETURNING id)
 TO '@abs_builddir@/results/parquet_delete_<SEGID>.parquet' (FORMAT parquet, on_segment);
 ERROR:  COPY with on_segment and FORMAT parquet is not supported for a query that changes rows
@@ -526,10 +542,16 @@ HINT:  Copy the rows it returns to one file, without on_segment.
 \echo :SQLSTATE
 0A000
 COPY (SELECT id FROM pq_table) TO '@abs_builddir@/results/parquet_coordinator_<SEGID>.parquet' (FORMAT parquet, on_segment);
-ERROR:  a Parquet table read on the coordinator cannot be read on a segment  (seg2 127.0.0.1:7404 pid=59718)
+ERROR:  a Parquet table read on the coordinator cannot be read on a segment  (seg0 127.0.0.1:7402 pid=18894)
 HINT:  Copy a query over such a table without on_segment.
 \echo :SQLSTATE
 0A000
+CREATE MATERIALIZED VIEW pq_view AS SELECT id FROM pq_source DISTRIBUTED BY (id);
+COPY pq_view TO '@abs_builddir@/results/parquet_view.parquet' (FORMAT parquet);
+ERROR:  cannot copy from materialized view "pq_view"
+HINT:  Try the COPY (SELECT ...) TO variant.
+\echo :SQLSTATE
+42809
 SELECT count(*) FROM pq_source WHERE id = 7;
  count 
 -------
@@ -571,7 +593,7 @@ COPY (SELECT id, day FROM pq_source WHERE id <= 100)
 TO '@abs_builddir@/results/parquet_late_<SEGID>.parquet' (FORMAT parquet, on_segment);
 COPY (SELECT id, CASE WHEN id = 5000 THEN date 'infinity' ELSE day END AS day FROM pq_source)
 TO '@abs_builddir@/results/parquet_late_<SEGID>.parquet' (FORMAT parquet, on_segment);
-ERROR:  column "day": date out of range  (seg1 127.0.0.1:7403 pid=59717)
+ERROR:  column "day": date out of range  (seg1 127.0.0.1:7403 pid=18895)
 DETAIL:  The value is in row 1686 of the rows written.
 \echo :SQLSTATE
 22008
@@ -627,5 +649,6 @@ drop cascades to foreign table pq_pair
 drop cascades to foreign table pq_copied
 drop cascades to foreign table pq_copied_query
 drop cascades to foreign table pq_utility
-DROP TABLE pq_source, pq_replicated;
+DROP MATERIALIZED VIEW pq_view;
+DROP TABLE pq_source, pq_replicated, pq_parted;
 DROP EXTENSION tessera_parquet;
