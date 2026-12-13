@@ -57,17 +57,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format, Clippy, debug and release tests
         run: make rust-check
-      # The kernels as a core of the Greenplum family builds them (rust.mk):
-      # varlena headers in network byte order, Greengage's layout, which
-      # these runs and the job of Miri over them alone test; a target
-      # directory of their own, as rust.mk gives them.
+      # The kernels and the reader of Parquet files as a core of the
+      # Greenplum family builds them (rust.mk): varlena headers in network
+      # byte order, Greengage's layout, which these runs and the job of
+      # Miri over the kernels alone test; a target directory of their own,
+      # as rust.mk gives them.
       - name: Clippy, debug and release tests with Greengage's varlena headers
         env:
           CARGO_TARGET_DIR: target/network-varlena
         run: |
-          cargo clippy --locked -p tessera-kernels -p tessera-capi --all-targets --features network-varlena -- -D warnings
-          cargo test --locked -p tessera-kernels -p tessera-capi --features network-varlena
-          cargo test --locked -p tessera-kernels -p tessera-capi --features network-varlena --release
+          cargo clippy --locked -p tessera-kernels -p tessera-capi -p tessera-parquet --all-targets --features network-varlena -- -D warnings
+          cargo test --locked -p tessera-kernels -p tessera-capi -p tessera-parquet --features network-varlena
+          cargo test --locked -p tessera-kernels -p tessera-capi -p tessera-parquet --features network-varlena --release
       # The reader's decoder of Snappy copies a short pattern by SSSE3's
       # shuffle where the build targets it, which the default target of
       # x86-64 does not: its tests built with it, on x86-64 alone.

@@ -245,9 +245,10 @@ exclude_globs = [
 # in the little-endian layout, and the high bits of a size within its
 # bound, in the network one. The | turned to ^ sets the same bits, so
 # both read the same header. The network layout of varlena.rs, for
-# Greengage, is compiled only with the feature network-varlena, which a
-# mutant's build lacks: its mutants would survive unseen. Its tests run
-# with the feature in CI's jobs of the tests and of Miri; the lines are
+# Greengage, and of the headers tessera-parquet's values.rs writes, is
+# compiled only with the feature network-varlena, which a mutant's build
+# lacks: its mutants would survive unseen. Its tests run with the feature
+# in CI's jobs of the tests (and of Miri, for the kernels); the lines are
 # named, and move with them.
 exclude_re = [
     "<impl [a-z:]*Debug for ",
@@ -353,6 +354,7 @@ exclude_re = [
     "relhash/src/table/pass\\.rs:26:45: replace - with \\+$",
     "replace \\| with \\^ in (short_header|compressed_header)$",
     "tessera-kernels/src/varlena\\.rs:(5[4-8]|71|83|151|163):[0-9]+: ",
+    "tessera-parquet/src/values\\.rs:(748|762):[0-9]+: ",
 ]
 
 # A mutant that makes a loop endless is stopped at three times the

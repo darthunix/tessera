@@ -107,8 +107,10 @@ not Greengage. Four need more than a name:
 - **Headers of text.** The reader writes the header of each text value
   it gives, in the layout of the core: Greengage writes varlena headers
   in network byte order, as the kernels read them with their feature
-  `network-varlena`. The reader takes that feature too, and `rust.mk`
-  builds it beside the kernels, with their features.
+  `network-varlena`. The reader takes a feature of that name too and
+  writes the headers itself, as before, since it links the kernels for
+  the pattern of `LIKE` alone; `rust.mk` builds it beside the kernels,
+  with their features.
 
 Refused: a module of its own for the family, a second copy of 6000
 lines; leaving `COPY` out on the family, which would leave a cluster no

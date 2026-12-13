@@ -13,6 +13,10 @@ crate-type = ["staticlib", "rlib"]
 [features]
 # The writer of the suites' Parquet files, for tests and the test module.
 test-files = []
+# Text values with their headers in network byte order, the layout of the
+# Greenplum family; the kernels it links built as rust.mk builds them
+# beside it, with their feature of that name.
+network-varlena = ["tessera-kernels/network-varlena"]
 
 [dependencies]
 arrow-array.workspace = true
