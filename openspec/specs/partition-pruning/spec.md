@@ -154,10 +154,10 @@ otherwise:
 - the join is INNER, SEMI, RIGHT or RIGHT ANTI, which return no outer
   row without a pair; LEFT, ANTI and FULL joins never prune;
 - a key of the join has one of the types int2, int4, int8, date, bool,
-  timestamp and timestamptz, and its outer side is a column that is the
-  first column of the partition key of the table, or of one of its
-  partitioned partitions, compared by an operator of that key's family;
-  a hash partitioning's key has that column alone.
+  timestamp, timestamptz and time, and its outer side is a column that
+  is the first column of the partition key of the table, or of one of
+  its partitioned partitions, compared by an operator of that key's
+  family; a hash partitioning's key has that column alone.
 
 When several keys can prune, the first one in the join's order SHALL.
 
@@ -179,6 +179,15 @@ When several keys can prune, the first one in the join's order SHALL.
   nothing
 - **Verified by:**
   `test/sql/join.sql::The key that prunes: the first that can, here the second`
+
+#### Scenario: Keys of every type
+- **WHEN** joins by keys of int2, date, timestamp, timestamptz and time
+  reach one of three ranges of their partitions, and a join by a bool
+  key one of a list of two
+- **THEN** each join keeps the partition its keys reach and removes the
+  others, and the results are the core's
+- **Verified by:**
+  `test/sql/join.sql::Keys of every other type the join prunes by`
 
 ### Requirement: The keys a hash join prunes by
 A hash join that prunes SHALL, once its table is built and before it

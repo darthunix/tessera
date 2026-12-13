@@ -164,8 +164,8 @@ and `w` everywhere.
   join's outer side is cheaper (`join_planner.c`); the suite's table
   gives no such plan.
 - **Pruning by a join's keys** is done by inner, semi, right and right
-  anti hash joins, by a key of an integer, date, boolean or timestamp
-  type on the first column of a partition key; left, anti and full
+  anti hash joins, by a key of an integer, date, boolean, timestamp or
+  time type on the first column of a partition key; left, anti and full
   joins, and keys of other types, read every partition
   ([partition-pruning](../openspec/specs/partition-pruning/spec.md)).
 
