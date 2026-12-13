@@ -193,6 +193,40 @@ SELECT count(*) FILTER (WHERE sum_v AND count_n) AS both,
 FROM (SELECT sum(v) > 9900000000000000 AS sum_v, count(n) > 183 AS count_n
 	FROM agg_t GROUP BY g) c;
 
+-- HAVING over a DISTINCT aggregate's stages, which the top one applies
+-- and those below carry the aggregates of: the DISTINCT aggregate of the
+-- targets, and one that HAVING alone names beside an ordinary one;
+-- beside others, with a count of 80000 rows that passes only once the
+-- stages merge, the pairs of group and argument below holding a few
+-- hundred each; with no group, passing and not; where the core kept
+-- only its one-stage grouping; on the segment that holds each group.
+\set q 'SELECT s, count(DISTINCT g) FROM agg_t GROUP BY s HAVING count(DISTINCT g) > 1 AND sum(DISTINCT g) > 300'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows('SELECT s, count(*) FROM agg_t GROUP BY s HAVING count(DISTINCT g) > 1');
+\set q 'SELECT s, count(DISTINCT g), sum(v), avg(n) FROM agg_t GROUP BY s HAVING count(*) > 50000 AND count(DISTINCT g) > 300'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows('SELECT s, count(DISTINCT g), max(t) FROM agg_t GROUP BY s HAVING min(m) > 1 AND count(DISTINCT g) = 1');
+\set q 'SELECT count(DISTINCT g) FROM agg_t HAVING count(DISTINCT g) > 100'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows('SELECT count(DISTINCT g) FROM agg_t HAVING sum(DISTINCT g) < 100');
+SELECT tess_same_rows('SELECT count(DISTINCT g), sum(v) FROM agg_t HAVING count(*) > 50000');
+SELECT tess_same_rows('SELECT count(DISTINCT g), sum(v) FROM agg_t HAVING count(*) > 100000');
+SELECT tess_same_order('SELECT h, count(DISTINCT g), sum(v), count(*), max(t) FROM agg_t WHERE k < 300 GROUP BY h HAVING count(DISTINCT g) > 42 ORDER BY 3 DESC, 1');
+SELECT tess_same_order('SELECT h, count(DISTINCT g) FROM agg_t WHERE k < 300 GROUP BY h HAVING count(*) > 42 ORDER BY 2 DESC, 1');
+SELECT tess_same_rows('SELECT g, count(DISTINCT s) FROM agg_g GROUP BY g HAVING count(DISTINCT s) > 21');
+-- An ordinary aggregate that HAVING alone names, the targets' all
+-- DISTINCT: the core finds it in no target and counts it over the rows
+-- left once the duplicates are dropped, 400 for the group of 80000, so
+-- that the group fails the bound. Tessera does not take these stages,
+-- and the grouping stays the core's.
+\set q 'SELECT s, count(DISTINCT g) FROM agg_t GROUP BY s HAVING count(*) > 50000'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows('SELECT count(DISTINCT g) FROM agg_t HAVING count(*) > 50000');
+
 -- No rows on any segment, an InitPlan's bound leaving none when the
 -- query runs (a third of the rows, as planned): one row of empty
 -- aggregates without groups, none with. Rows on one segment, of one
