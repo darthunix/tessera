@@ -34,9 +34,65 @@ check_file_privilege(const char *what)
 						   what)));
 }
 
+/* Whether `path` begins with the token of a segment's data directory. */
+static bool
+in_data_dir(const char *path)
+{
+#if TESS_MPP
+	return strncmp(path, PARQUET_DATA_DIR "/", strlen(PARQUET_DATA_DIR "/")) == 0;
+#else
+	return false;
+#endif
+}
+
+#if TESS_MPP
+/*
+ * Refuses, 22023, an item of a table read on every segment that is not
+ * one file of each segment, or whose path two segments could share: it
+ * holds <SEGID>, the data directory only as its first directory, no
+ * character of a pattern and no part `.` or `..`.
+ */
+static void
+check_segment_item(const char *item)
+{
+	const char *rest = in_data_dir(item) ? item + strlen(PARQUET_DATA_DIR) : item;
+	const char *pattern = strpbrk(item, "*?[\\");
+
+	if (strstr(item, PARQUET_SEGID) == NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("a path of a Parquet table read on every segment must hold <SEGID>: \"%s\"",
+						item)));
+	if (strstr(rest, PARQUET_DATA_DIR) != NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("a path of a Parquet table read on every segment holds <SEG_DATA_DIR> past its start: \"%s\"",
+						item)));
+	if (pattern != NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("a path of a Parquet table read on every segment holds the character \"%c\": \"%s\"",
+						*pattern, item),
+				 errhint("Each segment reads one file a path, named whole.")));
+	for (const char *part = rest; part != NULL; part = strchr(part + 1, '/'))
+	{
+		size_t		len = strcspn(part + 1, "/");
+
+		tess_loop_turn("segment path parts");
+		if ((len == 1 || len == 2) && strspn(part + 1, ".") == len)
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+					 errmsg("a path of a Parquet table read on every segment holds the part \"%.*s\": \"%s\"",
+							(int) len, part + 1, item)));
+	}
+}
+#endif
+
 /*
  * The paths of the option `files`, a comma-separated list, each absolute:
- * an empty list and a path that is not absolute are refused, 22023.
+ * an empty list and a path that is not absolute are refused, 22023. In
+ * the Greenplum family a path may begin with the data directory of the
+ * segment that reads it, whose placement the validator does not know.
  */
 static List *
 split_files(const char *value)
@@ -61,7 +117,7 @@ split_files(const char *value)
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 					 errmsg("option \"files\" holds an empty path")));
-		if (path[0] != '/')
+		if (path[0] != '/' && !in_data_dir(path))
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 					 errmsg("option \"files\" holds a path that is not absolute: \"%s\"",
@@ -157,38 +213,50 @@ tessera_parquet_validator(PG_FUNCTION_ARGS)
 }
 
 /*
- * The paths and patterns of the option `files` of the table `relid`. In
+ * The paths and patterns of the option `files` of the table `relid`, and
+ * in `segments` whether every segment reads its own files of them. In
  * the Greenplum family the table is read where its option mpp_execute
- * says: on the coordinator. `any` would let every segment read the whole
- * table, 22023, as file_fdw refuses it.
- * shortcut: `all segments` is refused until the module reads there.
+ * says: on the coordinator, where a path of a segment's data directory is
+ * relative, 22023; or on every segment, each item one file, its tokens
+ * replaced there. `any` would let every segment read the whole table,
+ * 22023, as file_fdw refuses it.
  */
 List *
-parquet_table_files(Oid relid)
+parquet_table_files(Oid relid, bool *segments)
 {
 	ForeignTable *table = GetForeignTable(relid);
+	List	   *items = NIL;
 
+	foreach_node(DefElem, def, table->options)
+	{
+		if (strcmp(def->defname, "files") == 0)
+			items = split_files(defGetString(def));
+	}
+	if (items == NIL)
+		ereport(ERROR,
+				(errcode(ERRCODE_FDW_DYNAMIC_PARAMETER_VALUE_NEEDED),
+				 errmsg("a Parquet table needs the option \"files\"")));
+	*segments = false;
 #if TESS_MPP
 	if (table->exec_location == FTEXECLOCATION_ANY)
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 				 errmsg("a Parquet table cannot be read with mpp_execute 'any'"),
-				 errhint("Read it on the coordinator.")));
-	if (table->exec_location == FTEXECLOCATION_ALL_SEGMENTS)
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("a Parquet table cannot be read with mpp_execute 'all segments' yet")));
-#endif
-
-	foreach_node(DefElem, def, table->options)
+				 errhint("Read it on the coordinator or on all segments.")));
+	*segments = table->exec_location == FTEXECLOCATION_ALL_SEGMENTS;
+	foreach_ptr(char, item, items)
 	{
-		if (strcmp(def->defname, "files") == 0)
-			return split_files(defGetString(def));
+		tess_loop_turn("table items");
+		if (*segments)
+			check_segment_item(item);
+		else if (in_data_dir(item))
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+					 errmsg("a path of a Parquet table read on the coordinator begins with <SEG_DATA_DIR>: \"%s\"",
+							item)));
 	}
-	ereport(ERROR,
-			(errcode(ERRCODE_FDW_DYNAMIC_PARAMETER_VALUE_NEEDED),
-			 errmsg("a Parquet table needs the option \"files\"")));
-	pg_unreachable();
+#endif
+	return items;
 }
 
 /* The column `attnum` of the table `relid`, with its options. */

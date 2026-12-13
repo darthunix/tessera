@@ -16,6 +16,11 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#if TESS_MPP
+#include "cdb/cdbvars.h"
+#include "commands/vacuum.h"
+#endif
+
 #include "tessera_parquet.h"
 
 #define WINDOW_WORDS (PARQUET_WINDOW_ROWS / 64)
@@ -194,6 +199,8 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 											   ALLOCSET_DEFAULT_SIZES);
 	Datum	   *values = palloc_array(Datum, Max(desc->natts, 1));
 	bool	   *nulls = palloc_array(bool, Max(desc->natts, 1));
+	List	   *items;
+	bool		segments;
 	ParquetScan *scan;
 	SampleColumn *columns;
 	uint64_t	total = 0;
@@ -204,8 +211,8 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 	int			taken = 0;
 
 	MemoryContextSwitchTo(work);
-	scan = parquet_scan_begin(RelationGetRelid(rel), parquet_table_files(RelationGetRelid(rel)),
-							  columns_of(rel));
+	items = parquet_table_files(RelationGetRelid(rel), &segments);
+	scan = parquet_scan_begin(RelationGetRelid(rel), items, columns_of(rel), segments);
 	/* Zeroed: the reader writes into initialized words alone. */
 	columns = palloc0_array(SampleColumn, Max(scan->ncolumns, 1));
 	for (int f = 0; f < list_length(scan->paths); f++)
@@ -296,14 +303,31 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 	return taken;
 }
 
-/* ANALYZE of the table: its sample, and its files' pages, a page a
- * BLCKSZ bytes. */
+/*
+ * ANALYZE of the table: its sample, and its files' pages, a page a
+ * BLCKSZ bytes. Of a table read on every segment of the Greenplum family
+ * the coordinator hands the sampling to the core, which runs this on
+ * each segment over its own files and merges the samples and the counts,
+ * as for a distributed table; the coordinator's pages are a mark that
+ * the table was analyzed, its rows the planner's.
+ */
 bool
 parquet_analyze(Relation relation, AcquireSampleRowsFunc *func, BlockNumber *totalpages)
 {
 	ParquetFound found = {0};
-	List	   *paths = parquet_expand(parquet_table_files(RelationGetRelid(relation)));
+	bool		segments;
+	List	   *items = parquet_table_files(RelationGetRelid(relation), &segments);
+	List	   *paths;
 
+#if TESS_MPP
+	if (segments && Gp_role == GP_ROLE_DISPATCH)
+	{
+		*func = gp_acquire_sample_rows_func;
+		*totalpages = 1;
+		return true;
+	}
+#endif
+	paths = parquet_scan_paths(items, segments);
 	(void) parquet_check_files(paths, RelationGetRelid(relation), NIL, NULL, NULL, NULL, &found);
 	*func = sample_rows;
 	*totalpages = (BlockNumber) Min(ceil(found.file_bytes / BLCKSZ), (double) MaxBlockNumber);

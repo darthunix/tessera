@@ -43,7 +43,7 @@ PostgreSQL suites.
 
 ## 2. A table on every segment
 
-- [ ] 2.1 `all segments`: each item one file, its tokens replaced on
+- [x] 2.1 `all segments`: each item one file, its tokens replaced on
   each segment; the rules of an item and an item of `<SEG_DATA_DIR>`
   on the coordinator, checked when planned; no file opened on the
   coordinator, each segment's scan finding its files when it begins,
@@ -53,7 +53,7 @@ PostgreSQL suites.
   that names its number, one item and two, read back; the data
   directory of each segment; the refusals; a segment without its file.
   Checks: the Greengage suites, the PostgreSQL suites, the spec check.
-- [ ] 2.2 The estimates and `ANALYZE`: the core's rows, a segment's
+- [x] 2.2 The estimates and `ANALYZE`: the core's rows, a segment's
   share of them on a path, the bytes from the rows and widths, the
   sampling handed to `gp_acquire_sample_rows_func` on the coordinator
   and the module's sampler on each segment. Tests: the plan's rows

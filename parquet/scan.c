@@ -17,6 +17,10 @@
 
 #include "tessera/runtime.h"
 
+#if TESS_MPP
+#include "cdb/cdbvars.h"
+#endif
+
 #include "tessera_parquet.h"
 
 /*
@@ -57,14 +61,27 @@ every_row(size_t rows)
 
 static void scan_contexts(ParquetScan *scan);
 
+/*
+ * The scan of the files of `patterns` of the table `relid`, the columns
+ * `attnums` mapped to each; or NULL, in the Greenplum family, for a table
+ * read on every segment in a process of no segment: the coordinator
+ * initializes the nodes of every slice of a plan, and runs none that
+ * reads such a table.
+ */
 ParquetScan *
-parquet_scan_begin(Oid relid, List *patterns, List *attnums)
+parquet_scan_begin(Oid relid, List *patterns, List *attnums, bool segments)
 {
-	ParquetScan *scan = palloc0_object(ParquetScan);
+	ParquetScan *scan;
 	int			i = 0;
 
+#if TESS_MPP
+	if (segments && GpIdentity.segindex < 0)
+		return NULL;
+#endif
+	scan = palloc0_object(ParquetScan);
+
 	scan->relid = relid;
-	scan->paths = parquet_expand(patterns);
+	scan->paths = parquet_scan_paths(patterns, segments);
 	scan->identities = palloc0_array(TessParquetIdentity, Max(list_length(scan->paths), 1));
 	scan->groups = palloc0_array(size_t, Max(list_length(scan->paths), 1));
 	scan->group_rows = palloc0_array(uint64_t *, Max(list_length(scan->paths), 1));
