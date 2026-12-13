@@ -168,18 +168,21 @@ segment or on the coordinator. **core**: Greengage's own node.
 | A `DISTINCT` aggregate's stages      | batch | `TessAgg`               |
 | Hash joins, with the core's Motions  | batch | `TessHashJoin`          |
 | The semi join as an inner join       | batch | `TessHashJoin`          |
-| `NOT IN` of one `NOT NULL` column    | batch | `TessHashJoin`          |
+| `NOT IN` of one column               | batch | `TessHashJoin`          |
 | `ORDER BY`, top-N on each segment    | batch | `TessSort`, `TessLimit` |
 | `UNION`, `INTERSECT`, `EXCEPT`       | batch | `TessAgg`               |
 | Motions, Partition Selector          | core  |                         |
 | Plans of GPORCA                      | core  |                         |
 
-Greengage does a semi join as an inner join under a `Unique` by a
-row's id, which stays the core's. It does `NOT IN` as a hash join of
-its own type, an anti join with rules for NULLs: the node takes it for
-one column that cannot be NULL and applies the same rules; a column
-that can be NULL, and several columns at once, stay the core's. The set
-operations stay the core's
+Greengage does a semi join as an inner join under a `Unique` by a row's
+id, which stays the core's. It does `NOT IN` as a hash join of its own
+type, an anti join with rules for NULLs: the node takes it for one
+column and applies the same rules on each segment. Where the column can
+be NULL, the rules need the whole inner side on a segment, so the node
+takes the join where the core sent that side to every segment, and
+leaves it to the core where both sides were moved by a constant.
+`NOT IN` of several columns at once stays the core's. The set operations
+stay the core's
 under `ORDER BY`, in `CREATE TABLE AS`, with a branch's constant
 column, in a correlated subquery, and where the core's costs favor its
 own grouping; a recursive union and a `UNION` in a materialized view

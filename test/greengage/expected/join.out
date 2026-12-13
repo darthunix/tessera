@@ -256,7 +256,12 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
                                        ->  Custom Scan (TessHeapScan) on ji i
 (12 rows)
 
--- NOT IN, which the core computes.
+-- NOT IN of a column that can be NULL, whose comparison the core wraps
+-- for NULLs and whose inner side it sends to every segment: the node
+-- applies the core's rules on each. jo's rows with a NULL a are left
+-- out, as the inner side has rows; an empty inner side leaves them in;
+-- a NULL among the inner rows leaves no row: on every segment, from one
+-- segment only, and in batches of NULLs alone.
 \set q 'SELECT count(*), sum(hashtext(o.k::text)::bigint) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL)'
 SET tessera.enable = off;
 :q;
@@ -273,24 +278,137 @@ SET tessera.enable = on;
 (1 row)
 
 SELECT line FROM tess_plan(:'q') ORDER BY n;
-                                          line                                          
-----------------------------------------------------------------------------------------
+                                       line                                       
+----------------------------------------------------------------------------------
  Custom Scan (TessAgg)
    Partial Mode: Finalize
    ->  Custom Scan (TessPack)
          ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Custom Scan (TessAgg)
                      Partial Mode: Partial
-                     ->  Custom Scan (TessPack)
-                           ->  Hash Left Anti Semi (Not-In) Join
-                                 ->  Custom Scan (TessHeapScan) on jo o
-                                 ->  Hash
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                             ->  Custom Scan (TessFilter) on ji
-                                                   Batch Filter: (ji.a IS NOT NULL)
-                                                   ->  Custom Scan (TessHeapScan) on ji
+                     ->  Custom Scan (TessHashJoin)
+                           Join Type: Left Anti Semi (Not-In)
+                           ->  Custom Scan (TessHeapScan) on jo o
+                           ->  Custom Scan (TessPack)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Custom Scan (TessFilter) on ji
+                                             Batch Filter: (ji.a IS NOT NULL)
+                                             ->  Custom Scan (TessHeapScan) on ji
 (14 rows)
 
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE k < 0)');
+                           tess_same_rows                            
+---------------------------------------------------------------------
+ 1 rows by TessAgg, TessFilter, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji)');
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL OR k = 89)');
+                           tess_same_rows                            
+---------------------------------------------------------------------
+ 1 rows by TessAgg, TessFilter, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE a IS NULL)');
+                           tess_same_rows                            
+---------------------------------------------------------------------
+ 1 rows by TessAgg, TessFilter, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+-- An inner side that every segment holds whole needs no Motion.
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM jrep)');
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+-- Where the core moved the inner side by a constant of the key's class
+-- instead, nothing tells the node that a segment sees the whole side,
+-- and the join stays the core's.
+\set q 'SELECT count(*), sum(o.k) FROM jo o WHERE o.k = 5 AND o.a NOT IN (SELECT a FROM ji i WHERE i.k = 5)'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+                                     line                                     
+------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Hash Left Anti Semi (Not-In) Join
+                     ->  Custom Scan (TessFilter) on jo o
+                           Batch Filter: (o.k = 5)
+                           ->  Custom Scan (TessHeapScan) on jo o
+                     ->  Hash
+                           ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                                 Hash Key: 5
+                                 ->  Custom Scan (TessFilter) on ji i
+                                       Batch Filter: (i.k = 5)
+                                       ->  Custom Scan (TessHeapScan) on ji i
+(13 rows)
+
+SELECT tess_same_rows(:'q');
+                    tess_same_rows                     
+-------------------------------------------------------
+ 1 rows by TessAgg, TessFilter, TessHeapScan, TessPack
+(1 row)
+
+-- Read again in a correlated subquery, whose join keeps its table over
+-- the scans: without an inner NULL, and with one, where every scan
+-- returns no row. The core's join returns rows there from its second
+-- scan on, so the rows are compared with those of the same query
+-- written without NOT IN, which the core computes.
+SELECT line FROM tess_plan('SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL)) FROM js s') ORDER BY n;
+                                          line                                           
+-----------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessHeapScan) on js s
+         SubPlan 1
+           ->  Custom Scan (TessAgg)
+                 ->  Custom Scan (TessHashJoin)
+                       Join Type: Left Anti Semi (Not-In)
+                       ->  Custom Scan (TessPack)
+                             ->  Result
+                                   Filter: (o.b = s.b)
+                                   ->  Materialize
+                                         ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                               ->  Custom Scan (TessHeapScan) on jo o
+                       ->  Custom Scan (TessPack)
+                             ->  Materialize
+                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                         ->  Custom Scan (TessFilter) on ji
+                                               Batch Filter: (ji.a IS NOT NULL)
+                                               ->  Custom Scan (TessHeapScan) on ji
+(18 rows)
+
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL)) c FROM js s) x;
+ count |  sum  
+-------+-------
+    40 | 16981
+(1 row)
+
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a NOT IN (SELECT a FROM ji)) c FROM js s) x;
+ count | sum 
+-------+-----
+    40 |   0
+(1 row)
+
+SET tessera.enable = off;
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ji i WHERE i.a = o.a)) c FROM js s) x;
+ count |  sum  
+-------+-------
+    40 | 16981
+(1 row)
+
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ji i WHERE i.a = o.a) AND NOT EXISTS (SELECT 1 FROM ji WHERE a IS NULL)) c FROM js s) x;
+ count | sum 
+-------+-----
+    40 |   0
+(1 row)
+
+SET tessera.enable = on;
 -- NOT IN of one column declared NOT NULL, which Greengage plans as a
 -- hash join of its own type: the node runs it as an anti join with the
 -- core's rules for NULLs, under the Motions the core placed. jn_o (30000
@@ -371,8 +489,11 @@ SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jn_o o WHERE o.a NOT IN (S
 -- The same past a statement_mem of 3 MB: 600000 rows against a column
 -- of 300000 values, half of them past the outer side's. With no
 -- temporary file allowed, the query fails: it spills.
-CREATE TABLE jn_big (k int NOT NULL, a int NOT NULL, c int NOT NULL) DISTRIBUTED BY (k);
-INSERT INTO jn_big SELECT i, i % 300000, 150000 + i % 300000 FROM generate_series(1, 600000) i;
+CREATE TABLE jn_big (k int NOT NULL, a int NOT NULL, c int NOT NULL, late int, early int) DISTRIBUTED BY (k);
+INSERT INTO jn_big SELECT i, i % 300000, 150000 + i % 300000,
+	CASE WHEN i > 599990 THEN NULL ELSE 150000 + i % 300000 END,
+	CASE WHEN i % 1000 = 1 THEN NULL ELSE 150000 + i % 300000 END
+FROM generate_series(1, 600000) i;
 ANALYZE jn_big;
 SET statement_mem = '3MB';
 \set q 'SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT c FROM jn_big)'
@@ -413,9 +534,80 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=33240)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg2 slice1 127.0.0.1:7404 pid=61700)
 RESET temp_file_limit;
+-- Columns that can be NULL, the inner side sent to every segment and
+-- spilled there: without a NULL; with NULLs in its last rows, which
+-- come after the spill began; with NULLs from its first rows on, where
+-- the join ends while the Motion below still sends. With no temporary
+-- file allowed, the first two fail, as they spill, and the third ends
+-- before it would.
+\set q 'SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT late FROM jn_big WHERE late IS NOT NULL)'
+SET tessera.enable = off;
+:q;
+ count  |     sum     
+--------+-------------
+ 300000 | 67500450000
+(1 row)
+
+SET tessera.enable = on;
+:q;
+ count  |     sum     
+--------+-------------
+ 300000 | 67500450000
+(1 row)
+
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+                                         line                                         
+--------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessHashJoin)
+                           Join Type: Left Anti Semi (Not-In)
+                           ->  Custom Scan (TessHeapScan) on jn_big x
+                           ->  Custom Scan (TessPack)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Custom Scan (TessFilter) on jn_big
+                                             Batch Filter: (jn_big.late IS NOT NULL)
+                                             ->  Custom Scan (TessHeapScan) on jn_big
+(14 rows)
+
+SET temp_file_limit = 0;
+:q;
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=61699)
+SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT late FROM jn_big);
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=61699)
+SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT early FROM jn_big);
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+RESET temp_file_limit;
+SELECT tess_same_rows('SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT late FROM jn_big)');
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT early FROM jn_big)');
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
+SELECT tess_same_rows('SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT c FROM jn_big)');
+                     tess_same_rows                      
+---------------------------------------------------------
+ 1 rows by TessAgg, TessHashJoin, TessHeapScan, TessPack
+(1 row)
+
 RESET statement_mem;
+-- NOT IN, which the core computes.
 -- Two columns at once, declared NOT NULL and not: the core's join, whose
 -- rules look at all the keys of a row.
 SELECT line FROM tess_plan('SELECT count(*), sum(o.k) FROM jn_o o WHERE (o.a, o.b) NOT IN (SELECT a, b FROM jn_i)') ORDER BY n;
@@ -1149,7 +1341,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=33239)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=61698)
 RESET temp_file_limit;
 RESET statement_mem;
 -- A semi join the core plans as an inner join, whose pairs its Unique
@@ -1275,7 +1467,7 @@ SELECT line FROM tess_plan('SELECT k, v FROM jo WHERE a IN (SELECT a FROM jbig)'
 SET tessera.enable = on;
 SET temp_file_limit = 0;
 SELECT count(*), sum(v) FROM jo WHERE a IN (SELECT a FROM jbig);
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice2 127.0.0.1:7402 pid=33476)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice2 127.0.0.1:7402 pid=62059)
 RESET temp_file_limit;
 RESET statement_mem;
 -- Rows written to a table distributed by a column of the inner side:

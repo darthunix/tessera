@@ -2055,17 +2055,30 @@ index join is offered for these types.
 
 Greengage plans `NOT IN` as a hash join of its own type
 (`JOIN_LASJ_NOTIN`), an anti join to which its executor adds rules for
-NULLs. The node takes it where the comparison is of one column and
-plain, which is how the core writes it when neither side can be NULL;
-the core's constructor gets the type as it is and places the Motions.
-The node runs it as ANTI and keeps the executor's rules, on each
-segment. It reads the key of each inner batch before the batch enters
-the table or a spill file: a NULL there leaves the segment no row to
-return, so the build stops and the node ends, squelching both sides. An
-outer row with a NULL key is taken out of the rows the batch answers,
+NULLs. The node takes it where the comparison is of one column. The core
+writes it plain, `a = b`, when neither side can be NULL, and wrapped,
+`(a = b) IS NOT FALSE`, when one can: the planner reads the key out of
+either. The core's constructor gets the type as it is and places the
+Motions. The node runs it as ANTI and keeps the executor's rules, on
+each segment. It reads the key of each inner batch before the batch
+enters the table or a spill file: a NULL there leaves the segment no row
+to return, so the build stops and the node ends, squelching both sides.
+An outer row with a NULL key is taken out of the rows the batch answers,
 unless the inner side had no row. Both facts belong to the table built
-and stay with it when a rescan keeps it. `EXPLAIN` names the type as the
-core does, `Left Anti Semi (Not-In)`.
+and stay with it when a rescan keeps it; the core's join forgets the
+NULL it met when it keeps its table, and returns rows from the second
+scan on, so there the node's rows are SQL's and not the core's.
+`EXPLAIN` names the type as the core does, `Left Anti Semi (Not-In)`.
+
+The rules give SQL's answer only on a segment that sees the whole inner
+side: one NULL anywhere must empty the result everywhere. The plain form
+needs no care, as it has no NULL. The wrapped form moves no row by
+itself, so the core sends the inner side to every segment or brings both
+sides to one process, and the planner takes the join only there: where
+the inner side is replicated, or the same on every segment, or both
+sides are in one process. Where the core found another way, moving both
+sides by a constant that the keys of distribution equal, the node offers
+no path, and the join stays the core's.
 
 ### Execution
 

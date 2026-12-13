@@ -246,14 +246,20 @@ asks for. A comparison of several columns SHALL stay the core's.
   spill and in a batch of NULLs alone; and outer NULLs meet an empty
   and a non-empty inner side
 - **THEN** the join is a `TessHashJoin`, and the rows are the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/join.sql::NOT IN of a column that can be NULL,
+  whose comparison the core wraps`;
+  `test/greengage/sql/join.sql::Columns that can be NULL, the inner
+  side sent to every segment and`
 
 #### Scenario: Read again
 - **WHEN** `NOT IN` stands in a correlated subquery, with an inner NULL
   and without one
 - **THEN** the rows are those of the same query written without
   `NOT IN`
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/join.sql::Read again in a correlated subquery,
+  whose join keeps its table over`
 
 #### Scenario: NOT IN the core keeps
 - **WHEN** `NOT IN` compares two columns at once, declared `NOT NULL`

@@ -231,13 +231,17 @@ key_hasher(const OpExpr *op, Oid left, Oid right)
 
 /*
  * One clause as a key, when it is an equality of words of a column of each
- * side, or of values its type hashes, *hashed then set.
+ * side, or of values its type hashes, *hashed then set. NOT IN over a
+ * column that may be NULL (not_in): the family wraps the equality,
+ * (a = b) IS NOT FALSE, hashes it as a = b and leaves the NULLs to the
+ * rules of its executor, which the node keeps too.
  */
 static bool
 add_key(RestrictInfo *rinfo, RelOptInfo *outerrel, RelOptInfo *innerrel,
-		JoinKeys *keys, bool *hashed)
+		JoinKeys *keys, bool not_in, bool *hashed)
 {
 	Oid			hasher = InvalidOid;
+	Node	   *clause = (Node *) rinfo->clause;
 	OpExpr	   *op;
 	Node	   *outer_arg;
 	Node	   *inner_arg;
@@ -246,10 +250,17 @@ add_key(RestrictInfo *rinfo, RelOptInfo *outerrel, RelOptInfo *innerrel,
 	TessTableKeyKind outer_kind;
 	TessTableKeyKind inner_kind;
 
+#if TESS_MPP
+	if (not_in && IsA(clause, BooleanTest) &&
+		((BooleanTest *) clause)->booltesttype == IS_NOT_FALSE)
+		clause = (Node *) ((BooleanTest *) clause)->arg;
+#else
+	(void) not_in;
+#endif
 	if (rinfo->pseudoconstant || !rinfo->can_join ||
-		!OidIsValid(rinfo->hashjoinoperator) || !IsA(rinfo->clause, OpExpr))
+		!OidIsValid(rinfo->hashjoinoperator) || !IsA(clause, OpExpr))
 		return false;
-	op = (OpExpr *) rinfo->clause;
+	op = (OpExpr *) clause;
 	set_opfuncid(op);
 	if (bms_is_subset(rinfo->left_relids, outerrel->relids) &&
 		bms_is_subset(rinfo->right_relids, innerrel->relids))
@@ -282,7 +293,7 @@ add_key(RestrictInfo *rinfo, RelOptInfo *outerrel, RelOptInfo *innerrel,
 	keys->collations = lappend_int(keys->collations, (int) op->inputcollid);
 	*hashed = OidIsValid(hasher);
 	keys->rinfos = lappend(keys->rinfos, rinfo);
-	keys->clauses = lappend(keys->clauses, rinfo->clause);
+	keys->clauses = lappend(keys->clauses, clause);
 	keys->outer = lappend(keys->outer, outer);
 	keys->inner = lappend(keys->inner, inner);
 	keys->outer_kinds = lappend_int(keys->outer_kinds, outer_kind);
@@ -322,7 +333,7 @@ residual_supported(RestrictInfo *rinfo)
 static bool
 find_keys(PlannerInfo *root, RelOptInfo *joinrel, List *restrictlist,
 		  RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype,
-		  JoinKeys *keys)
+		  bool not_in, JoinKeys *keys)
 {
 	List	   *residual = NIL;
 	List	   *filters = NIL;
@@ -340,7 +351,7 @@ find_keys(PlannerInfo *root, RelOptInfo *joinrel, List *restrictlist,
 			continue;
 		}
 		if (keys->nkeys < TESS_TABLE_MAX_KEYS &&
-			add_key(rinfo, outerrel, innerrel, keys, &hashed))
+			add_key(rinfo, outerrel, innerrel, keys, not_in, &hashed))
 		{
 			/* One hash for two values: the equality decides. */
 			if (hashed)
@@ -386,6 +397,22 @@ dedup_inner_id(JoinType jointype)
 	return false;
 #endif
 }
+
+#if TESS_MPP
+/*
+ * Whether each segment that runs the join sees every row of its inner
+ * side: the side is sent to every segment, or is on each alike, or both
+ * sides are in one process.
+ */
+static bool
+inner_side_whole(const Path *outer, const Path *inner)
+{
+	return CdbPathLocus_IsReplicated(inner->locus) ||
+		CdbPathLocus_IsGeneral(inner->locus) ||
+		CdbPathLocus_IsSegmentGeneral(inner->locus) ||
+		(CdbPathLocus_IsBottleneck(inner->locus) && CdbPathLocus_IsBottleneck(outer->locus));
+}
+#endif
 
 /*
  * The family's join for NOT IN: an anti join to which its executor adds
@@ -2352,6 +2379,19 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 		if (contains_worktable(template->jpath.outerjoinpath) ||
 			contains_worktable(template->jpath.innerjoinpath))
 			return NULL;
+		/*
+		 * NOT IN over a column that may be NULL: its rules for NULLs give
+		 * SQL's answer on a segment only where it sees the whole inner
+		 * side. The wrapped clause moves no row by itself, so the core
+		 * sends the inner side to every segment or brings both sides to
+		 * one; where it found another way, as through a constant of the
+		 * key's class, the node offers no path, so that it never makes
+		 * the core choose such a plan.
+		 */
+		if (not_in_join(asked) &&
+			IsA(linitial_node(RestrictInfo, keys->rinfos)->clause, BooleanTest) &&
+			!inner_side_whole(template->jpath.outerjoinpath, template->jpath.innerjoinpath))
+			return NULL;
 		/* A join above may select the partitions of a side: its Append stays the core's. */
 		if (!bms_equal(joinrel->relids, root->all_baserels) &&
 			(append_pruned_later(root, template->jpath.outerjoinpath, joinrel->relids) ||
@@ -2563,7 +2603,7 @@ add_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel,
 		!enable_hashjoin ||
 #endif
 		!find_keys(root, joinrel, extra->restrictlist, outerrel, innerrel,
-				   pairs, &keys) ||
+				   pairs, not_in_join(jointype), &keys) ||
 		/*
 		 * NOT IN of one column: the core's rules for NULLs look at all the
 		 * keys of a row at once, and the node's at its one key.
