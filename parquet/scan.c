@@ -31,7 +31,7 @@ typedef struct ParquetShared
 {
 	pg_atomic_uint64 next;		/* the next group to take */
 	int			nfiles;
-	uint64		ngroups;
+	uint64_t	ngroups;
 	Size		stats_offset;	/* where the counters start */
 } ParquetShared;
 
@@ -42,11 +42,11 @@ words_of(size_t rows)
 }
 
 /* A mask of `rows` rows, every bit set. */
-static uint64 *
+static uint64_t *
 every_row(size_t rows)
 {
 	size_t		words = words_of(rows);
-	uint64	   *mask = palloc_array(uint64, Max(words, 1));
+	uint64_t   *mask = palloc_array(uint64_t, Max(words, 1));
 
 	for (size_t w = 0; w < words; w++)
 		mask[w] = ~UINT64CONST(0);
@@ -67,7 +67,7 @@ parquet_scan_begin(Oid relid, List *patterns, List *attnums)
 	scan->paths = parquet_expand(patterns);
 	scan->identities = palloc0_array(TessParquetIdentity, Max(list_length(scan->paths), 1));
 	scan->groups = palloc0_array(size_t, Max(list_length(scan->paths), 1));
-	scan->group_rows = palloc0_array(uint64 *, Max(list_length(scan->paths), 1));
+	scan->group_rows = palloc0_array(uint64_t *, Max(list_length(scan->paths), 1));
 	/* The files as they are now, their columns checked again. */
 	(void) parquet_check_files(scan->paths, relid, attnums, scan->identities, scan->groups,
 							   scan->group_rows, NULL);
@@ -83,9 +83,9 @@ parquet_scan_begin(Oid relid, List *patterns, List *attnums)
 static void
 scan_contexts(ParquetScan *scan)
 {
-	uint64		first = 0;
+	uint64_t	first = 0;
 
-	scan->first_group = palloc_array(uint64, Max(list_length(scan->paths), 1));
+	scan->first_group = palloc_array(uint64_t, Max(list_length(scan->paths), 1));
 	for (int f = 0; f < list_length(scan->paths); f++)
 	{
 		tess_loop_turn("first groups");
@@ -192,7 +192,7 @@ next_file(ParquetScan *scan)
 static bool
 take_group(ParquetScan *scan)
 {
-	uint64		g = pg_atomic_fetch_add_u64(&scan->shared->next, 1);
+	uint64_t	g = pg_atomic_fetch_add_u64(&scan->shared->next, 1);
 	int			f = Max(scan->file_index, 0);
 
 	if (g >= scan->shared->ngroups)
@@ -212,7 +212,7 @@ take_group(ParquetScan *scan)
 }
 
 static TessParquetReader *make_reader(ParquetScan *scan, int c, MemoryContext cxt,
-									  uint64 *chosen);
+									  uint64_t *chosen);
 
 /*
  * Refuses a group of more rows than one palloc'd mask holds bits.
@@ -223,14 +223,15 @@ static TessParquetReader *make_reader(ParquetScan *scan, int c, MemoryContext cx
  * groups are met.
  */
 void
-parquet_scan_check_rows(const ParquetScan *scan, uint64 rows)
+parquet_scan_check_rows(const ParquetScan *scan, uint64_t rows)
 {
-	if (words_of(rows) > MaxAllocSize / sizeof(uint64))
+	if (words_of(rows) > MaxAllocSize / sizeof(uint64_t))
 		ereport(ERROR,
 				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-				 errmsg("a group of rows of Parquet file \"%s\" holds " UINT64_FORMAT
+				 errmsg("a group of rows of Parquet file \"%s\" holds %llu"
 						" rows, more than a scan selects",
-						(char *) list_nth(scan->paths, scan->file_index), rows)));
+						(char *) list_nth(scan->paths, scan->file_index),
+						(unsigned long long) rows)));
 }
 
 static void
@@ -240,7 +241,7 @@ free_reader(void *arg)
 }
 
 /* The rows of the group read. */
-uint64
+uint64_t
 parquet_scan_group_rows(const ParquetScan *scan)
 {
 	return scan->group_rows[scan->file_index][scan->group];
@@ -326,7 +327,7 @@ parquet_scan_group(ParquetScan *scan)
 	}
 	if (!scan->aimed)
 	{
-		uint64		rows = parquet_scan_group_rows(scan);
+		uint64_t	rows = parquet_scan_group_rows(scan);
 
 		parquet_scan_check_rows(scan, rows);
 		if (!tess_parquet_group_start(scan->reading, scan->group, scan->selection,
@@ -344,7 +345,7 @@ parquet_scan_group(ParquetScan *scan)
  * clauses the source checks, before the group's selection is known.
  */
 TessParquetReader *
-parquet_scan_pass_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *selection)
+parquet_scan_pass_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64_t *selection)
 {
 	return make_reader(scan, c, cxt, selection);
 }
@@ -354,7 +355,7 @@ parquet_scan_pass_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *se
  * file's group, aimed at the first ask after it, reads its rows alone.
  */
 void
-parquet_scan_select(ParquetScan *scan, uint64 *selection)
+parquet_scan_select(ParquetScan *scan, uint64_t *selection)
 {
 	scan->selection = selection;
 }
@@ -364,11 +365,11 @@ parquet_scan_select(ParquetScan *scan, uint64 *selection)
  * row where it is NULL, freed when cxt is reset or deleted.
  */
 static TessParquetReader *
-make_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *chosen)
+make_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64_t *chosen)
 {
-	uint64		rows = parquet_scan_group_rows(scan);
+	uint64_t	rows = parquet_scan_group_rows(scan);
 	MemoryContext outer;
-	uint64	   *selection;
+	uint64_t   *selection;
 	MemoryContextCallback *callback;
 	TessParquetStatus status;
 	TessParquetReader *reader;
@@ -396,10 +397,10 @@ make_reader(ParquetScan *scan, int c, MemoryContext cxt, uint64 *chosen)
 static void
 read_window(ParquetScan *scan)
 {
-	uint64		rows = parquet_scan_group_rows(scan);
-	size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS, rows - scan->window_start);
+	uint64_t	rows = parquet_scan_group_rows(scan);
+	size_t		len = (size_t) Min((uint64_t) PARQUET_WINDOW_ROWS, rows - scan->window_start);
 	TessParquetGroup *reading = parquet_scan_group(scan);
-	uint64		need[PARQUET_WINDOW_ROWS / 64];
+	uint64_t	need[PARQUET_WINDOW_ROWS / 64];
 	TessParquetRows asked = {0};
 	MemoryContext outer;
 
@@ -413,14 +414,14 @@ read_window(ParquetScan *scan)
 	asked.need_words = words_of(len);
 	MemoryContextReset(scan->window_cxt);
 	outer = MemoryContextSwitchTo(scan->window_cxt);
-	scan->values = palloc_array(uint64 *, Max(scan->ncolumns, 1));
+	scan->values = palloc_array(uint64_t *, Max(scan->ncolumns, 1));
 	scan->isnull = palloc_array(bool *, Max(scan->ncolumns, 1));
 	for (int c = 0; c < scan->ncolumns; c++)
 	{
 		TessParquetStatus status;
 		bool		read = false;
 
-		scan->values[c] = palloc0_array(uint64, Max(len, 1));
+		scan->values[c] = palloc0_array(uint64_t, Max(len, 1));
 		scan->isnull[c] = palloc0_array(bool, Max(len, 1));
 		if (scan->info[c].gives_datums)
 		{
@@ -500,10 +501,10 @@ parquet_scan_next(ParquetScan *scan, TupleTableSlot *slot)
 
 /* ---- a parallel scan ---- */
 
-static uint64
+static uint64_t
 total_groups(const ParquetScan *scan)
 {
-	uint64		total = 0;
+	uint64_t	total = 0;
 
 	for (int f = 0; f < list_length(scan->paths); f++)
 	{
@@ -521,8 +522,8 @@ list_size(const ParquetScan *scan)
 	int			nfiles = list_length(scan->paths);
 
 	size = add_size(size, mul_size(nfiles, sizeof(TessParquetIdentity)));
-	size = add_size(size, mul_size(nfiles, sizeof(uint64)));
-	size = add_size(size, mul_size(total_groups(scan), sizeof(uint64)));
+	size = add_size(size, mul_size(nfiles, sizeof(uint64_t)));
+	size = add_size(size, mul_size(total_groups(scan), sizeof(uint64_t)));
 	foreach_ptr(char, path, scan->paths)
 	{
 		tess_loop_turn("list size");
@@ -556,14 +557,14 @@ parquet_scan_share(ParquetScan *scan, void *coordinate, ParallelContext *pcxt,
 	for (int f = 0; f < nfiles; f++)
 	{
 		tess_loop_turn("share groups");
-		((uint64 *) at)[f] = scan->groups[f];
+		((uint64_t *) at)[f] = scan->groups[f];
 	}
-	at += sizeof(uint64) * nfiles;
+	at += sizeof(uint64_t) * nfiles;
 	for (int f = 0; f < nfiles; f++)
 	{
 		tess_loop_turn("share group rows");
-		memcpy(at, scan->group_rows[f], sizeof(uint64) * scan->groups[f]);
-		at += sizeof(uint64) * scan->groups[f];
+		memcpy(at, scan->group_rows[f], sizeof(uint64_t) * scan->groups[f]);
+		at += sizeof(uint64_t) * scan->groups[f];
 	}
 	foreach_ptr(char, path, scan->paths)
 	{
@@ -616,24 +617,24 @@ parquet_scan_attach(Oid relid, List *attnums, void *coordinate, MemoryContext cx
 	ParquetScan *scan = palloc0_object(ParquetScan);
 	int			nfiles = shared->nfiles;
 	const char *at = (const char *) coordinate + MAXALIGN(sizeof(ParquetShared));
-	const uint64 *groups;
+	const uint64_t *groups;
 	int			i = 0;
 
 	scan->relid = relid;
 	scan->identities = palloc_array(TessParquetIdentity, Max(nfiles, 1));
 	memcpy(scan->identities, at, sizeof(TessParquetIdentity) * nfiles);
 	at += sizeof(TessParquetIdentity) * nfiles;
-	groups = (const uint64 *) at;
-	at += sizeof(uint64) * nfiles;
+	groups = (const uint64_t *) at;
+	at += sizeof(uint64_t) * nfiles;
 	scan->groups = palloc0_array(size_t, Max(nfiles, 1));
-	scan->group_rows = palloc0_array(uint64 *, Max(nfiles, 1));
+	scan->group_rows = palloc0_array(uint64_t *, Max(nfiles, 1));
 	for (int f = 0; f < nfiles; f++)
 	{
 		tess_loop_turn("attach groups");
 		scan->groups[f] = (size_t) groups[f];
-		scan->group_rows[f] = palloc_array(uint64, Max(groups[f], 1));
-		memcpy(scan->group_rows[f], at, sizeof(uint64) * groups[f]);
-		at += sizeof(uint64) * groups[f];
+		scan->group_rows[f] = palloc_array(uint64_t, Max(groups[f], 1));
+		memcpy(scan->group_rows[f], at, sizeof(uint64_t) * groups[f]);
+		at += sizeof(uint64_t) * groups[f];
 	}
 	for (int f = 0; f < nfiles; f++)
 	{

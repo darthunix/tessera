@@ -40,7 +40,7 @@ copy_portion_make(TupleDesc desc)
 
 	p->ncolumns = n;
 	p->rows_cap = (uint32) Max(1, Min((size_t) PORTION_ROWS,
-									  PORTION_BYTES / (sizeof(uint64) * Max(n, 1))));
+									  PORTION_BYTES / (sizeof(uint64_t) * Max(n, 1))));
 	p->names = palloc_array(char *, Max(n, 1));
 	p->columns = palloc0_array(PortionColumn, Max(n, 1));
 	p->given = palloc0_array(TessParquetPortionColumn, Max(n, 1));
@@ -58,11 +58,11 @@ copy_portion_make(TupleDesc desc)
 
 		p->names[c] = pstrdup(NameStr(attr->attname));
 		col->bytes = copy_column_bytes(base);
-		col->nulls = palloc0_array(uint64, (p->rows_cap + 63) / 64);
+		col->nulls = palloc0_array(uint64_t, (p->rows_cap + 63) / 64);
 		if (col->bytes)
 			col->offsets = palloc0_array(uint32, p->rows_cap + 1);
 		else
-			col->values = palloc_array(uint64, p->rows_cap);
+			col->values = palloc_array(uint64_t, p->rows_cap);
 	}
 	return p;
 }
@@ -100,7 +100,7 @@ copy_portion_full(CopyPortion *p, TupleTableSlot *slot)
 {
 	MemoryContext old;
 
-	p->row_bytes = sizeof(uint64) * p->ncolumns;
+	p->row_bytes = sizeof(uint64_t) * p->ncolumns;
 	slot_getallattrs(slot);
 	MemoryContextReset(p->row_context);
 	old = MemoryContextSwitchTo(p->row_context);
@@ -132,7 +132,7 @@ copy_portion_add(CopyPortion *p, TupleTableSlot *slot)
 		if (slot->tts_isnull[c])
 			col->nulls[row / 64] |= UINT64CONST(1) << (row % 64);
 		if (!col->bytes)
-			col->values[row] = slot->tts_isnull[c] ? 0 : (uint64) slot->tts_values[c];
+			col->values[row] = slot->tts_isnull[c] ? 0 : (uint64_t) slot->tts_values[c];
 		else
 		{
 			if (!slot->tts_isnull[c])
@@ -193,7 +193,7 @@ copy_portion_reset(CopyPortion *p)
 	{
 		PortionColumn *col = &p->columns[c];
 
-		memset(col->nulls, 0, sizeof(uint64) * ((p->rows_cap + 63) / 64));
+		memset(col->nulls, 0, sizeof(uint64_t) * ((p->rows_cap + 63) / 64));
 		if (col->bytes)
 		{
 			col->offsets[0] = 0;

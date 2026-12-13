@@ -198,7 +198,7 @@ parquet_planned_list(void *fdw_private)
 		paths = lappend(paths, makeString(path));
 	}
 	return list_make4(patterns, planned->attnums, paths,
-					  makeString(psprintf(UINT64_FORMAT, planned->found.groups)));
+					  makeString(psprintf("%llu", (unsigned long long) planned->found.groups)));
 }
 
 /*

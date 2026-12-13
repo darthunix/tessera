@@ -56,19 +56,19 @@ typedef struct WriteState
 	int			fd;				/* the temporary file */
 	bool		opened;			/* fd opened by this worker */
 	const char *path;
-	uint64		device;
-	uint64		inode;
+	uint64_t	device;
+	uint64_t	inode;
 	bool		input_done;		/* the input returned its last row */
 	bool		done;			/* and the last group was closed */
 	bool		pause;			/* the backend returns a NULL tuple next */
 	size_t		closed;			/* the fragments the last call closed */
 	size_t		fragment;		/* the one being sent */
 	bool		placed;			/* its body written at base */
-	uint64		base;
-	uint64		tail_len;
-	uint64		at;				/* its tail's next byte to send */
+	uint64_t	base;
+	uint64_t	tail_len;
+	uint64_t	at;				/* its tail's next byte to send */
 	bytea	   *piece;			/* a piece of a tail, as a value */
-	uint64		groups;			/* the groups this participant wrote */
+	uint64_t	groups;			/* the groups this participant wrote */
 } WriteState;
 
 static Node *create_state(CustomScan *cscan);
@@ -205,8 +205,8 @@ write_begin(CustomScanState *node, EState *estate, int eflags)
 
 /* Hands the backend's node the temporary file, which it writes too. */
 void
-parquet_write_attach(PlanState *planstate, int fd, const char *path, uint64 device,
-					 uint64 inode)
+parquet_write_attach(PlanState *planstate, int fd, const char *path, uint64_t device,
+					 uint64_t inode)
 {
 	WriteState *state = (WriteState *) planstate;
 
@@ -217,7 +217,7 @@ parquet_write_attach(PlanState *planstate, int fd, const char *path, uint64 devi
 }
 
 /* The groups the node in this process wrote. */
-uint64
+uint64_t
 parquet_write_groups(PlanState *planstate)
 {
 	return ((WriteState *) planstate)->groups;
@@ -254,8 +254,8 @@ write_initialize_dsm(CustomScanState *node, ParallelContext *pcxt, void *coordin
 static bool
 same_file(const WriteState *state, const struct stat *st)
 {
-	return S_ISREG(st->st_mode) && (uint64) st->st_dev == state->device &&
-		(uint64) st->st_ino == state->inode;
+	return S_ISREG(st->st_mode) && (uint64_t) st->st_dev == state->device &&
+		(uint64_t) st->st_ino == state->inode;
 }
 
 pg_noreturn static void
@@ -331,8 +331,8 @@ static void
 place_body(WriteState *state)
 {
 	const uint8 *body;
-	uint64		body_len;
-	uint64		left;
+	uint64_t	body_len;
+	uint64_t	left;
 	TessParquetStatus status;
 
 	if (!tess_parquet_fragment_body(state->writer, state->fragment, &body, &body_len,
@@ -342,7 +342,7 @@ place_body(WriteState *state)
 	left = body_len;
 	while (left > 0)
 	{
-		size_t		chunk = (size_t) Min(left, (uint64) WRITE_CHUNK);
+		size_t		chunk = (size_t) Min(left, (uint64_t) WRITE_CHUNK);
 		ssize_t		done;
 
 		tess_loop_turn("parquet copy body");
@@ -361,7 +361,7 @@ place_body(WriteState *state)
 					 errmsg("could not write file \"%s\": %m", state->path)));
 		}
 		body += done;
-		left -= (uint64) done;
+		left -= (uint64_t) done;
 	}
 	state->placed = true;
 	state->at = 0;
