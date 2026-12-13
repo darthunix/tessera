@@ -158,11 +158,11 @@ and `w` everywhere.
 - `TessHashJoin` takes the hash joins: inner, left, right, full, semi,
   anti and right anti, and on Greengage the semi join done as an inner
   join under a `Unique` by a row's id, which stays the core's, and the
-  join it plans for `NOT IN` of one column that cannot be NULL; `NOT IN`
-  of a column that can be NULL, or of several columns, stays the core's
-  there. A join without a hash-joinable equality clause stays a core
-  nested loop or merge join, as does any join with `enable_hashjoin`
-  off.
+  join it plans for `NOT IN` of one column; `NOT IN` of several columns
+  stays the core's there, as does one of a column that can be NULL whose
+  inner side the core did not send whole to every segment. A join
+  without a hash-joinable equality clause stays a core nested loop or
+  merge join, as does any join with `enable_hashjoin` off.
 - **Right semi joins**, which the core chooses when hashing a semi
   join's outer side is cheaper (`join_planner.c`); the suite's table
   gives no such plan.

@@ -32,7 +32,7 @@ PostgreSQL master is compared before and after.
   family builds. Check: the Greengage suites; the plans of TPC-H's 22
   queries on the cluster with `cargo tpch`, before and after, only Q16's
   changed; the object code for PostgreSQL unchanged; the spec check.
-- [ ] 1.2 The same where the comparison is wrapped, because the column
+- [x] 1.2 The same where the comparison is wrapped, because the column
   can be NULL: the planner takes it where each segment sees the whole
   inner side. Tests: a NULL inner value on one segment only, after a
   spill and in a batch of NULLs alone; outer NULLs against an empty and

@@ -89,13 +89,42 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
--- NOT IN, which the core computes.
+-- NOT IN of a column that can be NULL, whose comparison the core wraps
+-- for NULLs and whose inner side it sends to every segment: the node
+-- applies the core's rules on each. jo's rows with a NULL a are left
+-- out, as the inner side has rows; an empty inner side leaves them in;
+-- a NULL among the inner rows leaves no row: on every segment, from one
+-- segment only, and in batches of NULLs alone.
 \set q 'SELECT count(*), sum(hashtext(o.k::text)::bigint) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL)'
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE k < 0)');
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji)');
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL OR k = 89)');
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM ji WHERE a IS NULL)');
+-- An inner side that every segment holds whole needs no Motion.
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE o.a NOT IN (SELECT a FROM jrep)');
+-- Where the core moved the inner side by a constant of the key's class
+-- instead, nothing tells the node that a segment sees the whole side,
+-- and the join stays the core's.
+\set q 'SELECT count(*), sum(o.k) FROM jo o WHERE o.k = 5 AND o.a NOT IN (SELECT a FROM ji i WHERE i.k = 5)'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows(:'q');
+-- Read again in a correlated subquery, whose join keeps its table over
+-- the scans: without an inner NULL, and with one, where every scan
+-- returns no row. The core's join returns rows there from its second
+-- scan on, so the rows are compared with those of the same query
+-- written without NOT IN, which the core computes.
+SELECT line FROM tess_plan('SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL)) FROM js s') ORDER BY n;
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a NOT IN (SELECT a FROM ji WHERE a IS NOT NULL)) c FROM js s) x;
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a NOT IN (SELECT a FROM ji)) c FROM js s) x;
+SET tessera.enable = off;
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ji i WHERE i.a = o.a)) c FROM js s) x;
+SELECT count(*), sum(c) FROM (SELECT s.a, (SELECT count(*) FROM jo o WHERE o.b = s.b AND o.a IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ji i WHERE i.a = o.a) AND NOT EXISTS (SELECT 1 FROM ji WHERE a IS NULL)) c FROM js s) x;
+SET tessera.enable = on;
 
 -- NOT IN of one column declared NOT NULL, which Greengage plans as a
 -- hash join of its own type: the node runs it as an anti join with the
@@ -119,8 +148,11 @@ SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jn_o o WHERE o.a NOT IN (S
 -- The same past a statement_mem of 3 MB: 600000 rows against a column
 -- of 300000 values, half of them past the outer side's. With no
 -- temporary file allowed, the query fails: it spills.
-CREATE TABLE jn_big (k int NOT NULL, a int NOT NULL, c int NOT NULL) DISTRIBUTED BY (k);
-INSERT INTO jn_big SELECT i, i % 300000, 150000 + i % 300000 FROM generate_series(1, 600000) i;
+CREATE TABLE jn_big (k int NOT NULL, a int NOT NULL, c int NOT NULL, late int, early int) DISTRIBUTED BY (k);
+INSERT INTO jn_big SELECT i, i % 300000, 150000 + i % 300000,
+	CASE WHEN i > 599990 THEN NULL ELSE 150000 + i % 300000 END,
+	CASE WHEN i % 1000 = 1 THEN NULL ELSE 150000 + i % 300000 END
+FROM generate_series(1, 600000) i;
 ANALYZE jn_big;
 SET statement_mem = '3MB';
 \set q 'SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT c FROM jn_big)'
@@ -132,7 +164,28 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 SET temp_file_limit = 0;
 :q;
 RESET temp_file_limit;
+-- Columns that can be NULL, the inner side sent to every segment and
+-- spilled there: without a NULL; with NULLs in its last rows, which
+-- come after the spill began; with NULLs from its first rows on, where
+-- the join ends while the Motion below still sends. With no temporary
+-- file allowed, the first two fail, as they spill, and the third ends
+-- before it would.
+\set q 'SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT late FROM jn_big WHERE late IS NOT NULL)'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET temp_file_limit = 0;
+:q;
+SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT late FROM jn_big);
+SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT early FROM jn_big);
+RESET temp_file_limit;
+SELECT tess_same_rows('SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT late FROM jn_big)');
+SELECT tess_same_rows('SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT early FROM jn_big)');
+SELECT tess_same_rows('SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT c FROM jn_big)');
 RESET statement_mem;
+-- NOT IN, which the core computes.
 -- Two columns at once, declared NOT NULL and not: the core's join, whose
 -- rules look at all the keys of a row.
 SELECT line FROM tess_plan('SELECT count(*), sum(o.k) FROM jn_o o WHERE (o.a, o.b) NOT IN (SELECT a, b FROM jn_i)') ORDER BY n;
