@@ -5565,6 +5565,35 @@ becomes an entry, joins one, or is dropped.
   answer right there by the stages it builds where the core kept only
   its one-stage grouping, at the price of rows that differ from the
   core's.
+- **Greengage's `NOT IN` over a column its filter lets be NULL**
+  (the change greengage-core-shapes, 2026-12-13). In
+  `SELECT k FROM o WHERE k NOT IN (SELECT k FROM i WHERE k IS NULL OR
+  k > 0)`, both tables distributed by `k` and `i` holding a NULL,
+  Greengage 7 at the commit CI builds returns 22 rows where SQL
+  returns none. Its test of whether the inner column can be NULL
+  (`cdb_find_nonnullable_vars_walker`, `cdbsubselect.c`) walks the
+  children of each argument of `OR`, not the argument itself, so `k IS
+  NULL` counts as a proof that `k` is not NULL. The comparison then
+  stays unwrapped, the join runs on each segment by `k`, and only the
+  segment that holds the NULL sees it. `TessHashJoin` takes the
+  unwrapped comparison with the core's rules on each segment, so the
+  rows are the core's with Tessera on and off. Suggested: report it to
+  Greengage; Tessera could ask for the whole inner side on a segment
+  only where the column is declared `NOT NULL`, at the price of
+  colocated joins whose column the core proved by a filter.
+- **Greengage's `FILTER` of a `DISTINCT` aggregate after the
+  duplicates are dropped** (the change greengage-core-shapes,
+  2026-12-13). For one `DISTINCT` argument the core drops the
+  duplicates by the keys and the argument first, and its top stage
+  applies the `FILTER` to the row it kept of each value. Values equal
+  under the grouping but not under the filter then count wrong: in
+  `SELECT g, count(DISTINCT n) FILTER (WHERE scale(n) = 2) FROM t GROUP
+  BY g` over `1.0` and `1.00` of one group Greengage 7 returns 0 where
+  SQL returns 1. Tessera's stages read the same rows, so the answers
+  are the core's with Tessera on and off, under `HAVING` too.
+  Suggested: report it to Greengage; Tessera could leave to the core a
+  `FILTER` that reads more than the argument's equality shows, such as
+  a numeric's scale or a text under another collation.
 
 ## Decided against
 
