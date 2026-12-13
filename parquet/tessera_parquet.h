@@ -120,7 +120,7 @@ extern ParquetColumn parquet_column(Oid relid, int attnum);
 
 /* files.c */
 extern List *parquet_expand(List *patterns);
-extern List *parquet_scan_paths(List *items, bool segments);
+extern List *parquet_scan_paths(Oid relid, List *items, bool segments);
 extern ParquetFileEntry *parquet_open_file(char *path, const TessParquetIdentity *expected);
 extern TessParquetColumn *parquet_map_column(ParquetFileEntry *entry,
 											 const ParquetColumn *column);
@@ -162,6 +162,9 @@ extern ParquetScan *parquet_scan_begin(Oid relid, List *patterns, List *attnums,
 									  bool segments);
 extern void parquet_scan_rescan(ParquetScan *scan);
 extern void parquet_scan_end(ParquetScan *scan);
+#if TESS_MPP
+pg_noreturn extern void parquet_scan_elsewhere(void);
+#endif
 extern bool parquet_scan_next_group(ParquetScan *scan);
 extern uint64_t parquet_scan_group_rows(const ParquetScan *scan);
 extern void parquet_scan_check_rows(const ParquetScan *scan, uint64_t rows);

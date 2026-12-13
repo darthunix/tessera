@@ -204,6 +204,17 @@ begins. The coordinator initializes the nodes of every slice of a
 plan, and begins no scan of such a table. `EXPLAIN` shows the items,
 `Parquet Paths`.
 
+A scan begins only where its table is read: a table of every segment
+on a segment, a table of the coordinator on the coordinator. The core
+can place a scan elsewhere: its plan of a copy on every segment runs
+the whole query there, a coordinator table too. Such a scan raises
+`0A000`, rather than read the coordinator's files on every segment, or
+on none. A segment past the server's `num_segments`, which the core
+gives no part of the table, reads no file: the core still runs the
+plan there. A backend in utility mode, alone with its own number, `-1`
+on the coordinator, reads the files of that number, as the core's
+`COPY` there names its file.
+
 `ANALYZE` on the coordinator hands the sampling to the core's
 `gp_acquire_sample_rows_func`, which runs the module's sampler on each
 segment over its own files and merges the samples and the counts, as
@@ -297,6 +308,10 @@ Refused:
   processes. It becomes an entry of the roadmap.
 - **Fragments written in parallel and merged**: the segments already
   write in parallel, each its own file.
+- **Reading a table of the coordinator on every segment**, as the
+  core's plan of a copy asks: each segment would read the whole table,
+  and a file named `-1` or a host without it would answer differently
+  on each.
 - **A copy of a query that changes rows**, its rows written on the
   coordinator as the core does: one file numbered `-1` would be the
   only file of a set named for the segments.

@@ -63,10 +63,12 @@ static void scan_contexts(ParquetScan *scan);
 
 /*
  * The scan of the files of `patterns` of the table `relid`, the columns
- * `attnums` mapped to each; or NULL, in the Greenplum family, for a table
- * read on every segment in a process of no segment: the coordinator
- * initializes the nodes of every slice of a plan, and runs none that
- * reads such a table.
+ * `attnums` mapped to each; or NULL, in the Greenplum family, in a
+ * process that does not read the table: the coordinator, which
+ * initializes the nodes of every slice of a dispatched plan, for a table
+ * read on every segment, and a segment for a table read on the
+ * coordinator. A backend in utility mode reads either table as its own,
+ * with its own number.
  */
 ParquetScan *
 parquet_scan_begin(Oid relid, List *patterns, List *attnums, bool segments)
@@ -75,13 +77,13 @@ parquet_scan_begin(Oid relid, List *patterns, List *attnums, bool segments)
 	int			i = 0;
 
 #if TESS_MPP
-	if (segments && GpIdentity.segindex < 0)
+	if (segments ? Gp_role == GP_ROLE_DISPATCH : Gp_role == GP_ROLE_EXECUTE)
 		return NULL;
 #endif
 	scan = palloc0_object(ParquetScan);
 
 	scan->relid = relid;
-	scan->paths = parquet_scan_paths(patterns, segments);
+	scan->paths = parquet_scan_paths(relid, patterns, segments);
 	scan->identities = palloc0_array(TessParquetIdentity, Max(list_length(scan->paths), 1));
 	scan->groups = palloc0_array(size_t, Max(list_length(scan->paths), 1));
 	scan->group_rows = palloc0_array(uint64_t *, Max(list_length(scan->paths), 1));
@@ -95,6 +97,26 @@ parquet_scan_begin(Oid relid, List *patterns, List *attnums, bool segments)
 	scan_contexts(scan);
 	return scan;
 }
+
+#if TESS_MPP
+/*
+ * Refuses rows of a scan that parquet_scan_begin left NULL: a plan the
+ * core places by force, as that of a copy on every segment, can run on a
+ * segment the scan of a table read on the coordinator.
+ */
+void
+parquet_scan_elsewhere(void)
+{
+	if (Gp_role == GP_ROLE_EXECUTE)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("a Parquet table read on the coordinator cannot be read on a segment"),
+				 errhint("Copy a query over such a table without on_segment.")));
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("a Parquet table read on every segment cannot be read on the coordinator")));
+}
+#endif
 
 /* The scan's contexts and the first group of each file, its state reset. */
 static void
