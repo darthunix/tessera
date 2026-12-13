@@ -213,6 +213,10 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 	MemoryContextSwitchTo(work);
 	items = parquet_table_files(RelationGetRelid(rel), &segments);
 	scan = parquet_scan_begin(RelationGetRelid(rel), items, columns_of(rel), segments);
+#if TESS_MPP
+	if (scan == NULL)
+		parquet_scan_elsewhere();
+#endif
 	/* Zeroed: the reader writes into initialized words alone. */
 	columns = palloc0_array(SampleColumn, Max(scan->ncolumns, 1));
 	for (int f = 0; f < list_length(scan->paths); f++)
@@ -327,7 +331,7 @@ parquet_analyze(Relation relation, AcquireSampleRowsFunc *func, BlockNumber *tot
 		return true;
 	}
 #endif
-	paths = parquet_scan_paths(items, segments);
+	paths = parquet_scan_paths(RelationGetRelid(relation), items, segments);
 	(void) parquet_check_files(paths, RelationGetRelid(relation), NIL, NULL, NULL, NULL, &found);
 	*func = sample_rows;
 	*totalpages = (BlockNumber) Min(ceil(found.file_bytes / BLCKSZ), (double) MaxBlockNumber);

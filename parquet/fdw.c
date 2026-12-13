@@ -357,6 +357,10 @@ explain(ForeignScanState *node, ExplainState *es)
 static TupleTableSlot *
 iterate(ForeignScanState *node)
 {
+#if TESS_MPP
+	if (unlikely(node->fdw_state == NULL))
+		parquet_scan_elsewhere();
+#endif
 	return parquet_scan_next(node->fdw_state, node->ss.ss_ScanTupleSlot);
 }
 

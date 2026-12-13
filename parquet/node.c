@@ -1345,6 +1345,10 @@ next_batch(ParquetNode *node)
 	int			n = 0;
 	uint64_t	window = 0;
 
+#if TESS_MPP
+	if (unlikely(scan == NULL))
+		parquet_scan_elsewhere();
+#endif
 	if (node->exhausted)
 		return NULL;
 	if (!node->values_ready && node->nclauses > 0)

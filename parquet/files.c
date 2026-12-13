@@ -18,6 +18,7 @@
 #include "utils/memutils.h"
 
 #if TESS_MPP
+#include "catalog/gp_distribution_policy.h"
 #include "cdb/cdbvars.h"
 #endif
 
@@ -117,18 +118,22 @@ parquet_segment_path(const char *item)
 #endif
 
 /*
- * The files a scan reads of a table's `items`: of a table read on every
- * segment, each item one path, this segment's, a path of no file
- * refused, 58P01; else the patterns expanded.
+ * The files a scan reads of the table `relid`'s `items`: of a table read
+ * on every segment, each item one path, this segment's, a path of no
+ * file refused, 58P01, and none on a segment past the table's segments,
+ * which a plan placed on every segment can reach; else the patterns
+ * expanded.
  */
 List *
-parquet_scan_paths(List *items, bool segments)
+parquet_scan_paths(Oid relid, List *items, bool segments)
 {
 #if TESS_MPP
 	if (segments)
 	{
 		List	   *paths = NIL;
 
+		if (GpIdentity.segindex >= GpPolicyFetch(relid)->numsegments)
+			return NIL;
 		foreach_ptr(char, item, items)
 		{
 			char	   *path = parquet_segment_path(item);

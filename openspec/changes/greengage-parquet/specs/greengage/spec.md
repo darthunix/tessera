@@ -52,7 +52,10 @@ that breaks these rules SHALL be refused when a query is planned,
 `22023`, and a relative one when it is set. The coordinator SHALL open
 no file of such a table: each segment SHALL open its files when its
 scan begins, and a file missing there SHALL raise `58P01`, which
-reaches the client with the segment that raised it. `EXPLAIN` SHALL
+reaches the client with the segment that raised it. A segment past the
+server's `num_segments` SHALL read none of the table's files. A backend
+in utility mode SHALL read the files of its own number, `-1` on the
+coordinator, as the core's `COPY` names its file there. `EXPLAIN` SHALL
 show the items as the table holds them, `Parquet Paths`, in place of
 the counts of files and groups of rows planned.
 
@@ -77,12 +80,24 @@ the counts of files and groups of rows planned.
 
 #### Scenario: A segment without its file
 - **WHEN** a table with `mpp_execute 'all segments'` is read and one
-  segment lacks the file of an item
-- **THEN** the query raises `58P01` from that segment, which names the
-  path
+  segment lacks the file of an item, and a table of a server whose
+  `num_segments` leaves that segment out is read and analyzed
+- **THEN** the first query raises `58P01` from that segment, which
+  names the path; the second table returns the rows of the other
+  segments' files
 - **Verified by:**
   `test/greengage/input/parquet.source::spec: greengage/A segment
   without its file`
+
+#### Scenario: A backend in utility mode
+- **WHEN** a backend in utility mode on the coordinator copies a query
+  with `on_segment`, and reads a table with `mpp_execute 'all
+  segments'` over the same path
+- **THEN** the copy writes the file numbered `-1` and counts its rows,
+  and the table returns them
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/A backend in
+  utility mode`
 
 ### Requirement: Estimates and ANALYZE of a table on every segment
 `ANALYZE` of a table whose `mpp_execute` is `all segments` SHALL sample
@@ -118,7 +133,8 @@ without `<SEGID>`. A relative path SHALL be refused as the core's
 `COPY` refuses it, `42602`. A query that changes rows, or whose `WITH`
 query does, SHALL be refused, `0A000`: the core's planner gathers the
 rows of a change to the coordinator and counts a `WITH` query's change
-apart.
+apart. A plan that reads on a segment a table read on the coordinator,
+which the core's plan of such a copy does, SHALL be refused, `0A000`.
 The rights to write files SHALL be checked on the coordinator, and
 each segment SHALL check its own path, as the capability
 `parquet-copy` says for a path. Each segment SHALL replace its file
@@ -158,9 +174,10 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
   `test/greengage/input/parquet.source::spec: greengage/Paths refused`
 
 #### Scenario: Statements refused
-- **WHEN** a query that deletes rows and a query whose `WITH` query
-  updates rows are copied with `on_segment`
-- **THEN** both raise `0A000` and change no row
+- **WHEN** a query that deletes rows, a query whose `WITH` query
+  updates rows and a query over a table read on the coordinator are
+  copied with `on_segment`
+- **THEN** each raises `0A000`, and no row changes
 - **Verified by:**
   `test/greengage/input/parquet.source::spec: greengage/Statements
   refused`

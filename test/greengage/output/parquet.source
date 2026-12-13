@@ -263,15 +263,36 @@ ERROR:  a path of a Parquet file of every segment holds <SEG_DATA_DIR> past its 
 22023
 -- spec: greengage/A segment without its file
 -- The second item's file written for the first two segments alone: the
--- third raises 58P01, which names it.
+-- third raises 58P01, which names it; a table of a server of two
+-- segments reads those two files, and its ANALYZE counts their rows.
 COPY (SELECT * FROM pq_source WHERE gp_segment_id = 0) TO '@abs_builddir@/results/parquet_pair_0.parquet' (FORMAT parquet);
 COPY (SELECT * FROM pq_source WHERE gp_segment_id = 1) TO '@abs_builddir@/results/parquet_pair_1.parquet' (FORMAT parquet);
 CREATE FOREIGN TABLE pq_pair (id int) SERVER pq
 OPTIONS (files '@abs_builddir@/results/parquet_part_<SEGID>.parquet, @abs_builddir@/results/parquet_pair_<SEGID>.parquet', mpp_execute 'all segments');
 SELECT count(*) FROM pq_pair;
-ERROR:  Parquet file "@abs_builddir@/results/parquet_pair_2.parquet" does not exist  (seg2 slice1 127.0.0.1:7404 pid=49917)
+ERROR:  Parquet file "@abs_builddir@/results/parquet_pair_2.parquet" does not exist  (seg2 slice1 127.0.0.1:7404 pid=59718)
 \echo :SQLSTATE
 58P01
+CREATE SERVER pq_two FOREIGN DATA WRAPPER tessera_parquet OPTIONS (num_segments '2');
+CREATE FOREIGN TABLE pq_two_segments (id int, name text, amount float8, day date, flag bool) SERVER pq_two
+OPTIONS (files '@abs_builddir@/results/parquet_pair_<SEGID>.parquet', mpp_execute 'all segments');
+SELECT count(*) FROM ((SELECT * FROM pq_two_segments
+	EXCEPT ALL SELECT * FROM pq_source WHERE gp_segment_id IN (0, 1))
+	UNION ALL (SELECT * FROM pq_source WHERE gp_segment_id IN (0, 1)
+	EXCEPT ALL SELECT * FROM pq_two_segments)) differ;
+ count 
+-------
+     0
+(1 row)
+
+ANALYZE pq_two_segments;
+SELECT reltuples = (SELECT count(*) FROM pq_source WHERE gp_segment_id IN (0, 1)) AS analyzed
+FROM pg_class WHERE relname = 'pq_two_segments';
+ analyzed 
+----------
+ t
+(1 row)
+
 -- spec: greengage/Rows after ANALYZE
 -- The rows the plan counts before ANALYZE are the core's guess; after it,
 -- those of every segment's files, with the columns' statistics.
@@ -480,7 +501,7 @@ HINT:  A path names one file of each segment, whole.
 22023
 COPY (SELECT 1) TO PROGRAM 'mkdir -p @abs_builddir@/results/parquet_dir_1.parquet';
 COPY pq_source TO '@abs_builddir@/results/parquet_dir_<SEGID>.parquet' (FORMAT parquet, on_segment);
-ERROR:  "@abs_builddir@/results/parquet_dir_1.parquet" is a directory  (seg1 127.0.0.1:7403 pid=49916)
+ERROR:  "@abs_builddir@/results/parquet_dir_1.parquet" is a directory  (seg1 127.0.0.1:7403 pid=59717)
 \echo :SQLSTATE
 42809
 SELECT (pg_stat_file('@abs_builddir@/results/parquet_dir_1.parquet')).isdir;
@@ -490,8 +511,8 @@ SELECT (pg_stat_file('@abs_builddir@/results/parquet_dir_1.parquet')).isdir;
 (1 row)
 
 -- spec: greengage/Statements refused
--- On every segment, a query that changes rows and one whose WITH query
--- does, refused, 0A000.
+-- On every segment, a query that changes rows, one whose WITH query does,
+-- and a query over a table read on the coordinator, refused, 0A000.
 COPY (DELETE FROM pq_source WHERE id = 7 RETURNING id)
 TO '@abs_builddir@/results/parquet_delete_<SEGID>.parquet' (FORMAT parquet, on_segment);
 ERROR:  COPY with on_segment and FORMAT parquet is not supported for a query that changes rows
@@ -502,6 +523,11 @@ COPY (WITH changed AS (UPDATE pq_source SET flag = flag WHERE id = 7 RETURNING i
 TO '@abs_builddir@/results/parquet_with_<SEGID>.parquet' (FORMAT parquet, on_segment);
 ERROR:  COPY with on_segment and FORMAT parquet is not supported for a query that changes rows
 HINT:  Copy the rows it returns to one file, without on_segment.
+\echo :SQLSTATE
+0A000
+COPY (SELECT id FROM pq_table) TO '@abs_builddir@/results/parquet_coordinator_<SEGID>.parquet' (FORMAT parquet, on_segment);
+ERROR:  a Parquet table read on the coordinator cannot be read on a segment  (seg2 127.0.0.1:7404 pid=59718)
+HINT:  Copy a query over such a table without on_segment.
 \echo :SQLSTATE
 0A000
 SELECT count(*) FROM pq_source WHERE id = 7;
@@ -545,7 +571,7 @@ COPY (SELECT id, day FROM pq_source WHERE id <= 100)
 TO '@abs_builddir@/results/parquet_late_<SEGID>.parquet' (FORMAT parquet, on_segment);
 COPY (SELECT id, CASE WHEN id = 5000 THEN date 'infinity' ELSE day END AS day FROM pq_source)
 TO '@abs_builddir@/results/parquet_late_<SEGID>.parquet' (FORMAT parquet, on_segment);
-ERROR:  column "day": date out of range  (seg1 127.0.0.1:7403 pid=49916)
+ERROR:  column "day": date out of range  (seg1 127.0.0.1:7403 pid=59717)
 DETAIL:  The value is in row 1686 of the rows written.
 \echo :SQLSTATE
 22008
@@ -555,12 +581,40 @@ SELECT * FROM pq_late_files();
            3 | t           |               0
 (1 row)
 
+-- spec: greengage/A backend in utility mode
+-- In utility mode the coordinator copies and reads as a segment numbered
+-- -1: its own files.
+CREATE FOREIGN TABLE pq_utility (one int)
+SERVER pq OPTIONS (files '@abs_builddir@/results/parquet_utility_<SEGID>.parquet', mpp_execute 'all segments');
+\c -reuse-previous=on "options=-cgp_role=utility"
+COPY (SELECT 1 AS one) TO '@abs_builddir@/results/parquet_utility_<SEGID>.parquet' (FORMAT parquet, on_segment);
+SELECT :ROW_COUNT AS utility_rows;
+ utility_rows 
+--------------
+            1
+(1 row)
+
+SELECT * FROM pq_utility;
+ one 
+-----
+   1
+(1 row)
+
+\c -reuse-previous=on "options="
+SET optimizer = off;
+SELECT (pg_stat_file('@abs_builddir@/results/parquet_utility_-1.parquet', true)).size > 0 AS coordinator_file;
+ coordinator_file 
+------------------
+ t
+(1 row)
+
 DROP FUNCTION pq_plan_rows(text);
 DROP FUNCTION pq_against_csv(text, text);
 DROP FUNCTION pq_late_files();
-DROP SERVER pq, pq_any_server CASCADE;
-NOTICE:  drop cascades to 12 other objects
-DETAIL:  drop cascades to foreign table pq_any_by_server
+DROP SERVER pq, pq_any_server, pq_two CASCADE;
+NOTICE:  drop cascades to 14 other objects
+DETAIL:  drop cascades to foreign table pq_two_segments
+drop cascades to foreign table pq_any_by_server
 drop cascades to foreign table pq_table
 drop cascades to foreign table pq_query
 drop cascades to foreign table pq_any
@@ -572,5 +626,6 @@ drop cascades to foreign table pq_refused
 drop cascades to foreign table pq_pair
 drop cascades to foreign table pq_copied
 drop cascades to foreign table pq_copied_query
+drop cascades to foreign table pq_utility
 DROP TABLE pq_source, pq_replicated;
 DROP EXTENSION tessera_parquet;

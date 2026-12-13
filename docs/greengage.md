@@ -260,7 +260,8 @@ every segment, as the quick start does.
   that takes over a segment reads them only if its host sees the same
   paths. New segments of a grown cluster find no files until the
   table's items name theirs, or the server's `num_segments` keeps the
-  old count.
+  old count: a segment past it reads none. A session in utility mode
+  reads the files of its own number, `-1` on the coordinator.
 - `COPY ... TO` a file with `FORMAT parquet` writes one file on the
   coordinator. A path's `<SEGID>` and `<SEG_DATA_DIR>` stay as they are
   written, as in the core's `COPY` without `ON SEGMENT`. Greengage's
@@ -271,8 +272,10 @@ every segment, as the quick start does.
   segment, and holds no comma and no space at its end, so a table with
   `mpp_execute 'all segments'` reads the files back by the same path;
   the statement counts every segment's rows. A query that changes rows
-  is refused. Here a table of the database, `events_live`, fills the
-  files `events` reads:
+  is refused, and so is a query over a Parquet table read on the
+  coordinator, which the core's plan would read on every segment. Here
+  a table of the database, `events_live`, fills the files `events`
+  reads:
 
   ```sql
   COPY events_live TO '/data/events/part_<SEGID>.parquet'
@@ -355,9 +358,10 @@ with Tessera on and off and names Tessera's nodes in the plan:
   segment's files written on the coordinator, their items refused, a
   segment without its file, and their `ANALYZE`; copies on every
   segment, each segment's file against the core's CSV file of the same
-  statement, a copy that fails on one segment, and the statements and
-  paths refused. Its files go to `results/`, and its SQL comes from
-  `input/parquet.source`, into which pg_regress writes that directory.
+  statement, a copy that fails on one segment, the statements and
+  paths refused, and a session in utility mode. Its files go to
+  `results/`, and its SQL comes from `input/parquet.source`, into which
+  pg_regress writes that directory.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
