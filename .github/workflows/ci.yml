@@ -1138,7 +1138,7 @@ jobs:
       - name: A demo cluster with Tessera preloaded
         run: |
           $GPADMIN make -C /home/gpadmin/gpdb_src/gpAux/gpdemo create-demo-cluster WITH_MIRRORS=false
-          $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+          $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels,tessera_parquet
           # The suites' plans rest on the statistics they make (docs/greengage.md).
           $GPADMIN gpconfig -c autovacuum -v off
           $GPADMIN gpstop -ar
@@ -1276,7 +1276,7 @@ jobs:
       - name: A demo cluster with Tessera preloaded
         run: |
           $GPADMIN make -C /home/gpadmin/gpdb_src/gpAux/gpdemo create-demo-cluster WITH_MIRRORS=false
-          $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+          $GPADMIN gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels,tessera_parquet
           # The suites' plans rest on the statistics they make (docs/greengage.md).
           $GPADMIN gpconfig -c autovacuum -v off
           $GPADMIN gpstop -ar

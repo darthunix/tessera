@@ -24,14 +24,18 @@ other formats are, `0A000`.
   with Tessera on and off
 - **THEN** the copy reports the table's count of rows, and the foreign
   table returns the table's rows
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/A table and a
+  copy on the coordinator`
 
 #### Scenario: Placements and options refused
 - **WHEN** a table with `mpp_execute 'any'` is read, a table on the
   coordinator whose item begins with `<SEG_DATA_DIR>/` is read, and a
   copy with `FORMAT parquet` names `fill_missing_fields`
 - **THEN** the first two raise `22023` and the third `0A000`
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/Placements and
+  options refused`
 
 ### Requirement: A Parquet table on every segment
 A foreign table of the wrapper whose `mpp_execute` is `all segments`

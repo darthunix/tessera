@@ -156,11 +156,29 @@ tessera_parquet_validator(PG_FUNCTION_ARGS)
 	PG_RETURN_VOID();
 }
 
-/* The paths and patterns of the option `files` of the table `relid`. */
+/*
+ * The paths and patterns of the option `files` of the table `relid`. In
+ * the Greenplum family the table is read where its option mpp_execute
+ * says: on the coordinator. `any` would let every segment read the whole
+ * table, 22023, as file_fdw refuses it.
+ * shortcut: `all segments` is refused until the module reads there.
+ */
 List *
 parquet_table_files(Oid relid)
 {
 	ForeignTable *table = GetForeignTable(relid);
+
+#if TESS_MPP
+	if (table->exec_location == FTEXECLOCATION_ANY)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("a Parquet table cannot be read with mpp_execute 'any'"),
+				 errhint("Read it on the coordinator.")));
+	if (table->exec_location == FTEXECLOCATION_ALL_SEGMENTS)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("a Parquet table cannot be read with mpp_execute 'all segments' yet")));
+#endif
 
 	foreach_node(DefElem, def, table->options)
 	{
