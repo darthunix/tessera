@@ -2869,6 +2869,9 @@ dedup_stage(const AggPath *agg, List **keys)
 		unique = list_append_unique(unique, key);
 	if (unique == NIL || list_length(unique) > TESS_TABLE_MAX_KEYS)
 		return false;
+	/* A key the argument repeats under a relabeling: the family's flat target list keeps one. */
+	if (list_length(add_to_flat_tlist(NIL, unique)) != list_length(unique))
+		return false;
 	/* Every column of the target a key, a column of a FILTER among them not one. */
 	foreach_ptr(Expr, expr, agg->path.pathtarget->exprs)
 	{
