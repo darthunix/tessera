@@ -36,13 +36,13 @@ typedef struct ParquetFileEntry
 	TessParquetFile *file;
 	TessParquetIdentity identity;
 	size_t		groups;
-	uint64		rows;
+	uint64_t	rows;
 } ParquetFileEntry;
 
 /* What planning finds of a table's files, beside their rows. */
 typedef struct ParquetFound
 {
-	uint64		groups;			/* the groups of rows */
+	uint64_t	groups;			/* the groups of rows */
 	double		file_bytes;		/* the bytes of the files */
 	double		column_bytes;	/* the bytes of the chunks of the columns read */
 } ParquetFound;
@@ -72,7 +72,7 @@ typedef struct ParquetScan
 	List	   *paths;			/* the files the patterns matched at begin */
 	TessParquetIdentity *identities;	/* what fstat said of each then */
 	size_t	   *groups;			/* of each file, its groups */
-	uint64	  **group_rows;		/* of each file, the rows of each group */
+	uint64_t  **group_rows;		/* of each file, the rows of each group */
 	int			ncolumns;		/* the columns the query reads */
 	ParquetColumn *columns;
 	int			file_index;		/* the file read, -1 before the first */
@@ -85,19 +85,19 @@ typedef struct ParquetScan
 	TessParquetGroup *reading;	/* the groups of the file read, or NULL */
 	bool		aimed;			/* reading aimed at the group read */
 	size_t		group;			/* the group read */
-	uint64	   *first_group;	/* of each file, its first group in the list */
+	uint64_t   *first_group;	/* of each file, its first group in the list */
 	struct ParquetShared *shared;	/* a parallel scan's list, or NULL */
-	uint64	   *selection;		/* the group's rows to read, or NULL for all */
+	uint64_t   *selection;		/* the group's rows to read, or NULL for all */
 	struct TessSharedStats *stats;	/* the participants' counters */
 	/* This participant's, over every rescan, and in the leader the
 	 * workers' of the scans before the last of a rescanned plan. */
 	uint64		own[PARQUET_COUNTERS];
 	bool		private_shared; /* the list in the leader's private memory */
 	bool		group_started;
-	uint64		window_start;	/* the window's first row in its group */
+	uint64_t	window_start;	/* the window's first row in its group */
 	size_t		window_len;
 	size_t		row;			/* the next row of the window */
-	uint64	  **values;			/* of each column, the window's values */
+	uint64_t  **values;			/* of each column, the window's values */
 	bool	  **isnull;			/* of each column, the window's NULL rows */
 } ParquetScan;
 
@@ -112,7 +112,7 @@ extern TessParquetColumn *parquet_map_column(ParquetFileEntry *entry,
 											 const ParquetColumn *column);
 extern double parquet_check_files(List *paths, Oid relid, List *attnums,
 								  TessParquetIdentity *identities, size_t *groups,
-								  uint64 **group_rows, ParquetFound *found);
+								  uint64_t **group_rows, ParquetFound *found);
 
 /* fdw.c */
 struct PlannerInfo;
@@ -147,13 +147,13 @@ extern ParquetScan *parquet_scan_begin(Oid relid, List *patterns, List *attnums)
 extern void parquet_scan_rescan(ParquetScan *scan);
 extern void parquet_scan_end(ParquetScan *scan);
 extern bool parquet_scan_next_group(ParquetScan *scan);
-extern uint64 parquet_scan_group_rows(const ParquetScan *scan);
-extern void parquet_scan_check_rows(const ParquetScan *scan, uint64 rows);
+extern uint64_t parquet_scan_group_rows(const ParquetScan *scan);
+extern void parquet_scan_check_rows(const ParquetScan *scan, uint64_t rows);
 extern TessParquetGroup *parquet_scan_group(ParquetScan *scan);
 extern TessParquetReader *parquet_scan_pass_reader(ParquetScan *scan, int c,
 												   MemoryContext cxt,
-												   uint64 *selection);
-extern void parquet_scan_select(ParquetScan *scan, uint64 *selection);
+												   uint64_t *selection);
+extern void parquet_scan_select(ParquetScan *scan, uint64_t *selection);
 extern Size parquet_scan_estimate(const ParquetScan *scan, int nworkers);
 extern void parquet_scan_share(ParquetScan *scan, void *coordinate,
 							   struct ParallelContext *pcxt, MemoryContext cxt);

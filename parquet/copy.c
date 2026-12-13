@@ -71,9 +71,9 @@ static uint32 temp_counter = 0;
 static bool last_parallel = false;
 static const char *last_reason = NULL;
 static int	last_workers = 0;
-static uint64 last_worker_groups = 0;
-static uint64 last_backend_groups = 0;
-static uint64 last_pieces = 0;
+static uint64_t last_worker_groups = 0;
+static uint64_t last_backend_groups = 0;
+static uint64_t last_pieces = 0;
 
 /*
  * The writer of a statement and its temporary file, in TopMemoryContext,
@@ -107,7 +107,7 @@ typedef struct CopyReceiver
 {
 	DestReceiver pub;
 	CopyPortion *portion;
-	uint64		processed;		/* the rows given to the writer */
+	uint64_t	processed;		/* the rows given to the writer */
 	CopyFile   *file;
 	int			fd;
 } CopyReceiver;
@@ -332,7 +332,7 @@ release_copy_file(Datum resource)
  */
 void
 copy_raise_writer(const TessParquetStatus *status, int32 column, const char *const *names,
-				  TupleDesc desc, bool name_row, uint64 first_row)
+				  TupleDesc desc, bool name_row, uint64_t first_row)
 {
 	const char *s = status->sqlstate;
 	int			code = MAKE_SQLSTATE(s[0], s[1], s[2], s[3], s[4]);
@@ -352,7 +352,7 @@ copy_raise_writer(const TessParquetStatus *status, int32 column, const char *con
 			 errhint("Copy a query that casts the column to a type a Parquet file holds.") : 0,
 			 name_row && status->row >= 0 ?
 			 errdetail("The value is in row %llu of the rows written.",
-					   (unsigned long long) (first_row + (uint64) status->row + 1)) : 0));
+					   (unsigned long long) (first_row + (uint64_t) status->row + 1)) : 0));
 	pg_unreachable();
 }
 
@@ -640,7 +640,7 @@ analyze_query(ParseState *pstate, RawStmt *raw)
  * target checked, the temporary file created, the rows written, the file
  * published.
  */
-static uint64
+static uint64_t
 run_into_file(PlannedStmt *plan, const char *source, const char *target,
 			  const CopyOptions *options)
 {
@@ -652,7 +652,7 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 	TessParquetStatus status;
 	bool		exists;
 	mode_t		mode = 0;
-	uint64		processed;
+	uint64_t	processed;
 
 	PushCopiedSnapshot(GetActiveSnapshot());
 	UpdateActiveSnapshotCommandId();
@@ -807,7 +807,7 @@ largest_id(Plan *plan)
  * node's shared piece and starts the workers. The merger takes the tails as
  * they come and writes the footer once every participant is done.
  */
-static uint64
+static uint64_t
 run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
 				const CopyOptions *options)
 {
@@ -858,7 +858,7 @@ run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
 				(errcode_for_file_access(),
 				 errmsg("could not stat file \"%s\": %m", file->temp)));
 	node = outerPlanState(desc->planstate);
-	parquet_write_attach(node, fd, file->temp, (uint64) st.st_dev, (uint64) st.st_ino);
+	parquet_write_attach(node, fd, file->temp, (uint64_t) st.st_dev, (uint64_t) st.st_ino);
 
 	ExecutorRun(desc, ForwardScanDirection, 0);
 	last_workers = ((GatherState *) desc->planstate)->nworkers_launched;
@@ -1139,12 +1139,12 @@ plan_copy(Query *query, const char *source, bool table, bool *parallel)
  * descriptions. The suite's test module reads it.
  */
 PGDLLEXPORT void tessera_parquet_last_copy(bool *parallel, const char **reason, int *workers,
-										   uint64 *worker_groups, uint64 *backend_groups,
-										   uint64 *pieces);
+										   uint64_t *worker_groups, uint64_t *backend_groups,
+										   uint64_t *pieces);
 
 void
 tessera_parquet_last_copy(bool *parallel, const char **reason, int *workers,
-						  uint64 *worker_groups, uint64 *backend_groups, uint64 *pieces)
+						  uint64_t *worker_groups, uint64_t *backend_groups, uint64_t *pieces)
 {
 	*parallel = last_parallel;
 	*reason = last_reason;
@@ -1164,7 +1164,7 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 	Oid			relid = InvalidOid;
 	Query	   *query;
 	PlannedStmt *plan;
-	uint64		processed;
+	uint64_t	processed;
 	bool		parallel;
 
 	check_stack_depth();

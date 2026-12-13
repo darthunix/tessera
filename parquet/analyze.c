@@ -24,7 +24,7 @@
  * selected, in their order. */
 typedef struct SampleColumn
 {
-	uint64		values[PARQUET_WINDOW_ROWS];
+	uint64_t	values[PARQUET_WINDOW_ROWS];
 	bool		isnull[PARQUET_WINDOW_ROWS];
 } SampleColumn;
 
@@ -46,8 +46,8 @@ columns_of(Relation rel)
 static int
 compare_positions(const void *a, const void *b, void *arg)
 {
-	uint64		x = *(const uint64 *) a;
-	uint64		y = *(const uint64 *) b;
+	uint64_t	x = *(const uint64_t *) a;
+	uint64_t	y = *(const uint64_t *) b;
 
 	return x < y ? -1 : x > y;
 }
@@ -57,10 +57,10 @@ compare_positions(const void *a, const void *b, void *arg)
  * each set as likely as another, in ascending order: drawn at random
  * until `k` distinct ones are found, which a few rounds do.
  */
-static uint64 *
-distinct_draws(uint64 total, int k)
+static uint64_t *
+distinct_draws(uint64_t total, int k)
 {
-	uint64	   *positions = palloc_array(uint64, Max(k, 1));
+	uint64_t   *positions = palloc_array(uint64_t, Max(k, 1));
 	int			found = 0;
 
 	while (found < k)
@@ -74,7 +74,7 @@ distinct_draws(uint64 total, int k)
 				tess_loop_turn("draws");
 			positions[i] = pg_prng_uint64_range(&pg_global_prng_state, 0, total - 1);
 		}
-		qsort_interruptible(positions, k, sizeof(uint64), compare_positions, NULL);
+		qsort_interruptible(positions, k, sizeof(uint64_t), compare_positions, NULL);
 		for (int i = 0; i < k; i++)
 		{
 			if (i % 1024 == 0)
@@ -93,22 +93,22 @@ distinct_draws(uint64 total, int k)
  * more than half of the rows, the rows left out drawn and the others
  * taken, so that the draws stay few.
  */
-static uint64 *
-sample_positions(uint64 total, int k)
+static uint64_t *
+sample_positions(uint64_t total, int k)
 {
-	uint64	   *positions;
-	uint64	   *left;
+	uint64_t   *positions;
+	uint64_t   *left;
 	int			out;
 	int			next = 0;
 	int			taken = 0;
 
-	if ((uint64) k <= total / 2)
+	if ((uint64_t) k <= total / 2)
 		return distinct_draws(total, k);
 	/* Fewer than 2k rows: the complement of total - k drawn ones. */
-	out = (int) (total - (uint64) k);
+	out = (int) (total - (uint64_t) k);
 	left = distinct_draws(total, out);
-	positions = palloc_array(uint64, k);
-	for (uint64 r = 0; r < total; r++)
+	positions = palloc_array(uint64_t, k);
+	for (uint64_t r = 0; r < total; r++)
 	{
 		if (r % 1024 == 0)
 			tess_loop_turn("complement");
@@ -127,10 +127,10 @@ sample_positions(uint64 total, int k)
  * `columns`, in their order; returns their count.
  */
 static size_t
-read_window(ParquetScan *scan, uint64 start, size_t len, SampleColumn *columns)
+read_window(ParquetScan *scan, uint64_t start, size_t len, SampleColumn *columns)
 {
 	uint16		places[PARQUET_WINDOW_ROWS];
-	uint64		need[WINDOW_WORDS];
+	uint64_t	need[WINDOW_WORDS];
 	TessParquetRows asked = {0};
 	TessParquetGroup *reading;
 	size_t		count = 0;
@@ -140,7 +140,7 @@ read_window(ParquetScan *scan, uint64 start, size_t len, SampleColumn *columns)
 		return 0;
 	for (size_t p = 0; p < len; p++)
 	{
-		uint64		r = start + p;
+		uint64_t	r = start + p;
 
 		if ((scan->selection[r / 64] >> (r % 64)) & 1)
 			places[count++] = (uint16) p;
@@ -196,9 +196,9 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 	bool	   *nulls = palloc_array(bool, Max(desc->natts, 1));
 	ParquetScan *scan;
 	SampleColumn *columns;
-	uint64		total = 0;
-	uint64		seen = 0;
-	uint64	   *positions = NULL;
+	uint64_t	total = 0;
+	uint64_t	seen = 0;
+	uint64_t   *positions = NULL;
 	int			wanted;
 	int			next = 0;
 	int			taken = 0;
@@ -220,23 +220,23 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 	*totalrows = (double) total;
 	*totaldeadrows = 0;
 	/* Every row where the files hold no more than the sample. */
-	wanted = (int) Min(total, (uint64) targrows);
-	if (total > (uint64) targrows)
+	wanted = (int) Min(total, (uint64_t) targrows);
+	if (total > (uint64_t) targrows)
 		positions = sample_positions(total, targrows);
 	while (taken < wanted && parquet_scan_next_group(scan))
 	{
-		uint64		group = parquet_scan_group_rows(scan);
-		uint64	   *mask;
+		uint64_t	group = parquet_scan_group_rows(scan);
+		uint64_t   *mask;
 		bool		any = false;
 
 		tess_loop_turn("sample groups");
 		parquet_scan_check_rows(scan, group);
 		/* The group read for the rows of the sample alone. */
 		MemoryContextSwitchTo(scan->group_cxt);
-		mask = palloc0_array(uint64, Max((group + 63) / 64, 1));
+		mask = palloc0_array(uint64_t, Max((group + 63) / 64, 1));
 		if (positions == NULL)
 		{
-			for (uint64 r = 0; r < group; r++)
+			for (uint64_t r = 0; r < group; r++)
 			{
 				if (r % 1024 == 0)
 					tess_loop_turn("group bits");
@@ -247,7 +247,7 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 		/* The positions taken in this group, the next ones in order. */
 		for (; positions != NULL && next < targrows && positions[next] < seen + group; next++)
 		{
-			uint64		r = positions[next] - seen;
+			uint64_t	r = positions[next] - seen;
 
 			if (next % 1024 == 0)
 				tess_loop_turn("group marks");
@@ -259,9 +259,9 @@ sample_rows(Relation rel, int elevel, HeapTuple *rows, int targrows, double *tot
 		if (!any)
 			continue;
 		scan->selection = mask;
-		for (uint64 start = 0; start < group && taken < wanted; start += PARQUET_WINDOW_ROWS)
+		for (uint64_t start = 0; start < group && taken < wanted; start += PARQUET_WINDOW_ROWS)
 		{
-			size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS, group - start);
+			size_t		len = (size_t) Min((uint64_t) PARQUET_WINDOW_ROWS, group - start);
 			size_t		count;
 
 			tess_loop_turn("sample windows");

@@ -169,7 +169,7 @@ parquet_map_column(ParquetFileEntry *entry, const ParquetColumn *column)
 double
 parquet_check_files(List *paths, Oid relid, List *attnums,
 					TessParquetIdentity *identities, size_t *groups,
-					uint64 **group_rows, ParquetFound *found)
+					uint64_t **group_rows, ParquetFound *found)
 {
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext one = AllocSetContextCreate(outer, "tessera_parquet file",
@@ -215,7 +215,7 @@ parquet_check_files(List *paths, Oid relid, List *attnums,
 		if (groups != NULL)
 		{
 			int			f = foreach_current_index(path);
-			uint64	   *counts = palloc_array(uint64, Max(entry->groups, 1));
+			uint64_t   *counts = palloc_array(uint64_t, Max(entry->groups, 1));
 
 			for (size_t g = 0; g < entry->groups; g++)
 			{

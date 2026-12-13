@@ -76,8 +76,8 @@ typedef struct BatchBytes
 	uint32	   *lengths;
 	int32	   *indexes;
 	uint32		nvalues;
-	uint64		dictionary;
-	uint64		made;
+	uint64_t	dictionary;
+	uint64_t	made;
 } BatchBytes;
 
 /*
@@ -105,17 +105,17 @@ typedef struct ParquetBatch
 {
 	TessBatch	batch;
 	ParquetNode *node;
-	uint64		window;			/* its window's first row in the group */
+	uint64_t	window;			/* its window's first row in the group */
 	uint16		positions[BATCH_ROWS];	/* of each row, its place in the window */
 	bool		contiguous;		/* its rows follow each other from positions[0],
 								 * the only place then written */
 	int			nrows;
 	uint64		mask;			/* its rows selected, which a consumer narrows */
-	uint64		all;			/* every row of it, BATCH_ROWS at most */
+	uint64_t	all;			/* every row of it, BATCH_ROWS at most */
 	int			ncolumns;		/* the scan's columns */
 	Datum	  **values;			/* of each column of the scan */
 	bool	  **isnull;
-	uint64	   *made;			/* of each column, the rows made */
+	uint64_t   *made;			/* of each column, the rows made */
 	BatchBytes *bytes;			/* of each column, in the bytes form */
 } ParquetBatch;
 
@@ -126,8 +126,8 @@ typedef struct ParquetBatch
  */
 typedef struct NodeColumn
 {
-	uint64		number;
-	uint64		identity;
+	uint64_t	number;
+	uint64_t	identity;
 } NodeColumn;
 
 /*
@@ -150,7 +150,7 @@ typedef struct NodeClause
 	ParquetClause shape;
 	int			column;			/* the scan's column */
 	ExprState  *side;
-	int64	   *values;			/* computed when first asked for rows */
+	int64_t	   *values;			/* computed when first asked for rows */
 	bool	   *nulls;
 	int			nvalues;
 	char	   *bytes;			/* of a test of strings, its string's bytes */
@@ -175,7 +175,7 @@ struct ParquetNode
 	const TessRequest *request;
 	int			capacity;
 	bool		exhausted;
-	uint64		next_row;		/* of the group read, the next to publish */
+	uint64_t	next_row;		/* of the group read, the next to publish */
 	MemoryContext batch_cxt;	/* the arenas of the batch's strings, its
 								 * references to windows and the scratch of
 								 * the checks under assertions, reset at the
@@ -576,7 +576,7 @@ node_begin(CustomScanState *css, EState *estate, int eflags)
 	node->batch.ncolumns = list_length(attnums);
 	node->batch.values = palloc0_array(Datum *, Max(node->batch.ncolumns, 1));
 	node->batch.isnull = palloc0_array(bool *, Max(node->batch.ncolumns, 1));
-	node->batch.made = palloc0_array(uint64, Max(node->batch.ncolumns, 1));
+	node->batch.made = palloc0_array(uint64_t, Max(node->batch.ncolumns, 1));
 	node->batch.bytes = palloc0_array(BatchBytes, Max(node->batch.ncolumns, 1));
 	node->nclauses = list_length(cscan->custom_exprs);
 	node->clauses = palloc0_array(NodeClause, Max(node->nclauses, 1));
@@ -628,7 +628,7 @@ StaticAssertDecl(sizeof(Datum) == sizeof(uint64_t),
  * point into: only their references keep those bytes.
  */
 static TessParquetGroup *
-column_rows(ParquetNode *node, ParquetBatch *b, int c, const uint64 *need,
+column_rows(ParquetNode *node, ParquetBatch *b, int c, const uint64_t *need,
 			TessParquetRows *rows)
 {
 	ParquetScan *scan = node->scan;
@@ -640,7 +640,7 @@ column_rows(ParquetNode *node, ParquetBatch *b, int c, const uint64 *need,
 	if (again && !tess_parquet_group_test_forget(reading, c, &status))
 		parquet_raise(&status);
 	rows->window = b->window;
-	rows->len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS,
+	rows->len = (size_t) Min((uint64_t) PARQUET_WINDOW_ROWS,
 							 parquet_scan_group_rows(scan) - b->window);
 	rows->places = b->contiguous ? NULL : b->positions;
 	rows->first = b->positions[0];
@@ -655,7 +655,7 @@ column_rows(ParquetNode *node, ParquetBatch *b, int c, const uint64 *need,
  * `c`, in their places of the batch's arrays.
  */
 static void
-make_values(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
+make_values(ParquetNode *node, ParquetBatch *b, int c, uint64_t need)
 {
 	ParquetScan *scan = node->scan;
 	TessParquetRows rows;
@@ -697,7 +697,7 @@ batch_column(TessBatch *batch, int column, const TessRowMask *rows,
 {
 	ParquetBatch *b = batch->private_data;
 	ParquetNode *node = b->node;
-	uint64		need;
+	uint64_t	need;
 	int			c;
 
 	if (column < 0 || column >= node->relation.ncolumns || node->column_of[column] < 0)
@@ -777,7 +777,7 @@ next_hold(ParquetNode *node)
  * without one.
  */
 static void
-make_bytes(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
+make_bytes(ParquetNode *node, ParquetBatch *b, int c, uint64_t need)
 {
 	NodeColumn *col = &node->columns[c];
 	BatchBytes *view = &b->bytes[c];
@@ -786,7 +786,7 @@ make_bytes(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
 	TessParquetBytes out = {0};
 	TessParquetHold **hold = next_hold(node);
 	TessParquetStatus status;
-	uint64		identity = 0;
+	uint64_t	identity = 0;
 	bool		read = false;
 
 	out.data = (const uint8_t **) view->data;
@@ -828,7 +828,7 @@ make_bytes(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
 		 * all of them may pass the limit of one value.
 		 */
 		bool		isnull[BATCH_ROWS] = {0};
-		uint64		values[BATCH_ROWS] = {0};
+		uint64_t	values[BATCH_ROWS] = {0};
 		size_t		bytes = 0;
 		uint8	   *arena;
 
@@ -839,7 +839,7 @@ make_bytes(ParquetNode *node, ParquetBatch *b, int c, uint64 need)
 		arena = MemoryContextAllocExtended(node->batch_cxt, Max(bytes, 1), MCXT_ALLOC_HUGE);
 		if (!tess_parquet_group_text(reading, c, arena, bytes, values, BATCH_ROWS, &status))
 			parquet_raise(&status);
-		for (uint64 bits = need; bits != 0; bits &= bits - 1)
+		for (uint64_t bits = need; bits != 0; bits &= bits - 1)
 		{
 			int			i = pg_rightmost_one_pos64(bits);
 			struct varlena *value;
@@ -870,7 +870,7 @@ batch_bytes(TessBatch *batch, int column, const TessRowMask *rows, TessBytesColu
 	ParquetBatch *b = batch->private_data;
 	ParquetNode *node = b->node;
 	BatchBytes *view;
-	uint64		need;
+	uint64_t	need;
 	int			c;
 
 	if (column < 0 || column >= node->relation.ncolumns || node->column_of[column] < 0)
@@ -903,7 +903,7 @@ batch_bytes(TessBatch *batch, int column, const TessRowMask *rows, TessBytesColu
 }
 
 /* A value of a side of type type, widened as a test takes it. */
-static int64
+static int64_t
 side_value(Datum value, Oid type)
 {
 	switch (type)
@@ -922,8 +922,8 @@ side_value(Datum value, Oid type)
 static int
 compare_values(const void *a, const void *b, void *arg)
 {
-	int64		left = *(const int64 *) a;
-	int64		right = *(const int64 *) b;
+	int64_t		left = *(const int64_t *) a;
+	int64_t		right = *(const int64_t *) b;
 
 	return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -951,7 +951,7 @@ in_values(NodeClause *clause, const Datum *elements, const bool *nulls)
 		else
 			clause->values[count++] = side_value(elements[i], clause->shape.type);
 	}
-	qsort_interruptible(clause->values, count, sizeof(int64), compare_values, NULL);
+	qsort_interruptible(clause->values, count, sizeof(int64_t), compare_values, NULL);
 	for (int i = 0; i < count; i++)
 	{
 		if (i % 1024 == 0)
@@ -1011,7 +1011,7 @@ compute_values(ParquetNode *node)
 		else if (clause->shape.kind != TESS_PARQUET_TEST_IN)
 		{
 			clause->nvalues = 1;
-			clause->values = palloc_object(int64);
+			clause->values = palloc_object(int64_t);
 			clause->nulls = palloc_object(bool);
 			clause->nulls[0] = isnull;
 			clause->values[0] = isnull ? 0 : side_value(value, clause->shape.type);
@@ -1028,7 +1028,7 @@ compute_values(ParquetNode *node)
 			get_typlenbyvalalign(clause->shape.type, &typlen, &typbyval, &typalign);
 			deconstruct_array(array, clause->shape.type, typlen, typbyval, typalign,
 							  &elements, &nulls, &clause->nvalues);
-			clause->values = palloc_array(int64, Max(clause->nvalues, 1));
+			clause->values = palloc_array(int64_t, Max(clause->nvalues, 1));
 			clause->nulls = palloc0_array(bool, Max(clause->nvalues, 1));
 			in_values(clause, elements, nulls);
 		}
@@ -1128,13 +1128,13 @@ group_ruled_out(ParquetNode *node)
  * order, as a window's test writes it.
  */
 static void
-clear_failed(uint64 *out, const uint64 *held, const uint64 *passed, int words)
+clear_failed(uint64_t *out, const uint64_t *held, const uint64_t *passed, int words)
 {
 	size_t		j = 0;
 
 	for (int w = 0; w < words; w++)
 	{
-		for (uint64 bits = held[w]; bits != 0; bits &= bits - 1)
+		for (uint64_t bits = held[w]; bits != 0; bits &= bits - 1)
 		{
 			if (((passed[j / 64] >> (j % 64)) & 1) == 0)
 				out[w] &= ~(UINT64CONST(1) << pg_rightmost_one_pos64(bits));
@@ -1148,18 +1148,18 @@ clear_failed(uint64 *out, const uint64 *held, const uint64 *passed, int words)
  * passed over: one more than the places where a row's bit differs from
  * the one before it.
  */
-static uint64
-selection_runs(const uint64 *selection, uint64 rows)
+static uint64_t
+selection_runs(const uint64_t *selection, uint64_t rows)
 {
-	uint64		changes = 0;
-	uint64		carry = selection[0] & 1;
+	uint64_t	changes = 0;
+	uint64_t	carry = selection[0] & 1;
 
 	if (rows == 0)
 		return 0;
-	for (uint64 w = 0; w * 64 < rows; w++)
+	for (uint64_t w = 0; w * 64 < rows; w++)
 	{
-		uint64		x = selection[w];
-		uint64		t = x ^ ((x << 1) | carry);
+		uint64_t	x = selection[w];
+		uint64_t	t = x ^ ((x << 1) | carry);
 
 		if (rows - w * 64 < 64)
 			t &= (UINT64CONST(1) << (rows - w * 64)) - 1;
@@ -1173,16 +1173,16 @@ selection_runs(const uint64 *selection, uint64 rows)
  * The rows of the windows of a group of rows rows that hold a row of its
  * selection: the rows a column of the first pass reads.
  */
-static uint64
-selection_window_rows(const uint64 *selection, uint64 rows)
+static uint64_t
+selection_window_rows(const uint64_t *selection, uint64_t rows)
 {
-	uint64		live = 0;
+	uint64_t	live = 0;
 
-	for (uint64 window = 0; window < rows; window += PARQUET_WINDOW_ROWS)
+	for (uint64_t window = 0; window < rows; window += PARQUET_WINDOW_ROWS)
 	{
-		uint64		len = Min((uint64) PARQUET_WINDOW_ROWS, rows - window);
+		uint64_t	len = Min((uint64_t) PARQUET_WINDOW_ROWS, rows - window);
 
-		for (uint64 w = window / 64; w < (window + len + 63) / 64; w++)
+		for (uint64_t w = window / 64; w < (window + len + 63) / 64; w++)
 		{
 			if (selection[w] != 0)
 			{
@@ -1214,16 +1214,16 @@ static pg_noinline bool
 select_rows(ParquetNode *node)
 {
 	ParquetScan *scan = node->scan;
-	uint64		rows = parquet_scan_group_rows(scan);
+	uint64_t	rows = parquet_scan_group_rows(scan);
 	size_t		nwords = (size_t) Max((rows + 63) / 64, 1);
-	uint64	   *selection;
+	uint64_t   *selection;
 	TessParquetStatus status;
 	bool		any = rows > 0;
 
 	parquet_scan_check_rows(scan, rows);
-	selection = MemoryContextAllocZero(scan->group_cxt, sizeof(uint64) * nwords);
+	selection = MemoryContextAllocZero(scan->group_cxt, sizeof(uint64_t) * nwords);
 	make_tests(node);
-	for (uint64 w = 0; w < rows / 64; w++)
+	for (uint64_t w = 0; w < rows / 64; w++)
 		selection[w] = ~UINT64CONST(0);
 	if (rows % 64 != 0)
 		selection[rows / 64] = (UINT64CONST(1) << (rows % 64)) - 1;
@@ -1247,14 +1247,14 @@ select_rows(ParquetNode *node)
 			 last++)
 			;
 		any = false;
-		for (uint64 window = 0; window < rows; window += PARQUET_WINDOW_ROWS)
+		for (uint64_t window = 0; window < rows; window += PARQUET_WINDOW_ROWS)
 		{
-			size_t		len = (size_t) Min((uint64) PARQUET_WINDOW_ROWS, rows - window);
+			size_t		len = (size_t) Min((uint64_t) PARQUET_WINDOW_ROWS, rows - window);
 			int			words = (int) ((len + 63) / 64);
-			uint64		asked[WINDOW_WORDS];
-			uint64		held[WINDOW_WORDS];
-			uint64		passed[WINDOW_WORDS];
-			uint64	   *out = selection + window / 64;
+			uint64_t	asked[WINDOW_WORDS];
+			uint64_t	held[WINDOW_WORDS];
+			uint64_t	passed[WINDOW_WORDS];
+			uint64_t   *out = selection + window / 64;
 			size_t		selected = 0;
 			size_t		count;
 
@@ -1343,7 +1343,7 @@ next_batch(ParquetNode *node)
 	ParquetScan *scan = node->scan;
 	ParquetBatch *b = &node->batch;
 	int			n = 0;
-	uint64		window = 0;
+	uint64_t	window = 0;
 
 	if (node->exhausted)
 		return NULL;
@@ -1351,8 +1351,8 @@ next_batch(ParquetNode *node)
 		compute_values(node);
 	while (n == 0)
 	{
-		uint64		rows;
-		uint64		end;
+		uint64_t	rows;
+		uint64_t	end;
 
 		tess_loop_turn("scan windows");
 		if (!scan->group_started || node->next_row >= parquet_scan_group_rows(scan))
@@ -1383,15 +1383,15 @@ next_batch(ParquetNode *node)
 		if (scan->selection == NULL)
 		{
 			/* Every row: the next ones, in order, by the first's place. */
-			n = (int) Min((uint64) node->capacity, end - node->next_row);
+			n = (int) Min((uint64_t) node->capacity, end - node->next_row);
 			b->positions[0] = (uint16) (node->next_row - window);
 			node->next_row += n;
 			continue;
 		}
 		/* The selected rows from the next one on, a word at a time. */
-		for (uint64 r = node->next_row; r < end && n < node->capacity;)
+		for (uint64_t r = node->next_row; r < end && n < node->capacity;)
 		{
-			uint64		word = scan->selection != NULL ? scan->selection[r / 64] :
+			uint64_t	word = scan->selection != NULL ? scan->selection[r / 64] :
 				~UINT64CONST(0);
 
 			word &= ~UINT64CONST(0) << (r % 64);
@@ -1399,7 +1399,7 @@ next_batch(ParquetNode *node)
 				word &= (UINT64CONST(1) << (end - r / 64 * 64)) - 1;
 			while (word != 0 && n < node->capacity)
 			{
-				uint64		at = r / 64 * 64 + pg_rightmost_one_pos64(word);
+				uint64_t	at = r / 64 * 64 + pg_rightmost_one_pos64(word);
 
 				b->positions[n++] = (uint16) (at - window);
 				node->next_row = at + 1;

@@ -19,8 +19,8 @@
 typedef struct PortionColumn
 {
 	bool		bytes;			/* text, varchar or bytea */
-	uint64	   *values;			/* a word a row */
-	uint64	   *nulls;			/* the mask of the NULL rows */
+	uint64_t   *values;			/* a word a row */
+	uint64_t   *nulls;			/* the mask of the NULL rows */
 	uint32	   *offsets;		/* rows + 1 offsets into the arena */
 	char	   *arena;
 	size_t		arena_len;
@@ -60,12 +60,12 @@ extern void copy_check_columns(TupleDesc desc, const TessParquetField *fields);
 /* copy.c */
 pg_noreturn extern void copy_raise_writer(const TessParquetStatus *status, int32 column,
 										 const char *const *names, TupleDesc desc,
-										 bool name_row, uint64 first_row);
+										 bool name_row, uint64_t first_row);
 
 /* write_node.c */
 extern void parquet_write_rewrite(Gather *gather, int32 compression);
 extern void parquet_write_attach(PlanState *planstate, int fd, const char *path,
-								 uint64 device, uint64 inode);
-extern uint64 parquet_write_groups(PlanState *planstate);
+								 uint64_t device, uint64_t inode);
+extern uint64_t parquet_write_groups(PlanState *planstate);
 
 #endif							/* TESSERA_PARQUET_COPY_H */
