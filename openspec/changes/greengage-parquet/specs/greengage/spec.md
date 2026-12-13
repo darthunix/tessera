@@ -63,21 +63,26 @@ the counts of files and groups of rows planned.
 - **THEN** they return the rows of every segment's files, each once an
   item, `EXPLAIN` shows the items, and an item that begins with
   `<SEG_DATA_DIR>/` names each segment's own data directory
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/Files of each
+  segment`
 
 #### Scenario: Items refused
 - **WHEN** a table with `mpp_execute 'all segments'` is read whose item
   lacks `<SEGID>`, holds `*` or `[`, a part `..` or `.`, or
   `<SEG_DATA_DIR>` past its start, and an item set is relative
 - **THEN** each raises `22023` before any segment reads a file
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/Items refused`
 
 #### Scenario: A segment without its file
 - **WHEN** a table with `mpp_execute 'all segments'` is read and one
   segment lacks the file of an item
 - **THEN** the query raises `58P01` from that segment, which names the
   path
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/A segment
+  without its file`
 
 ### Requirement: Estimates and ANALYZE of a table on every segment
 `ANALYZE` of a table whose `mpp_execute` is `all segments` SHALL sample
@@ -94,7 +99,9 @@ segment, as the core counts its tables'.
   and after `ANALYZE`
 - **THEN** after it the plan's rows equal the rows of all segments'
   files, and `pg_stats` holds the table's columns
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/Rows after
+  ANALYZE`
 
 ### Requirement: COPY to a Parquet file on every segment
 `COPY table_name TO 'path'` and `COPY ( query ) TO 'path'` with

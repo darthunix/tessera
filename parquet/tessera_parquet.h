@@ -105,11 +105,17 @@ typedef struct ParquetScan
 } ParquetScan;
 
 /* options.c */
-extern List *parquet_table_files(Oid relid);
+/* The tokens of a path in the Greenplum family, the core's: the number
+ * of the segment that reads it and its data directory. */
+#define PARQUET_SEGID "<SEGID>"
+#define PARQUET_DATA_DIR "<SEG_DATA_DIR>"
+
+extern List *parquet_table_files(Oid relid, bool *segments);
 extern ParquetColumn parquet_column(Oid relid, int attnum);
 
 /* files.c */
 extern List *parquet_expand(List *patterns);
+extern List *parquet_scan_paths(List *items, bool segments);
 extern ParquetFileEntry *parquet_open_file(char *path, const TessParquetIdentity *expected);
 extern TessParquetColumn *parquet_map_column(ParquetFileEntry *entry,
 											 const ParquetColumn *column);
@@ -123,6 +129,7 @@ struct RelOptInfo;
 extern void parquet_get_foreign_paths(struct PlannerInfo *root, struct RelOptInfo *baserel,
 									  Oid foreigntableid);
 extern List *parquet_planned_list(void *fdw_private);
+extern bool parquet_planned_segments(List *planned);
 extern List *parquet_strings(List *nodes);
 struct ExplainState;
 extern void parquet_explain_files(List *planned, const ParquetScan *scan,
@@ -146,7 +153,8 @@ extern void parquet_copy_init(void);
 extern void parquet_write_register(void);
 
 /* scan.c */
-extern ParquetScan *parquet_scan_begin(Oid relid, List *patterns, List *attnums);
+extern ParquetScan *parquet_scan_begin(Oid relid, List *patterns, List *attnums,
+									  bool segments);
 extern void parquet_scan_rescan(ParquetScan *scan);
 extern void parquet_scan_end(ParquetScan *scan);
 extern bool parquet_scan_next_group(ParquetScan *scan);

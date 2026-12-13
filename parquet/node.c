@@ -614,7 +614,7 @@ node_begin(CustomScanState *css, EState *estate, int eflags)
 	if (IsParallelWorker() && css->ss.ps.plan->parallel_aware)
 		return;
 	node->scan = parquet_scan_begin(RelationGetRelid(rel), parquet_strings(linitial(node->planned)),
-									attnums);
+									attnums, parquet_planned_segments(node->planned));
 }
 
 StaticAssertDecl(sizeof(Datum) == sizeof(uint64_t),

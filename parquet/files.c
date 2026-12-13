@@ -8,11 +8,18 @@
 #include "postgres.h"
 
 #include <glob.h>
+#include <unistd.h>
 
+#include "lib/stringinfo.h"
 #include "mb/pg_wchar.h"
+#include "miscadmin.h"
 #include "storage/fd.h"
 #include "utils/injection_point.h"
 #include "utils/memutils.h"
+
+#if TESS_MPP
+#include "cdb/cdbvars.h"
+#endif
 
 #include "tessera_parquet.h"
 
@@ -86,6 +93,49 @@ parquet_expand(List *patterns)
 		globfree(&found);
 	}
 	return paths;
+}
+
+/*
+ * The files a scan reads of a table's `items`: of a table read on every
+ * segment, each item one path, <SEGID> replaced by the segment's number
+ * and a leading <SEG_DATA_DIR> by its data directory, after the item, so
+ * that the directory's characters stay as they are, a path of no file
+ * refused, 58P01; else the patterns expanded.
+ */
+List *
+parquet_scan_paths(List *items, bool segments)
+{
+#if TESS_MPP
+	if (segments)
+	{
+		List	   *paths = NIL;
+		char		segid[12];
+
+		snprintf(segid, sizeof(segid), "%d", GpIdentity.segindex);
+		foreach_ptr(char, item, items)
+		{
+			bool		in_data_dir = strncmp(item, PARQUET_DATA_DIR "/",
+											  strlen(PARQUET_DATA_DIR "/")) == 0;
+			StringInfoData path;
+
+			tess_loop_turn("segment paths");
+			initStringInfo(&path);
+			appendStringInfoString(&path, in_data_dir ? item + strlen(PARQUET_DATA_DIR) : item);
+			replaceStringInfoString(&path, PARQUET_SEGID, segid);
+			if (in_data_dir)
+				path.data = psprintf("%s%s", DataDir, path.data);
+			/* As the expansion refuses a pattern that matches no file. */
+			if (access(path.data, F_OK) != 0 && errno == ENOENT)
+				ereport(ERROR,
+						(errcode(ERRCODE_UNDEFINED_FILE),
+						 errmsg("Parquet file \"%s\" does not exist", path.data)));
+			paths = lappend(paths, path.data);
+		}
+		return paths;
+	}
+#endif
+	Assert(!segments);
+	return parquet_expand(items);
 }
 
 static void

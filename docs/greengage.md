@@ -74,8 +74,8 @@ are medians of 11 runs on a demo cluster on one Apple M5 Pro
   query fails rather than run without Tessera.
 - **Tables:** heap and append-optimized, by row and by column; the
   suites read compressed ones with `zstd` and RLE. Parquet files are
-  read and written on the coordinator alone
-  ([below](#parquet-files)).
+  read on the coordinator or on every segment, and written on the
+  coordinator ([below](#parquet-files)).
 - **Tessera reads; the core writes.** `INSERT`, `UPDATE` and `DELETE`
   stay the core's nodes, over rows Tessera may have computed.
 - **One installation on every host.** The segments load the same
@@ -227,14 +227,40 @@ Greengage ones among them.
 ## Parquet files
 
 The module `tessera_parquet` reads and writes Parquet files on
-Greengage as on PostgreSQL ([parquet.md](parquet.md)), on the
-coordinator. Preload it on every segment, as the quick start does.
+Greengage as on PostgreSQL ([parquet.md](parquet.md)). Preload it on
+every segment, as the quick start does.
 
 - A foreign table of its wrapper is read where Greengage's option
   `mpp_execute` of the table, its server or the wrapper places it. The
-  default, `coordinator`, reads the files there. `any` is refused,
-  `22023`, as `file_fdw` refuses it: it would let every segment read
-  the whole table. `all segments` is not supported yet.
+  default, `coordinator`, reads the files there, its items patterns as
+  on PostgreSQL. `any` is refused, `22023`, as `file_fdw` refuses it:
+  it would let every segment read the whole table.
+- With `all segments` every segment reads its own files. Each item of
+  `files` names one file of each segment: it holds `<SEGID>`, which a
+  segment replaces by its number, and may begin with
+  `<SEG_DATA_DIR>/`, its data directory. An item holds no pattern
+  (`*`, `?`, `[`, `\`) and no part `.` or `..`, so that no two
+  segments read one path of it. A file missing on a segment fails the
+  query there, `58P01`. Run `ANALYZE` after the files change: the
+  coordinator sees no file, and plans by the rows `ANALYZE` counts on
+  the segments.
+
+  ```sql
+  CREATE FOREIGN TABLE events (id bigint, at timestamptz)
+    SERVER parquet
+    OPTIONS (files '/data/events/part_<SEGID>.parquet',
+             mpp_execute 'all segments');
+  ANALYZE events;
+  -- A second set of files of each segment, added as a second item.
+  ALTER FOREIGN TABLE events OPTIONS (SET files
+    '/data/events/part_<SEGID>.parquet, /data/events/more_<SEGID>.parquet');
+  ```
+
+  A table of every segment's files works without mirrors: a mirror
+  that takes over a segment reads them only if its host sees the same
+  paths. New segments of a grown cluster find no files until the
+  table's items name theirs, or the server's `num_segments` keeps the
+  old count.
 - `COPY ... TO` a file with `FORMAT parquet` writes one file on the
   coordinator. A path's `<SEGID>` and `<SEG_DATA_DIR>` stay as they are
   written, as in the core's `COPY` without `ON SEGMENT`. Greengage's own
@@ -301,7 +327,9 @@ with Tessera on and off and names Tessera's nodes in the plan:
   collations;
 - `parquet`: a table and a query copied to Parquet files on the
   coordinator and read back by foreign tables, the placements and the
-  options of `COPY` refused. Its files go to `results/`, and its SQL
+  options of `COPY` refused; tables read on every segment, each
+  segment's files written on the coordinator, their items refused, a
+  segment without its file, and their `ANALYZE`. Its files go to `results/`, and its SQL
   comes from `input/parquet.source`, into which pg_regress writes that
   directory.
 

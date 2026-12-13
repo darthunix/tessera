@@ -3,7 +3,9 @@
  * which expands the table's patterns, opens the files and maps the
  * columns a query reads, and the begin of its scan, which does so again,
  * so that a plan kept by a prepared statement reads the files as they are
- * when its scan begins.
+ * when its scan begins. A table read on every segment of the Greenplum
+ * family is planned without its files, which each segment finds when its
+ * scan begins.
  */
 #include "postgres.h"
 
@@ -43,6 +45,7 @@ typedef struct PlannedTable
 	List	   *paths;			/* the files the patterns matched */
 	double		rows;			/* the rows of the files */
 	ParquetFound found;			/* their groups and bytes */
+	bool		segments;		/* read on every segment, paths NIL */
 } PlannedTable;
 
 /* The columns of `relid` a scan of `baserel` reads, as their numbers. */
@@ -79,6 +82,35 @@ columns_read(RelOptInfo *baserel, Oid relid)
 	return attnums;
 }
 
+/*
+ * The rows of a table read on every segment, whose files the coordinator
+ * does not see: the core's, the last ANALYZE's or before it its guess of
+ * a table it cannot see; and the bytes the costs count, those rows times
+ * the width of the columns read.
+ */
+static double
+segments_estimate(RelOptInfo *baserel, ParquetFound *found)
+{
+	found->column_bytes = baserel->tuples * baserel->reltarget->width;
+	found->file_bytes = found->column_bytes;
+	return baserel->tuples;
+}
+
+/*
+ * The segments among which a table's rows spread: the Greenplum family
+ * counts the rows and the costs of a path on one of them, those of a
+ * relation on all.
+ */
+static double
+segment_share(const RelOptInfo *baserel)
+{
+#if TESS_MPP
+	if (baserel->cdbpolicy != NULL && baserel->cdbpolicy->ptype == POLICYTYPE_PARTITIONED)
+		return baserel->cdbpolicy->numsegments;
+#endif
+	return 1.0;
+}
+
 static void
 rel_size(PlannerInfo *root, RelOptInfo *baserel, Oid foreigntableid)
 {
@@ -86,15 +118,21 @@ rel_size(PlannerInfo *root, RelOptInfo *baserel, Oid foreigntableid)
 
 	/* The source of a bridge loaded after the module. */
 	parquet_register();
-	planned->patterns = parquet_table_files(foreigntableid);
+	planned->patterns = parquet_table_files(foreigntableid, &planned->segments);
 	planned->attnums = columns_read(baserel, foreigntableid);
-	/* The table's files as they are now, each column the query reads
-	 * mapped to each. */
-	planned->paths = parquet_expand(planned->patterns);
-	planned->rows = parquet_check_files(planned->paths, foreigntableid, planned->attnums,
-										NULL, NULL, NULL, &planned->found);
-	/* The table's rows are its files' now, not the last ANALYZE's: the
-	 * statistics scale their distinct values by them. */
+	if (planned->segments)
+		planned->rows = segments_estimate(baserel, &planned->found);
+	else
+	{
+		/* The table's files as they are now, each column the query reads
+		 * mapped to each. */
+		planned->paths = parquet_expand(planned->patterns);
+		planned->rows = parquet_check_files(planned->paths, foreigntableid, planned->attnums,
+											NULL, NULL, NULL, &planned->found);
+	}
+	/* The table's rows are its files' now, where planning sees them, not
+	 * the last ANALYZE's: the statistics scale their distinct values by
+	 * them. */
 	baserel->tuples = planned->rows;
 	baserel->rows = clamp_row_est(planned->rows *
 								  clauselist_selectivity(root, baserel->baserestrictinfo,
@@ -137,6 +175,7 @@ void
 parquet_get_foreign_paths(PlannerInfo *root, RelOptInfo *baserel, Oid foreigntableid)
 {
 	PlannedTable *planned = baserel->fdw_private;
+	double		segments = segment_share(baserel);
 	Cost		pages;
 	Cost		per_row;
 	Cost		startup = baserel->baserestrictcost.startup + baserel->reltarget->cost.startup;
@@ -144,9 +183,10 @@ parquet_get_foreign_paths(PlannerInfo *root, RelOptInfo *baserel, Oid foreigntab
 	int			workers;
 
 	scan_costs(planned, &pages, &per_row);
-	run = pages + planned->rows * (per_row + baserel->baserestrictcost.per_tuple) +
-		baserel->rows * baserel->reltarget->cost.per_tuple;
-	add_path(baserel, (Path *) tess_create_foreignscan_path(root, baserel, NULL, baserel->rows,
+	run = (pages + planned->rows * (per_row + baserel->baserestrictcost.per_tuple) +
+		   baserel->rows * baserel->reltarget->cost.per_tuple) / segments;
+	add_path(baserel, (Path *) tess_create_foreignscan_path(root, baserel, NULL,
+															clamp_row_est(baserel->rows / segments),
 															0, startup, startup + run, NIL,
 															baserel->lateral_relids, NULL, NIL,
 															NIL));
@@ -179,7 +219,9 @@ plan(PlannerInfo *root, RelOptInfo *baserel, Oid foreigntableid, ForeignPath *be
 
 /*
  * What planning found, as a list a plan carries: the patterns and the
- * files' paths as strings, the columns read, and the groups as a string.
+ * files' paths as strings, the columns read, the groups as a string, and
+ * whether every segment reads the table, which parquet_planned_segments
+ * reads.
  */
 List *
 parquet_planned_list(void *fdw_private)
@@ -198,8 +240,17 @@ parquet_planned_list(void *fdw_private)
 		tess_loop_turn("planned paths");
 		paths = lappend(paths, makeString(path));
 	}
-	return list_make4(patterns, planned->attnums, paths,
-					  makeString(psprintf("%llu", (unsigned long long) planned->found.groups)));
+	return lappend(list_make4(patterns, planned->attnums, paths,
+							  makeString(psprintf("%llu",
+												  (unsigned long long) planned->found.groups))),
+				   makeInteger(planned->segments));
+}
+
+/* Whether every segment reads the table of a list parquet_planned_list made. */
+bool
+parquet_planned_segments(List *planned)
+{
+	return intVal(list_nth(planned, 4)) != 0;
 }
 
 /*
@@ -209,15 +260,17 @@ parquet_planned_list(void *fdw_private)
  * left to TessFilter above it; and its costs, the chunks the wrapper
  * reads, its batches at a share of the wrapper's rows over the same
  * columns, and the targets PostgreSQL computes on the rows the relation
- * returns, at their whole cost; a participant's share for a partial path.
+ * returns, at their whole cost; a participant's share for a partial path,
+ * and a segment's for a table read on every segment.
  */
 void
 parquet_source_costs(PlannerInfo *root, const Path *offered, List *exact, int checked,
 					 double *rows, Cost *startup, Cost *total)
 {
 	const PlannedTable *planned = offered->parent->fdw_private;
-	double		share = offered->parallel_workers > 0 ?
-		participants(offered->parallel_workers) : 1.0;
+	double		share = (offered->parallel_workers > 0 ?
+						 participants(offered->parallel_workers) : 1.0) *
+		segment_share(offered->parent);
 	Cost		pages;
 	Cost		per_row;
 	Selectivity passed = exact != NIL ?
@@ -264,6 +317,12 @@ parquet_strings(List *nodes)
 void
 parquet_explain_files(List *planned, const ParquetScan *scan, ExplainState *es)
 {
+	/* Each segment's files, which only its scan finds. */
+	if (parquet_planned_segments(planned))
+	{
+		ExplainPropertyList("Parquet Paths", parquet_strings(linitial(planned)), es);
+		return;
+	}
 	ExplainPropertyInteger("Parquet Files", NULL, list_length(lthird(planned)), es);
 	ExplainPropertyUInteger("Row Groups", NULL, strtou64(strVal(lfourth(planned)), NULL, 10), es);
 	if (es->verbose)
@@ -285,7 +344,8 @@ begin_scan(ForeignScanState *node, int eflags)
 		return;
 	node->fdw_state = parquet_scan_begin(RelationGetRelid(node->ss.ss_currentRelation),
 										 parquet_strings(linitial(scan->fdw_private)),
-										 lsecond(scan->fdw_private));
+										 lsecond(scan->fdw_private),
+										 parquet_planned_segments(scan->fdw_private));
 }
 
 static void

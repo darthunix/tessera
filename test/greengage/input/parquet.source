@@ -1,6 +1,8 @@
--- The Parquet module (parquet/) on the coordinator: a table copied to a
--- Parquet file and read back through a foreign table, with Tessera on
--- and off, and the placements and options the module refuses. The files
+-- The Parquet module (parquet/): a table copied to a Parquet file and
+-- read back through a foreign table on the coordinator, with Tessera on
+-- and off, and the placements and options the module refuses; tables
+-- read on every segment, each its own files, their items refused, and
+-- their ANALYZE. The files
 -- go to results/ of the build, on the coordinator's host; pg_regress
 -- writes their directory into this suite from input/parquet.source.
 \set ECHO none
@@ -48,17 +50,109 @@ SELECT line FROM tess_plan('SELECT count(*), max(name) FROM pq_table WHERE id > 
 RESET tessera.enable;
 
 -- spec: greengage/Placements and options refused
--- mpp_execute 'any', of the table or of its server, refused when the
--- table is planned; Greengage's own options of COPY refused as the
--- core's options of other formats are, before a path is looked at.
+-- mpp_execute 'any', of the table or of its server, and an item of a
+-- segment's data directory, refused when the table is planned;
+-- Greengage's own options of COPY refused as the core's options of
+-- other formats are, before a path is looked at.
 CREATE FOREIGN TABLE pq_any (id int) SERVER pq OPTIONS (files :'table_file', mpp_execute 'any');
 SELECT count(*) FROM pq_any;
 CREATE SERVER pq_any_server FOREIGN DATA WRAPPER tessera_parquet OPTIONS (mpp_execute 'any');
 CREATE FOREIGN TABLE pq_any_by_server (id int) SERVER pq_any_server OPTIONS (files :'table_file');
 SELECT count(*) FROM pq_any_by_server;
+-- On the coordinator a segment's data directory is no directory.
+CREATE FOREIGN TABLE pq_data_dir_here (id int) SERVER pq OPTIONS (files '<SEG_DATA_DIR>/parquet_table.parquet');
+SELECT count(*) FROM pq_data_dir_here;
 COPY pq_source TO 'pq.parquet' (FORMAT parquet, fill_missing_fields);
 COPY pq_source TO 'pq.parquet' (FORMAT parquet, newline 'lf');
 
+-- spec: greengage/Files of each segment
+-- Each segment's rows of the table, written on the coordinator to a file
+-- named by the segment's number, read back on every segment: the core's
+-- scan and Tessera's return the table's rows, once each; a second item
+-- adds each segment's first rows again. EXPLAIN shows the items.
+\set part_file '@abs_builddir@/results/parquet_part_<SEGID>.parquet'
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 0) TO '@abs_builddir@/results/parquet_part_0.parquet' (FORMAT parquet);
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 1) TO '@abs_builddir@/results/parquet_part_1.parquet' (FORMAT parquet);
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 2) TO '@abs_builddir@/results/parquet_part_2.parquet' (FORMAT parquet);
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 0 AND id <= 100) TO '@abs_builddir@/results/parquet_head_0.parquet' (FORMAT parquet);
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 1 AND id <= 100) TO '@abs_builddir@/results/parquet_head_1.parquet' (FORMAT parquet);
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 2 AND id <= 100) TO '@abs_builddir@/results/parquet_head_2.parquet' (FORMAT parquet);
+CREATE FOREIGN TABLE pq_segments (id int, name text, amount float8, day date, flag bool)
+SERVER pq OPTIONS (files :'part_file', mpp_execute 'all segments');
+CREATE FOREIGN TABLE pq_two_items (id int, name text, amount float8, day date, flag bool)
+SERVER pq OPTIONS (files '@abs_builddir@/results/parquet_part_<SEGID>.parquet, @abs_builddir@/results/parquet_head_<SEGID>.parquet',
+	mpp_execute 'all segments');
+EXPLAIN (COSTS off) SELECT count(*) FROM pq_two_items;
+SET tessera.enable = off;
+SELECT count(*) FROM ((SELECT * FROM pq_segments EXCEPT ALL SELECT * FROM pq_source)
+	UNION ALL (SELECT * FROM pq_source EXCEPT ALL SELECT * FROM pq_segments)) differ;
+SELECT count(*), sum(id), count(*) FILTER (WHERE id <= 100) FROM pq_two_items;
+SET tessera.enable = on;
+SELECT count(*) FROM ((SELECT * FROM pq_segments EXCEPT ALL SELECT * FROM pq_source)
+	UNION ALL (SELECT * FROM pq_source EXCEPT ALL SELECT * FROM pq_segments)) differ;
+SELECT count(*), sum(id), count(*) FILTER (WHERE id <= 100) FROM pq_two_items;
+SELECT line FROM tess_plan('SELECT count(*), max(name) FROM pq_segments WHERE id > 10') ORDER BY n;
+RESET tessera.enable;
+SET optimizer = on;
+SELECT count(*), sum(id) FROM pq_segments;
+SET optimizer = off;
+-- A leading <SEG_DATA_DIR> is each segment's data directory: the path of
+-- the file each misses names its own directory and number.
+CREATE FOREIGN TABLE pq_data_dir (id int)
+SERVER pq OPTIONS (files '<SEG_DATA_DIR>/tessera_parquet_absent_<SEGID>.parquet', mpp_execute 'all segments');
+DO $$
+BEGIN
+	PERFORM count(*) FROM pq_data_dir;
+EXCEPTION WHEN undefined_file THEN
+	RAISE NOTICE 'the path names the data directory and the number of its segment: %',
+		EXISTS (SELECT FROM gp_segment_configuration WHERE role = 'p' AND content >= 0 AND
+				strpos(SQLERRM, '"' || datadir || '/tessera_parquet_absent_' || content || '.parquet"') > 0);
+END $$;
+
+-- spec: greengage/Items refused
+-- An item without <SEGID>, relative, with a character of a pattern, a
+-- part `..` or `.`, or <SEG_DATA_DIR> past its start, refused when the
+-- table is planned; a relative item, when it is set.
+CREATE FOREIGN TABLE pq_refused (id int) SERVER pq OPTIONS (files :'table_file', mpp_execute 'all segments');
+SELECT count(*) FROM pq_refused;
+ALTER FOREIGN TABLE pq_refused OPTIONS (SET files 'results/parquet_part_<SEGID>.parquet');
+ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/parquet_part_<SEGID>*.parquet');
+SELECT count(*) FROM pq_refused;
+ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/parquet_[ab]_<SEGID>.parquet');
+SELECT count(*) FROM pq_refused;
+ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/../tmp/parquet_part_<SEGID>.parquet');
+SELECT count(*) FROM pq_refused;
+ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/./parquet_part_<SEGID>.parquet');
+SELECT count(*) FROM pq_refused;
+ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/<SEG_DATA_DIR>/parquet_part_<SEGID>.parquet');
+SELECT count(*) FROM pq_refused;
+
+-- spec: greengage/A segment without its file
+-- The second item's file written for the first two segments alone: the
+-- third raises 58P01, which names it.
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 0) TO '@abs_builddir@/results/parquet_pair_0.parquet' (FORMAT parquet);
+COPY (SELECT * FROM pq_source WHERE gp_segment_id = 1) TO '@abs_builddir@/results/parquet_pair_1.parquet' (FORMAT parquet);
+CREATE FOREIGN TABLE pq_pair (id int) SERVER pq
+OPTIONS (files '@abs_builddir@/results/parquet_part_<SEGID>.parquet, @abs_builddir@/results/parquet_pair_<SEGID>.parquet', mpp_execute 'all segments');
+SELECT count(*) FROM pq_pair;
+
+-- spec: greengage/Rows after ANALYZE
+-- The rows the plan counts before ANALYZE are the core's guess; after it,
+-- those of every segment's files, with the columns' statistics.
+CREATE FUNCTION pq_plan_rows(query text) RETURNS float8 LANGUAGE plpgsql AS $$
+DECLARE
+	plan json;
+BEGIN
+	EXECUTE 'EXPLAIN (FORMAT json) ' || query INTO plan;
+	RETURN (plan -> 0 -> 'Plan' ->> 'Plan Rows')::float8;
+END $$;
+SELECT pq_plan_rows('SELECT * FROM pq_segments') <> 5001 AS guessed;
+ANALYZE pq_segments;
+SELECT pq_plan_rows('SELECT * FROM pq_segments') AS analyzed, reltuples
+FROM pg_class WHERE relname = 'pq_segments';
+SELECT attname FROM pg_stats WHERE tablename = 'pq_segments' ORDER BY attname;
+
+DROP FUNCTION pq_plan_rows(text);
 DROP SERVER pq, pq_any_server CASCADE;
 DROP TABLE pq_source;
 DROP EXTENSION tessera_parquet;
