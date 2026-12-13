@@ -2346,7 +2346,8 @@ union_partial_append(PlannerInfo *root, RelOptInfo *rel, AppendPath *append)
  * of the plan below it by expression, where the node's plan shows its
  * first branch's: the Motion that merges the rows of an ORDER BY, the
  * Motion that distributes the rows of CREATE TABLE AS or of a
- * materialized view. The set operation is the core's there.
+ * materialized view. The node's path goes under an Append there
+ * (setop_columns_path).
  */
 static bool
 setop_columns_searched(PlannerInfo *root)
@@ -2354,6 +2355,29 @@ setop_columns_searched(PlannerInfo *root)
 	return root->parse->sortClause != NIL ||
 		root->parse->parentStmtType == PARENTSTMTTYPE_CTAS ||
 		root->parse->parentStmtType == PARENTSTMTTYPE_REFRESH_MATVIEW;
+}
+
+/*
+ * A set operation's path under the core's Append of one child, whose
+ * targets are the operation's own columns, where the core searches them
+ * (setop_columns_searched): the plan above finds them there, and setrefs
+ * removes the Append once its parents have taken their references, by
+ * position. The path itself elsewhere; NULL where the core makes no
+ * Append of it.
+ */
+static Path *
+setop_columns_path(PlannerInfo *root, RelOptInfo *output_rel, Path *path)
+{
+	AppendPath *append;
+
+	if (!setop_columns_searched(root))
+		return path;
+	append = create_append_path(root, output_rel, list_make1(path), NIL, NIL, NULL, 0, false,
+								NIL, -1);
+	if (append == NULL)
+		return NULL;
+	append->path.pathtarget = path->pathtarget;
+	return &append->path;
 }
 
 /*
@@ -2398,14 +2422,16 @@ unique_templates(PlannerInfo *root, RelOptInfo *output_rel, const SetOperationSt
  * aggregate of another, which read its columns by position, where the
  * node's plan shows its first branch's targets in place of the set
  * operation's columns (tess_plan_setop_columns); in the Greenplum family
- * a Motion above may look them up by expression, and there the set
- * operation stays the core's (setop_columns_searched); one the core projected to
+ * a Motion above may look them up by expression, and there the node's
+ * path stands under an Append (setop_columns_path); one the core projected to
  * another's column types stays the core's (setop_projected), and so do the
  * operations of a recursive union, whose worktable rescans them. Once, the
  * parallel stack over the branches' partial Append: the node's partial
  * grouping over its parallel Append in every participant, TessGather, and
  * its grouping of their groups above.
  */
+static void add_setop_path(PlannerInfo *root, RelOptInfo *output_rel, Path *path);
+
 static void
 create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 {
@@ -2421,10 +2447,6 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 	if (root->parse->setOperations == NULL || root->hasRecursion ||
 		IS_DUMMY_REL(output_rel))
 		return;
-#if TESS_MPP
-	if (setop_columns_searched(root))
-		return;
-#endif
 	top = setop_of(root->parse->setOperations, output_rel->relids);
 	if (top == NULL || setop_projected(output_rel))
 		return;
@@ -2515,7 +2537,19 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 			paths = lappend(paths, path);
 	}
 	foreach_ptr(CustomPath, path, paths)
-		add_path(output_rel, &path->path);
+		add_setop_path(root, output_rel, &path->path);
+}
+
+/* A set operation's path of the node, under an Append where it must be. */
+static void
+add_setop_path(PlannerInfo *root, RelOptInfo *output_rel, Path *path)
+{
+#if TESS_MPP
+	path = setop_columns_path(root, output_rel, path);
+	if (path == NULL)
+		return;
+#endif
+	add_path(output_rel, path);
 }
 
 /*
@@ -2661,7 +2695,7 @@ create_nonunion_paths(PlannerInfo *root, RelOptInfo *output_rel)
 	}
 	/* add_path may free a core path the loop still reads: the node's after. */
 	foreach_ptr(CustomPath, path, paths)
-		add_path(output_rel, &path->path);
+		add_setop_path(root, output_rel, &path->path);
 }
 
 /*

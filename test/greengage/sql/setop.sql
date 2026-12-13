@@ -85,19 +85,55 @@ DROP TABLE st_ins;
 -- A UNION within UNION ALL, whose Append reads its columns by position.
 SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_b) UNION ALL SELECT a, b FROM st_ao') ORDER BY n;
 SELECT tess_same_rows('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_b) UNION ALL SELECT a, b FROM st_ao');
--- The core's, where it looks the set operation's columns up among the
--- targets below by expression: ORDER BY, whose Motion merges the sorted
--- rows; CREATE TABLE AS and a materialized view, whose Motion
--- distributes them by another column. So is a recursive union's.
-SELECT line FROM tess_plan('SELECT a, b FROM st_a UNION SELECT a, b FROM st_b ORDER BY a, b') ORDER BY n;
-SELECT tess_same_order('SELECT a, b FROM st_a UNION SELECT a, b FROM st_b ORDER BY a, b');
+-- Where the core looks the set operation's columns up among the targets
+-- below by expression, TessAgg stands under the core's Append of one
+-- child, whose targets are the operation's own, and which the finished
+-- plan no longer holds: ORDER BY, whose Motion merges the sorted rows,
+-- by a column whose type differs between the branches too; CREATE TABLE
+-- AS, whose Motion distributes them by a column not the first, each row
+-- on the segment the core's own plan puts it, or at random, the rows
+-- the same; a materialized view, refreshed after its inputs change,
+-- whose rows are the query's and on the segments of the core's view. A
+-- recursive union's stays the core's.
+\set q 'SELECT a, b FROM st_a UNION SELECT a, b FROM st_b ORDER BY a, b'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_order(:'q');
+\set q 'SELECT a, k FROM st_a UNION SELECT b, k FROM st_b ORDER BY a DESC, k'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_order(:'q');
+SELECT line FROM tess_plan('CREATE TABLE st_c AS SELECT a, b FROM st_a UNION SELECT a, b FROM st_b DISTRIBUTED BY (b)') ORDER BY n;
+SET tessera.enable = off;
+CREATE TABLE st_c_core AS SELECT a, b FROM st_a UNION SELECT a, b FROM st_b DISTRIBUTED BY (b);
+SET tessera.enable = on;
 CREATE TABLE st_c AS SELECT a, b FROM st_a UNION SELECT a, b FROM st_b DISTRIBUTED BY (b);
-SELECT count(*), sum(a), sum(b) FROM st_c;
-DROP TABLE st_c;
-CREATE MATERIALIZED VIEW st_mv AS SELECT a, b FROM st_a UNION SELECT a, b FROM st_b DISTRIBUTED BY (b);
+CREATE TABLE st_rnd AS SELECT a, b FROM st_a UNION SELECT a, b FROM st_b DISTRIBUTED RANDOMLY;
+SET tessera.enable = off;
+SELECT (SELECT count(*) FROM st_c) AS rows,
+	(SELECT count(*) FROM (SELECT gp_segment_id, a, b FROM st_c
+		EXCEPT ALL SELECT gp_segment_id, a, b FROM st_c_core) d) AS not_in_core,
+	(SELECT count(*) FROM (SELECT gp_segment_id, a, b FROM st_c_core
+		EXCEPT ALL SELECT gp_segment_id, a, b FROM st_c) d) AS not_in_node,
+	(SELECT count(*) FROM (SELECT a, b FROM st_rnd EXCEPT ALL SELECT a, b FROM st_c_core) d) +
+	(SELECT count(*) FROM (SELECT a, b FROM st_c_core EXCEPT ALL SELECT a, b FROM st_rnd) d) AS random_apart;
+DROP TABLE st_c, st_c_core, st_rnd;
+CREATE TABLE st_m1 AS SELECT a, b FROM st_a WHERE k <= 20000 DISTRIBUTED BY (a);
+CREATE TABLE st_m2 AS SELECT a, b FROM st_b WHERE k <= 20000 DISTRIBUTED BY (a);
+CREATE MATERIALIZED VIEW st_mv_core AS SELECT a, b FROM st_m1 UNION SELECT a, b FROM st_m2 DISTRIBUTED BY (b);
+SET tessera.enable = on;
+CREATE MATERIALIZED VIEW st_mv AS SELECT a, b FROM st_m1 UNION SELECT a, b FROM st_m2 DISTRIBUTED BY (b);
+INSERT INTO st_m1 SELECT a + 5000, b FROM st_a WHERE k > 20000;
+DELETE FROM st_m2 WHERE a % 3 = 0;
 REFRESH MATERIALIZED VIEW st_mv;
-SELECT count(*), sum(a), sum(b) FROM st_mv;
-DROP MATERIALIZED VIEW st_mv;
+SET tessera.enable = off;
+REFRESH MATERIALIZED VIEW st_mv_core;
+SELECT (SELECT count(*) FROM st_mv) AS rows,
+	(SELECT count(*) FROM (SELECT gp_segment_id, a, b FROM st_mv
+		EXCEPT ALL SELECT gp_segment_id, a, b FROM st_mv_core) d) AS not_in_core,
+	(SELECT count(*) FROM (SELECT gp_segment_id, a, b FROM st_mv_core
+		EXCEPT ALL SELECT gp_segment_id, a, b FROM st_mv) d) AS not_in_node;
+DROP MATERIALIZED VIEW st_mv, st_mv_core;
+DROP TABLE st_m1, st_m2;
+SET tessera.enable = on;
 SELECT line FROM tess_plan('WITH RECURSIVE w(x) AS (SELECT 1 UNION SELECT x + 1 FROM w WHERE x < 5) SELECT * FROM w') ORDER BY n;
 -- In a correlated subquery, which runs where its outer row is: the
 -- core's.
@@ -178,12 +214,24 @@ SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b E
 SELECT tess_same_rows('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b EXCEPT SELECT b, a FROM st_r');
 SELECT line FROM tess_plan('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) INTERSECT ALL SELECT a, b FROM st_b') ORDER BY n;
 SELECT tess_same_rows('(SELECT a, b FROM st_a UNION SELECT a, b FROM st_ao) INTERSECT ALL SELECT a, b FROM st_b');
--- The core's under ORDER BY and CREATE TABLE AS, and in a correlated
--- subquery.
+-- Under ORDER BY and in CREATE TABLE AS, TessAgg under the core's
+-- Append of one child, as for UNION; in a correlated subquery, the
+-- core's.
 SELECT line FROM tess_plan('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b ORDER BY a, b') ORDER BY n;
+SELECT tess_same_order('SELECT a, b FROM st_a EXCEPT SELECT a, b FROM st_b ORDER BY a, b');
+SET tessera.enable = off;
+CREATE TABLE st_c_core AS SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b DISTRIBUTED BY (b);
+SET tessera.enable = on;
+SELECT line FROM tess_plan('CREATE TABLE st_c AS SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b DISTRIBUTED BY (b)') ORDER BY n;
 CREATE TABLE st_c AS SELECT a, b FROM st_a INTERSECT SELECT a, b FROM st_b DISTRIBUTED BY (b);
-SELECT count(*), sum(a), sum(b) FROM st_c;
-DROP TABLE st_c;
+SET tessera.enable = off;
+SELECT (SELECT count(*) FROM st_c) AS rows,
+	(SELECT count(*) FROM (SELECT gp_segment_id, a, b FROM st_c
+		EXCEPT ALL SELECT gp_segment_id, a, b FROM st_c_core) d) +
+	(SELECT count(*) FROM (SELECT gp_segment_id, a, b FROM st_c_core
+		EXCEPT ALL SELECT gp_segment_id, a, b FROM st_c) d) AS apart;
+SET tessera.enable = on;
+DROP TABLE st_c, st_c_core;
 SELECT line FROM tess_plan('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a WHERE a = o.k EXCEPT SELECT a, b FROM st_b WHERE a = o.k) s) FROM st_r o WHERE o.k < 40') ORDER BY n;
 SELECT tess_same_rows('SELECT o.k, (SELECT count(*) FROM (SELECT a, b FROM st_a WHERE a = o.k EXCEPT SELECT a, b FROM st_b WHERE a = o.k) s) FROM st_r o WHERE o.k < 40');
 

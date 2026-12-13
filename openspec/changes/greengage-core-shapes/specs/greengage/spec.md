@@ -85,7 +85,11 @@ column or of text.
   between its branches too
 - **THEN** it is a `TessAgg` under the core's Motion, and the rows are
   the core's, in their order
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/setop.sql::Where the core looks the set
+  operation's columns up among the targets`;
+  `test/greengage/sql/setop.sql::Under ORDER BY and in CREATE TABLE AS,
+  TessAgg under the core's`
 
 #### Scenario: Written to a table
 - **WHEN** a set operation fills a table by `CREATE TABLE AS`,
@@ -94,7 +98,9 @@ column or of text.
   inputs change
 - **THEN** the rows are the core's, and each row of the table
   distributed by a column is on the segment that column names
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/setop.sql::Where the core looks the set
+  operation's columns up among the targets`
 
 #### Scenario: Set operations the core keeps
 - **WHEN** a set operation stands in a correlated subquery, has a
@@ -102,6 +108,8 @@ column or of text.
 - **THEN** the plan holds the core's node for it, and the rows are the
   core's
 - **Verified by:**
+  `test/greengage/sql/setop.sql::In a correlated subquery, which runs
+  where its outer row is: the`;
   `test/greengage/sql/setop.sql::A branch's constant column: the
   core's`;
   `test/greengage/sql/setop.sql::One column: the core's grouping costs
