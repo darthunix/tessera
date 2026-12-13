@@ -1006,6 +1006,19 @@ typedef struct TessHashJoinState
 	int			mark_chunks;
 	/* table_chunk_len, once a build asks for it: 0 until then. */
 	Size		chunk_len;
+#if TESS_MPP
+	/*
+	 * The family's join for NOT IN (JOIN_LASJ_NOTIN): it runs as ANTI, with
+	 * the rules of the family's executor for NULLs, on each segment. An
+	 * inner row with a NULL key leaves the segment no row to return
+	 * (not_in_null), and an outer row with a NULL key is dropped unless the
+	 * inner side had no row (not_in_rows). Both are of the table built, and
+	 * stay with it when a rescan keeps it.
+	 */
+	bool		not_in;
+	bool		not_in_null;
+	bool		not_in_rows;
+#endif
 } TessHashJoinState;
 
 /* Raise the error a kernel stored, if the call failed. */
@@ -1053,6 +1066,9 @@ extern uint64 *join_shared_words(TessHashJoinState *state);
 extern uint64 join_store_value(TessHashJoinState *state, Datum value, int16 typlen);
 extern void join_take_back_bloom(TessHashJoinState *state);
 extern void join_lookup_batch(TessHashJoinState *state, TessBatch *batch);
+#if TESS_MPP
+extern bool join_null_keys(TessBatch *batch, int column, uint64 *rows);
+#endif
 extern bool join_bloom_below_possible(const TessHashJoinState *state);
 
 /* The spill (hashjoin_spill.c): the partitions of both sides past hash_mem and their rounds. */

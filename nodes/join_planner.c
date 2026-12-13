@@ -388,6 +388,22 @@ dedup_inner_id(JoinType jointype)
 }
 
 /*
+ * The family's join for NOT IN: an anti join to which its executor adds
+ * rules for NULLs, as the node does (hashjoin.h, not_in). The core's
+ * constructor of a hash join gets the type as it is, for its Motions.
+ */
+static bool
+not_in_join(JoinType jointype)
+{
+#if TESS_MPP
+	return jointype == JOIN_LASJ_NOTIN;
+#else
+	(void) jointype;
+	return false;
+#endif
+}
+
+/*
  * The join's target is plain columns, which the node passes through or
  * keeps in the payload, and the inner ones fit there. The count is the
  * inner columns of the target and the inner key.
@@ -1403,7 +1419,8 @@ join_path_packs(const Path *path)
 	data = (List *) info.node_data;
 	flags = list_nth(data, 2);
 	jointype = (JoinType) list_nth_int(flags, 2);
-	if (list_nth_int(flags, 0) != 0 || jointype == JOIN_SEMI || jointype == JOIN_ANTI)
+	if (list_nth_int(flags, 0) != 0 || jointype == JOIN_SEMI || jointype == JOIN_ANTI ||
+		not_in_join(jointype))
 		return true;
 	return list_length(data) == 5 &&
 		!(jointype == JOIN_LEFT && list_nth(info.expressions, 3) != NIL);
@@ -2290,6 +2307,8 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 
 	if (dedup_join(jointype))
 		jointype = JOIN_INNER;
+	else if (not_in_join(jointype))
+		jointype = JOIN_ANTI;
 
 #if TESS_MPP
 	{
@@ -2303,12 +2322,15 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 		 */
 		Path	   *made;
 
-		initial_cost_hashjoin(root, &workspace, jointype, hashclauses,
+		/* NOT IN keeps its type for the core, which places its Motions by it. */
+		JoinType	placed = not_in_join(asked) ? asked : jointype;
+
+		initial_cost_hashjoin(root, &workspace, placed, hashclauses,
 							  outer_path, inner_path, extra, shared);
 		foreach_node(RestrictInfo, rinfo, keys->rinfos)
 			rinfo->outer_is_left = bms_is_subset(rinfo->left_relids,
 												 outer_path->parent->relids);
-		made = create_hashjoin_path(root, joinrel, jointype, asked, &workspace,
+		made = create_hashjoin_path(root, joinrel, placed, asked, &workspace,
 									extra, outer_path, inner_path, shared,
 									extra->restrictlist, NULL,
 									extra->redistribution_clauses, hashclauses);
@@ -2394,7 +2416,8 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 			return NULL;
 	}
 	else
-		join_cost(root, joinrel, inner_path->parent, asked, extra->inner_unique, keys,
+		join_cost(root, joinrel, inner_path->parent, not_in_join(asked) ? jointype : asked,
+				  extra->inner_unique, keys,
 				  outer, inner,
 				  outer_path->total_cost > 0 ? priced->total_cost / outer_path->total_cost : 1.0,
 				  shared, &template->jpath.path);
@@ -2419,7 +2442,7 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 	data = list_make5(keys->outer_kinds, keys->inner_kinds,
 					  lappend_int(list_make4_int(extra->inner_unique ? 1 : 0,
 												 (int) Min(inner_rows, (double) PG_INT32_MAX),
-												 (int) jointype,
+												 (int) (not_in_join(asked) ? asked : jointype),
 												 shared ? 1 : 0),
 								  dedup_join(asked) ? 1 : 0),
 					  keys->hashers, keys->collations);
@@ -2516,8 +2539,9 @@ add_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel,
 	Path	   *inner_path = innerrel->cheapest_total_path;
 	Path	   *path;
 	Relids		leaves;
-	/* The type of the pairs: a dedup join's are an inner join's. */
-	JoinType	pairs = dedup_join(jointype) ? JOIN_INNER : jointype;
+	/* The type of the pairs: a dedup join's are an inner join's, NOT IN's an anti join's. */
+	JoinType	pairs = dedup_join(jointype) ? JOIN_INNER :
+		not_in_join(jointype) ? JOIN_ANTI : jointype;
 
 	/*
 	 * Without PGS_HASHJOIN, or on PostgreSQL 18 without enable_hashjoin, the
@@ -2540,6 +2564,12 @@ add_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel,
 #endif
 		!find_keys(root, joinrel, extra->restrictlist, outerrel, innerrel,
 				   pairs, &keys) ||
+		/*
+		 * NOT IN of one column: the core's rules for NULLs look at all the
+		 * keys of a row at once, and the node's at its one key.
+		 */
+		(not_in_join(jointype) &&
+		 (list_length(extra->restrictlist) != 1 || keys.nkeys != 1)) ||
 		!target_supported(joinrel, innerrel, &keys, &ninner) ||
 		(dedup_inner_id(jointype) && ++ninner > JOIN_MAX_INNER_COLUMNS) ||
 		outer_path == NULL || inner_path == NULL ||

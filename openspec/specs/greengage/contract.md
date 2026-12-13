@@ -72,3 +72,11 @@ The heap scan's modes by index and by bitmap, and the join's lookups by
 index: the interfaces of index scans of PostgreSQL 12 through
 `compat.h`, and a check of where an index's rows are before a lookup.
 Not a Motion: a lookup whose rows are elsewhere stays the core's.
+
+### Plans only the family builds
+A type of join, a stage of a grouping or a shape of a set operation
+that only the family's planner builds, taken in a batch node: the
+node's planner, which reads the core's path for it, the node's executor
+where the type has rules of its own, both under `TESS_MPP`, and the
+suites of `test/greengage`. Not a Motion: the core's constructor places
+it, and the node takes its sides.

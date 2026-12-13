@@ -235,7 +235,11 @@ asks for. A comparison of several columns SHALL stay the core's.
   Q16 does, with the inner side empty on some segments and spilled
 - **THEN** the join is a `TessHashJoin` named as the core's, and the
   rows are the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/join.sql::NOT IN of one column declared NOT NULL,
+  which Greengage plans as a`;
+  `test/greengage/sql/join.sql::The same past a statement_mem of 3 MB:
+  600000 rows against a column`
 
 #### Scenario: A column that can be NULL
 - **WHEN** the inner side holds a NULL on one segment only, after a
@@ -256,7 +260,9 @@ asks for. A comparison of several columns SHALL stay the core's.
   and not
 - **THEN** the core computes it over Tessera's scans, and the rows are
   the core's
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/join.sql::Two columns at once, declared NOT NULL
+  and not: the core's join, whose`
 
 ## REMOVED Requirements
 
