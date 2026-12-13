@@ -97,6 +97,50 @@ SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
 
+-- NOT IN of one column declared NOT NULL, which Greengage plans as a
+-- hash join of its own type: the node runs it as an anti join with the
+-- core's rules for NULLs, under the Motions the core placed. jn_o (30000
+-- rows) and jn_i (20000), by k: a of 0..4999 and of 1000..5999. A
+-- grouping over a join and a NOT IN, as TPC-H's Q16; an inner side of
+-- one value, which the other segments lack when the core moves it by
+-- the key, and of no row.
+CREATE TABLE jn_o (k int NOT NULL, a int NOT NULL, b int NOT NULL) DISTRIBUTED BY (k);
+INSERT INTO jn_o SELECT i, i % 5000, i % 7 FROM generate_series(1, 30000) i;
+CREATE TABLE jn_i (k int NOT NULL, a int NOT NULL, b int NOT NULL) DISTRIBUTED BY (k);
+INSERT INTO jn_i SELECT i, 1000 + i % 5000, i % 7 FROM generate_series(1, 20000) i;
+ANALYZE jn_o;
+ANALYZE jn_i;
+SELECT line FROM tess_plan('SELECT count(*), sum(o.k) FROM jn_o o WHERE o.a NOT IN (SELECT a FROM jn_i)') ORDER BY n;
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jn_o o WHERE o.a NOT IN (SELECT a FROM jn_i)');
+SELECT line FROM tess_plan('SELECT o.b, count(*), count(DISTINCT o.a) FROM jn_o o JOIN jn_i d ON d.k = o.k WHERE o.a NOT IN (SELECT a FROM jn_i WHERE b = 3) GROUP BY o.b') ORDER BY n;
+SELECT tess_same_rows('SELECT o.b, count(*), count(DISTINCT o.a) FROM jn_o o JOIN jn_i d ON d.k = o.k WHERE o.a NOT IN (SELECT a FROM jn_i WHERE b = 3) GROUP BY o.b');
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jn_o o WHERE o.a NOT IN (SELECT a FROM jn_i WHERE a = 1234)');
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jn_o o WHERE o.a NOT IN (SELECT a FROM jn_i WHERE k < 0)');
+-- The same past a statement_mem of 3 MB: 600000 rows against a column
+-- of 300000 values, half of them past the outer side's. With no
+-- temporary file allowed, the query fails: it spills.
+CREATE TABLE jn_big (k int NOT NULL, a int NOT NULL, c int NOT NULL) DISTRIBUTED BY (k);
+INSERT INTO jn_big SELECT i, i % 300000, 150000 + i % 300000 FROM generate_series(1, 600000) i;
+ANALYZE jn_big;
+SET statement_mem = '3MB';
+\set q 'SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT c FROM jn_big)'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+RESET statement_mem;
+-- Two columns at once, declared NOT NULL and not: the core's join, whose
+-- rules look at all the keys of a row.
+SELECT line FROM tess_plan('SELECT count(*), sum(o.k) FROM jn_o o WHERE (o.a, o.b) NOT IN (SELECT a, b FROM jn_i)') ORDER BY n;
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jn_o o WHERE (o.a, o.b) NOT IN (SELECT a, b FROM jn_i)');
+SELECT line FROM tess_plan('SELECT count(*), sum(o.k) FROM jo o WHERE (o.a, o.b) NOT IN (SELECT a, b FROM ji WHERE a IS NOT NULL)') ORDER BY n;
+SELECT tess_same_rows('SELECT count(*), sum(o.k) FROM jo o WHERE (o.a, o.b) NOT IN (SELECT a, b FROM ji WHERE a IS NOT NULL)');
+DROP TABLE jn_o, jn_i, jn_big;
+
 -- Keys of two columns and of text, long ones included; a residual
 -- clause that rejects some of the pairs of a key, in an inner join, in
 -- a left one, whose rows it leaves without a match, and in an anti one.

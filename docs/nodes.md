@@ -2053,6 +2053,20 @@ join's rows the core estimates. TPC-H's Q21 at SF 1 on three segments
 took 117 ms against 186 by the core's hash join under the `Unique`. No
 index join is offered for these types.
 
+Greengage plans `NOT IN` as a hash join of its own type
+(`JOIN_LASJ_NOTIN`), an anti join to which its executor adds rules for
+NULLs. The node takes it where the comparison is of one column and
+plain, which is how the core writes it when neither side can be NULL;
+the core's constructor gets the type as it is and places the Motions.
+The node runs it as ANTI and keeps the executor's rules, on each
+segment. It reads the key of each inner batch before the batch enters
+the table or a spill file: a NULL there leaves the segment no row to
+return, so the build stops and the node ends, squelching both sides. An
+outer row with a NULL key is taken out of the rows the batch answers,
+unless the inner side had no row. Both facts belong to the table built
+and stay with it when a rescan keeps it. `EXPLAIN` names the type as the
+core does, `Left Anti Semi (Not-In)`.
+
 ### Execution
 
 At its first execution the node derives both children's requests from

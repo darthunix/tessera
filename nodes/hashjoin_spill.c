@@ -2619,6 +2619,16 @@ join_outer_next(TessHashJoinState *state)
 					join_reserve_rows(state, batch->rows.nrows);
 					memcpy(state->active_bits, batch->rows.bits,
 						   sizeof(uint64) * tess_row_mask_word_count(batch->rows.nrows));
+#if TESS_MPP
+					/*
+					 * NOT IN: an outer row with a NULL key is no row to
+					 * answer when the inner side had one. Its key reaches
+					 * no partition either, so it is in no file.
+					 */
+					if (state->not_in && state->not_in_rows)
+						(void) join_null_keys(batch, state->keys.outer_keys[0],
+											  state->active_bits);
+#endif
 					state->counters[JOIN_PROBE_ROWS] += tess_row_mask_count(&batch->rows);
 					return batch;
 				}

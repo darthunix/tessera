@@ -138,6 +138,31 @@ join_child_column(TessBatch *batch, int column, const TessRowMask *rows,
 		elog(ERROR, "Tessera batch returned an invalid column");
 }
 
+#if TESS_MPP
+/*
+ * NOT IN: whether a selected row of the batch holds a NULL in the key
+ * column; such rows leave `rows`, where it is given.
+ */
+bool
+join_null_keys(TessBatch *batch, int column, uint64 *rows)
+{
+	TessDatumColumn keys;
+	bool		found = false;
+	int			row = -1;
+
+	join_child_column(batch, column, &batch->rows, TESS_COLUMN_FOR_FILTER, &keys);
+	while ((row = tess_row_mask_next(&batch->rows, row)) >= 0)
+	{
+		if (!keys.isnull[row])
+			continue;
+		found = true;
+		if (rows != NULL)
+			rows[row / 64] &= ~(UINT64CONST(1) << (row % 64));
+	}
+	return found;
+}
+#endif
+
 /* Make the buffers hold batches of nrows rows. */
 void
 join_reserve_rows(TessHashJoinState *state, int nrows)
@@ -908,6 +933,10 @@ build_table(TessHashJoinState *state)
 	state->build_rows = 0;
 	state->duplicates = 0;
 	state->null_columns = 0;
+#if TESS_MPP
+	state->not_in_null = false;
+	state->not_in_rows = false;
+#endif
 	/* A column without NULLs is never gathered for them: no flag may stay set. */
 	if (state->probe.inner_isnull != NULL && state->probe.capacity > 0)
 		for (int word = 0; word < state->npayload; word++)
@@ -921,6 +950,23 @@ build_table(TessHashJoinState *state)
 			break;
 		if (tess_row_mask_count(&batch->rows) > 0)
 		{
+#if TESS_MPP
+			/*
+			 * NOT IN's rules, noted before a row enters the table or a
+			 * spill file. An inner NULL leaves no row to return: the side
+			 * is read no further, as the family's hash join stops.
+			 */
+			if (state->not_in)
+			{
+				state->not_in_rows = true;
+				if (join_null_keys(batch, state->keys.inner_keys[0], NULL))
+				{
+					state->not_in_null = true;
+					tess_input_finish(state->inner_input);
+					break;
+				}
+			}
+#endif
 			join_note_prune_keys(state, batch);
 			insert_batch(state, batch);
 		}
@@ -1611,6 +1657,14 @@ join_next(CustomScanState *css)
 		if (state->done)
 			return NULL;
 	}
+#if TESS_MPP
+	/* NOT IN over an inner NULL: no row, and the outer side is never read. */
+	if (state->not_in_null)
+	{
+		state->done = true;
+		return NULL;
+	}
+#endif
 	join_prune_outer(state);
 	/*
 	 * Nothing to match: the outer child is never read, as in the core,

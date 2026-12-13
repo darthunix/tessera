@@ -77,6 +77,14 @@ read_node_data(TessHashJoinState *state, const List *data)
 		state->preserve_inner = true;
 		state->jointype = state->jointype == JOIN_FULL ? JOIN_LEFT : JOIN_INNER;
 	}
+#if TESS_MPP
+	/* NOT IN is ANTI with the family's rules for NULLs (not_in). */
+	if (state->jointype == JOIN_LASJ_NOTIN)
+	{
+		state->not_in = true;
+		state->jointype = JOIN_ANTI;
+	}
+#endif
 	state->inner_unique = tess_plan_read_int(reader, "inner_unique") != 0;
 	state->lookup_key = tess_plan_read_int(reader, "lookup_key");
 	state->lookup_type = (Oid) tess_plan_read_int(reader, "lookup_type");
@@ -459,6 +467,9 @@ join_explain(CustomScanState *css, List *ancestors, ExplainState *es)
 							state->plan_jointype == JOIN_ANTI ? "Anti" :
 							state->plan_jointype == JOIN_RIGHT ? "Right" :
 							state->plan_jointype == JOIN_RIGHT_ANTI ? "Right Anti" :
+#if TESS_MPP
+							state->plan_jointype == JOIN_LASJ_NOTIN ? "Left Anti Semi (Not-In)" :
+#endif
 							state->plan_jointype == JOIN_FULL ? "Full" : "Left", es);
 	if (state->lookup_key >= 0)
 		ExplainPropertyText("Inner Lookups", "per outer batch", es);

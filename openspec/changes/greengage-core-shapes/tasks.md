@@ -20,7 +20,7 @@ PostgreSQL master is compared before and after.
 
 ## 1. NOT IN
 
-- [ ] 1.1 `TessHashJoin` takes Greengage's join for `NOT IN` of one
+- [x] 1.1 `TessHashJoin` takes Greengage's join for `NOT IN` of one
   column whose comparison is plain: the join planner offers it through
   the core's constructor, the node runs it as an anti join with the
   core's two rules for NULLs, noted before the table and the spill, and
