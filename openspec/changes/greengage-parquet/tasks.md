@@ -32,7 +32,7 @@ PostgreSQL suites.
   builds against Greengage on macOS and in the family's CI jobs, which
   then build its Rust library. Checks: the build for Greengage, the
   object code and the PostgreSQL suites, the Greengage suites.
-- [ ] 1.2 A table and a copy on the coordinator: the placement read from
+- [x] 1.2 A table and a copy on the coordinator: the placement read from
   the table, `any` refused, Greengage's options of `COPY` other than
   `on_segment` refused, no copy in parallel. A new suite
   `test/greengage/sql/parquet.sql` in the family's schedule, its files

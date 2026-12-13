@@ -297,8 +297,8 @@ named below.
   a hash join's buckets; the rows are the same.
 - **Greengage 7**, experimentally ([greengage.md](greengage.md)): its
   nodes go into the plans of the PostgreSQL planner alone, as GPORCA
-  calls none of the hooks that add them; the Parquet module is built
-  there but not yet supported.
+  calls none of the hooks that add them; Parquet files are read and
+  written on the coordinator alone.
 - **Vector kernels on AArch64** (NEON) and on x86-64 with AVX2 and
   POPCNT, chosen at run time where the processor has both; elsewhere the
   scalar kernels run, with the same results. AVX-512 is not used. The

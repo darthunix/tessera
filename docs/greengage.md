@@ -73,9 +73,9 @@ are medians of 11 runs on a demo cluster on one Apple M5 Pro
   `optimizer` is off. With both `optimizer` and `tessera.enable` on, a
   query fails rather than run without Tessera.
 - **Tables:** heap and append-optimized, by row and by column; the
-  suites read compressed ones with `zstd` and RLE. The Parquet module
-  is built on Greengage, but its tables and `COPY` have no suite there
-  yet: do not use them.
+  suites read compressed ones with `zstd` and RLE. Parquet files are
+  read and written on the coordinator alone
+  ([below](#parquet-files)).
 - **Tessera reads; the core writes.** `INSERT`, `UPDATE` and `DELETE`
   stay the core's nodes, over rows Tessera may have computed.
 - **One installation on every host.** The segments load the same
@@ -109,7 +109,7 @@ the cluster. `gpconfig` replaces the whole list: add the modules already
 preloaded to it.
 
 ```sh
-gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels
+gpconfig -c shared_preload_libraries -v tessera,tessera_nodes,tessera_kernels,tessera_parquet
 gpstop -ar
 ```
 
@@ -224,6 +224,25 @@ Gather Motion 3:1  (slice1; segments: 3)
 [What stays with the core](limitations.md) gives the details, the
 Greengage ones among them.
 
+## Parquet files
+
+The module `tessera_parquet` reads and writes Parquet files on
+Greengage as on PostgreSQL ([parquet.md](parquet.md)), on the
+coordinator. Preload it on every segment, as the quick start does.
+
+- A foreign table of its wrapper is read where Greengage's option
+  `mpp_execute` of the table, its server or the wrapper places it. The
+  default, `coordinator`, reads the files there. `any` is refused,
+  `22023`, as `file_fdw` refuses it: it would let every segment read
+  the whole table. `all segments` is not supported yet.
+- `COPY ... TO` a file with `FORMAT parquet` writes one file on the
+  coordinator. A path's `<SEGID>` and `<SEG_DATA_DIR>` stay as they are
+  written, as in the core's `COPY` without `ON SEGMENT`. Greengage's own
+  options of `COPY` are refused with the format, `0A000`, `on_segment`
+  among them for now.
+- Neither runs in parallel: Greengage runs no PostgreSQL parallel
+  query.
+
 ## How fast is it?
 
 Each figure compares one cluster, one machine and the same data with
@@ -279,7 +298,12 @@ with Tessera on and off and names Tessera's nodes in the plan:
   the limits of workfiles per query;
 - `setop`: `UNION`, `INTERSECT` and `EXCEPT` over the core's Motions;
 - `regexp`: the kernels of regular expressions, under several
-  collations.
+  collations;
+- `parquet`: a table and a query copied to Parquet files on the
+  coordinator and read back by foreign tables, the placements and the
+  options of `COPY` refused. Its files go to `results/`, and its SQL
+  comes from `input/parquet.source`, into which pg_regress writes that
+  directory.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.

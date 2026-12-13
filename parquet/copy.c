@@ -121,6 +121,10 @@ static const char *const core_options[] = {
 	"force_array",
 #endif
 	"on_error", "log_verbosity", "reject_limit",
+#if TESS_MPP
+	/* The family's own. shortcut: on_segment, until the module writes on segments. */
+	"fill_missing_fields", "newline", "sreh", "on_segment", "skip_foreign_partitions",
+#endif
 };
 
 /* The codecs of the format that the wrapper does not read back. */
@@ -1120,7 +1124,12 @@ plan_copy(Query *query, const char *source, bool table, bool *parallel)
 	const char *reason = "an ORDER BY";
 	int			nest;
 
-	if (query->sortClause != NIL)
+	if (!TESS_PARALLEL_QUERY)
+	{
+		plan = plan_query(query, source);
+		reason = "a core without parallel query";
+	}
+	else if (query->sortClause != NIL)
 		plan = plan_query(query, source);
 	else
 	{
@@ -1199,6 +1208,13 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("COPY TO PROGRAM is not supported with FORMAT parquet")));
+#if TESS_MPP
+	/* The family's errors of a row skipped, of COPY FROM alone. */
+	if (stmt->sreh != NIL)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("COPY single row error handling only available using COPY FROM")));
+#endif
 
 	/* The right to write a file, as DoCopy checks it. */
 	if (!has_privs_of_role(GetUserId(), ROLE_PG_WRITE_SERVER_FILES))

@@ -36,7 +36,9 @@ string.
 `make && make install` builds and installs the module with Tessera's
 others. To read files it needs no line in `shared_preload_libraries` of
 its own; to write them by `COPY` it does, as the
-[README](../README.md) lists it. In each database:
+[README](../README.md) lists it. On Greengage 7 it works on the
+coordinator ([greengage.md](greengage.md#parquet-files)). In each
+database:
 
 ```sql
 CREATE EXTENSION tessera_parquet CASCADE;   -- needs the extension tessera

@@ -1,0 +1,113 @@
+-- The Parquet module (parquet/) on the coordinator: a table copied to a
+-- Parquet file and read back through a foreign table, with Tessera on
+-- and off, and the placements and options the module refuses. The files
+-- go to results/ of the build, on the coordinator's host; pg_regress
+-- writes their directory into this suite from input/parquet.source.
+\set ECHO none
+SET optimizer = off;
+CREATE EXTENSION tessera_parquet;
+CREATE SERVER pq FOREIGN DATA WRAPPER tessera_parquet;
+\set table_file '@abs_builddir@/results/parquet_table.parquet'
+\set query_file '@abs_builddir@/results/parquet_<SEGID>.parquet'
+CREATE TABLE pq_source (id int, name text, amount float8, day date, flag bool)
+DISTRIBUTED BY (id);
+INSERT INTO pq_source
+SELECT g, 'name ' || g || repeat('x', g % 200), g * 1.25, date '2026-01-01' + g % 365, g % 3 = 0
+FROM generate_series(1, 5000) g;
+INSERT INTO pq_source VALUES (5001, NULL, NULL, NULL, NULL);
+-- spec: greengage/A table and a copy on the coordinator
+-- A table and a query copied to files on the coordinator, which counts
+-- their rows; <SEGID> stays in the second file's name as it is written.
+COPY pq_source TO :'table_file' (FORMAT parquet);
+SELECT :ROW_COUNT AS table_rows;
+ table_rows 
+------------
+       5001
+(1 row)
+
+COPY (SELECT id, name FROM pq_source WHERE id <= 100) TO :'query_file' (FORMAT parquet);
+SELECT :ROW_COUNT AS query_rows;
+ query_rows 
+------------
+        100
+(1 row)
+
+CREATE FOREIGN TABLE pq_table (id int, name text, amount float8, day date, flag bool)
+SERVER pq OPTIONS (files :'table_file');
+CREATE FOREIGN TABLE pq_query (id int, name text) SERVER pq OPTIONS (files :'query_file');
+-- The rows read back, the core's scan of the file and Tessera's, against
+-- the table's: no row differs.
+SET tessera.enable = off;
+SELECT count(*) FROM ((SELECT * FROM pq_table EXCEPT ALL SELECT * FROM pq_source)
+	UNION ALL (SELECT * FROM pq_source EXCEPT ALL SELECT * FROM pq_table)) differ;
+ count 
+-------
+     0
+(1 row)
+
+SELECT count(*), sum(id), count(name), sum(amount), min(day), max(day), count(*) FILTER (WHERE flag)
+FROM pq_table WHERE id > 10;
+ count |   sum    | count |     sum     |    min     |    max     | count 
+-------+----------+-------+-------------+------------+------------+-------
+  4991 | 12507446 |  4990 | 15628056.25 | 01-01-2026 | 12-31-2026 |  1663
+(1 row)
+
+SET tessera.enable = on;
+SELECT count(*) FROM ((SELECT * FROM pq_table EXCEPT ALL SELECT * FROM pq_source)
+	UNION ALL (SELECT * FROM pq_source EXCEPT ALL SELECT * FROM pq_table)) differ;
+ count 
+-------
+     0
+(1 row)
+
+SELECT count(*), sum(id), count(name), sum(amount), min(day), max(day), count(*) FILTER (WHERE flag)
+FROM pq_table WHERE id > 10;
+ count |   sum    | count |     sum     |    min     |    max     | count 
+-------+----------+-------+-------------+------------+------------+-------
+  4991 | 12507446 |  4990 | 15628056.25 | 01-01-2026 | 12-31-2026 |  1663
+(1 row)
+
+SELECT count(*), sum(id), sum(length(name)), min(left(name, 8)) FROM pq_query;
+ count | sum  | sum  |   min    
+-------+------+------+----------
+   100 | 5050 | 5742 | name 100
+(1 row)
+
+-- Tessera's scan of the file, on the coordinator, under its aggregate.
+SELECT line FROM tess_plan('SELECT count(*), max(name) FROM pq_table WHERE id > 10') ORDER BY n;
+                      line                       
+-------------------------------------------------
+ Custom Scan (TessAgg)
+   ->  Custom Scan (TessParquetScan) on pq_table
+(2 rows)
+
+RESET tessera.enable;
+-- spec: greengage/Placements and options refused
+-- mpp_execute 'any', of the table or of its server, refused when the
+-- table is planned; Greengage's own options of COPY refused as the
+-- core's options of other formats are, before a path is looked at.
+CREATE FOREIGN TABLE pq_any (id int) SERVER pq OPTIONS (files :'table_file', mpp_execute 'any');
+SELECT count(*) FROM pq_any;
+ERROR:  a Parquet table cannot be read with mpp_execute 'any'
+HINT:  Read it on the coordinator.
+CREATE SERVER pq_any_server FOREIGN DATA WRAPPER tessera_parquet OPTIONS (mpp_execute 'any');
+CREATE FOREIGN TABLE pq_any_by_server (id int) SERVER pq_any_server OPTIONS (files :'table_file');
+SELECT count(*) FROM pq_any_by_server;
+ERROR:  a Parquet table cannot be read with mpp_execute 'any'
+HINT:  Read it on the coordinator.
+COPY pq_source TO 'pq.parquet' (FORMAT parquet, fill_missing_fields);
+ERROR:  COPY option "fill_missing_fields" is not supported with FORMAT parquet
+LINE 1: COPY pq_source TO 'pq.parquet' (FORMAT parquet, fill_missing...
+                                                        ^
+COPY pq_source TO 'pq.parquet' (FORMAT parquet, newline 'lf');
+ERROR:  COPY option "newline" is not supported with FORMAT parquet
+LINE 1: COPY pq_source TO 'pq.parquet' (FORMAT parquet, newline 'lf'...
+                                                        ^
+DROP SERVER pq, pq_any_server CASCADE;
+NOTICE:  drop cascades to 4 other objects
+DETAIL:  drop cascades to foreign table pq_any_by_server
+drop cascades to foreign table pq_table
+drop cascades to foreign table pq_query
+drop cascades to foreign table pq_any
+DROP TABLE pq_source;
+DROP EXTENSION tessera_parquet;
