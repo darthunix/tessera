@@ -314,6 +314,58 @@ no part of the query reads before the node's paths go in.
 [docs/nodes.md](../../../docs/nodes.md) gives the stages and their
 gates; the spec lists what stays the core's.
 
+`HAVING` over these stages is applied once, by the top stage, as the
+core applies it. The stages collect the aggregates `HAVING` names with
+those of the targets and carry their states up. One case stays the
+core's: an ordinary aggregate that `HAVING` alone names, where every
+aggregate of the targets is `DISTINCT`. Greengage looks for ordinary
+aggregates in the targets alone when it chooses its stages
+(`recognize_dqa_type`), so it builds the stages of `DISTINCT`
+aggregates alone, and its top stage computes the aggregate of `HAVING`
+over the rows left once the duplicates are dropped: `count(*)` of a
+group of 80 000 rows with 400 values of the argument gives 400. Those
+stages cannot carry such an aggregate, so Tessera takes none of them,
+and the rows are the core's with Tessera on and off. Where the core
+kept only its one-stage grouping, which counts right, the stages
+Tessera builds carry it.
+
+A `FILTER` of one `DISTINCT` aggregate alone is applied by the top
+stage to the rows left once the duplicates are dropped, by the core and
+by the node alike. Beside other aggregates the final stage would apply
+it, which no combining stage does, so that grouping stays the core's.
+
+Where the `DISTINCT` aggregates have different arguments, Greengage
+first makes one row of each row for each argument, in its node
+TupleSplit, the other arguments NULL. It tags each copy with the
+number of its argument and `FILTER`, the column `AggExprId`, counted
+from zero. A streaming grouping on each segment drops the duplicates of
+the keys, the tag and the argument, a Redistribute Motion brings each
+group together, and above it a grouping drops them again, then the
+partial and the final stage compute the aggregates around a Gather
+Motion. Tessera takes the groupings above the first Motion, where the
+query has groups and every aggregate is `DISTINCT`, and where the core
+kept these stages among its paths: its planner of them is not exported.
+In the partial stage each aggregate reads only the rows of its tag, as
+the core's executor does. The node adds to the aggregate's `FILTER` a
+condition that the tag equals the aggregate's number less one. The
+NULLs in the other arguments cannot stand for the tag: a NULL argument
+of the tagged row is a value of its own. Without groups the core's stage
+after the Motion keeps `DISTINCT`; beside ordinary aggregates the stages
+differ; a `FILTER` goes into TupleSplit. These stay the core's.
+
+TupleSplit and the streaming grouping below the first Motion stay the
+core's. A `TessAgg` in place of the streaming grouping would pack every
+row TupleSplit makes before it groups them, and the planner's costs put
+that above the core's grouping, which the core costs by one key of its
+four: on 100 000 rows in seven groups and two arguments the plan with
+it cost 1282 against the core's 856, and the core kept its own. Left to
+the core, it costs 840, and `TessAgg` takes the stages above.
+
+Greengage's flat target lists ignore a relabeling (`add_to_flat_tlist`
+in `tlist.c`), so a key and its relabeled copy, such as `t` and
+`t::varchar`, are one column. A stage whose keys hold both stays the
+core's.
+
 Refused:
 
 - **Shapes of Tessera's own**, such as one grouping over all the rows
@@ -321,6 +373,14 @@ Refused:
   Tessera would have to place Motions, which it never does.
 - **Only the final stage in Tessera.** The partial stage reads the
   table and does most of the work.
+- **`HAVING` in a `TessFilter` above the stages.** It adds a node and a
+  pass over the groups where the node's own condition costs nothing
+  more.
+- **A plan of Tessera's own for several `DISTINCT` arguments**, such as
+  one table of each argument in one node. It would need Motions of its
+  own.
+- **TupleSplit in a node of Tessera's.** It makes rows of a row, and the
+  Motion above it passes rows anyway.
 
 ## Joins
 
@@ -352,6 +412,46 @@ At its end, with no rescan to come, the join squelches both sides, the
 outer one too where it never read it, as Greengage's hash join does.
 Lookups by index are off on the family.
 
+Greengage plans `NOT IN` as a join type of its own,
+`JOIN_LASJ_NOTIN`. The planner offers `TessHashJoin` for it through the
+core's constructor, where the key is one column, and the node runs it
+as an anti join with the rules of Greengage's executor on each segment:
+
+1. An inner row with a NULL key: the segment returns no row. The node
+   stops reading the inner side, squelches both sides and ends.
+2. An outer row with a NULL key is dropped, unless the inner side has
+   no row on this segment.
+
+The node notes the NULL and whether an inner row came before a row
+enters its table or a spill file, so a spill changes neither rule. It
+notes them anew on each build and keeps them with a table a rescan
+keeps. Greengage wraps the comparison of a key that may be NULL:
+`(a = b) IS NOT FALSE`. The rules then hold only where each segment
+sees the whole inner side, so for a wrapped clause the planner takes
+only a distribution where the inner side is on every segment whole or
+both sides are on one; otherwise the join stays the core's. A plain
+clause means that Greengage found the key not nullable, and the rules
+run on each segment, as the core's do. Where that finding is wrong, as
+for an inner side filtered by `k IS NULL OR k > 0`, the rows are the
+core's, wrong in the same way. `EXPLAIN` names the type as the core
+does, `Left Anti Semi (Not-In)`. The join's other modes stay off for
+it: the Bloom filter and the pruning of partitions serve joins that
+drop an outer row without a pair, which an anti join keeps.
+
+The core differs on a rescan. It never clears its mark of an inner
+NULL, so a rebuilt table without NULLs still returns no row, and a
+rescan that keeps the table skips the check. The node gives SQL's
+answer on every scan; a `NOT IN` in a correlated subquery is where the
+two differ.
+
+Refused:
+
+- **A plain anti join for keys that cannot be NULL.** The core applies
+  the rules to every such join; where its finding is wrong, a plain
+  anti join would return other rows than the core's.
+- **The core's rescan.** It is a fault of the core, which a test of
+  Tessera should not keep.
+
 ## Sorts and limits
 
 Greengage sorts on each segment under a Gather Motion that merges the
@@ -370,10 +470,30 @@ squelches its subtree, so the senders below stop.
 which a Redistribute Motion brings together. `TessAgg` takes that
 grouping where the core plans one. PostgreSQL names a set operation's
 columns by their place alone; Greengage's planner names them so too, or
-as the columns of the node below (`runtime/planner.c` reads both). Where
-the core looks for the columns among the targets of the plan below by
-expression, as the Motion that merges the rows of an `ORDER BY` does,
-the set operation stays the core's.
+as the columns of the node below (`runtime/planner.c` reads both).
+
+The node's plan shows its first branch's targets in place of the
+operation's columns. Some Motions look the columns up among the targets
+below by expression: the one that merges the sorted rows of an `ORDER
+BY`, and the one that sends the rows of `CREATE TABLE AS` or of a
+materialized view to their segments. There the planner puts the node's
+path under the core's `Append` of one child, whose targets are the
+operation's own columns, and the Motion finds them in it. When the plan
+is finished, Greengage removes an `Append` of one child once its
+parents have taken their references, as it does for its own, so the
+Motion stands over `TessAgg`.
+
+A set operation whose column has another typmod than its first
+branch's, such as `timestamp` over `timestamp(0)` and `timestamp(6)`,
+stays the core's: a plan whose top is the node would describe its rows
+by the first branch's typmod, and `CREATE TABLE AS` would make its
+column so.
+
+Refused: **the operation's columns in the node's targets, the first
+branch's only in its scan tuple** (`custom_scan_tlist`). Setrefs
+resolves the targets of a custom scan without a relation of its own
+against that tuple, on every core, and fails on a column that is not
+in it (`setrefs.c`).
 
 ## Ends, squelches and rescans
 
@@ -452,6 +572,15 @@ on the coordinator are right.
 - **Expected files of a second core in PostgreSQL's suites.** A
   cluster's plans name segments and Motions, and the suites of the
   family need a running cluster: they are a directory of their own.
+- **A `FILTER` of a `DISTINCT` aggregate beside others or over
+  TupleSplit.** A rare form; its general case needs the filter's result
+  carried through the stage that drops duplicates.
+- **A set operation in a correlated subquery.** It runs again for each
+  outer row, where batches gain little, and its plan must keep the
+  parameters and the `Material` above a Motion.
+- **`TessLimit` over `INTERSECT` or `EXCEPT`**, whose rows carry their
+  side's flag past the operation's columns: the set operation below is
+  Tessera's already, and only the limit stays the core's.
 
 ## Files
 
@@ -476,7 +605,8 @@ on the coordinator are right.
   and the filter without a clause.
 - `nodes/agg_planner.c`: the grouping's stages.
 - `nodes/join_planner.c`, `nodes/hashjoin.c`,
-  `nodes/hashjoin_begin.c`: the joins.
+  `nodes/hashjoin_begin.c`, `nodes/hashjoin_spill.c`: the joins and
+  the rules of NOT IN.
 - `nodes/limit_planner.c`, `nodes/limit.c`, `nodes/sort.c`: sorts and
   limits.
 - `runtime/planner.c`: a set operation's columns.
