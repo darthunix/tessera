@@ -451,6 +451,50 @@ SELECT tess_same_rows('SELECT h, count(DISTINCT t), count(*), sum(v) FROM agg_t 
  7 rows by TessAgg, TessHeapScan, TessPack
 (1 row)
 
+-- A FILTER of the DISTINCT aggregate alone, of its argument, which the
+-- core's top stage applies to the rows left once the duplicates are
+-- dropped: the node's stages, its top one applying it as the core's.
+-- Beside other aggregates, where the final stage would apply it, the
+-- core's.
+\set q 'SELECT h, count(DISTINCT g) FILTER (WHERE g > 100) FROM agg_t GROUP BY h'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+                                  line                                   
+-------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         ->  Custom Scan (TessAgg)
+               ->  Custom Scan (TessPack)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: h
+                           ->  Custom Scan (TessAgg)
+                                 ->  Custom Scan (TessHeapScan) on agg_t
+(8 rows)
+
+SELECT tess_same_rows(:'q');
+              tess_same_rows               
+-------------------------------------------
+ 7 rows by TessAgg, TessHeapScan, TessPack
+(1 row)
+
+\set q 'SELECT h, count(DISTINCT g) FILTER (WHERE g > 100), sum(v) FROM agg_t GROUP BY h'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+                               line                                
+-------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize HashAggregate
+         ->  Partial HashAggregate
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: h
+                     ->  Streaming Partial HashAggregate
+                           ->  Custom Scan (TessHeapScan) on agg_t
+(7 rows)
+
+SELECT tess_same_rows(:'q');
+     tess_same_rows     
+------------------------
+ 7 rows by TessHeapScan
+(1 row)
+
 -- A few groups after a selective filter: the grouping costs a sliver of
 -- the scan below, within add_path's fuzz, and the order of the core's
 -- sorted grouping, which the query sorts away, no longer keeps TessAgg
@@ -1181,7 +1225,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=88281)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=21835)
 RESET temp_file_limit;
 \set q 'SELECT count(*), sum(c), sum(s), sum(hashtext(r::text)::bigint) FROM (SELECT g, count(*) c, sum(v) s, sum(n) FROM agg_spill2 GROUP BY g) r'
 SET tessera.enable = off;
@@ -1221,7 +1265,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=88281)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=21835)
 RESET temp_file_limit;
 -- The core's aggregates in two stages: the partial one sends its
 -- states up whenever its table fills, the final one spills its rows.
@@ -1263,7 +1307,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=88281)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=21835)
 RESET temp_file_limit;
 -- One DISTINCT aggregate beside others, 200000 pairs of key and argument:
 -- the stages above the Motion spill, none putting a pair out early,
@@ -1280,7 +1324,7 @@ SELECT tess_same_rows(:'q');
 SET tessera.enable = on;
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=88281)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=21834)
 RESET temp_file_limit;
 SET gp_enable_agg_distinct_pruning = off;
 SELECT tess_same_rows(:'q');
@@ -1300,7 +1344,7 @@ SELECT tess_same_rows(:'q');
 SET tessera.enable = on;
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg2 slice2 127.0.0.1:7404 pid=88826)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice2 127.0.0.1:7402 pid=22402)
 RESET temp_file_limit;
 -- DISTINCT aggregates of different arguments, 200000 values of one and
 -- 1000 of the other in seven groups: the stage after the Motion spills,
@@ -1338,7 +1382,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 SET tessera.enable = on;
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=88281)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=21834)
 RESET temp_file_limit;
 SET gp_enable_agg_distinct_pruning = off;
 SELECT tess_same_rows(:'q');
@@ -1367,7 +1411,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 SET tessera.enable = on;
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=88282)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=21834)
 RESET temp_file_limit;
 RESET gp_enable_agg_distinct_pruning;
 RESET enable_groupagg;
