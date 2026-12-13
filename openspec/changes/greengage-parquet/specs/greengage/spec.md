@@ -1,0 +1,135 @@
+## ADDED Requirements
+
+### Requirement: The Parquet module on the coordinator
+On Greengage the module `tessera_parquet` SHALL be built and installed
+with Tessera's modules, and it SHALL be preloaded on the coordinator
+and on every segment. A foreign table of its wrapper SHALL take
+Greengage's option `mpp_execute` of a table, a server or the wrapper,
+and the core's default, `coordinator`. A table whose `mpp_execute` is
+`coordinator` and a `COPY ... TO` a file with `FORMAT parquet` without
+the option `on_segment` SHALL behave as the capabilities `parquet-fdw`
+and `parquet-copy` say, the files read and written on the coordinator,
+a path's `<SEGID>` and `<SEG_DATA_DIR>` taken as they are written, as
+the core's `COPY` takes them; neither SHALL run in parallel. An item of
+such a table that begins with `<SEG_DATA_DIR>/`, which is relative
+there, SHALL be refused when a query is planned, `22023`.
+`mpp_execute 'any'` SHALL be refused when a query is planned, `22023`,
+as the core's `file_fdw` refuses it. Greengage's own options of `COPY`
+other than `on_segment` SHALL be refused as options of the core's
+other formats are, `0A000`.
+
+#### Scenario: A table and a copy on the coordinator
+- **WHEN** a table is copied with `FORMAT parquet` to a file, and a
+  foreign table of the wrapper with no `mpp_execute` reads the file
+  with Tessera on and off
+- **THEN** the copy reports the table's count of rows, and the foreign
+  table returns the table's rows
+- **Verified by:** pending
+
+#### Scenario: Placements and options refused
+- **WHEN** a table with `mpp_execute 'any'` is read, a table on the
+  coordinator whose item begins with `<SEG_DATA_DIR>/` is read, and a
+  copy with `FORMAT parquet` names `fill_missing_fields`
+- **THEN** the first two raise `22023` and the third `0A000`
+- **Verified by:** pending
+
+### Requirement: A Parquet table on every segment
+A foreign table of the wrapper whose `mpp_execute` is `all segments`
+SHALL be read on every segment, each reading its own files. Each item
+of `files` SHALL name one file of each segment, not a pattern. It SHALL
+hold the token `<SEGID>`, which each segment replaces by its number,
+and SHALL begin with `/` or with the token `<SEG_DATA_DIR>/`, which
+each segment replaces by its data directory. It SHALL hold no other
+`<SEG_DATA_DIR>`, no character of a pattern (`*`, `?`, `[`, `\`), and
+no part of the path that is `.` or `..`, so that one item names a
+different path on each segment; that two paths are not one file, of
+two items or through a link, is for the table's owner to keep. An item
+that breaks these rules SHALL be refused when a query is planned,
+`22023`, and a relative one when it is set. The coordinator SHALL open
+no file of such a table: each segment SHALL open its files when its
+scan begins, and a file missing there SHALL raise `58P01`, which
+reaches the client with the segment that raised it. `EXPLAIN` SHALL
+show the items as the table holds them, `Parquet Paths`, in place of
+the counts of files and groups of rows planned.
+
+#### Scenario: Files of each segment
+- **WHEN** a table with `mpp_execute 'all segments'` names an item of
+  one file a segment, and another names two such items, and they are
+  read with Tessera on and off and with GPORCA
+- **THEN** they return the rows of every segment's files, each once an
+  item, `EXPLAIN` shows the items, and an item that begins with
+  `<SEG_DATA_DIR>/` names each segment's own data directory
+- **Verified by:** pending
+
+#### Scenario: Items refused
+- **WHEN** a table with `mpp_execute 'all segments'` is read whose item
+  lacks `<SEGID>`, holds `*` or `[`, a part `..` or `.`, or
+  `<SEG_DATA_DIR>` past its start, and an item set is relative
+- **THEN** each raises `22023` before any segment reads a file
+- **Verified by:** pending
+
+#### Scenario: A segment without its file
+- **WHEN** a table with `mpp_execute 'all segments'` is read and one
+  segment lacks the file of an item
+- **THEN** the query raises `58P01` from that segment, which names the
+  path
+- **Verified by:** pending
+
+### Requirement: Estimates and ANALYZE of a table on every segment
+`ANALYZE` of a table whose `mpp_execute` is `all segments` SHALL sample
+the rows of every segment's files, as the core samples a distributed
+table, and store their count and their statistics on the coordinator.
+The planner SHALL take the table's rows from the last `ANALYZE`, and
+before the first from the core's estimate of a table it cannot see,
+opening no file; it SHALL scale them by the clauses' selectivity, as
+the capability `parquet-fdw` says, and count a path's rows on one
+segment, as the core counts its tables'.
+
+#### Scenario: Rows after ANALYZE
+- **WHEN** a table with `mpp_execute 'all segments'` is planned before
+  and after `ANALYZE`
+- **THEN** after it the plan's rows equal the rows of all segments'
+  files, and `pg_stats` holds the table's columns
+- **Verified by:** pending
+
+### Requirement: COPY to a Parquet file on every segment
+`COPY table_name TO 'path'` and `COPY ( query ) TO 'path'` with
+`FORMAT parquet` and the option `on_segment` SHALL write on every
+segment one file of the rows that the core's `COPY ... ON SEGMENT`
+of the same statement writes there, in a file of no rows where it
+writes none, to the path with `<SEGID>` and `<SEG_DATA_DIR>` replaced
+as for a table on every segment. A path that breaks the rules of an
+item of such a table SHALL be refused before any file is written,
+`22023`; the core refuses only a path without `<SEGID>`.
+The rights to write files SHALL be checked on the coordinator, and
+each segment SHALL check its own path, as the capability
+`parquet-copy` says for a path. Each segment SHALL replace its file
+whole, as `parquet-copy` says; a statement that fails on one segment
+SHALL leave the files of the others either as they were or replaced. A
+statement that ends without an error SHALL report the sum of the
+segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
+
+#### Scenario: A table and a query to every segment
+- **WHEN** a table, and a query over it, are copied with
+  `FORMAT parquet` and `on_segment` to a path with `<SEGID>`, and a
+  table with `mpp_execute 'all segments'` reads the same path
+- **THEN** each copy reports the table's count of rows, and the table
+  returns its rows
+- **Verified by:** pending
+
+#### Scenario: The rows of each segment, as the core's
+- **WHEN** a query over a distributed table that names one value of its
+  key, a query over a replicated table, an aggregate without groups and
+  a query with `LIMIT` are copied with `FORMAT parquet` and with
+  `FORMAT csv`, each with `on_segment`
+- **THEN** each segment's Parquet file holds the rows of its file in
+  CSV, and both statements report the same count
+- **Verified by:** pending
+
+#### Scenario: Paths refused
+- **WHEN** a copy with `on_segment` names a path without `<SEGID>`, one
+  names a path with `*`, and another a path that is a directory on one
+  segment
+- **THEN** the first two raise `22023` and write no file; the third
+  raises `42809` from that segment, and its path stays a directory
+- **Verified by:** pending
