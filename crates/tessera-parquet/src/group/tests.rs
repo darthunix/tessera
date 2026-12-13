@@ -76,14 +76,12 @@ unsafe fn text_of(datum: u64) -> Vec<u8> {
     let at = datum as *const u8;
     // SAFETY: as the function's contract says.
     unsafe {
-        let first = *at;
-        if first & 1 == 1 {
-            let len = usize::from(first >> 1) - 1;
-            std::slice::from_raw_parts(at.add(1), len).to_vec()
+        if let Some(size) = crate::values::short_size(*at) {
+            std::slice::from_raw_parts(at.add(1), size - 1).to_vec()
         } else {
             let mut header = [0u8; 4];
             std::ptr::copy_nonoverlapping(at, header.as_mut_ptr(), 4);
-            let len = (u32::from_le_bytes(header) >> 2) as usize - 4;
+            let len = crate::values::long_size(header) - 4;
             std::slice::from_raw_parts(at.add(4), len).to_vec()
         }
     }

@@ -227,16 +227,16 @@ impl Making {
                 let value = std::slice::from_raw_parts(ptr, len);
                 let start = if len <= SHORT_MAX {
                     // A short header: the total length, header included,
-                    // shifted up a bit, the low bit set.
-                    arena.add(at).write((((len + 1) << 1) | 1) as u8);
+                    // in the layout of the core the crate is built for.
+                    arena.add(at).write(short_header(len + 1));
                     at + 1
                 } else {
                     at = at.next_multiple_of(4);
-                    // A header of four bytes: the total length shifted up
-                    // two bits, little-endian.
-                    let header = u32::try_from((len + 4) << 2)
-                        .map_err(|_| broken("a value past the size of a header"))?;
-                    std::ptr::copy_nonoverlapping(header.to_le_bytes().as_ptr(), arena.add(at), 4);
+                    // A header of four bytes: the total length, header
+                    // included, in the same layout.
+                    let header = long_header(len + 4)
+                        .ok_or_else(|| broken("a value past the size of a header"))?;
+                    std::ptr::copy_nonoverlapping(header.as_ptr(), arena.add(at), 4);
                     at + 4
                 };
                 std::ptr::copy_nonoverlapping(value.as_ptr(), arena.add(start), len);
@@ -734,6 +734,59 @@ pub(crate) fn cheaper_check<'a>(
         }
     }
 }
+
+/// The 1-byte header of a text value of `size` bytes, header included, at
+/// most 127. PostgreSQL on a little-endian machine keeps the size in the
+/// upper seven bits and sets the low one; the Greenplum family (the
+/// feature `network-varlena`) keeps it in the lower seven and sets the
+/// high one.
+#[inline(always)]
+pub(crate) fn short_header(size: usize) -> u8 {
+    #[cfg(not(feature = "network-varlena"))]
+    let header = ((size as u8) << 1) | 0x01;
+    #[cfg(feature = "network-varlena")]
+    let header = size as u8 | 0x80;
+    header
+}
+
+/// The 4-byte header of a text value of `size` bytes, header included, or
+/// `None` past 2^30 - 1. PostgreSQL on a little-endian machine keeps the
+/// size in the upper 30 bits, little-endian; the Greenplum family keeps it
+/// in the lower 30, in network byte order. Two flag bits of zero mean a
+/// value not compressed in both.
+#[inline(always)]
+pub(crate) fn long_header(size: usize) -> Option<[u8; 4]> {
+    #[cfg(not(feature = "network-varlena"))]
+    let header = u32::try_from(size << 2).ok().map(u32::to_le_bytes);
+    #[cfg(feature = "network-varlena")]
+    let header = (size < 1 << 30).then(|| (size as u32).to_be_bytes());
+    header
+}
+
+/// The size, header included, of a text value by its first byte, if its
+/// header is short, in the layout [`short_header`] writes.
+#[cfg(test)]
+pub(crate) fn short_size(first: u8) -> Option<usize> {
+    #[cfg(not(feature = "network-varlena"))]
+    let size = (first & 0x01 == 0x01).then(|| usize::from(first >> 1));
+    #[cfg(feature = "network-varlena")]
+    let size = (first & 0x80 == 0x80).then(|| usize::from(first & 0x7F));
+    size
+}
+
+/// The size, header included, of a text value by its 4-byte header, in
+/// the layout [`long_header`] writes.
+#[cfg(test)]
+pub(crate) fn long_size(header: [u8; 4]) -> usize {
+    #[cfg(not(feature = "network-varlena"))]
+    let size = u32::from_le_bytes(header) >> 2;
+    #[cfg(feature = "network-varlena")]
+    let size = u32::from_be_bytes(header) & 0x3FFF_FFFF;
+    size as usize
+}
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(kani)]
 mod proofs;

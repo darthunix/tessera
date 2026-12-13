@@ -167,10 +167,11 @@ pub(in crate::c) fn texts(
         .iter()
         .zip(&isnull)
         .map(|(&datum, &null)| {
-            // A short header: the length, header included, shifted up a bit.
+            // A short header: the length, header included.
             (!null).then(|| unsafe {
                 let at = datum as *const u8;
-                std::slice::from_raw_parts(at.add(1), usize::from(*at >> 1) - 1).to_vec()
+                let size = crate::values::short_size(*at).expect("a short header");
+                std::slice::from_raw_parts(at.add(1), size - 1).to_vec()
             })
         })
         .collect())

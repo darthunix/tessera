@@ -5,8 +5,8 @@
 CARGO ?= cargo
 RUST_PROFILE ?= release
 # A core that writes varlena headers in network byte order (host.mk) gets
-# kernels built with the feature that reads them so, in a target
-# directory of their own.
+# kernels and a reader of Parquet files built with the feature that
+# reads and writes them so, in a target directory of their own.
 ifdef TESS_NETWORK_VARLENA
 RUST_CAPI_TARGET = target/network-varlena
 RUST_FEATURES = --features network-varlena
@@ -58,12 +58,14 @@ $(RUST_LIB): FORCE
 	cd $(srcdir)/.. && CARGO_TARGET_DIR=$(RUST_CAPI_TARGET) $(CARGO) build -p tessera-capi --locked \
 		$(RUST_BUILD_FLAGS) $(RUST_FEATURES)
 
-# The reader of Parquet files, which the module tessera_parquet links, and
-# its writer of test files, which the suite's test module links.
-RUST_PARQUET_LIB = $(RUST_DIR)/libtessera_parquet.a
+# The reader of Parquet files, which the module tessera_parquet links, in
+# the kernels' target directory with their features, and its writer of
+# test files, which the suite's test module links.
+RUST_PARQUET_LIB = $(dir $(RUST_LIB))libtessera_parquet.a
 RUST_PARQUET_TESTING_LIB = $(RUST_DIR)/libtessera_parquet_testing.a
 $(RUST_PARQUET_LIB): FORCE
-	cd $(srcdir)/.. && $(CARGO) build -p tessera-parquet --locked $(RUST_BUILD_FLAGS)
+	cd $(srcdir)/.. && CARGO_TARGET_DIR=$(RUST_CAPI_TARGET) $(CARGO) build -p tessera-parquet \
+		--locked $(RUST_BUILD_FLAGS) $(RUST_FEATURES)
 $(RUST_PARQUET_TESTING_LIB): FORCE
 	cd $(srcdir)/.. && $(CARGO) build -p tessera-parquet-testing --locked $(RUST_BUILD_FLAGS)
 # What the reader needs of the system: Apache Arrow's time zones read the
