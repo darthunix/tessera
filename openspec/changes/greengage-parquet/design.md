@@ -239,9 +239,19 @@ reply names a count only when the tag is `SELECT`: the core gets its
 counts by a different run of the portal, which also puts its own
 receiver of a copy in place. So the node, once it has written its
 file, sets the tag of the segment's active portal to `SELECT`, and the
-reply names its rows. This happens only in a segment's process; a
-backend in utility mode, alone, writes its file as a segment and keeps
-its tag.
+reply names its rows. This happens only in a segment's process, and
+only to the portal that runs the node's plan: a function that copies on
+a segment runs its plan in no portal of its own. A backend in utility
+mode, alone, writes its file as a segment and keeps its tag.
+
+The hook takes the shapes the core's planner places as it places a
+query that only reads. A query that changes rows, or whose `WITH`
+query does, is refused, `0A000`: the core gathers the rows of a change
+to the coordinator, which would write one file numbered `-1`, and
+counts the change of a `WITH` query apart from the rows written. The
+option is taken by its presence, as the core takes it. A path holds no
+comma and no space at its end, so that it is one item of `files` as
+written.
 
 ```
 coordinator                      each segment
@@ -287,20 +297,25 @@ Refused:
   processes. It becomes an entry of the roadmap.
 - **Fragments written in parallel and merged**: the segments already
   write in parallel, each its own file.
+- **A copy of a query that changes rows**, its rows written on the
+  coordinator as the core does: one file numbered `-1` would be the
+  only file of a set named for the segments.
 
 ### Tests
 
-A new suite of the family, `parquet`, in its schedule, as superuser,
-on the demo cluster, whose three segments share one host. It writes its
+A new suite of the family, `parquet`, in its schedule, as superuser, on
+the demo cluster, whose three segments share one host. It writes its
 files with the module's own `COPY`, into a directory of the build, and
 reads them back on the coordinator and on every segment. Greengage's
 psql has no `\getenv`, so the suite's SQL comes from
-`test/greengage/input/parquet.source`, into which pg_regress writes
-that directory. The cases of the probe compare each
-segment's Parquet file with the file the core's `COPY` writes in CSV
-for the same statement. The PostgreSQL suites stay as they are: the
-module's code for PostgreSQL changes only in the names the seam of
-cores gives, and its object code is compared before and after.
+`test/greengage/input/parquet.source`, into which pg_regress writes that
+directory. The cases of the probe compare each segment's Parquet file
+with the file the core's `COPY` writes in CSV for the same statement.
+The refusals show their codes, and the reads under GPORCA trace a fall
+back to the core's planner. The PostgreSQL suites stay as they are and
+pass: on PostgreSQL the module changes in the names the seam of cores
+gives, in the serial copy's receiver, which the node shares, and in one
+walk of a plan for its largest node id.
 
 ### Measurement
 

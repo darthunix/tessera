@@ -51,13 +51,15 @@ parquet_in_data_dir(const char *path)
  * every segment or the target of a copy on every segment, that is not
  * one file of each segment, or that two segments could share: it holds
  * <SEGID>, the data directory only as its first directory, no character
- * of a pattern and no part `.` or `..`.
+ * of a pattern and no part `.` or `..`; and, so that a copy's target is
+ * one item of `files` as written, no comma and no space at its end.
  */
 void
 parquet_check_segment_path(const char *item)
 {
 	const char *rest = parquet_in_data_dir(item) ? item + strlen(PARQUET_DATA_DIR) : item;
-	const char *pattern = strpbrk(item, "*?[\\");
+	const char *pattern = strpbrk(item, "*?[\\,");
+	size_t		len = strlen(item);
 
 	if (strstr(item, PARQUET_SEGID) == NULL)
 		ereport(ERROR,
@@ -75,16 +77,21 @@ parquet_check_segment_path(const char *item)
 				 errmsg("a path of a Parquet file of every segment holds the character \"%c\": \"%s\"",
 						*pattern, item),
 				 errhint("A path names one file of each segment, whole.")));
+	if (len > 0 && isspace((unsigned char) item[len - 1]))
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("a path of a Parquet file of every segment ends with a space: \"%s\"",
+						item)));
 	for (const char *part = rest; part != NULL; part = strchr(part + 1, '/'))
 	{
-		size_t		len = strcspn(part + 1, "/");
+		size_t		part_len = strcspn(part + 1, "/");
 
 		tess_loop_turn("segment path parts");
-		if ((len == 1 || len == 2) && strspn(part + 1, ".") == len)
+		if ((part_len == 1 || part_len == 2) && strspn(part + 1, ".") == part_len)
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 					 errmsg("a path of a Parquet file of every segment holds the part \"%.*s\": \"%s\"",
-							(int) len, part + 1, item)));
+							(int) part_len, part + 1, item)));
 	}
 }
 #endif

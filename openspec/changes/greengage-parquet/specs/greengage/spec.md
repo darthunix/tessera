@@ -109,9 +109,16 @@ segment, as the core counts its tables'.
 segment one file of the rows that the core's `COPY ... ON SEGMENT`
 of the same statement writes there, in a file of no rows where it
 writes none, to the path with `<SEGID>` and `<SEG_DATA_DIR>` replaced
-as for a table on every segment. A path that breaks the rules of an
-item of such a table SHALL be refused before any file is written,
-`22023`; the core refuses only a path without `<SEGID>`.
+as for a table on every segment. The option SHALL be taken by its
+presence, whatever its value, as the core takes it. A path that breaks
+the rules of an item of such a table, or holds a comma or ends with a
+space, so that it is one item of `files` as written, SHALL be refused
+before any file is written, `22023`; the core refuses only a path
+without `<SEGID>`. A relative path SHALL be refused as the core's
+`COPY` refuses it, `42602`. A query that changes rows, or whose `WITH`
+query does, SHALL be refused, `0A000`: the core's planner gathers the
+rows of a change to the coordinator and counts a `WITH` query's change
+apart.
 The rights to write files SHALL be checked on the coordinator, and
 each segment SHALL check its own path, as the capability
 `parquet-copy` says for a path. Each segment SHALL replace its file
@@ -124,17 +131,17 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
 - **WHEN** a table, and a query over it, are copied with
   `FORMAT parquet` and `on_segment` to a path with `<SEGID>`, and a
   table with `mpp_execute 'all segments'` reads the same path
-- **THEN** each copy reports the table's count of rows, and the table
-  returns its rows
+- **THEN** each copy reports its count of rows, and the tables return
+  the rows copied
 - **Verified by:**
   `test/greengage/input/parquet.source::spec: greengage/A table and a
   query to every segment`
 
 #### Scenario: The rows of each segment, as the core's
 - **WHEN** a query over a distributed table that names one value of its
-  key, a query over a replicated table, an aggregate without groups and
-  a query with `LIMIT` are copied with `FORMAT parquet` and with
-  `FORMAT csv`, each with `on_segment`
+  key, a replicated table and a query over it, an aggregate without
+  groups, a query with `LIMIT` and a function's rows are copied with
+  `FORMAT parquet` and with `FORMAT csv`, each with `on_segment`
 - **THEN** each segment's Parquet file holds the rows of its file in
   CSV, and both statements report the same count
 - **Verified by:**
@@ -143,9 +150,26 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
 
 #### Scenario: Paths refused
 - **WHEN** a copy with `on_segment` names a path without `<SEGID>`, one
-  names a path with `*`, and another a path that is a directory on one
-  segment
-- **THEN** the first two raise `22023` and write no file; the third
+  a path with `*`, one a path with a comma, and another a path that is
+  a directory on one segment
+- **THEN** the first three raise `22023` and write no file; the last
   raises `42809` from that segment, and its path stays a directory
 - **Verified by:**
   `test/greengage/input/parquet.source::spec: greengage/Paths refused`
+
+#### Scenario: Statements refused
+- **WHEN** a query that deletes rows and a query whose `WITH` query
+  updates rows are copied with `on_segment`
+- **THEN** both raise `0A000` and change no row
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/Statements
+  refused`
+
+#### Scenario: A copy that fails on one segment
+- **WHEN** a copy with `on_segment` over the files of an earlier one
+  fails on one segment, `22008`
+- **THEN** that segment keeps its earlier file, every other one has its
+  earlier file or its new one, and no temporary file is left
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/A copy that
+  fails on one segment`

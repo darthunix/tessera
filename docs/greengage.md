@@ -268,11 +268,14 @@ every segment, as the quick start does.
 - With `on_segment` every segment writes its own file: the rows the
   core's `COPY ... ON SEGMENT` writes there, as in a file of the core's
   formats. The path follows the rules of an item of a table on every
-  segment, so a table with `mpp_execute 'all segments'` reads the files
-  back by the same path; the statement counts every segment's rows.
+  segment, and holds no comma and no space at its end, so a table with
+  `mpp_execute 'all segments'` reads the files back by the same path;
+  the statement counts every segment's rows. A query that changes rows
+  is refused. Here a table of the database, `events_live`, fills the
+  files `events` reads:
 
   ```sql
-  COPY events TO '/data/events/part_<SEGID>.parquet'
+  COPY events_live TO '/data/events/part_<SEGID>.parquet'
     (FORMAT parquet, on_segment);
   ```
 
@@ -282,7 +285,7 @@ every segment, as the quick start does.
   directory, then point the table there:
 
   ```sql
-  COPY events TO '/data/events-2/part_<SEGID>.parquet'
+  COPY events_live TO '/data/events-2/part_<SEGID>.parquet'
     (FORMAT parquet, on_segment);
   ALTER FOREIGN TABLE events OPTIONS (SET files
     '/data/events-2/part_<SEGID>.parquet');
@@ -352,9 +355,9 @@ with Tessera on and off and names Tessera's nodes in the plan:
   segment's files written on the coordinator, their items refused, a
   segment without its file, and their `ANALYZE`; copies on every
   segment, each segment's file against the core's CSV file of the same
-  statement, and their paths refused. Its files go to `results/`, and
-  its SQL comes from `input/parquet.source`, into which pg_regress
-  writes that directory.
+  statement, a copy that fails on one segment, and the statements and
+  paths refused. Its files go to `results/`, and its SQL comes from
+  `input/parquet.source`, into which pg_regress writes that directory.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.
