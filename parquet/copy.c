@@ -811,11 +811,15 @@ largest_id(Plan *plan)
 {
 	List	   *children = NIL;
 	int			largest;
+	int			left;
+	int			right;
 
 	if (plan == NULL)
 		return -1;
-	largest = Max(plan->plan_node_id,
-				  Max(largest_id(plan->lefttree), largest_id(plan->righttree)));
+	/* Each child walked once: Max takes its arguments twice. */
+	left = largest_id(plan->lefttree);
+	right = largest_id(plan->righttree);
+	largest = Max(plan->plan_node_id, Max(left, right));
 	switch (nodeTag(plan))
 	{
 		case T_Append:
@@ -840,7 +844,11 @@ largest_id(Plan *plan)
 			break;
 	}
 	foreach_ptr(Plan, child, children)
-		largest = Max(largest, largest_id(child));
+	{
+		int			child_largest = largest_id(child);
+
+		largest = Max(largest, child_largest);
+	}
 	return largest;
 }
 
@@ -874,7 +882,11 @@ run_in_parallel(PlannedStmt *plan, const char *source, const char *target,
 	parquet_write_rewrite((Gather *) plan->planTree, options->compression);
 	largest = largest_id(plan->planTree);
 	foreach_ptr(Plan, subplan, plan->subplans)
-		largest = Max(largest, largest_id(subplan));
+	{
+		int			subplan_largest = largest_id(subplan);
+
+		largest = Max(largest, subplan_largest);
+	}
 	outerPlan(plan->planTree)->plan_node_id = largest + 1;
 	PushCopiedSnapshot(GetActiveSnapshot());
 	UpdateActiveSnapshotCommandId();
@@ -947,7 +959,11 @@ run_on_segments(PlannedStmt *plan, const char *source, const char *target,
 	int			largest = largest_id(plan->planTree);
 
 	foreach_ptr(Plan, subplan, plan->subplans)
-		largest = Max(largest, largest_id(subplan));
+	{
+		int			subplan_largest = largest_id(subplan);
+
+		largest = Max(largest, subplan_largest);
+	}
 	parquet_write_on_segments(plan, target, options->compression);
 	plan->planTree->plan_node_id = largest + 1;
 	PushCopiedSnapshot(GetActiveSnapshot());
