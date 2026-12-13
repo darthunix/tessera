@@ -12,6 +12,7 @@
 #include "executor/tuptable.h"
 #include "nodes/execnodes.h"
 #include "nodes/plannodes.h"
+#include "tcop/dest.h"
 
 #include "tessera_parquet_writer.h"
 
@@ -58,6 +59,9 @@ extern TessParquetField *copy_fields(TupleDesc desc);
 extern void copy_check_columns(TupleDesc desc, const TessParquetField *fields);
 
 /* copy.c */
+extern DestReceiver *copy_file_begin(TupleDesc desc, const char *target, int32 compression);
+extern void copy_file_flush(DestReceiver *dest);
+extern uint64_t copy_file_end(DestReceiver *dest);
 pg_noreturn extern void copy_raise_writer(const TessParquetStatus *status, int32 column,
 										 const char *const *names, TupleDesc desc,
 										 bool name_row, uint64_t first_row);

@@ -109,6 +109,7 @@ typedef struct CopyReceiver
 	CopyPortion *portion;
 	uint64_t	processed;		/* the rows given to the writer */
 	CopyFile   *file;
+	const char *target;
 	int			fd;
 } CopyReceiver;
 
@@ -639,6 +640,60 @@ analyze_query(ParseState *pstate, RawStmt *raw)
 }
 
 /*
+ * The receiver of rows of `desc` that writes them into a new file at the
+ * absolute path `target`: the writer made, the target checked, the
+ * temporary file created. copy_file_end publishes the file.
+ */
+DestReceiver *
+copy_file_begin(TupleDesc desc, const char *target, int32 compression)
+{
+	CopyReceiver *r = make_receiver(desc);
+	bool		exists;
+	mode_t		mode = 0;
+
+	r->file = make_writer(desc, r, compression);
+	r->target = pstrdup(target);
+	check_target(target, &exists, &mode);
+	r->fd = make_temp(r->file, target, exists, mode);
+	return (DestReceiver *) r;
+}
+
+/* The rows a receiver of copy_file_begin holds, given to its writer. */
+void
+copy_file_flush(DestReceiver *dest)
+{
+	CopyReceiver *r = (CopyReceiver *) dest;
+
+	if (r->portion->rows > 0)
+		write_portion(r);
+}
+
+/* The rows of a receiver of copy_file_begin written, the file published:
+ * returns the rows. */
+uint64_t
+copy_file_end(DestReceiver *dest)
+{
+	CopyReceiver *r = (CopyReceiver *) dest;
+	CopyFile   *file = r->file;
+	const uint8 *bytes;
+	size_t		len;
+	TessParquetStatus status;
+	uint64_t	processed;
+
+	copy_file_flush(dest);
+	if (!tess_parquet_writer_finish(file->writer, &bytes, &len, &status))
+		copy_raise_writer(&status, -1, NULL, NULL, true, r->processed);
+	write_bytes(r->fd, file->temp, bytes, len);
+	publish(file, r->fd, r->target);
+	processed = r->processed;
+	ResourceOwnerForget(file->owner, PointerGetDatum(file), &copy_file_desc);
+	drop_copy_file(file);
+	MemoryContextDelete(r->portion->arena_context);
+	MemoryContextDelete(r->portion->row_context);
+	return processed;
+}
+
+/*
  * Runs the plan into a new file at the target and returns the rows
  * written: the plan started, the path checked, the writer made, the
  * target checked, the temporary file created, the rows written, the file
@@ -649,14 +704,7 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 			  const CopyOptions *options)
 {
 	QueryDesc  *desc;
-	CopyReceiver *r;
-	CopyFile   *file;
-	const uint8 *bytes;
-	size_t		len;
-	TessParquetStatus status;
-	bool		exists;
-	mode_t		mode = 0;
-	uint64_t	processed;
+	DestReceiver *r;
 
 	PushCopiedSnapshot(GetActiveSnapshot());
 	UpdateActiveSnapshotCommandId();
@@ -670,31 +718,16 @@ run_into_file(PlannedStmt *plan, const char *source, const char *target,
 				(errcode(ERRCODE_INVALID_NAME),
 				 errmsg("relative path not allowed for COPY to file")));
 
-	r = make_receiver(desc->tupDesc);
-	desc->dest = (DestReceiver *) r;
-	file = make_writer(desc->tupDesc, r, options->compression);
-	r->file = file;
-	check_target(target, &exists, &mode);
-	r->fd = make_temp(file, target, exists, mode);
-
+	r = copy_file_begin(desc->tupDesc, target, options->compression);
+	desc->dest = r;
 	tess_executor_run(desc, ForwardScanDirection, 0);
-	if (r->portion->rows > 0)
-		write_portion(r);
+	/* The last rows written before the triggers of a change run. */
+	copy_file_flush(r);
 	ExecutorFinish(desc);
 	ExecutorEnd(desc);
 	FreeQueryDesc(desc);
 	PopActiveSnapshot();
-
-	if (!tess_parquet_writer_finish(file->writer, &bytes, &len, &status))
-		copy_raise_writer(&status, -1, NULL, NULL, true, r->processed);
-	write_bytes(r->fd, file->temp, bytes, len);
-	publish(file, r->fd, target);
-	processed = r->processed;
-	ResourceOwnerForget(file->owner, PointerGetDatum(file), &copy_file_desc);
-	drop_copy_file(file);
-	MemoryContextDelete(r->portion->arena_context);
-	MemoryContextDelete(r->portion->row_context);
-	return processed;
+	return copy_file_end(r);
 }
 
 /* The receiver of the tails the Gather collects, in pieces. */
