@@ -225,7 +225,8 @@ parse_options(ParseState *pstate, const List *options)
 			if (on_segment_seen)
 				errorConflictingDefElem(def, pstate);
 			on_segment_seen = true;
-			result.on_segment = defGetBoolean(def);
+			/* As the core takes it: by its presence, whatever its value. */
+			result.on_segment = true;
 		}
 		else if (listed(def->defname, core_options, lengthof(core_options)))
 			ereport(ERROR,
@@ -1349,9 +1350,17 @@ parquet_copy(ParseState *pstate, const CopyStmt *stmt, const PlannedStmt *pstmt,
 	/*
 	 * Planned as the core plans the query of its copy on every segment: its
 	 * top slice runs on every segment, with no Motion to the coordinator.
+	 * The core's planner places so a query that only reads: the rows of a
+	 * change go to the coordinator, and those of a change in a WITH query
+	 * are counted in a slice of their own.
 	 */
 	if (options.on_segment)
 	{
+		if (query->commandType != CMD_SELECT || query->hasModifyingCTE)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("COPY with on_segment and FORMAT parquet is not supported for a query that changes rows"),
+					 errhint("Copy the rows it returns to one file, without on_segment.")));
 		query->parentStmtType = PARENTSTMTTYPE_COPY;
 		plan = plan_query(query, pstate->p_sourcetext);
 		parallel = false;

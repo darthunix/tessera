@@ -626,9 +626,12 @@ segment_exec(CustomScanState *node)
 	/*
 	 * A segment's reply names the rows the coordinator sums by the portal's
 	 * tag, which only "SELECT" gets the count in: the segment runs the plan
-	 * in a portal of its own, whose tag names the role of the command.
+	 * in a portal of its own, whose tag names the role of the command. Only
+	 * that portal: a copy a function runs on a segment has none.
 	 */
-	if (Gp_role == GP_ROLE_EXECUTE && ActivePortal != NULL)
+	if (Gp_role == GP_ROLE_EXECUTE && ActivePortal != NULL &&
+		ActivePortal->queryDesc != NULL &&
+		ActivePortal->queryDesc->estate == node->ss.ps.state)
 		ActivePortal->commandTag = "SELECT";
 	state->done = true;
 	return ExecClearTuple(node->ss.ss_ScanTupleSlot);

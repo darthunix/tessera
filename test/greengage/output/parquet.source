@@ -93,23 +93,33 @@ CREATE FOREIGN TABLE pq_any (id int) SERVER pq OPTIONS (files :'table_file', mpp
 SELECT count(*) FROM pq_any;
 ERROR:  a Parquet table cannot be read with mpp_execute 'any'
 HINT:  Read it on the coordinator or on all segments.
+\echo :SQLSTATE
+22023
 CREATE SERVER pq_any_server FOREIGN DATA WRAPPER tessera_parquet OPTIONS (mpp_execute 'any');
 CREATE FOREIGN TABLE pq_any_by_server (id int) SERVER pq_any_server OPTIONS (files :'table_file');
 SELECT count(*) FROM pq_any_by_server;
 ERROR:  a Parquet table cannot be read with mpp_execute 'any'
 HINT:  Read it on the coordinator or on all segments.
+\echo :SQLSTATE
+22023
 -- On the coordinator a segment's data directory is no directory.
 CREATE FOREIGN TABLE pq_data_dir_here (id int) SERVER pq OPTIONS (files '<SEG_DATA_DIR>/parquet_table.parquet');
 SELECT count(*) FROM pq_data_dir_here;
 ERROR:  a path of a Parquet table read on the coordinator begins with <SEG_DATA_DIR>: "<SEG_DATA_DIR>/parquet_table.parquet"
+\echo :SQLSTATE
+22023
 COPY pq_source TO 'pq.parquet' (FORMAT parquet, fill_missing_fields);
 ERROR:  COPY option "fill_missing_fields" is not supported with FORMAT parquet
 LINE 1: COPY pq_source TO 'pq.parquet' (FORMAT parquet, fill_missing...
                                                         ^
+\echo :SQLSTATE
+0A000
 COPY pq_source TO 'pq.parquet' (FORMAT parquet, newline 'lf');
 ERROR:  COPY option "newline" is not supported with FORMAT parquet
 LINE 1: COPY pq_source TO 'pq.parquet' (FORMAT parquet, newline 'lf'...
                                                         ^
+\echo :SQLSTATE
+0A000
 -- spec: greengage/Files of each segment
 -- Each segment's rows of the table, written on the coordinator to a file
 -- named by the segment's number, read back on every segment: the core's
@@ -180,12 +190,23 @@ SELECT line FROM tess_plan('SELECT count(*), max(name) FROM pq_segments WHERE id
 
 RESET tessera.enable;
 SET optimizer = on;
+SET optimizer_trace_fallback = on;
 SELECT count(*), sum(id) FROM pq_segments;
  count |   sum    
 -------+----------
   5001 | 12507501
 (1 row)
 
+SELECT count(*) FROM ((SELECT * FROM pq_two_items
+	EXCEPT ALL (SELECT * FROM pq_source UNION ALL SELECT * FROM pq_source WHERE id <= 100))
+	UNION ALL ((SELECT * FROM pq_source UNION ALL SELECT * FROM pq_source WHERE id <= 100)
+	EXCEPT ALL SELECT * FROM pq_two_items)) differ;
+ count 
+-------
+     0
+(1 row)
+
+RESET optimizer_trace_fallback;
 SET optimizer = off;
 -- A leading <SEG_DATA_DIR> is each segment's data directory: the path of
 -- the file each misses names its own directory and number.
@@ -207,25 +228,39 @@ NOTICE:  the path names the data directory and the number of its segment: t
 CREATE FOREIGN TABLE pq_refused (id int) SERVER pq OPTIONS (files :'table_file', mpp_execute 'all segments');
 SELECT count(*) FROM pq_refused;
 ERROR:  a path of a Parquet file of every segment must hold <SEGID>: "@abs_builddir@/results/parquet_table.parquet"
+\echo :SQLSTATE
+22023
 ALTER FOREIGN TABLE pq_refused OPTIONS (SET files 'results/parquet_part_<SEGID>.parquet');
 ERROR:  option "files" holds a path that is not absolute: "results/parquet_part_<SEGID>.parquet"
+\echo :SQLSTATE
+22023
 ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/parquet_part_<SEGID>*.parquet');
 SELECT count(*) FROM pq_refused;
 ERROR:  a path of a Parquet file of every segment holds the character "*": "/tmp/parquet_part_<SEGID>*.parquet"
 HINT:  A path names one file of each segment, whole.
+\echo :SQLSTATE
+22023
 ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/parquet_[ab]_<SEGID>.parquet');
 SELECT count(*) FROM pq_refused;
 ERROR:  a path of a Parquet file of every segment holds the character "[": "/tmp/parquet_[ab]_<SEGID>.parquet"
 HINT:  A path names one file of each segment, whole.
+\echo :SQLSTATE
+22023
 ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/../tmp/parquet_part_<SEGID>.parquet');
 SELECT count(*) FROM pq_refused;
 ERROR:  a path of a Parquet file of every segment holds the part "..": "/tmp/../tmp/parquet_part_<SEGID>.parquet"
+\echo :SQLSTATE
+22023
 ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/./parquet_part_<SEGID>.parquet');
 SELECT count(*) FROM pq_refused;
 ERROR:  a path of a Parquet file of every segment holds the part ".": "/tmp/./parquet_part_<SEGID>.parquet"
+\echo :SQLSTATE
+22023
 ALTER FOREIGN TABLE pq_refused OPTIONS (SET files '/tmp/<SEG_DATA_DIR>/parquet_part_<SEGID>.parquet');
 SELECT count(*) FROM pq_refused;
 ERROR:  a path of a Parquet file of every segment holds <SEG_DATA_DIR> past its start: "/tmp/<SEG_DATA_DIR>/parquet_part_<SEGID>.parquet"
+\echo :SQLSTATE
+22023
 -- spec: greengage/A segment without its file
 -- The second item's file written for the first two segments alone: the
 -- third raises 58P01, which names it.
@@ -234,7 +269,9 @@ COPY (SELECT * FROM pq_source WHERE gp_segment_id = 1) TO '@abs_builddir@/result
 CREATE FOREIGN TABLE pq_pair (id int) SERVER pq
 OPTIONS (files '@abs_builddir@/results/parquet_part_<SEGID>.parquet, @abs_builddir@/results/parquet_pair_<SEGID>.parquet', mpp_execute 'all segments');
 SELECT count(*) FROM pq_pair;
-ERROR:  Parquet file "@abs_builddir@/results/parquet_pair_2.parquet" does not exist  (seg2 slice1 127.0.0.1:7404 pid=62303)
+ERROR:  Parquet file "@abs_builddir@/results/parquet_pair_2.parquet" does not exist  (seg2 slice1 127.0.0.1:7404 pid=49917)
+\echo :SQLSTATE
+58P01
 -- spec: greengage/Rows after ANALYZE
 -- The rows the plan counts before ANALYZE are the core's guess; after it,
 -- those of every segment's files, with the columns' statistics.
@@ -299,14 +336,15 @@ SELECT count(*) FROM ((SELECT * FROM pq_copied EXCEPT ALL SELECT * FROM pq_sourc
      0
 (1 row)
 
-SELECT count(*), sum(id), sum(length(name)) FROM pq_copied_query;
- count | sum  | sum  
--------+------+------
-   100 | 5050 | 5742
+SELECT count(*) FROM ((SELECT * FROM pq_copied_query EXCEPT ALL SELECT id, name FROM pq_source WHERE id <= 100)
+	UNION ALL (SELECT id, name FROM pq_source WHERE id <= 100 EXCEPT ALL SELECT * FROM pq_copied_query)) differ;
+ count 
+-------
+     0
 (1 row)
 
 -- spec: greengage/The rows of each segment, as the core's
--- Four statements copied on every segment to Parquet and to CSV; each
+-- Statements copied on every segment to Parquet and to CSV; each
 -- segment's Parquet file read on the coordinator against its CSV file:
 -- the rows of both, the rows that differ, the segments with rows.
 CREATE TABLE pq_replicated (id int, name text) DISTRIBUTED REPLICATED;
@@ -365,6 +403,28 @@ SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_again
             18 |        18 |           18 |       18 |      0 |                  3
 (1 row)
 
+COPY (SELECT id, name FROM pq_replicated)
+TO '@abs_builddir@/results/parquet_replicated_query_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY (SELECT id, name FROM pq_replicated)
+TO '@abs_builddir@/results/parquet_replicated_query_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_replicated_query', 'id int, name text');
+ parquet_count | csv_count | parquet_rows | csv_rows | differ | segments_with_rows 
+---------------+-----------+--------------+----------+--------+--------------------
+            18 |        18 |           18 |       18 |      0 |                  3
+(1 row)
+
+COPY (SELECT g FROM generate_series(1, 4) g)
+TO '@abs_builddir@/results/parquet_function_<SEGID>.parquet' (FORMAT parquet, on_segment);
+\set parquet_count :ROW_COUNT
+COPY (SELECT g FROM generate_series(1, 4) g)
+TO '@abs_builddir@/results/parquet_function_<SEGID>.csv' (FORMAT csv, on_segment);
+SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_against_csv('parquet_function', 'g int');
+ parquet_count | csv_count | parquet_rows | csv_rows | differ | segments_with_rows 
+---------------+-----------+--------------+----------+--------+--------------------
+            12 |        12 |           12 |       12 |      0 |                  3
+(1 row)
+
 COPY (SELECT count(*) AS n, sum(id) AS total FROM pq_source)
 TO '@abs_builddir@/results/parquet_total_<SEGID>.parquet' (FORMAT parquet, on_segment);
 \set parquet_count :ROW_COUNT
@@ -388,11 +448,14 @@ SELECT :parquet_count AS parquet_count, :ROW_COUNT AS csv_count, * FROM pq_again
 (1 row)
 
 -- spec: greengage/Paths refused
--- A path without <SEGID> and one with a character of a pattern, refused
--- on the coordinator before any file is written; a directory at one
--- segment's path, refused by that segment, stays a directory.
+-- A path without <SEGID>, one with a character of a pattern and one with
+-- a comma, refused on the coordinator before any file is written; a
+-- directory at one segment's path, refused by that segment, stays a
+-- directory.
 COPY pq_source TO '@abs_builddir@/results/parquet_one.parquet' (FORMAT parquet, on_segment);
 ERROR:  a path of a Parquet file of every segment must hold <SEGID>: "@abs_builddir@/results/parquet_one.parquet"
+\echo :SQLSTATE
+22023
 SELECT pg_stat_file('@abs_builddir@/results/parquet_one.parquet', true) IS NULL AS no_file;
  no_file 
 ---------
@@ -402,17 +465,99 @@ SELECT pg_stat_file('@abs_builddir@/results/parquet_one.parquet', true) IS NULL 
 COPY pq_source TO '@abs_builddir@/results/parquet_*_<SEGID>.parquet' (FORMAT parquet, on_segment);
 ERROR:  a path of a Parquet file of every segment holds the character "*": "@abs_builddir@/results/parquet_*_<SEGID>.parquet"
 HINT:  A path names one file of each segment, whole.
+\echo :SQLSTATE
+22023
+SELECT pg_stat_file('@abs_builddir@/results/parquet_*_0.parquet', true) IS NULL AS no_file;
+ no_file 
+---------
+ t
+(1 row)
+
+COPY pq_source TO '@abs_builddir@/results/parquet_a,b_<SEGID>.parquet' (FORMAT parquet, on_segment);
+ERROR:  a path of a Parquet file of every segment holds the character ",": "@abs_builddir@/results/parquet_a,b_<SEGID>.parquet"
+HINT:  A path names one file of each segment, whole.
+\echo :SQLSTATE
+22023
 COPY (SELECT 1) TO PROGRAM 'mkdir -p @abs_builddir@/results/parquet_dir_1.parquet';
 COPY pq_source TO '@abs_builddir@/results/parquet_dir_<SEGID>.parquet' (FORMAT parquet, on_segment);
-ERROR:  "@abs_builddir@/results/parquet_dir_1.parquet" is a directory  (seg1 127.0.0.1:7403 pid=62302)
+ERROR:  "@abs_builddir@/results/parquet_dir_1.parquet" is a directory  (seg1 127.0.0.1:7403 pid=49916)
+\echo :SQLSTATE
+42809
 SELECT (pg_stat_file('@abs_builddir@/results/parquet_dir_1.parquet')).isdir;
  isdir 
 -------
  t
 (1 row)
 
+-- spec: greengage/Statements refused
+-- On every segment, a query that changes rows and one whose WITH query
+-- does, refused, 0A000.
+COPY (DELETE FROM pq_source WHERE id = 7 RETURNING id)
+TO '@abs_builddir@/results/parquet_delete_<SEGID>.parquet' (FORMAT parquet, on_segment);
+ERROR:  COPY with on_segment and FORMAT parquet is not supported for a query that changes rows
+HINT:  Copy the rows it returns to one file, without on_segment.
+\echo :SQLSTATE
+0A000
+COPY (WITH changed AS (UPDATE pq_source SET flag = flag WHERE id = 7 RETURNING id) SELECT * FROM changed)
+TO '@abs_builddir@/results/parquet_with_<SEGID>.parquet' (FORMAT parquet, on_segment);
+ERROR:  COPY with on_segment and FORMAT parquet is not supported for a query that changes rows
+HINT:  Copy the rows it returns to one file, without on_segment.
+\echo :SQLSTATE
+0A000
+SELECT count(*) FROM pq_source WHERE id = 7;
+ count 
+-------
+     1
+(1 row)
+
+-- spec: greengage/A copy that fails on one segment
+-- A copy over files of an earlier one fails on the segment of one row:
+-- that segment keeps its file, every other one has its old file or its
+-- new one, and no temporary file is left.
+CREATE FUNCTION pq_late_files() RETURNS TABLE (whole_files int, failed_kept bool, temporary_files bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+	seg int;
+	failed int := (SELECT gp_segment_id FROM pq_source WHERE id = 5000);
+	n bigint;
+	old bigint;
+BEGIN
+	whole_files := 0;
+	failed_kept := false;
+	FOR seg IN SELECT content FROM gp_segment_configuration WHERE role = 'p' AND content >= 0 LOOP
+		EXECUTE format('CREATE FOREIGN TABLE pq_one (id int, day date) SERVER pq OPTIONS (files %L)',
+					   format('@abs_builddir@/results/parquet_late_%s.parquet', seg));
+		SELECT count(*) INTO n FROM pq_one;
+		SELECT count(*) INTO old FROM pq_source WHERE gp_segment_id = seg AND id <= 100;
+		IF n = old OR n = (SELECT count(*) FROM pq_source WHERE gp_segment_id = seg) THEN
+			whole_files := whole_files + 1;
+		END IF;
+		IF seg = failed THEN
+			failed_kept := n = old;
+		END IF;
+		DROP FOREIGN TABLE pq_one;
+	END LOOP;
+	SELECT count(*) INTO temporary_files FROM pg_ls_dir('@abs_builddir@/results') f
+	WHERE f LIKE '.parquet\_late\_%';
+	RETURN NEXT;
+END $$;
+COPY (SELECT id, day FROM pq_source WHERE id <= 100)
+TO '@abs_builddir@/results/parquet_late_<SEGID>.parquet' (FORMAT parquet, on_segment);
+COPY (SELECT id, CASE WHEN id = 5000 THEN date 'infinity' ELSE day END AS day FROM pq_source)
+TO '@abs_builddir@/results/parquet_late_<SEGID>.parquet' (FORMAT parquet, on_segment);
+ERROR:  column "day": date out of range  (seg1 127.0.0.1:7403 pid=49916)
+DETAIL:  The value is in row 1686 of the rows written.
+\echo :SQLSTATE
+22008
+SELECT * FROM pq_late_files();
+ whole_files | failed_kept | temporary_files 
+-------------+-------------+-----------------
+           3 | t           |               0
+(1 row)
+
 DROP FUNCTION pq_plan_rows(text);
 DROP FUNCTION pq_against_csv(text, text);
+DROP FUNCTION pq_late_files();
 DROP SERVER pq, pq_any_server CASCADE;
 NOTICE:  drop cascades to 12 other objects
 DETAIL:  drop cascades to foreign table pq_any_by_server
