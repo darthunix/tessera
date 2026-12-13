@@ -133,6 +133,17 @@ SELECT line FROM tess_plan('SELECT s, count(DISTINCT g), sum(v), count(*), avg(n
 RESET gp_enable_agg_distinct_pruning;
 SELECT tess_same_rows('SELECT h, s, sum(DISTINCT g), count(*), sum(v) FROM agg_t GROUP BY h, s');
 SELECT tess_same_rows('SELECT h, count(DISTINCT t), count(*), sum(v) FROM agg_t GROUP BY h');
+-- A FILTER of the DISTINCT aggregate alone, of its argument, which the
+-- core's top stage applies to the rows left once the duplicates are
+-- dropped: the node's stages, its top one applying it as the core's.
+-- Beside other aggregates, where the final stage would apply it, the
+-- core's.
+\set q 'SELECT h, count(DISTINCT g) FILTER (WHERE g > 100) FROM agg_t GROUP BY h'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows(:'q');
+\set q 'SELECT h, count(DISTINCT g) FILTER (WHERE g > 100), sum(v) FROM agg_t GROUP BY h'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows(:'q');
 
 -- A few groups after a selective filter: the grouping costs a sliver of
 -- the scan below, within add_path's fuzz, and the order of the core's

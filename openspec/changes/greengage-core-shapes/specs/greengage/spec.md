@@ -181,26 +181,30 @@ arguments, with groups and with no other aggregate, SHALL take each
 grouping of the core's stages above its first Motion as a `TessAgg`,
 where the core's plan holds them and Tessera's cost is lower,
 TupleSplit, the grouping below that Motion and the Motions staying the
-core's. The grouping
-SHALL stay the core's for a `DISTINCT` aggregate with a `FILTER`, for
-different arguments without groups or beside other aggregates, for an
-ordinary aggregate that `HAVING` alone names where every aggregate of
-the targets is `DISTINCT`, and for one argument beside an aggregate
-without a combine function, under a key named twice or as its argument
-under a relabeling, or with `gp_enable_agg_distinct` off. The results
-SHALL be the core's.
+core's. The grouping SHALL stay the core's for a `FILTER` of a
+`DISTINCT` aggregate beside other aggregates or where the core kept
+only its one-stage grouping; for different arguments without groups,
+beside other aggregates or with a `FILTER`; for an ordinary aggregate
+that `HAVING` alone names where every aggregate of the targets is
+`DISTINCT` and the core built its stages; and for one argument beside
+an aggregate without a combine function, under a key named twice or as
+its argument under a relabeling, or with `gp_enable_agg_distinct` off.
+The results SHALL be the core's.
 
 #### Scenario: A DISTINCT aggregate
-- **WHEN** one `DISTINCT` aggregate is computed alone and beside others,
-  also over a few groups after a selective filter, and beside an
-  aggregate without a combine function, under a key named twice, of
+- **WHEN** one `DISTINCT` aggregate is computed alone, also with a
+  `FILTER` of its argument, and beside others, also over a few groups
+  after a selective filter; and with a `FILTER` beside others, beside
+  an aggregate without a combine function, under a key named twice, of
   an argument relabeled, and with `gp_enable_agg_distinct` off
 - **THEN** the rows are the core's; each of Greengage's stages is a
-  `TessAgg` where Tessera takes the grouping, and the last four are
+  `TessAgg` where Tessera takes the grouping, and the last five are
   grouped by the core
 - **Verified by:**
   `test/greengage/sql/agg.sql::One DISTINCT aggregate beside others:
   Greengage's stages by the keys`;
+  `test/greengage/sql/agg.sql::A FILTER of the DISTINCT aggregate
+  alone, of its argument, which the`;
   `test/greengage/sql/agg.sql::The same with a DISTINCT aggregate: the
   core keeps only its one-stage`
 
@@ -208,9 +212,11 @@ SHALL be the core's.
 - **WHEN** `HAVING` names the `DISTINCT` aggregate of the targets, or
   one of its own, or an ordinary aggregate beside one of the targets,
   with a bound that a group passes only once its stages merge; and an
-  ordinary aggregate where the targets hold `DISTINCT` ones alone
-- **THEN** each stage is a `TessAgg`, but in the last case, which the
-  core groups, and the rows are the core's
+  ordinary aggregate where the targets hold `DISTINCT` ones alone,
+  over the stages the core built and over those Tessera builds where
+  the core kept only its one-stage grouping
+- **THEN** each stage is a `TessAgg`, but over the stages the core
+  built, which the core groups, and the rows are the core's
 - **Verified by:**
   `test/greengage/sql/agg.sql::HAVING over a DISTINCT aggregate's
   stages, which the top one applies`;
