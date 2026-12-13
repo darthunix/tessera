@@ -2289,6 +2289,30 @@ setop_projected(RelOptInfo *rel)
 	return false;
 }
 
+/*
+ * Whether a column of the set operation has another typmod than its first
+ * branch's, the leftmost leaf's, which the node's plan shows in its place:
+ * a plan whose top is the node would describe its rows by that typmod, and
+ * CREATE TABLE AS would make its column so.
+ */
+static bool
+setop_typmods_differ(PlannerInfo *root, RelOptInfo *rel, const SetOperationStmt *top)
+{
+	Node	   *leaf = top->larg;
+	ListCell   *column;
+	ListCell   *first;
+
+	while (IsA(leaf, SetOperationStmt))
+		leaf = ((SetOperationStmt *) leaf)->larg;
+	forboth(column, rel->reltarget->exprs, first,
+			root->simple_rel_array[castNode(RangeTblRef, leaf)->rtindex]->reltarget->exprs)
+	{
+		if (exprTypmod(lfirst(column)) != exprTypmod(lfirst(first)))
+			return true;
+	}
+	return false;
+}
+
 #if TESS_PARALLEL_QUERY
 /*
  * The partial Append of a UNION's branches, as the core builds it for its
@@ -2424,8 +2448,9 @@ unique_templates(PlannerInfo *root, RelOptInfo *output_rel, const SetOperationSt
  * operation's columns (tess_plan_setop_columns); in the Greenplum family
  * a Motion above may look them up by expression, and there the node's
  * path stands under an Append (setop_columns_path); one the core projected to
- * another's column types stays the core's (setop_projected), and so do the
- * operations of a recursive union, whose worktable rescans them. Once, the
+ * another's column types stays the core's (setop_projected), as does one
+ * whose column's typmod is not its first branch's (setop_typmods_differ), and
+ * so do the operations of a recursive union, whose worktable rescans them. Once, the
  * parallel stack over the branches' partial Append: the node's partial
  * grouping over its parallel Append in every participant, TessGather, and
  * its grouping of their groups above.
@@ -2448,7 +2473,7 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
 		IS_DUMMY_REL(output_rel))
 		return;
 	top = setop_of(root->parse->setOperations, output_rel->relids);
-	if (top == NULL || setop_projected(output_rel))
+	if (top == NULL || setop_projected(output_rel) || setop_typmods_differ(root, output_rel, top))
 		return;
 	if (top->op != SETOP_UNION)
 	{
