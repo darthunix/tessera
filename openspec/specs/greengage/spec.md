@@ -337,8 +337,8 @@ costs lower, such as one of a single column or of text.
 - **THEN** the plan holds the core's node for it, and the rows are the
   core's
 - **Verified by:**
-  `test/greengage/sql/setop.sql::The core's under ORDER BY and CREATE
-  TABLE AS, and in a correlated`;
+  `test/greengage/sql/setop.sql::In a correlated subquery, which runs
+  where its outer row is: the`;
   `test/greengage/sql/setop.sql::A branch's constant column: the
   core's`;
   `test/greengage/sql/setop.sql::One column: the core's grouping costs

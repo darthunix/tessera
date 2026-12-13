@@ -181,12 +181,14 @@ column and applies the same rules on each segment. Where the column can
 be NULL, the rules need the whole inner side on a segment, so the node
 takes the join where the core sent that side to every segment, and
 leaves it to the core where both sides were moved by a constant.
-`NOT IN` of several columns at once stays the core's. The set operations
-stay the core's
-under `ORDER BY`, in `CREATE TABLE AS`, with a branch's constant
-column, in a correlated subquery, and where the core's costs favor its
-own grouping; a recursive union and a `UNION` in a materialized view
-too.
+`NOT IN` of several columns at once stays the core's. Under `ORDER BY`,
+in `CREATE TABLE AS` and in a materialized view, the Motion above a set
+operation looks its columns up by expression, so the node's set
+operation stands there under the core's `Append` of one child, which
+names them and which the finished plan drops. The set operations stay
+the core's with a branch's constant column, in a correlated subquery,
+in a recursive union, and where the core's costs favor its own
+grouping.
 
 A join of `demo` with a small heap table distributed by its own key:
 Greengage sends the small side to every segment, and Tessera's nodes

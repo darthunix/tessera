@@ -68,7 +68,7 @@ PostgreSQL master is compared before and after.
 
 ## 3. The columns of a set operation
 
-- [ ] 3.1 A set operation under `ORDER BY`, in `CREATE TABLE AS` and in
+- [x] 3.1 A set operation under `ORDER BY`, in `CREATE TABLE AS` and in
   a materialized view being refreshed is a `TessAgg` under the core's
   `Append` of one child. Tests in `test/greengage/sql/setop.sql`: a
   column whose type differs between branches sorted on, the rows in
