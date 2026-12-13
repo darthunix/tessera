@@ -95,11 +95,30 @@ parquet_expand(List *patterns)
 	return paths;
 }
 
+#if TESS_MPP
+/*
+ * The path of this segment's file of `item`: <SEGID> replaced by the
+ * segment's number and a leading <SEG_DATA_DIR> by its data directory,
+ * after the rest, so that the directory's characters stay as they are.
+ */
+char *
+parquet_segment_path(const char *item)
+{
+	bool		in_data_dir = parquet_in_data_dir(item);
+	char		segid[12];
+	StringInfoData path;
+
+	snprintf(segid, sizeof(segid), "%d", GpIdentity.segindex);
+	initStringInfo(&path);
+	appendStringInfoString(&path, in_data_dir ? item + strlen(PARQUET_DATA_DIR) : item);
+	replaceStringInfoString(&path, PARQUET_SEGID, segid);
+	return in_data_dir ? psprintf("%s%s", DataDir, path.data) : path.data;
+}
+#endif
+
 /*
  * The files a scan reads of a table's `items`: of a table read on every
- * segment, each item one path, <SEGID> replaced by the segment's number
- * and a leading <SEG_DATA_DIR> by its data directory, after the item, so
- * that the directory's characters stay as they are, a path of no file
+ * segment, each item one path, this segment's, a path of no file
  * refused, 58P01; else the patterns expanded.
  */
 List *
@@ -109,27 +128,18 @@ parquet_scan_paths(List *items, bool segments)
 	if (segments)
 	{
 		List	   *paths = NIL;
-		char		segid[12];
 
-		snprintf(segid, sizeof(segid), "%d", GpIdentity.segindex);
 		foreach_ptr(char, item, items)
 		{
-			bool		in_data_dir = strncmp(item, PARQUET_DATA_DIR "/",
-											  strlen(PARQUET_DATA_DIR "/")) == 0;
-			StringInfoData path;
+			char	   *path = parquet_segment_path(item);
 
 			tess_loop_turn("segment paths");
-			initStringInfo(&path);
-			appendStringInfoString(&path, in_data_dir ? item + strlen(PARQUET_DATA_DIR) : item);
-			replaceStringInfoString(&path, PARQUET_SEGID, segid);
-			if (in_data_dir)
-				path.data = psprintf("%s%s", DataDir, path.data);
 			/* As the expansion refuses a pattern that matches no file. */
-			if (access(path.data, F_OK) != 0 && errno == ENOENT)
+			if (access(path, F_OK) != 0 && errno == ENOENT)
 				ereport(ERROR,
 						(errcode(ERRCODE_UNDEFINED_FILE),
-						 errmsg("Parquet file \"%s\" does not exist", path.data)));
-			paths = lappend(paths, path.data);
+						 errmsg("Parquet file \"%s\" does not exist", path)));
+			paths = lappend(paths, path);
 		}
 		return paths;
 	}

@@ -74,8 +74,8 @@ are medians of 11 runs on a demo cluster on one Apple M5 Pro
   query fails rather than run without Tessera.
 - **Tables:** heap and append-optimized, by row and by column; the
   suites read compressed ones with `zstd` and RLE. Parquet files are
-  read on the coordinator or on every segment, and written on the
-  coordinator ([below](#parquet-files)).
+  read and written on the coordinator or on every segment
+  ([below](#parquet-files)).
 - **Tessera reads; the core writes.** `INSERT`, `UPDATE` and `DELETE`
   stay the core's nodes, over rows Tessera may have computed.
 - **One installation on every host.** The segments load the same
@@ -263,9 +263,30 @@ every segment, as the quick start does.
   old count.
 - `COPY ... TO` a file with `FORMAT parquet` writes one file on the
   coordinator. A path's `<SEGID>` and `<SEG_DATA_DIR>` stay as they are
-  written, as in the core's `COPY` without `ON SEGMENT`. Greengage's own
-  options of `COPY` are refused with the format, `0A000`, `on_segment`
-  among them for now.
+  written, as in the core's `COPY` without `ON SEGMENT`. Greengage's
+  other options of `COPY` are refused with the format, `0A000`.
+- With `on_segment` every segment writes its own file: the rows the
+  core's `COPY ... ON SEGMENT` writes there, as in a file of the core's
+  formats. The path follows the rules of an item of a table on every
+  segment, so a table with `mpp_execute 'all segments'` reads the files
+  back by the same path; the statement counts every segment's rows.
+
+  ```sql
+  COPY events TO '/data/events/part_<SEGID>.parquet'
+    (FORMAT parquet, on_segment);
+  ```
+
+  Each segment replaces its file whole, but not the set at once: a
+  copy that fails on one segment may leave the others' files new and
+  its own old. To switch a table to a new set at once, copy to a new
+  directory, then point the table there:
+
+  ```sql
+  COPY events TO '/data/events-2/part_<SEGID>.parquet'
+    (FORMAT parquet, on_segment);
+  ALTER FOREIGN TABLE events OPTIONS (SET files
+    '/data/events-2/part_<SEGID>.parquet');
+  ```
 - Neither runs in parallel: Greengage runs no PostgreSQL parallel
   query.
 
@@ -329,9 +350,11 @@ with Tessera on and off and names Tessera's nodes in the plan:
   coordinator and read back by foreign tables, the placements and the
   options of `COPY` refused; tables read on every segment, each
   segment's files written on the coordinator, their items refused, a
-  segment without its file, and their `ANALYZE`. Its files go to `results/`, and its SQL
-  comes from `input/parquet.source`, into which pg_regress writes that
-  directory.
+  segment without its file, and their `ANALYZE`; copies on every
+  segment, each segment's file against the core's CSV file of the same
+  statement, and their paths refused. Its files go to `results/`, and
+  its SQL comes from `input/parquet.source`, into which pg_regress
+  writes that directory.
 
 They expect a cluster of three primaries, as a demo cluster has: plans
 name the segments. Their helpers are in `test/greengage/sql/include`.

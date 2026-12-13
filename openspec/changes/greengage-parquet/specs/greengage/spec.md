@@ -126,7 +126,9 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
   table with `mpp_execute 'all segments'` reads the same path
 - **THEN** each copy reports the table's count of rows, and the table
   returns its rows
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/A table and a
+  query to every segment`
 
 #### Scenario: The rows of each segment, as the core's
 - **WHEN** a query over a distributed table that names one value of its
@@ -135,7 +137,9 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
   `FORMAT csv`, each with `on_segment`
 - **THEN** each segment's Parquet file holds the rows of its file in
   CSV, and both statements report the same count
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/The rows of each
+  segment, as the core's`
 
 #### Scenario: Paths refused
 - **WHEN** a copy with `on_segment` names a path without `<SEGID>`, one
@@ -143,4 +147,5 @@ segments' rows, as the core's `COPY ... ON SEGMENT` reports it.
   segment
 - **THEN** the first two raise `22023` and write no file; the third
   raises `42809` from that segment, and its path stays a directory
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/input/parquet.source::spec: greengage/Paths refused`

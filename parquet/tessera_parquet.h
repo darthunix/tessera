@@ -111,6 +111,11 @@ typedef struct ParquetScan
 #define PARQUET_DATA_DIR "<SEG_DATA_DIR>"
 
 extern List *parquet_table_files(Oid relid, bool *segments);
+extern bool parquet_in_data_dir(const char *path);
+#if TESS_MPP
+extern void parquet_check_segment_path(const char *path);
+extern char *parquet_segment_path(const char *item);
+#endif
 extern ParquetColumn parquet_column(Oid relid, int attnum);
 
 /* files.c */

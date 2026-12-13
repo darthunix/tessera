@@ -35,8 +35,8 @@ check_file_privilege(const char *what)
 }
 
 /* Whether `path` begins with the token of a segment's data directory. */
-static bool
-in_data_dir(const char *path)
+bool
+parquet_in_data_dir(const char *path)
 {
 #if TESS_MPP
 	return strncmp(path, PARQUET_DATA_DIR "/", strlen(PARQUET_DATA_DIR "/")) == 0;
@@ -47,33 +47,34 @@ in_data_dir(const char *path)
 
 #if TESS_MPP
 /*
- * Refuses, 22023, an item of a table read on every segment that is not
- * one file of each segment, or whose path two segments could share: it
- * holds <SEGID>, the data directory only as its first directory, no
- * character of a pattern and no part `.` or `..`.
+ * Refuses, 22023, a path of a segment's file, an item of a table read on
+ * every segment or the target of a copy on every segment, that is not
+ * one file of each segment, or that two segments could share: it holds
+ * <SEGID>, the data directory only as its first directory, no character
+ * of a pattern and no part `.` or `..`.
  */
-static void
-check_segment_item(const char *item)
+void
+parquet_check_segment_path(const char *item)
 {
-	const char *rest = in_data_dir(item) ? item + strlen(PARQUET_DATA_DIR) : item;
+	const char *rest = parquet_in_data_dir(item) ? item + strlen(PARQUET_DATA_DIR) : item;
 	const char *pattern = strpbrk(item, "*?[\\");
 
 	if (strstr(item, PARQUET_SEGID) == NULL)
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-				 errmsg("a path of a Parquet table read on every segment must hold <SEGID>: \"%s\"",
+				 errmsg("a path of a Parquet file of every segment must hold <SEGID>: \"%s\"",
 						item)));
 	if (strstr(rest, PARQUET_DATA_DIR) != NULL)
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-				 errmsg("a path of a Parquet table read on every segment holds <SEG_DATA_DIR> past its start: \"%s\"",
+				 errmsg("a path of a Parquet file of every segment holds <SEG_DATA_DIR> past its start: \"%s\"",
 						item)));
 	if (pattern != NULL)
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-				 errmsg("a path of a Parquet table read on every segment holds the character \"%c\": \"%s\"",
+				 errmsg("a path of a Parquet file of every segment holds the character \"%c\": \"%s\"",
 						*pattern, item),
-				 errhint("Each segment reads one file a path, named whole.")));
+				 errhint("A path names one file of each segment, whole.")));
 	for (const char *part = rest; part != NULL; part = strchr(part + 1, '/'))
 	{
 		size_t		len = strcspn(part + 1, "/");
@@ -82,7 +83,7 @@ check_segment_item(const char *item)
 		if ((len == 1 || len == 2) && strspn(part + 1, ".") == len)
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-					 errmsg("a path of a Parquet table read on every segment holds the part \"%.*s\": \"%s\"",
+					 errmsg("a path of a Parquet file of every segment holds the part \"%.*s\": \"%s\"",
 							(int) len, part + 1, item)));
 	}
 }
@@ -117,7 +118,7 @@ split_files(const char *value)
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 					 errmsg("option \"files\" holds an empty path")));
-		if (path[0] != '/' && !in_data_dir(path))
+		if (path[0] != '/' && !parquet_in_data_dir(path))
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 					 errmsg("option \"files\" holds a path that is not absolute: \"%s\"",
@@ -248,8 +249,8 @@ parquet_table_files(Oid relid, bool *segments)
 	{
 		tess_loop_turn("table items");
 		if (*segments)
-			check_segment_item(item);
-		else if (in_data_dir(item))
+			parquet_check_segment_path(item);
+		else if (parquet_in_data_dir(item))
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 					 errmsg("a path of a Parquet table read on the coordinator begins with <SEG_DATA_DIR>: \"%s\"",
