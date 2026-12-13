@@ -169,10 +169,12 @@ arguments, with groups and with no other aggregate, SHALL take each
 grouping of the core's stages as a `TessAgg`, where the core's plan
 holds them, TupleSplit and the Motions staying the core's. The grouping
 SHALL stay the core's for a `DISTINCT` aggregate with a `FILTER`, for
-different arguments without groups or beside other aggregates, and for
-one argument beside an aggregate without a combine function, under a
-key named twice or as its argument under a relabeling, or with
-`gp_enable_agg_distinct` off. The results SHALL be the core's.
+different arguments without groups or beside other aggregates, for an
+ordinary aggregate that `HAVING` alone names where every aggregate of
+the targets is `DISTINCT`, and for one argument beside an aggregate
+without a combine function, under a key named twice or as its argument
+under a relabeling, or with `gp_enable_agg_distinct` off. The results
+SHALL be the core's.
 
 #### Scenario: A DISTINCT aggregate
 - **WHEN** one `DISTINCT` aggregate is computed alone and beside others,
@@ -190,10 +192,16 @@ key named twice or as its argument under a relabeling, or with
 
 #### Scenario: Under HAVING
 - **WHEN** `HAVING` names the `DISTINCT` aggregate of the targets, or
-  one of its own, or an ordinary aggregate, with a bound that a group
-  passes only once its stages merge
-- **THEN** each stage is a `TessAgg`, and the rows are the core's
-- **Verified by:** pending
+  one of its own, or an ordinary aggregate beside one of the targets,
+  with a bound that a group passes only once its stages merge; and an
+  ordinary aggregate where the targets hold `DISTINCT` ones alone
+- **THEN** each stage is a `TessAgg`, but in the last case, which the
+  core groups, and the rows are the core's
+- **Verified by:**
+  `test/greengage/sql/agg.sql::HAVING over a DISTINCT aggregate's
+  stages, which the top one applies`;
+  `test/greengage/sql/agg.sql::An ordinary aggregate that HAVING alone
+  names, the targets' all`
 
 #### Scenario: Different arguments
 - **WHEN** rows are grouped with `DISTINCT` aggregates of two and of

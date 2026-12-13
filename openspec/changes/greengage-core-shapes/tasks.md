@@ -43,13 +43,15 @@ PostgreSQL master is compared before and after.
 
 ## 2. DISTINCT aggregates
 
-- [ ] 2.1 `HAVING` over one `DISTINCT` argument: the three refusals go,
+- [x] 2.1 `HAVING` over one `DISTINCT` argument: the three refusals go,
   the stages carry the aggregates that only `HAVING` names, and the
   final stage applies `HAVING`. Tests in `test/greengage/sql/agg.sql`:
   the `DISTINCT` aggregate of the targets in `HAVING`, one of `HAVING`
   alone, an ordinary aggregate in `HAVING`, a bound a group passes only
-  after its stages merge, with groups and without. Check: the Greengage
-  suites, the spec check.
+  after its stages merge, with groups and without. An ordinary
+  aggregate that `HAVING` alone names beside `DISTINCT` targets stays
+  the core's, whose stages compute it wrong: the design says why, and
+  a test holds the query. Check: the Greengage suites, the spec check.
 - [ ] 2.2 The stages around TupleSplit, grouped, all aggregates
   `DISTINCT`, no `FILTER` in TupleSplit: `TessAgg` in place of the
   streaming grouping, the one that drops duplicates, and the partial

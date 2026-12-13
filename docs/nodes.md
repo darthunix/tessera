@@ -1649,7 +1649,14 @@ family's own stages (`cdbgroupingpaths.c`), each the node's in place of
 the core's: groupings that drop the duplicates of the argument within
 each group, on each segment and after the Motion that brings a group
 together, then the aggregates over the argument without `DISTINCT`
-(`AGG_PATH_DEDUPLICATED`). With one `DISTINCT` aggregate beside others
+(`AGG_PATH_DEDUPLICATED`). `HAVING` is the top stage's, as it is the
+core's: the planner collects the aggregates of the targets and of
+`HAVING` (`final_expressions`), and the stages below carry them. An
+ordinary aggregate that `HAVING` alone names beside `DISTINCT` ones is
+the exception: the core, which looks for ordinary aggregates in the
+targets alone, would compute it over the rows left once the duplicates
+are dropped, and the node takes no such stages
+(`has_ordinary_aggregate`). With one `DISTINCT` aggregate beside others
 (`make_mixed_dqa_path`), the stages that drop the duplicates, by the
 keys and the argument, carry the other aggregates' partial values:
 the lowest makes them from the input, one above the Motion merges them

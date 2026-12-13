@@ -136,6 +136,21 @@ duplicates are dropped, applies `HAVING`, as the core's final stage
 does. The stages below apply none. A second `DISTINCT` argument that
 only `HAVING` names is TupleSplit's form, below.
 
+An ordinary aggregate that `HAVING` alone names, where every aggregate
+of the targets is `DISTINCT`, stays the core's. Greengage looks for
+ordinary aggregates in the targets alone when it chooses the stages
+(`recognize_dqa_type`), so it builds the stages of `DISTINCT` aggregates
+alone, and its top stage computes the aggregate of `HAVING` over the
+rows left once the duplicates are dropped: `count(*)` of a group of 80
+000 rows with 400 values of the argument gives 400. This is a fault of
+the core, found while the tests of this change were written; with
+`gp_enable_agg_distinct` off the core answers right. The stages below
+cannot carry such an aggregate, so the planner takes none of them, and
+the rows stay the core's, with Tessera on and off. Where the core kept
+only its one-stage grouping, which computes the aggregate right, Tessera
+builds the stages of one `DISTINCT` aggregate beside others, which carry
+it.
+
 Refused: **applying `HAVING` in a `TessFilter` above.** It adds a node
 and a pass over the groups where the node's own qual costs nothing
 more.

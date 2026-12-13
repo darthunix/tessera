@@ -3008,6 +3008,34 @@ mixed_stages(PlannerInfo *root, Path *path, List *keys, bool merged_above,
 }
 
 /*
+ * Whether an aggregate of the target list has no DISTINCT. In the stages
+ * of DISTINCT aggregates alone only HAVING can name one: the core looks
+ * for them in the targets alone, and its top stage would count this one
+ * over the rows left once the duplicates are dropped, which is not SQL's
+ * answer. The node takes no such stages.
+ */
+static bool
+has_ordinary_aggregate(List *tlist)
+{
+	foreach_node(TargetEntry, entry, tlist)
+		if (IsA(entry->expr, Aggref) && ((Aggref *) entry->expr)->aggdistinct == NIL)
+			return true;
+	return false;
+}
+
+/*
+ * What the final stage of a grouping computes: its targets and the
+ * query's HAVING, which the core gives to that stage and the node
+ * applies there (AGG_PATH_HAVING). The stages below carry the aggregates
+ * of both, as the core's do.
+ */
+static Node *
+final_expressions(PlannerInfo *root, const AggPath *top)
+{
+	return (Node *) list_make2(top->path.pathtarget->exprs, root->parse->havingQual);
+}
+
+/*
  * Greengage's plans for one DISTINCT aggregate beside others
  * (add_single_mixed_dqa_hash_agg_path of cdbgroupingpaths.c), each stage
  * TessAgg in place of the core's: below, the stages of mixed_stages, by
@@ -3033,7 +3061,7 @@ make_mixed_dqa_path(PlannerInfo *root, AggPath *top)
 	if ((top->groupClause != NIL && keys == NIL) ||
 		(keys != NIL) != (top->aggstrategy != AGG_PLAIN) ||
 		list_length(keys) > TESS_TABLE_MAX_KEYS ||
-		!collect_aggregates((Node *) top->path.pathtarget->exprs, keys, &tlist) ||
+		!collect_aggregates(final_expressions(root, top), keys, &tlist) ||
 		list_length(tlist) == list_length(keys) ||
 		!states_fit(tlist, list_length(keys), false))
 		return NULL;
@@ -3106,10 +3134,10 @@ own_dqa_template(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
 	double		groups;
 
 	if (top->aggstrategy != AGG_SORTED || top->aggsplit != AGGSPLIT_SIMPLE ||
-		top->qual != NIL || keys == NIL || Gp_role != GP_ROLE_DISPATCH ||
+		keys == NIL || Gp_role != GP_ROLE_DISPATCH ||
 		!root->config->gp_enable_multiphase_agg || !gp_enable_agg_distinct ||
 		!enable_hashagg || (IsA(input, CdbMotionPath) && input->pathkeys != NIL) ||
-		!collect_aggregates((Node *) top->path.pathtarget->exprs, keys, &tlist))
+		!collect_aggregates(final_expressions(root, top), keys, &tlist))
 		return NULL;
 	foreach_node(TargetEntry, entry, tlist)
 	{
@@ -3180,13 +3208,12 @@ own_dqa_template(PlannerInfo *root, RelOptInfo *grouped_rel, AggPath *top)
  * aggregates over the argument without DISTINCT, over its dedup stages;
  * without, a final stage over a Motion over a partial one over them. The
  * aggregates are those of the stages' own targets, which the family's
- * planner rewrote; HAVING, which still names the DISTINCT aggregate,
- * leaves the query to the core. Where the core kept none of its stages,
- * those in their shape below its one-stage grouping (own_dqa_template)
- * join the candidates; where it kept them, they drop the duplicates
- * before the Motion, which its one-stage grouping's input does not. The
- * core's groupings lose an order nothing wants before the node's paths go
- * in.
+ * planner rewrote, and of HAVING, which the top stage applies as the
+ * core's does. Where the core kept none of its stages, those in their
+ * shape below its one-stage grouping (own_dqa_template) join the
+ * candidates; where it kept them, they drop the duplicates before the
+ * Motion, which its one-stage grouping's input does not. The core's
+ * groupings lose an order nothing wants before the node's paths go in.
  */
 static void drop_useless_order(PlannerInfo *root, RelOptInfo *grouped_rel);
 
@@ -3196,8 +3223,6 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 	List	   *paths = NIL;
 	bool		staged = false;
 
-	if (root->parse->havingQual != NULL)
-		return;
 	foreach_ptr(Path, path, candidates)
 		staged |= IsA(path, AggPath) &&
 			(((AggPath *) path)->aggsplit & (AGGSPLITOP_DEDUPLICATED | AGGSPLITOP_DQAWITHAGG)) != 0;
@@ -3216,7 +3241,7 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 		List	   *tlist;
 		Path	   *below;
 
-		if (!IsA(path, AggPath) || top->qual != NIL)
+		if (!IsA(path, AggPath))
 			continue;
 		if (top->aggsplit == AGGSPLIT_DEDUPLICATED &&
 			(IsA(top->subpath, AggPath) || IsA(top->subpath, CdbMotionPath)))
@@ -3232,8 +3257,8 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 			tlist = keys != NIL ? add_to_flat_tlist(NIL, keys) : NIL;
 			if ((top->groupClause != NIL && keys == NIL) ||
 				list_length(keys) > TESS_TABLE_MAX_KEYS ||
-				!collect_aggregates((Node *) top->path.pathtarget->exprs, keys, &tlist) ||
-				list_length(tlist) == list_length(keys) ||
+				!collect_aggregates(final_expressions(root, top), keys, &tlist) ||
+				list_length(tlist) == list_length(keys) || has_ordinary_aggregate(tlist) ||
 				!states_fit(tlist, list_length(keys), false))
 				continue;
 			below = tess_dedup_stages(root, top->subpath);
@@ -3244,8 +3269,11 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 			template->subpath = below;
 			template->path.startup_cost += below->startup_cost - top->subpath->startup_cost;
 			template->path.total_cost += below->total_cost - top->subpath->total_cost;
+			/* Without HAVING the flag stays off, as it was: it opens other ways. */
 			built = make_agg_path(root, template, tlist, list_length(keys),
-								  AGG_PATH_DEDUPLICATED, NULL);
+								  AGG_PATH_DEDUPLICATED |
+								  (root->parse->havingQual != NULL ? AGG_PATH_HAVING : 0),
+								  NULL);
 			if (built != NULL)
 				paths = lappend(paths, built);
 		}
@@ -3261,8 +3289,8 @@ add_cdb_distinct_paths(PlannerInfo *root, RelOptInfo *grouped_rel, List *candida
 			tlist = NIL;
 			if (partial->aggsplit != (AGGSPLIT_INITIAL_SERIAL | AGGSPLITOP_DEDUPLICATED) ||
 				(!IsA(partial->subpath, AggPath) && !IsA(partial->subpath, CdbMotionPath)) ||
-				!collect_aggregates((Node *) top->path.pathtarget->exprs, NIL, &tlist) ||
-				tlist == NIL || !states_fit(tlist, 0, false))
+				!collect_aggregates(final_expressions(root, top), NIL, &tlist) ||
+				tlist == NIL || has_ordinary_aggregate(tlist) || !states_fit(tlist, 0, false))
 				continue;
 			below = tess_dedup_stages(root, partial->subpath);
 			if (below == NULL || below == partial->subpath)

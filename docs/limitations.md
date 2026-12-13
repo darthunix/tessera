@@ -112,8 +112,9 @@ and `w` everywhere.
   `sum(DISTINCT numeric)` or `min(DISTINCT text)`, leaves the whole
   aggregation to the core. On Greengage the node takes only stages of
   the core's shape for one `DISTINCT` aggregate, alone or beside others;
-  two or more beside others, `HAVING` with one, and a `FILTER` of the
-  `DISTINCT` one stay the core's. Where the core kept only its one-stage
+  two or more beside others, a `FILTER` of the `DISTINCT` one, and an
+  ordinary aggregate that `HAVING` alone names beside `DISTINCT` ones
+  stay the core's. Where the core kept only its one-stage
   sorted grouping, the node makes the stages itself unless another
   aggregate lacks a combine or serial function, the argument is
   volatile, a key is named twice (or as the argument under a

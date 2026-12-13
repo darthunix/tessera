@@ -5549,6 +5549,22 @@ becomes an entry, joins one, or is dropped.
   to the log2 of the larger side (`costsize.c`), about 20 rows, 7 a
   segment. The arithmetic matches; it was not traced in a debugger.
   Suggested: confirm it on a minimal query and report it to Greengage.
+- **Greengage's `HAVING` over the rows a `DISTINCT` aggregate left**
+  (the change greengage-core-shapes, 2026-12-13). Where every aggregate
+  of the targets is `DISTINCT` and `HAVING` names an ordinary one, as in
+  `SELECT s, count(DISTINCT g) FROM t GROUP BY s HAVING count(*) > 50000`,
+  Greengage 7 at the commit CI builds returns no row for a group of 80
+  000 rows with 400 values of `g`; with `gp_enable_agg_distinct` off it
+  returns the group. The cause is in the core: `recognize_dqa_type`
+  (`cdbgroupingpaths.c`) looks for ordinary aggregates in the targets
+  alone, takes the query for one of `DISTINCT` aggregates only, and its
+  top stage computes `count(*)` over the rows left once the duplicates
+  of the argument are dropped. Tessera takes no such stages, so the rows
+  are the core's with Tessera on and off; `test/greengage/sql/agg.sql`
+  holds the query. Suggested: report it to Greengage. Tessera could
+  answer right there by the stages it builds where the core kept only
+  its one-stage grouping, at the price of rows that differ from the
+  core's.
 
 ## Decided against
 
