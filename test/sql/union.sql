@@ -541,6 +541,23 @@ SELECT union_same($$SELECT a FROM union_empty EXCEPT ALL SELECT a + 2147483647 F
 SELECT union_same($$SELECT a FROM union_empty INTERSECT SELECT a + 2147483647 FROM union_a$$);
 SELECT union_same($$SELECT a FROM union_a WHERE a < 0 EXCEPT SELECT a + 2147483647 FROM union_b$$);
 
+-- A column whose typmod differs between the branches, timestamp(0) and
+-- timestamp(6): the core's, whose column is timestamp, where the node's
+-- plan, the top of the query, would show its first branch's
+-- timestamp(0), and CREATE TABLE AS make its column so.
+CREATE TABLE union_ts0 (ts timestamp(0), x int);
+CREATE TABLE union_ts6 (ts timestamp(6), x int);
+INSERT INTO union_ts0 SELECT '2020-01-01'::timestamp + (i % 5000) * interval '1 second', i % 7
+FROM generate_series(1, 100000) i;
+INSERT INTO union_ts6 SELECT '2020-01-01'::timestamp + (i % 5000) * interval '1.5 second', i % 7
+FROM generate_series(1, 100000) i;
+ANALYZE union_ts0;
+ANALYZE union_ts6;
+CREATE TABLE union_tsu AS SELECT ts, x FROM union_ts0 UNION SELECT ts, x FROM union_ts6;
+SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'union_tsu'::regclass AND attname = 'ts';
+SELECT union_same($$SELECT ts, x FROM union_ts0 UNION SELECT ts, x FROM union_ts6$$);
+DROP TABLE union_ts0, union_ts6, union_tsu;
+
 DROP TABLE union_part, union_list, union_hash, union_parent, union_child, union_a, union_b, union_empty;
 DROP FUNCTION union_same(text);
 DROP FUNCTION union_run(text);

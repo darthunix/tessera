@@ -186,9 +186,9 @@ in `CREATE TABLE AS` and in a materialized view, the Motion above a set
 operation looks its columns up by expression, so the node's set
 operation stands there under the core's `Append` of one child, which
 names them and which the finished plan drops. The set operations stay
-the core's with a branch's constant column, in a correlated subquery,
-in a recursive union, and where the core's costs favor its own
-grouping.
+the core's with a branch's constant column, with a column whose typmod
+differs between the branches, in a correlated subquery, in a recursive
+union, and where the core's costs favor its own grouping.
 
 A join of `demo` with a small heap table distributed by its own key:
 Greengage sends the small side to every segment, and Tessera's nodes

@@ -1111,9 +1111,13 @@ position. A set operation within another whose column types differ is
 the core's: the core projects its paths to the other's types before it
 calls the hook, and that projection looks for the set operation's own
 columns, which the node's plan shows as its first branch's (see
-"Building paths" in [runtime.md](runtime.md)); so are the operations of
-a recursive union, whose worktable rescans them. The groups spill as
-those of `GROUP BY` do.
+"Building paths" in [runtime.md](runtime.md)). So is a set operation
+whose column has another typmod than its first branch's, such as
+`timestamp` over branches of `timestamp(0)` and `timestamp(6)`: a plan
+whose top is the node would describe its rows by the first branch's
+typmod, and `CREATE TABLE AS` would make its column so. So are the
+operations of a recursive union, whose worktable rescans them. The
+groups spill as those of `GROUP BY` do.
 With workers the node also builds, once per set operation, the stack of
 grouping without aggregates (below): its partial grouping over its
 parallel `TessAppend` of the branches' partial paths, `TessGather`, and

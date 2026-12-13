@@ -134,6 +134,23 @@ SELECT (SELECT count(*) FROM st_mv) AS rows,
 DROP MATERIALIZED VIEW st_mv, st_mv_core;
 DROP TABLE st_m1, st_m2;
 SET tessera.enable = on;
+-- A column whose typmod differs between the branches, timestamp(0) and
+-- timestamp(6), the table distributed as the Motion below distributes
+-- the rows: the core's, whose column is timestamp, where the node's plan,
+-- the top of the query, would show its first branch's timestamp(0).
+CREATE TABLE st_ts0 (ts timestamp(0), x int) DISTRIBUTED BY (x);
+CREATE TABLE st_ts6 (ts timestamp(6), x int) DISTRIBUTED BY (x);
+INSERT INTO st_ts0 SELECT '2020-01-01'::timestamp + (i % 5000) * interval '1 second', i % 7
+FROM generate_series(1, 100000) i;
+INSERT INTO st_ts6 SELECT '2020-01-01'::timestamp + (i % 5000) * interval '1.5 second', i % 7
+FROM generate_series(1, 100000) i;
+ANALYZE st_ts0;
+ANALYZE st_ts6;
+\set q 'CREATE TABLE st_tsu AS SELECT ts, x FROM st_ts0 UNION SELECT ts, x FROM st_ts6 DISTRIBUTED BY (ts, x)'
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+:q;
+SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'st_tsu'::regclass AND attname = 'ts';
+DROP TABLE st_ts0, st_ts6, st_tsu;
 SELECT line FROM tess_plan('WITH RECURSIVE w(x) AS (SELECT 1 UNION SELECT x + 1 FROM w WHERE x < 5) SELECT * FROM w') ORDER BY n;
 -- In a correlated subquery, which runs where its outer row is: the
 -- core's.

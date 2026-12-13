@@ -61,9 +61,10 @@ materialized view being refreshed SHALL be a `TessAgg` too, below the
 Motion the core places above it, if any. The rows SHALL be the core's,
 and rows written to a table distributed by a column SHALL each be on
 the segment that column names. A set operation in a correlated
-subquery, or with a branch's constant column, SHALL stay the core's, as
-SHALL one whose grouping the core costs lower, such as one of a single
-column or of text.
+subquery, with a branch's constant column, or with a column whose
+typmod differs between its branches SHALL stay the core's, as SHALL one
+whose grouping the core costs lower, such as one of a single column or
+of text.
 
 #### Scenario: UNION
 - **WHEN** branches with NULLs and duplicates are combined by `UNION`
@@ -104,12 +105,15 @@ column or of text.
 
 #### Scenario: Set operations the core keeps
 - **WHEN** a set operation stands in a correlated subquery, has a
-  branch's constant column, or groups one column
+  branch's constant column, has a column of `timestamp(0)` in one branch
+  and of `timestamp(6)` in the other, or groups one column
 - **THEN** the plan holds the core's node for it, and the rows are the
-  core's
+  core's; a table it fills has the core's column types
 - **Verified by:**
   `test/greengage/sql/setop.sql::In a correlated subquery, which runs
   where its outer row is: the`;
+  `test/greengage/sql/setop.sql::A column whose typmod differs between
+  the branches, timestamp(0) and`;
   `test/greengage/sql/setop.sql::A branch's constant column: the
   core's`;
   `test/greengage/sql/setop.sql::One column: the core's grouping costs
