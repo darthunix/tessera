@@ -81,7 +81,9 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 -- DISTINCT: one argument with NULLs, over input without duplicates that
 -- Tessera's stages make, about 500 values in the large group and one in
--- each other; the same with no group; several, which the core splits.
+-- each other; the same with no group; several, whose rows the core's
+-- TupleSplit makes for each argument and Tessera's stages group above
+-- the Motion.
 \set q 'SELECT count(*), sum(hashtext(r::text)::bigint) FROM (SELECT s, count(DISTINCT g), sum(DISTINCT g) FROM agg_t GROUP BY s) r'
 SET tessera.enable = off;
 :q;
@@ -227,6 +229,36 @@ SELECT tess_same_rows(:'q');
 SELECT line FROM tess_plan(:'q') ORDER BY n;
 SELECT tess_same_rows('SELECT count(DISTINCT g) FROM agg_t HAVING count(*) > 50000');
 
+-- DISTINCT aggregates of different arguments: the core's TupleSplit
+-- makes a row of each row for each argument, tagged with its number,
+-- and its streaming grouping drops duplicates before the Motion; above
+-- it Tessera's stages drop them again, then count each aggregate over
+-- the rows of its tag. Three arguments, two aggregates of one of them,
+-- text and numerics of several scales with NULLs; an argument that is
+-- also the key; one that HAVING alone names; rows on a segment or two
+-- and on none; with the streaming grouping off, TupleSplit under the
+-- Motion.
+\set q 'SELECT h, count(DISTINCT g), sum(DISTINCT g), count(DISTINCT t), count(DISTINCT m) FROM agg_t GROUP BY h'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SELECT tess_same_rows('SELECT h, count(DISTINCT h), count(DISTINCT g) FROM agg_t GROUP BY h');
+SELECT tess_same_rows('SELECT s, count(DISTINCT g) FROM agg_t GROUP BY s HAVING count(DISTINCT n) > 3');
+SELECT tess_same_rows('SELECT h, count(DISTINCT g), count(DISTINCT n) FROM agg_t WHERE k < 3 GROUP BY h');
+SELECT tess_same_rows('SELECT h, count(DISTINCT g), count(DISTINCT n) FROM agg_t WHERE k < 0 GROUP BY h');
+SET gp_enable_agg_distinct_pruning = off;
+\set q 'SELECT g, count(DISTINCT h), count(DISTINCT s) FROM agg_t GROUP BY g'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+RESET gp_enable_agg_distinct_pruning;
+-- Different arguments the core groups: without groups, where its stage
+-- after the Motion keeps DISTINCT; beside an ordinary aggregate, whose
+-- stages differ; with a FILTER, which the core moves into TupleSplit.
+SELECT tess_same_rows('SELECT count(DISTINCT g), count(DISTINCT n) FROM agg_t');
+SELECT tess_same_rows('SELECT h, count(DISTINCT g), count(DISTINCT n), count(*) FROM agg_t GROUP BY h');
+\set q 'SELECT h, count(DISTINCT g) FILTER (WHERE k > 10), count(DISTINCT n) FROM agg_t GROUP BY h'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+
 -- No rows on any segment, an InitPlan's bound leaving none when the
 -- query runs (a third of the rows, as planned): one row of empty
 -- aggregates without groups, none with. Rows on one segment, of one
@@ -313,6 +345,30 @@ SET tessera.enable = on;
 SET temp_file_limit = 0;
 :q;
 RESET temp_file_limit;
+-- DISTINCT aggregates of different arguments, 200000 values of one and
+-- 1000 of the other in seven groups: the stage after the Motion spills,
+-- with the core's streaming grouping below it and without. The core
+-- keeps TupleSplit's stages here only with its sorted grouping off.
+CREATE TABLE agg_split (k int, g int, h int, w int) DISTRIBUTED BY (k);
+INSERT INTO agg_split SELECT i, i % 200000, i % 7, i % 1000 FROM generate_series(1, 600000) i;
+ANALYZE agg_split;
+SET enable_groupagg = off;
+\set q 'SELECT h, count(DISTINCT g), count(DISTINCT w) FROM agg_split GROUP BY h'
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET tessera.enable = on;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+SET gp_enable_agg_distinct_pruning = off;
+SELECT tess_same_rows(:'q');
+SELECT line FROM tess_plan(:'q') ORDER BY n;
+SET tessera.enable = on;
+SET temp_file_limit = 0;
+:q;
+RESET temp_file_limit;
+RESET gp_enable_agg_distinct_pruning;
+RESET enable_groupagg;
 RESET statement_mem;
 
 -- Rows written to tables: by the grouping key, by another column, which

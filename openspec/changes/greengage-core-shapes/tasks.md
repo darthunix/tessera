@@ -52,10 +52,12 @@ PostgreSQL master is compared before and after.
   aggregate that `HAVING` alone names beside `DISTINCT` targets stays
   the core's, whose stages compute it wrong: the design says why, and
   a test holds the query. Check: the Greengage suites, the spec check.
-- [ ] 2.2 The stages around TupleSplit, grouped, all aggregates
+- [x] 2.2 The stages around TupleSplit, grouped, all aggregates
   `DISTINCT`, no `FILTER` in TupleSplit: `TessAgg` in place of the
-  streaming grouping, the one that drops duplicates, and the partial
-  and final stages, each aggregate filtered by its tag. Tests: two and
+  one that drops duplicates after the Motion, and the partial and
+  final stages, each aggregate filtered by its tag; the streaming
+  grouping below the Motion stays the core's, as the design says why.
+  Tests: two and
   three arguments, two aggregates of one argument, an argument that is
   a key, NULLs, one only in `HAVING`, rows on some segments only,
   `gp_enable_agg_distinct_pruning` off, past the node's memory; without

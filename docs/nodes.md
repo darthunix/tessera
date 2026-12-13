@@ -1684,6 +1684,23 @@ arguments too. ClickBench's Q10 (`SUM`, `COUNT(*)` and `AVG` beside
 ao-column) took 400 ms against 790 by the core's three stages over
 Tessera's scan.
 
+DISTINCT aggregates of different arguments go through the core's
+TupleSplit, which makes a row of each row for each argument, the other
+arguments NULL, and tags it with the argument's number (`AggExprId`).
+With groups and no other aggregate the node takes the stages above the
+Motion that follows it: the grouping that drops the duplicates, by the
+keys, the tag and the arguments, and the partial and final stages. The
+streaming grouping below the Motion stays the core's
+(`tess_dedup_stages` without `below_motion`): it reads TupleSplit's
+rows, which the node would pack into batches first, and the costs put
+that above the core's. In the partial stage each aggregate reads only
+the rows of its tag, as the core's executor does: the plan adds to its
+`FILTER` a condition that the tag equals the aggregate's number less
+one, as the tag counts from zero (`split_tag`). Greengage moves a
+`FILTER` of a `DISTINCT` aggregate into TupleSplit, and without groups
+its stage after the Motion keeps `DISTINCT`: both stay the core's
+(`split_below`).
+
 A few groups after a selective filter cost a sliver of the scan below,
 so the node's grouping and the core's sorted one come within
 `add_path`'s fuzz of each other, where the path of better order stays:

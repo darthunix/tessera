@@ -111,14 +111,16 @@ and `w` everywhere.
   own, which ignore it (`distinct_matters`); any other, such as
   `sum(DISTINCT numeric)` or `min(DISTINCT text)`, leaves the whole
   aggregation to the core. On Greengage the node takes only stages of
-  the core's shape for one `DISTINCT` aggregate, alone or beside others;
-  two or more beside others, a `FILTER` of the `DISTINCT` one, and an
-  ordinary aggregate that `HAVING` alone names beside `DISTINCT` ones
-  stay the core's. Where the core kept only its one-stage
-  sorted grouping, the node makes the stages itself unless another
-  aggregate lacks a combine or serial function, the argument is
-  volatile, a key is named twice (or as the argument under a
-  relabeling), or a merging Motion feeds it.
+  the core's shape: for one `DISTINCT` aggregate, alone or beside
+  others, and for `DISTINCT` aggregates of different arguments with
+  groups and no other aggregate, those above the Motion over the core's
+  TupleSplit. Different arguments without groups or beside other
+  aggregates, a `FILTER` of a `DISTINCT` one, and an ordinary aggregate
+  that `HAVING` alone names beside `DISTINCT` ones stay the core's.
+  Where the core kept only its one-stage sorted grouping, the node makes
+  the stages itself unless another aggregate lacks a combine or serial
+  function, the argument is volatile, a key is named twice (or as the
+  argument under a relabeling), or a merging Motion feeds it.
 - **A subquery's grouping on Greengage** whose cost is within
   `add_path`'s fuzz of the core's sorted one stays the core's: an outer
   query may read the order, so the node drops it only at the top level
