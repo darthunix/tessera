@@ -77,11 +77,13 @@ parquet_expand(List *patterns)
 				paths = lappend(paths, pstrdup(found.gl_pathv[i]));
 			}
 		}
-		PG_FINALLY();
+		PG_CATCH();
 		{
 			globfree(&found);
+			PG_RE_THROW();
 		}
 		PG_END_TRY();
+		globfree(&found);
 	}
 	return paths;
 }

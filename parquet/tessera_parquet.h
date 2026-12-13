@@ -11,6 +11,9 @@
 
 #include "postgres.h"
 
+/* The names a core takes from later ones, which the module calls by. */
+#include "tessera/compat.h"
+
 #include "foreign/fdwapi.h"
 #include "nodes/pg_list.h"
 #include "utils/palloc.h"

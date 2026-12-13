@@ -12,6 +12,10 @@ EXTRA_CLEAN = $(RUNTIME_LIB) $(RUNTIME_OBJS)
 
 PG_CONFIG ?= pg_config
 include ../host.mk
+# The resource owners' calls of PostgreSQL 17 (include/tessera/compat.h).
+ifneq ($(filter 17,$(TESS_COMPAT_RELEASES)),)
+RUNTIME_OBJS += resowner.o
+endif
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
 

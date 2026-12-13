@@ -26,6 +26,7 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/planmain.h"
 #include "optimizer/restrictinfo.h"
+#include "utils/builtins.h"
 #include "utils/rel.h"
 
 #include "tessera_parquet.h"
@@ -145,10 +146,10 @@ parquet_get_foreign_paths(PlannerInfo *root, RelOptInfo *baserel, Oid foreigntab
 	scan_costs(planned, &pages, &per_row);
 	run = pages + planned->rows * (per_row + baserel->baserestrictcost.per_tuple) +
 		baserel->rows * baserel->reltarget->cost.per_tuple;
-	add_path(baserel, (Path *) create_foreignscan_path(root, baserel, NULL, baserel->rows,
-													   0, startup, startup + run, NIL,
-													   baserel->lateral_relids, NULL, NIL,
-													   NIL));
+	add_path(baserel, (Path *) tess_create_foreignscan_path(root, baserel, NULL, baserel->rows,
+															0, startup, startup + run, NIL,
+															baserel->lateral_relids, NULL, NIL,
+															NIL));
 	if (!baserel->consider_parallel || baserel->lateral_relids != NULL)
 		return;
 	workers = compute_parallel_worker(baserel, planned->found.file_bytes / BLCKSZ, -1,
@@ -156,10 +157,10 @@ parquet_get_foreign_paths(PlannerInfo *root, RelOptInfo *baserel, Oid foreigntab
 	if (workers > 0)
 	{
 		double		share = participants(workers);
-		ForeignPath *partial = create_foreignscan_path(root, baserel, NULL,
-													   clamp_row_est(baserel->rows / share),
-													   0, startup, startup + run / share, NIL,
-													   NULL, NULL, NIL, NIL);
+		ForeignPath *partial = tess_create_foreignscan_path(root, baserel, NULL,
+															clamp_row_est(baserel->rows / share),
+															0, startup, startup + run / share,
+															NIL, NULL, NULL, NIL, NIL);
 
 		partial->path.parallel_aware = true;
 		partial->path.parallel_workers = workers;
@@ -349,7 +350,7 @@ initialize_worker(ForeignScanState *node, shm_toc *toc, void *coordinate)
 }
 
 static void
-shutdown(ForeignScanState *node)
+shutdown_scan(ForeignScanState *node)
 {
 	if (node->fdw_state != NULL)
 		parquet_scan_unshare(node->fdw_state);
@@ -374,6 +375,6 @@ tessera_parquet_handler(PG_FUNCTION_ARGS)
 	routine->InitializeDSMForeignScan = initialize_dsm;
 	routine->ReInitializeDSMForeignScan = reinitialize_dsm;
 	routine->InitializeWorkerForeignScan = initialize_worker;
-	routine->ShutdownForeignScan = shutdown;
+	routine->ShutdownForeignScan = shutdown_scan;
 	PG_RETURN_POINTER(routine);
 }
