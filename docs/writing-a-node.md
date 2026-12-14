@@ -139,6 +139,13 @@ supplies. Qualifiers and expressions are never inferred: the node sets
 exactly what the executor evaluates, and a wrapper around a complete child
 path passes no clauses, since the child already enforces them.
 
+`tess_plan_create` is `tess_plan_build` with the path's node and flags.
+A planner that has no path for the node, such as a rewrite of a plan
+another planner finished, calls `tess_plan_build` with the node, the
+flags and its children's plans, and `tess_plan_build_child` in place of
+`tess_plan_child`; it sets the plan's costs, rows, width, relids and
+parameters itself ([runtime.md](runtime.md)).
+
 ## The short path: a unary node
 
 A node with one batch child that only removes rows stands on the unary

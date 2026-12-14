@@ -160,10 +160,23 @@ typedef struct TessPlanConfig
 
 /*
  * Build the plan of a path built here, in PlanCustomPath. Costs and relids
- * are copied from the path by PostgreSQL afterwards.
+ * are copied from the path by PostgreSQL afterwards. It is tess_plan_build
+ * with the path's node and flags.
  */
 extern Plan *tess_plan_create(CustomPath *path, List *targetlist,
 							  List *child_plans, const TessPlanConfig *config);
+
+/*
+ * Build the plan of a node of a registered kind from its children's
+ * finished plans, for a planner that has no path for it, such as a
+ * rewrite of a plan another planner finished. flags are the CustomScan's
+ * (CUSTOMPATH_SUPPORT_*). A child is a batch node when its plan is one
+ * built here. Costs, rows, width, relids and parameters are the caller's
+ * to set on the result.
+ */
+extern Plan *tess_plan_build(const TessNode *node, uint32 flags,
+							 List *targetlist, List *child_plans,
+							 const TessPlanConfig *config);
 
 /* One child seen while PlanCustomPath builds the plan. */
 typedef struct TessPlanChild
@@ -183,6 +196,16 @@ typedef struct TessPlanChild
 /* Describe one child; true when it is a batch node. */
 extern bool tess_plan_child(const CustomPath *path, const List *child_plans,
 							int index, TessPlanChild *result);
+
+/*
+ * The same for tess_plan_build, from the child's plan alone: path is
+ * NULL.
+ */
+extern bool tess_plan_build_child(const List *child_plans, int index,
+								  TessPlanChild *result);
+
+/* The registered node of a plan built here; NULL for any other plan. */
+extern const TessNode *tess_plan_node(const Plan *plan);
 
 /*
  * The target of a batch child's plan equal to expr, as tlist_member finds

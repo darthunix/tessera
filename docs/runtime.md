@@ -1031,6 +1031,16 @@ which children are batch nodes, the output layout and `node_data` through
 the plan-data codec. PostgreSQL copies costs and relids from the path
 afterwards.
 
+`tess_plan_create` is `tess_plan_build` with the path's node and flags.
+`tess_plan_build` takes the registered node, the `CustomScan`'s flags,
+the target list, the children's plans and the same configuration, for a
+planner that has no path for the node, such as a rewrite of a plan that
+another planner finished. It reads which children are batch nodes from
+their plans: `tess_plan_node` gives the node of a plan built here and
+`NULL` for any other. Costs, rows, width, relids and parameters are the
+caller's to set on the plan it returns. `tess_plan_build_child` is its
+`tess_plan_child`, with no path.
+
 The output layout has four policies. `TESS_LAYOUT_DENSE` publishes one
 column per entry of the final target list; it is derived again whenever the
 plan is read, because a node with `CUSTOMPATH_SUPPORT_PROJECTION` gets its
