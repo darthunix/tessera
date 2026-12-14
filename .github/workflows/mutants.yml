@@ -20,6 +20,8 @@ on:
       - "crates/**"
       - ".cargo/mutants.toml"
       - ".cargo/mutants-avx2.toml"
+      # A crate's Markdown changes no code the job runs.
+      - "!**/*.md"
   workflow_dispatch:
     inputs:
       package:

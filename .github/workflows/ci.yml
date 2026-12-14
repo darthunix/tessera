@@ -7,7 +7,8 @@
 # modules on Greengage 7, at the commit in greengage.env, run its own
 # suites on a demo cluster in the image of Greengage's CI.
 # The loom model of the hash table runs as a job of its own, and so does
-# the check of openspec/ against the repository.
+# the check of openspec/ against the repository. A change of documents
+# alone runs that check alone, beside the job that finds it is one.
 # Performance is measured locally (crates/tessera-capi/benches, bench/pg).
 name: CI
 
@@ -15,14 +16,24 @@ on:
   push:
   pull_request:
 
+# A new push cancels the run of the one before it, but on the default
+# branch, whose runs each have a group of their own: there a run checks
+# only what its push changed, so each push's run must finish.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # Whether a push or a pull request changes anything but documents
-  # (code-changed.sh). The runs of the sanitizers and of Memcheck, the
-  # longest jobs, skip a change of documents alone; the rest run.
+  # (code-changed.sh): a pull request by what its merge, which CI tests,
+  # changes over its base; a push of the default branch by what it changes
+  # over the tip it moved from; a push of any other branch by what it
+  # changes from where it left the default one. Every job but the check of
+  # the specs needs it, the list of the sanitizers' sites through the
+  # sanitizers, and skips a change of documents alone: those jobs build
+  # and test code that has not changed, Miri and the sanitizers for most
+  # of an hour. A failure of the script fails this job, and every job
+  # after it is skipped.
   changes:
     name: Changes beyond documents
     runs-on: ubuntu-24.04
@@ -35,12 +46,24 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: echo "code=$(.github/scripts/code-changed.sh "$BASE" "$HEAD")" | tee -a "$GITHUB_OUTPUT"
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            code=$(.github/scripts/code-changed.sh after "$PR_BASE" "$GITHUB_SHA")
+          elif [ "$GITHUB_REF" = "refs/heads/$DEFAULT" ]; then
+            code=$(.github/scripts/code-changed.sh after "$BEFORE" "$GITHUB_SHA")
+          else
+            code=$(.github/scripts/code-changed.sh since "refs/remotes/origin/$DEFAULT" "$GITHUB_SHA")
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   rust:
     name: Rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -117,6 +140,8 @@ jobs:
   # snapshot beside it. It is not published.
   relhash:
     name: relhash alone (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     env:
       API_TOOLCHAIN: nightly-2026-09-11
@@ -161,6 +186,8 @@ jobs:
   # the snapshot beside its spec. It is not published.
   relspill:
     name: relspill alone (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     env:
       API_TOOLCHAIN: nightly-2026-09-11
@@ -233,6 +260,8 @@ jobs:
   # snapshot beside its spec. It is not published.
   datum-arrow:
     name: datum-arrow alone (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     env:
       API_TOOLCHAIN: nightly-2026-09-11
@@ -285,6 +314,8 @@ jobs:
   # against the snapshot beside its change. It is not published.
   pg-regex:
     name: pg-regex alone (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     env:
       API_TOOLCHAIN: nightly-2026-09-11
@@ -361,6 +392,8 @@ jobs:
   # It is not published.
   pmu:
     name: pmu alone (${{ matrix.runner }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -460,6 +493,8 @@ jobs:
         run: .github/scripts/test-check-entry-points.sh
       - name: The cases of the list of the sanitizers' sites
         run: .github/scripts/test-sanitizer-sites.sh
+      - name: The cases of the test of a change of documents alone
+        run: .github/scripts/test-code-changed.sh
       - name: The specs against the repository
         env:
           DO_NOT_TRACK: "1"
@@ -472,6 +507,8 @@ jobs:
   # library here has a limit on its frames.
   binary-stack-usage:
     name: binary-stack-usage (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -489,6 +526,8 @@ jobs:
   # scalar code, so one platform is enough.
   loom:
     name: Loom model (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -534,7 +573,8 @@ jobs:
   # requests only.
   kani:
     name: Kani proofs (${{ matrix.crate }})
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -837,6 +877,8 @@ jobs:
   # isolation off, for proptest's files of failures.
   miri:
     name: Miri (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -872,6 +914,8 @@ jobs:
   # (benchmark.rs) and two cases that ignore Miri for their length.
   miri-capi:
     name: Miri, tessera-capi (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -897,6 +941,8 @@ jobs:
   # as long as the one above.
   miri-capi-network-varlena:
     name: Miri, tessera-capi, network-varlena (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -925,6 +971,8 @@ jobs:
   # take minutes under Miri there: they are left out.
   miri-big-endian:
     name: Miri, big-endian (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -964,6 +1012,8 @@ jobs:
 
   postgres:
     name: PostgreSQL ${{ matrix.postgres }} (${{ matrix.os }}, ${{ matrix.rust_profile }} kernels)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1093,6 +1143,8 @@ jobs:
   # the toolchain serve inside it at the runner's paths.
   greengage:
     name: Greengage 7 (ubuntu-24.04, ${{ matrix.rust_profile }} kernels)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
