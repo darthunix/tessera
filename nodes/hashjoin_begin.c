@@ -350,6 +350,8 @@ join_rescan(CustomScanState *css)
 	/* The rescan forgets the outer batch with the child's other state. */
 	state->outer_batch = NULL;
 	state->compact.round_open = false;
+	/* Nor does a compact batch hold the pairs of a table any more. */
+	state->holding = false;
 	state->null_round = false;
 	state->null_held = false;
 	state->serving = false;

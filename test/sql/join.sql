@@ -292,6 +292,23 @@ ANALYZE jagain;
 SELECT join_explain($$SELECT o.g, (SELECT sum(jf.v) FROM jf JOIN jagain ON jf.v = jagain.k WHERE jagain.g = o.g) FROM (VALUES (1), (2)) AS o(g)$$);
 SELECT join_same($$SELECT o.g, (SELECT sum(jf.v) FROM jf JOIN jagain ON jf.v = jagain.k WHERE jagain.g = o.g) FROM (VALUES (1), (2)) AS o(g)$$);
 DROP TABLE jagain;
+-- A limit that stops inside a compact batch, then a table built again
+-- without duplicate keys that goes past hash_mem: the join holds the
+-- pairs of no table, and joins the partitions on disk.
+CREATE TABLE jhold (k int, g int) WITH (autovacuum_enabled = off);
+CREATE TABLE jholdp (k int);
+INSERT INTO jholdp SELECT k FROM generate_series(1, 60000) AS k;
+INSERT INTO jhold SELECT k * 10, 1 FROM generate_series(1, 80) AS k, generate_series(1, 2);
+-- Statistics of the first table alone: the planner thinks it small.
+ANALYZE jhold, jholdp;
+INSERT INTO jhold SELECT k, 2 FROM generate_series(1, 50000) AS k;
+SET work_mem = '256kB';
+SELECT count(*) FILTER (WHERE line ~ 'Compact Batches') AS compact,
+       count(*) FILTER (WHERE line ~ 'Disk Usage') AS spilled
+FROM join_explain($$SELECT o.g, (SELECT count(*) FROM (SELECT p.k FROM jholdp p JOIN jhold h ON p.k = h.k WHERE h.g = o.g LIMIT CASE WHEN o.g = 1 THEN 1 END) AS q) FROM (VALUES (1), (2)) AS o(g)$$) AS line;
+SELECT o.g, (SELECT count(*) FROM (SELECT p.k FROM jholdp p JOIN jhold h ON p.k = h.k WHERE h.g = o.g LIMIT CASE WHEN o.g = 1 THEN 1 END) AS q) FROM (VALUES (1), (2)) AS o(g);
+RESET work_mem;
+DROP TABLE jhold, jholdp;
 -- A generic plan executed again with another parameter.
 SET plan_cache_mode = force_generic_plan;
 PREPARE joined(int) AS SELECT count(*), sum(jdup.w) FROM jf JOIN jdup ON jf.fk = jdup.k WHERE jf.v > $1;
