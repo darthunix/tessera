@@ -164,9 +164,12 @@ resolve_mutator(Node *node, void *context)
 		return expression_tree_mutator(node, resolve_mutator, context);
 	if (var->varno == OUTER_VAR || var->varno == INNER_VAR)
 		found = resolve_output(child_of(plan, var->varno == INNER_VAR), var->varattno);
-	else if (var->varno == INDEX_VAR && IsA(plan, CustomScan))
+	else if (var->varno == INDEX_VAR)
 	{
-		List	   *tlist = ((CustomScan *) plan)->custom_scan_tlist;
+		/* The list of the scan tuple, which holds the tables' columns. */
+		List	   *tlist = IsA(plan, CustomScan) ? ((CustomScan *) plan)->custom_scan_tlist :
+			IsA(plan, IndexOnlyScan) ? ((IndexOnlyScan *) plan)->indextlist :
+			IsA(plan, ForeignScan) ? ((ForeignScan *) plan)->fdw_scan_tlist : NIL;
 
 		if (var->varattno >= 1 && var->varattno <= list_length(tlist))
 			found = (Node *) copyObject(list_nth_node(TargetEntry, tlist,

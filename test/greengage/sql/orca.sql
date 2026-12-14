@@ -63,6 +63,22 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 
+-- The core's index-only scan under a grouping, read through a TessPack:
+-- EXPLAIN prints the columns the index returns.
+CREATE TABLE orca_ix (k int, v int) DISTRIBUTED BY (k);
+INSERT INTO orca_ix SELECT g, g % 7 FROM generate_series(1, 1000) g;
+CREATE INDEX orca_ix_kv ON orca_ix (k, v);
+VACUUM ANALYZE orca_ix;
+SET optimizer_enable_tablescan = off;
+\set q 'SELECT v, count(*) AS c FROM orca_ix WHERE k < 100 GROUP BY v'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+RESET optimizer_enable_tablescan;
+DROP TABLE orca_ix;
+
 -- A heap table's filtered scan: TessFilter over TessHeapScan. GPORCA
 -- puts HAVING in a Result above the grouping, which stays the core's,
 -- and computes a key's expression and an argument's in the grouping.
