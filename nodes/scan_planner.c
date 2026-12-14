@@ -1552,7 +1552,7 @@ tess_filter_build(const TessFilterPlan *plan, List *child_plans,
 	List	   *order = NIL;
 	TessPlanWriter *writer;
 
-	if (!tess_plan_build_child(child_plans, 0, &child) ||
+	if (!tess_nodes_child(path, child_plans, 0, &child) ||
 		!IsA(child.plan, CustomScan))
 		elog(ERROR, "TessFilter expected a batch child");
 	/*

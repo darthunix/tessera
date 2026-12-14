@@ -388,7 +388,7 @@ tess_sort_build(const TessSortPlan *plan, List *child_plans, CustomPath *path)
 	List	   *key_exprs = NIL;
 	TessPlanWriter *writer;
 
-	if (!tess_plan_build_child(child_plans, 0, &child))
+	if (!tess_nodes_child(path, child_plans, 0, &child))
 		elog(ERROR, "TessSort expected a batch child");
 	foreach_int(position, plan->positions)
 	{

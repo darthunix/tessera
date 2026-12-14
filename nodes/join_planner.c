@@ -3007,8 +3007,8 @@ join_build(const TessHashJoinPlan *plan, List *child_plans, CustomPath *path)
 	List	   *sides = NIL;
 	List	   *columns = NIL;
 
-	if (!tess_plan_build_child(child_plans, JOIN_OUTER_CHILD, &outer) ||
-		!tess_plan_build_child(child_plans, JOIN_INNER_CHILD, &inner))
+	if (!tess_nodes_child(path, child_plans, JOIN_OUTER_CHILD, &outer) ||
+		!tess_nodes_child(path, child_plans, JOIN_INNER_CHILD, &inner))
 		elog(ERROR, "TessHashJoin expected two batch children");
 	/* In evaluation order, each in batches if the compiler takes it, else by rows. */
 	foreach_ptr(Node, clause, plan->residual)

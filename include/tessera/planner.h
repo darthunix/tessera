@@ -161,7 +161,8 @@ typedef struct TessPlanConfig
 /*
  * Build the plan of a path built here, in PlanCustomPath. Costs and relids
  * are copied from the path by PostgreSQL afterwards. It is tess_plan_build
- * with the path's node and flags.
+ * with the path's node and flags, except that a child is a batch node when
+ * its path is one, and a set operation's columns are resolved.
  */
 extern Plan *tess_plan_create(CustomPath *path, List *targetlist,
 							  List *child_plans, const TessPlanConfig *config);
@@ -171,8 +172,8 @@ extern Plan *tess_plan_create(CustomPath *path, List *targetlist,
  * finished plans, for a planner that has no path for it, such as a
  * rewrite of a plan another planner finished. flags are the CustomScan's
  * (CUSTOMPATH_SUPPORT_*). A child is a batch node when its plan is one
- * built here. Costs, rows, width, relids and parameters are the caller's
- * to set on the result.
+ * built here. The expressions are taken as given. Costs, rows, width,
+ * relids and parameters are the caller's to set on the result.
  */
 extern Plan *tess_plan_build(const TessNode *node, uint32 flags,
 							 List *targetlist, List *child_plans,
