@@ -32,6 +32,7 @@ never send a row to the wrong segment and change a result.
 - **Checked by:**
   `.github/scripts/check-greengage.sh::builds a Motion`;
   `.github/scripts/check-greengage.sh::a CdbMotionPath not copied whole`;
+  `.github/scripts/check-greengage.sh::writes a field of a Motion`;
   `.github/scripts/test-check-greengage.sh::test-check-greengage: all passed`
 
 ## Forecast
