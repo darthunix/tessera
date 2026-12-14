@@ -244,6 +244,8 @@ RESET optimizer_enable_hashjoin;
 -- GPORCA's hash joins by a key other than the key of distribution, each
 -- a TessHashJoin under GPORCA's Motions: inner with a condition beside
 -- its key, by an integer GPORCA widens to compare it with a bigint,
+-- computing columns GPORCA put into the join, of a left join's side
+-- that may be NULL and a grouping's key among them,
 -- semi with a condition, anti, an outer join of either side, full, and
 -- NOT IN over columns declared NOT NULL, one widened to a bigint read by
 -- an index-only scan among them. NOT IN over a column that may be NULL
@@ -300,6 +302,18 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
+\set q 'SELECT a.k, coalesce(b.w, -1) AS w, b.k IS NULL AS miss FROM orca_t a LEFT JOIN (SELECT * FROM orca_ao WHERE k % 3 = 0) b ON a.k = b.k WHERE a.k < 15 ORDER BY 1'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT a.v + 1 AS x, sum(b.w) AS s FROM orca_t a JOIN orca_ao b ON a.v = b.v GROUP BY 1'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
 CREATE TABLE orca_nn8 (k bigint NOT NULL) DISTRIBUTED BY (k);
 INSERT INTO orca_nn8 SELECT g * 3 FROM generate_series(1, 30000) g;
 CREATE INDEX orca_nn8_k ON orca_nn8 (k);
@@ -331,6 +345,8 @@ DROP TABLE orca_nn;
 -- core's limit and sort, over a TessHashJoin; each time the rows of the
 -- value. Under a filter on the segments, the subplan's TessLimit and
 -- TessSort are read again there, over the core's Materialize of a join.
+-- A join of replicated tables runs in the subplan's slice, and the
+-- subplan reads its TessHashJoin again for each outer row.
 -- A nested loop reads again its inner TessHashJoin, whose outer side,
 -- a grouping over a Motion, GPORCA sorted for the loop to read it again:
 -- the grouping's rows stay sorted by TessSort, which keeps them.
@@ -349,6 +365,15 @@ SET tessera.enable = on;
 CREATE TABLE orca_rep (k int, v numeric) DISTRIBUTED REPLICATED;
 INSERT INTO orca_rep SELECT g, g FROM generate_series(1, 50) g;
 ANALYZE orca_rep;
+CREATE TABLE orca_rep2 (k int, w int) DISTRIBUTED REPLICATED;
+INSERT INTO orca_rep2 SELECT g % 40, g FROM generate_series(1, 400) g;
+ANALYZE orca_rep2;
+\set q 'SELECT t.k, (SELECT count(*) + coalesce(sum(r2.w), 0) FROM orca_rep r1 JOIN orca_rep2 r2 ON r1.k = r2.k WHERE r1.v > t.k * 3) AS s FROM orca_t t WHERE t.k < 8 ORDER BY 1'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
 SET optimizer_enable_hashagg = off;
 SET optimizer_enable_indexscan = off;
 SET optimizer_enable_indexonlyscan = off;
@@ -365,7 +390,7 @@ RESET optimizer_enable_indexscan;
 RESET optimizer_enable_indexonlyscan;
 RESET optimizer_enable_bitmapscan;
 RESET optimizer_join_order;
-DROP TABLE orca_rep;
+DROP TABLE orca_rep, orca_rep2;
 
 -- spec: greengage/Forms left to the core
 -- GPORCA's dynamic scan of a partitioned table and its selector of

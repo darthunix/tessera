@@ -3249,13 +3249,13 @@ tess_join_unwidened(Node *node)
 /*
  * The description of a hash join of GPORCA's, as join_plan fills one
  * from a path: its targets its sides' columns, by position as OUTER_VAR
- * and INNER_VAR, whose Hash passes its input's in their order; as keys
- * the hash clauses take_key takes of a column of each side, an integer
- * widened as itself, each other one and the join's conditions as
- * residual clauses, and the condition
- * over an outer join's rows as its filter. NOT IN where its key's
- * columns are never NULL (never_null), its one clause all of the join.
- * False where the node does not take it, by the checks of the paths.
+ * and INNER_VAR, whose Hash passes its input's in their order, and
+ * expressions over them; as keys the hash clauses take_key takes of a
+ * column of each side, an integer widened as itself, each other one and
+ * the join's conditions as residual clauses, and the condition over an
+ * outer join's rows as its filter. NOT IN where its key's columns are
+ * never NULL (never_null), its one clause all of the join. False where
+ * the node does not take it, by the checks of the paths.
  */
 static bool
 core_join(HashJoin *join, bool never_null, TessHashJoinPlan *plan)
@@ -3277,9 +3277,16 @@ core_join(HashJoin *join, bool never_null, TessHashJoinPlan *plan)
 		  join->join.joinqual != NIL || join->join.plan.qual != NIL)) ||
 		(pairs == JOIN_SEMI && join->join.plan.qual != NIL))
 		return false;
+	/*
+	 * A column of one side, or an expression over the sides' columns that
+	 * GPORCA put into the join, which the node computes over its pairs.
+	 */
 	foreach_node(TargetEntry, entry, join->join.plan.targetlist)
 	{
-		if (!plain_var((Node *) entry->expr) || core_side((Node *) entry->expr) < 0)
+		Node	   *expr = (Node *) entry->expr;
+
+		if (plain_var(expr) ? core_side(expr) < 0 :
+			contain_subplans(expr) || !residual_clause(expr))
 			return false;
 	}
 	foreach_ptr(Node, clause, join->hashclauses)
