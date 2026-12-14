@@ -3,23 +3,26 @@
  * The planner hook walks the plan GPORCA hands back and each of its
  * subplans, and puts a TessAgg in place of a grouping the node takes,
  * in one stage or in both of two, with a TessSort over it in place of
- * the order of a sorted one, over the batches of the grouping's input:
- * a scan read in batches, or the core's node below through a TessPack. A plan of the PostgreSQL
- * planner, a query GPORCA handed back among them, holds Tessera's nodes
- * from its paths already and is left as it is. GPORCA chose the plan's
- * shape: no cost is compared, and no Motion changes. See
- * docs/greengage.md.
+ * the order of a sorted one, and a TessSort and a TessLimit in place of
+ * a sort and its limit on the segments, each over the batches of its
+ * input: a scan read in batches, or the core's node below through a
+ * TessPack. A plan of the PostgreSQL planner, a query GPORCA handed back
+ * among them, holds Tessera's nodes from its paths already and is left
+ * as it is. GPORCA chose the plan's shape: no cost is compared, and no
+ * Motion changes. See docs/greengage.md.
  */
 #include "postgres.h"
 
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/planner.h"
+#include "utils/lsyscache.h"
 
 #include "tessera/plan.h"
 #include "tessera/runtime.h"
 
 #include "internal.h"
+#include "limit.h"
 #include "registry.h"
 
 #if TESS_MPP
@@ -33,7 +36,20 @@ typedef struct Rewrite
 	int			next_id;
 } Rewrite;
 
-static Plan *walk(Rewrite *rewrite, Plan *plan, bool ordered);
+/*
+ * How the node above reads a node's rows, and where the node runs: the
+ * flags of the walk.
+ */
+/* In their order, as all but a Motion that does not merge may. */
+#define READ_ORDERED 0x1
+/* Marking and restoring its place in them, as a Merge Join's sides. */
+#define READ_MARKED 0x2
+/* Under a limit, the node above. */
+#define READ_LIMITED 0x4
+/* On the segments: in a slice whose gang reads their databases. */
+#define ON_SEGMENTS 0x8
+
+static Plan *walk(Rewrite *rewrite, Plan *plan, uint32 reads);
 
 /* The places of a node's children in the plan, for the walks. */
 static List *
@@ -231,7 +247,7 @@ finish(Rewrite *rewrite, Plan *plan, Plan *replaced)
 		return;
 	index.tlist = scan->custom_scan_tlist;
 	index.by_position = node == &tess_pack_node || node == &tess_filter_node ||
-		node == &tess_sort_node;
+		node == &tess_sort_node || node == &tess_limit_node;
 	if (index.by_position)
 	{
 		foreach_node(TargetEntry, entry, index.tlist)
@@ -253,13 +269,13 @@ finish(Rewrite *rewrite, Plan *plan, Plan *replaced)
 }
 
 /*
- * The batches of a node's input: a scan the node reads in batches, or
- * the core's node, walked, through a TessPack, whose targets are its
- * columns by position. ordered: whether the node reads its input in its
- * order.
+ * The batches of a node's input, which it reads in no order: a scan the
+ * node reads in batches, or the core's node, walked, through a TessPack,
+ * whose targets are its columns by position. reads: the walk's flags of
+ * the node, of which only where it runs counts.
  */
 static Plan *
-batch_input(Rewrite *rewrite, Plan *plan, bool ordered)
+batch_input(Rewrite *rewrite, Plan *plan, uint32 reads)
 {
 	TessPackPlan pack = {.mode = PACK_DENSE};
 	Plan	   *batch;
@@ -270,7 +286,7 @@ batch_input(Rewrite *rewrite, Plan *plan, bool ordered)
 		finish(rewrite, batch, plan);
 		return batch;
 	}
-	plan = walk(rewrite, plan, ordered);
+	plan = walk(rewrite, plan, reads & ON_SEGMENTS);
 	if (tess_plan_node(plan) != NULL)
 		return plan;
 	foreach_node(TargetEntry, entry, plan->targetlist)
@@ -302,11 +318,11 @@ through_sort(Node *node, void *context)
 	return (Node *) var;
 }
 
-/* Whether each column of a Sort is a column of its input, unchanged. */
+/* Whether each column of a node is a column of its input, unchanged. */
 static bool
-passes_columns(Sort *sort)
+passes_columns(Plan *plan)
 {
-	foreach_node(TargetEntry, entry, sort->plan.targetlist)
+	foreach_node(TargetEntry, entry, plan->targetlist)
 	{
 		Var		   *var = (Var *) entry->expr;
 
@@ -330,7 +346,7 @@ unsorted(Agg *agg)
 	Agg		   *copy;
 
 	if (sort == NULL || !IsA(sort, Sort) || sort->plan.initPlan != NIL ||
-		!passes_columns(sort))
+		!passes_columns(&sort->plan))
 		return NULL;
 	tlist = sort->plan.targetlist;
 	copy = makeNode(Agg);
@@ -361,6 +377,7 @@ static bool
 group_order(Agg *agg, Sort *sort, TessSortPlan *order, bool *sorted)
 {
 	AttrNumber *columns = palloc_array(AttrNumber, Max(sort->numCols, 1));
+	List	   *targets = NIL;
 	int			nkeys = 0;
 
 	*sorted = false;
@@ -384,7 +401,11 @@ group_order(Agg *agg, Sort *sort, TessSortPlan *order, bool *sorted)
 	if (nkeys == 0)
 		return true;
 	*sorted = true;
-	return tess_sort_describe(agg->plan.targetlist, nkeys, columns, sort->sortOperators,
+	foreach_node(TargetEntry, entry, agg->plan.targetlist)
+		targets = lappend(targets,
+						  makeTargetEntry((Expr *) makeVarFromTargetEntry(OUTER_VAR, entry),
+										  entry->resno, NULL, false));
+	return tess_sort_describe(targets, nkeys, columns, sort->sortOperators,
 							  sort->collations, sort->nullsFirst, order);
 }
 
@@ -397,7 +418,7 @@ group_order(Agg *agg, Sort *sort, TessSortPlan *order, bool *sorted)
  * TessAgg would not keep sorted.
  */
 static Plan *
-stages(Rewrite *rewrite, Agg *upper)
+stages(Rewrite *rewrite, Agg *upper, uint32 reads)
 {
 	Plan	   *motion = upper->plan.lefttree;
 	Agg		   *partial;
@@ -418,11 +439,11 @@ stages(Rewrite *rewrite, Agg *upper)
 	if (!tess_agg_takes_stages(upper, lower, inputs))
 		return NULL;
 	built = tess_agg_rewrite_stage(upper, lower, inputs, false,
-								   batch_input(rewrite, lower->plan.lefttree, false));
+								   batch_input(rewrite, lower->plan.lefttree, ON_SEGMENTS));
 	finish(rewrite, built, &partial->plan);
 	motion->lefttree = built;
 	return tess_agg_rewrite_stage(upper, lower, inputs, true,
-								  batch_input(rewrite, motion, false));
+								  batch_input(rewrite, motion, reads));
 }
 
 /*
@@ -432,7 +453,7 @@ stages(Rewrite *rewrite, Agg *upper)
  * where TessAgg does not take it.
  */
 static Plan *
-grouping(Rewrite *rewrite, Agg *agg, bool ordered)
+grouping(Rewrite *rewrite, Agg *agg, uint32 reads)
 {
 	Plan	   *replaced = &agg->plan;
 	TessSortPlan order = {0};
@@ -441,7 +462,7 @@ grouping(Rewrite *rewrite, Agg *agg, bool ordered)
 
 	if (agg->aggstrategy == AGG_SORTED)
 	{
-		if (ordered && IsA(agg->plan.lefttree, Sort) &&
+		if ((reads & READ_ORDERED) && IsA(agg->plan.lefttree, Sort) &&
 			!group_order(agg, (Sort *) agg->plan.lefttree, &order, &sorted))
 			return NULL;
 		agg = unsorted(agg);
@@ -449,9 +470,9 @@ grouping(Rewrite *rewrite, Agg *agg, bool ordered)
 			return NULL;
 	}
 	if (agg->aggsplit == AGGSPLIT_FINAL_DESERIAL)
-		built = stages(rewrite, agg);
+		built = stages(rewrite, agg, reads);
 	else if (tess_agg_takes(agg))
-		built = tess_agg_rewrite(agg, batch_input(rewrite, agg->plan.lefttree, false));
+		built = tess_agg_rewrite(agg, batch_input(rewrite, agg->plan.lefttree, reads));
 	if (built == NULL)
 		return NULL;
 	finish(rewrite, built, replaced);
@@ -488,26 +509,102 @@ kept(Plan *plan)
 }
 
 /*
- * A node and the nodes below it, with Tessera's in place of those it
- * takes. ordered: whether the node above reads the node's rows in their
- * order, as all but a Motion that does not merge may.
+ * A Sort on the segments as a TessSort by its keys over its input's
+ * batches. NULL where it stays the core's: on the coordinator, under a
+ * Merge Join, which marks and restores its place in the sorted rows,
+ * over a set operation, and over a key TessSort does not take or, under
+ * a limit, a first key compared by its type's function of a type passed
+ * by value, whose bounded heap of the core's stays ahead.
  */
 static Plan *
-walk(Rewrite *rewrite, Plan *plan, bool ordered)
+sorting(Rewrite *rewrite, Sort *sort, uint32 reads)
+{
+	TessSortPlan order;
+	Plan	   *built;
+
+	if (!(reads & ON_SEGMENTS) || (reads & READ_MARKED) || sort->plan.initPlan != NIL ||
+		sort->plan.lefttree == NULL || kept(sort->plan.lefttree) ||
+		!passes_columns(&sort->plan) ||
+		!tess_sort_describe(sort->plan.targetlist, sort->numCols, sort->sortColIdx,
+							sort->sortOperators, sort->collations, sort->nullsFirst, &order))
+		return NULL;
+	if ((reads & READ_LIMITED) && linitial_int(order.kinds) == TESS_SORT_KIND_GENERIC &&
+		get_typbyval(exprType((Node *) list_nth_node(TargetEntry, order.targets,
+													  linitial_int(order.keys))->expr)))
+		return NULL;
+	built = tess_sort_build(&order, list_make1(batch_input(rewrite, sort->plan.lefttree, reads)),
+							NULL);
+	finish(rewrite, built, &sort->plan);
+	return built;
+}
+
+/*
+ * A Limit on the segments over a sort, with its child walked first, as a
+ * TessLimit, whose bound reaches the TessSort below; the Limit itself,
+ * over its child walked, where it stays the core's.
+ */
+static Plan *
+limiting(Rewrite *rewrite, Limit *limit, uint32 reads)
+{
+	TessLimitPlan plan = {0};
+	Plan	   *built;
+
+	limit->plan.lefttree = walk(rewrite, limit->plan.lefttree,
+								READ_ORDERED | (limit->limitCount != NULL ? READ_LIMITED : 0) |
+								(reads & ON_SEGMENTS));
+	if (!(reads & ON_SEGMENTS) || limit->plan.initPlan != NIL ||
+		tess_plan_node(limit->plan.lefttree) != &tess_sort_node ||
+		!passes_columns(&limit->plan))
+		return &limit->plan;
+	plan.targets = limit->plan.targetlist;
+	plan.offset = (Node *) copyObject(limit->limitOffset);
+	plan.count = (Node *) copyObject(limit->limitCount);
+	built = tess_limit_build(&plan, list_make1(limit->plan.lefttree), NULL);
+	finish(rewrite, built, &limit->plan);
+	return built;
+}
+
+/* ON_SEGMENTS where the plan's slice of this index runs on the segments. */
+static uint32
+slice_place(Rewrite *rewrite, int index)
+{
+	GangType	gang;
+
+	if (index < 0 || index >= rewrite->stmt->numSlices)
+		return 0;
+	gang = rewrite->stmt->slices[index].gangType;
+	return gang == GANGTYPE_PRIMARY_READER || gang == GANGTYPE_PRIMARY_WRITER ||
+		gang == GANGTYPE_SINGLETON_READER ? ON_SEGMENTS : 0;
+}
+
+/*
+ * A node and the nodes below it, with Tessera's in place of those it
+ * takes. reads: the walk's flags of the node.
+ */
+static Plan *
+walk(Rewrite *rewrite, Plan *plan, uint32 reads)
 {
 	Plan	   *built;
+	uint32		below;
 	ListCell   *cell;
 
 	if (plan == NULL || tess_plan_node(plan) != NULL || kept(plan))
 		return plan;
-	if (IsA(plan, Agg) && (built = grouping(rewrite, (Agg *) plan, ordered)) != NULL)
+	if (IsA(plan, Agg) && (built = grouping(rewrite, (Agg *) plan, reads)) != NULL)
 		return built;
+	if (IsA(plan, Sort) && (built = sorting(rewrite, (Sort *) plan, reads)) != NULL)
+		return built;
+	if (IsA(plan, Limit))
+		return limiting(rewrite, (Limit *) plan, reads);
+	below = (IsA(plan, Motion) && !((Motion *) plan)->sendSorted ? 0 : READ_ORDERED) |
+		(IsA(plan, MergeJoin) ? READ_MARKED : 0) |
+		(IsA(plan, Motion) ? slice_place(rewrite, ((Motion *) plan)->motionID) :
+		 reads & ON_SEGMENTS);
 	foreach(cell, child_places(plan))
 	{
 		Plan	  **place = (Plan **) lfirst(cell);
 
-		*place = walk(rewrite, *place,
-					  !(IsA(plan, Motion) && !((Motion *) plan)->sendSorted));
+		*place = walk(rewrite, *place, below);
 	}
 	return plan;
 }
@@ -529,13 +626,20 @@ gporca_planner(Query *parse, int cursorOptions, ParamListInfo boundParams)
 	{
 		Rewrite		rewrite = {.stmt = stmt};
 		ListCell   *cell;
+		int			index = 0;
 
 		rewrite.next_id = largest_id(stmt->planTree) + 1;
 		foreach(cell, stmt->subplans)
 			rewrite.next_id = Max(rewrite.next_id, largest_id(lfirst(cell)) + 1);
-		stmt->planTree = walk(&rewrite, stmt->planTree, true);
+		stmt->planTree = walk(&rewrite, stmt->planTree, READ_ORDERED | slice_place(&rewrite, 0));
 		foreach(cell, stmt->subplans)
-			lfirst(cell) = walk(&rewrite, lfirst(cell), true);
+		{
+			lfirst(cell) = walk(&rewrite, lfirst(cell),
+								READ_ORDERED |
+								slice_place(&rewrite, stmt->subplan_sliceIds != NULL ?
+											stmt->subplan_sliceIds[index] : -1));
+			index++;
+		}
 	}
 	return stmt;
 }

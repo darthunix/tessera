@@ -72,7 +72,9 @@ and the nodes below them as they are.
   a hash join runs for each row of an outer table, with `optimizer` on,
   with `tessera.enable` on and off
 - **THEN** both return the same rows
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/Read again under
+  GPORCA`
 
 #### Scenario: Forms left to the core
 - **WHEN** queries read a partitioned table, which GPORCA scans
@@ -150,7 +152,9 @@ core's. The rows SHALL be in the core's order.
   `optimizer` on, with `tessera.enable` on and off
 - **THEN** the plan shows `TessLimit` over `TessSort` below the Gather
   Motion, and the rows are the same, in the same order
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/Sorted and limited
+  under GPORCA`
 
 ### Requirement: Hash joins in GPORCA's plans
 A `Hash Join` of GPORCA's over its `Hash` SHALL be a `TessHashJoin`
