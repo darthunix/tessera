@@ -1,0 +1,24 @@
+A: 62WzAJ off Greengage 3seg 1GB ao-column GPORCA in off w0 (10 files)
+B: emlDjL off Greengage 3seg 1GB ao-column GPORCA in off w0 (10 files)
+C: eZs7zD on Greengage 3seg 1GB ao-column GPORCA in on w0 (10 files)
+D: 6H7k5H on Greengage 3seg 1GB ao-column GPORCA in on w0 (10 files)
+query         A         B     B/A         C     C/A         D     D/A
+Q1        0.091     0.086    0.95     0.083    0.92     0.089    0.98
+Q2        0.067     0.069    1.02     0.067    0.99     0.068    1.01
+Q3        0.128     0.142    1.11     0.130    1.02     0.125    0.98
+Q9        0.630     0.566    0.90     0.329    0.53     0.583    0.93
+Q11       0.171     0.152    0.90     0.146    0.87     0.148    0.87
+Q12       0.184     0.181    0.99     0.161    0.88     0.180    0.98
+Q14       0.366     0.356    0.97     0.307    0.84     0.335    0.92
+Q17       0.733     0.738    1.01     0.577    0.79     0.585    0.80
+Q18       0.644     0.652    1.01     0.519    0.81     0.540    0.84
+Q19       1.128     1.144    1.01     1.016    0.90     0.781    0.70
+Q31       0.239     0.238    1.00     0.290    1.21     0.293    1.22
+Q32       0.322     0.335    1.04     0.947    2.88     0.346    1.07
+Q33       1.867     1.856    0.99     1.528    0.82     1.515    0.81
+Q39       0.197     0.197    1.00     0.280    1.40     0.184    0.94
+Q40       0.323     0.325    1.01     0.353    1.09     0.275    0.86
+Q41       0.159     0.161    1.02     0.183    1.15     0.160    1.01
+Q42       0.171     0.170    0.99     0.189    1.10     0.178    1.04
+mean      0.304     0.302    0.99     0.304    1.00     0.283    0.93
+means: geometric, of the hot times plus 10 ms, over the 17 queries every run timed; a ratio is plus 10 ms too, below 1 faster than A
