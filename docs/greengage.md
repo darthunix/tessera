@@ -16,7 +16,9 @@ planner, and into GPORCA's in place of the forms it takes.
 - **Faster on the same cluster.** Queries derived from TPC-H run 2.1
   to 2.7 times faster by the geometric mean, by the storage of the
   tables, and ClickBench's 43 queries 1.6 to 3.1 times, against
-  Greengage's own executor under the same planner.
+  Greengage's own executor under the same planner. Against GPORCA's
+  plans alone, over tables append-optimized by column, TPC-H runs 2.3
+  times faster and ClickBench 1.8 times.
 - **Append-optimized tables in batches.** Tessera reads the blocks of
   append-optimized tables, by row and by column, compressed too, and
   heap tables by their pages.
@@ -72,8 +74,10 @@ are medians of 11 runs on a demo cluster on one Apple M5 Pro
 - **GPORCA's plans in part.** With both `optimizer` and
   `tessera.enable` on, Tessera puts its nodes into the plan GPORCA
   finished: a grouping, in one stage or in two, a sort and a limit on
-  the segments, and the scans and filters under them. The rest of the
-  plan stays GPORCA's.
+  the segments, a hash join, and the scans and filters under them. The
+  rest of the plan stays GPORCA's, the parts of a common table
+  expression and of a set operation among them
+  ([with GPORCA](#with-gporca)).
 - **Tables:** heap and append-optimized, by row and by column; the
   suites read compressed ones with `zstd` and RLE. Parquet files are
   read and written on the coordinator or on every segment
@@ -116,7 +120,9 @@ gpstop -ar
 ```
 
 Then run a query with Tessera and without it. `tessera.enable` is off
-by default on Greengage, and `optimizer` must be off for it:
+by default on Greengage. Here the PostgreSQL planner plans, as in the
+figures below; with `optimizer` on, Tessera's nodes go into GPORCA's
+plan ([with GPORCA](#with-gporca)):
 
 ```sql
 CREATE EXTENSION tessera;
@@ -140,6 +146,8 @@ the query takes about 45 ms with Tessera and 119 ms without. In
 the rows of the segment that returned the most, and the counters of
 such a node of Tessera's, as `TessAgg`'s `Memory Usage`, read zero.
 
+### With GPORCA
+
 With `optimizer` on, the coordinator plans with GPORCA, which calls
 none of the hooks by which Tessera adds its nodes. Tessera's planner
 hook then walks the plan GPORCA finished and puts its nodes in place
@@ -153,18 +161,22 @@ under a Motion that does not merge. A `Sort` on the segments becomes a
 `TessSort`, and the `Limit` over it a `TessLimit` that bounds it; the
 core keeps the sorts below a merge join, over a `UNION ALL`, and by a
 first key of `float8` under a limit. A `Hash Join` over its `Hash`
-becomes a `TessHashJoin` over the same two sides, by keys that are a
+becomes a `TessHashJoin` over the same two sides, of every type of join
+and `NOT IN` over columns declared `NOT NULL`, by keys that are a
 column of each side, an integer GPORCA widens to a larger type among
-them, of every type of join and `NOT IN` over columns declared `NOT
-NULL`. The core keeps a join by a key GPORCA computes otherwise, by
-`IS NOT DISTINCT FROM`, `NOT IN` over a column that may be NULL, and a
-join whose inner side selects the partitions its outer side reads. Each node returns the columns
-of the core's node it replaced, in their order, so the nodes above,
-the Motions among them, stay as GPORCA made them. A query GPORCA
-hands back to the PostgreSQL planner, as `optimizer_trace_fallback`
-reports, and the queries the core itself keeps from GPORCA, a parallel
-retrieve cursor's and `COPY ... IGNORE EXTERNAL PARTITIONS`, get
-Tessera's nodes from the PostgreSQL planner's paths.
+them; it computes the columns GPORCA put into the join. The core keeps
+a join by a key GPORCA computes otherwise, by `IS NOT DISTINCT FROM`,
+`NOT IN` over a column that may be NULL, and a join whose inner side
+selects the partitions its outer side reads. The parts of a common
+table expression shared between slices, its `Sequence` and `Shared
+Scan`, and of a set operation stay the core's with the nodes below
+them. Each node returns the columns of the core's node it replaced, in
+their order, so the nodes above, the Motions among them, stay as
+GPORCA made them. A query GPORCA hands back to the PostgreSQL planner,
+as `optimizer_trace_fallback` reports, and the queries the core itself
+keeps from GPORCA, a parallel retrieve cursor's and `COPY ... IGNORE
+EXTERNAL PARTITIONS`, get Tessera's nodes from the PostgreSQL
+planner's paths.
 
 ## What runs in batches on Greengage
 
@@ -333,8 +345,15 @@ cores, with the interconnect over TCP
   geometric mean 1.6 times faster over a heap table, 3.1 by row and 2.9
   by column. Each query is 1.2 to 15 times faster, with the same
   answers.
-- **Not measured yet:** a cluster of several hosts, mirrors, and
-  GPORCA's plans as the base.
+- **Against GPORCA's plans**, both modes planned by GPORCA, over tables
+  append-optimized by column
+  ([the runs](benchmarks/2026-12-14-greengage-gporca-steps/README.md)):
+  TPC-H 2.3 times faster by the geometric mean, each query with
+  Tessera's nodes 1.1 to 5.0 times but Q22, whose times spread from
+  0.75 to 1.47 of GPORCA's; Q15, under a common table expression, has
+  none of Tessera's nodes. ClickBench 1.8 times faster, each query with
+  Tessera's nodes up to 12 times, none slower by more than 5 %.
+- **Not measured yet:** a cluster of several hosts and mirrors.
 
 ## Testing
 
