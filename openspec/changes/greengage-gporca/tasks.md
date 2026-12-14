@@ -43,7 +43,7 @@ only the PostgreSQL planner knows, into the callback of the path.
 - [x] 2.4 `TessSort` and `TessLimit`: the description of a sort's keys
   by their operators and collations and of a limit's bound. Checks: as
   2.2.
-- [ ] 2.5 `TessHashJoin`: the description of a join's keys, its
+- [x] 2.5 `TessHashJoin`: the description of a join's keys, its
   conditions on the join and after it, its type, its sides' relations
   and targets, and its pruning. Checks: as 2.2.
 

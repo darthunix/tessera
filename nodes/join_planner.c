@@ -51,6 +51,14 @@
 /* The executor keeps each inner column in a payload word; see hashjoin.c. */
 #define JOIN_MAX_INNER_COLUMNS 64
 
+/*
+ * The node's flags: a target above the join becomes the node's, computed
+ * over the pairs; its table takes a share of the query's memory, as a
+ * Hash does, and keeps it while the outer side runs.
+ */
+#define JOIN_FLAGS (CUSTOMPATH_SUPPORT_PROJECTION | TESS_CHILD_ROWS_ONLY | \
+					tess_memory_flags(true))
+
 static set_join_pathlist_hook_type previous_set_join_pathlist_hook = NULL;
 
 static Plan *join_plan(PlannerInfo *root, RelOptInfo *rel,
@@ -2466,17 +2474,7 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 	config.node = &tess_hash_join_node;
 	config.children = JOIN_OUTER_CHILD == 0 ? list_make2(outer, inner) :
 		list_make2(inner, outer);
-	/* A target above the join becomes the node's, computed over the pairs. */
-	config.flags = CUSTOMPATH_SUPPORT_PROJECTION | TESS_CHILD_ROWS_ONLY;
-	/*
-	 * Its table takes a share of the query's memory, as a Hash does, and
-	 * keeps it while the outer side runs (tess_path_ask_memory).
-	 */
-#if defined(CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN)
-	config.flags |= CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN;
-#elif defined(CUSTOMPATH_GP_MEMORY_INTENSIVE)
-	config.flags |= CUSTOMPATH_GP_MEMORY_INTENSIVE;
-#endif
+	config.flags = JOIN_FLAGS;
 	config.expressions = list_make5(keys->clauses, keys->outer, keys->inner,
 									keys->residual, keys->filters);
 	data = list_make5(keys->outer_kinds, keys->inner_kinds,
@@ -2792,6 +2790,19 @@ align_nullingrels(Node *node, List *scan)
  * keys and the residual clauses' columns, which custom_exprs refers to; the node's targets are columns of it. Each entry is a column
  * of one child's batches, which the plan data records.
  */
+/*
+ * The path's decision of pruning a partitioned outer side (join_prune):
+ * the key's number, -1 where none prunes, the three parameters the join
+ * sets, and the two descriptions of the core's pruning.
+ */
+typedef struct JoinPrune
+{
+	int			key;
+	List	   *params;
+	Node	   *values;
+	Node	   *range;
+} JoinPrune;
+
 /* A parameter of execution of the inner key's type, which the join sets. */
 static Param *
 prune_param(PlannerInfo *root, Node *inner)
@@ -2885,14 +2896,15 @@ prune_description(PlannerInfo *root, RelOptInfo *rel, const Path *append, List *
  * for the inner side's values. Its plan data: the key's number, the three
  * parameters and the two descriptions; -1 as the key where none prunes.
  */
-static void
-write_join_prune(TessPlanWriter *writer, PlannerInfo *root, const TessPlanChild *outer,
-				 List *hash_clauses, List *outer_keys, List *inner_keys, List *hashers,
-				 JoinType jointype, bool lookup)
+static JoinPrune
+join_prune(PlannerInfo *root, const TessPlanChild *outer, List *hash_clauses,
+		   List *outer_keys, List *inner_keys, List *hashers, JoinType jointype,
+		   bool lookup)
 {
 	RelOptInfo *rel = outer->path->parent;
 	PartitionScheme scheme = NULL;
 	int			key = -1;
+	JoinPrune	prune = {.key = -1};
 
 	/* An index join's table holds one outer batch's keys: it prunes nothing. */
 	if (!lookup && enable_partition_pruning && tess_path_node(outer->path) == &tess_append_node &&
@@ -2932,65 +2944,79 @@ write_join_prune(TessPlanWriter *writer, PlannerInfo *root, const TessPlanChild 
 								 outer_var, high);
 			if (lower != NULL && upper != NULL)
 				range = prune_description(root, rel, outer->path, list_make2(lower, upper));
-			tess_plan_write_int(writer, "prune_key", key);
-			tess_plan_write_int_list(writer, "prune_params",
-									 list_make3_int(value->paramid, low->paramid,
-													high->paramid));
-			tess_plan_write_node(writer, "prune_values", (Node *) values);
-			tess_plan_write_node(writer, "prune_range", (Node *) range);
-			return;
+			prune.key = key;
+			prune.params = list_make3_int(value->paramid, low->paramid, high->paramid);
+			prune.values = (Node *) values;
+			prune.range = (Node *) range;
 		}
 	}
-	tess_plan_write_int(writer, "prune_key", -1);
-	tess_plan_write_int_list(writer, "prune_params", NIL);
-	tess_plan_write_node(writer, "prune_values", NULL);
-	tess_plan_write_node(writer, "prune_range", NULL);
+	return prune;
 }
 
-static Plan *
-join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
-		  List *tlist, List *clauses, List *custom_plans)
+/*
+ * A hash join's description, from which join_build builds its plan: its
+ * targets; the columns its relation gives beyond those its targets,
+ * keys and clauses read; the relations of its outer side, which tell a
+ * column's side; its hash clauses with their keys on each side, its
+ * residual join clauses and an outer join's filters, each in evaluation
+ * order; the path's data; and the path's decision of pruning.
+ */
+typedef struct TessHashJoinPlan
 {
-	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
-	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
-	TessPlanChild outer = TESS_STRUCT_INITIALIZER(TessPlanChild);
-	TessPlanChild inner = TESS_STRUCT_INITIALIZER(TessPlanChild);
-	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
-	TessPlanWriter *writer;
-	List	   *data;
+	List	   *targets;
+	List	   *columns;
+	Relids		outer_relids;
 	List	   *hash_clauses;
 	List	   *outer_keys;
 	List	   *inner_keys;
 	List	   *residual;
 	List	   *filters;
+	List	   *outer_kinds;
+	List	   *inner_kinds;
+	List	   *hashers;
+	List	   *collations;
+	int			jointype;
+	int			inner_unique;
+	int			inner_rows;
+	int			shared;
+	bool		dedup;
+	int			lookup_key;
+	int			lookup_type;
+	const char *lookup_estimate;
+	JoinPrune	prune;
+} TessHashJoinPlan;
+
+/*
+ * The plan of a hash join from its description and its children's plans,
+ * through tess_plan_create where its path is given, else through
+ * tess_plan_build.
+ */
+static Plan *
+join_build(const TessHashJoinPlan *plan, List *child_plans, CustomPath *path)
+{
+	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
+	TessPlanChild outer = TESS_STRUCT_INITIALIZER(TessPlanChild);
+	TessPlanChild inner = TESS_STRUCT_INITIALIZER(TessPlanChild);
+	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
+	TessPlanWriter *writer;
 	List	   *residual_batch = NIL;
 	List	   *filter_batch = NIL;
 	List	   *outer_columns = NIL;
 	List	   *inner_columns = NIL;
-	Relids		outer_relids;
 	List	   *scan = NIL;
 	List	   *sides = NIL;
 	List	   *columns = NIL;
 
-	tess_path_get_info(best_path, &info);
-	if (!tess_plan_child(best_path, custom_plans, JOIN_OUTER_CHILD, &outer) ||
-		!tess_plan_child(best_path, custom_plans, JOIN_INNER_CHILD, &inner) ||
-		list_length(info.expressions) != 5)
+	if (!tess_plan_build_child(child_plans, JOIN_OUTER_CHILD, &outer) ||
+		!tess_plan_build_child(child_plans, JOIN_INNER_CHILD, &inner))
 		elog(ERROR, "TessHashJoin expected two batch children");
-	hash_clauses = linitial(info.expressions);
-	outer_keys = lsecond(info.expressions);
-	inner_keys = lthird(info.expressions);
-	residual = lfourth(info.expressions);
-	filters = list_nth(info.expressions, 4);
 	/* In evaluation order, each in batches if the compiler takes it, else by rows. */
-	foreach_ptr(Node, clause, residual)
+	foreach_ptr(Node, clause, plan->residual)
 		residual_batch = lappend_int(residual_batch,
 									 tess_expr_supports_filter(clause, 0) ? 1 : 0);
-	foreach_ptr(Node, clause, filters)
+	foreach_ptr(Node, clause, plan->filters)
 		filter_batch = lappend_int(filter_batch,
 								   tess_expr_supports_filter(clause, 0) ? 1 : 0);
-	data = (List *) info.node_data;
-	outer_relids = outer.path->parent->relids;
 	for (int side = 0; side < 2; side++)
 	{
 		List	   *wanted = NIL;
@@ -3001,15 +3027,16 @@ join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		 * into the node's plan afterwards. The targets' own columns too,
 		 * when an expression target came down with the path.
 		 */
-		foreach_node(Var, var, pull_var_clause((Node *) rel->reltarget->exprs, 0))
+		foreach_node(Var, var, pull_var_clause((Node *) plan->columns, 0))
 			wanted = lappend(wanted, makeTargetEntry((Expr *) var, 0, NULL, true));
-		foreach_node(Var, var, pull_var_clause((Node *) tlist, 0))
+		foreach_node(Var, var, pull_var_clause((Node *) plan->targets, 0))
 			wanted = lappend(wanted, makeTargetEntry((Expr *) var, 0, NULL, true));
-		foreach_ptr(Node, key, side == 0 ? outer_keys : inner_keys)
+		foreach_ptr(Node, key, side == 0 ? plan->outer_keys : plan->inner_keys)
 			foreach_node(Var, var, pull_var_clause(key, 0))
 				wanted = lappend(wanted, makeTargetEntry((Expr *) var, 0, NULL, true));
 		/* The clauses' columns, which the quals refer to. */
-		foreach_node(Var, var, pull_var_clause((Node *) list_make2(residual, filters), 0))
+		foreach_node(Var, var, pull_var_clause((Node *) list_make2(plan->residual,
+																   plan->filters), 0))
 			wanted = lappend(wanted, makeTargetEntry((Expr *) var, 0, NULL, true));
 		foreach_ptr(TargetEntry, entry, wanted)
 		{
@@ -3017,7 +3044,7 @@ join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 
 			if (!IsA(var, Var))
 				elog(ERROR, "TessHashJoin expected columns in its scan tuple");
-			if (bms_is_member(var->varno, outer_relids) != (side == 0) ||
+			if (bms_is_member(var->varno, plan->outer_relids) != (side == 0) ||
 				scan_has(scan, var))
 				continue;
 			scan = lappend(scan, makeTargetEntry((Expr *) copyObject(var),
@@ -3036,7 +3063,7 @@ join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	 * pair would get an id of its own, and the Unique above would keep
 	 * them all. Another join computes the one no child has, for its rows.
 	 */
-	foreach_node(TargetEntry, target, tlist)
+	foreach_node(TargetEntry, target, plan->targets)
 	{
 		Expr	   *expr = target->expr;
 		int			side;
@@ -3045,7 +3072,7 @@ join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 			continue;
 		side = tess_plan_child_column(&outer, expr) >= 0 ? 0 :
 			tess_plan_child_column(&inner, expr) >= 0 ? 1 : -1;
-		if (side < 0 && list_length(lthird(data)) > 4 && list_nth_int(lthird(data), 4) != 0)
+		if (side < 0 && plan->dedup)
 			elog(ERROR, "TessHashJoin found a row id that neither child computes");
 		if (side < 0)
 			continue;
@@ -3063,33 +3090,30 @@ join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 									 TESS_HASH_JOIN_DATA_VERSION);
 	tess_plan_write_int_list(writer, "sides", sides);
 	tess_plan_write_int_list(writer, "child_columns", columns);
-	foreach_ptr(Node, key, outer_keys)
+	foreach_ptr(Node, key, plan->outer_keys)
 		outer_columns = lappend_int(outer_columns, child_column(&outer, key));
-	foreach_ptr(Node, key, inner_keys)
+	foreach_ptr(Node, key, plan->inner_keys)
 		inner_columns = lappend_int(inner_columns, child_column(&inner, key));
 	tess_plan_write_int_list(writer, "outer_keys", outer_columns);
 	tess_plan_write_int_list(writer, "inner_keys", inner_columns);
-	tess_plan_write_int_list(writer, "outer_kinds", linitial(data));
-	tess_plan_write_int_list(writer, "inner_kinds", lsecond(data));
-	tess_plan_write_int_list(writer, "key_hashers", list_nth(data, 3));
-	tess_plan_write_int_list(writer, "key_collations", list_nth(data, 4));
+	tess_plan_write_int_list(writer, "outer_kinds", plan->outer_kinds);
+	tess_plan_write_int_list(writer, "inner_kinds", plan->inner_kinds);
+	tess_plan_write_int_list(writer, "key_hashers", plan->hashers);
+	tess_plan_write_int_list(writer, "key_collations", plan->collations);
 	tess_plan_write_int_list(writer, "residual_batch", residual_batch);
 	tess_plan_write_int_list(writer, "filter_batch", filter_batch);
-	tess_plan_write_int(writer, "jointype", lthird_int(lthird(data)));
-	tess_plan_write_int(writer, "inner_unique", linitial_int(lthird(data)));
-	tess_plan_write_int(writer, "inner_rows", lsecond_int(lthird(data)));
-	tess_plan_write_int(writer, "shared", list_length(lthird(data)) > 3 ?
-						lfourth_int(lthird(data)) : 0);
-	write_join_prune(writer, root, &outer, hash_clauses, outer_keys, inner_keys,
-					 list_nth(data, 3), (JoinType) lthird_int(lthird(data)),
-					 list_length(data) > 5);
+	tess_plan_write_int(writer, "jointype", plan->jointype);
+	tess_plan_write_int(writer, "inner_unique", plan->inner_unique);
+	tess_plan_write_int(writer, "inner_rows", plan->inner_rows);
+	tess_plan_write_int(writer, "shared", plan->shared);
+	tess_plan_write_int(writer, "prune_key", plan->prune.key);
+	tess_plan_write_int_list(writer, "prune_params", plan->prune.params);
+	tess_plan_write_node(writer, "prune_values", plan->prune.values);
+	tess_plan_write_node(writer, "prune_range", plan->prune.range);
 	/* Index join mode: the key looked up and the type of its arrays. */
-	tess_plan_write_int(writer, "lookup_key",
-						list_length(data) > 5 ? linitial_int(list_nth(data, 5)) : -1);
-	tess_plan_write_int(writer, "lookup_type",
-						list_length(data) > 5 ? lsecond_int(list_nth(data, 5)) : 0);
-	tess_plan_write_string(writer, "lookup_estimate",
-						   list_length(data) > 6 ? strVal(list_nth(data, 6)) : "");
+	tess_plan_write_int(writer, "lookup_key", plan->lookup_key);
+	tess_plan_write_int(writer, "lookup_type", plan->lookup_type);
+	tess_plan_write_string(writer, "lookup_estimate", plan->lookup_estimate);
 
 	config.methods = &tess_hash_join_scan_methods;
 	config.layout_policy = TESS_LAYOUT_PROJECTED;
@@ -3101,12 +3125,57 @@ join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	 */
 	config.qual = NIL;
 	config.expressions = (List *)
-		align_nullingrels((Node *) list_concat(list_concat_copy(hash_clauses, residual),
-											   filters), scan);
+		align_nullingrels((Node *) list_concat(list_concat_copy(plan->hash_clauses,
+																 plan->residual),
+											   plan->filters), scan);
 	config.node_data = (Node *) tess_plan_writer_finish(writer);
 	config.scan_targetlist = scan;
 	config.scanrelid = 0;
-	return tess_plan_create(best_path, tlist, custom_plans, &config);
+	return tess_nodes_build(&tess_hash_join_node, JOIN_FLAGS, path, plan->targets,
+							child_plans, &config);
+}
+
+/* The description of a path's join: its data and the relations it reads. */
+static Plan *
+join_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
+		  List *tlist, List *clauses, List *custom_plans)
+{
+	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
+	TessPlanChild outer = TESS_STRUCT_INITIALIZER(TessPlanChild);
+	TessHashJoinPlan plan = {0};
+	List	   *data;
+	List	   *flags;
+
+	tess_path_get_info(best_path, &info);
+	if (!tess_plan_child(best_path, custom_plans, JOIN_OUTER_CHILD, &outer) ||
+		list_length(info.expressions) != 5)
+		elog(ERROR, "TessHashJoin expected two batch children");
+	data = (List *) info.node_data;
+	flags = lthird(data);
+	plan.targets = tlist;
+	plan.columns = rel->reltarget->exprs;
+	plan.outer_relids = outer.path->parent->relids;
+	plan.hash_clauses = linitial(info.expressions);
+	plan.outer_keys = lsecond(info.expressions);
+	plan.inner_keys = lthird(info.expressions);
+	plan.residual = lfourth(info.expressions);
+	plan.filters = list_nth(info.expressions, 4);
+	plan.outer_kinds = linitial(data);
+	plan.inner_kinds = lsecond(data);
+	plan.hashers = list_nth(data, 3);
+	plan.collations = list_nth(data, 4);
+	plan.jointype = lthird_int(flags);
+	plan.inner_unique = linitial_int(flags);
+	plan.inner_rows = lsecond_int(flags);
+	plan.shared = list_length(flags) > 3 ? lfourth_int(flags) : 0;
+	plan.dedup = list_length(flags) > 4 && list_nth_int(flags, 4) != 0;
+	plan.lookup_key = list_length(data) > 5 ? linitial_int(list_nth(data, 5)) : -1;
+	plan.lookup_type = list_length(data) > 5 ? lsecond_int(list_nth(data, 5)) : 0;
+	plan.lookup_estimate = list_length(data) > 6 ? strVal(list_nth(data, 6)) : "";
+	plan.prune = join_prune(root, &outer, plan.hash_clauses, plan.outer_keys,
+							plan.inner_keys, plan.hashers, (JoinType) plan.jointype,
+							list_length(data) > 5);
+	return join_build(&plan, custom_plans, best_path);
 }
 
 void
