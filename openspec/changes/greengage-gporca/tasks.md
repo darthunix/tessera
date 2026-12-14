@@ -2,14 +2,15 @@
 
 ## 1. The base
 
-- [ ] 1.1 `cargo tpch` and `cargo clickbench` gain an option to plan
-  with GPORCA on Greengage, `optimizer` on, the default staying off,
-  and `cargo tpch` a choice of the modes it runs, as `cargo
-  clickbench --modes` has, so that GPORCA alone can be timed while a
-  query with both settings on still fails; `bench/tpch/README.md` and
-  `bench/clickbench/README.md` name them. Checks: `make rust-check`;
-  `cargo tpch check --attach 7400` and `cargo clickbench check
-  --attach 7400` with the options on the demo cluster.
+- [x] 1.1 `cargo tpch` and `cargo clickbench` gain `--gporca`, the
+  modes that plan with GPORCA on Greengage, `optimizer = on`, none by
+  default: with `off` alone a pair times Tessera on with PostgreSQL's
+  planner against GPORCA alone, and no query runs with both settings on
+  before the rewrite; `bench/tpch/README.md` and
+  `bench/clickbench/README.md` name it. Checks: `make rust-check`;
+  `cargo tpch check --attach 7400 --gporca off` and `cargo clickbench
+  check --attach 7400 --modes off,on --gporca off` on the demo
+  cluster.
 - [ ] 1.2 The base of the measurement plan on the demo cluster, the
   tables append-optimized by column: the census of GPORCA's plans of
   TPC-H's 22 queries and ClickBench's 43, and the times of GPORCA

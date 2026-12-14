@@ -56,6 +56,10 @@ pub struct Meta {
     pub segments: u32,
     #[serde(default)]
     pub statement_mem: String,
+    /// On Greengage, the modes that planned with GPORCA; none when every
+    /// mode planned with PostgreSQL's planner.
+    #[serde(default)]
+    pub gporca: Vec<String>,
 }
 
 impl Meta {
@@ -72,6 +76,9 @@ impl Meta {
         }
         if let Some(storage) = &self.storage {
             table += &format!(" {storage}");
+        }
+        if !self.gporca.is_empty() {
+            table += &format!(" GPORCA in {}", self.gporca.join(","));
         }
         format!(
             "{}{table} w{}{threads} ({} file{}){}",
@@ -339,6 +346,7 @@ pub fn merged(runs: Vec<Run>) -> Vec<Run> {
                 meta.greengage,
                 meta.segments,
                 meta.statement_mem.clone(),
+                meta.gporca.clone(),
             ),
             (
                 meta.head.clone(),
@@ -507,6 +515,7 @@ mod tests {
                 greengage: false,
                 segments: 0,
                 statement_mem: String::new(),
+                gporca: Vec::new(),
             },
             checks: Vec::new(),
             times: hot

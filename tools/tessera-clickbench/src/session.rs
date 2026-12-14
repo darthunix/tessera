@@ -86,12 +86,16 @@ pub struct Settings {
     /// segment, which its nodes share.
     #[serde(default)]
     pub statement_mem: Option<String>,
+    /// On Greengage, the modes that plan with GPORCA, `optimizer = on`;
+    /// the others plan with PostgreSQL's planner.
+    #[serde(default)]
+    pub gporca: Vec<Mode>,
 }
 
 impl Settings {
     /// The statements that set a connection up for `mode`, with
-    /// `timeout` as its statement_timeout. On Greengage both modes plan
-    /// with PostgreSQL's planner, which Tessera needs, not GPORCA; a query
+    /// `timeout` as its statement_timeout. On Greengage a mode plans with
+    /// PostgreSQL's planner unless it is among those of GPORCA; a query
     /// has statement_mem under a resource group too; and the segments'
     /// processes of a connection stay between its queries.
     pub fn statements(&self, mode: Mode, timeout: Duration) -> String {
@@ -114,9 +118,14 @@ impl Settings {
         }
         if let Some(memory) = &self.statement_mem {
             text.push_str(&format!(
-                "; SET optimizer = off; SET statement_mem = '{memory}'; \
+                "; SET optimizer = {}; SET statement_mem = '{memory}'; \
                  SET gp_resgroup_memory_query_fixed_mem = '{memory}'; \
                  SET gp_vmem_idle_resource_timeout = 0",
+                if self.gporca.contains(&mode) {
+                    "on"
+                } else {
+                    "off"
+                },
                 memory = memory.replace('\'', "''")
             ));
         }
@@ -227,6 +236,7 @@ mod tests {
             counting: false,
             local: false,
             statement_mem: None,
+            gporca: Vec::new(),
         };
         let timeout = Duration::from_secs(60);
         assert_eq!(
@@ -265,6 +275,18 @@ mod tests {
              SET max_parallel_workers_per_gather = 4; SET work_mem = '64MB'; \
              SET statement_timeout = 60000; SET optimizer = off; SET statement_mem = '1GB'; \
              SET gp_resgroup_memory_query_fixed_mem = '1GB'; SET gp_vmem_idle_resource_timeout = 0"
+        );
+        let orca = Settings {
+            gporca: vec![Mode::Off],
+            ..greengage
+        };
+        assert!(
+            orca.statements(Mode::Off, timeout)
+                .contains("SET optimizer = on;")
+        );
+        assert!(
+            orca.statements(Mode::On, timeout)
+                .contains("SET optimizer = off;")
         );
         let plain = Settings {
             duckdb: false,

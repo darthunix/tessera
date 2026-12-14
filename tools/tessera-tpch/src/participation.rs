@@ -320,10 +320,13 @@ pub fn table(all: &[QueryParticipation]) -> String {
 }
 
 /// The golden file of a scale, schema, number of workers and, past
-/// PostgreSQL, of the server and storage, for the default memory; none for
-/// other settings, which plan differently.
+/// PostgreSQL, of the server and storage, for the default memory and
+/// PostgreSQL's planner; none for other settings, which plan differently.
 pub fn golden_path(root: &Path, meta: &Meta) -> Option<PathBuf> {
-    if meta.work_mem != "256MB" || meta.greengage && meta.statement_mem != "1GB" {
+    if meta.work_mem != "256MB"
+        || meta.greengage && meta.statement_mem != "1GB"
+        || !meta.gporca.is_empty()
+    {
         return None;
     }
     let mut name = format!("participation-sf{}", meta.sf);
@@ -585,9 +588,14 @@ mod tests {
         );
         let less = Meta {
             statement_mem: "125MB".into(),
-            ..greengage
+            ..greengage.clone()
         };
         assert_eq!(golden_path(root, &less), None);
+        let orca = Meta {
+            gporca: "off".into(),
+            ..greengage
+        };
+        assert_eq!(golden_path(root, &orca), None);
     }
 
     #[test]

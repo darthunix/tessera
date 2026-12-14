@@ -243,9 +243,10 @@ Tessera.
 ## Measurement plan
 
 - **The base, before any code of the rewrite.** On the demo cluster,
-  with the tables append-optimized by column, each tool running one
-  mode at a time, since a query with both settings on fails until the
-  rewrite:
+  with the tables append-optimized by column. A query with both
+  settings on fails until the rewrite, so no run has GPORCA and
+  Tessera together; the tools' option `--gporca` names the modes that
+  plan with GPORCA:
   - a census of GPORCA's plans of TPC-H's 22 queries and ClickBench's
     43: the nodes of each kind, the forms Tessera takes, and the nodes
     that break a chain of batches (`Result`, `Dynamic Seq Scan`,
@@ -253,10 +254,14 @@ Tessera.
   - times of GPORCA alone, of the PostgreSQL planner alone, and of the
     PostgreSQL planner with Tessera, as the run of 2026-12-10 took
     them: `cargo tpch run --attach 7400` in 11 pairs, the mode first
-    alternating, and `cargo clickbench run --attach 7400`, the median
-    of five hot runs.
-- **After each step of the rewrite:** the same runs with GPORCA,
-  Tessera on against off, every answer the published one.
+    alternating, Tessera on against off under the PostgreSQL planner,
+    and with `--gporca off`, Tessera on under the PostgreSQL planner
+    against GPORCA alone; `cargo clickbench run --attach 7400` in the
+    modes on and off, and off with `--gporca off`, the median of five
+    hot runs.
+- **After each step of the rewrite:** the same runs with
+  `--gporca on,off`, Tessera on against off both under GPORCA, every
+  answer the published one.
 - **Threshold.** A step is kept when no query runs slower with Tessera
   than with GPORCA alone by more than 5 % beyond the spread of its
   pairs. A query past it gets a rule that leaves its form to the core,

@@ -139,6 +139,11 @@ struct QueryArgs {
     /// [default: 1GB].
     #[arg(long, value_name = "SIZE")]
     statement_mem: Option<String>,
+    /// On Greengage, the modes that plan with GPORCA (optimizer = on): off,
+    /// on, or on,off. run --mode off with off times GPORCA alone [default:
+    /// none, every mode plans with PostgreSQL's planner].
+    #[arg(long, value_name = "MODES", value_parser = Modes::parse)]
+    gporca: Option<Modes>,
 }
 
 /// The modes of a check, in the order of [`Mode::ALL`].
@@ -458,6 +463,11 @@ fn open_run(
         greengage: up.cluster.greengage,
         segments: up.cluster.segments,
         statement_mem: settings.statement_mem.unwrap_or_default(),
+        gporca: settings
+            .gporca
+            .iter()
+            .map(|mode| mode.name().to_string())
+            .collect(),
     };
     let mut source = format!(
         "HEAD {}\ncommand {command}\nmodes {}\nworkers {}\nwork_mem {}\n\
@@ -476,6 +486,14 @@ fn open_run(
         meta.power,
         tessera_pgtool::run::load_average(&root()),
     );
+    if meta.greengage {
+        let gporca = meta.gporca.join(",");
+        let _ = writeln!(
+            source,
+            "gporca {}",
+            if gporca.is_empty() { "none" } else { &gporca }
+        );
+    }
     let _ = writeln!(source, "rows {}\nfiles:", up.rows);
     for file in &up.files {
         let size = std::fs::metadata(file).map_or(0, |metadata| metadata.len());
@@ -518,6 +536,9 @@ fn settings(up: &Up, queries: &QueryArgs) -> Result<Settings> {
     if !greengage && queries.statement_mem.is_some() {
         bail!("--statement-mem is a setting of Greengage");
     }
+    if !greengage && queries.gporca.is_some() {
+        bail!("--gporca is a setting of Greengage");
+    }
     Ok(Settings {
         workers: queries.workers,
         work_mem: queries.work_mem.clone(),
@@ -531,6 +552,10 @@ fn settings(up: &Up, queries: &QueryArgs) -> Result<Settings> {
                 .clone()
                 .unwrap_or_else(|| "1GB".into())
         }),
+        gporca: queries
+            .gporca
+            .clone()
+            .map_or_else(Vec::new, |modes| modes.0),
     })
 }
 
@@ -870,7 +895,21 @@ mod tests {
         assert_eq!(args.timeout, 300);
         assert_eq!(args.queries.queries.0.len(), queries::COUNT);
         assert_eq!(args.queries.work_mem, "64MB");
+        assert_eq!(args.queries.gporca, None);
         assert!(Cli::try_parse_from(["tessera-clickbench", "report"]).is_err());
+        let cli = Cli::try_parse_from([
+            "tessera-clickbench",
+            "run",
+            "--mode",
+            "off",
+            "--gporca",
+            "off",
+        ])
+        .unwrap();
+        let Command::Run(args) = cli.command else {
+            panic!("{cli:?}");
+        };
+        assert_eq!(args.queries.gporca, Some(Modes(vec![Mode::Off])));
     }
 
     #[test]
