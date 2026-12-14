@@ -62,14 +62,14 @@ commit.
   rewrite writes no field of a Motion but its child. Checks: the
   Greengage suites, `.github/scripts/test-check-greengage.sh`,
   `.github/scripts/check-specs.sh`.
-- [ ] 3.2 The rewrite: the walk of the plan and its subplans, the
+- [x] 3.2 The rewrite: the walk of the plan and its subplans, the
   descriptions filled from the core's nodes, GPORCA's aggregates
   completed, the pass that sets Tessera's nodes' references, ids,
   costs and parameters; scans and filters under a grouping in one
   stage. Checks: the Greengage suites, `make installcheck` on
   PostgreSQL master, `.github/scripts/check-greengage.sh`,
   `.github/scripts/check-specs.sh`.
-- [ ] 3.3 Groupings in two stages, both Tessera's, the partial values
+- [x] 3.3 Groupings in two stages, both Tessera's, the partial values
   in the node's own format; a grouping over sorted input, in one
   stage or the final one, a `TessAgg` under a `TessSort` by the
   `Sort`'s keys, none under a Motion that does not merge. Checks: as
