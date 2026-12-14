@@ -49,7 +49,7 @@ typedef struct Rewrite
  */
 /* In their order, as all but a Motion that does not merge may. */
 #define READ_ORDERED 0x1
-/* Marking and restoring its place in them, as a Merge Join's sides. */
+/* Marking and restoring its place in them, as a Merge Join's sides do. */
 #define READ_MARKED 0x2
 /* Under a limit: the node above, or above a Result or a merging Motion. */
 #define READ_LIMITED 0x4
@@ -777,8 +777,8 @@ walk(Rewrite *rewrite, Plan *plan, uint32 reads)
 		return limiting(rewrite, (Limit *) plan, reads);
 	below = (IsA(plan, Motion) && !((Motion *) plan)->sendSorted ? 0 : READ_ORDERED) |
 		(IsA(plan, MergeJoin) ? READ_MARKED : 0) |
-		(IsA(plan, Result) || (IsA(plan, Motion) && ((Motion *) plan)->sendSorted) ?
-		 reads & READ_LIMITED : 0) |
+		(IsA(plan, Result) ? reads & (READ_LIMITED | READ_MARKED) :
+		 IsA(plan, Motion) && ((Motion *) plan)->sendSorted ? reads & READ_LIMITED : 0) |
 		(IsA(plan, Motion) ? slice_place(rewrite, ((Motion *) plan)->motionID) :
 		 reads & (ON_SEGMENTS | READ_AGAIN));
 	foreach(cell, child_places(plan))
