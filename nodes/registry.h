@@ -175,11 +175,22 @@ extern void tess_gporca_init(void);
  */
 extern Plan *tess_scan_rewrite(SeqScan *scan, List *rtable);
 /*
- * Whether TessAgg takes GPORCA's grouping, and its plan over the batches
- * of the Agg's child, whose columns keep their positions.
+ * Whether TessAgg takes GPORCA's grouping in one stage, and its plan
+ * over the batches of the Agg's child, whose columns keep their
+ * positions. A sorted grouping comes over its sort's input.
  */
 extern bool tess_agg_takes(Agg *agg);
 extern Plan *tess_agg_rewrite(Agg *agg, Plan *child);
+/*
+ * Whether TessAgg takes both stages of GPORCA's grouping, the final one
+ * (upper) over a Motion over the partial one (lower), inputs the
+ * Motion's columns followed down to the tables; and the plan of one
+ * stage, the final one where final is true, over the batches of its
+ * child: of the partial one's input, or of the Motion.
+ */
+extern bool tess_agg_takes_stages(Agg *upper, Agg *lower, List *inputs);
+extern Plan *tess_agg_rewrite_stage(Agg *upper, Agg *lower, List *inputs, bool final,
+									Plan *child);
 #endif
 
 extern const TessNode tess_hash_join_node;
@@ -240,6 +251,17 @@ extern const CustomScanMethods tess_sort_scan_methods;
 extern void tess_sort_planner_init(void);
 extern Plan *tess_sort_build(const TessSortPlan *plan, List *child_plans,
 							 CustomPath *path);
+#if TESS_MPP
+/*
+ * A sort's description from the keys of a finished plan's node, each the
+ * position of a target (from 1) with its operator, collation and order
+ * of nulls; the sort's targets the child's, given as targets, by
+ * position. False for a key TessSort does not take.
+ */
+extern bool tess_sort_describe(List *targets, int nkeys, const AttrNumber *columns,
+							   const Oid *sortops, const Oid *collations,
+							   const bool *nulls_first, TessSortPlan *plan);
+#endif
 
 extern const TessNode tess_gather_node;
 extern const CustomScanMethods tess_gather_scan_methods;

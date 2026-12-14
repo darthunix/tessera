@@ -119,7 +119,9 @@ stages and one of a `DISTINCT` aggregate SHALL stay the core's.
   on, with `tessera.enable` on and off
 - **THEN** the plan shows a `TessAgg` below the Redistribute Motion and
   one above it, and the rows are the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/Two stages under
+  GPORCA`
 
 #### Scenario: A grouping over sorted input under GPORCA
 - **WHEN** a grouping that GPORCA plans as a `GroupAggregate` over a
@@ -128,7 +130,9 @@ stages and one of a `DISTINCT` aggregate SHALL stay the core's.
 - **THEN** the plan shows a `TessSort` over a `TessAgg` in the
   `GroupAggregate`'s place, and the rows are the same, in the same
   order
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/A grouping over
+  sorted input under GPORCA`
 
 ### Requirement: Sorts and limits in GPORCA's plans
 A `Sort` of GPORCA's on the segments SHALL be a `TessSort` by the same

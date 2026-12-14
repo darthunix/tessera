@@ -32,8 +32,8 @@ COPY (SELECT 1) TO STDOUT IGNORE EXTERNAL PARTITIONS;
 -- A grouping by the key of distribution, in one stage on each segment:
 -- TessAgg in GPORCA's plan under its Gather Motion, over the table read
 -- in batches; without Tessera the plan has none of its nodes. GPORCA
--- sums the rows in two stages, the core's until Tessera takes them,
--- whose partial stage reads TessAgg's rows.
+-- sums the rows in two stages, a TessAgg each, the final one over the
+-- Gather Motion.
 \set q 'SELECT k, count(*) AS c, sum(v) AS s FROM orca_t GROUP BY k'
 EXPLAIN (COSTS OFF) :q;
                     QUERY PLAN                    
@@ -46,16 +46,19 @@ EXPLAIN (COSTS OFF) :q;
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*), sum(c), sum(s) FROM (:q) r;
-                          QUERY PLAN                          
---------------------------------------------------------------
- Finalize Aggregate
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Custom Scan (TessAgg)
-                     Group Key: k
-                     ->  Custom Scan (TessHeapScan) on orca_t
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessAgg)
+                           Group Key: k
+                           ->  Custom Scan (TessHeapScan) on orca_t
  Optimizer: GPORCA
-(7 rows)
+(10 rows)
 
 SELECT count(*), sum(c), sum(s) FROM (:q) r;
  count | sum  | sum  
@@ -155,6 +158,184 @@ SELECT count(*), sum(j), sum(c), sum(s) FROM (:q) r;
 -------+--------+-----+------
    429 | 215787 | 429 | 4290
 (1 row)
+
+SET tessera.enable = on;
+-- spec: greengage/Two stages under GPORCA
+-- A grouping by a column other than the key of distribution, in two
+-- stages: TessAgg below the Redistribute Motion and above it, the
+-- partial values of sum and avg in the node's own format between. The
+-- final stage GPORCA sorted for its grouping hashes, under a Gather
+-- Motion that merges nothing: no sort.
+\set q 'SELECT v, count(*) AS c, sum(w) AS s, avg(w) AS a, sum(k::bigint) AS b, avg(k::bigint) AS ab FROM orca_ao GROUP BY v'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: v, (count(*)), (sum(w)), (avg(w)), (sum((k)::bigint)), (avg((k)::bigint))
+   ->  Custom Scan (TessAgg)
+         Output: v, (count(*)), (sum(w)), (avg(w)), (sum((k)::bigint)), (avg((k)::bigint))
+         Group Key: orca_ao.v
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               Output: v, (PARTIAL count(*)), (PARTIAL sum(w)), (PARTIAL avg(w)), (PARTIAL sum((k)::bigint)), (PARTIAL avg((k)::bigint))
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Output: v, (PARTIAL count(*)), (PARTIAL sum(w)), (PARTIAL avg(w)), (PARTIAL sum((k)::bigint)), (PARTIAL avg((k)::bigint))
+                     Hash Key: v
+                     ->  Custom Scan (TessAgg)
+                           Output: v, (PARTIAL count(*)), (PARTIAL sum(w)), (PARTIAL avg(w)), (PARTIAL sum((k)::bigint)), (PARTIAL avg((k)::bigint))
+                           Group Key: orca_ao.v
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessPack)
+                                 Output: k, v, w
+                                 Rows Kept As: ao_column blocks
+                                 ->  Seq Scan on public.orca_ao
+                                       Output: k, v, w
+ Optimizer: GPORCA
+(21 rows)
+
+:q;
+ v |  c  |             s              |            a             |   b   |          ab          
+---+-----+----------------------------+--------------------------+-------+----------------------
+ 2 | 143 | 23785.66666666666666666667 | 166.33333333333333333333 | 71357 | 499.0000000000000000
+ 3 | 143 | 23833.33333333333333330000 | 166.66666666666666666643 | 71500 | 500.0000000000000000
+ 4 | 143 |     23881.0000000000000000 |     167.0000000000000000 | 71643 | 501.0000000000000000
+ 0 | 142 |     23690.3333333333333333 |     166.8333333333333333 | 71071 | 500.5000000000000000
+ 1 | 143 | 23738.00000000000000003333 | 166.00000000000000000023 | 71214 | 498.0000000000000000
+ 5 | 143 |     23928.6666666666666667 |     167.3333333333333333 | 71786 | 502.0000000000000000
+ 6 | 143 |     23976.3333333333333333 |     167.6666666666666667 | 71929 | 503.0000000000000000
+(7 rows)
+
+SET tessera.enable = off;
+:q;
+ v |  c  |             s              |            a             |   b   |          ab          
+---+-----+----------------------------+--------------------------+-------+----------------------
+ 3 | 143 | 23833.33333333333333330000 | 166.66666666666666666643 | 71500 | 500.0000000000000000
+ 2 | 143 | 23785.66666666666666666667 | 166.33333333333333333333 | 71357 | 499.0000000000000000
+ 4 | 143 |     23881.0000000000000000 |     167.0000000000000000 | 71643 | 501.0000000000000000
+ 0 | 142 |     23690.3333333333333333 |     166.8333333333333333 | 71071 | 500.5000000000000000
+ 1 | 143 | 23738.00000000000000003333 | 166.00000000000000000023 | 71214 | 498.0000000000000000
+ 5 | 143 |     23928.6666666666666667 |     167.3333333333333333 | 71786 | 502.0000000000000000
+ 6 | 143 |     23976.3333333333333333 |     167.6666666666666667 | 71929 | 503.0000000000000000
+(7 rows)
+
+SET tessera.enable = on;
+-- Without keys: the final stage over the Gather Motion, on the
+-- coordinator, over a filtered scan that returns no column.
+\set q 'SELECT count(*), sum(w), avg(v), min(k), max(w) FROM orca_ao WHERE v = 3'
+EXPLAIN (COSTS OFF) :q;
+                         QUERY PLAN                          
+-------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessFilter) on orca_ao
+                           Batch Filter: (v = 3)
+                           ->  Custom Scan (TessPack)
+                                 ->  Seq Scan on orca_ao
+ Optimizer: GPORCA
+(11 rows)
+
+:q;
+ count |            sum             |        avg         | min |         max          
+-------+----------------------------+--------------------+-----+----------------------
+   143 | 23833.33333333333333330000 | 3.0000000000000000 |   3 | 332.3333333333333333
+(1 row)
+
+SET tessera.enable = off;
+:q;
+ count |            sum             |        avg         | min |         max          
+-------+----------------------------+--------------------+-----+----------------------
+   143 | 23833.33333333333333330000 | 3.0000000000000000 |   3 | 332.3333333333333333
+(1 row)
+
+SET tessera.enable = on;
+-- spec: greengage/A grouping over sorted input under GPORCA
+-- GPORCA's GroupAggregate over its Sort, under a limit whose rows the
+-- Gather Motion merges in order: TessSort over TessAgg, in the final
+-- stage and in a grouping in one stage. The queries are written out:
+-- the comparison of the results checks the order of the rows only of a
+-- query whose ORDER BY it reads.
+EXPLAIN (COSTS OFF)
+SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         Merge Key: v
+         ->  Limit
+               ->  Custom Scan (TessSort)
+                     Sort Key: v DESC
+                     ->  Custom Scan (TessAgg)
+                           Group Key: v
+                           Partial Mode: Finalize
+                           ->  Custom Scan (TessPack)
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                       Hash Key: v
+                                       ->  Custom Scan (TessAgg)
+                                             Group Key: v
+                                             Partial Mode: Partial
+                                             ->  Custom Scan (TessPack)
+                                                   ->  Seq Scan on orca_ao
+ Optimizer: GPORCA
+(18 rows)
+
+SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
+ v |           s            
+---+------------------------
+ 6 | 23976.3333333333333333
+ 5 | 23928.6666666666666667
+ 4 | 23881.0000000000000000
+(3 rows)
+
+SET tessera.enable = off;
+SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
+ v |           s            
+---+------------------------
+ 6 | 23976.3333333333333333
+ 5 | 23928.6666666666666667
+ 4 | 23881.0000000000000000
+(3 rows)
+
+SET tessera.enable = on;
+EXPLAIN (COSTS OFF)
+SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         Merge Key: k
+         ->  Limit
+               ->  Custom Scan (TessSort)
+                     Sort Key: k DESC
+                     ->  Custom Scan (TessAgg)
+                           Group Key: k
+                           ->  Custom Scan (TessFilter) on orca_t
+                                 Batch Filter: (v > 0)
+                                 ->  Custom Scan (TessHeapScan) on orca_t
+ Optimizer: GPORCA
+(12 rows)
+
+SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
+  k   | count 
+------+-------
+ 1000 |     1
+  999 |     1
+  998 |     1
+  997 |     1
+(4 rows)
+
+SET tessera.enable = off;
+SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
+  k   | count 
+------+-------
+ 1000 |     1
+  999 |     1
+  998 |     1
+  997 |     1
+(4 rows)
 
 SET tessera.enable = on;
 -- spec: greengage/A query GPORCA hands back
