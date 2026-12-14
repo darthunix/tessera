@@ -40,7 +40,7 @@ only the PostgreSQL planner knows, into the callback of the path.
 - [x] 2.3 `TessAgg`: the description of a grouping, its keys, its
   aggregates and their stage, its condition and its flags, the
   decisions of the path among them. Checks: as 2.2.
-- [ ] 2.4 `TessSort` and `TessLimit`: the description of a sort's keys
+- [x] 2.4 `TessSort` and `TessLimit`: the description of a sort's keys
   by their operators and collations and of a limit's bound. Checks: as
   2.2.
 - [ ] 2.5 `TessHashJoin`: the description of a join's keys, its

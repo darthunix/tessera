@@ -222,7 +222,7 @@ make_sort_path(PlannerInfo *root, SortPath *sort)
 	config.expressions = exprs;
 	config.node_data = (Node *) list_make4(keys.kinds, keys.flags, keys.sortops,
 										   keys.collations);
-	config.flags = CUSTOMPATH_SUPPORT_BACKWARD_SCAN | TESS_CHILD_ROWS_ONLY;
+	config.flags = SORT_FLAGS;
 	return tess_path_create(&config);
 }
 
@@ -335,37 +335,28 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
 }
 
 /*
- * The output columns are the plan's targets, each a column of the child's
- * target list; the keys are targets too, found by their expressions. The
- * keys' expressions travel in custom_exprs, for EXPLAIN.
+ * A target is found among the child's targets by its expression, a key
+ * among the node's own targets.
  */
 static Plan *
 sort_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		  List *tlist, List *clauses, List *custom_plans)
 {
 	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
-	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
-	TessPlanChild child = TESS_STRUCT_INITIALIZER(TessPlanChild);
+	TessSortPlan plan = {0};
+	Plan	   *child = linitial(custom_plans);
 	List	   *data;
-	List	   *columns = NIL;
-	List	   *keys = NIL;
-	List	   *key_exprs = NIL;
-	TessPlanWriter *writer;
 
 	tess_path_get_info(best_path, &info);
-	if (!tess_plan_child(best_path, custom_plans, 0, &child))
-		elog(ERROR, "TessSort expected a batch child");
 	/* Over a set operation's rows: its columns are the child's targets. */
-	tlist = (List *) tess_plan_setop_columns((Node *) tlist, child.plan);
-	info.expressions = (List *) tess_plan_setop_columns((Node *) info.expressions, child.plan);
+	tlist = (List *) tess_plan_setop_columns((Node *) tlist, child);
+	info.expressions = (List *) tess_plan_setop_columns((Node *) info.expressions, child);
 	data = (List *) info.node_data;
 	foreach_node(TargetEntry, entry, tlist)
 	{
-		int			column = tess_plan_child_column(&child, entry->expr);
+		TargetEntry *found = tlist_member(entry->expr, child->targetlist);
 
-		if (column < 0)
-			elog(ERROR, "TessSort target is missing from its child");
-		columns = lappend_int(columns, column);
+		plan.positions = lappend_int(plan.positions, found == NULL ? -1 : found->resno - 1);
 	}
 	foreach_ptr(Expr, expr, info.expressions)
 	{
@@ -373,24 +364,61 @@ sort_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 
 		if (found == NULL)
 			elog(ERROR, "TessSort key is missing from its targets");
-		keys = lappend_int(keys, found->resno - 1);
-		key_exprs = lappend(key_exprs, copyObject(expr));
+		plan.keys = lappend_int(plan.keys, found->resno - 1);
 	}
+	plan.targets = tlist;
+	plan.kinds = linitial(data);
+	plan.flags = lsecond(data);
+	plan.sortops = lthird(data);
+	plan.collations = lfourth(data);
+	return tess_sort_build(&plan, custom_plans, best_path);
+}
+
+/*
+ * The output columns are the plan's targets, each a column of the child's
+ * target list; the keys are targets too. The keys' expressions travel in
+ * custom_exprs, for EXPLAIN.
+ */
+Plan *
+tess_sort_build(const TessSortPlan *plan, List *child_plans, CustomPath *path)
+{
+	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
+	TessPlanChild child = TESS_STRUCT_INITIALIZER(TessPlanChild);
+	List	   *columns = NIL;
+	List	   *key_exprs = NIL;
+	TessPlanWriter *writer;
+
+	if (!tess_plan_build_child(child_plans, 0, &child))
+		elog(ERROR, "TessSort expected a batch child");
+	foreach_int(position, plan->positions)
+	{
+		int			column = position < 0 || position >= child.layout.ntargets ? -1 :
+			tess_layout_column(&child.layout, position);
+
+		if (column < 0)
+			elog(ERROR, "TessSort target is missing from its child");
+		columns = lappend_int(columns, column);
+	}
+	foreach_int(key, plan->keys)
+		key_exprs = lappend(key_exprs,
+							copyObject(list_nth_node(TargetEntry, plan->targets, key)->expr));
 	writer = tess_plan_writer_create(TESS_SORT_DATA, TESS_SORT_DATA_VERSION);
 	tess_plan_write_int_list(writer, "columns", columns);
-	tess_plan_write_int_list(writer, "keys", keys);
-	tess_plan_write_int_list(writer, "kinds", linitial(data));
-	tess_plan_write_int_list(writer, "flags", lsecond(data));
-	tess_plan_write_int_list(writer, "sortops", lthird(data));
-	tess_plan_write_int_list(writer, "collations", lfourth(data));
+	tess_plan_write_int_list(writer, "keys", plan->keys);
+	tess_plan_write_int_list(writer, "kinds", plan->kinds);
+	tess_plan_write_int_list(writer, "flags", plan->flags);
+	tess_plan_write_int_list(writer, "sortops", plan->sortops);
+	tess_plan_write_int_list(writer, "collations", plan->collations);
 	config.methods = &tess_sort_scan_methods;
 	config.layout_policy = TESS_LAYOUT_DENSE;
 	config.expressions = key_exprs;
 	config.scanrelid = 0;
 	config.node_data = (Node *) tess_plan_writer_finish(writer);
 	/* Its rows take a share of the query's memory, as the core's Sort asks. */
-	tess_path_ask_memory(best_path, false);
-	return tess_plan_create(best_path, tlist, custom_plans, &config);
+	if (path != NULL)
+		tess_path_ask_memory(path, false);
+	return tess_nodes_build(&tess_sort_node, SORT_FLAGS | tess_memory_flags(false),
+							path, plan->targets, child_plans, &config);
 }
 
 void

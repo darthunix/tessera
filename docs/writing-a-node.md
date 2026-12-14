@@ -144,7 +144,12 @@ A planner that has no path for the node, such as a rewrite of a plan
 another planner finished, calls `tess_plan_build` with the node, the
 flags and its children's plans, and `tess_plan_build_child` in place of
 `tess_plan_child`; it sets the plan's costs, rows, width, relids and
-parameters itself ([runtime.md](runtime.md)).
+parameters itself ([runtime.md](runtime.md)). `TessLimit` serves both
+with one builder: `limit_plan` fills the node's description, a
+`TessLimitPlan` of its targets and its bound, from the path, and
+`tess_limit_build` builds the plan from the description, through
+`tess_plan_create` where the path is given and `tess_plan_build`
+where it is not.
 
 ## The short path: a unary node
 

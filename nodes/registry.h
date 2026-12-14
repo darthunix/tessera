@@ -184,9 +184,30 @@ extern const TessNode tess_hash_join_node;
 extern const CustomScanMethods tess_hash_join_scan_methods;
 extern void tess_hash_join_planner_init(void);
 
+/* TessSort's flags: it reads its rows again backwards, as the core's Sort. */
+#define SORT_FLAGS (CUSTOMPATH_SUPPORT_BACKWARD_SCAN | TESS_CHILD_ROWS_ONLY)
+
+/*
+ * A sort's description: its targets, each one's position among the
+ * child's targets, and its keys, each the position of a target, with
+ * their kinds, flags, operators and collations.
+ */
+typedef struct TessSortPlan
+{
+	List	   *targets;
+	List	   *positions;
+	List	   *keys;
+	List	   *kinds;
+	List	   *flags;
+	List	   *sortops;
+	List	   *collations;
+} TessSortPlan;
+
 extern const TessNode tess_sort_node;
 extern const CustomScanMethods tess_sort_scan_methods;
 extern void tess_sort_planner_init(void);
+extern Plan *tess_sort_build(const TessSortPlan *plan, List *child_plans,
+							 CustomPath *path);
 
 extern const TessNode tess_gather_node;
 extern const CustomScanMethods tess_gather_scan_methods;
