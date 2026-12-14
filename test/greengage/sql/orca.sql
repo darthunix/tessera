@@ -97,9 +97,9 @@ SET tessera.enable = on;
 -- spec: greengage/A grouping over sorted input under GPORCA
 -- GPORCA's GroupAggregate over its Sort, under a limit whose rows the
 -- Gather Motion merges in order: TessSort over TessAgg, in the final
--- stage and in a grouping in one stage. The queries are written out:
--- the comparison of the results checks the order of the rows only of a
--- query whose ORDER BY it reads.
+-- stage and in a grouping in one stage, under TessLimit. The queries are
+-- written out: the comparison of the results checks the order of the
+-- rows only of a query whose ORDER BY it reads.
 EXPLAIN (COSTS OFF)
 SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
 SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
@@ -113,12 +113,76 @@ SET tessera.enable = off;
 SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
 SET tessera.enable = on;
 
+-- spec: greengage/Sorted and limited under GPORCA
+-- A sort by two keys under a limit, on each segment below the Gather
+-- Motion that merges their rows: TessLimit over TessSort, which the
+-- limit's bound reaches, over the table read in batches.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT k, v, w FROM orca_ao WHERE k > 10 ORDER BY v DESC, w LIMIT 5;
+SELECT k, v, w FROM orca_ao WHERE k > 10 ORDER BY v DESC, w LIMIT 5;
+SET tessera.enable = off;
+SELECT k, v, w FROM orca_ao WHERE k > 10 ORDER BY v DESC, w LIMIT 5;
+SET tessera.enable = on;
+-- A cursor over a sort, read in parts.
+EXPLAIN (COSTS OFF)
+SELECT k, v FROM orca_t WHERE k < 40 ORDER BY v, k DESC;
+BEGIN;
+DECLARE c CURSOR FOR SELECT k, v FROM orca_t WHERE k < 40 ORDER BY v, k DESC;
+FETCH 4 FROM c;
+FETCH 4 FROM c;
+COMMIT;
+SET tessera.enable = off;
+BEGIN;
+DECLARE c CURSOR FOR SELECT k, v FROM orca_t WHERE k < 40 ORDER BY v, k DESC;
+FETCH 4 FROM c;
+FETCH 4 FROM c;
+COMMIT;
+SET tessera.enable = on;
+-- Sorts the core keeps: by a first key of float8 under a limit, where
+-- the core's bounded heap stays ahead; over UNION ALL's Append; and the
+-- sorts below a merge join, which marks and restores its place in their
+-- rows.
+EXPLAIN (COSTS OFF)
+SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
+SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
+SET tessera.enable = off;
+SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
+SET tessera.enable = on;
+EXPLAIN (COSTS OFF)
+SELECT k FROM orca_t UNION ALL SELECT k::bigint FROM orca_ao ORDER BY 1 LIMIT 5;
+SELECT k FROM orca_t UNION ALL SELECT k::bigint FROM orca_ao ORDER BY 1 LIMIT 5;
+SET tessera.enable = off;
+SELECT k FROM orca_t UNION ALL SELECT k::bigint FROM orca_ao ORDER BY 1 LIMIT 5;
+SET tessera.enable = on;
+SET optimizer_enable_mergejoin = on;
+SET optimizer_enable_hashjoin = off;
+\set q 'SELECT count(*), count(a.k), count(b.k) FROM orca_t a FULL JOIN orca_ao b ON a.v = b.k'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+RESET optimizer_enable_mergejoin;
+RESET optimizer_enable_hashjoin;
+
+-- spec: greengage/Read again under GPORCA
+-- A correlated subquery GPORCA leaves a subplan, read again for each
+-- outer row with that row's value: its grouping, TessAgg, over the
+-- core's limit, sort and hash join; each time the rows of the value.
+\set q 'SELECT t.k, (SELECT sum(s.w) FROM (SELECT a.w FROM orca_ao a JOIN orca_t b ON a.k = b.k WHERE a.v = t.v ORDER BY a.w DESC LIMIT 3) s) AS top FROM orca_t t WHERE t.k < 9'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+
 -- spec: greengage/Forms left to the core
 -- GPORCA's dynamic scan of a partitioned table and its selector of
 -- partitions, the Sequence and Shared Scan of a common table expression
 -- with the grouping below them, a hash join by IS NOT DISTINCT FROM, a
 -- DISTINCT aggregate's grouping and UNION ALL's Append with its
--- branches stay the core's; a grouping above them is Tessera's.
+-- branches stay the core's; a grouping above them is Tessera's, and so
+-- are the sorts below the DISTINCT aggregate's grouping.
 CREATE TABLE orca_part (k int, v int) DISTRIBUTED BY (k)
 	PARTITION BY RANGE (v) (START (0) END (7) EVERY (1));
 INSERT INTO orca_part SELECT g, g % 7 FROM generate_series(1, 1000) g;

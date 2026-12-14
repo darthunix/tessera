@@ -255,8 +255,8 @@ extern Plan *tess_sort_build(const TessSortPlan *plan, List *child_plans,
 /*
  * A sort's description from the keys of a finished plan's node, each the
  * position of a target (from 1) with its operator, collation and order
- * of nulls; the sort's targets the child's, given as targets, by
- * position. False for a key TessSort does not take.
+ * of nulls; each target a column of the child, an OUTER_VAR. False for
+ * another target or a key TessSort does not take.
  */
 extern bool tess_sort_describe(List *targets, int nkeys, const AttrNumber *columns,
 							   const Oid *sortops, const Oid *collations,

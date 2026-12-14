@@ -3,7 +3,6 @@
 #include "access/stratnum.h"
 #include "catalog/pg_opfamily_d.h"
 #include "catalog/pg_type_d.h"
-#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
@@ -427,9 +426,9 @@ tess_sort_build(const TessSortPlan *plan, List *child_plans, CustomPath *path)
 /*
  * A sort's description from the keys of a node of a finished plan, as
  * tess_sort_keys takes path keys: each key the position of a target,
- * ordered by its operator under its collation, nulls first or last. The
- * targets are the child's by position. False for a key neither the sort
- * kernels nor the comparison take.
+ * ordered by its operator under its collation, nulls first or last. Each
+ * target is a column of the child, an OUTER_VAR. False for another
+ * target, or for a key neither the sort kernels nor the comparison take.
  */
 bool
 tess_sort_describe(List *targets, int nkeys, const AttrNumber *columns, const Oid *sortops,
@@ -464,11 +463,14 @@ tess_sort_describe(List *targets, int nkeys, const AttrNumber *columns, const Oi
 	}
 	foreach_node(TargetEntry, entry, targets)
 	{
-		plan->targets = lappend(plan->targets,
-								makeTargetEntry((Expr *) makeVarFromTargetEntry(OUTER_VAR, entry),
-												entry->resno, NULL, false));
-		plan->positions = lappend_int(plan->positions, foreach_current_index(entry));
+		Var		   *var = (Var *) entry->expr;
+
+		if (!IsA(var, Var) || var->varno != OUTER_VAR || var->varlevelsup != 0 ||
+			var->varattno < 1)
+			return false;
+		plan->positions = lappend_int(plan->positions, var->varattno - 1);
 	}
+	plan->targets = copyObject(targets);
 	return true;
 }
 #endif
