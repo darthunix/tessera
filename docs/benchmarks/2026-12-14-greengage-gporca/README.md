@@ -8,8 +8,9 @@ census of the nodes of GPORCA's plans. Until the change, a query with
 both `optimizer` and `tessera.enable` on fails, so no run here has
 GPORCA and Tessera together.
 
-- **Tessera**: `greengage-gporca` at a23c32ab, which changes only the
-  bench tools against `main` at 7e7952da; release, its libraries
+- **Tessera**: `greengage-gporca` at a23c32ab, 2defae0a once the branch
+  moved onto `main`, which changes only the bench tools against `main`
+  at 7e7952da; release, its libraries
   installed into the cluster's tree ([source-tpch.txt](source-tpch.txt),
   with their hashes).
 - **Greengage, cluster and machine**: as in
