@@ -1,6 +1,6 @@
 -- GPORCA calls none of the hooks that add Tessera's paths: on Greengage
--- tessera.enable is off by default, and with optimizer on too a query
--- runs the plan GPORCA made.
+-- tessera.enable is off by default, and with optimizer on too Tessera
+-- puts its nodes into the plan GPORCA finished.
 SELECT boot_val FROM pg_settings WHERE name = 'tessera.enable';
  boot_val 
 ----------
@@ -10,6 +10,10 @@ SELECT boot_val FROM pg_settings WHERE name = 'tessera.enable';
 CREATE TABLE orca_t (k int, v int) DISTRIBUTED BY (k);
 INSERT INTO orca_t SELECT g, g % 7 FROM generate_series(1, 1000) g;
 ANALYZE orca_t;
+CREATE TABLE orca_ao (k int, v int, w numeric)
+	WITH (appendoptimized = true, orientation = column) DISTRIBUTED BY (k);
+INSERT INTO orca_ao SELECT g, g % 7, g / 3.0 FROM generate_series(1, 1000) g;
+ANALYZE orca_ao;
 SET optimizer = on;
 SET tessera.enable = on;
 SELECT 1;
@@ -18,40 +22,141 @@ SELECT 1;
         1
 (1 row)
 
-EXPLAIN (COSTS OFF) SELECT v, count(*) FROM orca_t GROUP BY v;
-                            QUERY PLAN                            
-------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Finalize GroupAggregate
-         Group Key: v
-         ->  Sort
-               Sort Key: v
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: v
-                     ->  Streaming Partial HashAggregate
-                           Group Key: v
-                           ->  Seq Scan on orca_t
- Optimizer: GPORCA
-(11 rows)
-
-SELECT v, count(*) FROM orca_t GROUP BY v ORDER BY v;
- v | count 
----+-------
- 0 |   142
- 1 |   143
- 2 |   143
- 3 |   143
- 4 |   143
- 5 |   143
- 6 |   143
-(7 rows)
-
 -- Queries the core keeps from GPORCA are planned.
 BEGIN;
 DECLARE c PARALLEL RETRIEVE CURSOR FOR SELECT 1;
 ROLLBACK;
 COPY (SELECT 1) TO STDOUT IGNORE EXTERNAL PARTITIONS;
 1
+-- spec: greengage/Both settings on
+-- A grouping by the key of distribution, in one stage on each segment:
+-- TessAgg in GPORCA's plan under its Gather Motion, over the table read
+-- in batches; without Tessera the plan has none of its nodes. GPORCA
+-- sums the rows in two stages, the core's until Tessera takes them,
+-- whose partial stage reads TessAgg's rows.
+\set q 'SELECT k, count(*) AS c, sum(v) AS s FROM orca_t GROUP BY k'
+EXPLAIN (COSTS OFF) :q;
+                    QUERY PLAN                    
+--------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: k
+         ->  Custom Scan (TessHeapScan) on orca_t
+ Optimizer: GPORCA
+(5 rows)
+
+EXPLAIN (COSTS OFF) SELECT count(*), sum(c), sum(s) FROM (:q) r;
+                          QUERY PLAN                          
+--------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Custom Scan (TessAgg)
+                     Group Key: k
+                     ->  Custom Scan (TessHeapScan) on orca_t
+ Optimizer: GPORCA
+(7 rows)
+
+SELECT count(*), sum(c), sum(s) FROM (:q) r;
+ count | sum  | sum  
+-------+------+------
+  1000 | 1000 | 3003
+(1 row)
+
+SET tessera.enable = off;
+EXPLAIN (COSTS OFF) :q;
+                QUERY PLAN                
+------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  HashAggregate
+         Group Key: k
+         ->  Seq Scan on orca_t
+ Optimizer: GPORCA
+(5 rows)
+
+SELECT count(*), sum(c), sum(s) FROM (:q) r;
+ count | sum  | sum  
+-------+------+------
+  1000 | 1000 | 3003
+(1 row)
+
+SET tessera.enable = on;
+-- spec: greengage/A filtered scan under a grouping
+-- A filtered scan of a table append-optimized by column: TessFilter
+-- over TessPack, which reads the blocks of the core's scan, the scan
+-- with no clause; the conditions in their order, the targets' columns
+-- the table's in EXPLAIN.
+\set q 'SELECT k, count(*) AS c, sum(w) AS s, avg(v) AS a FROM orca_ao WHERE v > 2 AND w < 300 GROUP BY k'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: k, (count(*)), (sum(w)), (avg(v))
+   ->  Custom Scan (TessAgg)
+         Output: k, (count(*)), (sum(w)), (avg(v))
+         Group Key: orca_ao.k
+         ->  Custom Scan (TessFilter) on public.orca_ao
+               Output: k, v, w
+               Batch Filter: ((orca_ao.v > 2) AND (orca_ao.w < '300'::numeric))
+               ->  Custom Scan (TessPack)
+                     Output: k, v, w
+                     Rows Kept As: ao_column blocks
+                     ->  Seq Scan on public.orca_ao
+                           Output: k, v, w
+ Optimizer: GPORCA
+(14 rows)
+
+SELECT count(*), sum(c), sum(s), sum(a) FROM (:q) r;
+ count | sum |            sum             |          sum          
+-------+-----+----------------------------+-----------------------
+   513 | 513 | 76929.00000000000000000000 | 2307.0000000000000000
+(1 row)
+
+SET tessera.enable = off;
+SELECT count(*), sum(c), sum(s), sum(a) FROM (:q) r;
+ count | sum |            sum             |          sum          
+-------+-----+----------------------------+-----------------------
+   513 | 513 | 76929.00000000000000000000 | 2307.0000000000000000
+(1 row)
+
+SET tessera.enable = on;
+-- A heap table's filtered scan: TessFilter over TessHeapScan. GPORCA
+-- puts HAVING in a Result above the grouping, which stays the core's,
+-- and computes a key's expression and an argument's in the grouping.
+\set q 'SELECT k + 1 AS j, count(*) AS c, sum(v * 2) AS s FROM orca_t WHERE v > 2 GROUP BY k HAVING sum(v) > 3'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                             QUERY PLAN                              
+---------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: ((k + 1)), (count(*)), (sum((v * 2)))
+   ->  Result
+         Output: (k + 1), (count(*)), (sum((v * 2)))
+         Filter: ((sum(orca_t.v)) > 3)
+         ->  Custom Scan (TessAgg)
+               Output: (count(*)), (sum((v * 2))), (sum(v)), k
+               Group Key: orca_t.k
+               ->  Custom Scan (TessFilter) on public.orca_t
+                     Output: k, v
+                     Batch Filter: (orca_t.v > 2)
+                     ->  Custom Scan (TessHeapScan) on public.orca_t
+                           Output: k, v
+ Optimizer: GPORCA
+(14 rows)
+
+SELECT count(*), sum(j), sum(c), sum(s) FROM (:q) r;
+ count |  sum   | sum | sum  
+-------+--------+-----+------
+   429 | 215787 | 429 | 4290
+(1 row)
+
+SET tessera.enable = off;
+SELECT count(*), sum(j), sum(c), sum(s) FROM (:q) r;
+ count |  sum   | sum | sum  
+-------+--------+-----+------
+   429 | 215787 | 429 | 4290
+(1 row)
+
+SET tessera.enable = on;
 -- spec: greengage/A query GPORCA hands back
 -- An aggregate with FILTER, which GPORCA hands back to the PostgreSQL
 -- planner: Tessera's nodes from its paths, the rows those without them.
@@ -123,3 +228,4 @@ SELECT 1;
 (1 row)
 
 DROP TABLE orca_t;
+DROP TABLE orca_ao;

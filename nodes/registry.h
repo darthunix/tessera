@@ -162,6 +162,26 @@ extern const TessNode tess_agg_node;
 extern const CustomScanMethods tess_agg_scan_methods;
 extern void tess_agg_planner_init(void);
 
+#if TESS_MPP
+/*
+ * GPORCA's finished plan with Tessera's nodes in place of the core's
+ * (gporca.c), through a planner hook.
+ */
+extern void tess_gporca_init(void);
+/*
+ * GPORCA's sequential scan read in batches, the scan changed in place
+ * where it stays under a pack; NULL, the scan untouched, where no node
+ * reads its table.
+ */
+extern Plan *tess_scan_rewrite(SeqScan *scan, List *rtable);
+/*
+ * Whether TessAgg takes GPORCA's grouping, and its plan over the batches
+ * of the Agg's child, whose columns keep their positions.
+ */
+extern bool tess_agg_takes(Agg *agg);
+extern Plan *tess_agg_rewrite(Agg *agg, Plan *child);
+#endif
+
 extern const TessNode tess_hash_join_node;
 /*
  * The flag of a path whose node reads rows only from its children: on a

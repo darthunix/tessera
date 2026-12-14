@@ -78,6 +78,8 @@ Greengage 7's sources and Tessera's, and checked by Codex and Fable on
   its subplans and puts Tessera's nodes in place of the core's. A plan
   of the PostgreSQL planner, a query GPORCA handed back among them,
   already holds Tessera's nodes from its paths and is left as it is.
+  As Tessera's paths do, it takes a statement that only reads: no rows
+  locked, no cursor that scrolls back.
 
 The maintainer chose this way on 2026-12-14: the core's nodes of a
 finished plan translated into Tessera's.
@@ -153,7 +155,13 @@ pass of Tessera's own writes its targets, conditions and expressions as
 core keeps to itself.
 
 The rewrite completes GPORCA's aggregates as the PostgreSQL planner's
-are: their transition type, and the star of `count(*)`. In a grouping
+are: `count(*)` comes with no argument and without its star, which the
+node's checks read; GPORCA sets the transition type itself. On
+PostgreSQL 12 `equal()` compares a column's origin too, which GPORCA
+sets to the table's column in a reference to a child's: the rewrite
+makes the origin the reference, so that two references to one column
+are equal. GPORCA fills no `relkind` in its range table either: the
+rewrite reads a relation's kind from the catalog. In a grouping
 in two stages it pairs each final aggregate with the partial one whose
 column it reads, so that the builder sees one aggregate of the query's
 arguments in both stages, as the callback of the path gives it.
