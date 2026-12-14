@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use postgres::SimpleQueryMessage;
 use postgres::error::SqlState;
 
@@ -24,11 +24,53 @@ pub struct SessionSettings {
     /// On Greengage, statement_mem: the memory of a query on each
     /// segment, which its nodes share.
     pub statement_mem: Option<String>,
+    /// On Greengage, the modes that plan with GPORCA.
+    pub gporca: Gporca,
+}
+
+/// The modes that plan with GPORCA on Greengage, `optimizer = on`; the
+/// others plan with PostgreSQL's planner.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Gporca {
+    pub off: bool,
+    pub on: bool,
+}
+
+impl Gporca {
+    /// `off`, `on` or both, separated by commas.
+    pub fn parse(text: &str) -> Result<Gporca> {
+        let mut gporca = Gporca::default();
+        for mode in text.split(',').map(str::trim) {
+            match mode {
+                "off" => gporca.off = true,
+                "on" => gporca.on = true,
+                _ => bail!("mode {mode:?}: the modes are on and off"),
+            }
+        }
+        Ok(gporca)
+    }
+
+    /// Whether the mode plans with GPORCA.
+    pub fn plans(&self, tessera: bool) -> bool {
+        if tessera { self.on } else { self.off }
+    }
+
+    /// As run.json keeps it: `on,off`, `on`, `off`, or empty for none.
+    pub fn name(&self) -> String {
+        let mut names = Vec::new();
+        if self.on {
+            names.push("on");
+        }
+        if self.off {
+            names.push("off");
+        }
+        names.join(",")
+    }
 }
 
 impl SessionSettings {
     /// The statements that set a connection up for a mode. On Greengage
-    /// both modes plan with PostgreSQL's planner, which Tessera needs, not
+    /// a mode plans with PostgreSQL's planner unless it is among those of
     /// GPORCA; a query has statement_mem under a resource group too; and
     /// the segments' processes of a connection stay while it waits for
     /// its turn, as they do within a statement.
@@ -45,9 +87,10 @@ impl SessionSettings {
         );
         if let Some(memory) = &self.statement_mem {
             text += &format!(
-                "; SET optimizer = off; SET statement_mem = '{memory}'; \
+                "; SET optimizer = {}; SET statement_mem = '{memory}'; \
                  SET gp_resgroup_memory_query_fixed_mem = '{memory}'; \
                  SET gp_vmem_idle_resource_timeout = 0",
+                on(self.gporca.plans(tessera)),
                 memory = memory.replace('\'', "''")
             );
         }
@@ -186,6 +229,7 @@ mod tests {
             jit: false,
             timeout: Duration::from_secs(30),
             statement_mem: None,
+            gporca: Gporca::default(),
         };
         assert_eq!(
             settings.statements(true),
@@ -202,5 +246,18 @@ mod tests {
             "SET statement_timeout = 30000; SET optimizer = off; SET statement_mem = '1GB'; \
              SET gp_resgroup_memory_query_fixed_mem = '1GB'; SET gp_vmem_idle_resource_timeout = 0"
         ));
+        settings.gporca = Gporca::parse("off").unwrap();
+        assert!(settings.statements(false).contains("SET optimizer = on;"));
+        assert!(settings.statements(true).contains("SET optimizer = off;"));
+    }
+
+    #[test]
+    fn gporca_takes_the_modes() {
+        assert_eq!(Gporca::parse("on,off").unwrap().name(), "on,off");
+        assert_eq!(Gporca::parse("off").unwrap().name(), "off");
+        let on = Gporca::parse("on").unwrap();
+        assert!(on.plans(true) && !on.plans(false));
+        assert!(Gporca::parse("duckdb").is_err());
+        assert_eq!(Gporca::default().name(), "");
     }
 }

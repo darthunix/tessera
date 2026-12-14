@@ -89,6 +89,7 @@ make tpch TPCH_FLAGS="--queries core --pairs 5"
 | `--attach PORT` | | work on the server that runs on this port (see "A server that runs already") |
 | `--storage heap\|ao-row\|ao-column` | ao-column on Greengage, else heap | how the tables keep their rows; the append-optimized ones on Greengage only |
 | `--statement-mem SIZE` | 1GB | on Greengage, `statement_mem` in both modes |
+| `--gporca off\|on\|on,off` | none | on Greengage, the modes that plan with GPORCA |
 | `--keep-running` | | leave the server running at the end |
 | `--update-golden` | | write the plans into the golden file instead of comparing them |
 
@@ -223,9 +224,12 @@ operating system's user and must be a superuser.
 **Greengage.** The tool knows a coordinator of Greengage by its
 `version()`, and then:
 
-- both modes plan with PostgreSQL's planner, `optimizer = off`, which
-  Tessera needs: the comparison is of the execution, not of GPORCA's
-  plans;
+- both modes plan with PostgreSQL's planner, `optimizer = off`, unless
+  `--gporca` names a mode that plans with GPORCA, `optimizer = on`.
+  With `--gporca off` the pairs time Tessera on with PostgreSQL's
+  planner against GPORCA alone; with `--gporca on,off`, Tessera on
+  against off, both under GPORCA. A run with GPORCA has no golden file
+  of the plans;
 - a query has `--statement-mem` on each segment, 1 GB by default, as
   `gp_resgroup_memory_query_fixed_mem` too, so that a resource group
   gives it no other; the tool warns when resource queues with the memory
@@ -264,6 +268,7 @@ operating system's user and must be a superuser.
 source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree
 cargo tpch check --attach 7400 --storage ao-row
 cargo tpch run --attach 7400
+cargo tpch run --attach 7400 --gporca off
 ```
 
 ## Other settings

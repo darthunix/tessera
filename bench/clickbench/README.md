@@ -121,8 +121,10 @@ On a coordinator of Greengage, which the tool knows by its `version()`,
 the table is `tbl.hits`, append-optimized by column unless `--storage`
 says otherwise, spread over the segments at random, with no index: the
 tool reads no file through the wrapper there. Both modes plan with
-PostgreSQL's planner, `optimizer = off`; a query has `--statement-mem`
-on each segment, 1 GB by default, as
+PostgreSQL's planner, `optimizer = off`, but those `--gporca` names,
+`off`, `on` or both, which plan with GPORCA, `optimizer = on`:
+`run --mode off --gporca off` times GPORCA alone. A query has
+`--statement-mem` on each segment, 1 GB by default, as
 `gp_resgroup_memory_query_fixed_mem` too;
 `gp_vmem_idle_resource_timeout = 0`; `--workers` must be 0; there is no
 mode `duckdb`. The tool warns when `autovacuum` is on, and on macOS when
@@ -134,6 +136,7 @@ source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree
 cargo clickbench setup --attach 7400 --files /data/clickbench
 cargo clickbench check --attach 7400 --files /data/clickbench
 cargo clickbench run --attach 7400 --mode on --files /data/clickbench
+cargo clickbench run --attach 7400 --mode off --gporca off --files /data/clickbench
 ```
 
 ## The check

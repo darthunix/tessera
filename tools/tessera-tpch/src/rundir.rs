@@ -58,6 +58,10 @@ pub struct Meta {
     /// How the tables keep their rows: `heap`, `ao-row` or `ao-column`.
     #[serde(default = "heap")]
     pub storage: String,
+    /// On Greengage, the modes that planned with GPORCA, `on,off`, `on`
+    /// or `off`; empty when both planned with PostgreSQL's planner.
+    #[serde(default)]
+    pub gporca: String,
 }
 
 fn heap() -> String {
@@ -88,6 +92,7 @@ impl Meta {
             segments: 0,
             statement_mem: String::new(),
             storage: "heap".into(),
+            gporca: String::new(),
         }
     }
 }
@@ -105,6 +110,9 @@ impl Meta {
         }
         if self.greengage {
             let _ = write!(text, ", statement_mem {}", self.statement_mem);
+        }
+        if !self.gporca.is_empty() {
+            let _ = write!(text, ", GPORCA in {}", self.gporca);
         }
         text
     }
@@ -177,8 +185,14 @@ pub fn source(root: &Path, cluster: &Cluster, meta: &Meta, sizes: &[(String, i64
     if meta.greengage {
         let _ = writeln!(
             text,
-            "greengage {} segments\nstatement_mem {}",
-            meta.segments, meta.statement_mem
+            "greengage {} segments\nstatement_mem {}\ngporca {}",
+            meta.segments,
+            meta.statement_mem,
+            if meta.gporca.is_empty() {
+                "none"
+            } else {
+                &meta.gporca
+            }
         );
     }
     let _ = writeln!(text, "storage {}", meta.storage);

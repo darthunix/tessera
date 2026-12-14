@@ -28,6 +28,7 @@ use config::{Scale, ServerSettings};
 use load::{Schema, Storage};
 use queries::Selection;
 use rundir::{Meta, RunDir};
+use session::Gporca;
 use session::{Outcome, Session, SessionSettings};
 
 #[derive(Debug, Parser)]
@@ -155,6 +156,12 @@ struct QueryArgs {
     /// segment [default: 1GB].
     #[arg(long, value_name = "SIZE")]
     statement_mem: Option<String>,
+    /// On Greengage, the modes that plan with GPORCA (optimizer = on): off,
+    /// on, or on,off. With off alone, Tessera on with PostgreSQL's planner
+    /// is timed against GPORCA alone [default: none, both modes plan with
+    /// PostgreSQL's planner].
+    #[arg(long, value_name = "MODES", value_parser = Gporca::parse)]
+    gporca: Option<Gporca>,
 }
 
 impl QueryArgs {
@@ -170,6 +177,9 @@ impl QueryArgs {
         if !greengage && self.statement_mem.is_some() {
             bail!("--statement-mem is a setting of Greengage");
         }
+        if !greengage && self.gporca.is_some() {
+            bail!("--gporca is a setting of Greengage");
+        }
         Ok(SessionSettings {
             workers: self.workers,
             work_mem: self.work_mem.clone(),
@@ -177,6 +187,7 @@ impl QueryArgs {
             timeout: Duration::from_secs(self.timeout(scale)),
             statement_mem: greengage
                 .then(|| self.statement_mem.clone().unwrap_or_else(|| "1GB".into())),
+            gporca: self.gporca.unwrap_or_default(),
         })
     }
 }
@@ -377,6 +388,7 @@ fn open_run(
         greengage: up.cluster.greengage,
         segments: up.cluster.segments,
         statement_mem: settings.statement_mem.clone().unwrap_or_default(),
+        gporca: settings.gporca.name(),
         storage: up.storage.name().into(),
     };
     dir.write(
@@ -793,6 +805,13 @@ mod tests {
         assert_eq!(settings.workers, 2);
         assert_eq!(settings.statement_mem, None);
         assert!(args.queries.session(&args.cluster.sf, true).is_err());
+        let orca = QueryArgs {
+            workers: 0,
+            gporca: Some(Gporca::parse("off").unwrap()),
+            ..args.queries.clone()
+        };
+        assert!(orca.session(&args.cluster.sf, true).unwrap().gporca.off);
+        assert!(orca.session(&args.cluster.sf, false).is_err());
         assert_eq!(settings.work_mem, "4MB");
         assert!(!settings.jit);
         assert_eq!(settings.timeout, Duration::from_secs(300));
