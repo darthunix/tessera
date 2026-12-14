@@ -94,7 +94,12 @@ largest_id(Plan *plan)
 		return -1;
 	largest = plan->plan_node_id;
 	foreach(cell, child_places(plan))
-		largest = Max(largest, largest_id(*(Plan **) lfirst(cell)));
+	{
+		/* Out of Max, which would walk the child twice. */
+		int			child = largest_id(*(Plan **) lfirst(cell));
+
+		largest = Max(largest, child);
+	}
 	return largest;
 }
 
@@ -630,7 +635,11 @@ gporca_planner(Query *parse, int cursorOptions, ParamListInfo boundParams)
 
 		rewrite.next_id = largest_id(stmt->planTree) + 1;
 		foreach(cell, stmt->subplans)
-			rewrite.next_id = Max(rewrite.next_id, largest_id(lfirst(cell)) + 1);
+		{
+			int			next = largest_id(lfirst(cell)) + 1;
+
+			rewrite.next_id = Max(rewrite.next_id, next);
+		}
 		stmt->planTree = walk(&rewrite, stmt->planTree, READ_ORDERED | slice_place(&rewrite, 0));
 		foreach(cell, stmt->subplans)
 		{
