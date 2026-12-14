@@ -57,10 +57,12 @@ and `TessPack` above a Motion, which would no longer repack its rows.
 Not the core's choice of where rows go.
 
 ### Parquet on Greengage
-The Parquet wrapper built for the family: its build in the
-`Makefile`, its calls of the core through `compat.h`, and where a
-foreign table's files live, on every segment or on the coordinator.
-Not the nodes.
+A list of Parquet files shared by the segments, one replacement of a
+set of files, or the Parquet module on another core of the family: the
+wrapper's options and the tokens of a path, its paths, scan and
+sampling, the copy's hook and its node on each segment, the calls of
+the core through `compat.h` and the runtime's resource owners, and the
+build in the `Makefile` and `rust.mk`. Not the nodes, and no Motion.
 
 ### Counters of the segments
 Tessera's counters of a node on the segments, sent to the coordinator

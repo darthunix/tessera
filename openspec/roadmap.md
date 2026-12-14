@@ -220,9 +220,11 @@ is wanted; several wait for a measured case.
   in `min` and `max` of a string and in joins by a string
 - `datum-fallback-native-forms`: Datum fallback for date, timestamp and
   text representations
-- `greengage-gporca`, `greengage-parquet`, `greengage-segment-counters`,
+- `greengage-gporca`, `greengage-segment-counters`,
   `greengage-index-paths`, `greengage-cluster-shapes`: what the change
   `greengage-port` left undone
+- `greengage-parquet-shared-files`, `greengage-parquet-set-switch`: what
+  the change greengage-parquet left undone
 - `greengage-core-forms`: what the change greengage-core-shapes left to
   the core
 - `string-bytes-boundary`: the rule of a key's bytes, which a core
@@ -3278,21 +3280,46 @@ GPORCA's plans on Greengage. Left by the change `greengage-port`.
 - **Capabilities:** greengage
 - **Size:** an OpenSpec change.
 
-### greengage-parquet
+### greengage-parquet-shared-files
 
-The Parquet wrapper on Greengage. Left by the change `greengage-port`.
+One list of Parquet files read by all the segments of Greengage. Left
+by the change greengage-parquet.
 
-- **What:** Build `tessera_parquet` against PostgreSQL 12's interfaces
-  and run its suites on a cluster, each segment reading its own files
-  or one reading for all.
-- **Why:** The wrapper is not built on Greengage: the `Makefile` leaves
-  it out.
-- **Known:** The maintainer put it after the benchmarks on 2026-12-08.
-  Where the files of a foreign table live on a cluster, on every
-  segment or on the coordinator, decides the plan.
+- **What:** A foreign table whose files are not a segment's own, such
+  as a directory of files on shared storage, read in parallel by the
+  segments, each file by one of them.
+- **Why:** On Greengage a table of the wrapper is read on the
+  coordinator, by one process, or on every segment, each item naming
+  one file of each segment. Files that no segment owns are read by the
+  coordinator alone.
+- **Known:** Each segment cannot expand the patterns by itself: a file
+  added meanwhile could be read twice or never. The list must be made
+  once on the coordinator and shipped with the plan, and each file
+  given whole to one segment, which the wrapper's design refuses for
+  its parallel scan on PostgreSQL. The table's locus would be that of a
+  table spread at random.
 - **Depends on:** nothing.
 - **Capabilities:** greengage, parquet-fdw
 - **Size:** an OpenSpec change.
+
+### greengage-parquet-set-switch
+
+One replacement of the whole set of files a `COPY` writes on the
+segments. Left by the change greengage-parquet.
+
+- **What:** `COPY ... (FORMAT parquet, on_segment)` that leaves either
+  every segment's new file or every old one.
+- **Why:** Each segment renames its own file when it ends, so a segment
+  that fails after another renamed its file leaves a new file beside an
+  old one, and a table over the set reads both. `docs/greengage.md`
+  shows the way round: a copy to a new directory, then `ALTER FOREIGN
+  TABLE ... OPTIONS (SET files ...)`.
+- **Known:** A rename of the set once every segment wrote needs a
+  second dispatch, temporary names without the process's number, and
+  the cleanup of a failed copy's files across processes.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, parquet-copy
+- **Size:** medium.
 
 ### greengage-segment-counters
 
@@ -5488,6 +5515,23 @@ becomes an entry, joins one, or is dropped.
   Suggested: report it to Greengage; Tessera could leave to the core a
   `FILTER` that reads more than the argument's equality shows, such as
   a numeric's scale or a text under another collation.
+- **Greengage's `COPY (query) ... ON SEGMENT` in utility mode** (the
+  change greengage-parquet, 2026-12-13). On the demo cluster built from
+  7.x at 912e4628570, a session of the coordinator with
+  `gp_role=utility` that runs `COPY (SELECT 1 AS one) TO
+  '/dir/u_<SEGID>.csv' (FORMAT csv, on_segment)` dies by SIGSEGV in
+  `copy_dest_receive`, a PANIC that restarts the cluster. The same copy
+  with `FORMAT parquet` writes `u_-1.parquet`, as
+  `test/greengage/input/parquet.source` shows. Suggested: confirm it on
+  the commit CI builds and report it to Greengage.
+- **Greengage's `COPY` of a change on every segment** (the change
+  greengage-parquet, 2026-12-13). On the same cluster, with `optimizer`
+  off, `COPY (DELETE FROM src WHERE id = 8 RETURNING id) TO
+  '/dir/del_<SEGID>.csv' (FORMAT csv, on_segment)` over a distributed
+  table crashes the coordinator's backend, and the cluster restarts.
+  The module refuses such a copy with `FORMAT parquet`, `0A000`.
+  Suggested: confirm it on the commit CI builds and report it to
+  Greengage.
 
 ## Decided against
 

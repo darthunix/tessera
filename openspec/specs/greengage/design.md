@@ -174,12 +174,31 @@ names Greengage; comments do, where they explain what the family does. A
 later fork of the family, or Greengage on a newer PostgreSQL, needs its
 properties written in `compat.h` and little else.
 
-On the family the top `Makefile` builds the three modules and the
-runtime library alone. The Parquet wrapper is not ported, and
-PostgreSQL's suites need a temporary instance, which a cluster is not.
-The gather nodes of PostgreSQL's parallel query are not built: Greengage
+On the family the top `Makefile` builds the three modules, the Parquet
+module and the runtime library. It runs the family's suites alone:
+PostgreSQL's need a temporary instance, which a cluster is not. The
+gather nodes of PostgreSQL's parallel query are not built: Greengage
 runs no parallel workers. `nodes/mpp_stubs.c` gives the planner their
 entry points, which add nothing.
+
+Most shims give a later name to what PostgreSQL 12 already has. A few
+need more:
+
+- **Resource owners.** From PostgreSQL 17 the Parquet module has the
+  resource owner remember each temporary file of a copy, and an error
+  releases the owner, which removes the file. Before 17 the runtime
+  gives the same calls (`runtime/resowner.c`): a list of the module's
+  resources and one callback of resource release, which the core calls
+  with each owner it releases as the current one. The module's code
+  stays that of 17.
+- **The hook of utility statements.** Before 14 it takes no
+  `read_only_tree`, and before 13 a buffer for the command's tag in
+  place of its completion: the Parquet module copies the statement
+  always there, and writes the tag.
+- **Widths of integers.** On macOS PostgreSQL 12 declares `uint64`
+  `unsigned long`, where the Rust headers declare `uint64_t`, `unsigned
+  long long`. The Parquet module declares its 64-bit integers as the
+  Rust headers do; the values of Tessera's own C API keep its `uint64`.
 
 Refused:
 
@@ -205,6 +224,13 @@ A build of the wrong order would read every length wrong. At load,
 `tessera_kernels` makes a header with the core's own macro and checks
 which order it has. On a mismatch the load fails with an error that
 names the setting to change; the spec gives its SQLSTATE.
+
+The reader of Parquet files, `tessera-parquet`, writes the header of
+each text value it gives the module. It has a feature of the same name,
+which turns on the kernels' one, and writes the headers itself in the
+core's order: it links the kernels for the pattern of `LIKE` alone, as
+the contract of `parquet-fdw` asks. `rust.mk` builds it beside the
+kernels, with their features.
 
 Refused: converting headers at the boundary, which copies every value;
 and choosing the order at run time, a branch in the walk of each value.
@@ -535,6 +561,133 @@ of a node read zero on the segments: `ExplainCustomScan` runs on the
 coordinator, whose copy of the node did not run. The counters of nodes
 on the coordinator are right.
 
+## Parquet files on the segments
+
+The module `tessera_parquet` reads Parquet files through its foreign
+data wrapper and writes them by `COPY ... (FORMAT parquet)`; the
+capabilities `parquet-fdw` and `parquet-copy` describe both. On a
+cluster the files can also live where the rows do, each segment reading
+and writing its own. Greengage has a convention for that, which the
+module keeps as it is: the core's `COPY ... ON SEGMENT`, and its
+`file_fdw` for a table whose option `mpp_execute` is `all segments`,
+name a segment's file by the tokens `<SEGID>` and `<SEG_DATA_DIR>`. One
+path then serves the core's copy, `file_fdw`, the module's copy and its
+wrapper. The spec gives the rules of a path.
+
+**Where a table is read.** The core strips `mpp_execute` before a
+wrapper's validator sees it, keeps the placement with the table, and
+gives the wrapper's path its **locus**, the spread of its rows over the
+segments, by it. The wrapper reads the placement from the table, as
+`file_fdw` does. With `coordinator`, the default, it does what it does
+on PostgreSQL. With `all segments` the path has the locus of every
+segment, and the source's path, a copy of the wrapper's, keeps it.
+`any` is refused: its locus lets every segment read the whole table, so
+a join would read each file's rows once a segment. The rows of such a
+scan are built in a slot of heap tuples, as `file_fdw`'s are, so the
+core refuses to give them a system column such as `gp_segment_id` with
+Tessera off, as it refuses it for `file_fdw`.
+
+**The tokens of a path.** On a table of every segment each item of
+`files` names one file of each segment. A segment replaces `<SEGID>` by
+its number, then puts its data directory in place of a leading
+`<SEG_DATA_DIR>`, so that the directory's characters stay as they are.
+It expands no pattern: an item is a fixed text around the segment's
+number, so two segments' paths of it differ.
+
+```
+item        /data/t_<SEGID>.parquet    <SEG_DATA_DIR>/t_<SEGID>.parquet
+segment 1   /data/t_1.parquet          <its data directory>/t_1.parquet
+segment 11  /data/t_11.parquet         <its data directory>/t_11.parquet
+```
+
+**Planning without the files.** The coordinator opens no file of such
+a table: it knows neither the segments' data directories nor their
+files. Its rows are those `ANALYZE` stored, which hands the sampling to
+the core's `gp_acquire_sample_rows_func`, so that each segment samples
+its own files; before the first `ANALYZE` they are the core's guess of
+a table it cannot see. The paths take a segment's share of the rows
+and costs, as the core's scans of its tables do. Each segment's scan
+finds its files when it begins.
+
+A scan begins only where its table is read: a table of every segment
+on a segment, a table of the coordinator on the coordinator. The core
+can place a scan elsewhere, as its plan of a copy on every segment
+runs the whole query there; such a scan raises an error rather than
+read the coordinator's files on every segment, or on none. A segment
+past the server's `num_segments` reads no file. A backend in utility
+mode reads the files of its own number, `-1` on the coordinator, as
+the core's `COPY` there names its file.
+
+**`COPY` on every segment.** With the option `on_segment` the module's
+hook of utility statements checks the rights and the path on the
+coordinator, then plans the query as the core plans its own `COPY ...
+ON SEGMENT`: it marks the query as a copy's, so the planner runs the
+top slice on every segment, with no Motion to the coordinator. On top
+of the finished plan it puts the module's node `TessParquetWrite`. On
+each segment the node replaces the tokens, writes its input's rows
+through the writer of the serial copy into a temporary file, and
+renames it over the target when its input ends. Each segment's file
+holds the rows the core's would: the core's planner places every row.
+
+```
+coordinator                      each segment
+-----------                      ------------
+COPY ... (FORMAT parquet,        TessParquetWrite      top slice
+          on_segment)              └ the core's plan,
+  check rights, <SEGID>              its Motions as they are
+  plan as the core's copy
+  put the node on top     ───►   write t_<n>.parquet.tmp,
+  sum the counts          ◄───   rename, count the rows
+```
+
+The coordinator sums the counts the segments' replies name. A segment
+runs the plan in a portal whose tag is `MPPEXEC SELECT`, and its reply
+names a count only when the tag is `SELECT`: the core's own copy gets
+its counts by another run of the portal, which also puts the core's
+receiver of a copy in place. So the node, once it has written its file,
+sets the tag of the segment's active portal to `SELECT`. It does so
+only in a segment's process, and only to the portal that runs its own
+plan: a function that copies on a segment runs its plan in no portal of
+its own.
+
+A query that changes rows, or whose `WITH` query does, is refused: the
+core gathers the rows of a change to the coordinator, which would write
+one file numbered `-1`. The rights to write files are PostgreSQL's
+rule, which a member of the role `pg_write_server_files` without its
+privileges does not pass, where Greengage's own `COPY` lets any member
+write. Each file is replaced whole, but the set is not: a segment that
+fails after another renamed its file leaves a new file beside an old
+one. [docs/greengage.md](../../../docs/greengage.md) shows the switch
+to a new set at once, through a new directory.
+
+Refused:
+
+- **Splitting one shared list of files among the segments.** Each
+  segment would expand the patterns alone, so a file added meanwhile
+  could be read twice or never. It needs one list made on the
+  coordinator and shipped with the plan.
+- **Patterns on the segments, kept apart by a rule around
+  `<SEGID>`**, such as neither a pattern nor a digit right after it.
+  Such a rule is easy to get wrong: through `\`, `t_<SEGID>\1*` would
+  let segments 1 and 11 both match `t_111`.
+- **Tokens of the module's own**, which would split one path into two
+  dialects; and **a missing file read as a segment of no rows**, which
+  would show a lost disk as fewer rows.
+- **Asking the segments for their files' footers at every planning**:
+  exact rows at the cost of a dispatch in every plan.
+- **The node under the top `Gather Motion`, its counts sent up through
+  it.** It would change the Motion's target list, which the rule "No
+  Motion of Tessera's own" forbids, and write differently from the core
+  where the core gathers the rows to one segment.
+- **The core's receiver of a copy beside the node**, to get the counts
+  by the core's run of the portal: it opens and empties the target on
+  each segment before the node writes. **A plan marked as holding a
+  modifying `WITH` query**, which gets that run too, makes a
+  transaction that only reads refuse the copy.
+- **Renaming the set once every segment wrote**, by a second dispatch:
+  it needs names without the process's number and cleanup across
+  processes.
+
 ## How the code is checked
 
 - `test/greengage` holds the suites. They run on a cluster through
@@ -565,7 +718,6 @@ on the coordinator are right.
   layer that carries rows between slices, which Tessera does not own.
 - **Parallel workers.** Greengage has none; the parallelism is the
   segments'.
-- **Parquet.** The wrapper is not ported to PostgreSQL 12.
 - **Index paths.** The heap scan's modes by index and by bitmap are
   built on PostgreSQL 18's interfaces, and the join's lookups by index
   do not check where the index's rows are.
@@ -613,6 +765,15 @@ on the coordinator are right.
 - `runtime/input.c`: the end kept until a rescan.
 - `runtime/expr.c`: the family's expressions that differ by row.
 - `runtime/spill.c`: the workfiles.
+- `runtime/resowner.c`: resource owners before PostgreSQL 17.
+- `crates/tessera-parquet/src/values.rs`: the headers of the reader's
+  text values.
+- `parquet/options.c`, `parquet/files.c`: the placement of a table,
+  the rules of a path and its tokens.
+- `parquet/fdw.c`, `parquet/scan.c`, `parquet/analyze.c`: the paths,
+  the scan where its table is read, the sampling on the segments.
+- `parquet/copy.c`, `parquet/write_node.c`: the copy on every segment
+  and its node.
 
 ## Tests
 
@@ -627,6 +788,8 @@ on the coordinator are right.
 - `test/greengage/sql/rescan.sql`: nodes read again.
 - `test/greengage/sql/memory.sql`: the workfiles.
 - `test/greengage/sql/regexp.sql`: the kernels on the segments.
+- `test/greengage/input/parquet.source`: Parquet files on the
+  coordinator and on every segment.
 - `test/greengage/sql/include/helpers.sql`: the comparisons on and off.
 - `.github/scripts/test-check-greengage.sh`: the cases of the check of
   the contract.
