@@ -55,8 +55,14 @@ typedef struct Rewrite
 #define READ_LIMITED 0x4
 /* On the segments: in a slice whose gang reads their databases. */
 #define ON_SEGMENTS 0x8
+/*
+ * Read again: on a nested loop's inner side or in a subplan, with no
+ * Motion between, whose child begins another slice.
+ */
+#define READ_AGAIN 0x10
 
 static Plan *walk(Rewrite *rewrite, Plan *plan, uint32 reads);
+static bool holds(Plan *plan, NodeTag kind);
 static uint32 slice_place(Rewrite *rewrite, int index);
 
 /* The places of a node's children in the plan, for the walks. */
@@ -335,7 +341,7 @@ batch_input(Rewrite *rewrite, Plan *plan, uint32 reads)
 		finish(rewrite, batch, plan);
 		return batch;
 	}
-	plan = walk(rewrite, plan, reads & ON_SEGMENTS);
+	plan = walk(rewrite, plan, reads & (ON_SEGMENTS | READ_AGAIN));
 	if (tess_plan_node(plan) != NULL)
 		return plan;
 	foreach_node(TargetEntry, entry, plan->targetlist)
@@ -469,8 +475,9 @@ stages(Rewrite *rewrite, Agg *upper, uint32 reads)
 /*
  * A grouping as TessAgg nodes, in one stage or in two: a sorted one, over
  * its Sort, as a grouping over the Sort's input, with a TessSort over it
- * by the Sort's keys where the node above reads its rows in order. NULL
- * where TessAgg does not take it.
+ * by the Sort's keys where the node above reads its rows in order, or
+ * reads them again over a Motion below, which the Sort's rows spared a
+ * second read. NULL where TessAgg or TessSort does not take it.
  */
 static Plan *
 grouping(Rewrite *rewrite, Agg *agg, uint32 reads)
@@ -482,8 +489,12 @@ grouping(Rewrite *rewrite, Agg *agg, uint32 reads)
 
 	if (agg->aggstrategy == AGG_SORTED)
 	{
-		if ((reads & READ_ORDERED) && IsA(agg->plan.lefttree, Sort) &&
-			!group_order(agg, (Sort *) agg->plan.lefttree, &order, &sorted))
+		bool		again = (reads & READ_AGAIN) && IsA(agg->plan.lefttree, Sort) &&
+			holds(agg->plan.lefttree, T_Motion);
+
+		if (((reads & READ_ORDERED) || again) && IsA(agg->plan.lefttree, Sort) &&
+			(!group_order(agg, (Sort *) agg->plan.lefttree, &order, &sorted) ||
+			 (again && !sorted)))
 			return NULL;
 		agg = unsorted(agg);
 		if (agg == NULL)
@@ -570,7 +581,7 @@ limiting(Rewrite *rewrite, Limit *limit, uint32 reads)
 
 	limit->plan.lefttree = walk(rewrite, limit->plan.lefttree,
 								READ_ORDERED | (limit->limitCount != NULL ? READ_LIMITED : 0) |
-								(reads & ON_SEGMENTS));
+								(reads & (ON_SEGMENTS | READ_AGAIN)));
 	if (!(reads & ON_SEGMENTS) || limit->plan.initPlan != NIL ||
 		tess_plan_node(limit->plan.lefttree) != &tess_sort_node || !in_order(&limit->plan))
 		return &limit->plan;
@@ -582,19 +593,22 @@ limiting(Rewrite *rewrite, Limit *limit, uint32 reads)
 	return built;
 }
 
-/* Whether a node or one below it selects partitions for a scan elsewhere. */
+/*
+ * Whether a node or one below it is of a kind: a selector of partitions
+ * for a scan elsewhere, a Motion from another slice.
+ */
 static bool
-holds_selector(Plan *plan)
+holds(Plan *plan, NodeTag kind)
 {
 	ListCell   *cell;
 
 	if (plan == NULL)
 		return false;
-	if (IsA(plan, PartitionSelector))
+	if (nodeTag(plan) == kind)
 		return true;
 	foreach(cell, child_places(plan))
 	{
-		if (holds_selector(*(Plan **) lfirst(cell)))
+		if (holds(*(Plan **) lfirst(cell), kind))
 			return true;
 	}
 	return false;
@@ -620,6 +634,19 @@ never_null(Rewrite *rewrite, Plan *plan, AttrNumber column)
 		var = (Var *) ((RelabelType *) var)->arg;
 	if (!IsA(var, Var) || var->varlevelsup != 0)
 		return false;
+	/* An index-only scan's column: the table's column its index returns. */
+	if (var->varno == INDEX_VAR)
+	{
+		List	   *index = IsA(plan, IndexOnlyScan) ? ((IndexOnlyScan *) plan)->indextlist :
+			IsA(plan, DynamicIndexOnlyScan) ?
+			((DynamicIndexOnlyScan *) plan)->indexscan.indextlist : NIL;
+
+		if (var->varattno < 1 || var->varattno > list_length(index))
+			return false;
+		var = (Var *) list_nth_node(TargetEntry, index, var->varattno - 1)->expr;
+		if (!IsA(var, Var) || var->varlevelsup != 0 || IS_SPECIAL_VARNO(var->varno))
+			return false;
+	}
 	if (var->varno == OUTER_VAR || var->varno == INNER_VAR)
 	{
 		switch (nodeTag(plan))
@@ -682,7 +709,7 @@ joining(Rewrite *rewrite, HashJoin *join, uint32 reads)
 
 	if (join->join.plan.initPlan != NIL || outer == NULL || hash == NULL ||
 		!IsA(hash, Hash) || hash->lefttree == NULL || hash->initPlan != NIL ||
-		kept(outer) || kept(hash->lefttree) || !in_order(hash) || holds_selector(hash))
+		kept(outer) || kept(hash->lefttree) || !in_order(hash) || holds(hash, T_PartitionSelector))
 		return NULL;
 	/* NOT IN's one clause, an equality of a column of each side. */
 	if (join->join.jointype == JOIN_LASJ_NOTIN && list_length(join->hashclauses) == 1 &&
@@ -690,8 +717,11 @@ joining(Rewrite *rewrite, HashJoin *join, uint32 reads)
 		list_length(linitial_node(OpExpr, join->hashclauses)->args) == 2)
 	{
 		keys_never_null = true;
-		foreach_ptr(Expr, arg, linitial_node(OpExpr, join->hashclauses)->args)
+		foreach_ptr(Expr, key, linitial_node(OpExpr, join->hashclauses)->args)
 		{
+			/* A widened integer is NULL only where the integer is. */
+			Expr	   *arg = (Expr *) tess_join_unwidened((Node *) key);
+
 			while (IsA(arg, RelabelType))
 				arg = ((RelabelType *) arg)->arg;
 			if (!IsA(arg, Var) || (((Var *) arg)->varno != OUTER_VAR &&
@@ -750,12 +780,13 @@ walk(Rewrite *rewrite, Plan *plan, uint32 reads)
 		(IsA(plan, Result) || (IsA(plan, Motion) && ((Motion *) plan)->sendSorted) ?
 		 reads & READ_LIMITED : 0) |
 		(IsA(plan, Motion) ? slice_place(rewrite, ((Motion *) plan)->motionID) :
-		 reads & ON_SEGMENTS);
+		 reads & (ON_SEGMENTS | READ_AGAIN));
 	foreach(cell, child_places(plan))
 	{
 		Plan	  **place = (Plan **) lfirst(cell);
 
-		*place = walk(rewrite, *place, below);
+		*place = walk(rewrite, *place, below |
+					  (IsA(plan, NestLoop) && place == &plan->righttree ? READ_AGAIN : 0));
 	}
 	return plan;
 }
@@ -790,7 +821,7 @@ gporca_planner(Query *parse, int cursorOptions, ParamListInfo boundParams)
 		foreach(cell, stmt->subplans)
 		{
 			lfirst(cell) = walk(&rewrite, lfirst(cell),
-								READ_ORDERED |
+								READ_ORDERED | READ_AGAIN |
 								slice_place(&rewrite, stmt->subplan_sliceIds != NULL ?
 											stmt->subplan_sliceIds[index] : -1));
 			index++;

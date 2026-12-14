@@ -199,6 +199,8 @@ extern Plan *tess_agg_rewrite_stage(Agg *upper, Agg *lower, List *inputs, bool f
  */
 extern bool tess_join_takes(HashJoin *join, bool never_null);
 extern Plan *tess_join_rewrite(HashJoin *join, bool never_null, Plan *outer, Plan *inner);
+/* A key's integer GPORCA widened to compare it with another type's; else the key. */
+extern Node *tess_join_unwidened(Node *node);
 #endif
 
 extern const TessNode tess_hash_join_node;
