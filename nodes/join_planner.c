@@ -3235,8 +3235,8 @@ core_side(Node *node)
  * different types: the integer, whose key the table keeps as the wider
  * type's of the same value.
  */
-static Node *
-unwidened(Node *node)
+Node *
+tess_join_unwidened(Node *node)
 {
 	FuncExpr   *cast = (FuncExpr *) node;
 
@@ -3251,8 +3251,8 @@ unwidened(Node *node)
  * from a path: its targets its sides' columns, by position as OUTER_VAR
  * and INNER_VAR, whose Hash passes its input's in their order; as keys
  * the hash clauses take_key takes of a column of each side, an integer
- * widened as itself, each other
- * one and the join's conditions as residual clauses, and the condition
+ * widened as itself, each other one and the join's conditions as
+ * residual clauses, and the condition
  * over an outer join's rows as its filter. NOT IN where its key's
  * columns are never NULL (never_null), its one clause all of the join.
  * False where the node does not take it, by the checks of the paths.
@@ -3290,8 +3290,8 @@ core_join(HashJoin *join, bool never_null, TessHashJoinPlan *plan)
 		int			side;
 
 		if (IsA(op, OpExpr) && list_length(op->args) == 2 && keys.nkeys < TESS_TABLE_MAX_KEYS &&
-			plain_var(strip_relabel(args[0] = unwidened(linitial(op->args)))) &&
-			plain_var(strip_relabel(args[1] = unwidened(lsecond(op->args)))) &&
+			plain_var(strip_relabel(args[0] = tess_join_unwidened(linitial(op->args)))) &&
+			plain_var(strip_relabel(args[1] = tess_join_unwidened(lsecond(op->args)))) &&
 			(side = core_side(args[0])) >= 0 && core_side(args[1]) == 1 - side)
 		{
 			set_opfuncid(op);

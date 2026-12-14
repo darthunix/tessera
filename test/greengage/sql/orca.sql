@@ -245,9 +245,10 @@ RESET optimizer_enable_hashjoin;
 -- a TessHashJoin under GPORCA's Motions: inner with a condition beside
 -- its key, by an integer GPORCA widens to compare it with a bigint,
 -- semi with a condition, anti, an outer join of either side, full, and
--- NOT IN over columns declared NOT NULL. NOT IN over a column that
--- may be NULL stays the core's, and so does NOT IN over a column
--- declared NOT NULL on the side of a left join that may be NULL.
+-- NOT IN over columns declared NOT NULL, one widened to a bigint read by
+-- an index-only scan among them. NOT IN over a column that may be NULL
+-- stays the core's, and so does NOT IN over a column declared NOT NULL
+-- on the side of a left join that may be NULL.
 CREATE TABLE orca_nn (k int NOT NULL, v int NOT NULL, b bigint) DISTRIBUTED BY (k);
 INSERT INTO orca_nn SELECT g, g % 11, g % 13 FROM generate_series(1, 300) g;
 ANALYZE orca_nn;
@@ -299,6 +300,17 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
+CREATE TABLE orca_nn8 (k bigint NOT NULL) DISTRIBUTED BY (k);
+INSERT INTO orca_nn8 SELECT g * 3 FROM generate_series(1, 30000) g;
+CREATE INDEX orca_nn8_k ON orca_nn8 (k);
+VACUUM ANALYZE orca_nn8;
+\set q 'SELECT count(*), sum(k) FROM orca_nn WHERE k NOT IN (SELECT k FROM orca_nn8 WHERE k < 400)'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+DROP TABLE orca_nn8;
 \set q 'SELECT count(*), sum(k) FROM orca_t WHERE v NOT IN (SELECT v FROM orca_ao WHERE k < 4)'
 EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
@@ -318,7 +330,10 @@ DROP TABLE orca_nn;
 -- outer row with that row's value: its grouping, TessAgg, over the
 -- core's limit and sort, over a TessHashJoin; each time the rows of the
 -- value. Under a filter on the segments, the subplan's TessLimit and
--- TessSort are read again there, over a join that reads the outer row.
+-- TessSort are read again there, over the core's Materialize of a join.
+-- A nested loop reads again its inner TessHashJoin, whose outer side,
+-- a grouping over a Motion, GPORCA sorted for the loop to read it again:
+-- the grouping's rows stay sorted by TessSort, which keeps them.
 \set q 'SELECT t.k, (SELECT sum(s.w) FROM (SELECT a.w FROM orca_ao a JOIN orca_t b ON a.k = b.k WHERE a.v = t.v ORDER BY a.w DESC LIMIT 3) s) AS top FROM orca_t t WHERE t.k < 9'
 EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
@@ -331,6 +346,26 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
+CREATE TABLE orca_rep (k int, v numeric) DISTRIBUTED REPLICATED;
+INSERT INTO orca_rep SELECT g, g FROM generate_series(1, 50) g;
+ANALYZE orca_rep;
+SET optimizer_enable_hashagg = off;
+SET optimizer_enable_indexscan = off;
+SET optimizer_enable_indexonlyscan = off;
+SET optimizer_enable_bitmapscan = off;
+SET optimizer_join_order = query;
+\set q 'SELECT count(*), sum(j.c), sum(j.k) FROM orca_t x JOIN (SELECT g.w, g.c, r.k FROM (SELECT w, count(*) c FROM orca_ao GROUP BY w) g LEFT JOIN orca_rep r ON g.w = r.v) j ON x.k < j.c + 5 WHERE x.k < 3'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+RESET optimizer_enable_hashagg;
+RESET optimizer_enable_indexscan;
+RESET optimizer_enable_indexonlyscan;
+RESET optimizer_enable_bitmapscan;
+RESET optimizer_join_order;
+DROP TABLE orca_rep;
 
 -- spec: greengage/Forms left to the core
 -- GPORCA's dynamic scan of a partitioned table and its selector of
