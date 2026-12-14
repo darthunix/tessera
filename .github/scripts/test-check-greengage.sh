@@ -134,6 +134,23 @@ case_of "a locus set" nodes/limit_planner.c \
 case_of "a locus made" nodes/agg_planner.c \
     's{\z}{\nstatic void more(CdbPathLocus *l) { CdbPathLocus_MakeGeneral(l); }\n}' \
     "builds a Motion: CdbPathLocus_MakeGeneral("
+case_of "a Motion's field written" nodes/module.c \
+    's{\z}{\nstatic void more(Motion *motion) { motion->motionType = 0; }\n}' \
+    "module.c:[0-9]*: writes a field of a Motion: motionType"
+case_of "a field of a cast Motion written" nodes/module.c \
+    's{\z}{\nstatic void more(Plan *plan) { ((Motion *) plan)->plan.targetlist = NIL; }\n}' \
+    "writes a field of a Motion: plan.targetlist"
+case_of "a field of castNode's Motion written" nodes/module.c \
+    's{\z}{\nstatic void more(Plan *plan) { castNode(Motion, plan)->sendSorted = false; }\n}' \
+    "writes a field of a Motion: sendSorted"
+case_of "a Motion's child written" nodes/module.c \
+    's{\z}{\nstatic void more(Motion *motion, Plan *below) { motion->plan.lefttree = below; }\n}' ""
+case_of "a Motion's child written over two lines" nodes/module.c \
+    's{\z}{\nstatic void more(Motion *motion, Plan *below) { motion->plan\n\t.lefttree = below; }\n}' ""
+case_of "a Motion's field read" nodes/module.c \
+    's{\z}{\nstatic int more(Motion *motion) { return motion->motionType == 0; }\n}' ""
+case_of "a Motion's field in a comment" nodes/module.c \
+    's{\z}{\n/* A Motion *motion keeps motion->motionType = its kind. */\n}' ""
 
 if [ "$failures" -ne 0 ]; then
     echo "test-check-greengage: $failures failed"
