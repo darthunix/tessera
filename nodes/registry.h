@@ -191,6 +191,14 @@ extern Plan *tess_agg_rewrite(Agg *agg, Plan *child);
 extern bool tess_agg_takes_stages(Agg *upper, Agg *lower, List *inputs);
 extern Plan *tess_agg_rewrite_stage(Agg *upper, Agg *lower, List *inputs, bool final,
 									Plan *child);
+/*
+ * Whether TessHashJoin takes GPORCA's hash join, NOT IN where never_null
+ * says its key's columns are never NULL; and its plan over the batches of
+ * the join's outer side and of its Hash's input, whose columns keep their
+ * positions.
+ */
+extern bool tess_join_takes(HashJoin *join, bool never_null);
+extern Plan *tess_join_rewrite(HashJoin *join, bool never_null, Plan *outer, Plan *inner);
 #endif
 
 extern const TessNode tess_hash_join_node;

@@ -3,20 +3,25 @@
  * The planner hook walks the plan GPORCA hands back and each of its
  * subplans, and puts a TessAgg in place of a grouping the node takes,
  * in one stage or in both of two, with a TessSort over it in place of
- * the order of a sorted one, and a TessSort and a TessLimit in place of
- * a sort and its limit on the segments, each over the batches of its
- * input: a scan read in batches, or the core's node below through a
- * TessPack. A plan of the PostgreSQL planner, a query GPORCA handed back
- * among them, holds Tessera's nodes from its paths already and is left
- * as it is. GPORCA chose the plan's shape: no cost is compared, and no
- * Motion changes. See docs/greengage.md.
+ * the order of a sorted one, a TessSort and a TessLimit in place of a
+ * sort and its limit on the segments, and a TessHashJoin in place of a
+ * hash join and its Hash, each over the batches of its input: a scan
+ * read in batches, or the core's node below through a TessPack. A plan
+ * of the PostgreSQL planner, a query GPORCA handed back among them,
+ * holds Tessera's nodes from its paths already and is left as it is.
+ * GPORCA chose the plan's shape: no cost is compared, and no Motion
+ * changes. See docs/greengage.md.
  */
 #include "postgres.h"
 
+#include "access/htup_details.h"
+#include "catalog/pg_attribute.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/planner.h"
+#include "parser/parsetree.h"
 #include "utils/lsyscache.h"
+#include "utils/syscache.h"
 
 #include "tessera/plan.h"
 #include "tessera/runtime.h"
@@ -251,6 +256,9 @@ finish(Rewrite *rewrite, Plan *plan, Plan *replaced)
 	plan->allParam = bms_copy(replaced->allParam);
 	plan->flow = replaced->flow;
 	plan->plan_node_id = rewrite->next_id++;
+	/* EXPLAIN names a relation that a custom scan's list holds, as a path's. */
+	if (scan->scan.scanrelid > 0)
+		scan->custom_relids = bms_make_singleton(scan->scan.scanrelid);
 	if (scan->custom_scan_tlist == NIL)
 		return;
 	index.tlist = scan->custom_scan_tlist;
@@ -335,6 +343,21 @@ passes_columns(Plan *plan)
 		Var		   *var = (Var *) entry->expr;
 
 		if (!IsA(var, Var) || var->varno != OUTER_VAR || var->varlevelsup != 0)
+			return false;
+	}
+	return true;
+}
+
+/* Whether a node's columns are its input's first ones, in their order. */
+static bool
+in_order(Plan *plan)
+{
+	foreach_node(TargetEntry, entry, plan->targetlist)
+	{
+		Var		   *var = (Var *) entry->expr;
+
+		if (!IsA(var, Var) || var->varno != OUTER_VAR || var->varlevelsup != 0 ||
+			var->varattno != entry->resno)
 			return false;
 	}
 	return true;
@@ -439,20 +462,12 @@ stages(Rewrite *rewrite, Agg *upper, uint32 reads)
 		return NULL;
 	partial = (Agg *) motion->lefttree;
 	lower = partial->aggstrategy == AGG_SORTED ? unsorted(partial) : partial;
-	if (lower == NULL)
+	/* The Motion passes the partial grouping's columns in their order. */
+	if (lower == NULL || !in_order(motion))
 		return NULL;
-	/*
-	 * The partial values, followed through the core's partial grouping;
-	 * the Motion passes that grouping's columns in their order.
-	 */
+	/* The partial values, followed through the core's partial grouping. */
 	foreach_node(TargetEntry, entry, motion->targetlist)
-	{
-		Var		   *var = (Var *) entry->expr;
-
-		if (!IsA(var, Var) || var->varno != OUTER_VAR || var->varattno != entry->resno)
-			return NULL;
 		inputs = lappend(inputs, resolve_output(motion, entry->resno));
-	}
 	if (!tess_agg_takes_stages(upper, lower, inputs))
 		return NULL;
 	built = tess_agg_rewrite_stage(upper, lower, inputs, false,
@@ -581,6 +596,135 @@ limiting(Rewrite *rewrite, Limit *limit, uint32 reads)
 	return built;
 }
 
+/* Whether a node or one below it selects partitions for a scan elsewhere. */
+static bool
+holds_selector(Plan *plan)
+{
+	ListCell   *cell;
+
+	if (plan == NULL)
+		return false;
+	if (IsA(plan, PartitionSelector))
+		return true;
+	foreach(cell, child_places(plan))
+	{
+		if (holds_selector(*(Plan **) lfirst(cell)))
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Whether a column of a node's output is never NULL: a column declared
+ * NOT NULL of a table a scan reads, passed up by nodes that make no NULL
+ * of it, as a join does on its side that may be NULL.
+ */
+static bool
+never_null(Rewrite *rewrite, Plan *plan, AttrNumber column)
+{
+	Var		   *var;
+	RangeTblEntry *rte;
+	HeapTuple	tuple;
+	bool		declared;
+
+	if (plan == NULL || column < 1 || column > list_length(plan->targetlist))
+		return false;
+	var = (Var *) list_nth_node(TargetEntry, plan->targetlist, column - 1)->expr;
+	while (IsA(var, RelabelType))
+		var = (Var *) ((RelabelType *) var)->arg;
+	if (!IsA(var, Var) || var->varlevelsup != 0)
+		return false;
+	if (var->varno == OUTER_VAR || var->varno == INNER_VAR)
+	{
+		switch (nodeTag(plan))
+		{
+			case T_HashJoin:
+			case T_NestLoop:
+			case T_MergeJoin:
+				{
+					JoinType	type = ((Join *) plan)->jointype;
+
+					if (var->varno == OUTER_VAR ? type == JOIN_RIGHT || type == JOIN_FULL :
+						type != JOIN_INNER && type != JOIN_RIGHT)
+						return false;
+					break;
+				}
+			case T_Agg:
+				if (((Agg *) plan)->groupingSets != NIL)
+					return false;
+				break;
+			case T_Motion:
+			case T_Hash:
+			case T_Sort:
+			case T_Material:
+			case T_Limit:
+			case T_Unique:
+			case T_Result:
+				break;
+			default:
+				return false;
+		}
+		return never_null(rewrite, child_of(plan, var->varno == INNER_VAR), var->varattno);
+	}
+	if (var->varno < 1 || var->varno > list_length(rewrite->stmt->rtable) || var->varattno < 1)
+		return false;
+	rte = rt_fetch(var->varno, rewrite->stmt->rtable);
+	if (rte->rtekind != RTE_RELATION)
+		return false;
+	tuple = SearchSysCache2(ATTNUM, ObjectIdGetDatum(rte->relid), Int16GetDatum(var->varattno));
+	if (!HeapTupleIsValid(tuple))
+		return false;
+	declared = ((Form_pg_attribute) GETSTRUCT(tuple))->attnotnull;
+	ReleaseSysCache(tuple);
+	return declared;
+}
+
+/*
+ * A Hash Join over its Hash as a TessHashJoin over the batches of the
+ * join's outer side and of the Hash's input. NULL where it stays the
+ * core's: over a set operation, with a selector of partitions on its
+ * inner side, which the core runs before the outer side's scan reads
+ * the partitions it chose, or where TessHashJoin does not take it.
+ */
+static Plan *
+joining(Rewrite *rewrite, HashJoin *join, uint32 reads)
+{
+	Plan	   *outer = join->join.plan.lefttree;
+	Plan	   *hash = join->join.plan.righttree;
+	bool		keys_never_null = false;
+	Plan	   *built;
+
+	if (join->join.plan.initPlan != NIL || outer == NULL || hash == NULL ||
+		!IsA(hash, Hash) || hash->lefttree == NULL || hash->initPlan != NIL ||
+		kept(outer) || kept(hash->lefttree) || !in_order(hash) || holds_selector(hash))
+		return NULL;
+	/* NOT IN's one clause, an equality of a column of each side. */
+	if (join->join.jointype == JOIN_LASJ_NOTIN && list_length(join->hashclauses) == 1 &&
+		IsA(linitial(join->hashclauses), OpExpr) &&
+		list_length(linitial_node(OpExpr, join->hashclauses)->args) == 2)
+	{
+		keys_never_null = true;
+		foreach_ptr(Expr, arg, linitial_node(OpExpr, join->hashclauses)->args)
+		{
+			while (IsA(arg, RelabelType))
+				arg = ((RelabelType *) arg)->arg;
+			if (!IsA(arg, Var) || (((Var *) arg)->varno != OUTER_VAR &&
+								   ((Var *) arg)->varno != INNER_VAR) ||
+				!never_null(rewrite, ((Var *) arg)->varno == OUTER_VAR ? outer : hash,
+							((Var *) arg)->varattno))
+				keys_never_null = false;
+		}
+	}
+	if (!tess_join_takes(join, keys_never_null))
+		return NULL;
+	built = tess_join_rewrite(join, keys_never_null, batch_input(rewrite, outer, reads),
+							  batch_input(rewrite, hash->lefttree, reads));
+	finish(rewrite, built, &join->join.plan);
+	built->extParam = bms_union(built->extParam, hash->extParam);
+	built->allParam = bms_union(built->allParam, hash->allParam);
+	return built;
+}
+
 /* ON_SEGMENTS where the plan's slice of this index runs on the segments. */
 static uint32
 slice_place(Rewrite *rewrite, int index)
@@ -610,6 +754,8 @@ walk(Rewrite *rewrite, Plan *plan, uint32 reads)
 	if (IsA(plan, Agg) && (built = grouping(rewrite, (Agg *) plan, reads)) != NULL)
 		return built;
 	if (IsA(plan, Sort) && (built = sorting(rewrite, (Sort *) plan, reads)) != NULL)
+		return built;
+	if (IsA(plan, HashJoin) && (built = joining(rewrite, (HashJoin *) plan, reads)) != NULL)
 		return built;
 	if (IsA(plan, Limit))
 		return limiting(rewrite, (Limit *) plan, reads);

@@ -238,25 +238,58 @@ key_hasher(const OpExpr *op, Oid left, Oid right)
 }
 
 /*
- * One clause as a key, when it is an equality of words of a column of each
- * side, or of values its type hashes, *hashed then set. NOT IN over a
- * column that may be NULL (not_in): the family wraps the equality,
- * (a = b) IS NOT FALSE, hashes it as a = b and leaves the NULLs to the
- * rules of its executor, which the node keeps too.
+ * An equality as a key, its operands given in the join's orientation:
+ * of words of a column of each side, or of values its type hashes,
+ * *hashed then set. The check of both planners, which the key's clause
+ * and its columns, its kinds, its hasher and its collation join.
+ */
+static bool
+take_key(Node *clause, OpExpr *op, Node *outer_arg, Node *inner_arg,
+		 JoinKeys *keys, bool *hashed)
+{
+	Oid			hasher = InvalidOid;
+	Node	   *outer = key_operand(outer_arg);
+	Node	   *inner = key_operand(inner_arg);
+	TessTableKeyKind outer_kind;
+	TessTableKeyKind inner_kind;
+
+	/* The columns or expressions, the types those the equality compares. */
+	if (outer == NULL || inner == NULL)
+		return false;
+	if (!word_equality(op->opfuncid) &&
+		!OidIsValid(hasher = key_hasher(op, exprType(outer_arg), exprType(inner_arg))))
+		return false;
+	if (OidIsValid(hasher))
+		outer_kind = inner_kind = TESS_KEY_KIND_NUMBER;
+	else if (!tess_word_key_kind(exprType(outer_arg), &outer_kind) ||
+			 !tess_word_key_kind(exprType(inner_arg), &inner_kind))
+		return false;
+	keys->hashers = lappend_int(keys->hashers, (int) hasher);
+	keys->collations = lappend_int(keys->collations, (int) op->inputcollid);
+	*hashed = OidIsValid(hasher);
+	keys->clauses = lappend(keys->clauses, clause);
+	keys->outer = lappend(keys->outer, outer);
+	keys->inner = lappend(keys->inner, inner);
+	keys->outer_kinds = lappend_int(keys->outer_kinds, outer_kind);
+	keys->inner_kinds = lappend_int(keys->inner_kinds, inner_kind);
+	keys->nkeys++;
+	return true;
+}
+
+/*
+ * One clause as a key, when take_key takes it. NOT IN over a column that
+ * may be NULL (not_in): the family wraps the equality, (a = b) IS NOT
+ * FALSE, hashes it as a = b and leaves the NULLs to the rules of its
+ * executor, which the node keeps too.
  */
 static bool
 add_key(RestrictInfo *rinfo, RelOptInfo *outerrel, RelOptInfo *innerrel,
 		JoinKeys *keys, bool not_in, bool *hashed)
 {
-	Oid			hasher = InvalidOid;
 	Node	   *clause = (Node *) rinfo->clause;
 	OpExpr	   *op;
 	Node	   *outer_arg;
 	Node	   *inner_arg;
-	Node	   *outer;
-	Node	   *inner;
-	TessTableKeyKind outer_kind;
-	TessTableKeyKind inner_kind;
 
 #if TESS_MPP
 	if (not_in && IsA(clause, BooleanTest) &&
@@ -284,49 +317,32 @@ add_key(RestrictInfo *rinfo, RelOptInfo *outerrel, RelOptInfo *innerrel,
 	}
 	else
 		return false;
-	/* The columns or expressions, the types those the equality compares. */
-	outer = key_operand(outer_arg);
-	inner = key_operand(inner_arg);
-	if (outer == NULL || inner == NULL)
+	if (!take_key(clause, op, outer_arg, inner_arg, keys, hashed))
 		return false;
-	if (!word_equality(op->opfuncid) &&
-		!OidIsValid(hasher = key_hasher(op, exprType(outer_arg), exprType(inner_arg))))
-		return false;
-	if (OidIsValid(hasher))
-		outer_kind = inner_kind = TESS_KEY_KIND_NUMBER;
-	else if (!tess_word_key_kind(exprType(outer_arg), &outer_kind) ||
-			 !tess_word_key_kind(exprType(inner_arg), &inner_kind))
-		return false;
-	keys->hashers = lappend_int(keys->hashers, (int) hasher);
-	keys->collations = lappend_int(keys->collations, (int) op->inputcollid);
-	*hashed = OidIsValid(hasher);
 	keys->rinfos = lappend(keys->rinfos, rinfo);
-	keys->clauses = lappend(keys->clauses, clause);
-	keys->outer = lappend(keys->outer, outer);
-	keys->inner = lappend(keys->inner, inner);
-	keys->outer_kinds = lappend_int(keys->outer_kinds, outer_kind);
-	keys->inner_kinds = lappend_int(keys->inner_kinds, inner_kind);
-	keys->nkeys++;
 	return true;
 }
 
 /*
  * A residual clause the node evaluates over the joined rows: one reading
- * plain columns of the query level, no placeholder, and no pseudoconstant,
- * which the planner gates the whole join with instead.
+ * plain columns of the query level and no placeholder; of a path's, no
+ * pseudoconstant, which the planner gates the whole join with instead.
  */
 static bool
-residual_supported(RestrictInfo *rinfo)
+residual_clause(Node *clause)
 {
-	if (rinfo->pseudoconstant)
-		return false;
-	foreach_ptr(Node, node, pull_var_clause((Node *) rinfo->clause,
-											PVC_INCLUDE_PLACEHOLDERS))
+	foreach_ptr(Node, node, pull_var_clause(clause, PVC_INCLUDE_PLACEHOLDERS))
 	{
 		if (!plain_var(node))
 			return false;
 	}
 	return true;
+}
+
+static bool
+residual_supported(RestrictInfo *rinfo)
+{
+	return !rinfo->pseudoconstant && residual_clause((Node *) rinfo->clause);
 }
 
 /*
@@ -2712,6 +2728,12 @@ child_column(const TessPlanChild *child, const Node *node)
 
 	if (!IsA(node, Var))
 		column = tess_plan_child_column(child, (Expr *) node);
+	else if (var->varno == OUTER_VAR || var->varno == INNER_VAR)
+	{
+		/* A finished plan's reference: the child's target of its position. */
+		if (var->varattno >= 1 && var->varattno <= list_length(child->plan->targetlist))
+			column = tess_layout_column(&child->layout, var->varattno - 1);
+	}
 	else
 		foreach_ptr(TargetEntry, entry, child->plan->targetlist)
 		{
@@ -3044,8 +3066,10 @@ join_build(const TessHashJoinPlan *plan, List *child_plans, CustomPath *path)
 
 			if (!IsA(var, Var))
 				elog(ERROR, "TessHashJoin expected columns in its scan tuple");
-			if (bms_is_member(var->varno, plan->outer_relids) != (side == 0) ||
-				scan_has(scan, var))
+			/* A finished plan's reference names its side. */
+			if ((var->varno == OUTER_VAR ||
+				 (var->varno != INNER_VAR && bms_is_member(var->varno, plan->outer_relids))) !=
+				(side == 0) || scan_has(scan, var))
 				continue;
 			scan = lappend(scan, makeTargetEntry((Expr *) copyObject(var),
 												 list_length(scan) + 1, NULL,
@@ -3184,3 +3208,166 @@ tess_hash_join_planner_init(void)
 	previous_set_join_pathlist_hook = set_join_pathlist_hook;
 	set_join_pathlist_hook = join_pathlist;
 }
+
+#if TESS_MPP
+/*
+ * The side whose columns a finished plan's expression reads: 0 the outer,
+ * 1 the inner, -1 both or neither.
+ */
+static int
+core_side(Node *node)
+{
+	int			side = -1;
+
+	foreach_node(Var, var, pull_var_clause(node, 0))
+	{
+		int			own = var->varno == OUTER_VAR ? 0 : var->varno == INNER_VAR ? 1 : -1;
+
+		if (own < 0 || (side >= 0 && own != side))
+			return -1;
+		side = own;
+	}
+	return side;
+}
+
+/*
+ * An integer widened to a wider type, as GPORCA compares two integers of
+ * different types: the integer, whose key the table keeps as the wider
+ * type's of the same value.
+ */
+static Node *
+unwidened(Node *node)
+{
+	FuncExpr   *cast = (FuncExpr *) node;
+
+	if (IsA(node, FuncExpr) && list_length(cast->args) == 1 &&
+		(cast->funcid == F_I2TOI4 || cast->funcid == F_INT28 || cast->funcid == F_INT48))
+		return linitial(cast->args);
+	return node;
+}
+
+/*
+ * The description of a hash join of GPORCA's, as join_plan fills one
+ * from a path: its targets its sides' columns, by position as OUTER_VAR
+ * and INNER_VAR, whose Hash passes its input's in their order; as keys
+ * the hash clauses take_key takes of a column of each side, an integer
+ * widened as itself, each other
+ * one and the join's conditions as residual clauses, and the condition
+ * over an outer join's rows as its filter. NOT IN where its key's
+ * columns are never NULL (never_null), its one clause all of the join.
+ * False where the node does not take it, by the checks of the paths.
+ */
+static bool
+core_join(HashJoin *join, bool never_null, TessHashJoinPlan *plan)
+{
+	JoinType	type = join->join.jointype;
+	JoinType	pairs = type == JOIN_LASJ_NOTIN ? JOIN_ANTI : type;
+	Plan	   *hash = join->join.plan.righttree;
+	List	   *residual = NIL;
+	List	   *filters = NIL;
+	Bitmapset  *inner = NULL;
+	JoinKeys	keys;
+
+	memset(&keys, 0, sizeof(keys));
+	if (join->hashqualclauses != NIL || hash == NULL || tess_runtime_kernels() == NULL ||
+		(pairs != JOIN_INNER && pairs != JOIN_SEMI && pairs != JOIN_ANTI &&
+		 pairs != JOIN_LEFT && pairs != JOIN_RIGHT && pairs != JOIN_FULL) ||
+		(type == JOIN_LASJ_NOTIN &&
+		 (!never_null || list_length(join->hashclauses) != 1 ||
+		  join->join.joinqual != NIL || join->join.plan.qual != NIL)) ||
+		(pairs == JOIN_SEMI && join->join.plan.qual != NIL))
+		return false;
+	foreach_node(TargetEntry, entry, join->join.plan.targetlist)
+	{
+		if (!plain_var((Node *) entry->expr) || core_side((Node *) entry->expr) < 0)
+			return false;
+	}
+	foreach_ptr(Node, clause, join->hashclauses)
+	{
+		OpExpr	   *op = (OpExpr *) clause;
+		Node	   *args[2];
+		bool		hashed = false;
+		int			side;
+
+		if (IsA(op, OpExpr) && list_length(op->args) == 2 && keys.nkeys < TESS_TABLE_MAX_KEYS &&
+			plain_var(strip_relabel(args[0] = unwidened(linitial(op->args)))) &&
+			plain_var(strip_relabel(args[1] = unwidened(lsecond(op->args)))) &&
+			(side = core_side(args[0])) >= 0 && core_side(args[1]) == 1 - side)
+		{
+			set_opfuncid(op);
+			if (take_key(clause, op, args[side], args[1 - side], &keys, &hashed))
+			{
+				/* One hash for two values: the equality decides. */
+				if (hashed)
+					residual = lappend(residual, clause);
+				continue;
+			}
+		}
+		if (!residual_clause(clause))
+			return false;
+		residual = lappend(residual, clause);
+	}
+	foreach_ptr(Node, clause, join->join.joinqual)
+	{
+		if (!residual_clause(clause))
+			return false;
+		residual = lappend(residual, clause);
+	}
+	foreach_ptr(Node, clause, join->join.plan.qual)
+	{
+		if (!residual_clause(clause))
+			return false;
+		if (IS_OUTER_JOIN(pairs))
+			filters = lappend(filters, clause);
+		else
+			residual = lappend(residual, clause);
+	}
+	/* The inner columns the node keeps, at most as many as the payload takes. */
+	foreach_node(Var, var, pull_var_clause((Node *) list_make4(join->join.plan.targetlist,
+															   keys.inner, residual, filters),
+										   0))
+	{
+		if (var->varno == INNER_VAR)
+			inner = bms_add_member(inner, var->varattno);
+	}
+	if (keys.nkeys == 0 || bms_num_members(inner) > JOIN_MAX_INNER_COLUMNS)
+		return false;
+	memset(plan, 0, sizeof(*plan));
+	plan->targets = join->join.plan.targetlist;
+	plan->hash_clauses = keys.clauses;
+	plan->outer_keys = keys.outer;
+	plan->inner_keys = keys.inner;
+	plan->residual = residual;
+	plan->filters = filters;
+	plan->outer_kinds = keys.outer_kinds;
+	plan->inner_kinds = keys.inner_kinds;
+	plan->hashers = keys.hashers;
+	plan->collations = keys.collations;
+	plan->jointype = type;
+	plan->inner_unique = join->join.inner_unique ? 1 : 0;
+	plan->inner_rows = (int) Min(hash->plan_rows, (double) PG_INT32_MAX);
+	plan->lookup_key = -1;
+	plan->lookup_estimate = "";
+	plan->prune.key = -1;
+	return true;
+}
+
+bool
+tess_join_takes(HashJoin *join, bool never_null)
+{
+	TessHashJoinPlan plan;
+
+	return core_join(join, never_null, &plan);
+}
+
+Plan *
+tess_join_rewrite(HashJoin *join, bool never_null, Plan *outer, Plan *inner)
+{
+	TessHashJoinPlan plan;
+
+	if (!core_join(join, never_null, &plan))
+		elog(ERROR, "TessHashJoin does not take GPORCA's join");
+	return join_build(&plan, JOIN_OUTER_CHILD == 0 ? list_make2(outer, inner) :
+					  list_make2(inner, outer), NULL);
+}
+#endif
