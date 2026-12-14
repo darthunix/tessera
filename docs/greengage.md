@@ -164,10 +164,11 @@ first key of `float8` under a limit. A `Hash Join` over its `Hash`
 becomes a `TessHashJoin` over the same two sides, of every type of join
 and `NOT IN` over columns declared `NOT NULL`, by keys that are a
 column of each side, an integer GPORCA widens to a larger type among
-them; it computes the columns GPORCA put into the join. The core keeps
-a join by a key GPORCA computes otherwise, by `IS NOT DISTINCT FROM`,
-`NOT IN` over a column that may be NULL, and a join whose inner side
-selects the partitions its outer side reads. The parts of a common
+them, and a key GPORCA computes otherwise beside one of these is
+checked as the join's condition; it computes the columns GPORCA put
+into the join. The core keeps a join with no such key, one by `IS NOT
+DISTINCT FROM`, `NOT IN` over a column that may be NULL, and a join
+whose inner side selects the partitions its outer side reads. The parts of a common
 table expression shared between slices, its `Sequence` and `Shared
 Scan`, and of a set operation stay the core's with the nodes below
 them. Each node returns the columns of the core's node it replaced, in
