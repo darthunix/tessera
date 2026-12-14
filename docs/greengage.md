@@ -267,7 +267,10 @@ every segment, as the quick start does.
   written, as in the core's `COPY` without `ON SEGMENT`. Greengage's
   other options of `COPY` are refused with the format, `0A000`. As
   Greengage's `COPY` does, a partitioned table is copied with its
-  partitions and a materialized view is refused.
+  partitions and a materialized view is refused. The coordinator
+  encodes every row of the file alone, where the core's `COPY` of a
+  table formats its text on the segments, so a large table is written
+  faster with `on_segment`.
 - With `on_segment` every segment writes its own file: the rows the
   core's `COPY ... ON SEGMENT` writes there, as in a file of the core's
   formats. The path follows the rules of an item of a table on every

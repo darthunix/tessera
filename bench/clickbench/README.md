@@ -117,12 +117,13 @@ loads it anew. A run under its deadline does not load: `setup` or
 `check` does. The mode `duckdb`, which reads the files, is left out, and
 on a server attached to only the extension `tessera` is made.
 
-A coordinator of Greengage, which the tool knows by its `version()`,
-has no wrapper of Parquet: there the table is `tbl.hits`, append-
-optimized by column unless `--storage` says otherwise, spread over the
-segments at random, with no index. Both modes plan with PostgreSQL's
-planner, `optimizer = off`; a query has `--statement-mem` on each
-segment, 1 GB by default, as `gp_resgroup_memory_query_fixed_mem` too;
+On a coordinator of Greengage, which the tool knows by its `version()`,
+the table is `tbl.hits`, append-optimized by column unless `--storage`
+says otherwise, spread over the segments at random, with no index: the
+tool reads no file through the wrapper there. Both modes plan with
+PostgreSQL's planner, `optimizer = off`; a query has `--statement-mem`
+on each segment, 1 GB by default, as
+`gp_resgroup_memory_query_fixed_mem` too;
 `gp_vmem_idle_resource_timeout = 0`; `--workers` must be 0; there is no
 mode `duckdb`. The tool warns when `autovacuum` is on, and on macOS when
 the interconnect is UDP, whose waits add 250 ms or more to about one
