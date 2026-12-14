@@ -1649,8 +1649,11 @@ tess_scan_rewrite(SeqScan *scan, List *rtable)
 		/*
 		 * The pack reads the table's blocks where the scan below names
 		 * columns alone and filters nothing; its targets are the scan's,
-		 * by position.
+		 * by position. The scan is a copy: the node being rewritten still
+		 * reads its child's targets.
 		 */
+		scan = memcpy(palloc(sizeof(SeqScan)), scan, sizeof(SeqScan));
+		plan = &scan->plan;
 		plan->targetlist = read;
 		plan->qual = NIL;
 		foreach_node(TargetEntry, entry, read)
