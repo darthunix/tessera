@@ -1190,8 +1190,10 @@ RESET optimizer_enable_hashjoin;
 -- GPORCA's hash joins by a key other than the key of distribution, each
 -- a TessHashJoin under GPORCA's Motions: inner with a condition beside
 -- its key, by an integer GPORCA widens to compare it with a bigint,
--- computing columns GPORCA put into the join, of a left join's side
--- that may be NULL and a grouping's key among them,
+-- a left join's side that may be NULL, computed over the join, the
+-- columns GPORCA put into the join, which the join computes: a constant
+-- beside a column of that side holding the same constant, and a
+-- grouping's key,
 -- semi with a condition, anti, an outer join of either side, full, and
 -- NOT IN over columns declared NOT NULL, one widened to a bigint read by
 -- an index-only scan among them. NOT IN over a column that may be NULL
@@ -1669,6 +1671,62 @@ SET tessera.enable = off;
  13 |                     -1 | t
  14 |                     -1 | t
 (14 rows)
+
+SET tessera.enable = on;
+\set q 'SELECT s.one, 1 AS always_one, count(*) FROM orca_t a LEFT JOIN (SELECT k, 1 AS one FROM orca_ao WHERE k < 300) s ON a.k = s.k GROUP BY 1, 2 ORDER BY 3'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: (1), (1), (count(*))
+   Merge Key: (count(*))
+   ->  Custom Scan (TessSort)
+         Output: (1), (1), (count(*))
+         Sort Key: (count(*))
+         ->  Custom Scan (TessAgg)
+               Output: (1), (1), (count(*))
+               Group Key: 1, 1
+               Partial Mode: Finalize
+               ->  Custom Scan (TessPack)
+                     Output: (1), (1), (PARTIAL count(*))
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: (1), (1), (PARTIAL count(*))
+                           Hash Key: (1), (1)
+                           ->  Custom Scan (TessAgg)
+                                 Output: (1), (1), (PARTIAL count(*))
+                                 Group Key: 1, 1
+                                 Partial Mode: Partial
+                                 ->  Custom Scan (TessHashJoin)
+                                       Output: 1, (1)
+                                       Join Type: Left
+                                       Hash Cond: (a.k = orca_ao.k)
+                                       ->  Custom Scan (TessHeapScan) on public.orca_t a
+                                             Output: a.k
+                                       ->  Custom Scan (TessFilter) on public.orca_ao
+                                             Output: 1, orca_ao.k
+                                             Batch Filter: (orca_ao.k < 300)
+                                             ->  Custom Scan (TessPack)
+                                                   Output: orca_ao.k
+                                                   Rows Kept As: ao_column blocks
+                                                   ->  Seq Scan on public.orca_ao
+                                                         Output: orca_ao.k
+ Optimizer: GPORCA
+(34 rows)
+
+:q;
+ one | always_one | count 
+-----+------------+-------
+   1 |          1 |   299
+     |          1 |   701
+(2 rows)
+
+SET tessera.enable = off;
+:q;
+ one | always_one | count 
+-----+------------+-------
+   1 |          1 |   299
+     |          1 |   701
+(2 rows)
 
 SET tessera.enable = on;
 \set q 'SELECT a.v + 1 AS x, sum(b.w) AS s FROM orca_t a JOIN orca_ao b ON a.v = b.v GROUP BY 1'
