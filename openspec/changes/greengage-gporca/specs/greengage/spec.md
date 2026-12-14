@@ -29,7 +29,9 @@ planner with Tessera's paths.
   as `optimizer_trace_fallback` reports, runs with both settings on
 - **THEN** its plan holds Tessera's nodes from the PostgreSQL planner's
   paths, and its rows are those with `tessera.enable` off
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/A query GPORCA hands
+  back`
 
 #### Scenario: Queries the core keeps from GPORCA
 - **WHEN** a parallel retrieve cursor is declared and a `COPY ...
