@@ -1190,6 +1190,8 @@ RESET optimizer_enable_hashjoin;
 -- GPORCA's hash joins by a key other than the key of distribution, each
 -- a TessHashJoin under GPORCA's Motions: inner with a condition beside
 -- its key, by an integer GPORCA widens to compare it with a bigint,
+-- computing columns GPORCA put into the join, of a left join's side
+-- that may be NULL and a grouping's key among them,
 -- semi with a condition, anti, an outer join of either side, full, and
 -- NOT IN over columns declared NOT NULL, one widened to a bigint read by
 -- an index-only scan among them. NOT IN over a column that may be NULL
@@ -1597,6 +1599,143 @@ SET tessera.enable = off;
 (1 row)
 
 SET tessera.enable = on;
+\set q 'SELECT a.k, coalesce(b.w, -1) AS w, b.k IS NULL AS miss FROM orca_t a LEFT JOIN (SELECT * FROM orca_ao WHERE k % 3 = 0) b ON a.k = b.k WHERE a.k < 15 ORDER BY 1'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: a.k, (COALESCE(orca_ao.w, '-1'::numeric)), ((orca_ao.k IS NULL))
+   Merge Key: a.k
+   ->  Result
+         Output: a.k, COALESCE(orca_ao.w, '-1'::numeric), (orca_ao.k IS NULL)
+         ->  Custom Scan (TessSort)
+               Output: a.k, orca_ao.k, orca_ao.w
+               Sort Key: a.k
+               ->  Custom Scan (TessHashJoin)
+                     Output: a.k, orca_ao.k, orca_ao.w
+                     Join Type: Left
+                     Hash Cond: (a.k = orca_ao.k)
+                     ->  Custom Scan (TessFilter) on public.orca_t a
+                           Output: a.k
+                           Batch Filter: (a.k < 15)
+                           ->  Custom Scan (TessHeapScan) on public.orca_t a
+                                 Output: a.k
+                     ->  Custom Scan (TessFilter) on public.orca_ao
+                           Output: orca_ao.k, orca_ao.w
+                           Batch Filter: (((orca_ao.k % 3) = 0) AND (orca_ao.k < 15))
+                           ->  Custom Scan (TessPack)
+                                 Output: orca_ao.k, orca_ao.w
+                                 Rows Kept As: ao_column blocks
+                                 ->  Seq Scan on public.orca_ao
+                                       Output: orca_ao.k, orca_ao.w
+ Optimizer: GPORCA
+(26 rows)
+
+:q;
+ k  |           w            | miss 
+----+------------------------+------
+  1 |                     -1 | t
+  2 |                     -1 | t
+  3 | 1.00000000000000000000 | f
+  4 |                     -1 | t
+  5 |                     -1 | t
+  6 |     2.0000000000000000 | f
+  7 |                     -1 | t
+  8 |                     -1 | t
+  9 |     3.0000000000000000 | f
+ 10 |                     -1 | t
+ 11 |                     -1 | t
+ 12 |     4.0000000000000000 | f
+ 13 |                     -1 | t
+ 14 |                     -1 | t
+(14 rows)
+
+SET tessera.enable = off;
+:q;
+ k  |           w            | miss 
+----+------------------------+------
+  1 |                     -1 | t
+  2 |                     -1 | t
+  3 | 1.00000000000000000000 | f
+  4 |                     -1 | t
+  5 |                     -1 | t
+  6 |     2.0000000000000000 | f
+  7 |                     -1 | t
+  8 |                     -1 | t
+  9 |     3.0000000000000000 | f
+ 10 |                     -1 | t
+ 11 |                     -1 | t
+ 12 |     4.0000000000000000 | f
+ 13 |                     -1 | t
+ 14 |                     -1 | t
+(14 rows)
+
+SET tessera.enable = on;
+\set q 'SELECT a.v + 1 AS x, sum(b.w) AS s FROM orca_t a JOIN orca_ao b ON a.v = b.v GROUP BY 1'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: ((a.v + 1)), (sum(b.w))
+   ->  Custom Scan (TessAgg)
+         Output: ((a.v + 1)), (sum(b.w))
+         Group Key: (a.v + 1)
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               Output: ((a.v + 1)), (PARTIAL sum(b.w))
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Output: ((a.v + 1)), (PARTIAL sum(b.w))
+                     Hash Key: ((a.v + 1))
+                     ->  Custom Scan (TessAgg)
+                           Output: ((a.v + 1)), (PARTIAL sum(b.w))
+                           Group Key: (a.v + 1)
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessHashJoin)
+                                 Output: (a.v + 1), b.w
+                                 Hash Cond: (b.v = a.v)
+                                 ->  Custom Scan (TessPack)
+                                       Output: b.v, b.w
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Output: b.v, b.w
+                                             Hash Key: b.v
+                                             ->  Seq Scan on public.orca_ao b
+                                                   Output: b.v, b.w
+                                 ->  Custom Scan (TessPack)
+                                       Output: a.v
+                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                             Output: a.v
+                                             Hash Key: a.v
+                                             ->  Seq Scan on public.orca_t a
+                                                   Output: a.v
+ Optimizer: GPORCA
+(33 rows)
+
+:q;
+ x |              s               
+---+------------------------------
+ 7 |     3428615.6666666666666619
+ 2 | 3394534.00000000000000476619
+ 3 | 3401350.33333333333333333381
+ 4 | 3408166.66666666666666190000
+ 1 |     3364027.3333333333333286
+ 6 |     3421799.3333333333333381
+ 5 |     3414983.0000000000000000
+(7 rows)
+
+SET tessera.enable = off;
+:q;
+ x |              s               
+---+------------------------------
+ 2 | 3394534.00000000000000476619
+ 3 | 3401350.33333333333333333381
+ 4 | 3408166.66666666666666190000
+ 7 |     3428615.6666666666666619
+ 1 |     3364027.3333333333333286
+ 5 |     3414983.0000000000000000
+ 6 |     3421799.3333333333333381
+(7 rows)
+
+SET tessera.enable = on;
 CREATE TABLE orca_nn8 (k bigint NOT NULL) DISTRIBUTED BY (k);
 INSERT INTO orca_nn8 SELECT g * 3 FROM generate_series(1, 30000) g;
 CREATE INDEX orca_nn8_k ON orca_nn8 (k);
@@ -1742,6 +1881,8 @@ DROP TABLE orca_nn;
 -- core's limit and sort, over a TessHashJoin; each time the rows of the
 -- value. Under a filter on the segments, the subplan's TessLimit and
 -- TessSort are read again there, over the core's Materialize of a join.
+-- A join of replicated tables runs in the subplan's slice, and the
+-- subplan reads its TessHashJoin again for each outer row.
 -- A nested loop reads again its inner TessHashJoin, whose outer side,
 -- a grouping over a Motion, GPORCA sorted for the loop to read it again:
 -- the grouping's rows stay sorted by TessSort, which keeps them.
@@ -1903,6 +2044,67 @@ SET tessera.enable = on;
 CREATE TABLE orca_rep (k int, v numeric) DISTRIBUTED REPLICATED;
 INSERT INTO orca_rep SELECT g, g FROM generate_series(1, 50) g;
 ANALYZE orca_rep;
+CREATE TABLE orca_rep2 (k int, w int) DISTRIBUTED REPLICATED;
+INSERT INTO orca_rep2 SELECT g % 40, g FROM generate_series(1, 400) g;
+ANALYZE orca_rep2;
+\set q 'SELECT t.k, (SELECT count(*) + coalesce(sum(r2.w), 0) FROM orca_rep r1 JOIN orca_rep2 r2 ON r1.k = r2.k WHERE r1.v > t.k * 3) AS s FROM orca_t t WHERE t.k < 8 ORDER BY 1'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
+ Sort
+   Output: t.k, ((SubPlan 1))
+   Sort Key: t.k
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         Output: t.k, ((SubPlan 1))
+         ->  Seq Scan on public.orca_t t
+               Output: t.k, (SubPlan 1)
+               Filter: (t.k < 8)
+               SubPlan 1
+                 ->  Result
+                       Output: ((count(*)) + COALESCE((sum(r2.w)), '0'::bigint))
+                       ->  Custom Scan (TessAgg)
+                             Output: (count(*)), (sum(r2.w))
+                             ->  Custom Scan (TessPack)
+                                   Output: r2.w
+                                   ->  Result
+                                         Output: r2.w
+                                         Filter: (r1.v > ((t.k * 3))::numeric)
+                                         ->  Custom Scan (TessHashJoin)
+                                               Output: r1.v, r2.w
+                                               Hash Cond: (r2.k = r1.k)
+                                               ->  Custom Scan (TessHeapScan) on public.orca_rep2 r2
+                                                     Output: r2.k, r2.w
+                                               ->  Custom Scan (TessHeapScan) on public.orca_rep r1
+                                                     Output: r1.k, r1.v
+ Optimizer: GPORCA
+(26 rows)
+
+:q;
+ k |   s   
+---+-------
+ 1 | 72900
+ 2 | 67320
+ 3 | 61650
+ 4 | 55890
+ 5 | 50040
+ 6 | 44100
+ 7 | 38070
+(7 rows)
+
+SET tessera.enable = off;
+:q;
+ k |   s   
+---+-------
+ 1 | 72900
+ 2 | 67320
+ 3 | 61650
+ 4 | 55890
+ 5 | 50040
+ 6 | 44100
+ 7 | 38070
+(7 rows)
+
+SET tessera.enable = on;
 SET optimizer_enable_hashagg = off;
 SET optimizer_enable_indexscan = off;
 SET optimizer_enable_indexonlyscan = off;
@@ -1975,7 +2177,7 @@ RESET optimizer_enable_indexscan;
 RESET optimizer_enable_indexonlyscan;
 RESET optimizer_enable_bitmapscan;
 RESET optimizer_join_order;
-DROP TABLE orca_rep;
+DROP TABLE orca_rep, orca_rep2;
 -- spec: greengage/Forms left to the core
 -- GPORCA's dynamic scan of a partitioned table and its selector of
 -- partitions, the Sequence and Shared Scan of a common table expression
