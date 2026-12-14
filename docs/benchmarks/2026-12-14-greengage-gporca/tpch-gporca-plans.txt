@@ -1,0 +1,406 @@
+@@ q01
+Gather Motion
+  Aggregate Sorted Finalize
+    Sort
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Seq Scan
+@@ q02
+Limit
+  Gather Motion
+    Limit
+      Sort
+        Hash Join Inner
+          Hash Join Inner
+            Seq Scan
+            Hash
+              Redistribute Motion
+                Hash Join Inner
+                  Seq Scan
+                  Hash
+                    Hash Join Right
+                      Aggregate Hashed
+                        Hash Join Inner
+                          Seq Scan
+                          Hash
+                            Broadcast Motion
+                              Hash Join Inner
+                                Seq Scan
+                                Hash
+                                  Broadcast Motion
+                                    Hash Join Inner
+                                      Redistribute Motion
+                                        Seq Scan
+                                      Hash
+                                        Seq Scan
+                      Hash
+                        Seq Scan
+          Hash
+            Broadcast Motion
+              Hash Join Inner
+                Seq Scan
+                Hash
+                  Broadcast Motion
+                    Seq Scan
+@@ q03
+Limit
+  Gather Motion
+    Limit
+      Sort
+        Aggregate Hashed
+          Hash Join Inner
+            Seq Scan
+            Hash
+              Hash Join Inner
+                Seq Scan
+                Hash
+                  Broadcast Motion
+                    Seq Scan
+@@ q04
+Gather Motion
+  Aggregate Sorted Finalize
+    Sort
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Hash Join Inner
+            Aggregate Hashed
+              Seq Scan
+            Hash
+              Seq Scan
+@@ q05
+Gather Motion
+  Sort
+    Aggregate Hashed Finalize
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Hash Join Inner
+            Hash Join Inner
+              Seq Scan
+              Hash
+                Redistribute Motion
+                  Hash Join Inner
+                    Redistribute Motion
+                      Seq Scan
+                    Hash
+                      Hash Join Inner
+                        Seq Scan
+                        Hash
+                          Broadcast Motion
+                            Hash Join Inner
+                              Seq Scan
+                              Hash
+                                Broadcast Motion
+                                  Seq Scan
+            Hash
+              Broadcast Motion
+                Seq Scan
+@@ q06
+Aggregate Plain Finalize
+  Gather Motion
+    Aggregate Plain Partial
+      Seq Scan
+@@ q07
+Gather Motion
+  Aggregate Sorted Finalize
+    Sort
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Hash Join Inner
+            Hash Join Inner
+              Seq Scan
+              Hash
+                Hash Join Inner
+                  Seq Scan
+                  Hash
+                    Broadcast Motion
+                      Hash Join Inner
+                        Seq Scan
+                        Hash
+                          Broadcast Motion
+                            Seq Scan
+            Hash
+              Broadcast Motion
+                Hash Join Inner
+                  Seq Scan
+                  Hash
+                    Broadcast Motion
+                      Seq Scan
+@@ q08
+Gather Motion
+  Aggregate Sorted Finalize
+    Sort
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Hash Join Inner
+            Hash Join Inner
+              Redistribute Motion
+                Hash Join Inner
+                  Redistribute Motion
+                    Hash Join Inner
+                      Seq Scan
+                      Hash
+                        Hash Join Inner
+                          Seq Scan
+                          Hash
+                            Broadcast Motion
+                              Seq Scan
+                  Hash
+                    Hash Join Inner
+                      Seq Scan
+                      Hash
+                        Broadcast Motion
+                          Hash Join Inner
+                            Redistribute Motion
+                              Seq Scan
+                            Hash
+                              Seq Scan
+              Hash
+                Seq Scan
+            Hash
+              Broadcast Motion
+                Seq Scan
+@@ q09
+Gather Motion
+  Aggregate Sorted Finalize
+    Sort
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Hash Join Inner
+            Seq Scan
+            Hash
+              Redistribute Motion
+                Hash Join Inner
+                  Redistribute Motion
+                    Hash Join Inner
+                      Seq Scan
+                      Hash
+                        Hash Join Inner
+                          Seq Scan
+                          Hash
+                            Broadcast Motion
+                              Seq Scan
+                  Hash
+                    Hash Join Inner
+                      Seq Scan
+                      Hash
+                        Broadcast Motion
+                          Seq Scan
+@@ q10
+Limit
+  Gather Motion
+    Limit
+      Sort
+        Aggregate Hashed
+          Hash Join Inner
+            Hash Join Inner
+              Seq Scan
+              Hash
+                Broadcast Motion
+                  Seq Scan
+            Hash
+              Redistribute Motion
+                Hash Join Inner
+                  Seq Scan
+                  Hash
+                    Seq Scan
+@@ q11
+Gather Motion
+  Sort
+    Nested Loop Inner
+      Broadcast Motion
+        Aggregate Plain Finalize
+          Gather Motion
+            Aggregate Plain Partial
+              Hash Join Inner
+                Seq Scan
+                Hash
+                  Broadcast Motion
+                    Hash Join Inner
+                      Seq Scan
+                      Hash
+                        Broadcast Motion
+                          Seq Scan
+      Materialize
+        Aggregate Hashed
+          Hash Join Inner
+            Seq Scan
+            Hash
+              Broadcast Motion
+                Hash Join Inner
+                  Seq Scan
+                  Hash
+                    Broadcast Motion
+                      Seq Scan
+@@ q12
+Gather Motion
+  Aggregate Sorted Finalize
+    Sort
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Hash Join Inner
+            Seq Scan
+            Hash
+              Seq Scan
+@@ q13
+Gather Motion
+  Sort
+    Aggregate Hashed Finalize
+      Redistribute Motion
+        Aggregate Hashed Partial
+          Aggregate Hashed
+            Hash Join Right
+              Redistribute Motion
+                Seq Scan
+              Hash
+                Seq Scan
+@@ q14
+Aggregate Plain Finalize
+  Gather Motion
+    Aggregate Plain Partial
+      Hash Join Inner
+        Seq Scan
+        Hash
+          Redistribute Motion
+            Seq Scan
+@@ q15
+Gather Motion
+  Sort
+    Sequence
+      Shared Scan
+        Aggregate Hashed Finalize
+          Redistribute Motion
+            Aggregate Hashed Partial
+              Seq Scan
+      Hash Join Inner
+        Seq Scan
+        Hash
+          Hash Join Inner
+            Shared Scan
+            Hash
+              Broadcast Motion
+                Aggregate Plain Finalize
+                  Gather Motion
+                    Aggregate Plain Partial
+                      Shared Scan
+@@ q16
+Gather Motion
+  Sort
+    Aggregate Hashed
+      Redistribute Motion
+        Aggregate Hashed
+          Redistribute Motion
+            Hash Join Left Anti Semi (Not-In)
+              Hash Join Inner
+                Seq Scan
+                Hash
+                  Seq Scan
+              Hash
+                Broadcast Motion
+                  Seq Scan
+@@ q17
+Aggregate Plain Finalize
+  Gather Motion
+    Aggregate Plain Partial
+      Hash Join Inner
+        Seq Scan
+        Hash
+          Broadcast Motion
+            Hash Join Right
+              Aggregate Hashed Finalize
+                Redistribute Motion
+                  Aggregate Hashed Partial
+                    Seq Scan
+              Hash
+                Seq Scan
+@@ q18
+Limit
+  Gather Motion
+    Limit
+      Aggregate Sorted
+        Sort
+          Hash Join Inner
+            Seq Scan
+            Hash
+              Redistribute Motion
+                Hash Join Inner
+                  Redistribute Motion
+                    Hash Join Semi
+                      Seq Scan
+                      Hash
+                        Result
+                          Aggregate Hashed
+                            Seq Scan
+                  Hash
+                    Seq Scan
+@@ q19
+Aggregate Plain Finalize
+  Gather Motion
+    Aggregate Plain Partial
+      Hash Join Inner
+        Seq Scan
+        Hash
+          Broadcast Motion
+            Seq Scan
+@@ q20
+Gather Motion
+  Sort
+    Hash Join Semi
+      Hash Join Inner
+        Seq Scan
+        Hash
+          Broadcast Motion
+            Seq Scan
+      Hash
+        Redistribute Motion
+          Hash Join Inner
+            Aggregate Hashed
+              Redistribute Motion
+                Seq Scan
+            Hash
+              Broadcast Motion
+                Nested Loop Inner
+                  Seq Scan
+                  Bitmap Heap Scan
+                    Bitmap Index Scan
+@@ q21
+Limit
+  Gather Motion
+    Limit
+      Sort
+        Aggregate Hashed
+          Redistribute Motion
+            Hash Join Inner
+              Seq Scan
+              Hash
+                Hash Join Semi
+                  Hash Join Anti
+                    Hash Join Inner
+                      Seq Scan
+                      Hash
+                        Broadcast Motion
+                          Hash Join Inner
+                            Seq Scan
+                            Hash
+                              Broadcast Motion
+                                Seq Scan
+                    Hash
+                      Seq Scan
+                  Hash
+                    Seq Scan
+@@ q22
+Gather Motion
+  Aggregate Sorted
+    Sort
+      Redistribute Motion
+        Hash Join Anti
+          Nested Loop Inner
+            Broadcast Motion
+              Aggregate Plain Finalize
+                Gather Motion
+                  Aggregate Plain Partial
+                    Seq Scan
+            Materialize
+              Seq Scan
+          Hash
+            Redistribute Motion
+              Seq Scan
