@@ -4323,7 +4323,10 @@ core_grouping(Agg *agg, List *targets, List *having, int flags, TessAggPlan *pla
 		expressions = lappend(expressions,
 							  makeTargetEntry((Expr *) key, i + 1, NULL, false));
 	}
-	if (!collect_aggregates((Node *) list_make2(targets, having), keys, &expressions))
+	/* As the paths: some state or key to keep, and the states in a chunk. */
+	if (!collect_aggregates((Node *) list_make2(targets, having), keys, &expressions) ||
+		expressions == NIL ||
+		!states_fit(expressions, agg->numCols, (flags & AGG_PATH_PARTIAL) != 0))
 		return false;
 	plan->targets = targets;
 	plan->expressions = expressions;
@@ -4348,6 +4351,8 @@ core_grouping(Agg *agg, List *targets, List *having, int flags, TessAggPlan *pla
 typedef struct Unmerge
 {
 	List	   *inputs;
+	/* The partial grouping's targets, of which inputs are the resolved. */
+	List	   *lower;
 	List	   *partials;
 	bool		failed;
 } Unmerge;
@@ -4381,6 +4386,24 @@ unmerge_aggregates(Node *node, void *context)
 	whole = (Aggref *) complete_aggregates((Node *) partial, NULL);
 	whole->aggsplit = AGGSPLIT_SIMPLE;
 	whole->aggtype = agg->aggtype;
+	/*
+	 * The node knows an aggregate by its expression, followed down to the
+	 * tables, where two partial values may look alike: through an
+	 * Append's first branch alone, or as a constant under the side of an
+	 * outer join that may be NULL. Two alike that the partial grouping
+	 * computes apart, or by a volatile function, stay the core's; two it
+	 * computes alike, as count(*) in the targets and in HAVING, are one.
+	 */
+	foreach_node(TargetEntry, entry, unmerge->partials)
+	{
+		if (entry->resno != var->varattno && equal(entry->expr, whole) &&
+			(contain_volatile_functions((Node *) whole) ||
+			 !equal(complete_aggregates((Node *) list_nth_node(TargetEntry, unmerge->lower,
+															   entry->resno - 1)->expr, NULL),
+					complete_aggregates((Node *) list_nth_node(TargetEntry, unmerge->lower,
+															   var->varattno - 1)->expr, NULL))))
+			unmerge->failed = true;
+	}
 	unmerge->partials = lappend(unmerge->partials,
 								makeTargetEntry((Expr *) whole, var->varattno, NULL, false));
 	return (Node *) copyObject(whole);
@@ -4390,7 +4413,8 @@ unmerge_aggregates(Node *node, void *context)
  * The descriptions of both stages of GPORCA's grouping, as
  * make_cdb_stage_path makes them from paths: the partial one below the
  * Motion (lower) and the final one over it (upper), whose child's
- * columns inputs gives, followed down to the tables. Both are the node's,
+ * columns inputs gives, the lower's targets in their order followed down
+ * to the tables. Both are the node's,
  * and the partial values cross the Motion in its own format where the
  * aggregates have one: the sum states with keys, the node's own partial
  * values without. False where the node does not take both.
@@ -4399,7 +4423,7 @@ static bool
 core_stages(Agg *upper, Agg *lower, List *inputs, TessAggPlan *upper_plan,
 			TessAggPlan *lower_plan)
 {
-	Unmerge		unmerge = {.inputs = inputs};
+	Unmerge		unmerge = {.inputs = inputs,.lower = lower->plan.targetlist};
 	List	   *targets;
 	List	   *having;
 	int			nsums = 0;
@@ -4407,7 +4431,8 @@ core_stages(Agg *upper, Agg *lower, List *inputs, TessAggPlan *upper_plan,
 
 	if (upper->aggsplit != AGGSPLIT_FINAL_DESERIAL ||
 		lower->aggsplit != AGGSPLIT_INITIAL_SERIAL ||
-		upper->numCols != lower->numCols || lower->plan.qual != NIL)
+		upper->numCols != lower->numCols || lower->plan.qual != NIL ||
+		list_length(inputs) != list_length(lower->plan.targetlist))
 		return false;
 	targets = (List *) unmerge_aggregates((Node *) upper->plan.targetlist, &unmerge);
 	having = (List *) unmerge_aggregates((Node *) upper->plan.qual, &unmerge);
