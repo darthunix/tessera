@@ -64,7 +64,9 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 
 -- The core's index-only scan under a grouping, read through a TessPack:
--- EXPLAIN prints the columns the index returns.
+-- EXPLAIN prints the columns the index returns. So it does over a
+-- partitioned table's dynamic index-only scan, under a grouping and a
+-- sort.
 CREATE TABLE orca_ix (k int, v int) DISTRIBUTED BY (k);
 INSERT INTO orca_ix SELECT g, g % 7 FROM generate_series(1, 1000) g;
 CREATE INDEX orca_ix_kv ON orca_ix (k, v);
@@ -76,8 +78,26 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
+CREATE TABLE orca_dix (k int, v int) DISTRIBUTED BY (k)
+	PARTITION BY RANGE (k) (START (0) END (1000) EVERY (250));
+INSERT INTO orca_dix SELECT g, g % 37 FROM generate_series(0, 999) g;
+CREATE INDEX orca_dix_k ON orca_dix (k) INCLUDE (v);
+VACUUM ANALYZE orca_dix;
+\set q 'SELECT v, count(*) AS c FROM orca_dix WHERE k < 100 GROUP BY v'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT v FROM orca_dix WHERE k < 100 ORDER BY v LIMIT 8'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
 RESET optimizer_enable_tablescan;
 DROP TABLE orca_ix;
+DROP TABLE orca_dix;
 
 -- A heap table's filtered scan: TessFilter over TessHeapScan. GPORCA
 -- puts HAVING in a Result above the grouping, which stays the core's,
@@ -129,8 +149,12 @@ EXPLAIN (COSTS OFF) :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
-EXPLAIN (COSTS OFF) SELECT 1 FROM orca_t GROUP BY ();
-SELECT 1 FROM orca_t GROUP BY ();
+\set q 'SELECT 1 FROM orca_t GROUP BY ()'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
 \set q 'SELECT v, count(*) AS c FROM orca_ao GROUP BY v HAVING count(*) > 100'
 EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
@@ -183,14 +207,21 @@ FETCH 4 FROM c;
 COMMIT;
 SET tessera.enable = on;
 -- Sorts the core keeps: by a first key of float8 under a limit, where
--- the core's bounded heap stays ahead; over UNION ALL's Append; and the
--- sorts below a merge join, which marks and restores its place in their
--- rows.
+-- the core's bounded heap stays ahead, and under one above the merging
+-- Motion, which GPORCA does not split with an offset; over UNION ALL's
+-- Append; and the sorts below a merge join, which marks and restores
+-- its place in their rows.
 EXPLAIN (COSTS OFF)
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
 SET tessera.enable = off;
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
+SET tessera.enable = on;
+EXPLAIN (COSTS OFF)
+SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2, 1 LIMIT 3 OFFSET 1;
+SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2, 1 LIMIT 3 OFFSET 1;
+SET tessera.enable = off;
+SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2, 1 LIMIT 3 OFFSET 1;
 SET tessera.enable = on;
 EXPLAIN (COSTS OFF)
 SELECT k FROM orca_t UNION ALL SELECT k::bigint FROM orca_ao ORDER BY 1 LIMIT 5;
@@ -286,8 +317,15 @@ DROP TABLE orca_nn;
 -- A correlated subquery GPORCA leaves a subplan, read again for each
 -- outer row with that row's value: its grouping, TessAgg, over the
 -- core's limit and sort, over a TessHashJoin; each time the rows of the
--- value.
+-- value. Under a filter on the segments, the subplan's TessLimit and
+-- TessSort are read again there, over a join that reads the outer row.
 \set q 'SELECT t.k, (SELECT sum(s.w) FROM (SELECT a.w FROM orca_ao a JOIN orca_t b ON a.k = b.k WHERE a.v = t.v ORDER BY a.w DESC LIMIT 3) s) AS top FROM orca_t t WHERE t.k < 9'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT t.v, count(*) FROM orca_t t WHERE t.k > (SELECT a.k FROM orca_ao a JOIN orca_t b ON a.k = b.v AND b.k > t.k WHERE a.v = t.v ORDER BY a.w DESC LIMIT 1) GROUP BY t.v'
 EXPLAIN (COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
