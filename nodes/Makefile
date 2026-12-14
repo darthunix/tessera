@@ -6,8 +6,9 @@ PG_CONFIG ?= pg_config
 include ../host.mk
 ifdef TESS_MPP
 # The Greenplum family runs no PostgreSQL parallel query, so no gather
-# nodes; mpp_stubs.c stands in for their entry points.
-OBJS := $(filter-out gather.o gather_planner.o,$(OBJS)) mpp_stubs.o
+# nodes; mpp_stubs.c stands in for their entry points. gporca.c puts
+# Tessera's nodes into GPORCA's plans.
+OBJS := $(filter-out gather.o gather_planner.o,$(OBJS)) mpp_stubs.o gporca.o
 endif
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)

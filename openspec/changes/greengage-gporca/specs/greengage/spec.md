@@ -22,7 +22,8 @@ planner with Tessera's paths.
 - **THEN** the default is off, both runs return the same rows, and the
   first plan holds Tessera's nodes beside GPORCA's Motions, the second
   none
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/Both settings on`
 
 #### Scenario: A query GPORCA hands back
 - **WHEN** a query that GPORCA hands back to the PostgreSQL planner,
@@ -76,8 +77,8 @@ and the nodes below them as they are.
 #### Scenario: Forms left to the core
 - **WHEN** queries read a partitioned table, which GPORCA scans
   dynamically, share a common table expression between slices, join by
-  a key compared with `IS NOT DISTINCT FROM`, and group over sorted
-  input, with `optimizer` on, with `tessera.enable` on and off
+  a key compared with `IS NOT DISTINCT FROM`, and group by a `DISTINCT`
+  aggregate, with `optimizer` on, with `tessera.enable` on and off
 - **THEN** those nodes and what lies below the first two are the
   core's, and the rows are those with `tessera.enable` off
 - **Verified by:** pending
@@ -95,7 +96,9 @@ in their order.
   by column runs with `optimizer` on, with `tessera.enable` on and off
 - **THEN** the plan shows `TessFilter` over `TessPack` over the `Seq
   Scan`, and the rows are the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/A filtered scan
+  under a grouping`
 
 ### Requirement: Groupings in GPORCA's plans
 A grouping of GPORCA's by hashing, or without keys, in one stage SHALL

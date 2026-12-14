@@ -3606,7 +3606,8 @@ create_upper_paths(PlannerInfo *root, UpperRelationKind stage,
  * which the projection maps to its batch column through the child's
  * layout: the arguments cannot go through custom_exprs, which the planner
  * would fix against the scan tuple of aggregates, so they travel in the
- * private data with their targets resolved here.
+ * private data with their targets resolved here. A finished plan names
+ * the child's target by its position, an OUTER_VAR, which no path gives.
  */
 static Node *
 resolve_argument(Node *node, TessPlanChild *child)
@@ -3615,6 +3616,17 @@ resolve_argument(Node *node, TessPlanChild *child)
 
 	if (node == NULL)
 		return NULL;
+	if (IsA(node, Var) && ((Var *) node)->varno == OUTER_VAR)
+	{
+		Var		   *var = copyObject((Var *) node);
+
+		if (var->varlevelsup != 0 || var->varattno < 1 ||
+			var->varattno > list_length(child->plan->targetlist) ||
+			tess_layout_column(&child->layout, var->varattno - 1) < 0)
+			elog(ERROR, "TessAgg argument is missing from its child");
+		var->varno = INDEX_VAR;
+		return (Node *) var;
+	}
 	/* A column of the child, or an expression it computes, as a grouping one. */
 	found = IsA(node, Const) ? NULL : tess_plan_child_entry(child, (Expr *) node);
 	if (found != NULL)
@@ -4210,6 +4222,118 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	plan.floor = root->parse->groupingSets == NIL && root->parse->havingQual == NULL;
 	return agg_build(&plan, custom_plans, best_path);
 }
+
+#if TESS_MPP
+/*
+ * GPORCA's expressions as the PostgreSQL planner's: count(*) comes with
+ * no argument and without its star, which the node's checks read; and a
+ * reference to a child's column keeps the table's column as its origin,
+ * which equal() compares on this core: the origin becomes the reference,
+ * so that two references to one column are equal. GPORCA sets the
+ * transition type itself.
+ */
+static Node *
+complete_aggregates(Node *node, void *context)
+{
+	Node	   *copy;
+
+	if (node == NULL)
+		return NULL;
+	if (IsA(node, Var) && ((Var *) node)->varno == OUTER_VAR)
+	{
+		Var		   *var = copyObject((Var *) node);
+
+		var->varnoold = var->varno;
+		var->varoattno = var->varattno;
+		return (Node *) var;
+	}
+	copy = expression_tree_mutator(node, complete_aggregates, context);
+	if (IsA(copy, Aggref))
+		((Aggref *) copy)->aggstar = ((Aggref *) copy)->args == NIL;
+	return copy;
+}
+
+/*
+ * The description of GPORCA's grouping in one stage, by hashing or
+ * without keys, as agg_plan fills one from a path: its keys the child's
+ * columns by position, as OUTER_VAR, its targets and HAVING the Agg's,
+ * its aggregates those the node computes, none folded; false where the
+ * node does not take it, by the checks of the paths.
+ */
+static bool
+core_grouping(Agg *agg, TessAggPlan *plan)
+{
+	Plan	   *child = agg->plan.lefttree;
+	List	   *targets;
+	List	   *having;
+	List	   *keys = NIL;
+	List	   *expressions = NIL;
+
+	if (agg->aggsplit != AGGSPLIT_SIMPLE || agg->groupingSets != NIL ||
+		agg->chain != NIL || agg->plan.initPlan != NIL || child == NULL ||
+		!(agg->aggstrategy == AGG_HASHED ||
+		  (agg->aggstrategy == AGG_PLAIN && agg->numCols == 0)) ||
+		agg->numCols > TESS_TABLE_MAX_KEYS)
+		return false;
+	targets = (List *) complete_aggregates((Node *) agg->plan.targetlist, NULL);
+	having = (List *) complete_aggregates((Node *) agg->plan.qual, NULL);
+	/* A DISTINCT aggregate in one stage stays the core's. */
+	if (contains_distinct_aggregate((Node *) targets, NULL) ||
+		contains_distinct_aggregate((Node *) having, NULL))
+		return false;
+	*plan = (TessAggPlan) {0};
+	for (int i = 0; i < agg->numCols; i++)
+	{
+		AttrNumber	column = agg->grpColIdx[i];
+		SortGroupClause *clause = makeNode(SortGroupClause);
+		Var		   *key;
+		int			eqop;
+
+		if (column < 1 || column > list_length(child->targetlist))
+			return false;
+		key = makeVarFromTargetEntry(OUTER_VAR,
+									 list_nth_node(TargetEntry, child->targetlist,
+												   column - 1));
+		/* A hashed grouping's equality hashes. */
+		clause->eqop = agg->grpOperators[i];
+		clause->hashable = true;
+		if (!key_eqop((Node *) key, list_make1(clause), &eqop))
+			return false;
+		plan->key_eqops = lappend_int(plan->key_eqops, eqop);
+		keys = lappend(keys, key);
+		expressions = lappend(expressions,
+							  makeTargetEntry((Expr *) key, i + 1, NULL, false));
+	}
+	if (!collect_aggregates((Node *) list_make2(targets, having), keys, &expressions))
+		return false;
+	plan->targets = targets;
+	plan->expressions = expressions;
+	plan->having = having;
+	plan->nkeys = agg->numCols;
+	plan->groups = (int) Min(agg->numGroups, PG_INT32_MAX);
+	plan->setop = -1;
+	fold_aggregates(NULL, expressions, plan->nkeys, false, &plan->fold);
+	return true;
+}
+
+bool
+tess_agg_takes(Agg *agg)
+{
+	TessAggPlan plan;
+
+	return core_grouping(agg, &plan);
+}
+
+Plan *
+tess_agg_rewrite(Agg *agg, Plan *child)
+{
+	TessAggPlan plan;
+
+	if (!core_grouping(agg, &plan))
+		elog(ERROR, "TessAgg does not take GPORCA's grouping");
+	return agg_build(&plan, list_make1(child), NULL);
+}
+#endif
 
 void
 tess_agg_planner_init(void)

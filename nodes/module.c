@@ -89,6 +89,8 @@ static int	tess_regexp_call_budget = 125506;
  * The limit node takes the final relation's limits through the
  * create_upper_paths hook: the core's ExecSetTupleBound reaches no custom
  * scan, so a sort below gets its bound for a top-N heap from it alone.
+ * On a fork of the Greenplum family a planner hook puts the nodes into
+ * GPORCA's finished plans (gporca.c).
  */
 void
 _PG_init(void)
@@ -131,6 +133,9 @@ _PG_init(void)
 	 */
 	api->nodes->add(&tess_limit_node);
 	tess_limit_planner_init();
+#if TESS_MPP
+	tess_gporca_init();
+#endif
 	DefineCustomRealVariable("tessera.join_bloom_ratio",
 							 "Share of probe rows with a pair below which a hash join builds a Bloom filter.",
 							 "After its first probe rows a join builds a Bloom filter of its keys when "

@@ -4,7 +4,9 @@
 
 #include "access/sysattr.h"
 #include "access/table.h"
+#include "access/tableam.h"
 #include "catalog/pg_class.h"
+#include "nodes/makefuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -13,6 +15,7 @@
 #include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
+#include "utils/lsyscache.h"
 #include "utils/rel.h"
 
 #include "tessera/expr.h"
@@ -1584,6 +1587,81 @@ tess_filter_build(const TessFilterPlan *plan, List *child_plans,
 	return tess_nodes_build(&tess_filter_node, CUSTOMPATH_SUPPORT_PROJECTION,
 							path, plan->targets, child_plans, &config);
 }
+
+#if TESS_MPP
+Plan *
+tess_scan_rewrite(SeqScan *scan, List *rtable)
+{
+	Plan	   *plan = &scan->plan;
+	RangeTblEntry *rte = rt_fetch(scan->scanrelid, rtable);
+	TessFilterPlan filter = {.targets = plan->targetlist,.clauses = plan->qual,
+	.relid = scan->scanrelid};
+	List	   *columns;
+	List	   *read;
+	Relation	relation;
+	bool		heap;
+	bool		blocks;
+	bool		own = plan->qual == NIL;
+	int			natts;
+	Plan	   *source;
+
+	/*
+	 * The relations the paths read (relation_supported), by their columns.
+	 * GPORCA fills no relkind.
+	 */
+	if (rte->rtekind != RTE_RELATION || get_rel_relkind(rte->relid) != RELKIND_RELATION ||
+		rte->inh || rte->tablesample != NULL || plan->initPlan != NIL)
+		return NULL;
+	columns = pull_var_clause((Node *) list_make2(plan->targetlist, plan->qual), 0);
+	foreach_node(Var, var, columns)
+	{
+		if (var->varno != scan->scanrelid || var->varattno <= 0 ||
+			var->varlevelsup != 0)
+			return NULL;
+	}
+	relation = table_open(rte->relid, NoLock);
+	heap = relation->rd_tableam == GetHeapamTableAmRoutine();
+	blocks = tess_ao_reader_format(relation->rd_rel->relam) != NULL;
+	natts = RelationGetDescr(relation)->natts;
+	table_close(relation, NoLock);
+	if (!heap && !blocks)
+		return NULL;
+	/*
+	 * The batches hold the columns the targets and the clauses read: the
+	 * scan's own targets where they are columns and no clause filters;
+	 * else TessFilter above evaluates the clauses, in their order, and
+	 * computes the targets.
+	 */
+	foreach_node(TargetEntry, entry, plan->targetlist)
+		own &= IsA(entry->expr, Var);
+	read = own ? plan->targetlist : add_to_flat_tlist(NIL, columns);
+	if (heap)
+	{
+		TessHeapScanPlan heap_scan = {.targets = read,.relid = scan->scanrelid,
+		.ncolumns = natts};
+
+		source = tess_heap_scan_build(&heap_scan, NIL, NULL);
+	}
+	else
+	{
+		TessPackPlan pack = {.mode = PACK_DENSE};
+
+		/*
+		 * The pack reads the table's blocks where the scan below names
+		 * columns alone and filters nothing; its targets are the scan's,
+		 * by position.
+		 */
+		plan->targetlist = read;
+		plan->qual = NIL;
+		foreach_node(TargetEntry, entry, read)
+			pack.targets = lappend(pack.targets,
+								   makeTargetEntry((Expr *) makeVarFromTargetEntry(OUTER_VAR, entry),
+												   entry->resno, NULL, false));
+		source = tess_pack_build(&pack, list_make1(scan), NULL);
+	}
+	return own ? source : tess_filter_build(&filter, list_make1(source), NULL);
+}
+#endif
 
 void
 tess_filter_planner_init(void)
