@@ -16,6 +16,9 @@ are those of [the base](../2026-12-14-greengage-gporca/README.md).
   The reviews of Fable and Codex then found faults the rewrite fixes
   in 6cd15c74, efae42cb and 482840d1; the checks at 482840d1 give the
   plans and answers of 07a66d03 (below).
+- **Step 3.5** at 6dbed7ca: GPORCA's hash joins as `TessHashJoin`, with
+  the fixes its reviews called for (b4edf4fc to 6dbed7ca). The runs'
+  tree held one more change, to the text of `docs/greengage.md`.
 
 The threshold: no query slower with Tessera than with GPORCA alone by
 more than 5 % beyond the spread of its pairs.
@@ -42,6 +45,14 @@ median without it, with its 95 % interval.
   the 21 queries with Tessera's nodes; 12 faster by more than 3 %, none
   slower. Q20 0.866 and Q11 0.930, whose plans gained a `TessSort`;
   Q22, 0.863, has an interval from 0.629 to 1.479.
+- **3.5** ([tpch-3.5.md](tpch-3.5.md), run MM21qd): 0.431, 0.414 over
+  the 21 queries with Tessera's nodes; 21 faster by more than 3 %, none
+  slower. 60 of the 62 hash joins of the plans are `TessHashJoin`; the
+  other two are Q15's, under the `Sequence` of a common table
+  expression, which the core keeps, and Q15, 1.017, has none of
+  Tessera's nodes. The plans with joins read most of their rows in
+  batches: Q03 0.240, Q04 0.199, Q08 0.287, Q17 0.207, Q21 0.366. Q22,
+  0.939, has an interval from 0.745 to 1.466 again.
 
 ## ClickBench
 
@@ -93,12 +104,18 @@ first, the means geometric of the hot times plus 10 ms.
   table read in batches gains most: Q24 0.37, Q25 0.53, Q26 0.51, Q27
   0.58. No query with Tessera's nodes is slower by more than 5 %; Q20,
   1.24, has none.
+- **3.5**: 43 answers the same at 6dbed7ca
+  ([clickbench-answers-3.5.txt](clickbench-answers-3.5.txt)). ClickBench
+  has no join: each query's Tessera nodes are those of 3.4. The whole
+  runs ([clickbench-3.5.txt](clickbench-3.5.txt), GPORCA alone KxDBMG,
+  Tessera OzzQ7A): GPORCA alone 0.361 s, with Tessera 0.206 s, 0.57 of
+  it, as at 3.4. Q20, 1.14, has none of Tessera's nodes again.
 
 ## Files
 
-- `tpch-3.2.md`, `tpch-3.3.md`, `tpch-3.3-repeat.md`, `tpch-3.4.md`:
-  the summaries of the TPC-H runs, each with the commit and the time it
-  ran.
+- `tpch-3.2.md`, `tpch-3.3.md`, `tpch-3.3-repeat.md`, `tpch-3.4.md`,
+  `tpch-3.5.md`: the summaries of the TPC-H runs, each with the commit
+  and the time it ran.
 - `clickbench-*.txt`: the reports of `cargo clickbench report` and the
   checks' answers.
 - `source-tpch-3.3.txt`, `source-clickbench-3.3.txt`: the build and
