@@ -7,6 +7,18 @@
 
 #include "limit.h"
 
+/*
+ * It reads rows only from its child: on a fork of the Greenplum family the
+ * core's targeted dispatch then follows the child (extensible.h). The node
+ * builds on installed headers only, so the flag comes straight from the
+ * core's, not through TESS_CHILD_ROWS_ONLY.
+ */
+#ifdef CUSTOMPATH_GP_CHILD_ROWS_ONLY
+#define LIMIT_FLAGS CUSTOMPATH_GP_CHILD_ROWS_ONLY
+#else
+#define LIMIT_FLAGS 0
+#endif
+
 static create_upper_paths_hook_type previous_create_upper_paths_hook = NULL;
 
 static Plan *limit_plan(PlannerInfo *root, RelOptInfo *rel,
@@ -82,15 +94,7 @@ make_limit_path(PlannerInfo *root, LimitPath *limit)
 	config.methods = &limit_path_methods;
 	config.node = &tess_limit_node;
 	config.children = list_make1(child);
-#ifdef CUSTOMPATH_GP_CHILD_ROWS_ONLY
-	/*
-	 * It reads rows only from its child: on a fork of the Greenplum family
-	 * the core's targeted dispatch then follows the child (extensible.h).
-	 * The node builds on installed headers only, so the flag comes straight
-	 * from the core's, not through TESS_CHILD_ROWS_ONLY.
-	 */
-	config.flags = CUSTOMPATH_GP_CHILD_ROWS_ONLY;
-#endif
+	config.flags = LIMIT_FLAGS;
 	config.expressions = list_make2(limit->limitOffset, limit->limitCount);
 	return tess_path_create(&config);
 }
@@ -234,15 +238,29 @@ limit_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		   List *tlist, List *clauses, List *custom_plans)
 {
 	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
+	TessLimitPlan plan = {0};
+
+	tess_path_get_info(best_path, &info);
+	plan.targets = tlist;
+	plan.offset = linitial(info.expressions);
+	plan.count = lsecond(info.expressions);
+	return tess_limit_build(&plan, custom_plans, best_path);
+}
+
+Plan *
+tess_limit_build(const TessLimitPlan *plan, List *child_plans, CustomPath *path)
+{
 	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
 
 	/* The limit returns its child's rows: the layout and targets are its. */
-	tess_path_get_info(best_path, &info);
 	config.methods = &tess_limit_scan_methods;
 	config.layout_policy = TESS_LAYOUT_PRESERVE_CHILD;
 	config.layout_child = 0;
-	config.expressions = info.expressions;
-	return tess_plan_create(best_path, tlist, custom_plans, &config);
+	config.expressions = list_make2(plan->offset, plan->count);
+	return path != NULL ?
+		tess_plan_create(path, plan->targets, child_plans, &config) :
+		tess_plan_build(&tess_limit_node, LIMIT_FLAGS, plan->targets, child_plans,
+						&config);
 }
 
 void
