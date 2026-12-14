@@ -199,6 +199,69 @@ SET tessera.enable = off;
 (7 rows)
 
 SET tessera.enable = on;
+-- The core's index-only scan under a grouping, read through a TessPack:
+-- EXPLAIN prints the columns the index returns.
+CREATE TABLE orca_ix (k int, v int) DISTRIBUTED BY (k);
+INSERT INTO orca_ix SELECT g, g % 7 FROM generate_series(1, 1000) g;
+CREATE INDEX orca_ix_kv ON orca_ix (k, v);
+VACUUM ANALYZE orca_ix;
+SET optimizer_enable_tablescan = off;
+\set q 'SELECT v, count(*) AS c FROM orca_ix WHERE k < 100 GROUP BY v'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: v, (count(*))
+   ->  Custom Scan (TessAgg)
+         Output: v, (count(*))
+         Group Key: orca_ix.v
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               Output: v, (PARTIAL count(*))
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Output: v, (PARTIAL count(*))
+                     Hash Key: v
+                     ->  Custom Scan (TessAgg)
+                           Output: v, (PARTIAL count(*))
+                           Group Key: orca_ix.v
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessPack)
+                                 Output: v
+                                 ->  Index Only Scan using orca_ix_kv on public.orca_ix
+                                       Output: v
+                                       Index Cond: (orca_ix.k < 100)
+ Optimizer: GPORCA
+ Settings: optimizer_enable_tablescan = 'off'
+(22 rows)
+
+:q;
+ v | c  
+---+----
+ 2 | 14
+ 3 | 14
+ 4 | 14
+ 0 | 14
+ 1 | 15
+ 5 | 14
+ 6 | 14
+(7 rows)
+
+SET tessera.enable = off;
+:q;
+ v | c  
+---+----
+ 2 | 14
+ 3 | 14
+ 4 | 14
+ 0 | 14
+ 1 | 15
+ 5 | 14
+ 6 | 14
+(7 rows)
+
+SET tessera.enable = on;
+RESET optimizer_enable_tablescan;
+DROP TABLE orca_ix;
 -- A heap table's filtered scan: TessFilter over TessHeapScan. GPORCA
 -- puts HAVING in a Result above the grouping, which stays the core's,
 -- and computes a key's expression and an argument's in the grouping.
@@ -948,11 +1011,11 @@ EXPLAIN (COSTS OFF) :q;
 :q;
  v | ?column? 
 ---+----------
- 0 |      284
- 1 |      286
  2 |      286
  3 |      286
  4 |      286
+ 0 |      284
+ 1 |      286
  5 |      286
  6 |      286
 (7 rows)
