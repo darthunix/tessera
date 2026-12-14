@@ -6,19 +6,24 @@ Tessera on against off, both planned by GPORCA (`--gporca on,off`),
 every answer the published one. The cluster, the machine and the data
 are those of [the base](../2026-12-14-greengage-gporca/README.md).
 
-- **Step 3.2** at a691317b: a grouping in one stage as `TessAgg`, the
+- **Step 3.2** at aab3724e: a grouping in one stage as `TessAgg`, the
   scans below it read in batches.
-- **Step 3.3** at 7d7ad4ce: groupings in two stages and over sorted
+- **Step 3.3** at 43338d24: groupings in two stages and over sorted
   input as well; and at 1da257f2, the same with the fix of the scan
   rewrite that its check of ClickBench's answers called for (below).
-  1da257f2 has the tree of b443262b on the branch.
-- **Step 3.4** at 07a66d03: sorts and limits on the segments as well.
+  1da257f2 has the tree of f100dc61 on the branch.
+- **Step 3.4** at 2f2ebfda: sorts and limits on the segments as well.
   The reviews of Fable and Codex then found faults the rewrite fixes
-  in 6cd15c74, efae42cb and 482840d1; the checks at 482840d1 give the
-  plans and answers of 07a66d03 (below).
-- **Step 3.5** at 6dbed7ca: GPORCA's hash joins as `TessHashJoin`, with
-  the fixes its reviews called for (b4edf4fc to 6dbed7ca). The runs'
+  in bfa14a69, 524b8194 and 666135dd; the checks at 666135dd give the
+  plans and answers of 2f2ebfda (below).
+- **Step 3.5** at 935dab24: GPORCA's hash joins as `TessHashJoin`, with
+  the fixes its reviews called for (419392ac to 935dab24). The runs'
   tree held one more change, to the text of `docs/greengage.md`.
+
+The branch then moved onto `main`, which changed no line of the code;
+the tools' own files name each commit by its id before: a691317b for
+aab3724e, 7d7ad4ce for 43338d24, b443262b for f100dc61, 07a66d03 for
+2f2ebfda, 482840d1 for 666135dd, 6dbed7ca for 935dab24.
 
 The threshold: no query slower with Tessera than with GPORCA alone by
 more than 5 % beyond the spread of its pairs.
@@ -63,11 +68,11 @@ first, the means geometric of the hot times plus 10 ms.
 
 - **Answers.** 43 the same at 3.2
   ([clickbench-answers-3.2.txt](clickbench-answers-3.2.txt)). At
-  7d7ad4ce Q35 and Q36 failed with "TessAgg does not take GPORCA's
+  43338d24 Q35 and Q36 failed with "TessAgg does not take GPORCA's
   stages" ([before the fix](clickbench-answers-3.3-before-fix.txt)):
   the scan rewrite changed the core's scan, whose targets the grouping
   above still read, and a key the scan computed, a constant or
-  `ClientIP - 1`, went out of range. b443262b fixes it, with a test in
+  `ClientIP - 1`, went out of range. f100dc61 fixes it, with a test in
   the suite `orca`; 43 the same at 1da257f2
   ([clickbench-answers-3.3.txt](clickbench-answers-3.3.txt)).
 - **3.2, whole runs** ([clickbench-3.2.txt](clickbench-3.2.txt)):
@@ -93,18 +98,18 @@ first, the means geometric of the hot times plus 10 ms.
   `TessPack` over the Redistribute Motion, where the core's
   `HashAggregate` reads the Motion's rows itself.
 
-- **3.4, answers**: 43 the same at 07a66d03
+- **3.4, answers**: 43 the same at 2f2ebfda
   ([clickbench-answers-3.4.txt](clickbench-answers-3.4.txt)) and at
-  482840d1 ([clickbench-answers-3.4-reviewed.txt](clickbench-answers-3.4-reviewed.txt)),
+  666135dd ([clickbench-answers-3.4-reviewed.txt](clickbench-answers-3.4-reviewed.txt)),
   each query's Tessera nodes the same in both; TPC-H's 22 answers the
-  published ones at 482840d1, its plans those of 07a66d03.
+  published ones at 666135dd, its plans those of 2f2ebfda.
 - **3.4, whole runs** ([clickbench-3.4.txt](clickbench-3.4.txt)):
   GPORCA alone 0.359 s, with Tessera 0.205 s, 0.57 of it. The plans of
   30 queries gain `TessSort` and most `TessLimit`; a sort over the
   table read in batches gains most: Q24 0.37, Q25 0.53, Q26 0.51, Q27
   0.58. No query with Tessera's nodes is slower by more than 5 %; Q20,
   1.24, has none.
-- **3.5**: 43 answers the same at 6dbed7ca
+- **3.5**: 43 answers the same at 935dab24
   ([clickbench-answers-3.5.txt](clickbench-answers-3.5.txt)). ClickBench
   has no join: each query's Tessera nodes are those of 3.4. The whole
   runs ([clickbench-3.5.txt](clickbench-3.5.txt), GPORCA alone KxDBMG,
