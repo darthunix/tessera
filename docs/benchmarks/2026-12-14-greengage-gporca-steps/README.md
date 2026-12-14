@@ -1,7 +1,7 @@
-# Tessera's nodes in GPORCA's plans: the first steps, 2026-12-14
+# Tessera's nodes in GPORCA's plans: the steps, 2026-12-14
 
-The runs of the change `greengage-gporca` after its first two steps of
-the rewrite, against GPORCA alone, as its plan of measurement says:
+The runs of the change `greengage-gporca` after each step of the
+rewrite, against GPORCA alone, as its plan of measurement says:
 Tessera on against off, both planned by GPORCA (`--gporca on,off`),
 every answer the published one. The cluster, the machine and the data
 are those of [the base](../2026-12-14-greengage-gporca/README.md).
@@ -12,6 +12,10 @@ are those of [the base](../2026-12-14-greengage-gporca/README.md).
   input as well; and at 1da257f2, the same with the fix of the scan
   rewrite that its check of ClickBench's answers called for (below).
   1da257f2 has the tree of b443262b on the branch.
+- **Step 3.4** at 07a66d03: sorts and limits on the segments as well.
+  The reviews of Fable and Codex then found faults the rewrite fixes
+  in 6cd15c74, efae42cb and 482840d1; the checks at 482840d1 give the
+  plans and answers of 07a66d03 (below).
 
 The threshold: no query slower with Tessera than with GPORCA alone by
 more than 5 % beyond the spread of its pairs.
@@ -34,6 +38,10 @@ median without it, with its 95 % interval.
   [0.983, 1.027], Q13 0.655, Q18 0.585. Q10's plan is the same in
   both steps, `TessAgg` over the core's joins through `TessPack`: the
   first figure was the machine's.
+- **3.4** ([tpch-3.4.md](tpch-3.4.md), run PeB8OL): 0.782, 0.772 over
+  the 21 queries with Tessera's nodes; 12 faster by more than 3 %, none
+  slower. Q20 0.866 and Q11 0.930, whose plans gained a `TessSort`;
+  Q22, 0.863, has an interval from 0.629 to 1.479.
 
 ## ClickBench
 
@@ -74,10 +82,23 @@ first, the means geometric of the hot times plus 10 ms.
   `TessPack` over the Redistribute Motion, where the core's
   `HashAggregate` reads the Motion's rows itself.
 
+- **3.4, answers**: 43 the same at 07a66d03
+  ([clickbench-answers-3.4.txt](clickbench-answers-3.4.txt)) and at
+  482840d1 ([clickbench-answers-3.4-reviewed.txt](clickbench-answers-3.4-reviewed.txt)),
+  each query's Tessera nodes the same in both; TPC-H's 22 answers the
+  published ones at 482840d1, its plans those of 07a66d03.
+- **3.4, whole runs** ([clickbench-3.4.txt](clickbench-3.4.txt)):
+  GPORCA alone 0.359 s, with Tessera 0.205 s, 0.57 of it. The plans of
+  30 queries gain `TessSort` and most `TessLimit`; a sort over the
+  table read in batches gains most: Q24 0.37, Q25 0.53, Q26 0.51, Q27
+  0.58. No query with Tessera's nodes is slower by more than 5 %; Q20,
+  1.24, has none.
+
 ## Files
 
-- `tpch-3.2.md`, `tpch-3.3.md`, `tpch-3.3-repeat.md`: the summaries of
-  the TPC-H runs, each with the commit and the time it ran.
+- `tpch-3.2.md`, `tpch-3.3.md`, `tpch-3.3-repeat.md`, `tpch-3.4.md`:
+  the summaries of the TPC-H runs, each with the commit and the time it
+  ran.
 - `clickbench-*.txt`: the reports of `cargo clickbench report` and the
   checks' answers.
 - `source-tpch-3.3.txt`, `source-clickbench-3.3.txt`: the build and

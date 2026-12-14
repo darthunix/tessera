@@ -74,7 +74,7 @@ commit.
   stage or the final one, a `TessAgg` under a `TessSort` by the
   `Sort`'s keys, none under a Motion that does not merge. Checks: as
   3.2.
-- [ ] 3.4 Sorts and limits, a suite of nodes read again under a
+- [x] 3.4 Sorts and limits, a suite of nodes read again under a
   correlated subquery among the tests. Checks: as 3.2.
 - [ ] 3.5 Hash joins of every type the PostgreSQL planner's plans take,
   and `NOT IN` over columns declared `NOT NULL`. Checks: as 3.2.
