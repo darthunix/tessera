@@ -27,11 +27,11 @@ COPY (SELECT 1) TO STDOUT IGNORE EXTERNAL PARTITIONS;
 -- sums the rows in two stages, a TessAgg each, the final one over the
 -- Gather Motion.
 \set q 'SELECT k, count(*) AS c, sum(v) AS s FROM orca_t GROUP BY k'
-EXPLAIN (COSTS OFF) :q;
-EXPLAIN (COSTS OFF) SELECT count(*), sum(c), sum(s) FROM (:q) r;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*), sum(c), sum(s) FROM (:q) r;
 SELECT count(*), sum(c), sum(s) FROM (:q) r;
 SET tessera.enable = off;
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 SELECT count(*), sum(c), sum(s) FROM (:q) r;
 SET tessera.enable = on;
 
@@ -51,13 +51,13 @@ SET tessera.enable = on;
 -- grouping takes them from the core's scan, which TessPack reads below
 -- with columns alone.
 \set q 'SELECT k, w::int AS u, count(*) AS c FROM orca_ao GROUP BY k, w::int'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 SELECT count(*), sum(u), sum(c) FROM (:q) r;
 SET tessera.enable = off;
 SELECT count(*), sum(u), sum(c) FROM (:q) r;
 SET tessera.enable = on;
 \set q 'SELECT 1 AS one, v + 1 AS u, count(*) AS c FROM orca_ao GROUP BY 1, v + 1'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
@@ -124,7 +124,7 @@ SET tessera.enable = on;
 -- Without keys: the final stage over the Gather Motion, on the
 -- coordinator, over a filtered scan that returns no column.
 \set q 'SELECT count(*), sum(w), avg(v), min(k), max(w) FROM orca_ao WHERE v = 3'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
@@ -138,19 +138,19 @@ SET tessera.enable = on;
 -- count(*) for the targets and for HAVING, are one: both stages
 -- TessAgg.
 \set q 'SELECT v, sum(a) AS sa, sum(b) AS sb FROM (SELECT v, k AS a, k AS b FROM orca_t UNION ALL SELECT v, k, v FROM orca_ao) u GROUP BY v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT t.v, sum(s.one) AS so, count(s.one) AS co, sum(1) AS s1 FROM orca_t t LEFT JOIN (SELECT k, 1 AS one FROM orca_ao WHERE k < 300) s ON t.k = s.k GROUP BY t.v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT 1 FROM orca_t GROUP BY ()'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
@@ -168,13 +168,13 @@ SET tessera.enable = on;
 -- stage and in a grouping in one stage, under TessLimit. The queries are
 -- written out: the comparison of the results checks the order of the
 -- rows only of a query whose ORDER BY it reads.
-EXPLAIN (COSTS OFF)
+EXPLAIN (VERBOSE, COSTS OFF)
 SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
 SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
 SET tessera.enable = off;
 SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
 SET tessera.enable = on;
-EXPLAIN (COSTS OFF)
+EXPLAIN (VERBOSE, COSTS OFF)
 SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
 SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
 SET tessera.enable = off;
@@ -192,7 +192,7 @@ SET tessera.enable = off;
 SELECT k, v, w FROM orca_ao WHERE k > 10 ORDER BY v DESC, w LIMIT 5;
 SET tessera.enable = on;
 -- A cursor over a sort, read in parts.
-EXPLAIN (COSTS OFF)
+EXPLAIN (VERBOSE, COSTS OFF)
 SELECT k, v FROM orca_t WHERE k < 40 ORDER BY v, k DESC;
 BEGIN;
 DECLARE c CURSOR FOR SELECT k, v FROM orca_t WHERE k < 40 ORDER BY v, k DESC;
@@ -211,19 +211,19 @@ SET tessera.enable = on;
 -- Motion, which GPORCA does not split with an offset; over UNION ALL's
 -- Append; and the sorts below a merge join, which marks and restores
 -- its place in their rows.
-EXPLAIN (COSTS OFF)
+EXPLAIN (VERBOSE, COSTS OFF)
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
 SET tessera.enable = off;
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2 DESC, 1 LIMIT 3;
 SET tessera.enable = on;
-EXPLAIN (COSTS OFF)
+EXPLAIN (VERBOSE, COSTS OFF)
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2, 1 LIMIT 3 OFFSET 1;
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2, 1 LIMIT 3 OFFSET 1;
 SET tessera.enable = off;
 SELECT k, w::float8 AS f FROM orca_ao ORDER BY 2, 1 LIMIT 3 OFFSET 1;
 SET tessera.enable = on;
-EXPLAIN (COSTS OFF)
+EXPLAIN (VERBOSE, COSTS OFF)
 SELECT k FROM orca_t UNION ALL SELECT k::bigint FROM orca_ao ORDER BY 1 LIMIT 5;
 SELECT k FROM orca_t UNION ALL SELECT k::bigint FROM orca_ao ORDER BY 1 LIMIT 5;
 SET tessera.enable = off;
@@ -232,7 +232,7 @@ SET tessera.enable = on;
 SET optimizer_enable_mergejoin = on;
 SET optimizer_enable_hashjoin = off;
 \set q 'SELECT count(*), count(a.k), count(b.k) FROM orca_t a FULL JOIN orca_ao b ON a.v = b.k'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
@@ -252,61 +252,61 @@ CREATE TABLE orca_nn (k int NOT NULL, v int NOT NULL, b bigint) DISTRIBUTED BY (
 INSERT INTO orca_nn SELECT g, g % 11, g % 13 FROM generate_series(1, 300) g;
 ANALYZE orca_nn;
 \set q 'SELECT count(*), sum(a.k), sum(b.k) FROM orca_t a JOIN orca_ao b ON a.v = b.v AND a.k < b.k WHERE a.k < 50'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(a.k), sum(n.k) FROM orca_t a JOIN orca_nn n ON a.v = n.b'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(a.k), sum(b.k) FROM orca_nn a LEFT JOIN orca_t b ON a.v = b.v WHERE b.k IS NULL OR b.k > 900'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(a.k) FROM orca_nn a WHERE EXISTS (SELECT 1 FROM orca_t b WHERE b.v = a.v AND b.k > a.k)'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(a.k) FROM orca_nn a WHERE NOT EXISTS (SELECT 1 FROM orca_t b WHERE b.v = a.v)'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), count(a.k), count(b.k) FROM orca_nn a FULL JOIN orca_t b ON a.v = b.v AND b.k < 500'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), count(a.k), count(b.k) FROM orca_nn a RIGHT JOIN orca_t b ON a.v = b.v AND a.k > 100'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(k) FROM orca_nn WHERE v NOT IN (SELECT v FROM orca_nn WHERE k < 8)'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(k) FROM orca_t WHERE v NOT IN (SELECT v FROM orca_ao WHERE k < 4)'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(k) FROM orca_nn WHERE v NOT IN (SELECT c.v FROM orca_t t LEFT JOIN orca_nn c ON t.k = c.k)'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
@@ -320,13 +320,13 @@ DROP TABLE orca_nn;
 -- value. Under a filter on the segments, the subplan's TessLimit and
 -- TessSort are read again there, over a join that reads the outer row.
 \set q 'SELECT t.k, (SELECT sum(s.w) FROM (SELECT a.w FROM orca_ao a JOIN orca_t b ON a.k = b.k WHERE a.v = t.v ORDER BY a.w DESC LIMIT 3) s) AS top FROM orca_t t WHERE t.k < 9'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT t.v, count(*) FROM orca_t t WHERE t.k > (SELECT a.k FROM orca_ao a JOIN orca_t b ON a.k = b.v AND b.k > t.k WHERE a.v = t.v ORDER BY a.w DESC LIMIT 1) GROUP BY t.v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
@@ -344,31 +344,31 @@ CREATE TABLE orca_part (k int, v int) DISTRIBUTED BY (k)
 INSERT INTO orca_part SELECT g, g % 7 FROM generate_series(1, 1000) g;
 ANALYZE orca_part;
 \set q 'SELECT p.v, count(*) FROM orca_part p JOIN orca_t t ON p.v = t.v WHERE t.k < 3 GROUP BY p.v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'WITH c AS (SELECT v, count(*) AS n FROM orca_t GROUP BY v) SELECT a.v, a.n + b.n FROM c a JOIN c b ON a.v = b.v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*) FROM orca_t a JOIN orca_ao b ON a.v IS NOT DISTINCT FROM b.v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT v, count(DISTINCT k) FROM orca_ao GROUP BY v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT v, count(*) FROM orca_t GROUP BY v UNION ALL SELECT v, count(*) FROM orca_ao GROUP BY v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
@@ -380,7 +380,7 @@ DROP TABLE orca_part;
 -- planner: Tessera's nodes from its paths, the rows those without them.
 SET optimizer_trace_fallback = on;
 \set q 'SELECT v, count(*), sum(k) FILTER (WHERE k > 10) FROM orca_t GROUP BY v'
-EXPLAIN (COSTS OFF) :q;
+EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q ORDER BY v;
 SET tessera.enable = off;
 :q ORDER BY v;
