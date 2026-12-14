@@ -3995,7 +3995,7 @@ agg_build(const TessAggPlan *plan, List *child_plans, CustomPath *path)
 	int			flags = plan->flags;
 	uint32		scan_flags = TESS_CHILD_ROWS_ONLY;
 
-	if (!tess_plan_build_child(child_plans, 0, &child))
+	if (!tess_nodes_child(path, child_plans, 0, &child))
 		elog(ERROR, "TessAgg expected a batch child");
 	/* The grouping expressions, then the states of the aggregates. */
 	foreach_ptr(TargetEntry, entry, plan->expressions)

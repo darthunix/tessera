@@ -53,6 +53,18 @@ tess_nodes_build(const TessNode *node, uint32 flags, CustomPath *path,
 		tess_plan_build(node, flags, targets, child_plans, config);
 }
 
+/*
+ * One child of the plan tess_nodes_build makes: of its path's kind when
+ * there is a path, as tess_plan_child says.
+ */
+static inline bool
+tess_nodes_child(CustomPath *path, List *child_plans, int index,
+				 TessPlanChild *child)
+{
+	return path != NULL ? tess_plan_child(path, child_plans, index, child) :
+		tess_plan_build_child(child_plans, index, child);
+}
+
 /* How TessPack stands above its child. */
 #define PACK_DENSE 0
 #define PACK_PHYSICAL_TARGETS 1

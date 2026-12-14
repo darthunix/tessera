@@ -489,11 +489,7 @@ check_child_plans(const List *child_plans)
 	}
 }
 
-/*
- * A path's children against their plans: one plan a path, and a child
- * plan built here exactly where its path is a batch path, so that the
- * kinds the plans give are those the paths name.
- */
+/* A path's children against their plans: one plan a path. */
 static void
 check_children(const CustomPath *path, const List *child_plans)
 {
@@ -502,11 +498,20 @@ check_children(const CustomPath *path, const List *child_plans)
 	if (list_length(path->custom_paths) != list_length(child_plans))
 		elog(ERROR, "Tessera path and plan child counts differ");
 	check_child_plans(child_plans);
-#ifdef USE_ASSERT_CHECKING
-	for (int child = 0; child < list_length(child_plans); child++)
-		Assert(tess_path_node(list_nth(path->custom_paths, child)) ==
-			   tess_plan_node(list_nth(child_plans, child)));
-#endif
+}
+
+/*
+ * The node of a child: its path's, when there is a path. The core plans
+ * some paths as their child's plan (a Unique that removes nothing, a
+ * Motion it skips), so a plan built here can stand where the path said
+ * rows; the node above reads it as rows, as the path said.
+ */
+static const TessNode *
+child_node(const CustomPath *path, const List *child_plans, int index)
+{
+	if (path != NULL)
+		return tess_path_node(list_nth(path->custom_paths, index));
+	return tess_plan_node(list_nth(child_plans, index));
 }
 
 const TessNode *
@@ -526,18 +531,19 @@ tess_plan_node(const Plan *plan)
 	return find_node(tess_plan_read_string(reader, "node"));
 }
 
-bool
-tess_plan_build_child(const List *child_plans, int index, TessPlanChild *result)
+static bool
+describe_child(const CustomPath *path, const List *child_plans, int index,
+			   TessPlanChild *result)
 {
 	if (result == NULL || result->struct_size < TESS_PLAN_CHILD_MIN_SIZE)
 		elog(ERROR, "Tessera received an incompatible plan child result");
 	if (index < 0 || index >= list_length(child_plans))
 		elog(ERROR, "Tessera plan child index %d is out of range", index);
-	result->path = NULL;
+	result->path = path == NULL ? NULL : list_nth(path->custom_paths, index);
 	result->plan = list_nth(child_plans, index);
 	if (result->plan == NULL)
 		elog(ERROR, "Tessera received an invalid child plan");
-	result->node = tess_plan_node(result->plan);
+	result->node = child_node(path, child_plans, index);
 	result->layout = (TessLayout) TESS_STRUCT_INITIALIZER(TessLayout);
 	if (result->node == NULL)
 		return false;
@@ -546,15 +552,17 @@ tess_plan_build_child(const List *child_plans, int index, TessPlanChild *result)
 }
 
 bool
+tess_plan_build_child(const List *child_plans, int index, TessPlanChild *result)
+{
+	return describe_child(NULL, child_plans, index, result);
+}
+
+bool
 tess_plan_child(const CustomPath *path, const List *child_plans, int index,
 				TessPlanChild *result)
 {
-	bool		batch;
-
 	check_children(path, child_plans);
-	batch = tess_plan_build_child(child_plans, index, result);
-	result->path = list_nth(path->custom_paths, index);
-	return batch;
+	return describe_child(path, child_plans, index, result);
 }
 
 TargetEntry *
@@ -578,6 +586,10 @@ tess_plan_child_column(const TessPlanChild *child, Expr *expr)
 	return entry == NULL ? -1 : tess_layout_column(&child->layout, entry->resno - 1);
 }
 
+static Plan *build_plan(const TessNode *node, uint32 flags, List *targetlist,
+						List *child_plans, const TessPlanConfig *config,
+						const CustomPath *path);
+
 Plan *
 tess_plan_create(CustomPath *path, List *targetlist, List *child_plans,
 				 const TessPlanConfig *config)
@@ -587,13 +599,31 @@ tess_plan_create(CustomPath *path, List *targetlist, List *child_plans,
 	check_plan_config(config);
 	check_children(path, child_plans);
 	tess_path_get_info(path, &path_info);
-	return tess_plan_build(path_info.node, path->flags, targetlist,
-						   child_plans, config);
+	return build_plan(path_info.node, path->flags, targetlist, child_plans,
+					  config, path);
 }
 
 Plan *
 tess_plan_build(const TessNode *node, uint32 flags, List *targetlist,
 				List *child_plans, const TessPlanConfig *config)
+{
+	check_plan_config(config);
+	if (node == NULL || node->name == NULL || find_node(node->name) != node)
+		elog(ERROR, "Tessera plan requires a registered node");
+	check_child_plans(child_plans);
+	return build_plan(node, flags, targetlist, child_plans, config, NULL);
+}
+
+/*
+ * The plan of node over child_plans. With a path, the children's kinds
+ * are its children's, and a set operation's columns are resolved: the
+ * core's planner names them by position until setrefs runs. Without one,
+ * the expressions are taken as given.
+ */
+static Plan *
+build_plan(const TessNode *node, uint32 flags, List *targetlist,
+		   List *child_plans, const TessPlanConfig *config,
+		   const CustomPath *path)
 {
 	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
 	TessPlanWriter *writer;
@@ -605,12 +635,8 @@ tess_plan_build(const TessNode *node, uint32 flags, List *targetlist,
 	const List *expressions = config->expressions;
 	const List *given_scan_targetlist = config->scan_targetlist;
 
-	check_plan_config(config);
-	if (node == NULL)
-		elog(ERROR, "Tessera plan requires a registered node");
-	check_child_plans(child_plans);
 	/* Over a set operation's rows: its columns are the first child's targets. */
-	if (child_plans != NIL)
+	if (path != NULL && child_plans != NIL)
 	{
 		const Plan *first = linitial(child_plans);
 
@@ -620,12 +646,12 @@ tess_plan_build(const TessNode *node, uint32 flags, List *targetlist,
 		given_scan_targetlist = (List *) tess_plan_setop_columns((Node *) config->scan_targetlist,
 																	first);
 	}
-	foreach_ptr(Plan, child, child_plans)
+	for (int child = 0; child < list_length(child_plans); child++)
 	{
-		const TessNode *child_node = tess_plan_node(child);
+		const TessNode *kind = child_node(path, child_plans, child);
 
-		child_names = lappend(child_names, child_node == NULL ? NULL :
-							  makeString(pstrdup(child_node->name)));
+		child_names = lappend(child_names, kind == NULL ? NULL :
+							  makeString(pstrdup(kind->name)));
 	}
 	switch (config->layout_policy)
 	{
@@ -641,8 +667,8 @@ tess_plan_build(const TessNode *node, uint32 flags, List *targetlist,
 			{
 				TessPlanChild child = TESS_STRUCT_INITIALIZER(TessPlanChild);
 
-				if (!tess_plan_build_child(child_plans, config->layout_child,
-										   &child))
+				if (!describe_child(path, child_plans, config->layout_child,
+									&child))
 					elog(ERROR, "Tessera cannot preserve the layout of a row-producing child");
 				layout = child.layout;
 				break;
