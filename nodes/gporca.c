@@ -464,6 +464,30 @@ grouping(Rewrite *rewrite, Agg *agg, bool ordered)
 }
 
 /*
+ * The core's nodes the rewrite leaves as they are, with the nodes below
+ * them: a set operation's, the selector of partitions that GPORCA's
+ * dynamic scans read, and the Sequence and Shared Scan of a common table
+ * expression shared between slices.
+ */
+static bool
+kept(Plan *plan)
+{
+	switch (nodeTag(plan))
+	{
+		case T_Append:
+		case T_MergeAppend:
+		case T_RecursiveUnion:
+		case T_SetOp:
+		case T_Sequence:
+		case T_ShareInputScan:
+		case T_PartitionSelector:
+			return true;
+		default:
+			return false;
+	}
+}
+
+/*
  * A node and the nodes below it, with Tessera's in place of those it
  * takes. ordered: whether the node above reads the node's rows in their
  * order, as all but a Motion that does not merge may.
@@ -474,7 +498,7 @@ walk(Rewrite *rewrite, Plan *plan, bool ordered)
 	Plan	   *built;
 	ListCell   *cell;
 
-	if (plan == NULL || tess_plan_node(plan) != NULL)
+	if (plan == NULL || tess_plan_node(plan) != NULL || kept(plan))
 		return plan;
 	if (IsA(plan, Agg) && (built = grouping(rewrite, (Agg *) plan, ordered)) != NULL)
 		return built;
