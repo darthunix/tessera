@@ -63,9 +63,9 @@ Greengage 7's sources and Tessera's, and checked by Codex and Fable on
   it needs an operator of Tessera inside GPORCA.
 - GPORCA's dynamic scans of partitions, their selectors, `Sequence`
   and `Shared Scan`; a Parquet foreign table under GPORCA; groupings
-  over sorted input, in three stages, and of `DISTINCT` aggregates;
-  set operations. Each can follow once the census of plans (below)
-  shows how often it stands in the way.
+  in three stages and of `DISTINCT` aggregates; set operations. Each
+  can follow once the census of plans (below) shows how often it
+  stands in the way.
 
 ## Decisions
 
@@ -191,8 +191,27 @@ carries keeps its type (checked on 2026-12-14).
 
 A node put in place of a core's gives rows in the order the core's
 gave, where a node above may rely on it. A grouping over sorted input,
-a `GroupAggregate`, whose groups come out in order, stays the core's:
-`TessAgg` gives its groups in no order. A `Sort` under a `Merge Join`
+a `GroupAggregate` over a `Sort`, gives its groups in the order of the
+`Sort`'s keys, and `TessAgg` gives them in none: the pair becomes a
+`TessAgg` under a `TessSort` by the same keys, operators and
+collations, those of them the grouping returns, up to the first it
+does not, which are all the order a node above can see. Sorting the
+groups costs less than sorting the rows: the core's `Sort` sorts every
+partial row, the `TessSort` one row a group. Under a Motion that does
+not merge its rows the order is lost anyway, and the `TessSort` is
+left out.
+
+GPORCA plans most groupings so, even one without `ORDER BY`: the
+census found the form in the final stage of 6 of TPC-H's 22 queries,
+and the suite `orca` shows it for a plain `GROUP BY` of a column other
+than the key of distribution. Left to the core, it would keep both
+stages of such a grouping the core's. The maintainer chose on
+2026-12-14 to take it, against leaving it to the core.
+
+Refused: a `TessSort` over every replaced `GroupAggregate` whatever
+stands above, which sorts where no node can see the order.
+
+A `Sort` under a `Merge Join`
 stays the core's: the join marks and restores its inner side, which
 `TessSort` does not. A `Hash Join` with a condition in
 `hashqualclauses`, a key compared by `IS NOT DISTINCT FROM`, stays the

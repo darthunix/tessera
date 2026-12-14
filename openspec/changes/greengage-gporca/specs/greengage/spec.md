@@ -104,8 +104,11 @@ Motion and a final one above it, SHALL be a `TessAgg` in both, or stay
 the core's in both: the partial values cross the Motion in the node's
 own format where the requirement "Grouping in Greengage's stages" gives
 one, in a column of the type of the core's partial value. A grouping
-over sorted input, one in three stages, and one of a `DISTINCT`
-aggregate SHALL stay the core's.
+over sorted input, a `GroupAggregate` over a `Sort` in one stage or in
+the final one, SHALL be a `TessAgg` under a `TessSort` by the `Sort`'s
+keys, so that its groups come in the core's order; the sort is left
+out under a Motion that does not merge its rows. A grouping in three
+stages and one of a `DISTINCT` aggregate SHALL stay the core's.
 
 #### Scenario: Two stages under GPORCA
 - **WHEN** a grouping by a column other than the key of distribution,
@@ -113,6 +116,15 @@ aggregate SHALL stay the core's.
   on, with `tessera.enable` on and off
 - **THEN** the plan shows a `TessAgg` below the Redistribute Motion and
   one above it, and the rows are the same
+- **Verified by:** pending
+
+#### Scenario: A grouping over sorted input under GPORCA
+- **WHEN** a grouping that GPORCA plans as a `GroupAggregate` over a
+  `Sort`, its groups merged in order by the Gather Motion above, runs
+  with `optimizer` on, with `tessera.enable` on and off
+- **THEN** the plan shows a `TessSort` over a `TessAgg` in the
+  `GroupAggregate`'s place, and the rows are the same, in the same
+  order
 - **Verified by:** pending
 
 ### Requirement: Sorts and limits in GPORCA's plans
