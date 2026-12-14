@@ -152,7 +152,13 @@ which sorts the groups rather than the rows, and the sort is left out
 under a Motion that does not merge. A `Sort` on the segments becomes a
 `TessSort`, and the `Limit` over it a `TessLimit` that bounds it; the
 core keeps the sorts below a merge join, over a `UNION ALL`, and by a
-first key of `float8` under a limit. Each node returns the columns
+first key of `float8` under a limit. A `Hash Join` over its `Hash`
+becomes a `TessHashJoin` over the same two sides, by keys that are a
+column of each side, an integer GPORCA widens to a larger type among
+them, of every type of join and `NOT IN` over columns declared `NOT
+NULL`. The core keeps a join by a key GPORCA computes otherwise, by
+`IS NOT DISTINCT FROM`, `NOT IN` over a column that may be NULL, and a
+join whose inner side selects the partitions its outer side reads. Each node returns the columns
 of the core's node it replaced, in their order, so the nodes above,
 the Motions among them, stay as GPORCA made them. A query GPORCA
 hands back to the PostgreSQL planner, as `optimizer_trace_fallback`
@@ -180,6 +186,7 @@ segment or on the coordinator. **core**: Greengage's own node.
 | Motions, Partition Selector          | core  |                         |
 | GPORCA's groupings, sorted ones too  | batch | `TessAgg`, `TessSort`   |
 | GPORCA's sorts and limits            | batch | `TessSort`, `TessLimit` |
+| GPORCA's hash joins                  | batch | `TessHashJoin`          |
 | GPORCA's other nodes                 | core  |                         |
 
 Greengage does a semi join as an inner join under a `Unique` by a row's
@@ -347,8 +354,8 @@ with Tessera on and off and names Tessera's nodes in the plan:
 - `ao_reader`: append-optimized tables, by row and by column, read by
   Tessera's reader of blocks and by the core's scan;
 - `orca`: the default of `tessera.enable`, GPORCA's plans with
-  Tessera's nodes, a subquery's nodes read again, and the queries
-  GPORCA hands back;
+  Tessera's nodes, its joins of every type, a subquery's nodes read
+  again, and the queries GPORCA hands back;
 - `settings`: Tessera's settings on the segments, in every slice's
   process, and `SET LOCAL`;
 - `scan`: the scan and the filter over heap and append-optimized

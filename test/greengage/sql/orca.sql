@@ -209,10 +209,84 @@ SET tessera.enable = on;
 RESET optimizer_enable_mergejoin;
 RESET optimizer_enable_hashjoin;
 
+-- spec: greengage/Joins under GPORCA
+-- GPORCA's hash joins by a key other than the key of distribution, each
+-- a TessHashJoin under GPORCA's Motions: inner with a condition beside
+-- its key, by an integer GPORCA widens to compare it with a bigint,
+-- semi with a condition, anti, an outer join of either side, full, and
+-- NOT IN over columns declared NOT NULL. NOT IN over a column that
+-- may be NULL stays the core's, and so does NOT IN over a column
+-- declared NOT NULL on the side of a left join that may be NULL.
+CREATE TABLE orca_nn (k int NOT NULL, v int NOT NULL, b bigint) DISTRIBUTED BY (k);
+INSERT INTO orca_nn SELECT g, g % 11, g % 13 FROM generate_series(1, 300) g;
+ANALYZE orca_nn;
+\set q 'SELECT count(*), sum(a.k), sum(b.k) FROM orca_t a JOIN orca_ao b ON a.v = b.v AND a.k < b.k WHERE a.k < 50'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), sum(a.k), sum(n.k) FROM orca_t a JOIN orca_nn n ON a.v = n.b'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), sum(a.k), sum(b.k) FROM orca_nn a LEFT JOIN orca_t b ON a.v = b.v WHERE b.k IS NULL OR b.k > 900'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), sum(a.k) FROM orca_nn a WHERE EXISTS (SELECT 1 FROM orca_t b WHERE b.v = a.v AND b.k > a.k)'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), sum(a.k) FROM orca_nn a WHERE NOT EXISTS (SELECT 1 FROM orca_t b WHERE b.v = a.v)'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), count(a.k), count(b.k) FROM orca_nn a FULL JOIN orca_t b ON a.v = b.v AND b.k < 500'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), count(a.k), count(b.k) FROM orca_nn a RIGHT JOIN orca_t b ON a.v = b.v AND a.k > 100'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), sum(k) FROM orca_nn WHERE v NOT IN (SELECT v FROM orca_nn WHERE k < 8)'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), sum(k) FROM orca_t WHERE v NOT IN (SELECT v FROM orca_ao WHERE k < 4)'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT count(*), sum(k) FROM orca_nn WHERE v NOT IN (SELECT c.v FROM orca_t t LEFT JOIN orca_nn c ON t.k = c.k)'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+DROP TABLE orca_nn;
+
 -- spec: greengage/Read again under GPORCA
 -- A correlated subquery GPORCA leaves a subplan, read again for each
 -- outer row with that row's value: its grouping, TessAgg, over the
--- core's limit, sort and hash join; each time the rows of the value.
+-- core's limit and sort, over a TessHashJoin; each time the rows of the
+-- value.
 \set q 'SELECT t.k, (SELECT sum(s.w) FROM (SELECT a.w FROM orca_ao a JOIN orca_t b ON a.k = b.k WHERE a.v = t.v ORDER BY a.w DESC LIMIT 3) s) AS top FROM orca_t t WHERE t.k < 9'
 EXPLAIN (COSTS OFF) :q;
 :q;

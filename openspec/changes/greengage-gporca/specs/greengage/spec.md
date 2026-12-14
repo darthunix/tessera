@@ -175,4 +175,5 @@ SHALL stay the core's.
   and off
 - **THEN** each plan shows a `TessHashJoin` under GPORCA's Motions, and
   the rows are the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/Joins under GPORCA`
