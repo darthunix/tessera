@@ -244,8 +244,10 @@ RESET optimizer_enable_hashjoin;
 -- GPORCA's hash joins by a key other than the key of distribution, each
 -- a TessHashJoin under GPORCA's Motions: inner with a condition beside
 -- its key, by an integer GPORCA widens to compare it with a bigint,
--- computing columns GPORCA put into the join, of a left join's side
--- that may be NULL and a grouping's key among them,
+-- a left join's side that may be NULL, computed over the join, the
+-- columns GPORCA put into the join, which the join computes: a constant
+-- beside a column of that side holding the same constant, and a
+-- grouping's key,
 -- semi with a condition, anti, an outer join of either side, full, and
 -- NOT IN over columns declared NOT NULL, one widened to a bigint read by
 -- an index-only scan among them. NOT IN over a column that may be NULL
@@ -303,6 +305,12 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT a.k, coalesce(b.w, -1) AS w, b.k IS NULL AS miss FROM orca_t a LEFT JOIN (SELECT * FROM orca_ao WHERE k % 3 = 0) b ON a.k = b.k WHERE a.k < 15 ORDER BY 1'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT s.one, 1 AS always_one, count(*) FROM orca_t a LEFT JOIN (SELECT k, 1 AS one FROM orca_ao WHERE k < 300) s ON a.k = s.k GROUP BY 1, 2 ORDER BY 3'
 EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
 SET tessera.enable = off;

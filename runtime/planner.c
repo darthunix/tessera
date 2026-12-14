@@ -746,7 +746,13 @@ scan_tuple_column(const CustomScan *scan, const TessLayout *tuple, Node *expr)
 
 		if (IsA(expr, Var) && ((Var *) expr)->varno == INDEX_VAR)
 			entry = ((Var *) expr)->varattno - 1;
-		else if ((found = tlist_member((Expr *) expr, scan->custom_scan_tlist)) != NULL)
+		/*
+		 * As in the core's references, a constant or a parameter is
+		 * computed: an equal entry may hold another value, as the NULL of
+		 * an outer join's side.
+		 */
+		else if (!IsA(expr, Const) && !IsA(expr, Param) &&
+				 (found = tlist_member((Expr *) expr, scan->custom_scan_tlist)) != NULL)
 			entry = found->resno - 1;
 	}
 	else if (IsA(expr, Var) && ((Var *) expr)->varno == scan->scan.scanrelid)
