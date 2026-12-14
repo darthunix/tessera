@@ -682,6 +682,7 @@ sort_begin(CustomScanState *css, EState *estate, int eflags)
 	List	   *key_sortops;
 	List	   *key_collations;
 	int16	   *typlens;
+	int			child_flags;
 	bool	   *typbyvals;
 
 	/* The planner puts Material above a batch subtree for mark/restore. */
@@ -715,10 +716,17 @@ sort_begin(CustomScanState *css, EState *estate, int eflags)
 		elog(ERROR, "TessSort needs the kernels module");
 
 	state->keep_rows = (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD)) != 0;
-	/* The child is read forward once, as the core's sort reads its own. */
-	state->child = ExecInitNode(linitial(cscan->custom_plans), estate,
-								eflags & ~(EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD |
-										   EXEC_FLAG_MARK));
+	/*
+	 * The child is read forward once, as the core's sort reads its own. On
+	 * the Greenplum family a sort with parameters is read again from its
+	 * child, which keeps the flag that says so, as under its core's sort.
+	 */
+	child_flags = eflags & ~(EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK);
+#if TESS_MPP
+	if (cscan->scan.plan.allParam == NULL || cscan->scan.plan.extParam == NULL)
+#endif
+		child_flags &= ~EXEC_FLAG_REWIND;
+	state->child = ExecInitNode(linitial(cscan->custom_plans), estate, child_flags);
 	css->custom_ps = list_make1(state->child);
 	state->input = tess_input_create(estate->es_query_cxt, state->child);
 	state->child_columns = palloc_array(int, state->ncolumns);

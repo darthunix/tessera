@@ -435,8 +435,9 @@ tess_sort_describe(List *targets, int nkeys, const AttrNumber *columns, const Oi
 				   const Oid *collations, const bool *nulls_first, TessSortPlan *plan)
 {
 	*plan = (TessSortPlan) {0};
-	if (nkeys == 0 || nkeys > TESS_TABLE_MAX_KEYS || targets == NIL ||
-		list_length(targets) > TESS_ROWS_MAX_COLUMNS)
+	/* Without the kernels module there is nothing to sort with. */
+	if (tess_runtime_kernels() == NULL || nkeys == 0 || nkeys > TESS_TABLE_MAX_KEYS ||
+		targets == NIL || list_length(targets) > TESS_ROWS_MAX_COLUMNS)
 		return false;
 	for (int i = 0; i < nkeys; i++)
 	{

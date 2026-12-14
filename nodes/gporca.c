@@ -18,6 +18,8 @@
 #include "catalog/pg_attribute.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/planner.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
@@ -49,12 +51,13 @@ typedef struct Rewrite
 #define READ_ORDERED 0x1
 /* Marking and restoring its place in them, as a Merge Join's sides. */
 #define READ_MARKED 0x2
-/* Under a limit, the node above. */
+/* Under a limit: the node above, or above a Result or a merging Motion. */
 #define READ_LIMITED 0x4
 /* On the segments: in a slice whose gang reads their databases. */
 #define ON_SEGMENTS 0x8
 
 static Plan *walk(Rewrite *rewrite, Plan *plan, uint32 reads);
+static uint32 slice_place(Rewrite *rewrite, int index);
 
 /* The places of a node's children in the plan, for the walks. */
 static List *
@@ -77,6 +80,12 @@ child_places(Plan *plan)
 			break;
 		case T_CustomScan:
 			children = ((CustomScan *) plan)->custom_plans;
+			break;
+		case T_BitmapAnd:
+			children = ((BitmapAnd *) plan)->bitmapplans;
+			break;
+		case T_BitmapOr:
+			children = ((BitmapOr *) plan)->bitmapplans;
 			break;
 		case T_SubqueryScan:
 			places = lappend(places, &((SubqueryScan *) plan)->subplan);
@@ -174,6 +183,8 @@ resolve_mutator(Node *node, void *context)
 		/* The list of the scan tuple, which holds the tables' columns. */
 		List	   *tlist = IsA(plan, CustomScan) ? ((CustomScan *) plan)->custom_scan_tlist :
 			IsA(plan, IndexOnlyScan) ? ((IndexOnlyScan *) plan)->indextlist :
+			IsA(plan, DynamicIndexOnlyScan) ?
+			((DynamicIndexOnlyScan *) plan)->indexscan.indextlist :
 			IsA(plan, ForeignScan) ? ((ForeignScan *) plan)->fdw_scan_tlist : NIL;
 
 		if (var->varattno >= 1 && var->varattno <= list_length(tlist))
@@ -181,6 +192,21 @@ resolve_mutator(Node *node, void *context)
 													  var->varattno - 1)->expr);
 	}
 	return found != NULL ? found : copyObject(node);
+}
+
+/*
+ * Whether an expression still names a column of a plan's tuple, which
+ * EXPLAIN cannot follow from a custom scan's list: an INDEX_VAR there
+ * would name the list itself, which it would follow without end.
+ */
+static bool
+names_tuple(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Var) && IS_SPECIAL_VARNO(((Var *) node)->varno))
+		return true;
+	return expression_tree_walker(node, names_tuple, context);
 }
 
 typedef struct IndexContext
@@ -193,7 +219,9 @@ typedef struct IndexContext
 /*
  * An expression of a node with each part its scan tuple holds made a
  * reference to it, as set_customscan_references gives the PostgreSQL
- * planner's nodes: a whole expression first, never a constant.
+ * planner's nodes: a whole expression first, never one that reads
+ * neither a column nor an aggregate, such as a constant or a limit's
+ * parameter, which the node evaluates before it reads a row.
  */
 static Node *
 index_mutator(Node *node, void *context)
@@ -210,7 +238,7 @@ index_mutator(Node *node, void *context)
 		var->varno = INDEX_VAR;
 		return (Node *) var;
 	}
-	if (!IsA(node, Const))
+	if (!IsA(node, Const) && (contain_var_clause(node) || contain_agg_clause(node)))
 	{
 		foreach_node(TargetEntry, entry, index->tlist)
 		{
@@ -270,7 +298,7 @@ finish(Rewrite *rewrite, Plan *plan, Plan *replaced)
 		{
 			Node	   *column = resolve_output(linitial(scan->custom_plans), entry->resno);
 
-			if (column != NULL)
+			if (column != NULL && !names_tuple(column, NULL))
 				entry->expr = (Expr *) column;
 		}
 	}
@@ -280,7 +308,12 @@ finish(Rewrite *rewrite, Plan *plan, Plan *replaced)
 	if (!index.by_position)
 	{
 		foreach_node(TargetEntry, entry, index.tlist)
-			entry->expr = (Expr *) resolve_mutator((Node *) entry->expr, plan);
+		{
+			Node	   *column = resolve_mutator((Node *) entry->expr, plan);
+
+			if (!names_tuple(column, NULL))
+				entry->expr = (Expr *) column;
+		}
 	}
 }
 
@@ -314,40 +347,6 @@ batch_input(Rewrite *rewrite, Plan *plan, uint32 reads)
 	return batch;
 }
 
-/* A reference to a Sort's column made one to its input's, which it passes on. */
-static Node *
-through_sort(Node *node, void *context)
-{
-	List	   *tlist = (List *) context;
-	Var		   *var = (Var *) node;
-	Var		   *below;
-
-	if (node == NULL)
-		return NULL;
-	if (!IsA(node, Var) || var->varno != OUTER_VAR || var->varlevelsup != 0)
-		return expression_tree_mutator(node, through_sort, context);
-	if (var->varattno < 1 || var->varattno > list_length(tlist))
-		elog(ERROR, "Tessera found no column %d of a sort", var->varattno);
-	below = (Var *) list_nth_node(TargetEntry, tlist, var->varattno - 1)->expr;
-	var = copyObject(var);
-	var->varattno = below->varattno;
-	return (Node *) var;
-}
-
-/* Whether each column of a node is a column of its input, unchanged. */
-static bool
-passes_columns(Plan *plan)
-{
-	foreach_node(TargetEntry, entry, plan->targetlist)
-	{
-		Var		   *var = (Var *) entry->expr;
-
-		if (!IsA(var, Var) || var->varno != OUTER_VAR || var->varlevelsup != 0)
-			return false;
-	}
-	return true;
-}
-
 /* Whether a node's columns are its input's first ones, in their order. */
 static bool
 in_order(Plan *plan)
@@ -365,34 +364,22 @@ in_order(Plan *plan)
 
 /*
  * A sorted grouping over its Sort as a grouping over the Sort's input,
- * which TessAgg hashes: a copy, its references to the Sort's columns
- * made the input's. NULL where the grouping's child is not a Sort that
- * passes its input's columns on.
+ * which TessAgg hashes: a copy over the input, whose columns the Sort
+ * passes on in their order, as the core's Sort returns its input's rows.
+ * NULL where the grouping's child is not such a Sort.
  */
 static Agg *
 unsorted(Agg *agg)
 {
 	Sort	   *sort = (Sort *) agg->plan.lefttree;
-	List	   *tlist;
 	Agg		   *copy;
 
 	if (sort == NULL || !IsA(sort, Sort) || sort->plan.initPlan != NIL ||
-		!passes_columns(&sort->plan))
+		!in_order(&sort->plan))
 		return NULL;
-	tlist = sort->plan.targetlist;
 	copy = makeNode(Agg);
 	*copy = *agg;
 	copy->plan.lefttree = sort->plan.lefttree;
-	copy->plan.targetlist = (List *) through_sort((Node *) agg->plan.targetlist, tlist);
-	copy->plan.qual = (List *) through_sort((Node *) agg->plan.qual, tlist);
-	copy->grpColIdx = palloc_array(AttrNumber, Max(agg->numCols, 1));
-	for (int i = 0; i < agg->numCols; i++)
-	{
-		if (agg->grpColIdx[i] < 1 || agg->grpColIdx[i] > list_length(tlist))
-			return NULL;
-		copy->grpColIdx[i] = ((Var *) list_nth_node(TargetEntry, tlist,
-													 agg->grpColIdx[i] - 1)->expr)->varattno;
-	}
 	return copy;
 }
 
@@ -471,7 +458,8 @@ stages(Rewrite *rewrite, Agg *upper, uint32 reads)
 	if (!tess_agg_takes_stages(upper, lower, inputs))
 		return NULL;
 	built = tess_agg_rewrite_stage(upper, lower, inputs, false,
-								   batch_input(rewrite, lower->plan.lefttree, ON_SEGMENTS));
+								   batch_input(rewrite, lower->plan.lefttree,
+											   slice_place(rewrite, ((Motion *) motion)->motionID)));
 	finish(rewrite, built, &partial->plan);
 	motion->lefttree = built;
 	return tess_agg_rewrite_stage(upper, lower, inputs, true,
@@ -555,8 +543,7 @@ sorting(Rewrite *rewrite, Sort *sort, uint32 reads)
 	Plan	   *built;
 
 	if (!(reads & ON_SEGMENTS) || (reads & READ_MARKED) || sort->plan.initPlan != NIL ||
-		sort->plan.lefttree == NULL || kept(sort->plan.lefttree) ||
-		!passes_columns(&sort->plan) ||
+		sort->plan.lefttree == NULL || kept(sort->plan.lefttree) || !in_order(&sort->plan) ||
 		!tess_sort_describe(sort->plan.targetlist, sort->numCols, sort->sortColIdx,
 							sort->sortOperators, sort->collations, sort->nullsFirst, &order))
 		return NULL;
@@ -585,8 +572,7 @@ limiting(Rewrite *rewrite, Limit *limit, uint32 reads)
 								READ_ORDERED | (limit->limitCount != NULL ? READ_LIMITED : 0) |
 								(reads & ON_SEGMENTS));
 	if (!(reads & ON_SEGMENTS) || limit->plan.initPlan != NIL ||
-		tess_plan_node(limit->plan.lefttree) != &tess_sort_node ||
-		!passes_columns(&limit->plan))
+		tess_plan_node(limit->plan.lefttree) != &tess_sort_node || !in_order(&limit->plan))
 		return &limit->plan;
 	plan.targets = limit->plan.targetlist;
 	plan.offset = (Node *) copyObject(limit->limitOffset);
@@ -761,6 +747,8 @@ walk(Rewrite *rewrite, Plan *plan, uint32 reads)
 		return limiting(rewrite, (Limit *) plan, reads);
 	below = (IsA(plan, Motion) && !((Motion *) plan)->sendSorted ? 0 : READ_ORDERED) |
 		(IsA(plan, MergeJoin) ? READ_MARKED : 0) |
+		(IsA(plan, Result) || (IsA(plan, Motion) && ((Motion *) plan)->sendSorted) ?
+		 reads & READ_LIMITED : 0) |
 		(IsA(plan, Motion) ? slice_place(rewrite, ((Motion *) plan)->motionID) :
 		 reads & ON_SEGMENTS);
 	foreach(cell, child_places(plan))
