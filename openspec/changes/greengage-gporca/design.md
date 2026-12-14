@@ -164,7 +164,14 @@ are equal. GPORCA fills no `relkind` in its range table either: the
 rewrite reads a relation's kind from the catalog. In a grouping
 in two stages it pairs each final aggregate with the partial one whose
 column it reads, so that the builder sees one aggregate of the query's
-arguments in both stages, as the callback of the path gives it.
+arguments in both stages, as the callback of the path gives it. The
+builder knows an aggregate of the final stage by that expression,
+resolved to the tables' columns, where two partial values can look
+alike: through an `Append`'s first branch alone, or as a constant under
+the side of an outer join that may be NULL. A grouping whose partial
+values look alike stays the core's; the alternative, an aggregate known
+by its column's position, would print the partial column in place of
+the query's argument in EXPLAIN.
 
 A node put in place of a core's takes that node's costs, rows and
 width, and its `extParam` and `allParam`, joined with those of the
@@ -239,9 +246,9 @@ GPORCA's plans that runs slower in Tessera's node, that form gets a rule
 of its own and stays the core's.
 
 A grouping in two stages is Tessera's in both or in neither, its
-partial values in the node's own format: the maintainer chose on
-2026-12-14 that the stages be Tessera's from the first step, the fewer
-of the core's nodes the better.
+partial values in the node's own format: the maintainer chose that the
+stages be Tessera's from the first step, the fewer of the core's nodes
+the better.
 
 A core's node between two of Tessera's, such as a `Result` or a
 `Material`, stays; the node above reads its rows through a `TessPack`.

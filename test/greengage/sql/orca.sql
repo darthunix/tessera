@@ -93,6 +93,34 @@ EXPLAIN (COSTS OFF) :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
+-- Partial values that look alike in the tables' columns, where the
+-- node knows the final stage's aggregates: two sums of UNION ALL whose
+-- first branch sums one column twice, and a constant under the side of
+-- a left join that may be NULL beside the same constant above it. Both
+-- stages stay the core's. So does a grouping with neither a key nor an
+-- aggregate. Two partial values the partial stage computes alike, as
+-- count(*) for the targets and for HAVING, are one: both stages
+-- TessAgg.
+\set q 'SELECT v, sum(a) AS sa, sum(b) AS sb FROM (SELECT v, k AS a, k AS b FROM orca_t UNION ALL SELECT v, k, v FROM orca_ao) u GROUP BY v'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT t.v, sum(s.one) AS so, count(s.one) AS co, sum(1) AS s1 FROM orca_t t LEFT JOIN (SELECT k, 1 AS one FROM orca_ao WHERE k < 300) s ON t.k = s.k GROUP BY t.v'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+EXPLAIN (COSTS OFF) SELECT 1 FROM orca_t GROUP BY ();
+SELECT 1 FROM orca_t GROUP BY ();
+\set q 'SELECT v, count(*) AS c FROM orca_ao GROUP BY v HAVING count(*) > 100'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
 
 -- spec: greengage/A grouping over sorted input under GPORCA
 -- GPORCA's GroupAggregate over its Sort, under a limit whose rows the

@@ -438,9 +438,18 @@ stages(Rewrite *rewrite, Agg *upper, uint32 reads)
 	lower = partial->aggstrategy == AGG_SORTED ? unsorted(partial) : partial;
 	if (lower == NULL)
 		return NULL;
-	/* The partial values, followed through the core's partial grouping. */
-	for (AttrNumber column = 1; column <= list_length(motion->targetlist); column++)
-		inputs = lappend(inputs, resolve_output(motion, column));
+	/*
+	 * The partial values, followed through the core's partial grouping;
+	 * the Motion passes that grouping's columns in their order.
+	 */
+	foreach_node(TargetEntry, entry, motion->targetlist)
+	{
+		Var		   *var = (Var *) entry->expr;
+
+		if (!IsA(var, Var) || var->varno != OUTER_VAR || var->varattno != entry->resno)
+			return NULL;
+		inputs = lappend(inputs, resolve_output(motion, entry->resno));
+	}
 	if (!tess_agg_takes_stages(upper, lower, inputs))
 		return NULL;
 	built = tess_agg_rewrite_stage(upper, lower, inputs, false,

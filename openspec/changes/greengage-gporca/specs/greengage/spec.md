@@ -117,7 +117,10 @@ over sorted input, a `GroupAggregate` over a `Sort` in one stage or in
 the final one, SHALL be a `TessAgg` under a `TessSort` by the `Sort`'s
 keys, so that its groups come in the core's order; the sort is left
 out under a Motion that does not merge its rows. A grouping in three
-stages and one of a `DISTINCT` aggregate SHALL stay the core's.
+stages, whose middle one combines partial values, and a grouping whose
+aggregate is `DISTINCT` SHALL stay the core's; the groupings GPORCA
+makes in place of a `DISTINCT` aggregate, which hold none, are
+groupings as any other.
 
 #### Scenario: Two stages under GPORCA
 - **WHEN** a grouping by a column other than the key of distribution,
