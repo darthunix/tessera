@@ -28,6 +28,8 @@ on:
       - "crates/tessera-parquet/**"
       - "crates/pg-regex/**"
       - ".github/workflows/fuzz.yml"
+      # A crate's Markdown changes no code the job runs.
+      - "!**/*.md"
   workflow_dispatch:
     inputs:
       seconds:
