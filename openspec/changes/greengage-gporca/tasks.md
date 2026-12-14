@@ -26,7 +26,7 @@ Each task changes no plan: every expected file of `test/` and
 `test/greengage` stays as it is. Each moves out of the builder what
 only the PostgreSQL planner knows, into the callback of the path.
 
-- [ ] 2.1 The runtime's builder of a node's plan takes the node's kind,
+- [x] 2.1 The runtime's builder of a node's plan takes the node's kind,
   its flags and its children's kinds in place of a path, a new entry of
   `include/tessera/planner.h` with its twin of `tess_plan_child`;
   `tess_plan_create` calls it, its behavior kept; `docs/runtime.md`
