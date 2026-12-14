@@ -123,6 +123,82 @@ SELECT count(*), sum(c), sum(s), sum(a) FROM (:q) r;
 (1 row)
 
 SET tessera.enable = on;
+-- Keys the scan of such a table computes, in one stage and in two: the
+-- grouping takes them from the core's scan, which TessPack reads below
+-- with columns alone.
+\set q 'SELECT k, w::int AS u, count(*) AS c FROM orca_ao GROUP BY k, w::int'
+EXPLAIN (COSTS OFF) :q;
+                   QUERY PLAN                    
+-------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: k, int4(w)
+         ->  Custom Scan (TessFilter) on orca_ao
+               ->  Custom Scan (TessPack)
+                     ->  Seq Scan on orca_ao
+ Optimizer: GPORCA
+(7 rows)
+
+SELECT count(*), sum(u), sum(c) FROM (:q) r;
+ count |  sum   | sum  
+-------+--------+------
+  1000 | 166833 | 1000
+(1 row)
+
+SET tessera.enable = off;
+SELECT count(*), sum(u), sum(c) FROM (:q) r;
+ count |  sum   | sum  
+-------+--------+------
+  1000 | 166833 | 1000
+(1 row)
+
+SET tessera.enable = on;
+\set q 'SELECT 1 AS one, v + 1 AS u, count(*) AS c FROM orca_ao GROUP BY 1, v + 1'
+EXPLAIN (COSTS OFF) :q;
+                            QUERY PLAN                             
+-------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: 1, (v + 1)
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: (1), ((v + 1))
+                     ->  Custom Scan (TessAgg)
+                           Group Key: 1, (v + 1)
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessFilter) on orca_ao
+                                 ->  Custom Scan (TessPack)
+                                       ->  Seq Scan on orca_ao
+ Optimizer: GPORCA
+(14 rows)
+
+:q;
+ one | u |  c  
+-----+---+-----
+   1 | 5 | 143
+   1 | 6 | 143
+   1 | 3 | 143
+   1 | 1 | 142
+   1 | 2 | 143
+   1 | 7 | 143
+   1 | 4 | 143
+(7 rows)
+
+SET tessera.enable = off;
+:q;
+ one | u |  c  
+-----+---+-----
+   1 | 5 | 143
+   1 | 1 | 142
+   1 | 2 | 143
+   1 | 3 | 143
+   1 | 6 | 143
+   1 | 4 | 143
+   1 | 7 | 143
+(7 rows)
+
+SET tessera.enable = on;
 -- A heap table's filtered scan: TessFilter over TessHeapScan. GPORCA
 -- puts HAVING in a Result above the grouping, which stays the core's,
 -- and computes a key's expression and an argument's in the grouping.

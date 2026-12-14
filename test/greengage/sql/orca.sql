@@ -47,6 +47,22 @@ SET tessera.enable = off;
 SELECT count(*), sum(c), sum(s), sum(a) FROM (:q) r;
 SET tessera.enable = on;
 
+-- Keys the scan of such a table computes, in one stage and in two: the
+-- grouping takes them from the core's scan, which TessPack reads below
+-- with columns alone.
+\set q 'SELECT k, w::int AS u, count(*) AS c FROM orca_ao GROUP BY k, w::int'
+EXPLAIN (COSTS OFF) :q;
+SELECT count(*), sum(u), sum(c) FROM (:q) r;
+SET tessera.enable = off;
+SELECT count(*), sum(u), sum(c) FROM (:q) r;
+SET tessera.enable = on;
+\set q 'SELECT 1 AS one, v + 1 AS u, count(*) AS c FROM orca_ao GROUP BY 1, v + 1'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+
 -- A heap table's filtered scan: TessFilter over TessHeapScan. GPORCA
 -- puts HAVING in a Result above the grouping, which stays the core's,
 -- and computes a key's expression and an argument's in the grouping.
