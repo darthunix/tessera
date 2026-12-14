@@ -1183,6 +1183,60 @@ SELECT join_same($$SELECT jsmall.k, (SELECT count(*) FROM jf JOIN jdup ON jf.fk 
  10 rows, hash daaae7ff8d071cb7aa3a86d40e95ec6b
 (1 row)
 
+-- A table built again without the duplicate keys of the one before: its
+-- pairs go out in rounds over the outer batch, not as the copies the last
+-- compact batch of the table before held.
+CREATE TABLE jagain (k int, g int);
+INSERT INTO jagain SELECT k, 1 FROM generate_series(1, 10) k, generate_series(1, 2);
+INSERT INTO jagain SELECT k, 2 FROM generate_series(11, 20) k;
+ANALYZE jagain;
+SELECT join_explain($$SELECT o.g, (SELECT sum(jf.v) FROM jf JOIN jagain ON jf.v = jagain.k WHERE jagain.g = o.g) FROM (VALUES (1), (2)) AS o(g)$$);
+                                           join_explain                                            
+---------------------------------------------------------------------------------------------------
+ Values Scan on "*VALUES*" (actual rows=2.00 loops=1)
+   SubPlan
+     ->  Custom Scan (TessAgg) (actual rows=1.00 loops=2)
+           Input Batches: 2
+           Input Rows: 30
+           Kernel Calls: 2
+           Computed Datums: 30
+           ->  Custom Scan (TessHashJoin) (actual rows=15.00 loops=2)
+                 Hash Cond: (jf.v = jagain.k)
+                 Buckets: 1024
+                 Memory Usage: within hash_mem
+                 Builds: 2
+                 Build Rows: 30
+                 Chunks: 2
+                 Probe Rows: 2000
+                 Matches: 30
+                 Compact Batches: 1
+                 ->  Custom Scan (TessHeapScan) on public.jf (actual rows=1000.00 loops=2)
+                       Batch Size: 64
+                       Batches: 36
+                       Pages: 18
+                       Deformed Datums: 2000
+                       Restarted Datums: 0
+                 ->  Custom Scan (TessFilter) on public.jagain (actual rows=15.00 loops=2)
+                       Batch Filter: (jagain.g = "*VALUES*".column1)
+                       Rows Removed by Batch Filter: 15
+                       Input Batches: 2
+                       Input Rows: 60
+                       Output Rows: 30
+                       ->  Custom Scan (TessHeapScan) on public.jagain (actual rows=30.00 loops=2)
+                             Batch Size: 64
+                             Batches: 2
+                             Pages: 2
+                             Deformed Datums: 90
+                             Restarted Datums: 0
+(35 rows)
+
+SELECT join_same($$SELECT o.g, (SELECT sum(jf.v) FROM jf JOIN jagain ON jf.v = jagain.k WHERE jagain.g = o.g) FROM (VALUES (1), (2)) AS o(g)$$);
+                   join_same                   
+-----------------------------------------------
+ 2 rows, hash 1a3692e17f01cb1b83ba59e8ecce7984
+(1 row)
+
+DROP TABLE jagain;
 -- A generic plan executed again with another parameter.
 SET plan_cache_mode = force_generic_plan;
 PREPARE joined(int) AS SELECT count(*), sum(jdup.w) FROM jf JOIN jdup ON jf.fk = jdup.k WHERE jf.v > $1;

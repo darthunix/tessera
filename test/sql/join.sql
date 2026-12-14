@@ -282,6 +282,16 @@ SELECT join_explain($$SELECT jsmall.k, (SELECT count(*) FROM jf JOIN jdup ON jf.
 SELECT join_same($$SELECT jsmall.k, (SELECT count(*) FROM jf JOIN jdup ON jf.fk = jdup.k WHERE jdup.w > jsmall.k) FROM jsmall$$);
 SELECT join_explain($$SELECT jsmall.k, (SELECT count(*) FROM jf JOIN jdup ON jf.fk = jdup.k WHERE jf.v > jsmall.k * 10) FROM jsmall$$);
 SELECT join_same($$SELECT jsmall.k, (SELECT count(*) FROM jf JOIN jdup ON jf.fk = jdup.k WHERE jf.v > jsmall.k * 10) FROM jsmall$$);
+-- A table built again without the duplicate keys of the one before: its
+-- pairs go out in rounds over the outer batch, not as the copies the last
+-- compact batch of the table before held.
+CREATE TABLE jagain (k int, g int);
+INSERT INTO jagain SELECT k, 1 FROM generate_series(1, 10) k, generate_series(1, 2);
+INSERT INTO jagain SELECT k, 2 FROM generate_series(11, 20) k;
+ANALYZE jagain;
+SELECT join_explain($$SELECT o.g, (SELECT sum(jf.v) FROM jf JOIN jagain ON jf.v = jagain.k WHERE jagain.g = o.g) FROM (VALUES (1), (2)) AS o(g)$$);
+SELECT join_same($$SELECT o.g, (SELECT sum(jf.v) FROM jf JOIN jagain ON jf.v = jagain.k WHERE jagain.g = o.g) FROM (VALUES (1), (2)) AS o(g)$$);
+DROP TABLE jagain;
 -- A generic plan executed again with another parameter.
 SET plan_cache_mode = force_generic_plan;
 PREPARE joined(int) AS SELECT count(*), sum(jdup.w) FROM jf JOIN jdup ON jf.fk = jdup.k WHERE jf.v > $1;

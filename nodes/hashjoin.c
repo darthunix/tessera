@@ -1608,6 +1608,8 @@ join_decide_compact(TessHashJoinState *state)
 
 	state->compact_decided = true;
 	state->compact.on = false;
+	/* A compact batch of the table before is no longer the published one. */
+	state->output_compact = false;
 	/*
 	 * SEMI and ANTI return outer rows, not pairs, and RIGHT ANTI no pairs;
 	 * LEFT with join clauses must see each round whole to know the rows
