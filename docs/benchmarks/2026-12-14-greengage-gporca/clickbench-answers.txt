@@ -1,0 +1,87 @@
+tessera-clickbench check, off,on Greengage 3seg 1GB ao-column GPORCA in off w0 (10 files), modes off,on, timeout 300 s
+Q1   off            1 rows     0.108 s  reference
+Q1   on             1 rows     0.011 s  same
+Q2   off            1 rows     0.062 s  reference
+Q2   on             1 rows     0.007 s  same
+Q3   off            1 rows     0.130 s  reference
+Q3   on             1 rows     0.022 s  same
+Q4   off            1 rows     0.096 s  reference
+Q4   on             1 rows     0.013 s  same
+Q5   off            1 rows     0.499 s  reference
+Q5   on             1 rows     0.186 s  same
+Q6   off            1 rows     0.928 s  reference
+Q6   on             1 rows     0.189 s  same
+Q7   off            1 rows     0.124 s  reference
+Q7   on             1 rows     0.013 s  same
+Q8   off           14 rows     0.082 s  reference
+Q8   on            14 rows     0.012 s  same
+Q9   off           10 rows     0.494 s  reference
+Q9   on            10 rows     0.270 s  same
+Q10  off           10 rows     0.787 s  reference
+Q10  on            10 rows     0.575 s  same
+Q11  off           10 rows     0.205 s  reference
+Q11  on            10 rows     0.087 s  same
+Q12  off           10 rows     0.201 s  reference
+Q12  on            10 rows     0.080 s  same
+Q13  off           10 rows     0.283 s  reference
+Q13  on            10 rows     0.168 s  same
+Q14  off           10 rows     0.255 s  reference
+Q14  on            10 rows     0.196 s  same
+Q15  off           10 rows     0.345 s  reference
+Q15  on            10 rows     0.181 s  same
+Q16  off           10 rows     0.657 s  reference
+Q16  on            10 rows     0.188 s  same
+Q17  off           10 rows     0.697 s  reference
+Q17  on            10 rows     0.457 s  same
+Q18  off           10 rows     0.613 s  reference
+Q18  on            10 rows     0.444 s  same, rows past the cut among the full result's
+Q19  off           10 rows     1.071 s  reference
+Q19  on            10 rows     0.643 s  same
+Q20  off            0 rows     0.112 s  reference
+Q20  on             0 rows     0.018 s  same
+Q21  off            1 rows     0.509 s  reference
+Q21  on             1 rows     0.137 s  same
+Q22  off           10 rows     0.429 s  reference
+Q22  on            10 rows     0.142 s  same, rows past the cut among the full result's
+Q23  off           10 rows     0.532 s  reference
+Q23  on            10 rows     0.198 s  same
+Q24  off           10 rows     1.969 s  reference
+Q24  on            10 rows     0.773 s  same
+Q25  off           10 rows     0.123 s  reference
+Q25  on            10 rows     0.042 s  same, rows past the cut among the full result's
+Q26  off           10 rows     0.120 s  reference
+Q26  on            10 rows     0.046 s  same
+Q27  off           10 rows     0.134 s  reference
+Q27  on            10 rows     0.053 s  same
+Q28  off           21 rows     0.610 s  reference
+Q28  on            21 rows     0.197 s  same
+Q29  off           14 rows     8.276 s  reference
+Q29  on            14 rows     0.652 s  same
+Q30  off            1 rows     1.475 s  reference
+Q30  on             1 rows     0.624 s  same
+Q31  off           10 rows     0.240 s  reference
+Q31  on            10 rows     0.115 s  same
+Q32  off           10 rows     0.232 s  reference
+Q32  on            10 rows     0.146 s  same, rows past the cut among the full result's
+Q33  off           10 rows     1.948 s  reference
+Q33  on            10 rows     1.129 s  same, rows past the cut among the full result's
+Q34  off           10 rows     0.992 s  reference
+Q34  on            10 rows     0.698 s  same
+Q35  off           10 rows     1.108 s  reference
+Q35  on            10 rows     0.790 s  same
+Q36  off           10 rows     0.798 s  reference
+Q36  on            10 rows     0.247 s  same
+Q37  off           10 rows     0.268 s  reference
+Q37  on            10 rows     0.152 s  same
+Q38  off           10 rows     0.228 s  reference
+Q38  on            10 rows     0.136 s  same
+Q39  off           10 rows     0.200 s  reference
+Q39  on            10 rows     0.093 s  same, rows past the cut among the full result's
+Q40  off           10 rows     0.322 s  reference
+Q40  on            10 rows     0.184 s  same, rows past the cut among the full result's
+Q41  off           10 rows     0.148 s  reference
+Q41  on            10 rows     0.039 s  same, rows past the cut among the full result's
+Q42  off            0 rows     0.156 s  reference
+Q42  on             0 rows     0.034 s  same
+Q43  off           10 rows     0.148 s  reference
+Q43  on            10 rows     0.035 s  same

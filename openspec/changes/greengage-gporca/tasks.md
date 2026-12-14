@@ -11,7 +11,7 @@
   `cargo tpch check --attach 7400 --gporca off` and `cargo clickbench
   check --attach 7400 --modes off,on --gporca off` on the demo
   cluster.
-- [ ] 1.2 The base of the measurement plan on the demo cluster, the
+- [x] 1.2 The base of the measurement plan on the demo cluster, the
   tables append-optimized by column: the census of GPORCA's plans of
   TPC-H's 22 queries and ClickBench's 43, and the times of GPORCA
   alone, of the PostgreSQL planner alone and with Tessera, kept as
