@@ -78,7 +78,7 @@ commit.
   correlated subquery among the tests. Checks: as 3.2.
 - [x] 3.5 Hash joins of every type the PostgreSQL planner's plans take,
   and `NOT IN` over columns declared `NOT NULL`. Checks: as 3.2.
-- [ ] 3.6 `docs/greengage.md`: GPORCA's plans in batches, what stays
+- [x] 3.6 `docs/greengage.md`: GPORCA's plans in batches, what stays
   the core's, and the figures against GPORCA alone. Checks:
   `.github/scripts/check-specs.sh`.
 
