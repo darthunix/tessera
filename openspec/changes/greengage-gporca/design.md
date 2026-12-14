@@ -193,7 +193,7 @@ GPORCA made them. The contract's rule "No Motion of Tessera's own"
 holds as it is written: the rewrite changes no Motion. The partial
 value of a sum in the node's own format is a `bytea`, the type of the
 core's serialized state of the same aggregate, so the column a Motion
-carries keeps its type (checked on 2026-12-14).
+carries keeps its type.
 
 ### The order and the forms kept
 
@@ -213,8 +213,8 @@ GPORCA plans most groupings so, even one without `ORDER BY`: the
 census found the form in the final stage of 6 of TPC-H's 22 queries,
 and the suite `orca` shows it for a plain `GROUP BY` of a column other
 than the key of distribution. Left to the core, it would keep both
-stages of such a grouping the core's. The maintainer chose on
-2026-12-14 to take it, against leaving it to the core.
+stages of such a grouping the core's. The maintainer chose to take it,
+against leaving it to the core.
 
 Refused: a `TessSort` over every replaced `GroupAggregate` whatever
 stands above, which sorts where no node can see the order.

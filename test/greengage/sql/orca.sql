@@ -24,8 +24,8 @@ COPY (SELECT 1) TO STDOUT IGNORE EXTERNAL PARTITIONS;
 -- A grouping by the key of distribution, in one stage on each segment:
 -- TessAgg in GPORCA's plan under its Gather Motion, over the table read
 -- in batches; without Tessera the plan has none of its nodes. GPORCA
--- sums the rows in two stages, the core's until Tessera takes them,
--- whose partial stage reads TessAgg's rows.
+-- sums the rows in two stages, a TessAgg each, the final one over the
+-- Gather Motion.
 \set q 'SELECT k, count(*) AS c, sum(v) AS s FROM orca_t GROUP BY k'
 EXPLAIN (COSTS OFF) :q;
 EXPLAIN (COSTS OFF) SELECT count(*), sum(c), sum(s) FROM (:q) r;
@@ -55,6 +55,46 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 SELECT count(*), sum(j), sum(c), sum(s) FROM (:q) r;
 SET tessera.enable = off;
 SELECT count(*), sum(j), sum(c), sum(s) FROM (:q) r;
+SET tessera.enable = on;
+
+-- spec: greengage/Two stages under GPORCA
+-- A grouping by a column other than the key of distribution, in two
+-- stages: TessAgg below the Redistribute Motion and above it, the
+-- partial values of sum and avg in the node's own format between. The
+-- final stage GPORCA sorted for its grouping hashes, under a Gather
+-- Motion that merges nothing: no sort.
+\set q 'SELECT v, count(*) AS c, sum(w) AS s, avg(w) AS a, sum(k::bigint) AS b, avg(k::bigint) AS ab FROM orca_ao GROUP BY v'
+EXPLAIN (VERBOSE, COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+-- Without keys: the final stage over the Gather Motion, on the
+-- coordinator, over a filtered scan that returns no column.
+\set q 'SELECT count(*), sum(w), avg(v), min(k), max(w) FROM orca_ao WHERE v = 3'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+
+-- spec: greengage/A grouping over sorted input under GPORCA
+-- GPORCA's GroupAggregate over its Sort, under a limit whose rows the
+-- Gather Motion merges in order: TessSort over TessAgg, in the final
+-- stage and in a grouping in one stage. The queries are written out:
+-- the comparison of the results checks the order of the rows only of a
+-- query whose ORDER BY it reads.
+EXPLAIN (COSTS OFF)
+SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
+SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
+SET tessera.enable = off;
+SELECT v, sum(w) AS s FROM orca_ao GROUP BY v ORDER BY v DESC LIMIT 3;
+SET tessera.enable = on;
+EXPLAIN (COSTS OFF)
+SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
+SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
+SET tessera.enable = off;
+SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
 SET tessera.enable = on;
 
 -- spec: greengage/A query GPORCA hands back

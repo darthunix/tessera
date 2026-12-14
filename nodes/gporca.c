@@ -2,8 +2,9 @@
  * GPORCA's finished plans with Tessera's nodes in place of the core's.
  * The planner hook walks the plan GPORCA hands back and each of its
  * subplans, and puts a TessAgg in place of a grouping the node takes,
- * over the batches of the grouping's input: a scan read in batches, or
- * the core's node below through a TessPack. A plan of the PostgreSQL
+ * in one stage or in both of two, with a TessSort over it in place of
+ * the order of a sorted one, over the batches of the grouping's input:
+ * a scan read in batches, or the core's node below through a TessPack. A plan of the PostgreSQL
  * planner, a query GPORCA handed back among them, holds Tessera's nodes
  * from its paths already and is left as it is. GPORCA chose the plan's
  * shape: no cost is compared, and no Motion changes. See
@@ -32,7 +33,7 @@ typedef struct Rewrite
 	int			next_id;
 } Rewrite;
 
-static Plan *walk(Rewrite *rewrite, Plan *plan);
+static Plan *walk(Rewrite *rewrite, Plan *plan, bool ordered);
 
 /* The places of a node's children in the plan, for the walks. */
 static List *
@@ -229,7 +230,8 @@ finish(Rewrite *rewrite, Plan *plan, Plan *replaced)
 	if (scan->custom_scan_tlist == NIL)
 		return;
 	index.tlist = scan->custom_scan_tlist;
-	index.by_position = node == &tess_pack_node || node == &tess_filter_node;
+	index.by_position = node == &tess_pack_node || node == &tess_filter_node ||
+		node == &tess_sort_node;
 	if (index.by_position)
 	{
 		foreach_node(TargetEntry, entry, index.tlist)
@@ -253,10 +255,11 @@ finish(Rewrite *rewrite, Plan *plan, Plan *replaced)
 /*
  * The batches of a node's input: a scan the node reads in batches, or
  * the core's node, walked, through a TessPack, whose targets are its
- * columns by position.
+ * columns by position. ordered: whether the node reads its input in its
+ * order.
  */
 static Plan *
-batch_input(Rewrite *rewrite, Plan *plan)
+batch_input(Rewrite *rewrite, Plan *plan, bool ordered)
 {
 	TessPackPlan pack = {.mode = PACK_DENSE};
 	Plan	   *batch;
@@ -267,7 +270,7 @@ batch_input(Rewrite *rewrite, Plan *plan)
 		finish(rewrite, batch, plan);
 		return batch;
 	}
-	plan = walk(rewrite, plan);
+	plan = walk(rewrite, plan, ordered);
 	if (tess_plan_node(plan) != NULL)
 		return plan;
 	foreach_node(TargetEntry, entry, plan->targetlist)
@@ -279,26 +282,208 @@ batch_input(Rewrite *rewrite, Plan *plan)
 	return batch;
 }
 
-/* A node and the nodes below it, with Tessera's in place of those it takes. */
+/* A reference to a Sort's column made one to its input's, which it passes on. */
+static Node *
+through_sort(Node *node, void *context)
+{
+	List	   *tlist = (List *) context;
+	Var		   *var = (Var *) node;
+	Var		   *below;
+
+	if (node == NULL)
+		return NULL;
+	if (!IsA(node, Var) || var->varno != OUTER_VAR || var->varlevelsup != 0)
+		return expression_tree_mutator(node, through_sort, context);
+	if (var->varattno < 1 || var->varattno > list_length(tlist))
+		elog(ERROR, "Tessera found no column %d of a sort", var->varattno);
+	below = (Var *) list_nth_node(TargetEntry, tlist, var->varattno - 1)->expr;
+	var = copyObject(var);
+	var->varattno = below->varattno;
+	return (Node *) var;
+}
+
+/* Whether each column of a Sort is a column of its input, unchanged. */
+static bool
+passes_columns(Sort *sort)
+{
+	foreach_node(TargetEntry, entry, sort->plan.targetlist)
+	{
+		Var		   *var = (Var *) entry->expr;
+
+		if (!IsA(var, Var) || var->varno != OUTER_VAR || var->varlevelsup != 0)
+			return false;
+	}
+	return true;
+}
+
+/*
+ * A sorted grouping over its Sort as a grouping over the Sort's input,
+ * which TessAgg hashes: a copy, its references to the Sort's columns
+ * made the input's. NULL where the grouping's child is not a Sort that
+ * passes its input's columns on.
+ */
+static Agg *
+unsorted(Agg *agg)
+{
+	Sort	   *sort = (Sort *) agg->plan.lefttree;
+	List	   *tlist;
+	Agg		   *copy;
+
+	if (sort == NULL || !IsA(sort, Sort) || sort->plan.initPlan != NIL ||
+		!passes_columns(sort))
+		return NULL;
+	tlist = sort->plan.targetlist;
+	copy = makeNode(Agg);
+	*copy = *agg;
+	copy->plan.lefttree = sort->plan.lefttree;
+	copy->plan.targetlist = (List *) through_sort((Node *) agg->plan.targetlist, tlist);
+	copy->plan.qual = (List *) through_sort((Node *) agg->plan.qual, tlist);
+	copy->grpColIdx = palloc_array(AttrNumber, Max(agg->numCols, 1));
+	for (int i = 0; i < agg->numCols; i++)
+	{
+		if (agg->grpColIdx[i] < 1 || agg->grpColIdx[i] > list_length(tlist))
+			return NULL;
+		copy->grpColIdx[i] = ((Var *) list_nth_node(TargetEntry, tlist,
+													 agg->grpColIdx[i] - 1)->expr)->varattno;
+	}
+	return copy;
+}
+
+/*
+ * The order of a sorted grouping's groups, which TessAgg, hashing, does
+ * not keep, as a TessSort over it takes it: the Sort's keys the grouping
+ * returns, the longest prefix of them, which orders its groups as the
+ * Sort ordered its input. Without such a key the groups come in no order
+ * a node above can read, and *sorted is false. False where TessSort does
+ * not take a key.
+ */
+static bool
+group_order(Agg *agg, Sort *sort, TessSortPlan *order, bool *sorted)
+{
+	AttrNumber *columns = palloc_array(AttrNumber, Max(sort->numCols, 1));
+	int			nkeys = 0;
+
+	*sorted = false;
+	for (; nkeys < sort->numCols; nkeys++)
+	{
+		columns[nkeys] = 0;
+		foreach_node(TargetEntry, entry, agg->plan.targetlist)
+		{
+			Var		   *var = (Var *) entry->expr;
+
+			if (IsA(var, Var) && var->varno == OUTER_VAR && var->varlevelsup == 0 &&
+				var->varattno == sort->sortColIdx[nkeys])
+			{
+				columns[nkeys] = entry->resno;
+				break;
+			}
+		}
+		if (columns[nkeys] == 0)
+			break;
+	}
+	if (nkeys == 0)
+		return true;
+	*sorted = true;
+	return tess_sort_describe(agg->plan.targetlist, nkeys, columns, sort->sortOperators,
+							  sort->collations, sort->nullsFirst, order);
+}
+
+/*
+ * Both stages of a grouping, the final one over a Motion over the
+ * partial one, as TessAgg nodes: the partial one in place of the core's
+ * under the Motion, which is left as it was, and the final one, returned,
+ * over the Motion's batches. NULL where TessAgg does not take both: a
+ * Motion that merges sorted streams among them, which the partial
+ * TessAgg would not keep sorted.
+ */
 static Plan *
-walk(Rewrite *rewrite, Plan *plan)
+stages(Rewrite *rewrite, Agg *upper)
+{
+	Plan	   *motion = upper->plan.lefttree;
+	Agg		   *partial;
+	Agg		   *lower;
+	List	   *inputs = NIL;
+	Plan	   *built;
+
+	if (motion == NULL || !IsA(motion, Motion) || ((Motion *) motion)->sendSorted ||
+		!IsA(motion->lefttree, Agg))
+		return NULL;
+	partial = (Agg *) motion->lefttree;
+	lower = partial->aggstrategy == AGG_SORTED ? unsorted(partial) : partial;
+	if (lower == NULL)
+		return NULL;
+	/* The partial values, followed through the core's partial grouping. */
+	for (AttrNumber column = 1; column <= list_length(motion->targetlist); column++)
+		inputs = lappend(inputs, resolve_output(motion, column));
+	if (!tess_agg_takes_stages(upper, lower, inputs))
+		return NULL;
+	built = tess_agg_rewrite_stage(upper, lower, inputs, false,
+								   batch_input(rewrite, lower->plan.lefttree, false));
+	finish(rewrite, built, &partial->plan);
+	motion->lefttree = built;
+	return tess_agg_rewrite_stage(upper, lower, inputs, true,
+								  batch_input(rewrite, motion, false));
+}
+
+/*
+ * A grouping as TessAgg nodes, in one stage or in two: a sorted one, over
+ * its Sort, as a grouping over the Sort's input, with a TessSort over it
+ * by the Sort's keys where the node above reads its rows in order. NULL
+ * where TessAgg does not take it.
+ */
+static Plan *
+grouping(Rewrite *rewrite, Agg *agg, bool ordered)
+{
+	Plan	   *replaced = &agg->plan;
+	TessSortPlan order = {0};
+	bool		sorted = false;
+	Plan	   *built = NULL;
+
+	if (agg->aggstrategy == AGG_SORTED)
+	{
+		if (ordered && IsA(agg->plan.lefttree, Sort) &&
+			!group_order(agg, (Sort *) agg->plan.lefttree, &order, &sorted))
+			return NULL;
+		agg = unsorted(agg);
+		if (agg == NULL)
+			return NULL;
+	}
+	if (agg->aggsplit == AGGSPLIT_FINAL_DESERIAL)
+		built = stages(rewrite, agg);
+	else if (tess_agg_takes(agg))
+		built = tess_agg_rewrite(agg, batch_input(rewrite, agg->plan.lefttree, false));
+	if (built == NULL)
+		return NULL;
+	finish(rewrite, built, replaced);
+	if (sorted)
+	{
+		built = tess_sort_build(&order, list_make1(built), NULL);
+		finish(rewrite, built, replaced);
+	}
+	return built;
+}
+
+/*
+ * A node and the nodes below it, with Tessera's in place of those it
+ * takes. ordered: whether the node above reads the node's rows in their
+ * order, as all but a Motion that does not merge may.
+ */
+static Plan *
+walk(Rewrite *rewrite, Plan *plan, bool ordered)
 {
 	Plan	   *built;
 	ListCell   *cell;
 
-	if (plan == NULL)
-		return NULL;
-	if (IsA(plan, Agg) && tess_agg_takes((Agg *) plan))
-	{
-		built = tess_agg_rewrite((Agg *) plan, batch_input(rewrite, plan->lefttree));
-		finish(rewrite, built, plan);
+	if (plan == NULL || tess_plan_node(plan) != NULL)
+		return plan;
+	if (IsA(plan, Agg) && (built = grouping(rewrite, (Agg *) plan, ordered)) != NULL)
 		return built;
-	}
 	foreach(cell, child_places(plan))
 	{
 		Plan	  **place = (Plan **) lfirst(cell);
 
-		*place = walk(rewrite, *place);
+		*place = walk(rewrite, *place,
+					  !(IsA(plan, Motion) && !((Motion *) plan)->sendSorted));
 	}
 	return plan;
 }
@@ -324,9 +509,9 @@ gporca_planner(Query *parse, int cursorOptions, ParamListInfo boundParams)
 		rewrite.next_id = largest_id(stmt->planTree) + 1;
 		foreach(cell, stmt->subplans)
 			rewrite.next_id = Max(rewrite.next_id, largest_id(lfirst(cell)) + 1);
-		stmt->planTree = walk(&rewrite, stmt->planTree);
+		stmt->planTree = walk(&rewrite, stmt->planTree, true);
 		foreach(cell, stmt->subplans)
-			lfirst(cell) = walk(&rewrite, lfirst(cell));
+			lfirst(cell) = walk(&rewrite, lfirst(cell), true);
 	}
 	return stmt;
 }

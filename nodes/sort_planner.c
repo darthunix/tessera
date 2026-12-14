@@ -1,7 +1,9 @@
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "catalog/pg_opfamily_d.h"
 #include "catalog/pg_type_d.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
@@ -420,6 +422,56 @@ tess_sort_build(const TessSortPlan *plan, List *child_plans, CustomPath *path)
 	return tess_nodes_build(&tess_sort_node, SORT_FLAGS | tess_memory_flags(false),
 							path, plan->targets, child_plans, &config);
 }
+
+#if TESS_MPP
+/*
+ * A sort's description from the keys of a node of a finished plan, as
+ * tess_sort_keys takes path keys: each key the position of a target,
+ * ordered by its operator under its collation, nulls first or last. The
+ * targets are the child's by position. False for a key neither the sort
+ * kernels nor the comparison take.
+ */
+bool
+tess_sort_describe(List *targets, int nkeys, const AttrNumber *columns, const Oid *sortops,
+				   const Oid *collations, const bool *nulls_first, TessSortPlan *plan)
+{
+	*plan = (TessSortPlan) {0};
+	if (nkeys == 0 || nkeys > TESS_TABLE_MAX_KEYS || targets == NIL ||
+		list_length(targets) > TESS_ROWS_MAX_COLUMNS)
+		return false;
+	for (int i = 0; i < nkeys; i++)
+	{
+		Oid			opfamily;
+		Oid			opcintype;
+		int16		strategy;
+		Oid			type;
+		TessSortKey key;
+
+		if (columns[i] < 1 || columns[i] > list_length(targets) ||
+			!get_ordering_op_properties(sortops[i], &opfamily, &opcintype, &strategy))
+			return false;
+		type = exprType((Node *) list_nth_node(TargetEntry, targets, columns[i] - 1)->expr);
+		if (!tess_word_key_order(type, opfamily) || !tess_word_key_kind(type, &key.kind))
+			key.kind = sort_key_by_bytes(type, opfamily, collations[i]) ?
+				TESS_SORT_KIND_BYTES : TESS_SORT_KIND_GENERIC;
+		key.flags = (strategy == BTGreaterStrategyNumber ? TESS_SORT_DESCENDING : 0) |
+			(nulls_first[i] ? TESS_SORT_NULLS_FIRST : 0);
+		plan->keys = lappend_int(plan->keys, columns[i] - 1);
+		plan->kinds = lappend_int(plan->kinds, (int) key.kind);
+		plan->flags = lappend_int(plan->flags, (int) key.flags);
+		plan->sortops = lappend_int(plan->sortops, (int) sortops[i]);
+		plan->collations = lappend_int(plan->collations, (int) collations[i]);
+	}
+	foreach_node(TargetEntry, entry, targets)
+	{
+		plan->targets = lappend(plan->targets,
+								makeTargetEntry((Expr *) makeVarFromTargetEntry(OUTER_VAR, entry),
+												entry->resno, NULL, false));
+		plan->positions = lappend_int(plan->positions, foreach_current_index(entry));
+	}
+	return true;
+}
+#endif
 
 void
 tess_sort_planner_init(void)

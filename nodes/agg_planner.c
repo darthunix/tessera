@@ -3982,6 +3982,13 @@ typedef struct TessAggPlan
 	int			setop;
 	int			flags;
 	bool		floor;
+#if TESS_MPP
+	/*
+	 * A final stage of a finished plan's: each aggregate whose partial
+	 * value its child holds, and that column's position as resno.
+	 */
+	List	   *partials;
+#endif
 } TessAggPlan;
 
 /*
@@ -4026,11 +4033,24 @@ agg_build(const TessAggPlan *plan, List *child_plans, CustomPath *path)
 		if (merged_state(agg, flags))
 		{
 			Aggref	   *partial = copyObject(agg);
+			Node	   *column = (Node *) partial;
 
 			mark_partial_aggref(partial, AGGSPLIT_INITIAL_SERIAL);
 			if (flags & AGG_PATH_DEDUPLICATED)
 				partial->aggdistinct = NIL;
-			arguments = lappend(arguments, resolve_argument((Node *) partial, &child));
+#if TESS_MPP
+			/* A finished plan names the partial value's column by position. */
+			foreach_node(TargetEntry, entry, plan->partials)
+			{
+				if (equal(entry->expr, agg))
+				{
+					column = (Node *) makeVar(OUTER_VAR, entry->resno, partial->aggtype, -1,
+											  InvalidOid, 0);
+					break;
+				}
+			}
+#endif
+			arguments = lappend(arguments, resolve_argument(column, &child));
 			more = lappend(more, NIL);
 			filters = lappend(filters, NULL);
 			continue;
@@ -4254,30 +4274,29 @@ complete_aggregates(Node *node, void *context)
 }
 
 /*
- * The description of GPORCA's grouping in one stage, by hashing or
- * without keys, as agg_plan fills one from a path: its keys the child's
- * columns by position, as OUTER_VAR, its targets and HAVING the Agg's,
- * its aggregates those the node computes, none folded; false where the
- * node does not take it, by the checks of the paths.
+ * The description of a grouping of GPORCA's, as agg_plan fills one from
+ * a path: its keys the child's columns by position, as OUTER_VAR, its
+ * targets and HAVING those given, its aggregates those the node
+ * computes, none folded, and the stage's flags. A sorted grouping comes
+ * over the sort's input (gporca.c), which the node hashes. False where
+ * the node does not take it, by the checks of the paths.
  */
 static bool
-core_grouping(Agg *agg, TessAggPlan *plan)
+core_grouping(Agg *agg, List *targets, List *having, int flags, TessAggPlan *plan)
 {
 	Plan	   *child = agg->plan.lefttree;
-	List	   *targets;
-	List	   *having;
 	List	   *keys = NIL;
 	List	   *expressions = NIL;
 
-	if (agg->aggsplit != AGGSPLIT_SIMPLE || agg->groupingSets != NIL ||
-		agg->chain != NIL || agg->plan.initPlan != NIL || child == NULL ||
-		!(agg->aggstrategy == AGG_HASHED ||
-		  (agg->aggstrategy == AGG_PLAIN && agg->numCols == 0)) ||
-		agg->numCols > TESS_TABLE_MAX_KEYS)
+	if (agg->groupingSets != NIL || agg->chain != NIL || agg->plan.initPlan != NIL ||
+		child == NULL || agg->numCols > TESS_TABLE_MAX_KEYS ||
+		!(agg->aggstrategy == AGG_HASHED || agg->aggstrategy == AGG_SORTED ||
+		  agg->aggstrategy == AGG_PLAIN) ||
+		(agg->aggstrategy == AGG_PLAIN) != (agg->numCols == 0))
 		return false;
-	targets = (List *) complete_aggregates((Node *) agg->plan.targetlist, NULL);
-	having = (List *) complete_aggregates((Node *) agg->plan.qual, NULL);
-	/* A DISTINCT aggregate in one stage stays the core's. */
+	targets = (List *) complete_aggregates((Node *) targets, NULL);
+	having = (List *) complete_aggregates((Node *) having, NULL);
+	/* A DISTINCT aggregate stays the core's. */
 	if (contains_distinct_aggregate((Node *) targets, NULL) ||
 		contains_distinct_aggregate((Node *) having, NULL))
 		return false;
@@ -4294,7 +4313,7 @@ core_grouping(Agg *agg, TessAggPlan *plan)
 		key = makeVarFromTargetEntry(OUTER_VAR,
 									 list_nth_node(TargetEntry, child->targetlist,
 												   column - 1));
-		/* A hashed grouping's equality hashes. */
+		/* The node hashes by the grouping's equality. */
 		clause->eqop = agg->grpOperators[i];
 		clause->hashable = true;
 		if (!key_eqop((Node *) key, list_make1(clause), &eqop))
@@ -4312,7 +4331,100 @@ core_grouping(Agg *agg, TessAggPlan *plan)
 	plan->nkeys = agg->numCols;
 	plan->groups = (int) Min(agg->numGroups, PG_INT32_MAX);
 	plan->setop = -1;
+	plan->flags = flags;
 	fold_aggregates(NULL, expressions, plan->nkeys, false, &plan->fold);
+	return true;
+}
+
+/*
+ * GPORCA's final aggregates as the PostgreSQL planner's: GPORCA's reads
+ * the column of its partial value by position, the planner's is the
+ * aggregate whole, which the node finds the column by. The partial
+ * value's aggregate is that column's among the child's, followed down
+ * to the tables (inputs); the whole one is it, with the final one's type
+ * and split, and its column goes to partials. A final aggregate whose
+ * column holds no such aggregate fails.
+ */
+typedef struct Unmerge
+{
+	List	   *inputs;
+	List	   *partials;
+	bool		failed;
+} Unmerge;
+
+static Node *
+unmerge_aggregates(Node *node, void *context)
+{
+	Unmerge    *unmerge = (Unmerge *) context;
+	Aggref	   *agg = (Aggref *) node;
+	Var		   *var = NULL;
+	Aggref	   *partial = NULL;
+	Aggref	   *whole;
+
+	if (node == NULL)
+		return NULL;
+	if (!IsA(node, Aggref))
+		return expression_tree_mutator(node, unmerge_aggregates, context);
+	if (list_length(agg->args) == 1 &&
+		IsA(linitial_node(TargetEntry, agg->args)->expr, Var))
+		var = (Var *) linitial_node(TargetEntry, agg->args)->expr;
+	if (var != NULL && var->varno == OUTER_VAR && var->varlevelsup == 0 &&
+		var->varattno >= 1 && var->varattno <= list_length(unmerge->inputs))
+		partial = list_nth(unmerge->inputs, var->varattno - 1);
+	if (agg->aggsplit != AGGSPLIT_FINAL_DESERIAL || partial == NULL ||
+		!IsA(partial, Aggref) || partial->aggsplit != AGGSPLIT_INITIAL_SERIAL ||
+		partial->aggfnoid != agg->aggfnoid)
+	{
+		unmerge->failed = true;
+		return (Node *) copyObject(agg);
+	}
+	whole = (Aggref *) complete_aggregates((Node *) partial, NULL);
+	whole->aggsplit = AGGSPLIT_SIMPLE;
+	whole->aggtype = agg->aggtype;
+	unmerge->partials = lappend(unmerge->partials,
+								makeTargetEntry((Expr *) whole, var->varattno, NULL, false));
+	return (Node *) copyObject(whole);
+}
+
+/*
+ * The descriptions of both stages of GPORCA's grouping, as
+ * make_cdb_stage_path makes them from paths: the partial one below the
+ * Motion (lower) and the final one over it (upper), whose child's
+ * columns inputs gives, followed down to the tables. Both are the node's,
+ * and the partial values cross the Motion in its own format where the
+ * aggregates have one: the sum states with keys, the node's own partial
+ * values without. False where the node does not take both.
+ */
+static bool
+core_stages(Agg *upper, Agg *lower, List *inputs, TessAggPlan *upper_plan,
+			TessAggPlan *lower_plan)
+{
+	Unmerge		unmerge = {.inputs = inputs};
+	List	   *targets;
+	List	   *having;
+	int			nsums = 0;
+	int			nown = 0;
+
+	if (upper->aggsplit != AGGSPLIT_FINAL_DESERIAL ||
+		lower->aggsplit != AGGSPLIT_INITIAL_SERIAL ||
+		upper->numCols != lower->numCols || lower->plan.qual != NIL)
+		return false;
+	targets = (List *) unmerge_aggregates((Node *) upper->plan.targetlist, &unmerge);
+	having = (List *) unmerge_aggregates((Node *) upper->plan.qual, &unmerge);
+	if (unmerge.failed ||
+		!core_grouping(lower, lower->plan.targetlist, NIL, AGG_PATH_PARTIAL, lower_plan) ||
+		list_length(lower_plan->expressions) == lower_plan->nkeys)
+		return false;
+	if (lower_plan->nkeys > 0)
+		nsums = sum_states_among(lower_plan->expressions);
+	else
+		nown = own_partials(lower_plan->expressions);
+	if (nsums > 0 || nown > 0)
+		lower_plan->flags |= AGG_PATH_OWN_STATES;
+	if (!core_grouping(upper, targets, having,
+					   AGG_PATH_FINALIZE | (nown > 0 ? AGG_PATH_OWN_STATES : 0), upper_plan))
+		return false;
+	upper_plan->partials = unmerge.partials;
 	return true;
 }
 
@@ -4321,7 +4433,8 @@ tess_agg_takes(Agg *agg)
 {
 	TessAggPlan plan;
 
-	return core_grouping(agg, &plan);
+	return agg->aggsplit == AGGSPLIT_SIMPLE &&
+		core_grouping(agg, agg->plan.targetlist, agg->plan.qual, 0, &plan);
 }
 
 Plan *
@@ -4329,9 +4442,30 @@ tess_agg_rewrite(Agg *agg, Plan *child)
 {
 	TessAggPlan plan;
 
-	if (!core_grouping(agg, &plan))
+	if (agg->aggsplit != AGGSPLIT_SIMPLE ||
+		!core_grouping(agg, agg->plan.targetlist, agg->plan.qual, 0, &plan))
 		elog(ERROR, "TessAgg does not take GPORCA's grouping");
 	return agg_build(&plan, list_make1(child), NULL);
+}
+
+bool
+tess_agg_takes_stages(Agg *upper, Agg *lower, List *inputs)
+{
+	TessAggPlan upper_plan;
+	TessAggPlan lower_plan;
+
+	return core_stages(upper, lower, inputs, &upper_plan, &lower_plan);
+}
+
+Plan *
+tess_agg_rewrite_stage(Agg *upper, Agg *lower, List *inputs, bool final, Plan *child)
+{
+	TessAggPlan upper_plan;
+	TessAggPlan lower_plan;
+
+	if (!core_stages(upper, lower, inputs, &upper_plan, &lower_plan))
+		elog(ERROR, "TessAgg does not take GPORCA's stages");
+	return agg_build(final ? &upper_plan : &lower_plan, list_make1(child), NULL);
 }
 #endif
 
