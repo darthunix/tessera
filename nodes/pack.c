@@ -36,10 +36,6 @@
  */
 #define PACK_BATCH_ROWS 64
 
-/* The path's data: how the pack stands above its child. */
-#define PACK_PHYSICAL_TARGETS 1
-#define PACK_FORWARD 2
-
 typedef struct PackState
 {
 	CustomScanState css;
@@ -311,82 +307,97 @@ const TessNode tess_pack_node = {
 	.set_tuple_bound = pack_set_tuple_bound,
 };
 
+/*
+ * The path's data says how the pack stands above its child; a target is
+ * then a column of the subquery or of the relation, its number the
+ * position of the child's target it reads.
+ */
 static Plan *
 pack_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		  List *tlist, List *clauses, List *custom_plans)
 {
 	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
-	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
-	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
-	Plan	   *child = linitial(custom_plans);
+	TessPackPlan plan = {.mode = PACK_DENSE,.targets = tlist};
+	int			target = 0;
 
 	tess_path_get_info(best_path, &info);
-	config.methods = &tess_pack_scan_methods;
-	config.scan_targetlist = child->targetlist;
-	if (info.node_data != NULL && intVal(info.node_data) == PACK_FORWARD)
+	if (info.node_data != NULL)
 	{
-		/*
-		 * The batches are the subplan's: every one of its columns is a
-		 * batch column, and a target, a column of the subquery, maps to the
-		 * column of the subplan's target of that number.
-		 */
-		SubqueryScan *scan = castNode(SubqueryScan, child);
-		Plan	   *subplan = scan->subplan;
-		TessLayout	forwarded = TESS_STRUCT_INITIALIZER(TessLayout);
-		int		   *map = palloc_array(int, list_length(tlist));
-		int			target = 0;
-		const char *kind = IsA(subplan, CustomScan) ?
-			tess_plan_data_kind(((CustomScan *) subplan)->custom_private) : NULL;
-
-		if (kind == NULL || strcmp(kind, "tessera.plan") != 0)
-			elog(ERROR, "Tessera pack cannot forward the batches of a foreign plan");
-		tess_plan_get_layout(subplan, &forwarded);
-		foreach_ptr(TargetEntry, entry, tlist)
-		{
-			Var		   *var = (Var *) entry->expr;
-
-			if (!IsA(var, Var) || var->varattno < 1 ||
-				var->varattno > forwarded.ntargets)
-				elog(ERROR, "Tessera pack target is not a column of the subquery");
-			map[target++] = tess_layout_column(&forwarded, var->varattno - 1);
-		}
-		layout.ncolumns = forwarded.ncolumns;
-		layout.ntargets = list_length(tlist);
-		layout.target_columns = map;
-		config.layout_policy = TESS_LAYOUT_EXPLICIT;
-		config.explicit_layout = &layout;
-		config.node_data = info.node_data;
-	}
-	else if (info.node_data != NULL)
-	{
-		/* Every relation column is a batch column; the targets map to them. */
-		int		   *map = palloc_array(int, list_length(tlist));
-		int			target = 0;
-
+		plan.mode = intVal(info.node_data);
+		plan.positions = palloc_array(int, list_length(tlist));
 		foreach_ptr(TargetEntry, entry, tlist)
 		{
 			if (!IsA(entry->expr, Var))
 				elog(ERROR, "Tessera pack target is not a column");
-			map[target++] = ((Var *) entry->expr)->varattno - 1;
+			plan.positions[target++] = ((Var *) entry->expr)->varattno - 1;
 		}
-		layout.ncolumns = list_length(child->targetlist);
-		layout.ntargets = list_length(tlist);
-		layout.target_columns = map;
-		config.layout_policy = TESS_LAYOUT_EXPLICIT;
-		config.explicit_layout = &layout;
 	}
-	else
+	return tess_pack_build(&plan, custom_plans, best_path);
+}
+
+Plan *
+tess_pack_build(const TessPackPlan *plan, List *child_plans, CustomPath *path)
+{
+	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
+	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
+	Plan	   *child = linitial(child_plans);
+	int			ntargets = list_length(plan->targets);
+
+	config.methods = &tess_pack_scan_methods;
+	config.scan_targetlist = child->targetlist;
+	if (plan->mode == PACK_DENSE)
 	{
 		/*
 		 * The child was planned with its exact target list, from the same
 		 * path target as this node's, so child attribute N is target N.
 		 * The clauses are the relation's, which the child already evaluates.
 		 */
-		if (list_length(tlist) != list_length(child->targetlist))
+		if (ntargets != list_length(child->targetlist))
 			elog(ERROR, "Tessera pack target list does not match its child");
 		config.layout_policy = TESS_LAYOUT_DENSE;
 	}
-	return tess_plan_create(best_path, tlist, custom_plans, &config);
+	else
+	{
+		/*
+		 * Every relation column is a batch column, or, forwarded, every
+		 * column of the subplan's batches: a target maps to the column of
+		 * the target at its position.
+		 */
+		TessLayout	forwarded = TESS_STRUCT_INITIALIZER(TessLayout);
+		int		   *map = palloc_array(int, ntargets);
+		int			npositions = list_length(child->targetlist);
+
+		layout.ncolumns = npositions;
+		if (plan->mode == PACK_FORWARD)
+		{
+			SubqueryScan *scan = castNode(SubqueryScan, child);
+			Plan	   *subplan = scan->subplan;
+			const char *kind = IsA(subplan, CustomScan) ?
+				tess_plan_data_kind(((CustomScan *) subplan)->custom_private) : NULL;
+
+			if (kind == NULL || strcmp(kind, "tessera.plan") != 0)
+				elog(ERROR, "Tessera pack cannot forward the batches of a foreign plan");
+			tess_plan_get_layout(subplan, &forwarded);
+			npositions = forwarded.ntargets;
+			layout.ncolumns = forwarded.ncolumns;
+			config.node_data = (Node *) makeInteger(PACK_FORWARD);
+		}
+		for (int target = 0; target < ntargets; target++)
+		{
+			int			position = plan->positions[target];
+
+			if (position < 0 || position >= npositions)
+				elog(ERROR, "Tessera pack target is not a column of its child");
+			map[target] = plan->mode == PACK_FORWARD ?
+				tess_layout_column(&forwarded, position) : position;
+		}
+		layout.ntargets = ntargets;
+		layout.target_columns = map;
+		config.layout_policy = TESS_LAYOUT_EXPLICIT;
+		config.explicit_layout = &layout;
+	}
+	return tess_nodes_build(&tess_pack_node, TESS_CHILD_ROWS_ONLY, path,
+							plan->targets, child_plans, &config);
 }
 
 static Node *

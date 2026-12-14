@@ -594,8 +594,7 @@ static Plan *
 heap_scan_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 			   List *tlist, List *clauses, List *custom_plans)
 {
-	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
-	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
+	TessHeapScanPlan plan = {0};
 
 	if (custom_plans != NIL)
 	{
@@ -621,16 +620,31 @@ heap_scan_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		TessPathInfo path = TESS_STRUCT_INITIALIZER(TessPathInfo);
 
 		tess_path_get_info(best_path, &path);
-		config.node_data = path.node_data;
+		plan.lookup = (List *) path.node_data;
 	}
-	layout.ncolumns = rel->max_attr;
-	layout.ntargets = rel->max_attr;
+	plan.targets = tlist;
+	plan.relid = rel->relid;
+	plan.ncolumns = rel->max_attr;
+	return tess_heap_scan_build(&plan, custom_plans, best_path);
+}
+
+Plan *
+tess_heap_scan_build(const TessHeapScanPlan *plan, List *child_plans,
+					 CustomPath *path)
+{
+	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
+	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
+
+	layout.ncolumns = plan->ncolumns;
+	layout.ntargets = plan->ncolumns;
 	config.methods = &tess_heap_scan_scan_methods;
 	config.layout_policy = TESS_LAYOUT_PROJECTED;
 	config.explicit_layout = &layout;
-	config.scanrelid = rel->relid;
+	config.scanrelid = plan->relid;
 	config.scan_tuple_is_relation = true;
-	return tess_plan_create(best_path, tlist, custom_plans, &config);
+	config.node_data = (Node *) plan->lookup;
+	return tess_nodes_build(&tess_heap_scan_node, CUSTOMPATH_SUPPORT_PROJECTION,
+							path, plan->targets, child_plans, &config);
 }
 
 static Node *
