@@ -242,8 +242,7 @@ publishes its value through `api->settings->enable`. Every path hook first
 calls the hook it replaced, then checks the switch, and only then adds
 paths. On Greengage the switch is off by default: there the coordinator
 plans with GPORCA while `optimizer` is on, GPORCA calls none of the path
-hooks, and the planner hook of `tessera_nodes` refuses, on the coordinator,
-a query that would go to GPORCA with both settings on. A
+hooks, and a query it plans runs its plan without Tessera's nodes. A
 node module never defines `tessera.enable` itself: several independent
 modules install hooks, and a GUC can be defined once per backend. Other
 GUCs are added only with a measurement that justifies them; the module

@@ -55,7 +55,7 @@ and the plan printed with `EXPLAIN (VERBOSE)`, and runs the
 measurement plan's step against GPORCA alone, its run ids in the
 commit.
 
-- [ ] 3.1 The planner hook stops refusing GPORCA and rewrites nothing
+- [x] 3.1 The planner hook stops refusing GPORCA and rewrites nothing
   yet: a query with both settings on runs GPORCA's plan;
   `test/greengage/sql/orca.sql` shows it and a query GPORCA hands
   back; `.github/scripts/check-greengage.sh` gains the item that the

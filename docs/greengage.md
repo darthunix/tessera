@@ -71,7 +71,7 @@ are medians of 11 runs on a demo cluster on one Apple M5 Pro
 
 - **Only the PostgreSQL planner.** A session plans with it while
   `optimizer` is off. With both `optimizer` and `tessera.enable` on, a
-  query fails rather than run without Tessera.
+  query runs GPORCA's plan, without Tessera's nodes.
 - **Tables:** heap and append-optimized, by row and by column; the
   suites read compressed ones with `zstd` and RLE. Parquet files are
   read and written on the coordinator or on every segment
@@ -139,21 +139,12 @@ the rows of the segment that returned the most, and the counters of
 such a node of Tessera's, as `TessAgg`'s `Memory Usage`, read zero.
 
 With `optimizer` on, the coordinator plans with GPORCA, which calls
-none of the hooks by which Tessera adds its nodes, so the two settings
-together are refused:
-
-```
-ERROR:  tessera.enable conflicts with optimizer
-DETAIL:  Tessera adds its nodes to the plans of the PostgreSQL planner only.
-HINT:  Set optimizer to off to run Tessera, or tessera.enable to off to plan with GPORCA.
-```
-
-The queries the core itself keeps from GPORCA, a parallel retrieve
-cursor's and `COPY ... IGNORE EXTERNAL PARTITIONS`, are not refused:
-the PostgreSQL planner plans them, as before. With `pg_hint_plan`,
-list it after `tessera_nodes`: its planner hook then applies a hint's
-`Set(optimizer ...)` before Tessera's checks the setting
-([the switch](node.md#the-enable-switch)).
+none of the hooks by which Tessera adds its nodes: the query runs
+GPORCA's plan, without them. A query GPORCA hands back to the
+PostgreSQL planner, as `optimizer_trace_fallback` reports, and the
+queries the core itself keeps from GPORCA, a parallel retrieve
+cursor's and `COPY ... IGNORE EXTERNAL PARTITIONS`, get Tessera's
+nodes from the PostgreSQL planner's paths.
 
 ## What runs in batches on Greengage
 
@@ -339,7 +330,8 @@ with Tessera on and off and names Tessera's nodes in the plan:
 
 - `ao_reader`: append-optimized tables, by row and by column, read by
   Tessera's reader of blocks and by the core's scan;
-- `orca`: the default of `tessera.enable` and the refusal of GPORCA;
+- `orca`: the default of `tessera.enable`, GPORCA's plans, and the
+  queries GPORCA hands back;
 - `settings`: Tessera's settings on the segments, in every slice's
   process, and `SET LOCAL`;
 - `scan`: the scan and the filter over heap and append-optimized

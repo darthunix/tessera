@@ -1,25 +1,113 @@
 -- GPORCA calls none of the hooks that add Tessera's paths: on Greengage
--- tessera.enable is off by default, and a query planned with it and
--- optimizer both on is refused.
+-- tessera.enable is off by default, and with optimizer on too a query
+-- runs the plan GPORCA made.
 SELECT boot_val FROM pg_settings WHERE name = 'tessera.enable';
  boot_val 
 ----------
  off
 (1 row)
 
+CREATE TABLE orca_t (k int, v int) DISTRIBUTED BY (k);
+INSERT INTO orca_t SELECT g, g % 7 FROM generate_series(1, 1000) g;
+ANALYZE orca_t;
 SET optimizer = on;
 SET tessera.enable = on;
 SELECT 1;
-ERROR:  tessera.enable conflicts with optimizer
-DETAIL:  Tessera adds its nodes to the plans of the PostgreSQL planner only.
-HINT:  Set optimizer to off to run Tessera, or tessera.enable to off to plan with GPORCA.
+ ?column? 
+----------
+        1
+(1 row)
+
+EXPLAIN (COSTS OFF) SELECT v, count(*) FROM orca_t GROUP BY v;
+                            QUERY PLAN                            
+------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize GroupAggregate
+         Group Key: v
+         ->  Sort
+               Sort Key: v
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: v
+                     ->  Streaming Partial HashAggregate
+                           Group Key: v
+                           ->  Seq Scan on orca_t
+ Optimizer: GPORCA
+(11 rows)
+
+SELECT v, count(*) FROM orca_t GROUP BY v ORDER BY v;
+ v | count 
+---+-------
+ 0 |   142
+ 1 |   143
+ 2 |   143
+ 3 |   143
+ 4 |   143
+ 5 |   143
+ 6 |   143
+(7 rows)
+
 -- Queries the core keeps from GPORCA are planned.
 BEGIN;
 DECLARE c PARALLEL RETRIEVE CURSOR FOR SELECT 1;
 ROLLBACK;
 COPY (SELECT 1) TO STDOUT IGNORE EXTERNAL PARTITIONS;
 1
+-- spec: greengage/A query GPORCA hands back
+-- An aggregate with FILTER, which GPORCA hands back to the PostgreSQL
+-- planner: Tessera's nodes from its paths, the rows those without them.
+SET optimizer_trace_fallback = on;
+\set q 'SELECT v, count(*), sum(k) FILTER (WHERE k > 10) FROM orca_t GROUP BY v'
+EXPLAIN (COSTS OFF) :q;
+INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
+DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: v
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: v
+                     ->  Custom Scan (TessAgg)
+                           Group Key: v
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessHeapScan) on orca_t
+ Optimizer: Postgres-based planner
+(12 rows)
+
+:q ORDER BY v;
+INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
+DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
+ v | count |  sum  
+---+-------+-------
+ 0 |   142 | 71064
+ 1 |   143 | 71205
+ 2 |   143 | 71346
+ 3 |   143 | 71487
+ 4 |   143 | 71639
+ 5 |   143 | 71781
+ 6 |   143 | 71923
+(7 rows)
+
+SET tessera.enable = off;
+:q ORDER BY v;
+INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
+DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
+ v | count |  sum  
+---+-------+-------
+ 0 |   142 | 71064
+ 1 |   143 | 71205
+ 2 |   143 | 71346
+ 3 |   143 | 71487
+ 4 |   143 | 71639
+ 5 |   143 | 71781
+ 6 |   143 | 71923
+(7 rows)
+
+RESET optimizer_trace_fallback;
 SET optimizer = off;
+SET tessera.enable = on;
 SELECT 1;
  ?column? 
 ----------
@@ -34,3 +122,4 @@ SELECT 1;
         1
 (1 row)
 
+DROP TABLE orca_t;
