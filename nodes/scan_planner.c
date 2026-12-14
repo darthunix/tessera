@@ -1496,15 +1496,10 @@ static Plan *
 filter_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 			List *tlist, List *clauses, List *custom_plans)
 {
-	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
 	TessPlanChild child = TESS_STRUCT_INITIALIZER(TessPlanChild);
-	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
 	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
+	TessFilterPlan plan = {.targets = tlist,.relid = rel->relid};
 	List	   *actual = extract_actual_clauses(clauses, false);
-	List	   *batch_clauses = NIL;
-	List	   *residual = NIL;
-	List	   *order = NIL;
-	TessPlanWriter *writer;
 
 	if (!tess_plan_child(best_path, custom_plans, 0, &child) ||
 		!IsA(child.plan, CustomScan))
@@ -1530,6 +1525,9 @@ filter_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 			else if (!list_member(lsecond((List *) info.node_data), rinfo->clause))
 				elog(ERROR, "TessFilter found a clause its path did not record");
 		}
+		/* A source that checks every clause stands alone. */
+		if (actual == NIL)
+			elog(ERROR, "TessFilter found no clause over its source");
 	}
 	else if (strcmp(child.node->name, TESS_HEAP_SCAN_NODE_NAME) == 0)
 	{
@@ -1538,14 +1536,33 @@ filter_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	}
 	else
 		take_clauses((CustomScan *) child.plan, actual);
+	plan.clauses = actual;
+	return tess_filter_build(&plan, custom_plans, best_path);
+}
+
+Plan *
+tess_filter_build(const TessFilterPlan *plan, List *child_plans,
+				  CustomPath *path)
+{
+	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
+	TessPlanChild child = TESS_STRUCT_INITIALIZER(TessPlanChild);
+	TessLayout	layout = TESS_STRUCT_INITIALIZER(TessLayout);
+	List	   *batch_clauses = NIL;
+	List	   *residual = NIL;
+	List	   *order = NIL;
+	TessPlanWriter *writer;
+
+	if (!tess_plan_build_child(child_plans, 0, &child) ||
+		!IsA(child.plan, CustomScan))
+		elog(ERROR, "TessFilter expected a batch child");
 	/*
 	 * The clauses arrive in evaluation order and keep it: each runs in
 	 * batches if the compiler takes it, else by rows, and the plan data
 	 * records which in turn.
 	 */
-	foreach_ptr(Node, clause, actual)
+	foreach_ptr(Node, clause, plan->clauses)
 	{
-		bool		batch = tess_expr_supports_filter(clause, rel->relid);
+		bool		batch = tess_expr_supports_filter(clause, plan->relid);
 
 		if (batch)
 			batch_clauses = lappend(batch_clauses, clause);
@@ -1553,9 +1570,6 @@ filter_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 			residual = lappend(residual, clause);
 		order = lappend_int(order, batch ? 1 : 0);
 	}
-	/* A source that checks every clause stands alone. */
-	if (order == NIL && info.node_data != NULL)
-		elog(ERROR, "TessFilter found no clause over its source");
 	writer = tess_plan_writer_create(TESS_FILTER_DATA, TESS_FILTER_DATA_VERSION);
 	tess_plan_write_int_list(writer, "order", order);
 	map_scan_tuple(&layout, &child);
@@ -1566,8 +1580,9 @@ filter_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	config.expressions = batch_clauses;
 	config.node_data = (Node *) tess_plan_writer_finish(writer);
 	config.scan_targetlist = child.plan->targetlist;
-	config.scanrelid = rel->relid;
-	return tess_plan_create(best_path, tlist, custom_plans, &config);
+	config.scanrelid = plan->relid;
+	return tess_nodes_build(&tess_filter_node, CUSTOMPATH_SUPPORT_PROJECTION,
+							path, plan->targets, child_plans, &config);
 }
 
 void

@@ -33,7 +33,7 @@ only the PostgreSQL planner knows, into the callback of the path.
   and `docs/writing-a-node.md` describe the entries. Checks: `make
   installcheck` on PostgreSQL master, the installed-header check of
   `test/installed`, the Greengage suites.
-- [ ] 2.2 `TessHeapScan`, `TessPack` and `TessFilter`: the description
+- [x] 2.2 `TessHeapScan`, `TessPack` and `TessFilter`: the description
   of each node's plan, its child's columns by position, filled from
   the path, and the builder that reads it. Checks: as 2.1, and `make
   crosscheck`.

@@ -9,6 +9,7 @@
 #include "nodes/pathnodes.h"
 
 #include "tessera/node.h"
+#include "tessera/planner.h"
 
 #define TESS_FILTER_NODE_NAME "tessera.filter"
 #define TESS_AGG_NODE_NAME "tessera.agg"
@@ -36,10 +37,60 @@
 #define TESS_APPEND_DATA "tessera.append"
 #define TESS_APPEND_DATA_VERSION 2
 
+/*
+ * A node's plan is built from its description, which the callback of its
+ * path fills from the path and a rewrite of a finished plan from the
+ * core's node it replaces. A builder takes the description and the
+ * children's finished plans, and the path when there is one: its plan is
+ * then tess_plan_create's, else tess_plan_build's with the node's flags,
+ * and the caller sets its costs, rows, width and parameters.
+ */
+static inline Plan *
+tess_nodes_build(const TessNode *node, uint32 flags, CustomPath *path,
+				 List *targets, List *child_plans, const TessPlanConfig *config)
+{
+	return path != NULL ? tess_plan_create(path, targets, child_plans, config) :
+		tess_plan_build(node, flags, targets, child_plans, config);
+}
+
+/* How TessPack stands above its child. */
+#define PACK_DENSE 0
+#define PACK_PHYSICAL_TARGETS 1
+#define PACK_FORWARD 2
+
+/*
+ * A pack's description: its targets, and each one's position among the
+ * targets of the child, or of the plan under the child, a subquery scan,
+ * whose batches the pack forwards. A dense pack reads target N from the
+ * child's target N and has no positions.
+ */
+typedef struct TessPackPlan
+{
+	int			mode;
+	List	   *targets;
+	int		   *positions;
+} TessPackPlan;
+
 extern const TessNode tess_pack_node;
 extern const CustomScanMethods tess_pack_scan_methods;
 extern bool tess_pack_forwards(const Path *path);
 extern bool tess_pack_reads_blocks(const Path *path);
+extern Plan *tess_pack_build(const TessPackPlan *plan, List *child_plans,
+							 CustomPath *path);
+
+/*
+ * A heap scan's description: its targets, its relation and that
+ * relation's number of columns, and a lookup scan's plan data
+ * (tess_heap_lookup_data), else NULL. Its children, a bitmap's or an
+ * index's plan, come from the PostgreSQL planner's paths alone.
+ */
+typedef struct TessHeapScanPlan
+{
+	List	   *targets;
+	Index		relid;
+	int			ncolumns;
+	List	   *lookup;
+} TessHeapScanPlan;
 
 extern const TessNode tess_heap_scan_node;
 extern const CustomScanMethods tess_heap_scan_scan_methods;
@@ -68,12 +119,29 @@ extern Path *tess_scan_lookup_path(PlannerInfo *root, RelOptInfo *rel, List *loo
 								   double rows);
 extern void tess_heap_lookup(PlanState *scan, Datum keys);
 extern uint64 tess_heap_lookup_searches(PlanState *scan);
+extern Plan *tess_heap_scan_build(const TessHeapScanPlan *plan,
+								  List *child_plans, CustomPath *path);
+
+/*
+ * A filter's description: its targets, its clauses in the order they are
+ * evaluated, none left on the child's plan, and the relation they are
+ * over, which the node names. Its scan tuple is its batch child's
+ * targets, by position.
+ */
+typedef struct TessFilterPlan
+{
+	List	   *targets;
+	List	   *clauses;
+	Index		relid;
+} TessFilterPlan;
 
 extern const TessNode tess_filter_node;
 extern const CustomScanMethods tess_filter_scan_methods;
 extern Node *tess_filter_create_state(CustomScan *cscan);
 /* The child of a TessFilter's state, or NULL for another node. */
 extern PlanState *tess_filter_child(PlanState *state);
+extern Plan *tess_filter_build(const TessFilterPlan *plan, List *child_plans,
+							   CustomPath *path);
 extern void tess_filter_planner_init(void);
 extern Path *tess_filter_row_path(PlannerInfo *root, RelOptInfo *rel, Path *seqscan);
 extern Path *tess_filter_batch_input(PlannerInfo *root, Path *path);
