@@ -37,7 +37,7 @@ only the PostgreSQL planner knows, into the callback of the path.
   of each node's plan, its child's columns by position, filled from
   the path, and the builder that reads it. Checks: as 2.1, and `make
   crosscheck`.
-- [ ] 2.3 `TessAgg`: the description of a grouping, its keys, its
+- [x] 2.3 `TessAgg`: the description of a grouping, its keys, its
   aggregates and their stage, its condition and its flags, the
   decisions of the path among them. Checks: as 2.2.
 - [ ] 2.4 `TessSort` and `TessLimit`: the description of a sort's keys

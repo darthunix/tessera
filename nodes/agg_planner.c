@@ -3893,15 +3893,15 @@ floor_rereadable(Plan *plan)
  * descending, with a bound.
  */
 static List *
-floor_counts(PlannerInfo *root, List *tlist, List *scan_tlist, int nkeys, int setop,
+floor_counts(bool floor, List *tlist, List *scan_tlist, int nkeys, int setop,
 			 int flags, const AggFold *fold, Plan *child)
 {
 	List	   *counts = NIL;
 
 	/* The node applies the query's HAVING where AGG_PATH_HAVING marks it. */
-	if (setop >= 0 || nkeys == 0 || root->parse->groupingSets != NIL ||
+	if (setop >= 0 || nkeys == 0 || !floor ||
 		(flags & (AGG_PATH_PARTIAL | AGG_PATH_FINALIZE)) != 0 ||
-		(flags & AGG_PATH_HAVING) == 0 || root->parse->havingQual != NULL ||
+		(flags & AGG_PATH_HAVING) == 0 ||
 		fold->derived != NIL || fold->checks != NIL || !floor_rereadable(child))
 		return NIL;
 	foreach_node(TargetEntry, entry, scan_tlist)
@@ -3947,22 +3947,180 @@ floor_counts(PlannerInfo *root, List *tlist, List *scan_tlist, int nkeys, int se
 	return counts;
 }
 
+/*
+ * A grouping's description, from which agg_build builds its plan: its
+ * targets; its scan tuple, the keys, then the aggregates, expressions of
+ * the query over the first child's targets; a set operation's keys,
+ * columns of its sides by position, or NIL; and the path's data and its
+ * decisions: the aggregates' states folded, the condition the node
+ * applies, and whether the query lets a top-N by count take two passes,
+ * no grouping sets and no HAVING (floor_counts).
+ */
+typedef struct TessAggPlan
+{
+	List	   *targets;
+	List	   *expressions;
+	List	   *keys;
+	List	   *key_eqops;
+	List	   *having;
+	AggFold		fold;
+	int			nkeys;
+	int			groups;
+	int			groups_kb;
+	int			setop;
+	int			flags;
+	bool		floor;
+} TessAggPlan;
+
+/*
+ * The plan of a grouping from its description and its children's plans,
+ * through tess_plan_create where its path is given, else through
+ * tess_plan_build.
+ */
+static Plan *
+agg_build(const TessAggPlan *plan, List *child_plans, CustomPath *path)
+{
+	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
+	TessPlanChild child = TESS_STRUCT_INITIALIZER(TessPlanChild);
+	const AggFold *fold = &plan->fold;
+	List	   *arguments = NIL;
+	List	   *more = NIL;
+	List	   *filters = NIL;
+	List	   *keys = list_copy(plan->keys);
+	List	   *params = NIL;
+	List	   *merged = NIL;
+	TessPlanWriter *writer;
+	int			nkeys = plan->nkeys;
+	int			setop = plan->setop;
+	int			flags = plan->flags;
+	uint32		scan_flags = TESS_CHILD_ROWS_ONLY;
+
+	if (!tess_plan_build_child(child_plans, 0, &child))
+		elog(ERROR, "TessAgg expected a batch child");
+	/* The grouping expressions, then the states of the aggregates. */
+	foreach_ptr(TargetEntry, entry, plan->expressions)
+	{
+		if (foreach_current_index(entry) < nkeys && setop < 0)
+			keys = lappend(keys, resolve_argument((Node *) copyObject(entry->expr),
+												  &child));
+	}
+	foreach_node(Aggref, agg, fold->states)
+	{
+		Node	   *argument;
+		Expr	   *filter;
+
+		/* Above a gather: the aggregate's partial value, a column of the child. */
+		merged = lappend_int(merged, merged_state(agg, flags));
+		if (merged_state(agg, flags))
+		{
+			Aggref	   *partial = copyObject(agg);
+
+			mark_partial_aggref(partial, AGGSPLIT_INITIAL_SERIAL);
+			if (flags & AGG_PATH_DEDUPLICATED)
+				partial->aggdistinct = NIL;
+			arguments = lappend(arguments, resolve_argument((Node *) partial, &child));
+			more = lappend(more, NIL);
+			filters = lappend(filters, NULL);
+			continue;
+		}
+		/* FILTER (WHERE ...): which rows the aggregate reads, NULL for every row. */
+		filter = agg->aggfilter;
+#if TESS_MPP
+		filter = split_tag(filter, agg, child.plan);
+#endif
+		filters = lappend(filters, filter == NULL ? NULL :
+						  resolve_argument(filter_value(copyObject(filter)), &child));
+		argument = aggregate_argument(agg);
+		arguments = lappend(arguments, argument == NULL ?
+							(Node *) makeNullConst(INT4OID, -1, InvalidOid) :
+							resolve_argument(filter == NULL ? copyObject(argument) :
+											 filtered_argument(filter, copyObject(argument)),
+											 &child));
+		/* The arguments after the first, of an aggregate the core's functions compute. */
+		{
+			List	   *rest = NIL;
+
+			for (int n = 1; n < list_length(agg->args); n++)
+			{
+				Node	   *other = (Node *) copyObject(list_nth_node(TargetEntry, agg->args,
+																	  n)->expr);
+
+				rest = lappend(rest, resolve_argument(filter == NULL ? other :
+													  filtered_argument(filter, other),
+													  &child));
+			}
+			more = lappend(more, rest);
+		}
+	}
+	collect_params((Node *) arguments, &params);
+	collect_params((Node *) more, &params);
+	collect_params((Node *) filters, &params);
+	collect_params((Node *) keys, &params);
+	writer = tess_plan_writer_create(TESS_AGG_DATA, TESS_AGG_DATA_VERSION);
+	tess_plan_write_list(writer, "states", fold->states);
+	tess_plan_write_int_list(writer, "outputs", fold->outputs);
+	tess_plan_write_int_list(writer, "derived", fold->derived);
+	tess_plan_write_list(writer, "constants", fold->constants);
+	tess_plan_write_int_list(writer, "checks", fold->checks);
+	tess_plan_write_list(writer, "probes", fold->probes);
+	tess_plan_write_list(writer, "arguments", arguments);
+	tess_plan_write_list(writer, "more", more);
+	tess_plan_write_list(writer, "filters", filters);
+	tess_plan_write_list(writer, "keys", keys);
+	tess_plan_write_int(writer, "groups", plan->groups);
+	tess_plan_write_int_list(writer, "key_eqops", plan->key_eqops);
+	tess_plan_write_int(writer, "setop", setop);
+	tess_plan_write_int(writer, "partial", (flags & AGG_PATH_PARTIAL) != 0);
+	tess_plan_write_int(writer, "own_states", (flags & AGG_PATH_OWN_STATES) != 0);
+	tess_plan_write_int(writer, "finalize", (flags & AGG_PATH_FINALIZE) != 0);
+	tess_plan_write_int_list(writer, "merged", merged);
+	tess_plan_write_int(writer, "complete", (flags & AGG_PATH_COMPLETE) != 0);
+	tess_plan_write_int(writer, "groups_kb", plan->groups_kb);
+	tess_plan_write_int_list(writer, "floor_counts",
+							 floor_counts(plan->floor, plan->targets, plan->expressions,
+										  nkeys, setop, flags, fold, child.plan));
+#if TESS_MPP
+	tess_plan_write_int(writer, "deduplicated", (flags & AGG_PATH_DEDUPLICATED) != 0);
+#endif
+	config.methods = &tess_agg_scan_methods;
+	config.layout_policy = TESS_LAYOUT_DENSE;
+	config.qual = plan->having;
+	config.expressions = params;
+	config.scan_targetlist = plan->expressions;
+	config.scanrelid = 0;
+	config.node_data = (Node *) tess_plan_writer_finish(writer);
+	/*
+	 * A grouping, a set operation or a DISTINCT aggregate keeps a table:
+	 * a share of the query's memory, as the core's hashed Agg asks. A set
+	 * operation builds it from its left side and keeps it while it reads
+	 * the right one.
+	 */
+	if (nkeys > 0 || setop >= 0 ||
+		((flags & AGG_PATH_DEDUPLICATED) == 0 &&
+		 (contains_distinct_aggregate((Node *) plan->expressions, NULL) ||
+		  contains_distinct_aggregate((Node *) plan->targets, NULL))))
+	{
+		scan_flags |= tess_memory_flags(setop >= 0);
+		if (path != NULL)
+			tess_path_ask_memory(path, setop >= 0);
+	}
+	return tess_nodes_build(&tess_agg_node, scan_flags, path, plan->targets,
+							child_plans, &config);
+}
+
+/*
+ * The description of a path's grouping: its data, a set operation's
+ * columns and keys, and the decisions only the query gives.
+ */
 static Plan *
 agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 		 List *tlist, List *clauses, List *custom_plans)
 {
 	TessPathInfo info = TESS_STRUCT_INITIALIZER(TessPathInfo);
-	TessPlanConfig config = TESS_STRUCT_INITIALIZER(TessPlanConfig);
 	TessPlanChild child = TESS_STRUCT_INITIALIZER(TessPlanChild);
-	List	   *arguments = NIL;
-	List	   *more = NIL;
-	List	   *filters = NIL;
+	TessAggPlan plan = {0};
 	List	   *keys = NIL;
-	List	   *params = NIL;
-	List	   *merged = NIL;
-	AggFold		fold;
 	List	   *path_data;
-	TessPlanWriter *writer;
 	int			nkeys;
 	int			setop;
 	int			flags;
@@ -4036,113 +4194,21 @@ agg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 								   makeTargetEntry((Expr *) setop_count(true),
 												   nkeys + 2, NULL, false));
 	}
-	/* The grouping expressions, then the states of the aggregates. */
-	foreach_ptr(TargetEntry, entry, info.expressions)
-	{
-		if (foreach_current_index(entry) < nkeys && setop < 0)
-			keys = lappend(keys, resolve_argument((Node *) copyObject(entry->expr),
-												  &child));
-	}
 	fold_aggregates(root, info.expressions, nkeys,
-					setop < 0 && (flags & (AGG_PATH_PARTIAL | AGG_PATH_FINALIZE)) == 0, &fold);
-	foreach_node(Aggref, agg, fold.states)
-	{
-		Node	   *argument;
-		Expr	   *filter;
-
-		/* Above a gather: the aggregate's partial value, a column of the child. */
-		merged = lappend_int(merged, merged_state(agg, flags));
-		if (merged_state(agg, flags))
-		{
-			Aggref	   *partial = copyObject(agg);
-
-			mark_partial_aggref(partial, AGGSPLIT_INITIAL_SERIAL);
-			if (flags & AGG_PATH_DEDUPLICATED)
-				partial->aggdistinct = NIL;
-			arguments = lappend(arguments, resolve_argument((Node *) partial, &child));
-			more = lappend(more, NIL);
-			filters = lappend(filters, NULL);
-			continue;
-		}
-		/* FILTER (WHERE ...): which rows the aggregate reads, NULL for every row. */
-		filter = agg->aggfilter;
-#if TESS_MPP
-		filter = split_tag(filter, agg, child.plan);
-#endif
-		filters = lappend(filters, filter == NULL ? NULL :
-						  resolve_argument(filter_value(copyObject(filter)), &child));
-		argument = aggregate_argument(agg);
-		arguments = lappend(arguments, argument == NULL ?
-							(Node *) makeNullConst(INT4OID, -1, InvalidOid) :
-							resolve_argument(filter == NULL ? copyObject(argument) :
-											 filtered_argument(filter, copyObject(argument)),
-											 &child));
-		/* The arguments after the first, of an aggregate the core's functions compute. */
-		{
-			List	   *rest = NIL;
-
-			for (int n = 1; n < list_length(agg->args); n++)
-			{
-				Node	   *other = (Node *) copyObject(list_nth_node(TargetEntry, agg->args,
-																	  n)->expr);
-
-				rest = lappend(rest, resolve_argument(filter == NULL ? other :
-													  filtered_argument(filter, other),
-													  &child));
-			}
-			more = lappend(more, rest);
-		}
-	}
-	collect_params((Node *) arguments, &params);
-	collect_params((Node *) more, &params);
-	collect_params((Node *) filters, &params);
-	collect_params((Node *) keys, &params);
-	writer = tess_plan_writer_create(TESS_AGG_DATA, TESS_AGG_DATA_VERSION);
-	tess_plan_write_list(writer, "states", fold.states);
-	tess_plan_write_int_list(writer, "outputs", fold.outputs);
-	tess_plan_write_int_list(writer, "derived", fold.derived);
-	tess_plan_write_list(writer, "constants", fold.constants);
-	tess_plan_write_int_list(writer, "checks", fold.checks);
-	tess_plan_write_list(writer, "probes", fold.probes);
-	tess_plan_write_list(writer, "arguments", arguments);
-	tess_plan_write_list(writer, "more", more);
-	tess_plan_write_list(writer, "filters", filters);
-	tess_plan_write_list(writer, "keys", keys);
-	tess_plan_write_int(writer, "groups", lsecond_int(path_data));
-	tess_plan_write_int_list(writer, "key_eqops",
-							 list_copy_head(list_copy_tail(path_data, 4), nkeys));
-	tess_plan_write_int(writer, "setop", setop);
-	tess_plan_write_int(writer, "partial", (flags & AGG_PATH_PARTIAL) != 0);
-	tess_plan_write_int(writer, "own_states", (flags & AGG_PATH_OWN_STATES) != 0);
-	tess_plan_write_int(writer, "finalize", (flags & AGG_PATH_FINALIZE) != 0);
-	tess_plan_write_int_list(writer, "merged", merged);
-	tess_plan_write_int(writer, "complete", (flags & AGG_PATH_COMPLETE) != 0);
-	tess_plan_write_int(writer, "groups_kb", list_nth_int(path_data, 4 + nkeys));
-	tess_plan_write_int_list(writer, "floor_counts",
-							 floor_counts(root, tlist, info.expressions, nkeys, setop, flags,
-										  &fold, child.plan));
-#if TESS_MPP
-	tess_plan_write_int(writer, "deduplicated", (flags & AGG_PATH_DEDUPLICATED) != 0);
-#endif
-	config.methods = &tess_agg_scan_methods;
-	config.layout_policy = TESS_LAYOUT_DENSE;
-	config.qual = (flags & AGG_PATH_HAVING) ? (List *) root->parse->havingQual : NIL;
-	config.expressions = params;
-	config.scan_targetlist = info.expressions;
-	config.scanrelid = 0;
-	config.node_data = (Node *) tess_plan_writer_finish(writer);
-	/*
-	 * A grouping, a set operation or a DISTINCT aggregate keeps a table:
-	 * a share of the query's memory, as the core's hashed Agg asks. A set
-	 * operation builds it from its left side and keeps it while it reads
-	 * the right one.
-	 */
-	if (nkeys > 0 || setop >= 0 ||
-		((flags & AGG_PATH_DEDUPLICATED) == 0 &&
-		 (contains_distinct_aggregate((Node *) info.expressions, NULL) ||
-		  contains_distinct_aggregate((Node *) tlist, NULL))))
-		tess_path_ask_memory(best_path, setop >= 0);
-	return tess_plan_create(best_path, tlist, custom_plans, &config);
+					setop < 0 && (flags & (AGG_PATH_PARTIAL | AGG_PATH_FINALIZE)) == 0,
+					&plan.fold);
+	plan.targets = tlist;
+	plan.expressions = info.expressions;
+	plan.keys = keys;
+	plan.key_eqops = list_copy_head(list_copy_tail(path_data, 4), nkeys);
+	plan.having = (flags & AGG_PATH_HAVING) ? (List *) root->parse->havingQual : NIL;
+	plan.nkeys = nkeys;
+	plan.groups = lsecond_int(path_data);
+	plan.groups_kb = list_nth_int(path_data, 4 + nkeys);
+	plan.setop = setop;
+	plan.flags = flags;
+	plan.floor = root->parse->groupingSets == NIL && root->parse->havingQual == NULL;
+	return agg_build(&plan, custom_plans, best_path);
 }
 
 void
