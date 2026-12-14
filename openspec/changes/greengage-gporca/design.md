@@ -291,8 +291,8 @@ Tessera.
     alternating, Tessera on against off under the PostgreSQL planner,
     and with `--gporca off`, Tessera on under the PostgreSQL planner
     against GPORCA alone; `cargo clickbench run --attach 7400` in the
-    modes on and off, and off with `--gporca off`, the median of five
-    hot runs.
+    modes on and off, and off with `--gporca off`, five tries a query,
+    its hot time the least of the tries after the first.
 - **After each step of the rewrite:** the same runs with
   `--gporca on,off`, Tessera on against off both under GPORCA, every
   answer the published one.

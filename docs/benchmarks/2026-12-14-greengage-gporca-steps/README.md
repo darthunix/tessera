@@ -11,7 +11,8 @@ are those of [the base](../2026-12-14-greengage-gporca/README.md).
 - **Step 3.3** at 43338d24: groupings in two stages and over sorted
   input as well; and at 1da257f2, the same with the fix of the scan
   rewrite that its check of ClickBench's answers called for (below).
-  1da257f2 has the tree of f100dc61 on the branch.
+  1da257f2 has the tree b443262b, now f100dc61, had before the branch
+  moved onto `main`.
 - **Step 3.4** at 2f2ebfda: sorts and limits on the segments as well.
   The reviews of Fable and Codex then found faults the rewrite fixes
   in bfa14a69, 524b8194 and 666135dd; the checks at 666135dd give the
