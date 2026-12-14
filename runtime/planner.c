@@ -3,6 +3,8 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/value.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/tlist.h"
 
 #include "tessera/plan.h"
@@ -747,11 +749,11 @@ scan_tuple_column(const CustomScan *scan, const TessLayout *tuple, Node *expr)
 		if (IsA(expr, Var) && ((Var *) expr)->varno == INDEX_VAR)
 			entry = ((Var *) expr)->varattno - 1;
 		/*
-		 * As in the core's references, a constant or a parameter is
-		 * computed: an equal entry may hold another value, as the NULL of
-		 * an outer join's side.
+		 * An expression that reads no column or aggregate, as a constant, a
+		 * parameter or a function of them, is computed: an equal entry may
+		 * hold another value, as the NULL of an outer join's side.
 		 */
-		else if (!IsA(expr, Const) && !IsA(expr, Param) &&
+		else if ((contain_var_clause(expr) || contain_agg_clause(expr)) &&
 				 (found = tlist_member((Expr *) expr, scan->custom_scan_tlist)) != NULL)
 			entry = found->resno - 1;
 	}
