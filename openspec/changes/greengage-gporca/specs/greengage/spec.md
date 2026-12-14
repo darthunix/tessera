@@ -77,11 +77,15 @@ and the nodes below them as they are.
 #### Scenario: Forms left to the core
 - **WHEN** queries read a partitioned table, which GPORCA scans
   dynamically, share a common table expression between slices, join by
-  a key compared with `IS NOT DISTINCT FROM`, and group by a `DISTINCT`
-  aggregate, with `optimizer` on, with `tessera.enable` on and off
-- **THEN** those nodes and what lies below the first two are the
-  core's, and the rows are those with `tessera.enable` off
-- **Verified by:** pending
+  a key compared with `IS NOT DISTINCT FROM`, group by a `DISTINCT`
+  aggregate, and put two branches together by `UNION ALL`, with
+  `optimizer` on, with `tessera.enable` on and off
+- **THEN** those nodes are the core's, and so is what lies below the
+  selector of partitions, the `Sequence` and the `Append`, and the rows
+  are those with `tessera.enable` off
+- **Verified by:**
+  `test/greengage/sql/orca.sql::-- spec: greengage/Forms left to the
+  core`
 
 ### Requirement: Scans and filters in GPORCA's plans
 Under a node of Tessera, a `Seq Scan` of a heap or an append-optimized

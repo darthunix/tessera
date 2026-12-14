@@ -338,6 +338,259 @@ SELECT k, count(*) FROM orca_t WHERE v > 0 GROUP BY k ORDER BY k DESC LIMIT 4;
 (4 rows)
 
 SET tessera.enable = on;
+-- spec: greengage/Forms left to the core
+-- GPORCA's dynamic scan of a partitioned table and its selector of
+-- partitions, the Sequence and Shared Scan of a common table expression
+-- with the grouping below them, a hash join by IS NOT DISTINCT FROM, a
+-- DISTINCT aggregate's grouping and UNION ALL's Append with its
+-- branches stay the core's; a grouping above them is Tessera's.
+CREATE TABLE orca_part (k int, v int) DISTRIBUTED BY (k)
+	PARTITION BY RANGE (v) (START (0) END (7) EVERY (1));
+INSERT INTO orca_part SELECT g, g % 7 FROM generate_series(1, 1000) g;
+ANALYZE orca_part;
+\set q 'SELECT p.v, count(*) FROM orca_part p JOIN orca_t t ON p.v = t.v WHERE t.k < 3 GROUP BY p.v'
+EXPLAIN (COSTS OFF) :q;
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: p.v
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: p.v
+                     ->  Custom Scan (TessAgg)
+                           Group Key: p.v
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessPack)
+                                 ->  Hash Join
+                                       Hash Cond: (p.v = t.v)
+                                       ->  Dynamic Seq Scan on orca_part p
+                                             Number of partitions to scan: 7 (out of 7)
+                                       ->  Hash
+                                             ->  Partition Selector (selector id: $0)
+                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                         ->  Seq Scan on orca_t t
+                                                               Filter: (k < 3)
+ Optimizer: GPORCA
+(21 rows)
+
+:q;
+ v | count 
+---+-------
+ 2 |   143
+ 1 |   143
+(2 rows)
+
+SET tessera.enable = off;
+:q;
+ v | count 
+---+-------
+ 2 |   143
+ 1 |   143
+(2 rows)
+
+SET tessera.enable = on;
+\set q 'WITH c AS (SELECT v, count(*) AS n FROM orca_t GROUP BY v) SELECT a.v, a.n + b.n FROM c a JOIN c b ON a.v = b.v'
+EXPLAIN (COSTS OFF) :q;
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Sequence
+         ->  Shared Scan (share slice:id 1:0)
+               ->  Finalize GroupAggregate
+                     Group Key: orca_t.v
+                     ->  Sort
+                           Sort Key: orca_t.v
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: orca_t.v
+                                 ->  Streaming Partial HashAggregate
+                                       Group Key: orca_t.v
+                                       ->  Seq Scan on orca_t
+         ->  Hash Join
+               Hash Cond: (share0_ref3.v = share0_ref2.v)
+               ->  Shared Scan (share slice:id 1:0)
+               ->  Hash
+                     ->  Shared Scan (share slice:id 1:0)
+ Optimizer: GPORCA
+(18 rows)
+
+:q;
+ v | ?column? 
+---+----------
+ 2 |      286
+ 3 |      286
+ 4 |      286
+ 0 |      284
+ 1 |      286
+ 5 |      286
+ 6 |      286
+(7 rows)
+
+SET tessera.enable = off;
+:q;
+ v | ?column? 
+---+----------
+ 2 |      286
+ 3 |      286
+ 4 |      286
+ 0 |      284
+ 1 |      286
+ 5 |      286
+ 6 |      286
+(7 rows)
+
+SET tessera.enable = on;
+\set q 'SELECT count(*) FROM orca_t a JOIN orca_ao b ON a.v IS NOT DISTINCT FROM b.v'
+EXPLAIN (COSTS OFF) :q;
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Hash Join
+                                 Hash Cond: (NOT (a.v IS DISTINCT FROM b.v))
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                       Hash Key: a.v
+                                       ->  Seq Scan on orca_t a
+                                 ->  Hash
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: b.v
+                                             ->  Seq Scan on orca_ao b
+ Optimizer: GPORCA
+(17 rows)
+
+:q;
+ count  
+--------
+ 142858
+(1 row)
+
+SET tessera.enable = off;
+:q;
+ count  
+--------
+ 142858
+(1 row)
+
+SET tessera.enable = on;
+\set q 'SELECT v, count(DISTINCT k) FROM orca_ao GROUP BY v'
+EXPLAIN (COSTS OFF) :q;
+                            QUERY PLAN                            
+------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize GroupAggregate
+         Group Key: v
+         ->  Sort
+               Sort Key: v
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: v
+                     ->  Partial GroupAggregate
+                           Group Key: v
+                           ->  Sort
+                                 Sort Key: v, k
+                                 ->  Seq Scan on orca_ao
+ Optimizer: GPORCA
+(13 rows)
+
+:q;
+ v | count 
+---+-------
+ 2 |   143
+ 3 |   143
+ 4 |   143
+ 0 |   142
+ 1 |   143
+ 5 |   143
+ 6 |   143
+(7 rows)
+
+SET tessera.enable = off;
+:q;
+ v | count 
+---+-------
+ 2 |   143
+ 3 |   143
+ 4 |   143
+ 0 |   142
+ 1 |   143
+ 5 |   143
+ 6 |   143
+(7 rows)
+
+SET tessera.enable = on;
+\set q 'SELECT v, count(*) FROM orca_t GROUP BY v UNION ALL SELECT v, count(*) FROM orca_ao GROUP BY v'
+EXPLAIN (COSTS OFF) :q;
+                               QUERY PLAN                               
+------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Append
+         ->  Finalize GroupAggregate
+               Group Key: orca_t.v
+               ->  Sort
+                     Sort Key: orca_t.v
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: orca_t.v
+                           ->  Streaming Partial HashAggregate
+                                 Group Key: orca_t.v
+                                 ->  Seq Scan on orca_t
+         ->  Finalize GroupAggregate
+               Group Key: orca_ao.v
+               ->  Sort
+                     Sort Key: orca_ao.v
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: orca_ao.v
+                           ->  Streaming Partial HashAggregate
+                                 Group Key: orca_ao.v
+                                 ->  Seq Scan on orca_ao
+ Optimizer: GPORCA
+(21 rows)
+
+:q;
+ v | count 
+---+-------
+ 2 |   143
+ 3 |   143
+ 4 |   143
+ 2 |   143
+ 3 |   143
+ 4 |   143
+ 0 |   142
+ 1 |   143
+ 0 |   142
+ 1 |   143
+ 5 |   143
+ 6 |   143
+ 5 |   143
+ 6 |   143
+(14 rows)
+
+SET tessera.enable = off;
+:q;
+ v | count 
+---+-------
+ 2 |   143
+ 3 |   143
+ 4 |   143
+ 2 |   143
+ 3 |   143
+ 4 |   143
+ 0 |   142
+ 1 |   143
+ 0 |   142
+ 1 |   143
+ 5 |   143
+ 6 |   143
+ 5 |   143
+ 6 |   143
+(14 rows)
+
+SET tessera.enable = on;
+DROP TABLE orca_part;
 -- spec: greengage/A query GPORCA hands back
 -- An aggregate with FILTER, which GPORCA hands back to the PostgreSQL
 -- planner: Tessera's nodes from its paths, the rows those without them.
