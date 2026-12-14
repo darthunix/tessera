@@ -477,7 +477,9 @@ stages(Rewrite *rewrite, Agg *upper, uint32 reads)
  * its Sort, as a grouping over the Sort's input, with a TessSort over it
  * by the Sort's keys where the node above reads its rows in order, or
  * reads them again over a Motion below, which the Sort's rows spared a
- * second read. NULL where TessAgg or TessSort does not take it.
+ * second read; there a grouping by a parameter stays the core's, as a new
+ * value would read the Motion again. NULL where TessAgg or TessSort does
+ * not take it.
  */
 static Plan *
 grouping(Rewrite *rewrite, Agg *agg, uint32 reads)
@@ -494,7 +496,7 @@ grouping(Rewrite *rewrite, Agg *agg, uint32 reads)
 
 		if (((reads & READ_ORDERED) || again) && IsA(agg->plan.lefttree, Sort) &&
 			(!group_order(agg, (Sort *) agg->plan.lefttree, &order, &sorted) ||
-			 (again && !sorted)))
+			 (again && (!sorted || agg->plan.extParam != NULL))))
 			return NULL;
 		agg = unsorted(agg);
 		if (agg == NULL)
