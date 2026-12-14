@@ -1,0 +1,292 @@
+# Design
+
+## Context
+
+See proposal.md for why. The facts the design rests on, read in
+Greengage 7's sources and Tessera's, and checked by Codex and Fable on
+2026-12-14:
+
+- **No way into GPORCA before its plan is finished.** GPORCA reads the
+  query as DXL, its own language, optimizes it, and turns the DXL plan
+  into the core's plan in one call whose switch of operators is closed:
+  an operator it does not know raises an error
+  (`gpopt/translate/CTranslatorDXLToPlStmt.cpp`). Its one hook,
+  `plan_hint_hook`, passes hints in before the optimization
+  (`gpopt/utils/COptTasks.cpp`). The DXL of a plan can be printed, by a
+  second optimization, but nothing takes a changed one back.
+- **The finished plan reaches Tessera.** `planner_hook` wraps the whole
+  planning, GPORCA's too (`optimizer/plan/planner.c`); `tessera_nodes`
+  holds it today to refuse GPORCA (`nodes/module.c`). GPORCA's plan
+  comes back marked `planGen = PLANGEN_OPTIMIZER`, with its slices,
+  Motions, ids of nodes and parameters, estimates of rows a segment,
+  and the stages of its groupings in each aggregate's split.
+- **Its references are final.** GPORCA never runs
+  `set_plan_references` (`optimizer/plan/orca.c`, `setrefs.c`): a
+  scan's columns name the range table, and a node above names its
+  child's columns by position, `OUTER_VAR` and `INNER_VAR`. A plain
+  column keeps its table's column beside, in `varnoold` and
+  `varoattno`.
+- **What GPORCA leaves for the executor.** It sets each node's
+  `extParam` and `allParam` itself, as `finalize_plan` would
+  (`CTranslatorDXLToPlStmt.cpp`); a node whose `allParam` is empty is
+  never told that a parameter changed, and keeps a result it built
+  before. Its aggregates carry no transition type, which the executor
+  looks up, and `count(*)` comes without its star
+  (`CTranslatorDXLToScalar.cpp`). A final stage's aggregate takes the
+  partial stage's column as its argument. A hash join by `IS NOT
+  DISTINCT FROM` keeps an equality in `hashclauses` and the condition
+  itself in `hashqualclauses`.
+- **A custom scan's columns in EXPLAIN.** The core prints a custom
+  scan's `INDEX_VAR` through its `custom_scan_tlist`, and has no child
+  to print an `OUTER_VAR` by when the scan's children are
+  `custom_plans` (`utils/adt/ruleutils.c`).
+- **Tessera's planners build from paths.** Each planner checks what it
+  can take, builds a path whose cost competes with the core's, and its
+  callback of the plan turns the path into a `CustomScan` through the
+  runtime's `tess_plan_create`, which takes the `CustomPath` for the
+  node's kind, its flags and its children's kinds
+  (`runtime/planner.c`, `include/tessera/planner.h`).
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- GPORCA's plans with Tessera's nodes, with no change of Greengage's
+  core, its Motions as GPORCA made them.
+- One builder of each node's plan for both planners: no second copy of
+  what a node's plan holds or of the checks of what Tessera takes.
+- GPORCA's plans measured as the base, before and after.
+
+**Non-Goals:**
+
+- A choice by cost between the core's node and Tessera's under GPORCA:
+  it needs an operator of Tessera inside GPORCA.
+- GPORCA's dynamic scans of partitions, their selectors, `Sequence`
+  and `Shared Scan`; a Parquet foreign table under GPORCA; groupings
+  over sorted input, in three stages, and of `DISTINCT` aggregates;
+  set operations. Each can follow once the census of plans (below)
+  shows how often it stands in the way.
+
+## Decisions
+
+### Rewrite GPORCA's finished plan
+
+- **Was:** with `optimizer` and `tessera.enable` on, the planner hook
+  of `tessera_nodes` raises "tessera.enable conflicts with optimizer".
+- **Will be:** the hook calls the planner, and when the plan it gets is
+  GPORCA's and `tessera.enable` is on, it walks the plan and each of
+  its subplans and puts Tessera's nodes in place of the core's. A plan
+  of the PostgreSQL planner, a query GPORCA handed back among them,
+  already holds Tessera's nodes from its paths and is left as it is.
+
+The maintainer chose this way on 2026-12-14: the core's nodes of a
+finished plan translated into Tessera's.
+
+Refused:
+
+- **A hook in GPORCA's translation of DXL**, a patch of Greengage's
+  C++: the DXL plan holds nothing the finished plan lacks, and the hook
+  would tie Tessera to GPORCA's internals.
+- **An operator of Tessera inside GPORCA**, the one way to let GPORCA
+  choose Tessera's nodes by their cost: work inside the optimizer, not
+  a small patch.
+- **The PostgreSQL planner for the queries Tessera would take**: it
+  gives GPORCA's plans away, as `optimizer = off` does today.
+
+### One builder for both planners
+
+- **Was:** each planner's callback of the plan reads its path: the
+  path's own data, its clauses as the PostgreSQL planner's
+  `RestrictInfo`, its relation's target, its keys as path keys, and
+  passes the path to `tess_plan_create`.
+- **Will be:** each kind of node, `TessHeapScan` among them, has a
+  description of its plan: its children and their kinds, its targets and
+  conditions, its keys with their operators and collations, its
+  aggregates and their stage, its flags. The callback of the path fills
+  it from the path; the rewrite fills it from the core's node it
+  replaces (an `Agg`'s columns, operators and split, a `Sort`'s columns
+  and operators, a `Hash Join`'s hash clauses and conditions). One
+  builder turns a description into the `CustomScan`, and the checks of
+  what Tessera takes read the description, so both sides share them.
+  What only one planner knows stays in its own side and reaches the
+  builder as a field of the description: the condition of a grouping,
+  from the query on one side and from the `Agg` on the other; the
+  relations and the target of a join's side; a decision the path made
+  from its own data, such as a join's pruning or a fold of an
+  aggregate's argument. In the runtime, `tess_plan_create` keeps its
+  signature and behavior, and calls a new entry of the public C API that
+  takes the node's kind, its flags and its children's kinds in place of
+  a path; `tess_plan_child` gains the same twin.
+
+The maintainer asked on 2026-12-14 for no second copy of this code,
+with a refactoring first if needed. The refactoring changes no plan:
+every suite's expected file stays as it is.
+
+Refused:
+
+- **A path made up for each node of a finished plan**, to call the
+  callbacks as they are: they read the PostgreSQL planner's relations,
+  clauses and path keys, which a finished plan does not have.
+- **A builder of its own for finished plans**: two copies of what each
+  node's plan holds, which drift.
+- **A callback of the node registry for finished plans**, which would
+  let a module outside `tessera_nodes` take a core's node: no module
+  needs it yet; Parquet's scan under GPORCA would be the first.
+
+### A child's columns by position
+
+A description names each column it reads from a child by its position
+in the child's targets, as a finished plan does: the rewrite takes the
+position from the `OUTER_VAR` or `INNER_VAR` of the core's node, and
+the callback of the path finds it as it does today, by the
+expression's place in the child plan's targets. A value computed below
+is then read from the child, never computed again above it: a constant
+under the side of an outer join that may be NULL, or in the first
+branch of an `Append`, is NULL where the child returns NULL.
+
+The rewrite also resolves each column into its table's column, down to
+the scans, for one use only: the node's `custom_scan_tlist`, through
+which the core's EXPLAIN prints an `INDEX_VAR`. Once a node is built, a
+pass of Tessera's own writes its targets, conditions and expressions as
+`INDEX_VAR` over that list: the work the core's
+`set_customscan_references` does for the PostgreSQL planner, which the
+core keeps to itself.
+
+The rewrite completes GPORCA's aggregates as the PostgreSQL planner's
+are: their transition type, and the star of `count(*)`. In a grouping
+in two stages it pairs each final aggregate with the partial one whose
+column it reads, so that the builder sees one aggregate of the query's
+arguments in both stages, as the callback of the path gives it.
+
+A node put in place of a core's takes that node's costs, rows and
+width, and its `extParam` and `allParam`, joined with those of the
+nodes it takes in with it, such as a `Hash` under a `Hash Join`; it
+gets an id past the plan's largest.
+
+```
+GPORCA's plan                         after the rewrite
+-------------                         -----------------
+Gather Motion                         Gather Motion
+  Agg (final)                           TessAgg (final)
+    Redistribute Motion                   TessPack
+      Agg (partial)                         Redistribute Motion
+        Seq Scan  t  (qual)                   TessAgg (partial)
+                                                TessFilter
+                                                  TessPack
+                                                    Seq Scan  t
+```
+
+### The columns of a node kept
+
+A node put in place of a core's returns the same columns, in the same
+order and of the same types, so that the core's nodes above it, a
+Motion among them, keep their references by position and stay as
+GPORCA made them. The contract's rule "No Motion of Tessera's own"
+holds as it is written: the rewrite changes no Motion. The partial
+value of a sum in the node's own format is a `bytea`, the type of the
+core's serialized state of the same aggregate, so the column a Motion
+carries keeps its type (checked on 2026-12-14).
+
+### The order and the forms kept
+
+A node put in place of a core's gives rows in the order the core's
+gave, where a node above may rely on it. A grouping over sorted input,
+a `GroupAggregate`, whose groups come out in order, stays the core's:
+`TessAgg` gives its groups in no order. A `Sort` under a `Merge Join`
+stays the core's: the join marks and restores its inner side, which
+`TessSort` does not. A `Hash Join` with a condition in
+`hashqualclauses`, a key compared by `IS NOT DISTINCT FROM`, stays the
+core's: `TessHashJoin` never matches NULL keys. `NOT IN` is taken only
+over columns declared `NOT NULL`: over a column that may be NULL the
+PostgreSQL planner's join asks where the inner side's rows are, which
+a finished plan does not say.
+
+### Rules in place of costs
+
+GPORCA chose the plan's shape for the core's executor, and nothing
+compares Tessera's cost with the core's in a finished plan. The rewrite
+takes every node of the kinds and forms the spec names, by the checks
+the PostgreSQL planner's side makes of the same description, and leaves
+the comparisons of cost out. Where the measurement finds a form of
+GPORCA's plans that runs slower in Tessera's node, that form gets a rule
+of its own and stays the core's.
+
+A grouping in two stages is Tessera's in both or in neither, its
+partial values in the node's own format: the maintainer chose on
+2026-12-14 that the stages be Tessera's from the first step, the fewer
+of the core's nodes the better.
+
+A core's node between two of Tessera's, such as a `Result` or a
+`Material`, stays; the node above reads its rows through a `TessPack`.
+A scan is read in batches only under a node of Tessera: alone it would
+only add work.
+
+### A check that no Motion changes
+
+`.github/scripts/check-greengage.sh` finds code that builds a Motion,
+not code that changes one. It gains an item: the rewrite writes no
+field of a Motion but its child.
+
+### The setting
+
+`tessera.enable` turns the rewrite on and off, as it turns Tessera's
+paths. Refused: a setting of the rewrite alone; `optimizer = off`
+already chooses the PostgreSQL planner's plans.
+
+### Measurements with GPORCA
+
+`cargo tpch` and `cargo clickbench` set `optimizer = off` on
+Greengage. They gain an option to plan with GPORCA, so that the same
+tools measure its plans as the base: GPORCA alone, and GPORCA with
+Tessera.
+
+## Measurement plan
+
+- **The base, before any code of the rewrite.** On the demo cluster,
+  with the tables append-optimized by column, each tool running one
+  mode at a time, since a query with both settings on fails until the
+  rewrite:
+  - a census of GPORCA's plans of TPC-H's 22 queries and ClickBench's
+    43: the nodes of each kind, the forms Tessera takes, and the nodes
+    that break a chain of batches (`Result`, `Dynamic Seq Scan`,
+    `Sequence`, groupings in three stages);
+  - times of GPORCA alone, of the PostgreSQL planner alone, and of the
+    PostgreSQL planner with Tessera, as the run of 2026-12-10 took
+    them: `cargo tpch run --attach 7400` in 11 pairs, the mode first
+    alternating, and `cargo clickbench run --attach 7400`, the median
+    of five hot runs.
+- **After each step of the rewrite:** the same runs with GPORCA,
+  Tessera on against off, every answer the published one.
+- **Threshold.** A step is kept when no query runs slower with Tessera
+  than with GPORCA alone by more than 5 % beyond the spread of its
+  pairs. A query past it gets a rule that leaves its form to the core,
+  or the step stops for a profile. The geometric means are reported
+  beside.
+- **The refactoring** changes planning code only: every suite's
+  expected file unchanged on PostgreSQL and on Greengage.
+- Times, not counts: `pg_pmu` does not count on Greengage yet.
+
+## Risks / Trade-offs
+
+- [No cost decides] A form GPORCA chose for the core's executor may
+  run slower in Tessera's node. → The threshold above, and a rule for
+  each such form.
+- [Forms Tessera never saw] GPORCA builds forms the PostgreSQL planner
+  does not, such as a `Result` that filters rows by a hash. → Each
+  kind takes only the forms its description knows; any other stays
+  the core's.
+- [References written by hand] A reference set wrong fails at run time
+  or in EXPLAIN. → The suites print each plan with `EXPLAIN (VERBOSE)`
+  and compare the rows with Tessera on and off.
+- [The public C API grows] → The new entries follow the ABI's rule of
+  struct sizes; `docs/writing-a-node.md` and `docs/runtime.md` describe
+  them; `tess_plan_create` keeps its behavior.
+- [A parameter's change missed] A node read again under a correlated
+  subquery must learn of its parameters. → Its `extParam` and
+  `allParam` are the replaced node's, and a suite reads such nodes
+  again under GPORCA.
+- [A Motion on each side of a join] Greengage starts a join's inner
+  side first where both sides wait on Motions (`prefetch_inner`). →
+  `TessHashJoin` always starts its inner side first.
+- [A cached plan] A prepared statement keeps the plan the rewrite made,
+  as it keeps a plan of Tessera's paths.
