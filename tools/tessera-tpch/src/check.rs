@@ -94,9 +94,10 @@ pub struct Sessions<'c> {
     pub on: Session<'c>,
 }
 
-/// The name of a query's prepared statement.
+/// The name of a query's prepared statement and of its plans' files:
+/// `q01`, or `p1` for a query of the tool's own.
 pub fn statement(number: u8) -> String {
-    format!("q{number:02}")
+    queries::get(number).name().to_ascii_lowercase()
 }
 
 /// Prepares the selected queries in both connections and checks them one

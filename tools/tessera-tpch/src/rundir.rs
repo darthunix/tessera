@@ -62,6 +62,9 @@ pub struct Meta {
     /// or `off`; empty when both planned with PostgreSQL's planner.
     #[serde(default)]
     pub gporca: String,
+    /// Whether lineitem and orders were partitioned by month.
+    #[serde(default)]
+    pub partitioned: bool,
 }
 
 fn heap() -> String {
@@ -93,6 +96,7 @@ impl Meta {
             statement_mem: String::new(),
             storage: "heap".into(),
             gporca: String::new(),
+            partitioned: false,
         }
     }
 }
@@ -107,6 +111,9 @@ impl Meta {
         }
         if self.storage != "heap" {
             let _ = write!(text, ", {}", self.storage);
+        }
+        if self.partitioned {
+            text.push_str(", partitioned by month");
         }
         if self.greengage {
             let _ = write!(text, ", statement_mem {}", self.statement_mem);
@@ -196,6 +203,7 @@ pub fn source(root: &Path, cluster: &Cluster, meta: &Meta, sizes: &[(String, i64
         );
     }
     let _ = writeln!(text, "storage {}", meta.storage);
+    let _ = writeln!(text, "partitioned {}", meta.partitioned);
     let _ = writeln!(text, "shared_buffers {}", cluster.settings.shared_buffers);
     let _ = writeln!(text, "sha256:");
     for file in cluster.pg.binaries() {
