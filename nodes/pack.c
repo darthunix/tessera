@@ -702,23 +702,6 @@ pack_end(CustomScanState *css)
 	ExecEndNode(state->child);
 }
 
-#if TESS_MPP
-/*
- * A selector of GPORCA's read again, under a join that builds its table
- * again: its own rescan does nothing, and its input is at its end. Its
- * input starts anew and its choice is forgotten, so that it chooses
- * again from the rows it passes on and publishes the choice when they
- * end.
- */
-static void
-pack_rescan_selector(PartitionSelectorState *selector)
-{
-	ExecReScan(outerPlanState(selector));
-	bms_free(selector->part_prune_result);
-	selector->part_prune_result = NULL;
-}
-#endif
-
 static void
 pack_rescan(CustomScanState *css)
 {
@@ -734,10 +717,6 @@ pack_rescan(CustomScanState *css)
 		tess_ao_reader_rescan(state->aocs->reader);
 	/* Rows of a core plan: no batch input to start anew. */
 	tess_rescan_child(&css->ss.ps, state->child, NULL);
-#if TESS_MPP
-	if (IsA(state->child, PartitionSelectorState))
-		pack_rescan_selector((PartitionSelectorState *) state->child);
-#endif
 	state->exhausted = false;
 	/* The rows of this scan, for its bound; EXPLAIN's batches total every scan. */
 	state->produced = 0;

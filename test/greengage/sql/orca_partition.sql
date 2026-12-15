@@ -11,9 +11,10 @@
 -- partitions by range and by list with a default one, NULL keys on both
 -- sides; inner and semi joins, two selectors, an empty inner side, a
 -- selector over a Motion and over a replicated table; the dynamic scan
--- read again on a nested loop's inner side, the join in a subplan; a
--- prepared plan after a partition's storage changed. Each query runs
--- with Tessera on and off, the same rows.
+-- read again on a nested loop's inner side, and a join over a selector
+-- there, which stays the core's; the join in a subplan; a prepared plan
+-- after a partition's storage changed. Each query runs with Tessera on
+-- and off, the same rows.
 SET optimizer = on;
 SET tessera.enable = on;
 
@@ -179,11 +180,12 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 
--- A semi join over the selector; two selectors, each of its own table,
--- the inner join's over a replicated table, with no Motion, the outer
--- join's inner side holding the inner join and its selector; an empty
--- inner side, after which the join reads nothing of its outer side.
-\set q 'SELECT count(*), sum(f.v) FROM op_int f WHERE f.p IN (SELECT i FROM op_dim WHERE flag = 2 AND k < 30)'
+-- A semi join over the selector, its inner side holding NULL keys; two
+-- selectors, each of its own table, the inner join's over a replicated
+-- table, with no Motion, the outer join's inner side holding the inner
+-- join and its selector; an empty inner side, after which the join
+-- reads nothing of its outer side.
+\set q 'SELECT count(*), sum(f.v) FROM op_int f WHERE f.p IN (SELECT i FROM op_dim WHERE (flag = 2 AND k < 30) OR i IS NULL)'
 EXPLAIN (COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
@@ -197,27 +199,38 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(f.v) FROM op_int f JOIN op_dim d ON f.p = d.i WHERE d.k > 1000'
 EXPLAIN (COSTS OFF) :q;
+SELECT op_read(:'q');
 :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 
--- The dynamic scan read again: on a nested loop's inner side, a
--- grouping over the join over the selector, which keeps its table; the
--- scan reads the two ranges the selector chose each time it starts. The
--- core's dynamic scan on a nested loop's inner side, the loop under a
--- TessPack, with the partitions it chose first. The join in a
--- correlated subplan, under a Materialize over a Motion, which keeps
--- its rows: the subplan's grouping reads them again for every outer
--- row.
+-- The dynamic scan read again on a nested loop's inner side, under a
+-- grouping: it reads the three partitions GPORCA chose each time it
+-- starts.
 CREATE TABLE op_loop (k int) DISTRIBUTED REPLICATED;
 INSERT INTO op_loop SELECT g FROM generate_series(1, 3000) g;
 ANALYZE op_loop;
 SET optimizer_join_order = query;
 SET optimizer_enable_materialize = off;
-\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.k < 15 GROUP BY f.k) g ON g.s > o.flag'
+\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f WHERE f.p < 15 GROUP BY f.k) g ON g.s > o.flag'
 EXPLAIN (COSTS OFF) :q;
 SELECT op_read(:'q');
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+
+-- spec: greengage/A join read again stays the core's
+-- A join over the selector on a nested loop's inner side, under a
+-- grouping, stays the core's with its selector: the selector gives no
+-- rows when read again. The core's dynamic scan on a nested loop's
+-- inner side, the loop under a TessPack, with the partitions it chose
+-- first. The join in a correlated subplan, under a Materialize over a
+-- Motion, which keeps its rows: the subplan's grouping reads them again
+-- for every outer row.
+\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.k < 15 GROUP BY f.k) g ON g.s > o.flag'
+EXPLAIN (COSTS OFF) :q;
 :q;
 SET tessera.enable = off;
 :q;
