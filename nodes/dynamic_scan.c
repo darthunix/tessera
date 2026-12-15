@@ -222,7 +222,8 @@ dynamic_scan_begin(CustomScanState *css, EState *estate, int eflags)
 /*
  * The partitions of this start: GPORCA's, less those the selectors left
  * out. The core's dynamic scan keeps its first choice on a rescan; the
- * node chooses again, for the rows a selector read again.
+ * node chooses at every start, which gives the same partitions, as a
+ * join over a selector that may be read again stays the core's.
  */
 static void
 choose(DynamicScanState *state)

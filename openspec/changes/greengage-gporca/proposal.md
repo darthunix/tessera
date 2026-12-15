@@ -89,7 +89,7 @@ None.
   grouping, join, sort, limit), `runtime/planner.c`; for partitioned
   tables a new node in `nodes/` under `TESS_MPP`, the page loop of
   `nodes/heapscan.c` shared with it, `nodes/ao_reader.c`,
-  `nodes/pack.c` (a selector read again), `nodes/append.c` (built from
+  `nodes/append.c` (built from
   a finished plan).
 - Greengage: hooks of `EXPLAIN ANALYZE` for an extension, which
   Greengage is to give, through which a custom scan prints the

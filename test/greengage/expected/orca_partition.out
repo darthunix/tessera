@@ -11,9 +11,10 @@
 -- partitions by range and by list with a default one, NULL keys on both
 -- sides; inner and semi joins, two selectors, an empty inner side, a
 -- selector over a Motion and over a replicated table; the dynamic scan
--- read again on a nested loop's inner side, the join in a subplan; a
--- prepared plan after a partition's storage changed. Each query runs
--- with Tessera on and off, the same rows.
+-- read again on a nested loop's inner side, and a join over a selector
+-- there, which stays the core's; the join in a subplan; a prepared plan
+-- after a partition's storage changed. Each query runs with Tessera on
+-- and off, the same rows.
 SET optimizer = on;
 SET tessera.enable = on;
 -- A query's plan with the time GPORCA put in place of now(), which
@@ -134,8 +135,8 @@ EXPLAIN (COSTS OFF) :q;
  4 |   183 | 02-10-2024
  0 |   184 | 02-10-2024
  1 |   185 | 02-10-2024
- 5 |   183 | 02-10-2024
  6 |   183 | 02-10-2024
+ 5 |   183 | 02-10-2024
 (7 rows)
 
 SET tessera.enable = off;
@@ -192,9 +193,9 @@ EXPLAIN (COSTS OFF) EXECUTE op_since('2024-03-05');
 EXECUTE op_since('2024-03-05');
  v | count |    min     
 ---+-------+------------
+ 2 |   264 | 03-05-2024
  4 |   264 | 03-05-2024
  3 |   264 | 03-05-2024
- 2 |   264 | 03-05-2024
  1 |   264 | 03-05-2024
  0 |   264 | 03-05-2024
  5 |   264 | 03-05-2024
@@ -256,13 +257,13 @@ SELECT op_plan(:'q');
 :q;
  v | count |    min     
 ---+-------+------------
- 3 |   193 | 03-20-2024
  4 |   193 | 03-20-2024
  2 |   193 | 03-20-2024
- 0 |   194 | 03-20-2024
+ 3 |   193 | 03-20-2024
  1 |   193 | 03-20-2024
- 6 |   194 | 03-20-2024
+ 0 |   194 | 03-20-2024
  5 |   193 | 03-20-2024
+ 6 |   194 | 03-20-2024
 (7 rows)
 
 SET tessera.enable = off;
@@ -412,9 +413,9 @@ SELECT op_read(:'q');
 :q;
  flag | count | sum 
 ------+-------+-----
+    4 |   297 | 883
     2 |   297 | 885
     3 |   198 | 593
-    4 |   297 | 883
     1 |   297 | 895
     0 |   198 | 594
 (5 rows)
@@ -509,11 +510,11 @@ EXPLAIN (COSTS OFF) :q;
 :q;
  flag | count | sum 
 ------+-------+-----
+    3 |   160 | 484
     2 |   160 | 485
     4 |   160 | 476
-    3 |   160 | 484
-    1 |   160 | 486
     0 |   240 | 718
+    1 |   160 | 486
 (5 rows)
 
 SET tessera.enable = off;
@@ -579,14 +580,15 @@ SET tessera.enable = off;
 (6 rows)
 
 SET tessera.enable = on;
--- A semi join over the selector; two selectors, each of its own table,
--- the inner join's over a replicated table, with no Motion, the outer
--- join's inner side holding the inner join and its selector; an empty
--- inner side, after which the join reads nothing of its outer side.
-\set q 'SELECT count(*), sum(f.v) FROM op_int f WHERE f.p IN (SELECT i FROM op_dim WHERE flag = 2 AND k < 30)'
+-- A semi join over the selector, its inner side holding NULL keys; two
+-- selectors, each of its own table, the inner join's over a replicated
+-- table, with no Motion, the outer join's inner side holding the inner
+-- join and its selector; an empty inner side, after which the join
+-- reads nothing of its outer side.
+\set q 'SELECT count(*), sum(f.v) FROM op_int f WHERE f.p IN (SELECT i FROM op_dim WHERE (flag = 2 AND k < 30) OR i IS NULL)'
 EXPLAIN (COSTS OFF) :q;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
    Partial Mode: Finalize
    ->  Custom Scan (TessPack)
@@ -602,7 +604,7 @@ EXPLAIN (COSTS OFF) :q;
                                  ->  Partition Selector (selector id: $0)
                                        ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                              ->  Seq Scan on op_dim
-                                                   Filter: ((flag = 2) AND (k < 30))
+                                                   Filter: (((flag = 2) AND (k < 30)) OR (i IS NULL))
  Optimizer: GPORCA
 (17 rows)
 
@@ -688,6 +690,12 @@ EXPLAIN (COSTS OFF) :q;
  Optimizer: GPORCA
 (16 rows)
 
+SELECT op_read(:'q');
+                                         op_read                                          
+------------------------------------------------------------------------------------------
+                           ->  Custom Scan (TessDynamicScan) on op_int f (never executed)
+(1 row)
+
 :q;
  count | sum 
 -------+-----
@@ -702,20 +710,15 @@ SET tessera.enable = off;
 (1 row)
 
 SET tessera.enable = on;
--- The dynamic scan read again: on a nested loop's inner side, a
--- grouping over the join over the selector, which keeps its table; the
--- scan reads the two ranges the selector chose each time it starts. The
--- core's dynamic scan on a nested loop's inner side, the loop under a
--- TessPack, with the partitions it chose first. The join in a
--- correlated subplan, under a Materialize over a Motion, which keeps
--- its rows: the subplan's grouping reads them again for every outer
--- row.
+-- The dynamic scan read again on a nested loop's inner side, under a
+-- grouping: it reads the three partitions GPORCA chose each time it
+-- starts.
 CREATE TABLE op_loop (k int) DISTRIBUTED REPLICATED;
 INSERT INTO op_loop SELECT g FROM generate_series(1, 3000) g;
 ANALYZE op_loop;
 SET optimizer_join_order = query;
 SET optimizer_enable_materialize = off;
-\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.k < 15 GROUP BY f.k) g ON g.s > o.flag'
+\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f WHERE f.p < 15 GROUP BY f.k) g ON g.s > o.flag'
 EXPLAIN (COSTS OFF) :q;
                                           QUERY PLAN                                          
 ----------------------------------------------------------------------------------------------
@@ -731,22 +734,68 @@ EXPLAIN (COSTS OFF) :q;
                                  ->  Seq Scan on op_rep o
                                  ->  Custom Scan (TessAgg)
                                        Group Key: f.k
-                                       ->  Custom Scan (TessHashJoin)
-                                             Hash Cond: (f.p = r.i)
+                                       ->  Custom Scan (TessFilter) on op_int f
+                                             Batch Filter: (f.p < 15)
                                              ->  Custom Scan (TessDynamicScan) on op_int f
-                                                   Number of partitions to scan: 4 (out of 4)
-                                             ->  Custom Scan (TessPack)
-                                                   ->  Partition Selector (selector id: $0)
-                                                         ->  Seq Scan on op_rep r
-                                                               Filter: (k < 15)
+                                                   Number of partitions to scan: 3 (out of 4)
  Optimizer: GPORCA
-(21 rows)
+(17 rows)
 
 SELECT op_read(:'q');
-                                                       op_read                                                        
-----------------------------------------------------------------------------------------------------------------------
-                                             ->  Custom Scan (TessDynamicScan) on op_int f (actual rows=674 loops=61)
+                                                        op_read                                                        
+-----------------------------------------------------------------------------------------------------------------------
+                                             ->  Custom Scan (TessDynamicScan) on op_int f (actual rows=1028 loops=61)
 (1 row)
+
+:q;
+ count |  sum   
+-------+--------
+ 50844 | 216168
+(1 row)
+
+SET tessera.enable = off;
+:q;
+ count |  sum   
+-------+--------
+ 50844 | 216168
+(1 row)
+
+SET tessera.enable = on;
+-- spec: greengage/A join read again stays the core's
+-- A join over the selector on a nested loop's inner side, under a
+-- grouping, stays the core's with its selector: the selector gives no
+-- rows when read again. The core's dynamic scan on a nested loop's
+-- inner side, the loop under a TessPack, with the partitions it chose
+-- first. The join in a correlated subplan, under a Materialize over a
+-- Motion, which keeps its rows: the subplan's grouping reads them again
+-- for every outer row.
+\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.k < 15 GROUP BY f.k) g ON g.s > o.flag'
+EXPLAIN (COSTS OFF) :q;
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Nested Loop
+                                 Join Filter: ((sum(f.v)) > o.flag)
+                                 ->  Seq Scan on op_rep o
+                                 ->  Custom Scan (TessAgg)
+                                       Group Key: f.k
+                                       ->  Custom Scan (TessPack)
+                                             ->  Hash Join
+                                                   Hash Cond: (f.p = r.i)
+                                                   ->  Dynamic Seq Scan on op_int f
+                                                         Number of partitions to scan: 4 (out of 4)
+                                                   ->  Hash
+                                                         ->  Partition Selector (selector id: $0)
+                                                               ->  Seq Scan on op_rep r
+                                                                     Filter: (k < 15)
+ Optimizer: GPORCA
+(22 rows)
 
 :q;
  count |  sum   

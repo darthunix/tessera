@@ -357,9 +357,9 @@ or is read again, takes GPORCA's `selected_parts`, intersects them with
 the selectors' choice by the core's `ExecFindMatchingSubPlans`, and
 opens what is left one at a time. The core's pruning code decides, so
 every type of key, every collation, the default partition and NULL keys
-are pruned as in the core. Choosing anew on every rescan, it reads what
-the selectors chose for the build it pairs with, where the core's scan
-keeps its first choice.
+are pruned as in the core. It chooses at every start, where the core's
+scan keeps its first choice; the two agree, as no join of Tessera reads
+a selector again.
 
 Under GPORCA, `TessHashJoin` reads its inner side whole before its
 outer one: the rewrite turns off its lookups and its own pruning. The
@@ -370,17 +370,23 @@ Refused: a selector of Tessera's that reads the inner rows in batches.
 It would still run the core's steps row by row; it can follow if the
 measurement finds the selector slow.
 
-### A selector read again
+### A join over a selector read again
 
 `TessHashJoin` builds its table again on a rescan after the table
 spilled, after a squelch let it go, or when a parameter of its inner
-side changed, and reads its inner side again. The core's selector would
-give no rows then: its rescan does nothing, and its input is at its
-end. The `TessPack` over a selector, when read again, rescans the
-selector's input and forgets the choice it published, so that the next
-build chooses anew. A Motion cannot be read again: a join that may be
-read again, whose selector reads a Motion with no `Material` between,
-stays the core's.
+side changed, and reads its inner side again. The core's selector
+gives no rows then: its rescan does nothing, and its input is at its
+end. A join that may be read again, on a nested loop's inner side or
+in a subplan read many times, stays the core's when a selector stands
+anywhere in its inner side, under its Hash or deeper, under another
+join; its rows are the core's.
+
+Refused: a `TessPack` over the selector that rescans the selector's
+input and forgets its choice when read again. It reaches into the
+core's selector, and it misses a selector under another one, whose
+input no one rescans: the join's table is then empty. Such joins are
+rare in GPORCA's plans; their speed is not worth patching the core's
+selector from outside.
 
 ### A partition read in batches
 
@@ -426,7 +432,7 @@ read, to carry the count: EXPLAIN would show a node that does not run.
 
 The forecast "GPORCA's plans" names no code of the nodes' execution.
 The change touched it: the join's rescans and the sort's, fixes of
-faults that `main` had too, and now a node and a selector read again.
+faults that `main` had too, and now a node read again.
 The close corrects the forecast on that evidence: a rewrite of finished
 plans also brings the nodes the core's plans need and that the
 PostgreSQL planner never builds.
@@ -526,9 +532,9 @@ Tessera.
   a partition with a dropped column and its columns in another order.
 - [The core's rescans] A core's dynamic scan under a `TessPack` keeps
   its first choice over rescans, and a selector read again gives no
-  rows. → `TessDynamicScan` chooses anew, the pack rescans the
-  selector's input; the core's other dynamic scans give the core's
-  rows. The fault of the core goes to Greengage.
+  rows. → `TessDynamicScan` chooses anew; a join over a selector that
+  may be read again stays the core's; the core's other dynamic scans
+  give the core's rows.
 - [Greengage's hooks late] "Partitions scanned" waits for hooks of
   `EXPLAIN ANALYZE` in Greengage. → If they are not in when the change
   closes, the line becomes an entry of the roadmap and its scenario

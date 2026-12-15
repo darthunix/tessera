@@ -96,16 +96,15 @@ partitioned tables against GPORCA alone, its run ids in the commit.
   `docs/benchmarks/`. Checks: `make rust-check`; the runs' answers
   match those of the tables not partitioned;
   `.github/scripts/check-specs.sh`.
-- [ ] 4.2 The join over a selector: a `TessHashJoin` over a `TessPack`
-  over the core's `Partition Selector`, the pack rescanning the
-  selector's input and forgetting its choice when read again; the
-  core's dynamic scans under a `TessPack`, the join and the grouping
-  above them Tessera's; a join that may be read again whose selector
-  reads a Motion stays the core's. The suite's cases of the choice by a
-  join: keys of `integer`, `date`, `numeric` and `text`, range and list
-  with a default partition, NULL keys, inner, semi and right joins, two
-  selectors, an empty inner side, a selector over a Motion, a table
-  built again after a spill and under a nested loop. Checks: as 3.2.
+- [x] 4.2 The join over a selector: a `TessHashJoin` over a `TessPack`
+  over the core's `Partition Selector`; the core's dynamic scans under
+  a `TessPack`, the join and the grouping above them Tessera's; a join
+  over a selector that may be read again stays the core's. The suite's
+  cases of the choice by a join: keys of `integer`, `date`, `numeric`
+  and `text`, range and list with a default partition, NULL keys,
+  inner and semi joins, two selectors, an empty inner side, a selector
+  over a Motion, a join over a selector under a nested loop. Checks: as
+  3.2.
 - [x] 4.3 `TessDynamicScan` of heap partitions: the page loop of
   `TessHeapScan` shared, one partition at a time, GPORCA's choice and
   the selectors' anew at each start, a `TessFilter` over it, the

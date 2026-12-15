@@ -703,40 +703,19 @@ never_null(Rewrite *rewrite, Plan *plan, AttrNumber column)
 	return declared;
 }
 
-/* Whether a node or one below it, with no Material between, is a Motion. */
-static bool
-reads_motion(Plan *plan)
-{
-	ListCell   *cell;
-
-	if (plan == NULL || IsA(plan, Material))
-		return false;
-	if (IsA(plan, Motion))
-		return true;
-	foreach(cell, child_places(plan))
-	{
-		if (reads_motion(*(Plan **) lfirst(cell)))
-			return true;
-	}
-	return false;
-}
-
 /*
  * Whether a join reads its Hash's input as batches: a node the rewrite
  * does not keep, or the selector of partitions GPORCA puts there, which
  * passes its input's rows on and chooses the partitions of the scan on
  * the outer side. The join reads its inner side whole first, so every
- * selector in it has chosen before the outer side reads. A join that may
- * be read again builds its table again from the selector's input read
- * again, which a Motion cannot be.
+ * selector in it has chosen before the outer side reads.
  */
 static bool
-inner_taken(Plan *inner, uint32 reads)
+inner_taken(Plan *inner)
 {
 	if (!IsA(inner, PartitionSelector))
 		return !kept(inner);
-	return inner->initPlan == NIL && in_order(inner) &&
-		!((reads & READ_AGAIN) && reads_motion(inner->lefttree));
+	return inner->initPlan == NIL && in_order(inner);
 }
 
 /*
@@ -755,7 +734,14 @@ joining(Rewrite *rewrite, HashJoin *join, uint32 reads)
 
 	if (join->join.plan.initPlan != NIL || outer == NULL || hash == NULL ||
 		!IsA(hash, Hash) || hash->lefttree == NULL || hash->initPlan != NIL ||
-		kept(outer) || !in_order(hash) || !inner_taken(hash->lefttree, reads))
+		kept(outer) || !in_order(hash) || !inner_taken(hash->lefttree))
+		return NULL;
+	/*
+	 * A join that may be read again builds its table again from its inner
+	 * side, and a selector there, at any depth, gives no rows when read
+	 * again: such a join stays the core's.
+	 */
+	if ((reads & READ_AGAIN) && holds(hash->lefttree, T_PartitionSelector))
 		return NULL;
 	/* NOT IN's one clause, an equality of a column of each side. */
 	if (join->join.jointype == JOIN_LASJ_NOTIN && list_length(join->hashclauses) == 1 &&

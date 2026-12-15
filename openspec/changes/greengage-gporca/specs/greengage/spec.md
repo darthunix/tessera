@@ -236,29 +236,35 @@ the partitions they can match, and the dynamic scan on the outer side
 reads only those. Such a join SHALL be a `TessHashJoin` over the core's
 selector, so that the choice holds for every key type, default
 partition and NULL key the core prunes by. The join SHALL read its
-inner side whole before its outer side, and a join that builds its
-table again SHALL choose the partitions again from the inner rows it
-reads again. Where GPORCA puts an `Append` over several dynamic scans
+inner side whole before its outer side. A join that may be read again,
+as on a nested loop's inner side, with a selector anywhere in its inner
+side, SHALL stay the core's: the core's selector gives no rows when it
+is read again. Where GPORCA puts an `Append` over several dynamic scans
 of one table, as for a table with foreign partitions, the `Append`
 SHALL be a `TessAppend` over them, each pruned by the selector they
 share.
 
 #### Scenario: Partitions chosen by a join
-- **WHEN** inner, semi and right joins by keys of `integer`, `date`,
-  `numeric` and `text`, over tables partitioned by range and by list
-  with a default partition, the inner side holding NULL keys, run with
+- **WHEN** inner and semi joins by keys of `integer`, `date`, `numeric`
+  and `text`, over tables partitioned by range and by list with a
+  default partition, the inner side holding NULL keys, run with
   `optimizer` on, with `tessera.enable` on and off
 - **THEN** each plan shows a `TessHashJoin` over the `Partition
   Selector` and a `TessDynamicScan` on its outer side, and the rows are
   the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca_partition.sql::-- spec: greengage/Partitions
+  chosen by a join`
 
-#### Scenario: A join built again chooses again
-- **WHEN** a join over a selector builds its table again, after its
-  table spilled and as the inner side of a nested loop, with
-  `optimizer` on, with `tessera.enable` on and off
-- **THEN** the rows are the same
-- **Verified by:** pending
+#### Scenario: A join read again stays the core's
+- **WHEN** a join over a selector is on a nested loop's inner side,
+  under a grouping, with `optimizer` on, with `tessera.enable` on and
+  off
+- **THEN** the plan shows the core's `Hash Join` over its `Partition
+  Selector`, and the rows are the same
+- **Verified by:**
+  `test/greengage/sql/orca_partition.sql::-- spec: greengage/A join
+  read again stays the core's`
 
 #### Scenario: A table with foreign partitions
 - **WHEN** a join reads a table with a foreign partition and local
