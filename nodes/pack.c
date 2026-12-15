@@ -61,29 +61,21 @@ typedef struct PackState
 
 /*
  * An append-only table read by the pack itself, in place of the core's
- * sequential scan under it, with no tuple slot: the reader of
- * ao_reader.h gives the rows of a block column by column, the columns of
- * the child's targets only. The batch's columns are its arrays; a
- * by-reference value points into its block, which the reader keeps until
- * the next batch is read, after the parent released this one. The child
- * stays in the plan, initialized and never executed.
+ * sequential scan under it, with no tuple slot: the batches of
+ * ao_reader.h give the rows of a block column by column, the columns of
+ * the child's targets only. The child stays in the plan, initialized and
+ * never executed.
  */
 typedef struct PackAocs
 {
-	TessBatch	batch;
+	/* Begun at the first execution; its reader NULL until then. */
+	TessAoBatch rows;
 	Relation	relation;
 	/* The table's format, for EXPLAIN. */
 	const char *format;
-	/* Begun at the first execution, with the columns of the child's targets. */
-	TessAoReader *reader;
 	/* The zero-based attribute of each batch column. */
 	int			ncolumns;
 	AttrNumber *attnos;
-	/* The values and NULL flags of each attribute read, PACK_BATCH_ROWS rows. */
-	Datum	  **values;
-	bool	  **isnull;
-	uint64		visible;
-	uint64		rows_read;
 } PackAocs;
 
 static PackAocs *pack_aocs_create(PackState *state, EState *estate);
@@ -494,29 +486,6 @@ pack_create_provider(PackState *state, TupleTableSlot *slot)
 	}
 }
 
-static void
-aocs_get_datum_column(TessBatch *batch, int column, const TessRowMask *rows,
-					  TessColumnPurpose purpose, TessDatumColumn *result)
-{
-	PackAocs   *aocs = (PackAocs *) batch->private_data;
-
-	if (result == NULL || result->struct_size < TESS_DATUM_COLUMN_MIN_SIZE)
-		elog(ERROR, "Tessera pack received an incompatible column request");
-	if (column < 0 || column >= aocs->ncolumns)
-		elog(ERROR, "Tessera pack column is out of range");
-	result->values = aocs->values[aocs->attnos[column]];
-	result->isnull = aocs->isnull[aocs->attnos[column]];
-	result->nrows = batch->rows.nrows;
-	if (result->struct_size >= TESS_DATUM_COLUMN_DECIMALS_SIZE)
-		result->decimal_rows = NULL;
-}
-
-static const TessBatchOps aocs_batch_ops = {
-	.abi_version = TESS_BATCH_OPS_ABI_VERSION,
-	.struct_size = sizeof(TessBatchOps),
-	.get_datum_column = aocs_get_datum_column,
-};
-
 /*
  * The block reader of the child, when it is a sequential scan of an
  * append-only table with no clauses of its own and the table's columns
@@ -528,7 +497,6 @@ pack_aocs_create(PackState *state, EState *estate)
 	Plan	   *plan = state->child->plan;
 	Relation	relation;
 	PackAocs   *aocs;
-	int			natts;
 
 	if (!IsA(plan, SeqScan) || plan->qual != NIL || plan->initPlan != NIL)
 		return NULL;
@@ -544,7 +512,6 @@ pack_aocs_create(PackState *state, EState *estate)
 			var->varattno <= 0 || var->varlevelsup != 0)
 			return NULL;
 	}
-	natts = RelationGetNumberOfAttributes(relation);
 	aocs = MemoryContextAllocZero(estate->es_query_cxt, sizeof(PackAocs));
 	aocs->relation = relation;
 	aocs->format = tess_ao_reader_format(relation->rd_rel->relam);
@@ -553,26 +520,6 @@ pack_aocs_create(PackState *state, EState *estate)
 									  sizeof(AttrNumber) * Max(aocs->ncolumns, 1));
 	foreach_node(TargetEntry, entry, plan->targetlist)
 		aocs->attnos[foreach_current_index(entry)] = ((Var *) entry->expr)->varattno - 1;
-	/* Arrays of the attributes read only; a target may name one twice. */
-	aocs->values = MemoryContextAllocZero(estate->es_query_cxt, sizeof(Datum *) * Max(natts, 1));
-	aocs->isnull = MemoryContextAllocZero(estate->es_query_cxt, sizeof(bool *) * Max(natts, 1));
-	for (int column = 0; column < aocs->ncolumns; column++)
-	{
-		AttrNumber	attr = aocs->attnos[column];
-
-		if (aocs->values[attr] != NULL)
-			continue;
-		aocs->values[attr] = MemoryContextAllocZero(estate->es_query_cxt,
-													sizeof(Datum) * PACK_BATCH_ROWS);
-		aocs->isnull[attr] = MemoryContextAllocZero(estate->es_query_cxt,
-													sizeof(bool) * PACK_BATCH_ROWS);
-	}
-	aocs->batch.abi_version = TESS_BATCH_ABI_VERSION;
-	aocs->batch.struct_size = sizeof(TessBatch);
-	aocs->batch.ops = &aocs_batch_ops;
-	aocs->batch.private_data = aocs;
-	aocs->batch.rows.bits = &aocs->visible;
-	aocs->batch.table_oid = RelationGetRelid(relation);
 	return aocs;
 }
 
@@ -582,30 +529,15 @@ pack_aocs_next(PackState *state, int limit)
 {
 	PackAocs   *aocs = state->aocs;
 
-	if (aocs->reader == NULL)
+	if (aocs->rows.reader == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(state->css.ss.ps.state->es_query_cxt);
 
-		aocs->reader = tess_ao_reader_begin(aocs->relation, state->css.ss.ps.state->es_snapshot,
-											aocs->ncolumns, aocs->attnos);
+		tess_ao_batch_begin(&aocs->rows, aocs->relation, state->css.ss.ps.state->es_snapshot,
+							aocs->ncolumns, aocs->attnos);
 		MemoryContextSwitchTo(old);
 	}
-	for (;;)
-	{
-		int			nrows;
-
-		CHECK_FOR_INTERRUPTS();
-		nrows = tess_ao_reader_next(aocs->reader, Min(limit, PACK_BATCH_ROWS),
-									aocs->values, aocs->isnull, &aocs->visible);
-		if (nrows == 0)
-			return NULL;
-		aocs->rows_read += nrows;
-		/* Rows of a batch the snapshot does not see are deleted ones. */
-		if (aocs->visible == 0)
-			continue;
-		aocs->batch.rows.nrows = nrows;
-		return &aocs->batch;
-	}
+	return tess_ao_batch_next(&aocs->rows, limit);
 }
 
 static TupleTableSlot *
@@ -697,8 +629,8 @@ pack_end(CustomScanState *css)
 	else
 		tess_output_end(state->output);
 	/* Before the child, which closes the relation the scan reads. */
-	if (state->aocs != NULL && state->aocs->reader != NULL)
-		tess_ao_reader_end(state->aocs->reader);
+	if (state->aocs != NULL && state->aocs->rows.reader != NULL)
+		tess_ao_reader_end(state->aocs->rows.reader);
 	ExecEndNode(state->child);
 }
 
@@ -713,8 +645,8 @@ pack_rescan(CustomScanState *css)
 		return;
 	}
 	tess_output_clear(state->output);
-	if (state->aocs != NULL && state->aocs->reader != NULL)
-		tess_ao_reader_rescan(state->aocs->reader);
+	if (state->aocs != NULL && state->aocs->rows.reader != NULL)
+		tess_ao_reader_rescan(state->aocs->rows.reader);
 	/* Rows of a core plan: no batch input to start anew. */
 	tess_rescan_child(&css->ss.ps, state->child, NULL);
 	state->exhausted = false;

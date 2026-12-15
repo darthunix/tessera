@@ -16,6 +16,8 @@
 #include "utils/relcache.h"
 #include "utils/snapshot.h"
 
+#include "tessera/runtime.h"
+
 /* The rows a batch has at most: the bits of its mask. */
 #define TESS_AO_READER_MAX_ROWS 64
 
@@ -58,5 +60,36 @@ extern void tess_ao_reader_rescan(TessAoReader *reader);
 
 /* End the scan and free the reader. */
 extern void tess_ao_reader_end(TessAoReader *reader);
+
+/*
+ * A table's rows as batches, read by the reader: column n of the batch
+ * is attribute columns[n] of the table (zero-based), or none where it is
+ * negative, which a parent must not ask for. The arrays hold the rows of
+ * the last batch; a by-reference value lives until the next batch, a
+ * rescan or the end. TessPack reads a table so, and TessDynamicScan each
+ * partition of its own storage.
+ */
+typedef struct TessAoBatch
+{
+	TessBatch	batch;
+	TessAoReader *reader;
+	int			ncolumns;
+	const AttrNumber *columns;
+	/* By attribute, of those read only; TESS_AO_READER_MAX_ROWS rows. */
+	Datum	  **values;
+	bool	  **isnull;
+	uint64		visible;
+} TessAoBatch;
+
+/*
+ * Begin reading the attributes columns names, in the current memory
+ * context; columns, the relation and the snapshot must outlive the
+ * batch. tess_ao_reader_rescan and tess_ao_reader_end take its reader.
+ */
+extern void tess_ao_batch_begin(TessAoBatch *batch, Relation relation, Snapshot snapshot,
+								int ncolumns, const AttrNumber *columns);
+
+/* The next batch of at most limit rows with a row seen, NULL at the end. */
+extern TessBatch *tess_ao_batch_next(TessAoBatch *batch, int limit);
 
 #endif							/* TESSERA_AO_READER_H */

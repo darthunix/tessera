@@ -12,6 +12,7 @@
 #include "pgstat.h"
 #include "port/pg_bitutils.h"
 #endif
+#include "miscadmin.h"
 #include "utils/rel.h"
 
 /*
@@ -640,4 +641,81 @@ tess_ao_reader_end(TessAoReader *reader)
 #endif
 	pfree(reader->attnos);
 	pfree(reader);
+}
+
+static void
+ao_batch_get_datum_column(TessBatch *batch, int column, const TessRowMask *rows,
+						  TessColumnPurpose purpose, TessDatumColumn *result)
+{
+	TessAoBatch *ao = (TessAoBatch *) batch->private_data;
+
+	if (result == NULL || result->struct_size < TESS_DATUM_COLUMN_MIN_SIZE)
+		elog(ERROR, "Tessera append-only batch received an incompatible column request");
+	if (column < 0 || column >= ao->ncolumns || ao->columns[column] < 0)
+		elog(ERROR, "Tessera append-only batch has no column %d", column);
+	result->values = ao->values[ao->columns[column]];
+	result->isnull = ao->isnull[ao->columns[column]];
+	result->nrows = batch->rows.nrows;
+	if (result->struct_size >= TESS_DATUM_COLUMN_DECIMALS_SIZE)
+		result->decimal_rows = NULL;
+}
+
+static const TessBatchOps ao_batch_ops = {
+	.abi_version = TESS_BATCH_OPS_ABI_VERSION,
+	.struct_size = sizeof(TessBatchOps),
+	.get_datum_column = ao_batch_get_datum_column,
+};
+
+void
+tess_ao_batch_begin(TessAoBatch *batch, Relation relation, Snapshot snapshot,
+					int ncolumns, const AttrNumber *columns)
+{
+	int			natts = RelationGetNumberOfAttributes(relation);
+	AttrNumber *read = palloc(sizeof(AttrNumber) * Max(ncolumns, 1));
+	int			nread = 0;
+
+	memset(batch, 0, sizeof(TessAoBatch));
+	batch->ncolumns = ncolumns;
+	batch->columns = columns;
+	batch->values = palloc0(sizeof(Datum *) * Max(natts, 1));
+	batch->isnull = palloc0(sizeof(bool *) * Max(natts, 1));
+	for (int column = 0; column < ncolumns; column++)
+	{
+		AttrNumber	attr = columns[column];
+
+		/* Arrays of the attributes read only; a column may name one twice. */
+		if (attr < 0 || batch->values[attr] != NULL)
+			continue;
+		batch->values[attr] = palloc0(sizeof(Datum) * TESS_AO_READER_MAX_ROWS);
+		batch->isnull[attr] = palloc0(sizeof(bool) * TESS_AO_READER_MAX_ROWS);
+		read[nread++] = attr;
+	}
+	batch->reader = tess_ao_reader_begin(relation, snapshot, nread, read);
+	pfree(read);
+	batch->batch.abi_version = TESS_BATCH_ABI_VERSION;
+	batch->batch.struct_size = sizeof(TessBatch);
+	batch->batch.ops = &ao_batch_ops;
+	batch->batch.private_data = batch;
+	batch->batch.rows.bits = &batch->visible;
+	batch->batch.table_oid = RelationGetRelid(relation);
+}
+
+TessBatch *
+tess_ao_batch_next(TessAoBatch *batch, int limit)
+{
+	for (;;)
+	{
+		int			nrows;
+
+		CHECK_FOR_INTERRUPTS();
+		nrows = tess_ao_reader_next(batch->reader, Min(limit, TESS_AO_READER_MAX_ROWS),
+									batch->values, batch->isnull, &batch->visible);
+		if (nrows == 0)
+			return NULL;
+		/* Rows of a batch the snapshot does not see are deleted ones. */
+		if (batch->visible == 0)
+			continue;
+		batch->batch.rows.nrows = nrows;
+		return &batch->batch;
+	}
 }
