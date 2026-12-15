@@ -14,8 +14,9 @@ use crate::{ColumnReader, RowMaskView, WordBlock, WordValues};
 /// The optional `non_nulls` mask is a [`RowMaskView`] with set bits for
 /// non-NULL values. Without this mask, every value is non-NULL.
 ///
-/// This is not an adapter for `TessDatumColumn`: its unrequested positions
-/// may be uninitialized, and such storage cannot be borrowed as `&[T]`.
+/// Storage with positions nothing wrote, such as a column filled only in the
+/// rows asked for, cannot be borrowed as `&[T]`: it takes a [`ColumnReader`]
+/// of its own.
 ///
 /// A column cannot outlive its values:
 ///

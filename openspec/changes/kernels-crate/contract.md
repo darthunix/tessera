@@ -11,7 +11,9 @@ the work.
 ### Free of Tessera
 The crate builds without PostgreSQL and without any crate of Tessera but
 `relhash`, so that another engine can take it as it is.
-- **Checked by:** pending
+- **Checked by:** `.github/workflows/ci.yml::cargo publish --dry-run
+  --locked -p relhash -p relkernels`; `.github/workflows/ci.yml::echo
+  relhash | diff -u - target/relkernels-deps.txt`
 
 ### No format of one engine
 No storage format, error code or record of one engine lives in the
@@ -34,7 +36,8 @@ may read their own buffers with it.
 ### A small surface
 The public API grows only with a reason the change gives, so that what
 callers rely on stays small.
-- **Checked by:** pending
+- **Checked by:** `.github/workflows/ci.yml::diff -u
+  openspec/changes/kernels-crate/public-api.txt target/public-api.txt`
 
 ### No cost to Tessera
 A hot loop of Tessera compiles no longer through the crate than before

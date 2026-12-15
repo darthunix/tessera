@@ -35,13 +35,14 @@ pub fn fold(value: i64) -> u32 {
     low ^ if value >= 0 { high } else { !high }
 }
 
-/// Hash the first key: `hashes[row]` for the selected rows and `valid` as
-/// the selection narrowed by the NULL policy.
+/// Hash the first key as [`crate::int32::hash`] does, its value folded to 32
+/// bits by [`fold`]: a value inside the int4 range hashes as the int4 key of
+/// the same value. The fold is not a bijection, so equal hashes of int8 keys
+/// never prove the keys equal.
 ///
 /// # Errors
 ///
-/// Row counts of the column, the selection, `hashes` and `valid` must
-/// agree; a reader error fails the call with the outputs partly written.
+/// As for [`crate::int32::hash`].
 ///
 /// ```
 /// use relkernels::{ColumnView, RowMask, RowMaskView};
@@ -71,7 +72,7 @@ pub fn hash<C: ColumnReader<Value = i64>>(
 }
 
 /// Fold the next key into the hashes of the valid rows, narrowing `valid`
-/// by the NULL policy.
+/// by the NULL policy. A row rejected before stays rejected.
 ///
 /// # Errors
 ///

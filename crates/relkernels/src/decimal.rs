@@ -5,7 +5,7 @@
 //! orders them exactly, + and - keep the larger scale and * the sum of
 //! scales (`add_var`, `mul_var`), a cast to an integer rounds half away
 //! from zero (`round_var`); a result of more than 18 digits is `None`, for
-//! the caller to compute by the core's function. The batch functions
+//! the caller to compute by its own means. The batch functions
 //! ([`filter`], [`compute`], [`to_int4`], [`to_int8`], [`read`]) run them
 //! over the selected rows of a [`Source`], with the rows they leave to the
 //! caller in a mask of their own.
@@ -19,8 +19,8 @@ use anyhow::{Result, ensure};
 /// The most digits of a decimal's value.
 pub const DIGITS: u32 = 18;
 
-/// The largest display scale of a decimal read from a numeric; a product's
-/// may reach twice that.
+/// The largest display scale of a decimal a [`Sum`] takes and a source hands
+/// over in bulk ([`DecimalWord`]); a product's may reach twice that.
 pub const MAX_READ_SCALE: u32 = DIGITS;
 
 /// The largest display scale of a decimal.
@@ -40,7 +40,7 @@ pub const POWERS: [i64; DIGITS as usize + 1] = {
 /// The bound of a decimal's magnitude, 10^18, excluded.
 const LIMIT: i64 = POWERS[DIGITS as usize];
 
-/// A numeric of at most 18 digits: its value at its display scale.
+/// A decimal number of at most 18 digits: its value at its display scale.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Decimal {
     value: i64,
@@ -79,7 +79,7 @@ impl Decimal {
         self.scale
     }
 
-    /// The exact order of two decimals, as `numeric_cmp` orders them.
+    /// The exact order of two decimals as numbers: 1.0 and 1.00 are equal.
     #[inline(always)]
     pub fn compare(self, other: Self) -> Ordering {
         if self.scale == other.scale {
@@ -113,22 +113,25 @@ impl Decimal {
         })
     }
 
-    /// The sum at the larger scale, or `None` past 18 digits.
+    /// The sum at the larger scale, PostgreSQL's choice for numeric, or
+    /// `None` past 18 digits.
     #[inline(always)]
     pub fn checked_add(self, other: Self) -> Option<Self> {
         let (left, right, scale) = self.at_larger_scale(other)?;
         Self::new(left.checked_add(right)?, scale)
     }
 
-    /// The difference at the larger scale, or `None` past 18 digits.
+    /// The difference at the larger scale, PostgreSQL's choice for numeric,
+    /// or `None` past 18 digits.
     #[inline(always)]
     pub fn checked_sub(self, other: Self) -> Option<Self> {
         let (left, right, scale) = self.at_larger_scale(other)?;
         Self::new(left.checked_sub(right)?, scale)
     }
 
-    /// The product at the sum of scales, or `None` past 18 digits or a
-    /// scale of 36; a product that passes an `i64` passes 18 digits.
+    /// The product at the sum of scales, PostgreSQL's choice for numeric, or
+    /// `None` past 18 digits or a scale of 36; a product that passes an
+    /// `i64` passes 18 digits.
     #[inline(always)]
     pub fn checked_mul(self, other: Self) -> Option<Self> {
         Self::new(
@@ -155,8 +158,9 @@ impl Decimal {
         }
     }
 
-    /// The nearest integer, a half rounded away from zero; the scales of
-    /// money and most quantities divide by constants.
+    /// The nearest integer, a half rounded away from zero, as PostgreSQL
+    /// rounds a numeric.
+    // The scales of money and most quantities divide by constants.
     #[inline(always)]
     pub fn round(self) -> i64 {
         let round_by = |value: i64, unit: i64| {
@@ -216,15 +220,16 @@ pub enum Arg {
     Null,
     /// A decimal.
     Decimal(Decimal),
-    /// A value the core's function must take: NaN, an infinity, a longer
-    /// value, a stored form not read in place.
+    /// A value that is no [`Decimal`], which the batch functions leave to
+    /// the caller: NaN, an infinity, a longer value, a stored form not read
+    /// in place.
     Other,
 }
 
 /// The arguments of a batch function: a column or a scalar.
 pub trait Source {
     /// The argument of a row. The batch functions ask only for selected
-    /// rows, each at most once a call.
+    /// rows, each at most once a call for each argument the source is.
     fn get(&self, row: usize) -> Arg;
 }
 
@@ -282,7 +287,7 @@ fn for_each_word(
 /// Narrow `rows` to the rows where the comparison of two decimals holds:
 /// a row with a NULL leaves, a row where either argument is not a decimal
 /// leaves too and is set in `rest`, whose other bits are cleared, for the
-/// caller to compare by the core's function.
+/// caller to compare by its own means.
 ///
 /// # Errors
 ///
@@ -335,9 +340,11 @@ pub struct Results<'a> {
 }
 
 /// An operation over the selected rows: for each row of `non_nulls` not in
-/// `rest`, the exact result's value and scale; a result at `scale`, when
-/// given, is also set in `decimals`. Rows outside the selection and rows
-/// of `rest` keep unspecified values; every word of the masks is written.
+/// `rest`, the exact result's value and its scale, the one PostgreSQL's
+/// numeric gives it; a result at `scale`, when given, is also set in
+/// `decimals`. NULL rows, rows outside the selection
+/// and rows of `rest` have unspecified values, which may stay
+/// uninitialized; every word of the masks is written.
 /// `right` is ignored by the unary operations.
 ///
 /// # Errors
@@ -463,10 +470,11 @@ fn to_int<T: Copy>(
     })
 }
 
-/// `int4(numeric)` over the selected rows: `non_nulls` gets the rows
+/// The decimals of the selected rows as int4: `non_nulls` gets the rows
 /// without NULL, `rest` those of them not a decimal or whose integer
-/// passes the int4 range, where the core's function raises its error, and
-/// each other row its integer, rounded half away from zero.
+/// passes the int4 range, for the caller to refuse, and each other row its
+/// integer, rounded half away from zero, as PostgreSQL's `int4(numeric)`
+/// rounds. No other value is written.
 ///
 /// # Errors
 ///
@@ -483,8 +491,8 @@ pub fn to_int4(
     })
 }
 
-/// `int8(numeric)` over the selected rows, as [`to_int4`]; every
-/// decimal's integer fits.
+/// The decimals of the selected rows as int8, as [`to_int4`], rounded as
+/// PostgreSQL's `int8(numeric)` rounds; every decimal's integer fits.
 ///
 /// # Errors
 ///
@@ -503,10 +511,9 @@ pub fn to_int8(
 /// exact `i128` with room for any decimal rescaled to its scale.
 pub const SUM_BOUND: i128 = LIMIT as i128 * LIMIT as i128;
 
-/// The most rows a [`Sum`] counts: an int64's, as C keeps the count
-/// (`TessDecimalSum.count`) and the core's sum and average states keep
-/// theirs. A sum refuses a term or a sum that would count past it, as it
-/// refuses one past its bound, and a state that comes in past it fails.
+/// The most rows a [`Sum`] counts: an int64's, which SQL counts in. A sum
+/// refuses a term or a sum that would count past it, as it refuses one past
+/// its bound, and a call given a sum past it fails.
 pub const SUM_COUNT_MOST: u64 = i64::MAX as u64;
 
 /// Whether `value` is below [`SUM_BOUND`] in magnitude. By `unsigned_abs`:
@@ -517,7 +524,7 @@ pub const fn below_bound(value: i128) -> bool {
     value.unsigned_abs() < SUM_BOUND as u128
 }
 
-/// A running sum of decimals as the core's numeric `sum` and `avg` keep
+/// A running sum of decimals as PostgreSQL's `sum` and `avg` of numeric keep
 /// it: the value at the largest display scale met, below [`SUM_BOUND`] in
 /// magnitude, and the rows added.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -625,8 +632,8 @@ impl Sum {
 
 /// Add the selected rows' decimals to `total`, NULL rows skipped: a row
 /// that is not a decimal, or that [`Sum::add`] refuses, goes to `rest`,
-/// whose other bits are cleared, for the caller to add by the core's
-/// means; exact sums add in any order. [`sum_terms`] over the source's
+/// whose other bits are cleared, for the caller to add by its own means;
+/// exact sums add in any order. [`sum_terms`] over the source's
 /// arguments as terms.
 ///
 /// # Errors
@@ -663,14 +670,18 @@ impl<S: Source> Terms for SourceTerms<'_, S> {
 /// integer as a sum of one at scale 0 ([`Sum::add_many`]). A row whose term
 /// is neither a decimal nor an integer, or that the sum refuses at its
 /// bound, goes to `rest`, whose other bits are cleared, for the caller to
-/// add by the core's means; exact sums add in any order, so the rows
-/// refused may differ with the order and the total does not.
+/// add by its own means. Near the bound the rows refused depend on the order
+/// in which rows are added, and `total` with them; the sum of `total` and
+/// the rows of `rest` does not.
 ///
 /// # Errors
 ///
 /// Masks of different row counts, a sum past its bound, of a scale past 18
-/// or of a count past [`SUM_COUNT_MOST`], or a source that hands over rows
-/// it was not asked for, fail before any mutation of `total`.
+/// or of a count past [`SUM_COUNT_MOST`], fail before any mutation. A
+/// [`DecimalWord`] of rows that were not asked for or of a scale past 18
+/// fails the call too, with `total` as it was; words of `rest` before the
+/// fault may have changed. Nothing else a source must keep is checked
+/// ([`Terms::fold_decimals`]).
 pub fn sum_terms(
     terms: &impl Terms,
     rows: RowMaskView<'_>,
@@ -723,14 +734,14 @@ fn add_integer(sum: &mut Sum, value: i64) -> bool {
 }
 
 /// `max` (or `min`, `max` false) of the selected rows' decimals, as
-/// `numeric_larger` and `numeric_smaller` keep it: a later row of an
-/// equal value takes the place of an earlier one, so the batch's extreme
-/// takes the place of `state`, the decimal extreme of the rows before the
-/// batch, when it equals it. The last row that holds the batch's extreme
+/// PostgreSQL's `numeric_larger` and `numeric_smaller` keep it: a later row
+/// of an equal value takes the place of an earlier one, so the batch's
+/// extreme takes the place of `state`, the decimal extreme of the rows
+/// before the batch, when it equals it. The last row that holds the batch's extreme
 /// and its decimal are returned, `None` when no decimal beats `state`.
 /// A row that is neither NULL nor a decimal (NaN, an infinity, a longer
 /// value) goes to `rest`, whose other bits are cleared, for the caller to
-/// compare by the core's means, with the row returned too: such a value
+/// compare by its own means, with the row returned too: such a value
 /// may equal a decimal.
 ///
 /// The rows of a word a source hands over in bulk, decimals of one scale
@@ -741,8 +752,10 @@ fn add_integer(sum: &mut Sum, value: i64) -> bool {
 ///
 /// # Errors
 ///
-/// Masks of different row counts, or a source that hands over rows it was
-/// not asked for, fail before any mutation.
+/// Masks of different row counts fail before any mutation. A [`DecimalWord`]
+/// of rows that were not asked for, or whose extreme is no [`Decimal`],
+/// fails the call too; words of `rest` before the fault may have changed.
+/// Nothing else a source must keep is checked ([`Terms::fold_decimals`]).
 pub fn extreme(
     terms: &impl Terms,
     rows: RowMaskView<'_>,
@@ -824,14 +837,14 @@ fn extreme_of<const MAX: bool>(
     Ok(found.zip(best))
 }
 
-/// A value of numeric that is not a number, told by its header word.
+/// A value of a decimal type that is not a number.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Special {
-    /// NaN (0xC000).
+    /// NaN.
     NaN,
-    /// +Infinity (0xD000).
+    /// +Infinity.
     PositiveInfinity,
-    /// -Infinity (0xF000).
+    /// -Infinity.
     NegativeInfinity,
 }
 
@@ -844,7 +857,7 @@ pub enum Term {
     Decimal(Decimal),
     /// NaN or an infinity, which no [`Sum`] holds.
     Special(Special),
-    /// A value the caller must add by the core's means: a longer value, a
+    /// A value the caller must take by its own means: a longer value, a
     /// stored form not read in place.
     Other,
     /// An integer past 18 digits, at scale 0, which only a sum takes: no
@@ -859,24 +872,28 @@ pub enum Term {
 pub struct DecimalWord {
     /// The rows, among those asked for.
     pub rows: u64,
-    /// Their scale, at most [`MAX_READ_SCALE`].
+    /// Their scale, at most [`MAX_READ_SCALE`]; a sum takes it without rows
+    /// too.
     pub scale: u32,
 }
 
 /// The terms of a batch by row, as [`Source`] gives arguments. The batch
-/// functions ask only for selected rows, each at most once a call.
+/// functions ask only for selected rows, and may ask for one twice, in bulk
+/// or alone: a source gives the same term each time.
 pub trait Terms {
     /// The term of a row.
     fn term(&self, row: usize) -> Term;
 
     /// Of the rows `rows` of word `index`, hand those whose terms are
     /// decimals of one scale, or at scale 0 integers of any size, to `add`,
-    /// the row's bit and value, in bulk: the term [`Terms::term`] would
-    /// give such a row is `Decimal` of that value and scale, or `Integer`
-    /// of that value. The rows handed and their scale are returned; the
-    /// other rows go through [`Terms::term`]. `None` hands over none. The
-    /// sums take both; [`extreme`] takes decimals alone, and its sources
-    /// hand over no integers.
+    /// the row's bit and value, in bulk and in the order of the rows, on
+    /// which the last of equal values rests ([`extreme`]): the term
+    /// [`Terms::term`] would give such a row is `Decimal` of that value and
+    /// scale, or `Integer` of that value. The rows handed and their scale
+    /// are returned; the other rows go through [`Terms::term`]. `None` hands
+    /// over none. The sums take both; [`extreme`] takes decimals alone, and
+    /// its sources hand over no integers. The batch functions rely on all of
+    /// this: a source that breaks it gets a wrong result or an error.
     #[inline(always)]
     fn fold_decimals(
         &self,

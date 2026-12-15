@@ -51,7 +51,7 @@ the commit before, with the functions that changed named in the commit.
       listings; `cargo clippy --locked` in
       `crates/tessera-parquet/fuzz`; on x86-64 Linux, the suites under
       Valgrind
-- [ ] 2.6 `publish = true`; the texts of the design's "The text of the
+- [x] 2.6 `publish = true`; the texts of the design's "The text of the
       public items", of the items that follow PostgreSQL and of those
       that have none, with `#![deny(missing_docs)]`; the crate's page
       with an example; and CI's job "relkernels alone", as that of

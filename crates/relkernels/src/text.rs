@@ -1,18 +1,19 @@
 //! Strings as PostgreSQL's text functions read them, over their bytes:
-//! equality of text and of bpchar (trailing spaces not counted),
+//! equality of text and of bpchar, the `char(n)` of SQL (trailing spaces
+//! not counted),
 //! `starts_with`, LIKE of a pattern of literals and `%`, the lengths in
 //! characters and in bytes, and the bounds of a piece (`substring`, `left`,
 //! `right`, the trims of spaces), which the caller copies.
 //!
-//! Characters are counted as the database encoding counts them: a byte each
+//! Characters are counted as the strings' encoding counts them: a byte each
 //! in a single-byte encoding, or UTF-8 by its lead bytes ([`Chars`]); other
-//! multibyte encodings stay with the core's functions. A LIKE pattern is
+//! multibyte encodings are not taken. A LIKE pattern is
 //! matched by its pieces between `%`s: the first against the start, the
 //! last against the end, the others found in order between, the first
 //! few of them by a substring search of `memchr` made once a pattern; a
 //! pattern with
 //! `_` or an escape, or with more pieces than [`MAX_PIECES`], is not taken
-//! ([`Like::parse`]), for the caller's core function.
+//! ([`Like::parse`]), and stays with the caller.
 //!
 //! The batch functions run over the selected rows of a [`Strings`] source:
 //! a row whose bytes the source cannot give in place (a compressed or
@@ -25,7 +26,7 @@ use std::mem::MaybeUninit;
 use crate::{RowMask, RowMaskView, check_rows, ones};
 use anyhow::Result;
 
-/// How the database encoding counts characters.
+/// How the strings' encoding counts characters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Chars {
     /// A byte each.
@@ -92,7 +93,8 @@ pub fn char_offset(bytes: &[u8], n: i64, chars: Chars) -> usize {
     }
 }
 
-/// A bpchar's bytes without its trailing spaces, as `bcTruelen` counts.
+/// A bpchar's bytes without its trailing spaces, as PostgreSQL's `bcTruelen`
+/// counts them.
 #[inline]
 pub fn bpchar_len(bytes: &[u8]) -> usize {
     bytes
@@ -280,6 +282,8 @@ pub enum Text<'a> {
 /// The strings of a batch function: a column or a scalar.
 pub trait Strings {
     /// The string of a row. The batch functions ask only for selected rows.
+    /// A string has at most 2^31 - 1 bytes: its length and the places of its
+    /// pieces are given in 32 bits, and those of a longer one come out wrong.
     fn get(&self, row: usize) -> Text<'_>;
 
     /// The one string of a scalar, the same for every row, so that a
@@ -348,12 +352,13 @@ fn compare_bpchar_constant(
     })
 }
 
-/// Equality (`equal`) or inequality of two strings, a bpchar's without its
-/// trailing spaces.
+/// Equality (`equal`) or inequality of two strings by their bytes, a
+/// bpchar's without its trailing spaces, as PostgreSQL compares them where
+/// the collation is deterministic.
 ///
 /// # Errors
 ///
-/// Masks of different row counts.
+/// Masks of different row counts fail before any mutation.
 pub fn compare(
     equal: bool,
     bpchar: bool,
@@ -387,7 +392,7 @@ pub fn compare(
 ///
 /// # Errors
 ///
-/// Masks of different row counts.
+/// Masks of different row counts fail before any mutation.
 pub fn starts_with(
     source: &impl Strings,
     prefix: &[u8],
@@ -401,11 +406,12 @@ pub fn starts_with(
     })
 }
 
-/// LIKE (or, `negate`, NOT LIKE) of a string column and a parsed pattern.
+/// LIKE (or, `negate`, NOT LIKE) of a string column and a parsed pattern,
+/// by their bytes.
 ///
 /// # Errors
 ///
-/// Masks of different row counts.
+/// Masks of different row counts fail before any mutation.
 pub fn like(
     source: &impl Strings,
     pattern: &Like<'_>,
@@ -425,7 +431,8 @@ pub fn like(
 pub enum Length {
     /// The characters of a text.
     Chars,
-    /// The characters of a bpchar without its trailing spaces.
+    /// The characters of a bpchar without its trailing spaces, as
+    /// PostgreSQL's `length` counts them.
     BpcharChars,
     /// The bytes.
     Octets,
@@ -433,11 +440,12 @@ pub enum Length {
 
 /// The lengths of the selected rows' strings into `values`: `non_nulls`
 /// gets the rows without NULL, `rest` those of them whose string is not in
-/// place.
+/// place. Only the values of the rows of `non_nulls` not in `rest` are
+/// written.
 ///
 /// # Errors
 ///
-/// Masks and arrays of different row counts.
+/// Masks or arrays of different row counts fail before any mutation.
 pub fn lengths(
     length: Length,
     chars: Chars,
@@ -481,7 +489,8 @@ pub fn lengths(
     Ok(())
 }
 
-/// A piece of a string, by constants.
+/// A piece of a string, by constants, as PostgreSQL's functions of these
+/// names take it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Piece {
     /// `substring(s from start for length)`, to the end without a length.
@@ -504,7 +513,7 @@ pub enum Piece {
 }
 
 impl Piece {
-    /// The byte bounds of the piece of a string, as the core's
+    /// The byte bounds of the piece of a string, as PostgreSQL's
     /// `text_substring`, `text_left`, `text_right` and trims take them:
     /// substring from `start` for `length` begins at `max(start, 1)` and
     /// ends before `start + length`, an overflow running to the end; left of
@@ -573,12 +582,15 @@ pub struct Bounds<'a> {
     pub rest: RowMask<'a>,
 }
 
-/// The bounds of a piece of the selected rows' strings.
+/// The bounds of a piece of the selected rows' strings, as [`Piece::bounds`]
+/// gives them by PostgreSQL's rules. The bounds of the
+/// rows outside `non_nulls` and of those in `rest` are not written.
 ///
 /// # Errors
 ///
-/// A substring of negative length, at the first row without NULL, or masks
-/// and arrays of different row counts.
+/// Masks or arrays of different row counts fail before any mutation. A
+/// substring of negative length fails the call at the first row without
+/// NULL.
 pub fn pieces(
     piece: Piece,
     chars: Chars,
@@ -668,7 +680,12 @@ pub fn order_by_word(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 
 /// The sort words ([`sort_word`]) of the selected rows' strings into
 /// `words`: `non_nulls` gets the rows without NULL, `rest` those of them
-/// whose string is not in place, whose words are not written.
+/// whose string is not in place. Only the words of the rows of `non_nulls`
+/// not in `rest` are written.
+///
+/// # Errors
+///
+/// Masks or arrays of different row counts fail before any mutation.
 pub fn sort_words(
     source: &impl Strings,
     rows: RowMaskView<'_>,

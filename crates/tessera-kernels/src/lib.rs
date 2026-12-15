@@ -28,7 +28,7 @@
 //! its crate, as [`relkernels`] does. [`phases`], [`shared_spill`] and
 //! [`spill_columns`] are the spill's crate's, re-exported as [`table`] is.
 //!
-//! The `inline` attributes of a hot path are decisions, as the crate
+//! The `inline` attributes of a hot path are decisions, as the root file of
 //! [`relkernels`] explains ("Code shape").
 
 #![deny(unsafe_code)]

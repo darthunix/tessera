@@ -2493,8 +2493,8 @@ request 45, 2026-10-05.
   planner's cost parameters are the values measured there
   (`docs/costs.md`, "The reference machine"). The thresholds of the
   kernels that were tuned by time there were measured again on an Intel
-  Core i5, and x86-64 kept them all (the documentation of
-  `relkernels`, "Code shape"). The tools ask macOS
+  Core i5, and x86-64 kept them all (`relkernels/src/lib.rs`, "Code
+  shape"). The tools ask macOS
   only for the description of the machine and of its power (`sysctl`,
   `pmset`) and choose the suffix of a module by platform. The counters,
   `tools/pmu`, count on Linux, but on x86-64 no machine with a PMU has

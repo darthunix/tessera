@@ -15,8 +15,16 @@ pub trait Source<T> {
 }
 
 /// Run `apply` over the selected rows whose arguments are not NULL, in the
-/// order of the rows, writing each result and `non_nulls`; the first error
-/// fails the call, the outputs then unspecified.
+/// order of the rows, writing each result into `values` and the rows that
+/// have one into `non_nulls`. The values of the other rows are not written
+/// and may stay uninitialized. A result is `Copy`, since a failed call
+/// leaves some of them written with nothing that says which.
+///
+/// # Errors
+///
+/// `values` or `non_nulls` of another row count than the selection's fail
+/// before any mutation. The first error of `apply` fails the call, with the
+/// outputs unspecified; `downcast_ref` finds it in the returned error.
 #[inline(always)]
 pub fn map_rows<L: Copy, R: Copy, T: Copy, E>(
     left: &impl Source<L>,

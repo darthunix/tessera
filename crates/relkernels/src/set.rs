@@ -71,22 +71,24 @@ impl<'a, T: SetValue> KeySet<'a, T> {
 }
 
 /// A value a set's column holds, an int4 or an int8, compared with keys of
-/// its own width.
+/// its own width. The crate alone implements it.
 pub trait SetValue: Copy + Ord {
     /// At most this many keys are compared all in a whole word: from here
-    /// on halving costs a row less. Four int4 lanes go to a vector against
-    /// two int8 lanes, so the int4 bound is higher (measured on an M5 Pro:
-    /// 60 int4 keys compared all 0.93 of halving, 24 int8 keys 1.01, 60
-    /// int8 keys 1.21). On an Intel Core i5-1038NG7 with AVX2 the bounds
-    /// hold at 16 selected rows a word: there 65 int4 keys compared all
-    /// cost 0.96 to 1.03 of halving and 64 int8 keys 2.2 to 2.3 times,
-    /// though on full words they cost 0.23 to 0.27 and 0.51 to 0.57
-    /// (compare-5cYfxV, compare-VGt7XK).
+    /// on a search by halving costs a row less.
+    // Four int4 lanes go to a vector against two int8 lanes, so the int4
+    // bound is higher (measured on an M5 Pro: 60 int4 keys compared all 0.93
+    // of halving, 24 int8 keys 1.01, 60 int8 keys 1.21). On an Intel Core
+    // i5-1038NG7 with AVX2 the bounds hold at 16 selected rows a word: there
+    // 65 int4 keys compared all cost 0.96 to 1.03 of halving and 64 int8
+    // keys 2.2 to 2.3 times, though on full words they cost 0.23 to 0.27 and
+    // 0.51 to 0.57 (compare-5cYfxV, compare-VGt7XK).
     const WORD_KEYS: usize;
 
     /// The rows of a whole word whose value is one of `keys`, NULL rows
     /// compared like any other, and the word's non-NULL rows, with the
-    /// vector code of the target's set.
+    /// vector code of the target's set. Hidden: no other crate can name a
+    /// [`Simd`], whose type changes with the target.
+    #[doc(hidden)]
     fn block_hits(simd: Simd, block: WordBlock<'_, Self>, keys: &[Self]) -> (u64, u64);
 }
 
@@ -302,8 +304,31 @@ mod tests {
         }
     }
 
+    /// A column that hands over no whole word.
+    struct ByRow<'a, C>(&'a C);
+
+    impl<C: ColumnReader> ColumnReader for ByRow<'_, C> {
+        type Value = C::Value;
+
+        fn nrows(&self) -> usize {
+            self.0.nrows()
+        }
+
+        fn get(&self, row: usize) -> Result<Option<C::Value>> {
+            self.0.get(row)
+        }
+
+        fn word_values(
+            &self,
+            word_index: usize,
+            selected: u64,
+        ) -> Result<impl Iterator<Item = (usize, Option<C::Value>)> + '_> {
+            self.0.word_values(word_index, selected)
+        }
+    }
+
     /// Every size of set, below and above both whole-word bounds, over both
-    /// storages and a selection whose words are full, dense, sparse and
+    /// storages, over a column without whole words, and a selection whose words are full, dense, sparse and
     /// empty, against a scan of the keys.
     #[test]
     fn a_batch_writes_found_and_present() {
@@ -405,6 +430,21 @@ mod tests {
                 in_set(&KeySet::new(keys), &wide_datums, rows, found, present).unwrap()
             });
             check("wide datum", &found, &present);
+            let (found, present) = run(&|found, present| {
+                in_set(&narrow, &ByRow(&narrow_column), rows, found, present).unwrap()
+            });
+            check("by row", &found, &present);
+            let (found, present) = run(&|found, present| {
+                in_set(
+                    &KeySet::new(keys),
+                    &ByRow(&wide_column),
+                    rows,
+                    found,
+                    present,
+                )
+                .unwrap()
+            });
+            check("wide by row", &found, &present);
         }
     }
 }

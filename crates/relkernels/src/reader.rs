@@ -8,7 +8,10 @@ use crate::RowMaskView;
 
 /// Statically typed reading, independent of a column's physical storage.
 ///
-/// `None` denotes NULL, not an unavailable row. Indices are physical rows.
+/// `None` denotes NULL, not an unavailable row. Indices are physical rows. A
+/// row is prepared when its value, or that it is NULL, can be read now: a
+/// column may unpack its rows as they are asked for, and a kernel asks only
+/// for rows its caller has prepared.
 /// Implementations return errors for out-of-bounds or unprepared rows before
 /// reading their data. Generic consumers select a value type at compile time,
 /// for example `C: ColumnReader<Value = i32>`; no dynamic dispatch is needed.
@@ -95,11 +98,19 @@ pub trait ColumnReader {
 /// bits of each `u64`, as the representation defines.
 #[derive(Debug, Clone, Copy)]
 pub enum WordBlock<'a, T> {
-    /// One value per row; bit `i` of `non_nulls` set means row `i` is non-NULL.
-    Dense { values: &'a [T; 64], non_nulls: u64 },
-    /// PostgreSQL Datum storage with one NULL flag per row.
+    /// One value per row, with the rows that are not NULL as bits.
+    Dense {
+        /// The value of each row.
+        values: &'a [T; 64],
+        /// Bit `i` set means row `i` is non-NULL.
+        non_nulls: u64,
+    },
+    /// A word of 64 bits and a NULL flag per row, as PostgreSQL keeps
+    /// Datums.
     Datum {
+        /// The word of each row, the value in its low bits.
         values: &'a [u64; 64],
+        /// Whether each row is NULL.
         isnull: &'a [bool; 64],
     },
 }

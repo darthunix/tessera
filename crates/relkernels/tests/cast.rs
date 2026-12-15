@@ -16,21 +16,21 @@ use relkernels::{ColumnReader, ColumnView, RowMask, RowMaskView};
 use tessera_testing::{Int, flags, integer, nrows, property, values, words};
 
 /// The same values without bulk storage: every call takes the row path.
-struct RowsOnly<'a>(&'a ColumnView<'a, i32>);
+struct RowsOnly<'a, T>(&'a ColumnView<'a, T>);
 
-impl ColumnReader for RowsOnly<'_> {
-    type Value = i32;
+impl<T: Copy> ColumnReader for RowsOnly<'_, T> {
+    type Value = T;
     fn nrows(&self) -> usize {
         self.0.nrows()
     }
-    fn get(&self, row: usize) -> Result<Option<i32>> {
+    fn get(&self, row: usize) -> Result<Option<T>> {
         ColumnReader::get(self.0, row)
     }
     fn word_values(
         &self,
         word_index: usize,
         selected: u64,
-    ) -> Result<impl Iterator<Item = (usize, Option<i32>)> + '_> {
+    ) -> Result<impl Iterator<Item = (usize, Option<T>)> + '_> {
         self.0.word_values(word_index, selected)
     }
 }
@@ -170,11 +170,31 @@ fn narrow(values: &[i64], nulls: &[bool], selected: &[bool]) -> Result<(Vec<i32>
     let column = ColumnView::try_new(values, Some(RowMaskView::try_new(nrows, &non_null_words)?))?;
     let selection = words(selected);
     let rows = RowMaskView::try_new(nrows, &selection)?;
+    let outcome = narrow_column(&column, &rows);
+    let by_rows = narrow_column(&RowsOnly(&column), &rows);
+    match (&outcome, by_rows) {
+        (Ok((out, present)), Ok((row_out, row_present))) => {
+            assert_eq!(*present, row_present);
+            for row in (0..nrows).filter(|&row| selected[row] && !nulls[row]) {
+                assert_eq!(out[row], row_out[row], "row {row}");
+            }
+        }
+        (Err(error), Err(row_error)) => assert_eq!(error.to_string(), row_error.to_string()),
+        _ => panic!("the same rows fail on one path alone"),
+    }
+    outcome
+}
+
+fn narrow_column(
+    column: &impl ColumnReader<Value = i64>,
+    rows: &RowMaskView<'_>,
+) -> Result<(Vec<i32>, Vec<u64>)> {
+    let nrows = rows.nrows();
     let mut out = vec![MaybeUninit::new(0x5a5a_5a5a); nrows];
     let mut words = vec![0; nrows.div_ceil(64)];
     int8_to_int4(
-        &column,
-        &rows,
+        column,
+        rows,
         &mut out,
         &mut RowMask::try_new(nrows, &mut words)?,
     )?;

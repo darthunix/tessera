@@ -343,12 +343,12 @@ fn nulls_propagate_and_unselected_rows_stay_unmarked<T: Lane>() -> Result<()> {
             "{op:?}: unselected rows are not written on the row path"
         );
     }
-    // A NULL on either side of a column-column operation, and a zero divisor
-    // hidden behind a NULL on the other side.
+    // A NULL on either side of a column-column operation: row 0 divides a
+    // NULL by zero, and row 2 holds a zero under its NULL divisor.
     let left_values: [T; 4] = [int(1), int(2), int(3), int(4)];
     let right_values: [T; 4] = [int(0), int(5), int(0), int(7)];
     let left = ColumnView::try_new(&left_values, Some(RowMaskView::try_new(4, &[0b1110])?))?;
-    let right = ColumnView::try_new(&right_values, Some(RowMaskView::try_new(4, &[0b1010])?))?;
+    let right = ColumnView::try_new(&right_values, Some(RowMaskView::try_new(4, &[0b1011])?))?;
     let all = RowMaskView::try_new(4, &[0b1111])?;
     let (out, words) = run(ArithOp::Div, Shape::Columns(&left, &right), &all)?;
     assert_eq!(words, [0b1010]);
@@ -459,8 +459,11 @@ fn every_shape_matches_the_model_on_both_paths<T: Lane>() -> Result<()> {
                         (batch.selected[row] && read).then(|| model(op, a, b))
                     })
                     .collect();
-                check(op, run(op, shape, &rows), &expected);
-                check(op, run_rows(op, shape, &rows), &expected);
+                let (whole, by_row) = (run(op, shape, &rows), run_rows(op, shape, &rows));
+                let error = |outcome: &Result<_>| outcome.as_ref().err().and_then(arithmetic_error);
+                assert_eq!(error(&whole), error(&by_row), "{op:?}");
+                check(op, whole, &expected);
+                check(op, by_row, &expected);
             }
         }
         Ok(())

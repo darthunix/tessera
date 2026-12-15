@@ -1,28 +1,6 @@
-//! Hashes of int4 keys for hash joins, grouping and partitioning, as pg_batch
-//! computes them.
-//!
-//! A key's hash is [`murmurhash32`] of its value read as `u32` (MurmurHash3's
-//! finalizer, PostgreSQL's `murmurhash32`); a batch's hashes are 32 bits
-//! wide, one per row. Several keys combine in key order with
-//! [`hash_combine`], the first key uncombined. Consumers take buckets from
-//! the high bits (`hash >> shift & (n - 1)`) and partitions from the low
-//! ones. The finalizer is a bijection and the combination is invertible in
-//! its second argument, so equal combined hashes with equal leading keys
-//! prove the last key equal, which pg_batch relies on to skip comparing it.
-//! The hash is internal to Tessera and does not match PostgreSQL's
-//! `hashint4`.
-//!
-//! NULL keys follow a policy: [`NullKeys::Reject`] removes the row from the
-//! valid mask, for joins, where NULL matches nothing; [`NullKeys::Group`]
-//! hashes it as the constant `0x9e3779b9`, so that NULLs form one group.
-//!
-//! [`hash`] hashes the first key of the selected rows and sets the valid
-//! mask; [`hash_next`] folds a further key into the hashes of the valid rows
-//! and narrows the mask, reading no row rejected before. `hashes` has the
-//! batch's row count; rows outside the valid mask hold unspecified values,
-//! and the buffer may be reused across batches. Dimension errors fail before
-//! any mutation; a reader error leaves the hashes and the mask partly
-//! updated, to be discarded.
+//! Hashes of int4 keys for hash joins, grouping and partitioning: what they
+//! are and what the calls write is in the text of [`hash`] and of
+//! [`hash_next`].
 //!
 //! When the first word of the selection is full or selects at least a dozen
 //! rows and the column exposes its storage, the call hashes whole words with
@@ -43,7 +21,8 @@ pub(crate) const NULL_KEY: u32 = 0x9e37_79b9;
 pub enum NullKeys {
     /// The row leaves the valid mask: a NULL key matches nothing in a join.
     Reject,
-    /// The row stays and NULL hashes as a fixed key: NULLs form one group.
+    /// The row stays and NULL hashes as the key -1640531527, from which the
+    /// caller tells it: NULLs form one group.
     Group,
 }
 
@@ -70,13 +49,25 @@ pub fn hash_combine(a: u32, b: u32) -> u32 {
 }
 
 /// Hash the first key: `hashes[row]` for the selected rows and `valid` as
-/// the selection narrowed by the NULL policy.
+/// the selection narrowed by the NULL policy ([`NullKeys`]).
+///
+/// The hash of a key is [`murmurhash32`] of its value read as `u32`, which is
+/// not the hash of PostgreSQL's `hashint4`. [`hash_next`] adds each further
+/// key, in their order, by [`hash_combine`]. The first is a bijection and the
+/// second invertible in its second argument, so for int4 keys without NULL
+/// equal hashes of rows whose keys are equal but for the last prove the last
+/// equal too, and a caller need not compare it. A NULL that stays
+/// ([`NullKeys::Group`]) hashes as the key -1640531527 does, so a caller
+/// compares which keys are NULL. Any bits of a hash may choose a bucket or a
+/// partition.
+///
+/// `hashes` and `valid` have the batch's row count. Rows outside `valid` hold
+/// unspecified hashes, and the buffer may be reused across batches.
 ///
 /// # Errors
 ///
-/// Row counts of the column, the selection, `hashes` and `valid` must
-/// agree; a reader error (including an unprepared selected row) fails the
-/// call with the outputs partly written.
+/// Different row counts fail before any mutation. A reader error (an
+/// unprepared selected row) fails the call with the outputs partly written.
 ///
 /// ```
 /// use relkernels::{ColumnView, RowMask, RowMaskView};
@@ -106,7 +97,7 @@ pub fn hash<C: ColumnReader<Value = i32>>(
 }
 
 /// Fold the next key into the hashes of the valid rows, narrowing `valid`
-/// by the NULL policy.
+/// by the NULL policy. A row rejected before stays rejected.
 ///
 /// # Errors
 ///

@@ -1,6 +1,6 @@
 //! The number of selected non-NULL rows, for values of any type.
 //!
-//! A count reads no value: NULL rows are skipped and the rest are counted,
+//! A count uses no value: NULL rows are skipped and the rest are counted,
 //! so one kernel serves every width and every type whose column exposes
 //! its NULL flags, `count(int8)` and `count(text)` alike. `count(*)` is
 //! [`RowMaskView::selected_count`]. When the first word of the selection is

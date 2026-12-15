@@ -24,7 +24,11 @@
 use crate::{ColumnReader, RowMaskView};
 use anyhow::Result;
 
-/// Sum the selected non-NULL values as int8, `None` without any.
+/// Sum the selected non-NULL values as int8, the type PostgreSQL gives a sum
+/// of int4, `None` without any.
+///
+/// The caller gives at most 2^31 rows, whose sum always fits: the overflow
+/// of more is not checked.
 ///
 /// # Errors
 ///

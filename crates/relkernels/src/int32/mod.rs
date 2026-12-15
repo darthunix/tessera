@@ -1,15 +1,16 @@
-//! Signed int32 kernels without PostgreSQL type dispatch: comparisons
+//! Kernels of int4, signed integers of 32 bits: comparisons
 //! ([`filter`]), aggregates ([`sum`], [`min`], [`max`]; the count is
 //! [`crate::count::count`]'s), arithmetic ([`arith_scalar`],
 //! [`arith_scalar_left`], [`arith_columns`]) and key hashes ([`hash`],
 //! [`hash_next`]).
 //!
-//! The drivers of the kernels are shared with [`crate::int64`] in
-//! `crate::int`, generic over the lane type; the family's own is its lane
-//! (`lane.rs`): how a Datum holds an int4, its operations and their error,
-//! and the vector code of a whole word. A physical int32 representation
-//! does not select PostgreSQL semantics: the caller chooses kernels by
-//! logical type and operation.
+//! A value kept in 32 bits need not be an int4, a date for one: the caller
+//! chooses a kernel by the type and the operation, not by the storage.
+
+// The drivers of the kernels are shared with int64 in crate::int, generic
+// over the lane type; the family's own is its lane (lane.rs): how a Datum
+// holds an int4, its operations and their error, and the vector code of a
+// whole word.
 
 mod aggregate;
 mod arith;

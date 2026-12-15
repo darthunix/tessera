@@ -2,7 +2,7 @@
 //!
 //! NULL rows are skipped. [`min`] and [`max`] are `None` without a non-NULL
 //! row. The count is the type-free [`crate::count::count`], and there is
-//! no sum: PostgreSQL sums int8 into numeric, which is not a kernel.
+//! no sum: one may pass an int8 ([`crate::decimal::sum_terms`]).
 //!
 //! When the first word of the selection is full, selects at least a dozen
 //! rows and the reader exposes its storage, the call aggregates whole words

@@ -10,7 +10,7 @@
 //! operators do. The check is part of
 //! each row's step and of each whole word's vector code, so the call fails
 //! with the error of the first row that fails in row order, a range error
-//! or a division by zero, as the core meets them row by row. Otherwise the
+//! or a division by zero, as PostgreSQL meets them row by row. Otherwise the
 //! kernels are [`crate::int32`]'s: the same shapes, NULLs, buffers and
 //! errors of a misuse. The operands must be smallints, but for one use:
 //! `x + 0`, the cast of an int4 to smallint, whose `x` may be any int4.
@@ -27,7 +27,7 @@ use crate::int::Smallint;
 pub use crate::ops::{ArithOp, ArithmeticError};
 
 /// `column op scalar` for the selected rows into `values` and `non_nulls`,
-/// a smallint result.
+/// a smallint result, by the rules of [`crate::int32::arith_scalar`].
 ///
 /// # Errors
 ///
@@ -68,7 +68,7 @@ pub fn arith_scalar<C: ColumnReader<Value = i32>>(
     crate::int::arith_scalar::<_, Smallint, _>(op, column, scalar, rows, values, non_nulls)
 }
 
-/// `scalar op column`, a smallint result.
+/// `scalar op column`, a smallint result, as [`arith_scalar`].
 ///
 /// # Errors
 ///
@@ -84,7 +84,8 @@ pub fn arith_scalar_left<C: ColumnReader<Value = i32>>(
     crate::int::arith_scalar_left::<_, Smallint, _>(op, scalar, column, rows, values, non_nulls)
 }
 
-/// `left op right` for two columns of the batch, a smallint result.
+/// `left op right` for two columns of the batch, a smallint result, as
+/// [`arith_scalar`].
 ///
 /// # Errors
 ///
