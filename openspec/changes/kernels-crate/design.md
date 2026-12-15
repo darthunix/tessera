@@ -124,11 +124,12 @@ lengthened nine functions of the trial.
 Was: `decimal` holds `SumState`, `Partial`, `Partials` and
 `merge_partials`, and `ExtremeValue`, `ExtremeState` and `Offer`: words
 of a record of Tessera's hash table, with an address of the node's own
-memory among them. Will be: a module `decimal` of `tessera-kernels` that
-holds them and exports the crate's `decimal` again, so that no path
-changes. `Sum`, the running sum of a column, goes to the crate. The
-private loop over words that both use, eight lines, is copied: written
-out in `merge_partials`, it made a function an instruction longer.
+memory among them. Will be: a file of `tessera-kernels` for them,
+`decimal_state.rs`, and a module `decimal` there that exports them and
+the crate's `decimal` together, so that no path changes. `Sum`, the
+running sum of a column, goes to the crate. The private loop over words
+that both use, eight lines, is copied: written out in `merge_partials`,
+it made a function an instruction longer.
 
 ### The SQLSTATEs
 
@@ -232,7 +233,7 @@ measured as `docs/measuring.md` says, or the step is made another way.
 - `crates/tessera-core/src/lib.rs`, `crates/tessera-kernels/src/lib.rs`:
   the names exported again
 - `crates/tessera-kernels/src/numeric.rs`,
-  `crates/tessera-kernels/src/decimal.rs`,
+  `crates/tessera-kernels/src/decimal_state.rs`,
   `crates/tessera-kernels/src/error.rs`: the bytes, the states and the
   codes that stay
 - `crates/tessera-capi/src/c/decimal.rs`,

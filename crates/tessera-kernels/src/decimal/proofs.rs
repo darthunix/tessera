@@ -5,11 +5,10 @@
 //! term rescaled to the state's scale, fits an `i128` and is below the
 //! bound, `i128::MIN` among the sums refused, and the count with the rows
 //! stays within an int64's, and a refused term leaves the state as it
-//! was; a state's words take an integer in place as the decoded state
-//! does. The scale is a literal in each harness, so that the power of ten
+//! was. The scale is a literal in each harness, so that the power of ten
 //! is a constant: Kani does not finish a product of two unknowns.
 
-use super::{Decimal, POWERS, SUM_BOUND, SUM_COUNT_MOST, Sum, SumState, Term, below_bound};
+use super::{Decimal, POWERS, SUM_BOUND, SUM_COUNT_MOST, Sum, below_bound};
 
 /// The most a word's bulk sum of an int8 column reaches in magnitude: 64
 /// values of 2^63.
@@ -110,50 +109,6 @@ fn a_bulk_sum_landing_on_i128_min_is_refused() {
     assert!(!sum.add_many(term, 0, 1));
     assert!(sum == start);
     kani::cover!(sum == start);
-}
-
-/// [`SumState::add_to`] of an integer term into a state's words at `scale`,
-/// as the decoded state takes it.
-fn integer_in_place(scale: u32) {
-    let start = SumState {
-        sum: state(scale),
-        nan: kani::any(),
-        positive_infinity: kani::any(),
-        negative_infinity: kani::any(),
-    };
-    let value: i64 = kani::any();
-    let term = Term::Integer(value);
-    let mut words = start.to_words();
-    let mut decoded = start;
-    let taken = SumState::add_to(&mut words, term);
-    assert!(taken == decoded.add(term));
-    assert!(words == decoded.to_words());
-    let exact = exact(start.sum, i128::from(value));
-    assert!(taken == (exact.is_some_and(below_bound) && counts(start.sum.count, 1)));
-    let after = SumState::from_words(words);
-    if taken {
-        assert!(Some(after.sum.value) == exact && after.sum.scale == scale);
-        assert!(after.sum.count == start.sum.count + 1);
-    } else {
-        assert!(after == start);
-    }
-    kani::cover!(taken);
-    kani::cover!(!taken);
-}
-
-/// In place at scale 0, the fast path of the words: an integer taken as
-/// the decoded state takes it.
-#[kani::proof]
-fn an_integer_in_place_at_scale_0() {
-    integer_in_place(0);
-}
-
-/// In place at another scale, the words decoded and the term taken by
-/// [`Sum::add_many`], whose arithmetic the proofs above cover at every
-/// scale: one scale shows the path.
-#[kani::proof]
-fn an_integer_in_place_at_scale_1() {
-    integer_in_place(1);
 }
 
 /// [`Sum::add`] of a decimal at scale 0 into a state at scale 0, of any
