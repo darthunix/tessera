@@ -77,7 +77,7 @@ An entry says:
 
 ## A reading of numeric without division
 
-- **Idea**: `Decimal::read` (`crates/tessera-kernels/src/decimal.rs`)
+- **Idea**: `numeric::read` (`crates/tessera-kernels/src/numeric.rs`)
   brings a stored numeric to its scale by dividing by a power of ten
   from a table, an `udiv` for nearly every value with cents; the
   extension pg_genexec reads `numeric(15,2)` by dividing by the

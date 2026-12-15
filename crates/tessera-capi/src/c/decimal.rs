@@ -1,7 +1,7 @@
 //! The decimal entry points, declared in `include/tessera/decimal.h`:
 //! numeric Datums read in place as decimals
-//! ([`tessera_kernels::decimal`]), compared, computed, cast to integers and
-//! written back as numerics.
+//! ([`tessera_kernels::numeric`]), compared, computed, cast to integers
+//! ([`tessera_kernels::decimal`]) and written back as numerics.
 //!
 //! A numeric Datum points to a varlena. On a little-endian machine a
 //! first byte with the low bit set is a 1-byte header (0x01 alone: an
@@ -28,9 +28,10 @@ use std::{ptr, slice};
 use anyhow::{Context, Result, bail, ensure};
 use tessera_core::ones;
 use tessera_kernels::decimal::{
-    self, Arg, Decimal, DecimalWord, MAX_SCALE, NUMERIC_MAX, Op, Partial, Partials, Results,
-    Scales, Source, Special, Sum, SumState, Term, Terms,
+    self, Arg, Decimal, DecimalWord, MAX_SCALE, Op, Partial, Partials, Results, Scales, Source,
+    Sum, SumState, Term, Terms,
 };
+use tessera_kernels::numeric::{self, NUMERIC_MAX};
 
 use super::args::compare_op;
 use super::column::DatumColumn;
@@ -58,7 +59,7 @@ pub struct DecimalArg {
 #[inline(always)]
 unsafe fn read_numeric(datum: u64) -> Arg {
     // SAFETY: the caller's contract.
-    match unsafe { varlena_data(datum) }.and_then(Decimal::read) {
+    match unsafe { varlena_data(datum) }.and_then(numeric::read) {
         Some(decimal) => Arg::Decimal(decimal),
         None => Arg::Other,
     }
@@ -262,9 +263,9 @@ unsafe fn numeric_term(datum: u64) -> Term {
     // SAFETY: the caller's contract.
     match unsafe { varlena_data(datum) } {
         None => Term::Other,
-        Some(data) => match Decimal::read(data) {
+        Some(data) => match numeric::read(data) {
             Some(decimal) => Term::Decimal(decimal),
-            None => Special::read(data).map_or(Term::Other, Term::Special),
+            None => numeric::special(data).map_or(Term::Other, Term::Special),
         },
     }
 }
@@ -291,7 +292,7 @@ impl Terms for Plain<'_> {
                 if *self.isnull.add(row) != 0 {
                     continue;
                 }
-                varlena_data(*self.values.add(row)).and_then(Decimal::read)
+                varlena_data(*self.values.add(row)).and_then(numeric::read)
             };
             if let Some(decimal) = decimal
                 && *scale.get_or_insert(decimal.scale()) == decimal.scale()
@@ -1136,7 +1137,7 @@ pub unsafe extern "C" fn tess_decimal_write(
                 let decimal = Decimal::new(values[row] as i64, scale)
                     .context("a decimal past 18 digits or a scale of 36")?;
                 let mut numeric = [0; NUMERIC_MAX];
-                let size = decimal.write(&mut numeric);
+                let size = numeric::write(decimal, &mut numeric);
                 let end = offset + size;
                 ensure!(end <= len, "a decimal write ran out of space");
                 // SAFETY: offset..end lies within the len writable bytes.
@@ -1218,7 +1219,7 @@ pub unsafe extern "C" fn tess_decimal_write_datum(
             );
             // The bytes of out may hold no values yet: written, not borrowed.
             let mut numeric = [0; NUMERIC_MAX];
-            let written = decimal.write(&mut numeric);
+            let written = numeric::write(decimal, &mut numeric);
             ptr::copy_nonoverlapping(numeric.as_ptr(), out.cast::<u8>(), written);
             size.write(written);
             Ok(())

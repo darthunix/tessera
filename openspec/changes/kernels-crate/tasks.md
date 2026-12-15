@@ -32,7 +32,7 @@ the commit before, with the functions that changed named in the commit.
       manifests differ; it keeps the functions of `relhash`, `relspill`
       and `relkernels` beside Tessera's. Check: `cargo test --locked -p
       tessera-bench`
-- [ ] 2.2 `numeric.rs` of `tessera-kernels`, over `Decimal::trusted`,
+- [x] 2.2 `numeric.rs` of `tessera-kernels`, over `Decimal::trusted`,
       with its tests and its two callers in `tessera-capi`. Check: the
       listings
 - [ ] 2.3 The states of a record in a file of their own, with their
