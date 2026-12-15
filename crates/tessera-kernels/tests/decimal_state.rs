@@ -231,8 +231,8 @@ fn merged_partial_states_add_exactly_or_go_to_the_rest() {
     });
 }
 
-/// A decimal of the state's scale is added to its words without decoding
-/// them: the words come out as the decoded state's would, taken or not.
+/// A decimal of the state's scale, or a sum of some, is added to its words
+/// in place: the words come out as the decoded state's would, taken or not.
 #[test]
 fn a_state_takes_a_decimal_in_its_words_as_decoded() {
     property(
@@ -252,6 +252,11 @@ fn a_state_takes_a_decimal_in_its_words_as_decoded() {
                 let taken = SumState::add_to(&mut words, term);
                 ensure!(taken == decoded.add(term), "{state:?} + {term:?}");
                 ensure!(words == decoded.to_words(), "{state:?} + {term:?}");
+                let mut words = state.to_words();
+                let mut decoded = state;
+                let taken = SumState::add_many_to(&mut words, value.into(), scale, 3);
+                ensure!(taken == decoded.sum.add_many(value.into(), scale, 3));
+                ensure!(words == decoded.to_words(), "{state:?} + 3 in {value}");
             }
             Ok(())
         },
