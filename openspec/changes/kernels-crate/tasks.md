@@ -68,7 +68,7 @@ the commit before, with the functions that changed named in the commit.
       and shows as new gets a test or an exclusion with its reason, as
       the four `|` of disjoint bits in `numeric::write`. Check: `cargo
       mutants --in-diff` over the diff against `main`, none missed
-- [ ] 2.9 Open the pull request, with the review of entry points that
+- [x] 2.9 Open the pull request, with the review of entry points that
       the contract of `bounded-calls` asks for code they call. Check:
       every item of its description points to a test, a command or a run
 

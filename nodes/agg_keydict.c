@@ -210,7 +210,8 @@ distinct_reserve(DistinctSet *set, int nrows)
 		return;
 	set->refs = MemoryContextAlloc(set->context, sizeof(Datum) * nrows);
 	set->ref_nulls = MemoryContextAllocZero(set->context, sizeof(bool) * nrows);
-	set->hashes = MemoryContextAlloc(set->context, sizeof(uint32) * nrows);
+	/* Zeroed: the kernels take the hashes of every row as initialized. */
+	set->hashes = MemoryContextAllocZero(set->context, sizeof(uint32) * nrows);
 	set->offsets = MemoryContextAlloc(set->context, sizeof(uint32) * nrows);
 	set->pending_bits = MemoryContextAlloc(set->context, sizeof(uint64) * nwords);
 	set->inserted_bits = MemoryContextAlloc(set->context, sizeof(uint64) * nwords);

@@ -186,7 +186,19 @@ say them, and no check is added to a loop.
 - A sum of int4 holds for at most 2^31 rows, and the lengths and places
   of a string are numbers of 32 bits.
 - The slot of a NULL row in an output holds no value to read: the
-  kernels of whole words leave some of them unwritten.
+  kernels of whole words leave some of them unwritten. `kernels.h`
+  promised an initialized placeholder there; it says now that a buffer a
+  kernel reads next is zeroed when it is allocated, as Tessera's are.
+  Not chosen: a zero written by the kernel, which the counts refused. On
+  an Apple M5 Pro, over 1024 rows, a word of zeros ahead of the lanes
+  done one by one (int8's `*`, `/` and `%`, int4's `/` and `%`) cost
+  nothing without NULLs, but took a column of NULLs alone from 0.25 to
+  0.5 cycles a row, and one half of NULLs with a tenth of its rows
+  selected from 0.4 to 0.6; writing the NULL rows alone cost such a
+  column of NULLs six times its cycles.
+- The hashes a call takes are initialized, to any contents, as the Rust
+  slice made of them asks; `kernels.h` asked nothing. Three buffers of
+  the nodes are zeroed when they are allocated, as the others were.
 - `Terms::fold_decimals` hands over its rows in their order, as
   Tessera's sources do: the last of equal decimals rests on it.
 - An extreme may ask `Terms` for a row twice, so a source gives the same

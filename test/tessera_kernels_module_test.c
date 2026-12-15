@@ -760,7 +760,7 @@ tessera_test_kernels_module_table(PG_FUNCTION_ARGS)
 	TessDatumColumn probe_column;
 	TessDatumColumn group_column;
 	TessTableKey key = {.kind = TESS_TABLE_KEY_INT8, .column = &build_column};
-	uint32		hashes[TABLE_ROWS];
+	uint32		hashes[TABLE_ROWS] = {0};
 	uint32		offsets[TABLE_ROWS];
 	uint32		matches[TABLE_ROWS];
 	uint64		payload[TABLE_ROWS];

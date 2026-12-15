@@ -143,10 +143,12 @@ extern TessStatusCode tess_int4_max(const TessDatumColumn *column,
 /*
  * Arithmetic into a dense int4 result: for every word with selected rows,
  * non_nulls gets the selected rows whose operands are non-NULL and values
- * gets their results (a NULL row an initialized placeholder); words without
- * selected rows get a cleared non_nulls word; rows outside the selection
- * are unspecified and may stay uninitialized, so values needs no
- * initialization. Overflow fails with TESS_ERROR_INTEGER_OUT_OF_RANGE and a
+ * gets their results; words without selected rows get a cleared non_nulls
+ * word. The slots of the other rows, NULL or outside the selection, are
+ * unspecified and may keep what they held, so the call needs no
+ * initialization of values. A kernel that reads values next as a column
+ * does: it loads the slot of a NULL row too, so zero the buffer when it is
+ * allocated. Overflow fails with TESS_ERROR_INTEGER_OUT_OF_RANGE and a
  * zero divisor with TESS_ERROR_DIVISION_BY_ZERO; a NULL operand never fails.
  * After a failure values and non_nulls are unspecified.
  */
@@ -223,7 +225,8 @@ extern TessStatusCode tess_int2_arith_columns(TessArithOp op,
  * Hash the first key of the selected rows: hashes[row] receives
  * murmurhash32 of the row's int4 value (32 bits, as pg_batch) and valid
  * receives the selection narrowed by the NULL policy. hashes has the
- * batch's row count and any contents; rows outside valid are unspecified.
+ * batch's row count and is initialized, to any contents: zero it when it
+ * is allocated, not for each batch. Rows outside valid are unspecified.
  */
 extern TessStatusCode tess_int4_hash(const TessDatumColumn *column,
 									 const TessRowMask *prepared,
