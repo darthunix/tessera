@@ -106,6 +106,9 @@ struct ClusterArgs {
     /// foreign table; ao-column on Greengage, which has no wrapper].
     #[arg(long, value_enum)]
     storage: Option<Storage>,
+    /// Partition the database's own table by day of EventDate.
+    #[arg(long)]
+    partitioned: bool,
     /// shared_buffers of the server.
     #[arg(long, default_value = "2GB", value_name = "SIZE")]
     shared_buffers: String,
@@ -216,6 +219,8 @@ struct Up {
     /// The storage of the database's own table; none for the foreign
     /// table.
     storage: Option<Storage>,
+    /// Whether the database's own table is partitioned by day.
+    partitioned: bool,
     rows: i64,
     duckdb: Option<String>,
 }
@@ -230,6 +235,9 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
     }
     if let Some(storage) = args.storage.filter(|&storage| storage != Storage::Heap) {
         bail!("--storage {} needs Greengage", storage.name());
+    }
+    if args.partitioned && args.storage.is_none() {
+        bail!("--partitioned partitions the database's own table: it needs --storage");
     }
     let pg = Pg::discover()?;
     if pmu && !cluster::pmu_installed(&pg) {
@@ -286,6 +294,7 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
                 &root(),
                 &files,
                 storage,
+                args.partitioned,
                 false,
                 deadline.is_some(),
             )?,
@@ -313,6 +322,7 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
         was_running,
         files,
         storage: args.storage,
+        partitioned: args.partitioned,
         rows,
         duckdb: version,
     })
@@ -354,6 +364,9 @@ fn attach(args: &ClusterArgs, port: u16, deadline: Option<Instant>, pmu: bool) -
         }
         storage => storage,
     };
+    if args.partitioned && storage.is_none() {
+        bail!("--partitioned partitions the database's own table: it needs --storage");
+    }
     cluster.start()?;
     println!(
         "server: {} on port {}{}",
@@ -371,6 +384,7 @@ fn attach(args: &ClusterArgs, port: u16, deadline: Option<Instant>, pmu: bool) -
             &root(),
             &files,
             storage,
+            args.partitioned,
             cluster.greengage,
             deadline.is_some(),
         )?,
@@ -391,6 +405,7 @@ fn attach(args: &ClusterArgs, port: u16, deadline: Option<Instant>, pmu: bool) -
         was_running: true,
         files,
         storage,
+        partitioned: args.partitioned,
         rows,
         duckdb,
     })
@@ -460,6 +475,7 @@ fn open_run(
         counters,
         duckdb_threads: Some(queries.duckdb_threads.unwrap_or(queries.workers + 1)),
         storage: up.storage.map(|storage| storage.name().to_string()),
+        partitioned: up.partitioned,
         greengage: up.cluster.greengage,
         segments: up.cluster.segments,
         statement_mem: settings.statement_mem.unwrap_or_default(),

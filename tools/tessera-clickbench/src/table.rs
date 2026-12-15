@@ -105,23 +105,42 @@ pub fn columns(create: &str) -> Result<Vec<Column>> {
     Ok(columns)
 }
 
-/// The statement that makes the table, spread over Greengage's segments
-/// at random, as no query of ClickBench joins it.
-pub fn create(columns: &[Column], storage: Storage, greengage: bool) -> String {
+/// The statements that make the table, spread over Greengage's segments
+/// at random, as no query of ClickBench joins it; `partitioned`, by range
+/// of `eventdate`, a partition a day of July 2013, the month every row of
+/// ClickBench falls in (a row of another day fails the load).
+pub fn create(columns: &[Column], storage: Storage, greengage: bool, partitioned: bool) -> String {
     let list = columns
         .iter()
         .map(|column| format!("    {} {}", column.name, column.sql_type))
         .collect::<Vec<_>>()
         .join(",\n");
-    format!(
-        "CREATE TABLE tbl.hits (\n{list}\n) USING {}{}",
-        storage.method(),
-        if greengage {
-            " DISTRIBUTED RANDOMLY"
+    let spread = if greengage {
+        " DISTRIBUTED RANDOMLY"
+    } else {
+        ""
+    };
+    if !partitioned {
+        return format!(
+            "CREATE TABLE tbl.hits (\n{list}\n) USING {}{spread}",
+            storage.method()
+        );
+    }
+    let mut sql =
+        format!("CREATE TABLE tbl.hits (\n{list}\n){spread} PARTITION BY RANGE (eventdate)");
+    for day in 1..=31 {
+        let next = if day == 31 {
+            "2013-08-01".to_string()
         } else {
-            ""
-        }
-    )
+            format!("2013-07-{:02}", day + 1)
+        };
+        sql += &format!(
+            ";\nCREATE TABLE tbl.hits_2013_07_{day:02} PARTITION OF tbl.hits \
+             FOR VALUES FROM ('2013-07-{day:02}') TO ('{next}') USING {}",
+            storage.method()
+        );
+    }
+    sql
 }
 
 /// Copies the rows of `files` into the table, a COPY a file, and returns
@@ -390,9 +409,17 @@ mod tests {
         );
         let date = columns.iter().find(|c| c.name == "eventdate").unwrap();
         assert_eq!(date.unit, Some(Unit::Days));
-        let made = super::create(&columns, Storage::AoColumn, true);
+        let made = super::create(&columns, Storage::AoColumn, true, false);
         assert!(made.starts_with("CREATE TABLE tbl.hits (\n    watchid bigint,\n"));
         assert!(made.ends_with("    clid integer\n) USING ao_column DISTRIBUTED RANDOMLY"));
+        let parted = super::create(&columns, Storage::AoRow, false, true);
+        assert!(parted.contains("    clid integer\n) PARTITION BY RANGE (eventdate);\n"));
+        assert_eq!(parted.matches("PARTITION OF tbl.hits").count(), 31);
+        assert!(parted.contains(
+            "tbl.hits_2013_07_01 PARTITION OF tbl.hits \
+             FOR VALUES FROM ('2013-07-01') TO ('2013-07-02') USING ao_row;"
+        ));
+        assert!(parted.ends_with("FROM ('2013-07-31') TO ('2013-08-01') USING ao_row"));
     }
 
     #[test]

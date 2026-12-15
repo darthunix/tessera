@@ -335,6 +335,7 @@ pub fn local_table(
     root: &Path,
     files: &[PathBuf],
     storage: crate::table::Storage,
+    partitioned: bool,
     greengage: bool,
     forbid_load: bool,
 ) -> Result<Option<Made>> {
@@ -342,8 +343,9 @@ pub fn local_table(
     let create = std::fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let mut stamp = format!(
-        "{create}\n{}\nloader {}\n",
+        "{create}\n{}{}\nloader {}\n",
         storage.name(),
+        if partitioned { " partitioned" } else { "" },
         crate::table::VERSION
     );
     stamp_files(&mut stamp, files)?;
@@ -359,17 +361,28 @@ pub fn local_table(
     }
     ensure!(
         !forbid_load,
-        "tbl.hits does not hold these files in {}: load it with setup or check first",
-        storage.name()
+        "tbl.hits does not hold these files in {}{}: load it with setup or check first",
+        storage.name(),
+        if partitioned { ", partitioned" } else { "" }
     );
     let start = Instant::now();
     let columns = crate::table::columns(&create)?;
     client.batch_execute("DROP SCHEMA IF EXISTS tbl CASCADE; CREATE SCHEMA tbl")?;
-    client.batch_execute(&crate::table::create(&columns, storage, greengage))?;
+    client.batch_execute(&crate::table::create(
+        &columns,
+        storage,
+        greengage,
+        partitioned,
+    ))?;
     println!(
-        "loading {} files into tbl.hits, {}",
+        "loading {} files into tbl.hits, {}{}",
         files.len(),
-        storage.name()
+        storage.name(),
+        if partitioned {
+            ", partitioned by day"
+        } else {
+            ""
+        }
     );
     crate::table::load(client, &columns, files)?;
     client.batch_execute("ANALYZE tbl.hits")?;
@@ -401,15 +414,19 @@ fn stamp_files(stamp: &mut String, files: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-/// The rows of the table, `fdw.hits` or `tbl.hits`, and the version of
-/// pg_duckdb, for the run's record.
+/// The rows of the table, `fdw.hits` or `tbl.hits`, those of its
+/// partitions where it has them, and the version of pg_duckdb, for the
+/// run's record.
 pub fn describe(client: &mut postgres::Client, table: &str) -> Result<(i64, Option<String>)> {
-    let rows: f32 = client
-        .query_one(
-            "SELECT reltuples FROM pg_class WHERE oid = $1::text::regclass",
-            &[&table],
-        )?
-        .get(0);
+    // A partition never analyzed counts -1 on PostgreSQL 14 and later.
+    let counted = client.query_one(
+        "SELECT sum(reltuples)::float8, min(reltuples)::float8 FROM pg_class
+          WHERE relkind <> 'p' AND (oid = $1::text::regclass
+             OR oid IN (SELECT inhrelid FROM pg_inherits WHERE inhparent = $1::text::regclass))",
+        &[&table],
+    )?;
+    let least: f64 = counted.get(1);
+    let rows: f64 = if least < 0.0 { least } else { counted.get(0) };
     let duckdb: Option<String> = client
         .query_opt(
             "SELECT extversion FROM pg_extension WHERE extname = 'pg_duckdb'",

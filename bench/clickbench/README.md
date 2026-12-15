@@ -109,13 +109,16 @@ cluster of the tool's own.
 `--storage heap|ao-row|ao-column` has Tessera on and off read the
 database's own table `tbl.hits` instead of the foreign table: the
 columns of `create.sql`, each value as the foreign table gives it, the
-times and dates converted by the option `unit`. The tool reads the
-files itself and copies their rows in, a `COPY` a file, then analyzes
-the table; a comment on it names the files, their sizes and times, the
+times and dates converted by the option `unit`. The tool reads the files
+itself and copies their rows in, a `COPY` a file, then analyzes the
+table; a comment on it names the files, their sizes and times, the
 storage, `create.sql` and the loader's version, and any change of them
 loads it anew. A run under its deadline does not load: `setup` or
-`check` does. The mode `duckdb`, which reads the files, is left out, and
-on a server attached to only the extension `tessera` is made.
+`check` does. `--partitioned` makes that table partitioned by range of
+`eventdate`, a partition a day of July 2013, which every row of
+ClickBench falls in; the comment names it too. The mode `duckdb`, which
+reads the files, is left out, and on a server attached to only the
+extension `tessera` is made.
 
 On a coordinator of Greengage, which the tool knows by its `version()`,
 the table is `tbl.hits`, append-optimized by column unless `--storage`
