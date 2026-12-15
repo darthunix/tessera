@@ -221,7 +221,8 @@ reserve_rows(TessAggState *state, int nrows)
 
 	if (state->capacity >= nrows)
 		return;
-	state->hashes = MemoryContextAlloc(state->table_context, sizeof(uint32) * nrows);
+	/* Zeroed: the kernels take the hashes of every row as initialized. */
+	state->hashes = MemoryContextAllocZero(state->table_context, sizeof(uint32) * nrows);
 	/* Zeroed: a DISTINCT set reads the references of every row (agg_distinct_rows). */
 	state->offsets = MemoryContextAllocZero(state->table_context, sizeof(uint32) * nrows);
 	state->payloads = MemoryContextAlloc(state->table_context, sizeof(uint8 *) * nrows);

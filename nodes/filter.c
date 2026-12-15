@@ -209,7 +209,8 @@ apply_key_filter(void *private_data, TessBatch *batch, int rows)
 			pfree(state->valid_bits);
 			pfree(state->passed_bits);
 		}
-		state->hashes = MemoryContextAlloc(context, sizeof(uint32) * capacity);
+		/* Zeroed: the kernels take the hashes of every row as initialized. */
+		state->hashes = MemoryContextAllocZero(context, sizeof(uint32) * capacity);
 		state->valid_bits = MemoryContextAlloc(context, sizeof(uint64) *
 											   tess_row_mask_word_count(capacity));
 		state->passed_bits = MemoryContextAlloc(context, sizeof(uint64) *

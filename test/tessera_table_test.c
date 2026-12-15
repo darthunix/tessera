@@ -107,6 +107,7 @@ prepare(Batch *batch, TessNullKeys nulls, int shift, bool grouped)
 
 	memset(batch->all, 0, sizeof(batch->all));
 	memset(batch->valid, 0, sizeof(batch->valid));
+	memset(batch->hashes, 0, sizeof(batch->hashes));
 	for (row = 0; row < NROWS; row++)
 	{
 		int32		value = grouped ? row % 10 : (row * 7919) % 50 - 25 + shift;

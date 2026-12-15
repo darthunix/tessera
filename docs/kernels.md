@@ -177,13 +177,15 @@ inside a kernel.
   right_prepared, rows, values, non_nulls, status)`: `+`, `-`, `*`, `/`
   and `%` with PostgreSQL's semantics into a dense int4 result. For every
   word with selected rows, `non_nulls` receives the selected rows whose
-  operands are non-NULL and `values` their results; other rows of `values`
-  are unspecified and need no initialization, and words without selected
-  rows get a cleared `non_nulls` word. Overflow reports `22003`, a zero
-  divisor `22012`; `MIN / -1` is out of range and `x % -1` is 0. A row with
-  a NULL operand never fails, whatever the other operand holds
-  (`2147483647 + NULL` is NULL): the row path computes it from the pair
-  (0, 1), the whole-word path masks its lanes out of the checks.
+  operands are non-NULL and `values` their results; other rows of `values`,
+  the NULL ones too, are unspecified and may keep what they held, and words
+  without selected rows get a cleared `non_nulls` word. A kernel that reads
+  `values` next loads the slots of NULL rows too, so its buffer is zeroed
+  when it is allocated. Overflow reports `22003`, a zero divisor `22012`;
+  `MIN / -1` is out of range and `x % -1` is 0. A row with a NULL operand
+  never fails, whatever the other operand holds (`2147483647 + NULL` is
+  NULL): the row path computes it from the pair (0, 1), the whole-word path
+  masks its lanes out of the checks.
 - `tess_int2_arith_scalar`, `tess_int2_arith_scalar_left` and
   `tess_int2_arith_columns`, with the arguments of the int4 ones: the
   smallint arithmetic, over int4 lanes that hold smallints, into a dense
@@ -201,8 +203,8 @@ inside a kernel.
   sets `valid`; each next key takes `valid` as its selection and narrows
   it, never reading a rejected row. `TESS_NULL_KEYS_REJECT` drops a row
   with a NULL key (joins); `TESS_NULL_KEYS_GROUP` hashes NULL as one fixed
-  key (grouping). `hashes` has the batch's row count and any contents;
-  rows outside `valid` are unspecified.
+  key (grouping). `hashes` has the batch's row count and is initialized, to
+  any contents; rows outside `valid` are unspecified.
 
 The int8 family reads a column whose Datums hold an int8, the whole word
 as `DatumGetInt64`, with int64 scalars, values and results; an int8 is its
