@@ -48,6 +48,9 @@ pub struct Meta {
     /// foreign table.
     #[serde(default)]
     pub storage: Option<String>,
+    /// Whether that table was partitioned by day.
+    #[serde(default)]
+    pub partitioned: bool,
     /// Whether the server was Greengage's, its primary segments and the
     /// statement_mem of its queries.
     #[serde(default)]
@@ -76,6 +79,9 @@ impl Meta {
         }
         if let Some(storage) = &self.storage {
             table += &format!(" {storage}");
+        }
+        if self.partitioned {
+            table += " partitioned";
         }
         if !self.gporca.is_empty() {
             table += &format!(" GPORCA in {}", self.gporca.join(","));
@@ -342,7 +348,7 @@ pub fn merged(runs: Vec<Run>) -> Vec<Run> {
                 meta.files.clone(),
                 meta.rows,
                 meta.counters,
-                meta.storage.clone(),
+                (meta.storage.clone(), meta.partitioned),
                 meta.greengage,
                 meta.segments,
                 meta.statement_mem.clone(),
@@ -512,6 +518,7 @@ mod tests {
                 counters: false,
                 duckdb_threads: None,
                 storage: None,
+                partitioned: false,
                 greengage: false,
                 segments: 0,
                 statement_mem: String::new(),
