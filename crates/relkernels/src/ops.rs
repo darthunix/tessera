@@ -25,7 +25,7 @@ pub enum CompareOp {
     Ge,
 }
 
-/// A binary integer operation.
+/// A binary integer operation, by PostgreSQL's rules.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArithOp {
     /// `+`

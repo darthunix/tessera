@@ -1,17 +1,28 @@
-//! Kernels for a relational engine: functions over a batch of rows kept by
-//! columns.
+// The crate's page is its README.
+#![doc = include_str!("../README.md")]
+//! # The parts
 //!
-//! [`ColumnReader`] is how a kernel reads a column, whose storage stays the
-//! caller's; its value type is chosen by each representation, not a runtime
-//! tag. [`ColumnView`], a slice of values with a mask of those that are not
-//! NULL, implements it for `Copy` values; its own `get` continues returning
-//! a reference. [`WordValues`] validates each selection word before
-//! invoking its reader.
+//! - [`ColumnReader`] is how the kernels of integers, the sets, the count
+//!   and the casts read a column; [`WordValues`] helps to implement it, and
+//!   [`ColumnView`], a slice of values with a mask of those that are not
+//!   NULL, is one ready for use.
+//! - [`int32`] filters, compares, computes, adds up and hashes int4 values,
+//!   and finds the least and the greatest; [`int64`] does the same for
+//!   int8, but for the sum, and [`smallint`] computes with int2 values kept
+//!   as int4. They share the operations and the errors of [`ops`].
+//! - [`count::count`] counts the rows that are not NULL, of any type,
+//!   [`cast`] turns int4 into int8 and back, and [`set`] answers
+//!   `x IN (…)` for integer constants.
+//! - [`decimal`] computes with decimals of at most 18 digits, each an `i64`
+//!   at its scale, and [`text`] with strings as bytes.
+//! - [`source`] runs a function of one row, the caller's own, over a batch.
+//!
+//! # Rows and masks
 //!
 //! Row selection and value nullness are independent: a selected row may be
 //! null. Separate masks use the same [`RowMaskView`] type and physical row
 //! indices, not positions in a packed selection. Constructors, row lookup,
-//! and intersection return [`anyhow::Result`] for invalid input, not a panic.
+//! and intersection return an error for invalid input, not a panic.
 //! [`RowMask::remove`] silently ignores absent and out-of-bounds rows.
 //!
 //! ```
@@ -32,51 +43,32 @@
 //! # Ok::<(), anyhow::Error>(())
 //! ```
 //!
-//! [`int32::filter`] implements scalar comparisons, [`int32::sum`],
-//! [`int32::min`] and [`int32::max`] the aggregates,
-//! [`int32::arith_scalar`] and its siblings the arithmetic, and
-//! [`int32::hash`] and [`int32::hash_next`] the key hashes of joins and
-//! grouping, all through [`ColumnReader`], independently of physical
-//! storage; [`int64`] mirrors the family for int8, kernel by kernel, with
-//! the vocabulary of [`ops`] shared, and [`smallint`] is the arithmetic of
-//! int2 over int4's. [`count::count`] counts non-NULL rows of any type,
-//! [`cast::int4_to_int8`] widens int4 values into an int8 column, and
-//! [`set`] answers `x IN (…)` of integer constants.
-//! [`decimal`] computes exactly with decimals of at most 18 digits, each an
-//! `i64` at its display scale, a batch at a time over a caller's source of
-//! rows, leaving to the caller every row it does not take. [`text`]
-//! compares strings, matches LIKE patterns of literals and `%`, and counts
-//! and cuts characters over their bytes. [`source`] runs a caller's
-//! function of one row over a batch.
+//! # After an error
 //!
-//! Column storage stays owned by the caller; kernels neither copy columns
-//! nor retain their borrows after returning. Successful operations do not
-//! allocate; constructing an error may. Fields are private so validation
-//! cannot be bypassed. Mutating a row mask requires exclusive access.
-//! Concurrent calls must use disjoint mutable masks and respect the chosen
-//! reader's sharing guarantees. Errors do not roll back previously
-//! completed words; callers must discard a partial selection after failure.
+//! A call that is refused for its masks or arrays of other row counts
+//! changes nothing. Any other error leaves the words already done as they
+//! are: the caller discards the results, a narrowed selection among them.
 //!
-//! Full prepared words of representations that expose their storage
-//! ([`WordBlock`]) are compared, aggregated, computed, hashed and looked up
-//! in sets of constants with vector code, division by a scalar included:
-//! NEON on AArch64, and AVX2 on x86-64 where the processor has it.
-//! Everything else takes the row paths. `unsafe` is denied crate-wide and
-//! allowed only in `simd`, for vector loads and intrinsics.
+//! # Unsafe code
 //!
-//! Code shape. `#[inline(always)]` and `#[inline(never)]` on a hot path
-//! record a decision checked in the disassembly of the bench binaries or by
-//! their PMU counters (`crates/tessera-capi/benches/README.md`): the comment
-//! of the function or of its group gives the reason, and the attribute goes
-//! only after the same check. Most such decisions concern the code LLVM
-//! makes and hold on any target; a few were taken by timing. The bound of
-//! whole words, `BULK_MIN_ROWS`, the bounds of the sets,
-//! [`set::SetValue::WORD_KEYS`], the step of their search by halving, and
-//! in `tessera-capi` the counted loop of a full word and the branch-free
-//! read of a NULL slot were timed on an Apple M5 Pro and on an Intel Core i5
-//! with AVX2.
+//! Unsafe code lies in the private module `simd` alone, the vector code.
+//! Calls from several threads need masks and arrays of their own to write
+//! to, as Rust's borrows ask.
 
 #![deny(unsafe_code)]
+#![deny(missing_docs)]
+
+// Code shape. `#[inline(always)]` and `#[inline(never)]` on a hot path
+// record a decision checked in the disassembly of the bench binaries or by
+// their PMU counters (crates/tessera-capi/benches/README.md): the comment
+// of the function or of its group gives the reason, and the attribute goes
+// only after the same check. Most such decisions concern the code LLVM
+// makes and hold on any target; a few were taken by timing. The bound of
+// whole words, `BULK_MIN_ROWS`, the bounds of the sets,
+// `set::SetValue::WORD_KEYS`, the step of their search by halving, and
+// in `tessera-capi` the counted loop of a full word and the branch-free
+// read of a NULL slot were timed on an Apple M5 Pro and on an Intel Core i5
+// with AVX2.
 
 /// Selected rows in the first multi-row word from which whole-word kernels
 /// pay for the call, for every width: on an M5 Pro an int4 word costs 19

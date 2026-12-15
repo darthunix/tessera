@@ -1,0 +1,320 @@
+pub mod relkernels
+pub use relkernels::RowMask
+pub use relkernels::RowMaskView
+pub use relkernels::ones
+pub mod relkernels::cast
+pub fn relkernels::cast::int4_to_int8<C: relkernels::ColumnReader<Value = i32>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i64>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::cast::int8_to_int4<C: relkernels::ColumnReader<Value = i64>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub mod relkernels::count
+pub fn relkernels::count::count<C: relkernels::ColumnReader>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>) -> anyhow::Result<usize>
+pub mod relkernels::decimal
+pub enum relkernels::decimal::Arg
+pub relkernels::decimal::Arg::Decimal(relkernels::decimal::Decimal)
+pub relkernels::decimal::Arg::Null
+pub relkernels::decimal::Arg::Other
+pub enum relkernels::decimal::CompareOp
+pub relkernels::decimal::CompareOp::Eq
+pub relkernels::decimal::CompareOp::Ge
+pub relkernels::decimal::CompareOp::Gt
+pub relkernels::decimal::CompareOp::Le
+pub relkernels::decimal::CompareOp::Lt
+pub relkernels::decimal::CompareOp::Ne
+pub enum relkernels::decimal::Op
+pub relkernels::decimal::Op::Abs
+pub relkernels::decimal::Op::Add
+pub relkernels::decimal::Op::Mul
+pub relkernels::decimal::Op::Negate
+pub relkernels::decimal::Op::Sub
+impl relkernels::decimal::Op
+pub const fn relkernels::decimal::Op::binary(self) -> bool
+pub enum relkernels::decimal::Scales<'a>
+pub relkernels::decimal::Scales::ByRow(&'a mut [core::mem::maybe_uninit::MaybeUninit<u8>])
+pub relkernels::decimal::Scales::Uniform(&'a mut core::option::Option<u32>)
+pub enum relkernels::decimal::Special
+pub relkernels::decimal::Special::NaN
+pub relkernels::decimal::Special::NegativeInfinity
+pub relkernels::decimal::Special::PositiveInfinity
+pub enum relkernels::decimal::Term
+pub relkernels::decimal::Term::Decimal(relkernels::decimal::Decimal)
+pub relkernels::decimal::Term::Integer(i64)
+pub relkernels::decimal::Term::Null
+pub relkernels::decimal::Term::Other
+pub relkernels::decimal::Term::Special(relkernels::decimal::Special)
+pub struct relkernels::decimal::Decimal
+impl relkernels::decimal::Decimal
+pub const fn relkernels::decimal::Decimal::abs(self) -> Self
+pub fn relkernels::decimal::Decimal::checked_add(self, other: Self) -> core::option::Option<Self>
+pub fn relkernels::decimal::Decimal::checked_mul(self, other: Self) -> core::option::Option<Self>
+pub fn relkernels::decimal::Decimal::checked_sub(self, other: Self) -> core::option::Option<Self>
+pub fn relkernels::decimal::Decimal::compare(self, other: Self) -> core::cmp::Ordering
+pub const fn relkernels::decimal::Decimal::negate(self) -> Self
+pub const fn relkernels::decimal::Decimal::new(value: i64, scale: u32) -> core::option::Option<Self>
+pub fn relkernels::decimal::Decimal::round(self) -> i64
+pub const fn relkernels::decimal::Decimal::scale(self) -> u32
+pub const fn relkernels::decimal::Decimal::trusted(value: i64, scale: u32) -> Self
+pub const fn relkernels::decimal::Decimal::value(self) -> i64
+pub struct relkernels::decimal::DecimalWord
+pub relkernels::decimal::DecimalWord::rows: u64
+pub relkernels::decimal::DecimalWord::scale: u32
+pub struct relkernels::decimal::Results<'a>
+pub relkernels::decimal::Results::decimals: relhash::row_mask::RowMask<'a>
+pub relkernels::decimal::Results::non_nulls: relhash::row_mask::RowMask<'a>
+pub relkernels::decimal::Results::rest: relhash::row_mask::RowMask<'a>
+pub relkernels::decimal::Results::scales: &'a mut [core::mem::maybe_uninit::MaybeUninit<u8>]
+pub relkernels::decimal::Results::values: &'a mut [core::mem::maybe_uninit::MaybeUninit<i64>]
+pub struct relkernels::decimal::Sum
+pub relkernels::decimal::Sum::count: u64
+pub relkernels::decimal::Sum::scale: u32
+pub relkernels::decimal::Sum::value: i128
+impl relkernels::decimal::Sum
+pub fn relkernels::decimal::Sum::add(&mut self, decimal: relkernels::decimal::Decimal) -> bool
+pub fn relkernels::decimal::Sum::add_many(&mut self, value: i128, scale: u32, count: u64) -> bool
+pub const relkernels::decimal::DIGITS: u32
+pub const relkernels::decimal::MAX_READ_SCALE: u32
+pub const relkernels::decimal::MAX_SCALE: u32
+pub const relkernels::decimal::POWERS: [i64; 19]
+pub const relkernels::decimal::SUM_BOUND: i128
+pub const relkernels::decimal::SUM_COUNT_MOST: u64
+pub trait relkernels::decimal::Source
+pub fn relkernels::decimal::Source::get(&self, row: usize) -> relkernels::decimal::Arg
+pub trait relkernels::decimal::Terms
+pub fn relkernels::decimal::Terms::fold_decimals(&self, index: usize, rows: u64, add: impl core::ops::function::FnMut(usize, i64)) -> core::option::Option<relkernels::decimal::DecimalWord> where Self: core::marker::Sized
+pub fn relkernels::decimal::Terms::term(&self, row: usize) -> relkernels::decimal::Term
+pub const fn relkernels::decimal::below_bound(value: i128) -> bool
+pub fn relkernels::decimal::compute(op: relkernels::decimal::Op, left: &impl relkernels::decimal::Source, right: &impl relkernels::decimal::Source, rows: relhash::row_mask::RowMaskView<'_>, scale: core::option::Option<u32>, results: &mut relkernels::decimal::Results<'_>) -> anyhow::Result<()>
+pub fn relkernels::decimal::extreme(terms: &impl relkernels::decimal::Terms, rows: relhash::row_mask::RowMaskView<'_>, max: bool, state: core::option::Option<relkernels::decimal::Decimal>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<core::option::Option<(usize, relkernels::decimal::Decimal)>>
+pub fn relkernels::decimal::filter(op: relkernels::ops::CompareOp, left: &impl relkernels::decimal::Source, right: &impl relkernels::decimal::Source, rows: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::decimal::read(source: &impl relkernels::decimal::Source, rows: relhash::row_mask::RowMaskView<'_>, scales: relkernels::decimal::Scales<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i64>], decimals: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::decimal::sum(source: &impl relkernels::decimal::Source, rows: relhash::row_mask::RowMaskView<'_>, total: &mut relkernels::decimal::Sum, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::decimal::sum_terms(terms: &impl relkernels::decimal::Terms, rows: relhash::row_mask::RowMaskView<'_>, total: &mut relkernels::decimal::Sum, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::decimal::to_int4(source: &impl relkernels::decimal::Source, rows: relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::decimal::to_int8(source: &impl relkernels::decimal::Source, rows: relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i64>], non_nulls: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub mod relkernels::int32
+pub enum relkernels::int32::ArithOp
+pub relkernels::int32::ArithOp::Add
+pub relkernels::int32::ArithOp::Div
+pub relkernels::int32::ArithOp::Mod
+pub relkernels::int32::ArithOp::Mul
+pub relkernels::int32::ArithOp::Sub
+pub enum relkernels::int32::ArithmeticError
+pub relkernels::int32::ArithmeticError::BigintOutOfRange
+pub relkernels::int32::ArithmeticError::DivisionByZero
+pub relkernels::int32::ArithmeticError::IntegerOutOfRange
+pub relkernels::int32::ArithmeticError::SmallintOutOfRange
+impl core::error::Error for relkernels::ops::ArithmeticError
+impl core::fmt::Display for relkernels::ops::ArithmeticError
+pub fn relkernels::ops::ArithmeticError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum relkernels::int32::CompareOp
+pub relkernels::int32::CompareOp::Eq
+pub relkernels::int32::CompareOp::Ge
+pub relkernels::int32::CompareOp::Gt
+pub relkernels::int32::CompareOp::Le
+pub relkernels::int32::CompareOp::Lt
+pub relkernels::int32::CompareOp::Ne
+pub enum relkernels::int32::NullKeys
+pub relkernels::int32::NullKeys::Group
+pub relkernels::int32::NullKeys::Reject
+pub fn relkernels::int32::arith_columns<L, R>(op: relkernels::ops::ArithOp, left: &L, right: &R, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()> where L: relkernels::ColumnReader<Value = i32>, R: relkernels::ColumnReader<Value = i32>
+pub fn relkernels::int32::arith_scalar<C: relkernels::ColumnReader<Value = i32>>(op: relkernels::ops::ArithOp, column: &C, scalar: i32, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int32::arith_scalar_left<C: relkernels::ColumnReader<Value = i32>>(op: relkernels::ops::ArithOp, scalar: i32, column: &C, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int32::compare_columns<L, R>(left: &L, right: &R, rows: &mut relhash::row_mask::RowMask<'_>, op: relkernels::ops::CompareOp) -> anyhow::Result<()> where L: relkernels::ColumnReader<Value = i32>, R: relkernels::ColumnReader<Value = i32>
+pub fn relkernels::int32::filter<C: relkernels::ColumnReader<Value = i32>>(column: &C, rows: &mut relhash::row_mask::RowMask<'_>, op: relkernels::ops::CompareOp, scalar: i32) -> anyhow::Result<()>
+pub fn relkernels::int32::hash<C: relkernels::ColumnReader<Value = i32>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>, nulls: relkernels::int32::NullKeys, hashes: &mut [u32], valid: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int32::hash_combine(a: u32, b: u32) -> u32
+pub fn relkernels::int32::hash_next<C: relkernels::ColumnReader<Value = i32>>(column: &C, nulls: relkernels::int32::NullKeys, hashes: &mut [u32], valid: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int32::max<C: relkernels::ColumnReader<Value = i32>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>) -> anyhow::Result<core::option::Option<i32>>
+pub fn relkernels::int32::min<C: relkernels::ColumnReader<Value = i32>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>) -> anyhow::Result<core::option::Option<i32>>
+pub fn relkernels::int32::murmurhash32(h: u32) -> u32
+pub fn relkernels::int32::sum<C: relkernels::ColumnReader<Value = i32>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>) -> anyhow::Result<core::option::Option<i64>>
+pub mod relkernels::int64
+pub enum relkernels::int64::ArithOp
+pub relkernels::int64::ArithOp::Add
+pub relkernels::int64::ArithOp::Div
+pub relkernels::int64::ArithOp::Mod
+pub relkernels::int64::ArithOp::Mul
+pub relkernels::int64::ArithOp::Sub
+pub enum relkernels::int64::ArithmeticError
+pub relkernels::int64::ArithmeticError::BigintOutOfRange
+pub relkernels::int64::ArithmeticError::DivisionByZero
+pub relkernels::int64::ArithmeticError::IntegerOutOfRange
+pub relkernels::int64::ArithmeticError::SmallintOutOfRange
+impl core::error::Error for relkernels::ops::ArithmeticError
+impl core::fmt::Display for relkernels::ops::ArithmeticError
+pub fn relkernels::ops::ArithmeticError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum relkernels::int64::CompareOp
+pub relkernels::int64::CompareOp::Eq
+pub relkernels::int64::CompareOp::Ge
+pub relkernels::int64::CompareOp::Gt
+pub relkernels::int64::CompareOp::Le
+pub relkernels::int64::CompareOp::Lt
+pub relkernels::int64::CompareOp::Ne
+pub enum relkernels::int64::NullKeys
+pub relkernels::int64::NullKeys::Group
+pub relkernels::int64::NullKeys::Reject
+pub fn relkernels::int64::arith_columns<L, R>(op: relkernels::ops::ArithOp, left: &L, right: &R, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i64>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()> where L: relkernels::ColumnReader<Value = i64>, R: relkernels::ColumnReader<Value = i64>
+pub fn relkernels::int64::arith_scalar<C: relkernels::ColumnReader<Value = i64>>(op: relkernels::ops::ArithOp, column: &C, scalar: i64, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i64>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int64::arith_scalar_left<C: relkernels::ColumnReader<Value = i64>>(op: relkernels::ops::ArithOp, scalar: i64, column: &C, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i64>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int64::compare_columns<L, R>(left: &L, right: &R, rows: &mut relhash::row_mask::RowMask<'_>, op: relkernels::ops::CompareOp) -> anyhow::Result<()> where L: relkernels::ColumnReader<Value = i64>, R: relkernels::ColumnReader<Value = i64>
+pub fn relkernels::int64::filter<C: relkernels::ColumnReader<Value = i64>>(column: &C, rows: &mut relhash::row_mask::RowMask<'_>, op: relkernels::ops::CompareOp, scalar: i64) -> anyhow::Result<()>
+pub fn relkernels::int64::fold(value: i64) -> u32
+pub fn relkernels::int64::hash<C: relkernels::ColumnReader<Value = i64>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>, nulls: relkernels::int32::NullKeys, hashes: &mut [u32], valid: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int64::hash_combine(a: u32, b: u32) -> u32
+pub fn relkernels::int64::hash_next<C: relkernels::ColumnReader<Value = i64>>(column: &C, nulls: relkernels::int32::NullKeys, hashes: &mut [u32], valid: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::int64::max<C: relkernels::ColumnReader<Value = i64>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>) -> anyhow::Result<core::option::Option<i64>>
+pub fn relkernels::int64::min<C: relkernels::ColumnReader<Value = i64>>(column: &C, rows: &relhash::row_mask::RowMaskView<'_>) -> anyhow::Result<core::option::Option<i64>>
+pub fn relkernels::int64::murmurhash32(h: u32) -> u32
+pub mod relkernels::ops
+pub enum relkernels::ops::ArithOp
+pub relkernels::ops::ArithOp::Add
+pub relkernels::ops::ArithOp::Div
+pub relkernels::ops::ArithOp::Mod
+pub relkernels::ops::ArithOp::Mul
+pub relkernels::ops::ArithOp::Sub
+pub enum relkernels::ops::ArithmeticError
+pub relkernels::ops::ArithmeticError::BigintOutOfRange
+pub relkernels::ops::ArithmeticError::DivisionByZero
+pub relkernels::ops::ArithmeticError::IntegerOutOfRange
+pub relkernels::ops::ArithmeticError::SmallintOutOfRange
+impl core::error::Error for relkernels::ops::ArithmeticError
+impl core::fmt::Display for relkernels::ops::ArithmeticError
+pub fn relkernels::ops::ArithmeticError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum relkernels::ops::CompareOp
+pub relkernels::ops::CompareOp::Eq
+pub relkernels::ops::CompareOp::Ge
+pub relkernels::ops::CompareOp::Gt
+pub relkernels::ops::CompareOp::Le
+pub relkernels::ops::CompareOp::Lt
+pub relkernels::ops::CompareOp::Ne
+pub mod relkernels::set
+pub struct relkernels::set::KeySet<'a, T>
+impl<'a, T: relkernels::set::SetValue> relkernels::set::KeySet<'a, T>
+pub fn relkernels::set::KeySet<'a, T>::contains(&self, value: T) -> bool
+pub fn relkernels::set::KeySet<'a, T>::new(keys: &'a [T]) -> Self
+pub trait relkernels::set::SetValue: core::marker::Copy + core::cmp::Ord
+pub const relkernels::set::SetValue::WORD_KEYS: usize
+impl relkernels::set::SetValue for i32
+pub const i32::WORD_KEYS: usize
+impl relkernels::set::SetValue for i64
+pub const i64::WORD_KEYS: usize
+pub fn relkernels::set::in_set<T, C>(set: &relkernels::set::KeySet<'_, T>, column: &C, rows: relhash::row_mask::RowMaskView<'_>, found: &mut relhash::row_mask::RowMask<'_>, present: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()> where T: relkernels::set::SetValue, C: relkernels::ColumnReader<Value = T>
+pub mod relkernels::smallint
+pub enum relkernels::smallint::ArithOp
+pub relkernels::smallint::ArithOp::Add
+pub relkernels::smallint::ArithOp::Div
+pub relkernels::smallint::ArithOp::Mod
+pub relkernels::smallint::ArithOp::Mul
+pub relkernels::smallint::ArithOp::Sub
+pub enum relkernels::smallint::ArithmeticError
+pub relkernels::smallint::ArithmeticError::BigintOutOfRange
+pub relkernels::smallint::ArithmeticError::DivisionByZero
+pub relkernels::smallint::ArithmeticError::IntegerOutOfRange
+pub relkernels::smallint::ArithmeticError::SmallintOutOfRange
+impl core::error::Error for relkernels::ops::ArithmeticError
+impl core::fmt::Display for relkernels::ops::ArithmeticError
+pub fn relkernels::ops::ArithmeticError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub fn relkernels::smallint::arith_columns<L, R>(op: relkernels::ops::ArithOp, left: &L, right: &R, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()> where L: relkernels::ColumnReader<Value = i32>, R: relkernels::ColumnReader<Value = i32>
+pub fn relkernels::smallint::arith_scalar<C: relkernels::ColumnReader<Value = i32>>(op: relkernels::ops::ArithOp, column: &C, scalar: i32, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::smallint::arith_scalar_left<C: relkernels::ColumnReader<Value = i32>>(op: relkernels::ops::ArithOp, scalar: i32, column: &C, rows: &relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub mod relkernels::source
+pub struct relkernels::source::Unary
+impl relkernels::source::Source<()> for relkernels::source::Unary
+pub fn relkernels::source::Unary::get(&self, _row: usize) -> core::option::Option<()>
+pub trait relkernels::source::Source<T>
+pub fn relkernels::source::Source::get(&self, row: usize) -> core::option::Option<T>
+impl relkernels::source::Source<()> for relkernels::source::Unary
+pub fn relkernels::source::Unary::get(&self, _row: usize) -> core::option::Option<()>
+pub fn relkernels::source::map_rows<L: core::marker::Copy, R: core::marker::Copy, T: core::marker::Copy, E>(left: &impl relkernels::source::Source<L>, right: &impl relkernels::source::Source<R>, rows: relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<T>], non_nulls: &mut relhash::row_mask::RowMask<'_>, apply: impl core::ops::function::Fn(L, R) -> anyhow::Result<T, E>) -> anyhow::Result<()> where E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
+pub mod relkernels::text
+pub enum relkernels::text::Chars
+pub relkernels::text::Chars::Bytes
+pub relkernels::text::Chars::Utf8
+pub enum relkernels::text::Length
+pub relkernels::text::Length::BpcharChars
+pub relkernels::text::Length::Chars
+pub relkernels::text::Length::Octets
+pub enum relkernels::text::Piece
+pub relkernels::text::Piece::Btrim
+pub relkernels::text::Piece::Left(i32)
+pub relkernels::text::Piece::Ltrim
+pub relkernels::text::Piece::Right(i32)
+pub relkernels::text::Piece::Rtrim
+pub relkernels::text::Piece::Substring
+pub relkernels::text::Piece::Substring::length: core::option::Option<i32>
+pub relkernels::text::Piece::Substring::start: i32
+impl relkernels::text::Piece
+pub fn relkernels::text::Piece::bounds(self, string: &[u8], chars: relkernels::text::Chars) -> anyhow::Result<(usize, usize), relkernels::text::TextError>
+pub enum relkernels::text::Text<'a>
+pub relkernels::text::Text::Bytes(&'a [u8])
+pub relkernels::text::Text::Null
+pub relkernels::text::Text::Other
+pub enum relkernels::text::TextError
+pub relkernels::text::TextError::NegativeSubstringLength
+impl core::error::Error for relkernels::text::TextError
+impl core::fmt::Display for relkernels::text::TextError
+pub fn relkernels::text::TextError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct relkernels::text::Bounds<'a>
+pub relkernels::text::Bounds::lengths: &'a mut [core::mem::maybe_uninit::MaybeUninit<i32>]
+pub relkernels::text::Bounds::non_nulls: relhash::row_mask::RowMask<'a>
+pub relkernels::text::Bounds::rest: relhash::row_mask::RowMask<'a>
+pub relkernels::text::Bounds::starts: &'a mut [core::mem::maybe_uninit::MaybeUninit<i32>]
+pub struct relkernels::text::Like<'p>
+impl<'p> relkernels::text::Like<'p>
+pub fn relkernels::text::Like<'p>::matches(&self, string: &[u8]) -> bool
+pub fn relkernels::text::Like<'p>::parse(pattern: &'p [u8]) -> core::option::Option<Self>
+pub const relkernels::text::MAX_PIECES: usize
+pub trait relkernels::text::Strings
+pub fn relkernels::text::Strings::constant(&self) -> core::option::Option<&[u8]>
+pub fn relkernels::text::Strings::get(&self, row: usize) -> relkernels::text::Text<'_>
+pub fn relkernels::text::bpchar_len(bytes: &[u8]) -> usize
+pub fn relkernels::text::char_count(bytes: &[u8], chars: relkernels::text::Chars) -> i64
+pub fn relkernels::text::char_offset(bytes: &[u8], n: i64, chars: relkernels::text::Chars) -> usize
+pub fn relkernels::text::compare(equal: bool, bpchar: bool, left: &impl relkernels::text::Strings, right: &impl relkernels::text::Strings, rows: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::text::lengths(length: relkernels::text::Length, chars: relkernels::text::Chars, source: &impl relkernels::text::Strings, rows: relhash::row_mask::RowMaskView<'_>, values: &mut [core::mem::maybe_uninit::MaybeUninit<i32>], non_nulls: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::text::like(source: &impl relkernels::text::Strings, pattern: &relkernels::text::Like<'_>, negate: bool, rows: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::text::order_by_word(a: &[u8], b: &[u8]) -> core::cmp::Ordering
+pub fn relkernels::text::pieces(piece: relkernels::text::Piece, chars: relkernels::text::Chars, source: &impl relkernels::text::Strings, rows: relhash::row_mask::RowMaskView<'_>, out: &mut relkernels::text::Bounds<'_>) -> anyhow::Result<()>
+pub fn relkernels::text::sort_word(string: &[u8]) -> i64
+pub fn relkernels::text::sort_words(source: &impl relkernels::text::Strings, rows: relhash::row_mask::RowMaskView<'_>, words: &mut [core::mem::maybe_uninit::MaybeUninit<i64>], non_nulls: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub fn relkernels::text::starts_with(source: &impl relkernels::text::Strings, prefix: &[u8], rows: &mut relhash::row_mask::RowMask<'_>, rest: &mut relhash::row_mask::RowMask<'_>) -> anyhow::Result<()>
+pub enum relkernels::WordBlock<'a, T>
+pub relkernels::WordBlock::Datum
+pub relkernels::WordBlock::Datum::isnull: &'a [bool; 64]
+pub relkernels::WordBlock::Datum::values: &'a [u64; 64]
+pub relkernels::WordBlock::Dense
+pub relkernels::WordBlock::Dense::non_nulls: u64
+pub relkernels::WordBlock::Dense::values: &'a [T; 64]
+pub struct relkernels::ColumnView<'a, T>
+impl<'a, T> relkernels::ColumnView<'a, T>
+pub fn relkernels::ColumnView<'a, T>::get(&self, row: usize) -> anyhow::Result<core::option::Option<&T>>
+pub fn relkernels::ColumnView<'a, T>::nrows(&self) -> usize
+pub fn relkernels::ColumnView<'a, T>::try_new(values: &'a [T], non_nulls: core::option::Option<relhash::row_mask::RowMaskView<'a>>) -> anyhow::Result<Self>
+impl<T: core::marker::Copy> relkernels::ColumnReader for relkernels::ColumnView<'_, T>
+pub type relkernels::ColumnView<'_, T>::Value = T
+pub fn relkernels::ColumnView<'_, T>::get(&self, row: usize) -> anyhow::Result<core::option::Option<T>>
+pub fn relkernels::ColumnView<'_, T>::nrows(&self) -> usize
+pub fn relkernels::ColumnView<'_, T>::try_fold_selected<B, F>(&self, rows: &relhash::row_mask::RowMaskView<'_>, init: B, fold: F) -> anyhow::Result<B> where F: core::ops::function::FnMut(B, usize, core::option::Option<Self::Value>) -> anyhow::Result<B>
+pub fn relkernels::ColumnView<'_, T>::word_block(&self, word_index: usize) -> core::option::Option<relkernels::WordBlock<'_, T>>
+pub fn relkernels::ColumnView<'_, T>::word_values(&self, word_index: usize, selected: u64) -> anyhow::Result<impl core::iter::traits::iterator::Iterator<Item = (usize, core::option::Option<T>)> + '_>
+pub struct relkernels::WordValues<F>
+impl<F> relkernels::WordValues<F>
+pub fn relkernels::WordValues<F>::try_new<V>(nrows: usize, word_index: usize, selected: u64, prepared: u64, read: F) -> anyhow::Result<Self> where F: core::ops::function::FnMut(usize) -> core::option::Option<V>
+impl<F, V> core::iter::traits::iterator::Iterator for relkernels::WordValues<F> where F: core::ops::function::FnMut(usize) -> core::option::Option<V>
+pub type relkernels::WordValues<F>::Item = (usize, core::option::Option<V>)
+pub fn relkernels::WordValues<F>::fold<B, G>(self, acc: B, fold: G) -> B where G: core::ops::function::FnMut(B, Self::Item) -> B
+pub fn relkernels::WordValues<F>::next(&mut self) -> core::option::Option<Self::Item>
+impl<F, V> core::iter::traits::marker::FusedIterator for relkernels::WordValues<F> where F: core::ops::function::FnMut(usize) -> core::option::Option<V>
+pub trait relkernels::ColumnReader
+pub type relkernels::ColumnReader::Value
+pub fn relkernels::ColumnReader::get(&self, row: usize) -> anyhow::Result<core::option::Option<Self::Value>>
+pub fn relkernels::ColumnReader::nrows(&self) -> usize
+pub fn relkernels::ColumnReader::try_fold_selected<B, F>(&self, rows: &relhash::row_mask::RowMaskView<'_>, init: B, fold: F) -> anyhow::Result<B> where F: core::ops::function::FnMut(B, usize, core::option::Option<Self::Value>) -> anyhow::Result<B>
+pub fn relkernels::ColumnReader::word_block(&self, word_index: usize) -> core::option::Option<relkernels::WordBlock<'_, Self::Value>>
+pub fn relkernels::ColumnReader::word_values(&self, word_index: usize, selected: u64) -> anyhow::Result<impl core::iter::traits::iterator::Iterator<Item = (usize, core::option::Option<Self::Value>)> + '_>
+impl<T: core::marker::Copy> relkernels::ColumnReader for relkernels::ColumnView<'_, T>
+pub type relkernels::ColumnView<'_, T>::Value = T
+pub fn relkernels::ColumnView<'_, T>::get(&self, row: usize) -> anyhow::Result<core::option::Option<T>>
+pub fn relkernels::ColumnView<'_, T>::nrows(&self) -> usize
+pub fn relkernels::ColumnView<'_, T>::try_fold_selected<B, F>(&self, rows: &relhash::row_mask::RowMaskView<'_>, init: B, fold: F) -> anyhow::Result<B> where F: core::ops::function::FnMut(B, usize, core::option::Option<Self::Value>) -> anyhow::Result<B>
+pub fn relkernels::ColumnView<'_, T>::word_block(&self, word_index: usize) -> core::option::Option<relkernels::WordBlock<'_, T>>
+pub fn relkernels::ColumnView<'_, T>::word_values(&self, word_index: usize, selected: u64) -> anyhow::Result<impl core::iter::traits::iterator::Iterator<Item = (usize, core::option::Option<T>)> + '_>
+pub fn relkernels::check_rows(nrows: usize, counts: &[usize]) -> anyhow::Result<()>

@@ -179,6 +179,52 @@ jobs:
           cargo +"$API_TOOLCHAIN" public-api -p relhash -sss > target/public-api.txt
           diff -u openspec/specs/relhash/public-api.txt target/public-api.txt
 
+  # The crate relkernels alone, as for relspill: its tests as the only
+  # package, its documentation with every warning an error and its
+  # examples, a dry run of its publishing with relhash, the crates of the
+  # workspace it links, as its contract asks ("Free of Tessera"), and its
+  # public API against the snapshot in the folder of its change. Its tests
+  # take their values from tessera-testing, which packing leaves out, so
+  # they run here and not from the packed files. It is not published.
+  relkernels:
+    name: relkernels alone (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      API_TOOLCHAIN: nightly-2026-09-11
+      TESSERA_REQUIRE_SIMD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: relkernels
+      - name: The crate's tests alone
+        run: cargo test --locked -p relkernels
+      - name: The documentation, every warning an error
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --locked -p relkernels --no-deps
+      - name: The examples of the documentation
+        run: cargo test --locked -p relkernels --doc
+      - name: A dry run of publishing, from the packed files
+        run: cargo publish --dry-run --locked -p relhash -p relkernels
+      - name: The crates of the workspace it links
+        run: |
+          mkdir -p target
+          cargo tree --locked -p relkernels -e normal,build --target all --prefix none |
+            sed 1d | grep ' (/' | cut -d' ' -f1 | sort -u > target/relkernels-deps.txt
+          echo relhash | diff -u - target/relkernels-deps.txt
+      - name: The nightly of the public API's listing
+        run: rustup toolchain install "$API_TOOLCHAIN" --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-public-api@0.51.0
+      - name: The public API against its snapshot
+        run: |
+          cargo +"$API_TOOLCHAIN" public-api -p relkernels -sss > target/public-api.txt
+          diff -u openspec/changes/kernels-crate/public-api.txt target/public-api.txt
+
   # The crate relspill alone, as for relhash: its tests as the only
   # package, its documentation with every warning an error and its
   # examples, a dry run of its publishing, a 32-bit target refused, by

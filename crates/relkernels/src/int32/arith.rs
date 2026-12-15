@@ -1,22 +1,5 @@
-//! int4 arithmetic with PostgreSQL's rules, producing a dense column.
-//!
-//! `+`, `-` and `*` fail with [`ArithmeticError::IntegerOutOfRange`](crate::ops::ArithmeticError::IntegerOutOfRange) on
-//! overflow; `/` and `%` fail with [`ArithmeticError::DivisionByZero`](crate::ops::ArithmeticError::DivisionByZero) on a
-//! zero divisor, `/` also with `IntegerOutOfRange` for `i32::MIN / -1`, and
-//! `x % -1` is 0, as PostgreSQL defines it to avoid that trap. Division
-//! truncates toward zero and the remainder takes the dividend's sign, as in
-//! C, Rust and PostgreSQL. A NULL operand makes a NULL result, and the
-//! checks apply to selected non-NULL rows only. An error anywhere in the
-//! selection fails the whole call; the result is then unspecified and the
-//! caller discards it.
-//!
-//! The result is a dense column in the caller's buffers: for every word with
-//! selected rows the kernel writes the word of `non_nulls` (selected rows
-//! whose operands are non-NULL) and the values of those rows; NULL rows get
-//! an initialized placeholder, rows outside the selection are unspecified
-//! and may stay uninitialized, and words without selected rows have their
-//! `non_nulls` word cleared. The result reads as a `DenseInt32Column` with
-//! the selection as its readiness mask.
+//! int4 arithmetic with PostgreSQL's rules, producing a dense column: the
+//! rules, the result and the errors are in the text of [`arith_scalar`].
 //!
 //! When the first word of the selection is full, selects at least a dozen
 //! rows and every column operand exposes its storage, the call computes
@@ -38,17 +21,30 @@ use anyhow::Result;
 use crate::ops::ArithOp;
 
 /// Compute `column op scalar` for the selected rows into `values` and
-/// `non_nulls`.
+/// `non_nulls`, with PostgreSQL's rules: division truncates toward zero, the
+/// remainder takes the dividend's sign, `x % -1` is 0, and a NULL operand
+/// makes a NULL result.
 ///
 /// `values` and `non_nulls` have the batch's row count, and so must the
-/// column. The operation is chosen once per call.
+/// column and the selection. For every word with selected rows the kernel
+/// writes the word of `non_nulls` (the selected rows whose operands are
+/// non-NULL) and the values of those rows; words without selected rows have
+/// their `non_nulls` word cleared. The values of NULL rows and of rows
+/// outside the selection are unspecified and may stay uninitialized.
 ///
 /// # Errors
 ///
-/// Dimension errors fail before any mutation. A reader error (including an
-/// unprepared selected row) and an [`ArithmeticError`](crate::ops::ArithmeticError) fail the call with
-/// the result unspecified; the arithmetic error is recoverable from the
-/// returned error with `downcast_ref::<ArithmeticError>()`.
+/// Different row counts fail before any mutation. A selected row without a
+/// result fails the whole call, with the outputs unspecified: past the range
+/// of int4, `i32::MIN / -1` too, with [`ArithmeticError::IntegerOutOfRange`],
+/// and by a zero divisor with [`ArithmeticError::DivisionByZero`], which
+/// `downcast_ref::<ArithmeticError>()` finds in the returned error. Rows
+/// with a NULL operand and rows outside the selection never fail. A reader
+/// error (an unprepared selected row) fails the call with the outputs
+/// unspecified. Empty selections are valid.
+///
+/// [`ArithmeticError::IntegerOutOfRange`]: crate::ops::ArithmeticError::IntegerOutOfRange
+/// [`ArithmeticError::DivisionByZero`]: crate::ops::ArithmeticError::DivisionByZero
 ///
 /// ```
 /// use std::mem::MaybeUninit;
@@ -79,7 +75,8 @@ pub fn arith_scalar<C: ColumnReader<Value = i32>>(
     crate::int::arith_scalar::<_, crate::int::Own, _>(op, column, scalar, rows, values, non_nulls)
 }
 
-/// Compute `scalar op column`, for the operations where the order matters.
+/// Compute `scalar op column` by the rules of [`arith_scalar`], for the
+/// operations where the order matters.
 ///
 /// # Errors
 ///
@@ -97,8 +94,8 @@ pub fn arith_scalar_left<C: ColumnReader<Value = i32>>(
     )
 }
 
-/// Compute `left op right` row by row for two columns of the batch; a NULL
-/// on either side makes a NULL.
+/// Compute `left op right` row by row for two columns of the batch, by the
+/// rules of [`arith_scalar`]; a NULL on either side makes a NULL.
 ///
 /// # Errors
 ///

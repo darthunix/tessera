@@ -5,10 +5,9 @@
 //! result in the caller's buffers, with the output contract of the
 //! arithmetic: for every word with selected rows the kernel writes the
 //! word of `non_nulls` (the selected rows whose value is non-NULL) and the
-//! values of those rows, a NULL row gets an initialized placeholder, rows
-//! outside the selection are unspecified and may stay uninitialized, and
-//! words without selected rows have their `non_nulls` word cleared. An
-//! int8 is its Datum, so the result is a column of Datums as well.
+//! values of those rows, the values of NULL rows and of rows outside the
+//! selection are unspecified and may stay uninitialized, and words without
+//! selected rows have their `non_nulls` word cleared.
 //!
 //! When the first word of the selection is full, selects at least a dozen
 //! rows and the reader exposes its storage, the call widens whole words
@@ -121,7 +120,7 @@ fn word_rows<C: ColumnReader<Value = i32>>(
 
 /// Narrow the selected int8 values into `values` and `non_nulls`, with the
 /// output contract of [`int4_to_int8`]; a selected non-NULL value outside
-/// the int4 range fails the call.
+/// the int4 range fails the call, as PostgreSQL's cast fails.
 ///
 /// Row by row: the cast serves an explicit `bigint_column::int`, not the
 /// functions over an int4 and an int8, which widen instead.
