@@ -1614,9 +1614,9 @@ dependencies = [
  "loom",
  "parquet",
  "proptest",
+ "relkernels",
  "snap",
  "tempfile",
- "tessera-kernels",
 ]
 
 [[package]]
