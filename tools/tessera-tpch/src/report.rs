@@ -188,13 +188,17 @@ pub fn totals(run: &Run, summaries: &[Summary]) -> Vec<String> {
         .filter(|check| matches!(status(check), Verdict::Timeout(_)))
         .map(|check| queries::get(check.query).name())
         .collect();
+    let published = checks
+        .iter()
+        .filter(|check| check.reference.is_some())
+        .count();
     let mut answers = format!(
         "answers: {same} of {} the same{}",
         checks.len(),
-        if checks.iter().any(|check| check.reference.is_some()) {
-            " as the published ones and in both modes"
-        } else {
-            " in both modes (no published answers at this scale)"
+        match published {
+            0 => " in both modes (no published answers at this scale)".to_string(),
+            all if all == checks.len() => " as the published ones and in both modes".to_string(),
+            some => format!(" in both modes, {some} of them as the published ones"),
         }
     );
     if !late.is_empty() {
@@ -485,6 +489,12 @@ mod tests {
         assert_eq!(
             totals[0],
             "answers: 2 of 2 the same as the published ones and in both modes"
+        );
+        let mut own = run.clone();
+        own.checks[1].reference = None;
+        assert_eq!(
+            super::totals(&own, &summaries)[0],
+            "answers: 2 of 2 the same in both modes, 1 of them as the published ones"
         );
         assert!(totals[1].starts_with("geometric mean of on/off: 0.500 over 1 query,"));
     }

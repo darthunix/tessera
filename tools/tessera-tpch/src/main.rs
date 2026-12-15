@@ -110,6 +110,11 @@ struct ClusterArgs {
     /// elsewhere].
     #[arg(long, value_enum)]
     storage: Option<Storage>,
+    /// Partition lineitem by month of l_shipdate and orders by month of
+    /// o_orderdate, and add the table of days that the queries P1 to P4
+    /// (--queries joined) join to lineitem.
+    #[arg(long)]
+    partitioned: bool,
     /// Load the data anew even if the cluster holds them.
     #[arg(long)]
     reload: bool,
@@ -136,7 +141,8 @@ impl ClusterArgs {
 #[derive(Debug, Clone, Args)]
 struct QueryArgs {
     /// Queries: numbers and ranges (1,3,6 or 1-5), core (Q1, Q3, Q6, Q9,
-    /// Q18) or all.
+    /// Q18), all, or the tool's own P1 to P4 over the tables of
+    /// --partitioned (p2, p1-p3, joined).
     #[arg(long, default_value = "all", value_parser = Selection::parse)]
     queries: Selection,
     /// max_parallel_workers_per_gather in both modes.
@@ -300,6 +306,7 @@ fn bring_up(args: &ClusterArgs) -> Result<Up> {
         &root(),
         &args.sf,
         storage,
+        args.partitioned,
         args.schema,
         args.reload,
     )? {
@@ -324,9 +331,14 @@ fn bring_up(args: &ClusterArgs) -> Result<Up> {
     let sizes = load::sizes(&mut client)?;
     let total: i64 = sizes.iter().map(|(_, size)| size).sum();
     println!(
-        "schema {}, {}, {} with indexes: {}",
+        "schema {}, {}{}, {} with indexes: {}",
         args.schema.name(),
         storage.name(),
+        if args.partitioned {
+            ", partitioned by month"
+        } else {
+            ""
+        },
         load::human_size(total),
         sizes
             .iter()
@@ -390,6 +402,7 @@ fn open_run(
         statement_mem: settings.statement_mem.clone().unwrap_or_default(),
         gporca: settings.gporca.name(),
         storage: up.storage.name().into(),
+        partitioned: cluster.partitioned,
     };
     dir.write(
         "source.txt",
@@ -630,10 +643,20 @@ fn golden(args: &CheckArgs, meta: &Meta, all: &[participation::QueryParticipatio
     Ok(())
 }
 
+/// The queries P1 to P4 join the table of days, which only a load with
+/// `--partitioned` makes.
+fn require_days(args: &CheckArgs) -> Result<()> {
+    if !args.cluster.partitioned && args.queries.queries.0.iter().any(|&number| number > 22) {
+        bail!("the queries P1 to P4 join the table of days: they need --partitioned");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let Some(command) = cli.command else {
         let args = cli.run;
+        require_days(&args.check)?;
         return with_cluster(&args.check.cluster, args.check.keep_running, |up| {
             run_command(&args, up)
         });
@@ -665,11 +688,13 @@ fn main() -> Result<()> {
             }
         }
         Command::Check(args) => {
+            require_days(&args)?;
             with_cluster(&args.cluster, args.keep_running, |up| {
                 check_command(&args, up)
             })?;
         }
         Command::Run(args) => {
+            require_days(&args.check)?;
             with_cluster(&args.check.cluster, args.check.keep_running, |up| {
                 run_command(&args, up)
             })?;

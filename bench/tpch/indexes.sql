@@ -3,7 +3,8 @@
 -- or single date column). They change the plans of Q17 and Q20, whose
 -- correlated subqueries otherwise scan lineitem once per outer row, and
 -- bring in the index scans of Tessera. The foreign keys that a primary
--- key already leads (l_orderkey, ps_partkey) need none of their own.
+-- key already leads (l_orderkey, ps_partkey) need none of their own;
+-- under --partitioned, lineitem has no primary key, and l_orderkey none.
 CREATE INDEX IF NOT EXISTS lineitem_part_supp ON lineitem (l_partkey, l_suppkey);
 CREATE INDEX IF NOT EXISTS lineitem_supp ON lineitem (l_suppkey);
 CREATE INDEX IF NOT EXISTS lineitem_shipdate ON lineitem (l_shipdate);

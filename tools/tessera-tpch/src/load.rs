@@ -77,6 +77,89 @@ impl Storage {
     }
 }
 
+/// The tables `--partitioned` splits, each by month of a date column, one
+/// partition a month of the years TPC-H's dates fall in.
+const PARTITIONED: [(Table, &str); 2] = [
+    (Table::Orders, "o_orderdate"),
+    (Table::LineItem, "l_shipdate"),
+];
+
+/// The years of TPC-H's dates: orders from 1992-01-01 to 1998-08-02,
+/// shipments to 1998-12-01.
+const YEARS: std::ops::RangeInclusive<i32> = 1992..=1998;
+
+/// The table of days of `--partitioned`, one row a day of [`YEARS`] and
+/// of the year before, whose days no partition holds, which the queries
+/// P1 to P4 join to lineitem by its partition key. A heap table, whatever
+/// the storage of the load.
+pub const DAYS: &str = "tpch_days";
+
+/// The statements that make `table`, as schema.sql made it, partitioned by
+/// range of `column`, a partition a month of [`YEARS`]. The partitions
+/// take the storage and, on Greengage, the distribution of the table.
+fn partitioning(table: &str, column: &str) -> Vec<String> {
+    let mut statements = vec![
+        format!("ALTER TABLE {table} RENAME TO {table}_flat"),
+        format!("CREATE TABLE {table} (LIKE {table}_flat) PARTITION BY RANGE ({column})"),
+    ];
+    for year in YEARS {
+        for month in 1..=12 {
+            let (next_year, next_month) = if month == 12 {
+                (year + 1, 1)
+            } else {
+                (year, month + 1)
+            };
+            statements.push(format!(
+                "CREATE TABLE {table}_{year}_{month:02} PARTITION OF {table} \
+                 FOR VALUES FROM ('{year}-{month:02}-01') TO ('{next_year}-{next_month:02}-01')"
+            ));
+        }
+    }
+    statements.push(format!("DROP TABLE {table}_flat"));
+    statements
+}
+
+/// The table of days: its date, its month as `1995-06` and its year.
+fn days(greengage: bool) -> String {
+    let first = YEARS.start() - 1;
+    format!(
+        "CREATE TABLE {DAYS} AS
+         SELECT day::date AS d_date, to_char(day, 'YYYY-MM') AS d_month,
+                extract(year FROM day)::integer AS d_year
+           FROM generate_series(timestamp '{}-01-01', timestamp '{}-12-31',
+                                interval '1 day') AS day{}",
+        first,
+        YEARS.end(),
+        if greengage {
+            " DISTRIBUTED BY (d_date)"
+        } else {
+            ""
+        }
+    )
+}
+
+/// The statements of keys.sql but those of the partitioned tables: a
+/// partitioned table's primary key must hold its partition key, which the
+/// specification's keys do not, so those tables keep none.
+fn keys_without(sql: &str, partitioned: bool) -> String {
+    if !partitioned {
+        return sql.to_string();
+    }
+    sql.split_inclusive(';')
+        .filter(|statement| {
+            !PARTITIONED
+                .iter()
+                .any(|(table, _)| statement.contains(&format!("ALTER TABLE {} ", table.name())))
+        })
+        .collect()
+}
+
+/// The pages of a table, or of its partitions, as `relpages` and
+/// `relallvisible` count them; the other arguments of the query of
+/// [`sizes`] take the same set of relations.
+const OWN_RELATIONS: &str = "relkind <> 'p' AND (oid = $1::text::regclass
+    OR oid IN (SELECT inhrelid FROM pg_inherits WHERE inhparent = $1::text::regclass))";
+
 /// A table of TPC-H.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Table {
@@ -238,13 +321,14 @@ pub struct TableLoad {
 }
 
 /// Loads the data unless the database holds this scale's already, in
-/// this storage (or `reload` asks for a new load), then gives the schema
-/// its variant. Returns the load when there was one.
+/// this storage and partitioning (or `reload` asks for a new load), then
+/// gives the schema its variant. Returns the load when there was one.
 pub fn ensure(
     cluster: &Cluster,
     root: &Path,
     scale: &Scale,
     storage: Storage,
+    partitioned: bool,
     schema: Schema,
     reload: bool,
 ) -> Result<Option<Loaded>> {
@@ -259,12 +343,16 @@ pub fn ensure(
     } else {
         None
     };
-    // The storage follows the generator in the label; the heap's is the
-    // label loads had before the storage was chosen.
-    let generator = match storage {
+    // The storage and the partitioning follow the generator in the label;
+    // the heap's without partitions is the label loads had before either
+    // was chosen.
+    let mut generator = match storage {
         Storage::Heap => GENERATOR.to_string(),
         _ => format!("{GENERATOR} {}", storage.name()),
     };
+    if partitioned {
+        generator += " partitioned";
+    }
     let wanted = format!("{scale} {generator}");
     let loaded = if !reload && label.as_deref() == Some(wanted.as_str()) {
         None
@@ -278,6 +366,7 @@ pub fn ensure(
             root,
             scale,
             storage,
+            partitioned,
             &generator,
         )?)
     };
@@ -291,6 +380,7 @@ fn load(
     root: &Path,
     scale: &Scale,
     storage: Storage,
+    partitioned: bool,
     generator: &str,
 ) -> Result<Loaded> {
     let start = Instant::now();
@@ -298,7 +388,11 @@ fn load(
         let path = root.join("bench/tpch").join(name);
         std::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))
     };
-    let mut drop = String::from("DROP TABLE IF EXISTS tpch_meta");
+    // With the tables a load stopped while partitioning left renamed.
+    let mut drop = format!("DROP TABLE IF EXISTS tpch_meta, {DAYS}");
+    for (table, _) in PARTITIONED {
+        write!(drop, ", {}_flat", table.name())?;
+    }
     for table in Table::ALL {
         write!(drop, ", {}", table.name())?;
     }
@@ -313,7 +407,17 @@ fn load(
         client.batch_execute("SET gp_create_table_random_default_distribution = off")?;
     }
     client.batch_execute(&sql("schema.sql")?)?;
+    if partitioned {
+        for (table, column) in PARTITIONED {
+            for statement in partitioning(table.name(), column) {
+                client.batch_execute(&statement)?;
+            }
+        }
+    }
     client.batch_execute("RESET default_table_access_method")?;
+    if partitioned {
+        client.batch_execute(&days(cluster.greengage))?;
+    }
 
     let sf = scale.factor();
     let generated = copy_all(cluster, sf)?;
@@ -321,7 +425,7 @@ fn load(
     let keys = Instant::now();
     println!("building the primary keys");
     client.batch_execute("SET maintenance_work_mem = '1GB'")?;
-    client.batch_execute(&sql("keys.sql")?)?;
+    client.batch_execute(&keys_without(&sql("keys.sql")?, partitioned))?;
     println!("  {:.1} s", keys.elapsed().as_secs_f64());
     // Frozen and analysed: the first reads of a table would write its
     // hint bits otherwise, and autovacuum is off. A second VACUUM, because
@@ -340,6 +444,9 @@ fn load(
         if heap {
             client.batch_execute(&format!("VACUUM {}", table.name()))?;
         }
+    }
+    if partitioned {
+        client.batch_execute(&format!("VACUUM (FREEZE, ANALYZE) {DAYS}"))?;
     }
     client.batch_execute("CHECKPOINT")?;
     println!("  {:.1} s", vacuum.elapsed().as_secs_f64());
@@ -365,7 +472,10 @@ fn load(
             );
         }
         let pages = client.query_one(
-            "SELECT relpages::int8, relallvisible::int8 FROM pg_class WHERE oid = $1::text::regclass",
+            &format!(
+                "SELECT sum(relpages)::int8, sum(relallvisible)::int8 FROM pg_class
+                  WHERE {OWN_RELATIONS}"
+            ),
             &[&table.name()],
         )?;
         tables.push(TableLoad {
@@ -476,7 +586,10 @@ pub fn sizes(client: &mut postgres::Client) -> Result<Vec<(String, i64)>> {
     for table in Table::ALL {
         let size: i64 = client
             .query_one(
-                "SELECT pg_total_relation_size($1::text::regclass)",
+                &format!(
+                    "SELECT sum(pg_total_relation_size(oid))::int8 FROM pg_class
+                      WHERE {OWN_RELATIONS}"
+                ),
                 &[&table.name()],
             )?
             .get(0);
@@ -603,6 +716,31 @@ mod tests {
         buffer.clear();
         push_copy_line(&mut buffer, "no bar");
         assert_eq!(buffer, b"no bar\n");
+    }
+
+    #[test]
+    fn partitions_cover_every_date_of_the_data_a_month_each() {
+        let statements = partitioning("orders", "o_orderdate");
+        assert_eq!(statements.len(), 2 + 12 * YEARS.count() + 1);
+        assert_eq!(
+            statements[2],
+            "CREATE TABLE orders_1992_01 PARTITION OF orders \
+             FOR VALUES FROM ('1992-01-01') TO ('1992-02-01')"
+        );
+        assert!(statements[statements.len() - 2].ends_with("TO ('1999-01-01')"));
+        assert!(statements[13].contains("FROM ('1992-12-01') TO ('1993-01-01')"));
+    }
+
+    #[test]
+    fn partitioned_tables_keep_no_primary_key() {
+        let keys = "-- Keys.\nALTER TABLE orders ADD PRIMARY KEY (o_orderkey);\n\
+                    ALTER TABLE customer ADD PRIMARY KEY (c_custkey);\n\
+                    ALTER TABLE lineitem ADD PRIMARY KEY (l_orderkey, l_linenumber);\n";
+        assert_eq!(keys_without(keys, false), keys);
+        assert_eq!(
+            keys_without(keys, true),
+            "\nALTER TABLE customer ADD PRIMARY KEY (c_custkey);\n"
+        );
     }
 
     #[test]

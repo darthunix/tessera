@@ -113,8 +113,16 @@ impl Participation {
         let rows = total("Actual Rows");
         match (kind, provider) {
             (
-                "Seq Scan" | "Index Scan" | "Index Only Scan" | "Bitmap Heap Scan" | "Tid Scan"
-                | "Tid Range Scan",
+                "Seq Scan"
+                | "Index Scan"
+                | "Index Only Scan"
+                | "Bitmap Heap Scan"
+                | "Tid Scan"
+                | "Tid Range Scan"
+                | "Dynamic Seq Scan"
+                | "Dynamic Index Scan"
+                | "Dynamic Index Only Scan"
+                | "Dynamic Bitmap Heap Scan",
                 _,
             ) => {
                 self.scanned +=
@@ -341,6 +349,9 @@ pub fn golden_path(root: &Path, meta: &Meta) -> Option<PathBuf> {
     }
     if meta.storage != "heap" {
         name += &format!("-{}", meta.storage);
+    }
+    if meta.partitioned {
+        name += "-partitioned";
     }
     Some(root.join("bench/tpch").join(name + ".txt"))
 }
@@ -593,9 +604,19 @@ mod tests {
         assert_eq!(golden_path(root, &less), None);
         let orca = Meta {
             gporca: "off".into(),
-            ..greengage
+            ..greengage.clone()
         };
         assert_eq!(golden_path(root, &orca), None);
+        let partitioned = Meta {
+            partitioned: true,
+            ..greengage
+        };
+        assert_eq!(
+            golden_path(root, &partitioned),
+            Some(PathBuf::from(
+                "/r/bench/tpch/participation-sf1-greengage-3seg-ao-column-partitioned.txt"
+            ))
+        );
     }
 
     #[test]
@@ -623,5 +644,23 @@ mod tests {
         let p = Participation::from_explain(plan).unwrap();
         assert_eq!((p.scanned, p.tessera_scanned), (6781, 6781));
         assert_eq!(p.node_list(), "TessAgg, 2 TessPack");
+    }
+
+    #[test]
+    fn the_core_reads_a_dynamic_scan() {
+        // GPORCA's scan of a partitioned table, under Tessera's pack.
+        let plan = r#"[{"Plan": {
+            "Node Type": "Custom Scan", "Custom Plan Provider": "TessAgg",
+            "Actual Rows": 1, "Actual Loops": 1,
+            "Plans": [{
+              "Node Type": "Custom Scan", "Custom Plan Provider": "TessPack",
+              "Actual Rows": 300, "Actual Loops": 1,
+              "Plans": [{"Node Type": "Dynamic Seq Scan", "Relation Name": "t",
+                         "Actual Rows": 300, "Rows Removed by Filter": 700,
+                         "Actual Loops": 1}]
+            }]
+        }}]"#;
+        let p = Participation::from_explain(plan).unwrap();
+        assert_eq!((p.scanned, p.tessera_scanned), (1000, 0));
     }
 }

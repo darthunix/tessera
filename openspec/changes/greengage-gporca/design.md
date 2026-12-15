@@ -487,10 +487,11 @@ Tessera.
   condition on those dates show the choice when planned; queries of
   the tools' own join a small table of days to `lineitem` by
   `l_shipdate`, with a condition on the days that leaves none, one,
-  several and all months, for the choice by a join, and the same by a
-  text key. The base is GPORCA alone and Tessera as it stands before
-  the dynamic scan; each step is measured against GPORCA alone, with
-  the threshold above.
+  several and all months, for the choice by a join. The type of the key
+  is not measured: the core's selector compares the keys in both modes
+  alike, and the suite checks each type. The base is GPORCA alone and
+  Tessera as it stands before the dynamic scan; each step is measured
+  against GPORCA alone, with the threshold above.
 - Times, not counts: `pg_pmu` does not count on Greengage yet.
 
 ## Risks / Trade-offs

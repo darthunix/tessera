@@ -73,7 +73,7 @@ make tpch TPCH_FLAGS="--queries core --pairs 5"
 | Flag | Default | Meaning |
 |---|---|---|
 | `--sf N` | 1 | scale factor; each has its own cluster |
-| `--queries LIST` | all | numbers and ranges (`1,3,6`, `1-5`), `core` (Q1, Q3, Q6, Q9, Q18) or `all` |
+| `--queries LIST` | all | numbers and ranges (`1,3,6`, `1-5`), `core` (Q1, Q3, Q6, Q9, Q18), `all`, or the tool's own P1 to P4 (`p2`, `joined`; see "Partitioned tables") |
 | `--schema pk\|indexed` | pk | primary keys only, or with indexes on foreign keys and dates (`indexes.sql`) |
 | `--workers N` | 0 | `max_parallel_workers_per_gather` in both modes |
 | `--work-mem SIZE` | 256MB | `work_mem` in both modes |
@@ -88,6 +88,7 @@ make tpch TPCH_FLAGS="--queries core --pairs 5"
 | `--port N` | 5434 | port of the server |
 | `--attach PORT` | | work on the server that runs on this port (see "A server that runs already") |
 | `--storage heap\|ao-row\|ao-column` | ao-column on Greengage, else heap | how the tables keep their rows; the append-optimized ones on Greengage only |
+| `--partitioned` | | lineitem and orders partitioned by month (see "Partitioned tables") |
 | `--statement-mem SIZE` | 1GB | on Greengage, `statement_mem` in both modes |
 | `--gporca off\|on\|on,off` | none | on Greengage, the modes that plan with GPORCA |
 | `--keep-running` | | leave the server running at the end |
@@ -184,7 +185,7 @@ Each `check` and `run` writes `target/bench-runs/tpch-sf<N>-<id>/`:
 | `pg_settings.txt` | every setting of the connection with Tessera on |
 | `results.txt` | per query: rows, the verdicts, the time of the single execution in each mode of the check, the first difference |
 | `participation.txt` | per query and mode: rows read, rows via Tessera, rows the batch filters removed, Materialize nodes over Tessera nodes, the Tessera nodes |
-| `plans/qNN-on.json`, `qNN-off.json` | the plans of `EXPLAIN (ANALYZE, TIMING OFF)` |
+| `plans/qNN-on.json`, `qNN-off.json` | the plans of `EXPLAIN (ANALYZE, TIMING OFF)`; `pN-on.json`, `pN-off.json` for the tool's own queries |
 | `timings.csv` | every timed execution: query, pair, mode, position in the pair, ms, rows |
 | `summary.md` | the table and the totals in Markdown |
 | `run.json` | all of it, which `report` and `compare` read |
@@ -269,6 +270,32 @@ source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree
 cargo tpch check --attach 7400 --storage ao-row
 cargo tpch run --attach 7400
 cargo tpch run --attach 7400 --gporca off
+```
+
+## Partitioned tables
+
+`--partitioned` loads `lineitem` partitioned by range of `l_shipdate`
+and `orders` by range of `o_orderdate`, one partition a month of
+1992 to 1998, which hold every date of the data; the partitions take
+the storage of the load, and on Greengage the table's distribution. A
+partitioned table's primary key must hold its partition key, which the
+specification's keys do not, so these two keep none. The label of the
+load says `partitioned`, so a load without partitions loads anew. The
+load adds `tpch_days`, a heap table whatever the storage, a row a day
+of those years and of 1991, which no partition holds, with its month
+and its year.
+
+TPC-H's queries with a condition on those dates show the partitions a
+plan leaves out. The tool's own queries P1 to P4
+(`bench/tpch/p1.sql` to `p4.sql`, `--queries joined`) show the
+partitions a join chooses: each joins `lineitem` to `tpch_days` by its
+partition key, a condition on the days leaving none of the months
+(P1, the days of 1991), one (P2), a year's (P3) and all (P4). They have no published
+answer: the check holds Tessera on to Tessera off's. They need
+`--partitioned`.
+
+```sh
+cargo tpch check --attach 7400 --partitioned --gporca on,off --queries all,joined
 ```
 
 ## Other settings
