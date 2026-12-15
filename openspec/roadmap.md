@@ -227,6 +227,10 @@ is wanted; several wait for a measured case.
   the change greengage-parquet left undone
 - `greengage-core-forms`: what the change greengage-core-shapes left to
   the core
+- `gporca-and-nulls`, `gporca-scan-under-motion`,
+  `gporca-grouping-before-motion`: where Tessera under GPORCA is slower
+  than under PostgreSQL's planner, as the change greengage-gporca
+  measured
 - `string-bytes-boundary`: the rule of a key's bytes, which a core
   older than 18 crossed beside the forecast
 - `source-scan-boundary`: the walk of the registry of sources, which a
@@ -3336,6 +3340,76 @@ the change `greengage-port`.
 - **Depends on:** nothing.
 - **Capabilities:** greengage, explain
 - **Size:** medium.
+
+### gporca-and-nulls
+
+A scan's conditions under GPORCA checked as fast as under PostgreSQL's
+planner. Found by the change greengage-gporca.
+
+- **What:** Check GPORCA's single AND of a scan's conditions without
+  counting the NULLs of a condition that cannot be NULL, such as a
+  comparison of a column declared NOT NULL with a constant.
+- **Why:** GPORCA gives a scan its conditions as one AND, where
+  PostgreSQL's planner gives a list. The core, and TessFilter after it,
+  check each condition after the first also on the rows where an
+  earlier one is NULL, and so count the NULLs of every condition but
+  the last. In TPC-H's Q06 over tables partitioned by month that count
+  takes a fifth of a segment's time, and the query runs 14.2 ms under
+  GPORCA where it runs 10.9 ms under PostgreSQL's planner, planning
+  aside.
+- **Known:** Splitting the AND into a list, as PostgreSQL's planner
+  does, is faster still, but a condition that fails with an error on a
+  row where an earlier one is NULL, such as a division by zero, is then
+  not checked there: the core fails where Tessera returns rows. The
+  count could also be made cheaper for every column, a word of rows at
+  a time.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, expressions
+- **Size:** small.
+
+### gporca-scan-under-motion
+
+Tessera's scans where GPORCA puts a scan right under a Motion. Found by
+the change greengage-gporca.
+
+- **What:** Where GPORCA's plan puts a sequential or dynamic scan right
+  under a Motion, read the table by Tessera's scan and its conditions
+  by TessFilter, and give the Motion their rows one at a time.
+- **Why:** The rewrite of GPORCA's finished plan replaces only what a
+  node of Tessera reads, so such a scan stays the core's and filters
+  row by row. In ClickBench over `hits` partitioned by day, about half
+  of the 43 queries plan so. Q37 and Q39 to Q43, whose conditions keep
+  few rows, take 0.34 to 0.76 of GPORCA's time with Tessera under
+  PostgreSQL's planner and 0.99 to 1.13 under GPORCA (runs
+  clickbench-WCpkH1, clickbench-GqstND, clickbench-QrAtZs).
+- **Known:** The gain is in the scan and its conditions: the rows that
+  pass still go to the Motion one at a time. A table not partitioned
+  plans the same under GPORCA.
+- **Depends on:** nothing.
+- **Capabilities:** greengage
+- **Size:** medium.
+
+### gporca-grouping-before-motion
+
+Tessera's first stage of a grouping below GPORCA's Motion. Found by the
+change greengage-gporca.
+
+- **What:** Where GPORCA spreads the raw rows between the segments by
+  the grouping key and groups them only after, group them first on each
+  segment by a partial TessAgg under the Motion and finish above it, as
+  PostgreSQL's planner plans with Tessera.
+- **Why:** Such a plan sends every row between the segments and leaves
+  the scan to the core. In ClickBench over `hits` partitioned by day,
+  Q5 and Q6, counts of distinct values, take 0.97 and 1.00 of GPORCA's
+  time with Tessera under GPORCA and 0.54 and 0.49 under PostgreSQL's
+  planner.
+- **Known:** It changes the shape of GPORCA's plan, not only its
+  nodes, so the rewrite must judge when a first stage pays, as the cost
+  of grouping does for PostgreSQL's planner. A count of distinct values
+  needs a first stage by the key and the value.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, aggregate
+- **Size:** an OpenSpec change.
 
 ### greengage-index-paths
 
