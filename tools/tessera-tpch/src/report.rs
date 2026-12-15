@@ -269,7 +269,7 @@ pub fn markdown(run: &Run) -> Result<String> {
         "\nThe ratio is the median time with Tessera on over the median with it off: \
 below one Tessera is faster. The interval is the 95 % bootstrap interval of the ratio \
 over the pairs. Rows via Tessera is the share of the rows read from the tables that \
-TessHeapScan read.\n\n{DISCLAIMER}"
+Tessera's scans read.\n\n{DISCLAIMER}"
     );
     Ok(text)
 }

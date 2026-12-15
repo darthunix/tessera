@@ -37,8 +37,8 @@ pub struct Participation {
     /// Rows every scan read: what it returned and what its filter
     /// removed, times its loops.
     pub scanned: u64,
-    /// Of them, rows Tessera read: TessHeapScan, or a TessPack that read
-    /// the table under it itself.
+    /// Of them, rows Tessera read: TessHeapScan, TessDynamicScan, or a
+    /// TessPack that read the table under it itself.
     pub tessera_scanned: u64,
     /// Rows TessFilter removed by its batch clauses, by a join's key
     /// filter (its Bloom filter and NULL keys) and by its clauses left to
@@ -53,7 +53,7 @@ pub struct Participation {
 }
 
 impl Participation {
-    /// The share of the rows read that TessHeapScan read, in percent.
+    /// The share of the rows read that Tessera read, in percent.
     pub fn share(&self) -> f64 {
         if self.scanned == 0 {
             0.0
@@ -128,7 +128,7 @@ impl Participation {
                 self.scanned +=
                     rows + total("Rows Removed by Filter") + total("Rows Removed by Index Recheck");
             }
-            (_, Some("TessHeapScan")) => {
+            (_, Some("TessHeapScan" | "TessDynamicScan")) => {
                 self.scanned += rows;
                 self.tessera_scanned += rows;
             }
@@ -275,7 +275,7 @@ pub fn table(all: &[QueryParticipation]) -> String {
     );
     let _ = writeln!(
         text,
-        "# via Tessera: rows TessHeapScan, or a TessPack over a scan it spared, read, and their share of all"
+        "# via Tessera: rows TessHeapScan, TessDynamicScan, or a TessPack over a scan it spared, read, and their share of all"
     );
     let _ = writeln!(
         text,
@@ -358,8 +358,8 @@ pub fn golden_path(root: &Path, meta: &Meta) -> Option<PathBuf> {
 
 const GOLDEN_HEADING: &str = "\
 # The plans with Tessera on that tessera-tpch check expects: per query, the
-# share of the rows read through Tessera (TessHeapScan, or TessPack over an
-# append-optimized table) and the Tessera nodes.
+# share of the rows read through Tessera (TessHeapScan, TessDynamicScan, or
+# TessPack over an append-optimized table) and the Tessera nodes.
 # Rewritten by check --update-golden; a difference is reported, not failed.
 ";
 
@@ -662,5 +662,21 @@ mod tests {
         }}]"#;
         let p = Participation::from_explain(plan).unwrap();
         assert_eq!((p.scanned, p.tessera_scanned), (1000, 0));
+    }
+
+    #[test]
+    fn tessera_reads_a_dynamic_scan() {
+        // GPORCA's scan of heap partitions as Tessera's, under its filter.
+        let plan = r#"[{"Plan": {
+            "Node Type": "Custom Scan", "Custom Plan Provider": "TessFilter",
+            "Actual Rows": 300, "Actual Loops": 1,
+            "Rows Removed by Batch Filter": 700,
+            "Plans": [{
+              "Node Type": "Custom Scan", "Custom Plan Provider": "TessDynamicScan",
+              "Relation Name": "t", "Actual Rows": 1000, "Actual Loops": 1
+            }]
+        }}]"#;
+        let p = Participation::from_explain(plan).unwrap();
+        assert_eq!((p.scanned, p.tessera_scanned), (1000, 1000));
     }
 }
