@@ -404,17 +404,11 @@ and frees its batch, before it opens the next.
 ### The scans by an index and the foreign ones
 
 The dynamic index, index-only, bitmap and foreign scans stay the
-core's: each reads the selectors' choice itself, and Tessera has no
-batch reader by an index on PostgreSQL 12. A `TessPack` reads them, so
-the join and the grouping above are Tessera's. They keep the core's
-rule of rescans.
-
-The `Append` GPORCA puts over a table with foreign partitions becomes a
-`TessAppend`, built from the finished plan as the other nodes are: its
-branch of the local partitions a `TessDynamicScan`, its branch of the
-foreign ones a `TessPack` over the core's dynamic foreign scan. Each
-branch keeps its own `selected_parts` against the choice they share.
-Other `Append`s, of set operations, stay the core's.
+core's: each reads the selectors' choice itself, and `TessDynamicScan`
+opens no index of a partition. A `TessPack` reads them, so the join
+and the grouping above are Tessera's. They keep the core's rule of
+rescans. The `Append` GPORCA puts over a table with foreign partitions
+stays the core's too.
 
 ### The partitions in EXPLAIN
 

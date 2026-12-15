@@ -56,12 +56,11 @@ the change covers them in full before it closes.
   selectors leave out, asking the core anew each time it starts, so
   every key type, default partition and NULL key is pruned as the core
   prunes it. The hash join over a selector becomes a `TessHashJoin`,
-  the selector staying the core's; the `Append` GPORCA puts over a
-  table with foreign partitions becomes a `TessAppend`. The dynamic
-  index, index-only, bitmap and foreign scans stay the core's under a
-  `TessPack`, still pruned. EXPLAIN prints the partitions planned, and
-  under `ANALYZE` the partitions scanned, once Greengage gives an
-  extension hooks of `EXPLAIN ANALYZE`.
+  the selector staying the core's. The dynamic index, index-only,
+  bitmap and foreign scans stay the core's under a `TessPack`, still
+  pruned. EXPLAIN prints the partitions planned, and under `ANALYZE`
+  the partitions scanned, once Greengage gives an extension hooks of
+  `EXPLAIN ANALYZE`.
 - **Left out:** its `Sequence` and `Shared Scan`; the dynamic index,
   bitmap and foreign scans read in batches; the partitioning GPORCA
   hands back to the PostgreSQL planner, of several levels or by

@@ -115,9 +115,10 @@ partitioned tables against GPORCA alone, its run ids in the commit.
   mixed in one table, partitions whose columns differ by a dropped
   column or their order, read through the core's map of attributes.
   Checks: as 3.2.
-- [ ] 4.5 The dynamic index, index-only, bitmap and foreign scans under
-  a `TessPack`, and the `Append` over a table with foreign partitions
-  a `TessAppend` built from the finished plan. Checks: as 3.2.
+- [x] 4.5 Moved to the change `greengage-index-paths`: the dynamic
+  index, index-only, bitmap and foreign scans under a `TessPack`, and
+  the `Append` over a table with foreign partitions a `TessAppend`
+  built from the finished plan.
 - [ ] 4.6 "Partitions scanned", once Greengage gives an extension
   hooks of `EXPLAIN ANALYZE` through which a custom scan prints what
   the segments sent: the node prints the count it keeps;
