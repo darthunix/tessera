@@ -46,18 +46,18 @@ planner with Tessera's paths.
 
 ### Requirement: Tessera's nodes in GPORCA's plans
 In a plan GPORCA finished, Tessera SHALL put its nodes in place of the
-core's scans, filters, groupings, sorts, limits and hash joins of the
-forms the requirements below name, and leave every other node the
-core's. A node put in place of a core's SHALL return the same columns,
-in the same order and of the same types, and its rows in the core's
-order where the core's node gives one, so that the nodes above it stay
-as GPORCA made them. GPORCA's slices and Motions SHALL stay as GPORCA
-made them: Tessera adds, removes and changes none. A query SHALL
-return the rows it returns with `tessera.enable` off, in the same order
-where the query has one, and a node read again for new values of a
-correlated subquery's parameters SHALL return the rows for those
-values. Tessera SHALL leave the core's set operations, `Sequence` and
-`Shared Scan` and the nodes below them as they are; GPORCA's dynamic
+core's scans, filters, groupings, sorts, limits, joins and appends of
+the forms the requirements of this spec name, and leave every other node
+the core's. A node put in place of a core's SHALL return the same
+columns, in the same order and of the same types, and its rows in the
+core's order where a node above reads them in that order, so that the
+nodes above it stay as GPORCA made them. GPORCA's slices and Motions
+SHALL stay as GPORCA made them: Tessera adds, removes and changes none.
+A query SHALL return the rows it returns with `tessera.enable` off, in
+the same order where the query has one, and a node read again for new
+values of a correlated subquery's parameters SHALL return the rows for
+those values. Tessera SHALL leave the core's set operations, `Sequence`
+and `Shared Scan` and the nodes below them as they are; GPORCA's dynamic
 scans and selectors of partitions are taken as the requirements
 "Partitioned tables in GPORCA's plans" and "Partitions chosen by a join
 under GPORCA" say.
@@ -190,9 +190,7 @@ chose when it planned, less those the query's partition selectors
 leave out, chosen anew each time the scan starts again. Its conditions
 SHALL be a `TessFilter` over it. EXPLAIN SHALL print the number of
 partitions to scan of the table's, and under `ANALYZE` the number
-scanned, as for the core's dynamic scan. The dynamic index, index-only,
-bitmap and foreign scans SHALL stay the core's, read through a
-`TessPack`.
+scanned, as for the core's dynamic scan.
 
 #### Scenario: Partitions chosen when planned
 - **WHEN** a grouping reads a table partitioned by range of a date,
@@ -216,14 +214,6 @@ bitmap and foreign scans SHALL stay the core's, read through a
   `test/greengage/sql/orca_partition.sql::-- spec: greengage/Partitions
   of every storage`
 
-#### Scenario: Dynamic scans by an index
-- **WHEN** a join reads a partitioned table by a dynamic index-only
-  scan and by a dynamic bitmap scan, with `optimizer` on, with
-  `tessera.enable` on and off
-- **THEN** the scans are the core's under a `TessPack`, and the rows
-  are the same
-- **Verified by:** pending
-
 #### Scenario: Partitions scanned
 - **WHEN** a query that reads two partitions of four runs under
   `EXPLAIN (ANALYZE)`, with `optimizer` on and `tessera.enable` on
@@ -241,10 +231,7 @@ partition and NULL key the core prunes by. The join SHALL read its
 inner side whole before its outer side. A join that may be read again,
 as on a nested loop's inner side, with a selector anywhere in its inner
 side, SHALL stay the core's: the core's selector gives no rows when it
-is read again. Where GPORCA puts an `Append` over several dynamic scans
-of one table, as for a table with foreign partitions, the `Append`
-SHALL be a `TessAppend` over them, each pruned by the selector they
-share.
+is read again.
 
 #### Scenario: Partitions chosen by a join
 - **WHEN** inner and semi joins by keys of `integer`, `date`, `numeric`
@@ -267,12 +254,3 @@ share.
 - **Verified by:**
   `test/greengage/sql/orca_partition.sql::-- spec: greengage/A join
   read again stays the core's`
-
-#### Scenario: A table with foreign partitions
-- **WHEN** a join reads a table with a foreign partition and local
-  ones, its partitions chosen by the join, with `optimizer` on, with
-  `tessera.enable` on and off
-- **THEN** the plan shows a `TessAppend` over a `TessDynamicScan` and a
-  `TessPack` over the core's dynamic foreign scan, and the rows are the
-  same
-- **Verified by:** pending
