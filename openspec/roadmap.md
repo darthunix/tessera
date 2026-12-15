@@ -5606,6 +5606,19 @@ becomes an entry, joins one, or is dropped.
   The module refuses such a copy with `FORMAT parquet`, `0A000`.
   Suggested: confirm it on the commit CI builds and report it to
   Greengage.
+- **TessPack read again over an append-only table keeps memory**
+  (the change greengage-gporca, 2026-12-15). A review found that the
+  reader's rescan of a table append-optimized by row or by column keeps
+  what the core's scan allocated for the previous pass: the core frees
+  only the outer binding of a row on a rescan of a table by row, and
+  keeps the allocations of the choice of its anchor column on one by
+  column. A TessPack read many times, on a nested loop's inner side,
+  over a wide table, then holds that memory until the query ends.
+  `TessDynamicScan` ends each partition's scan and frees its memory, so
+  it does not. Not reproduced. Suggested: a query that reads such a
+  table again a thousand times, its memory before and after; if it
+  grows, end the scan and begin it anew on a rescan, in memory of its
+  own.
 
 ## Decided against
 
