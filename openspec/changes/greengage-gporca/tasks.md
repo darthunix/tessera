@@ -82,10 +82,60 @@ commit.
   the core's, and the figures against GPORCA alone. Checks:
   `.github/scripts/check-specs.sh`.
 
-## 4. The close
+## 4. Partitioned tables
 
-- [ ] 4.1 After the maintainer approves the outcome: the requirements to
+Each task adds its cases to `test/greengage/sql/orca_partition.sql`,
+as group 3 does, and from 4.3 runs the measurement plan's step on the
+partitioned tables against GPORCA alone, its run ids in the commit.
+
+- [ ] 4.1 The base: `cargo tpch` and `cargo clickbench` gain tables
+  partitioned by date, heap and append-optimized by column, and the
+  queries of the choice by a join; the census of GPORCA's plans over
+  them (dynamic scans, selectors, the joins left to the core) and the
+  times of GPORCA alone and of Tessera as it stands, kept in
+  `docs/benchmarks/`. Checks: `make rust-check`; the runs' answers
+  match those of the tables not partitioned;
+  `.github/scripts/check-specs.sh`.
+- [ ] 4.2 The join over a selector: a `TessHashJoin` over a `TessPack`
+  over the core's `Partition Selector`, the pack rescanning the
+  selector's input and forgetting its choice when read again; the
+  core's dynamic scans under a `TessPack`, the join and the grouping
+  above them Tessera's; a join that may be read again whose selector
+  reads a Motion stays the core's. The suite's cases of the choice by a
+  join: keys of `integer`, `date`, `numeric` and `text`, range and list
+  with a default partition, NULL keys, inner, semi and right joins, two
+  selectors, an empty inner side, a selector over a Motion, a table
+  built again after a spill and under a nested loop. Checks: as 3.2.
+- [ ] 4.3 `TessDynamicScan` of heap partitions: the page loop of
+  `TessHeapScan` shared, one partition at a time, GPORCA's choice and
+  the selectors' anew at each start, a `TessFilter` over it, the
+  partitions to scan in EXPLAIN and the partitions opened counted. The
+  suite's cases of the choice when planned: a constant, a parameter of
+  a prepared statement, `now()`. Checks: as 3.2.
+- [ ] 4.4 Partitions append-optimized by row and by column, storages
+  mixed in one table, partitions whose columns differ by a dropped
+  column or their order, read through the core's map of attributes.
+  Checks: as 3.2.
+- [ ] 4.5 The dynamic index, index-only, bitmap and foreign scans under
+  a `TessPack`, and the `Append` over a table with foreign partitions
+  a `TessAppend` built from the finished plan. Checks: as 3.2.
+- [ ] 4.6 "Partitions scanned": the patch of Greengage's
+  `explain_gp.c` that prints it for a custom scan that counted, offered
+  to Greengage on the maintainer's word; `.github/greengage.env` moved
+  once Greengage holds it, and the suite's `EXPLAIN (ANALYZE)` of a
+  `TessDynamicScan`. Checks: the Greengage suites on a build with the
+  patch; `.github/scripts/check-specs.sh`.
+- [ ] 4.7 `docs/greengage.md`: partitioned tables under GPORCA, what
+  stays the core's, and the figures against GPORCA alone. Checks:
+  `.github/scripts/check-specs.sh`.
+
+## 5. The close
+
+- [ ] 5.1 After the maintainer approves the outcome: the requirements to
   `openspec/specs/greengage/spec.md`, the decisions to its `design.md`,
-  the forecast "GPORCA's plans" of its contract updated by what the
-  change touched; in the roadmap the entry `greengage-gporca` removed
-  and the forms left to the core entered; the change's folder deleted.
+  the forecast "GPORCA's plans" of its contract corrected by what the
+  change touched, the executor's code among it; in the roadmap the
+  entry `greengage-gporca` removed and entered: the forms left to the
+  core, the dynamic scans by an index in batches, a sort's first key of
+  `float8` as an integer that keeps its order; the change's folder
+  deleted.

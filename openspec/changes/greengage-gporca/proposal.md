@@ -21,6 +21,14 @@ its Motions, its stages of aggregation and its estimates. The
 maintainer chose on 2026-12-14 to translate the core's nodes of that
 plan into Tessera's.
 
+GPORCA reads a partitioned table by a dynamic scan, which opens its
+partitions one after another, and leaves out the partitions that a
+query's conditions exclude, or that a hash join's inner rows cannot
+match, chosen by a `Partition Selector` on the join's inner side. The
+first steps of the change left both to the core: such a table is read
+row by row, and such a join is the core's. The maintainer decided that
+the change covers them in full before it closes.
+
 ## What Changes
 
 - **GPORCA's plans in batches.** With `optimizer` and `tessera.enable`
@@ -39,9 +47,27 @@ plan into Tessera's.
 - **Measurements with GPORCA.** `cargo tpch` and `cargo clickbench`
   gain a way to plan with GPORCA on Greengage, so that its plans can be
   measured as the base.
-- **Left out:** GPORCA's dynamic scans of partitions and their
-  selectors, its `Sequence`, a Parquet foreign table under GPORCA, and
-  a choice by cost between the core's node and Tessera's.
+- **Partitioned tables in batches.** A new node of Tessera's,
+  `TessDynamicScan`, takes the place of GPORCA's `Dynamic Seq Scan`: it
+  opens the partitions one at a time and reads each in batches, heap
+  and append-optimized by row and by column alike, with the root
+  table's columns where a partition orders its own otherwise. It reads
+  the partitions GPORCA chose when it planned, less those the core's
+  selectors leave out, asking the core anew each time it starts, so
+  every key type, default partition and NULL key is pruned as the core
+  prunes it. The hash join over a selector becomes a `TessHashJoin`,
+  the selector staying the core's; the `Append` GPORCA puts over a
+  table with foreign partitions becomes a `TessAppend`. The dynamic
+  index, index-only, bitmap and foreign scans stay the core's under a
+  `TessPack`, still pruned. EXPLAIN prints the partitions planned, and
+  under `ANALYZE` the partitions scanned, through a small patch of
+  Greengage's EXPLAIN offered to Greengage.
+- **Left out:** its `Sequence` and `Shared Scan`; the dynamic index,
+  bitmap and foreign scans read in batches; the partitioning GPORCA
+  hands back to the PostgreSQL planner, of several levels or by
+  composite, expression or hash keys, which `TessAppend` already reads
+  there; a Parquet foreign table under GPORCA; and a choice by cost
+  between the core's node and Tessera's.
 
 ## Capabilities
 
@@ -52,18 +78,30 @@ None.
 ### Modified Capabilities
 
 - `greengage`: the switch beside GPORCA; GPORCA's plans with Tessera's
-  nodes, the same rows, its Motions kept.
+  nodes, the same rows, its Motions kept; its partitioned tables read in
+  batches, with the partitions the core would read.
 
 ## Impact
 
 - Capabilities: `greengage`.
 - Code: `nodes/module.c` (the planner hook), a new walk of a finished
   plan in `nodes/`, the planners of `nodes/` (scan, pack, filter,
-  grouping, join, sort, limit), `runtime/planner.c`.
+  grouping, join, sort, limit), `runtime/planner.c`; for partitioned
+  tables a new node in `nodes/` under `TESS_MPP`, the page loop of
+  `nodes/heapscan.c` shared with it, `nodes/ao_reader.c`,
+  `nodes/pack.c` (a selector read again), `nodes/append.c` (built from
+  a finished plan).
+- Greengage: a patch of `src/backend/commands/explain_gp.c`, offered to
+  Greengage, that prints the partitions a custom scan scanned;
+  `.github/greengage.env` moves to a commit that holds it.
+- Contract: the forecast "GPORCA's plans" of `greengage`, which named
+  no executor code, corrected by what the change touched.
 - Public C API: `include/tessera/planner.h` gains the builder's entry
   without a path; `docs/writing-a-node.md` and `docs/runtime.md` say
   so. The existing entries keep their behavior.
-- Tools: `tools/tessera-tpch`, `tools/tessera-clickbench`.
-- Suites: `test/greengage` (`orca.sql` and new suites with GPORCA).
+- Tools: `tools/tessera-tpch`, `tools/tessera-clickbench`, both with
+  tables partitioned by date.
+- Suites: `test/greengage` (`orca.sql`, `orca_partition.sql` and new
+  suites with GPORCA).
 - Docs: `docs/greengage.md`.
 - The roadmap's entry `greengage-gporca`.
