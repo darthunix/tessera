@@ -2619,8 +2619,8 @@ Refused:
 ## Where the code lives
 
 `tessera-capi` depends on `pg-regex`; `tessera-kernels` does not. The
-Parquet reader depends on `tessera-kernels` for LIKE, so its build does
-not take the crate's automata. The C side is a file of its own,
+Parquet reader depends on `relkernels` for LIKE, so its build does not
+take the crate's automata. The C side is a file of its own,
 `kernels/regexp.c`: the registration, the reading of the flags, the
 cache, the table of cases with its builder by release, the classes a
 pattern names with their scan and their builder by release, the two

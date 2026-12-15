@@ -101,17 +101,17 @@ jobs:
           RUSTFLAGS: -C target-feature=+ssse3
           CARGO_TARGET_DIR: target/ssse3
         run: cargo test --locked -p tessera-parquet --lib snappy
-      # The reader of Parquet files links one crate of Tessera, for the
-      # pattern of LIKE alone, as the contract of parquet-fdw asks
-      # ("Only the public C API"); datum-arrow is meant for use outside
-      # Tessera.
+      # The reader of Parquet files links no crate of Tessera but two
+      # meant for use outside it, as the contract of parquet-fdw asks
+      # ("Only the public C API"): datum-arrow, and relkernels for the
+      # pattern of LIKE alone.
       - name: The crates of the workspace the reader of Parquet files links
         run: |
           cargo tree --locked -p tessera-parquet -e normal,build --target all --depth 1 --prefix none |
             sed 1d | grep ' (/' | cut -d' ' -f1 | sort -u > target/tessera-parquet-deps.txt
-          printf '%s\n' datum-arrow tessera-kernels | diff -u - target/tessera-parquet-deps.txt
-          grep -rh tessera_kernels crates/tessera-parquet/src |
-            diff -u - <(echo 'use tessera_kernels::text::Like;')
+          printf '%s\n' datum-arrow relkernels | diff -u - target/tessera-parquet-deps.txt
+          grep -rhw relkernels crates/tessera-parquet/src |
+            diff -u - <(echo 'use relkernels::text::Like;')
       # The find, the write, the filter and the match of a word of regular
       # expressions, each call counted by the allocator of alloc-count, as
       # the contract of regexp-functions asks ("No memory in a call over a

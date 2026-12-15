@@ -14,9 +14,8 @@ crate-type = ["staticlib", "rlib"]
 # The writer of the suites' Parquet files, for tests and the test module.
 test-files = []
 # Text values with their headers in network byte order, the layout of the
-# Greenplum family; the kernels it links built as rust.mk builds them
-# beside it, with their feature of that name.
-network-varlena = ["tessera-kernels/network-varlena"]
+# Greenplum family.
+network-varlena = []
 
 [dependencies]
 arrow-array.workspace = true
@@ -28,7 +27,7 @@ datum-arrow.workspace = true
 parquet.workspace = true
 # The pattern of LIKE of fixed parts and `%`, the kernels' own, so that
 # the source and the filter match a string by one rule.
-tessera-kernels.workspace = true
+relkernels.workspace = true
 
 # The model of the reservation of ranges that processes share.
 [target.'cfg(loom)'.dependencies]

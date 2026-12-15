@@ -60,7 +60,7 @@ the commit before, with the functions that changed named in the commit.
       of dependencies, and the public API against `public-api.txt` in
       this change's folder. The spec and the contract name these checks
       and the tests. Check: each step of the job, run by hand
-- [ ] 2.7 The Parquet reader takes `Like` from `relkernels`, with its
+- [x] 2.7 The Parquet reader takes `Like` from `relkernels`, with its
       check in `ci.yml` and the lockfile of its fuzz targets. Check:
       `cargo test --locked -p tessera-parquet`; the step of `ci.yml`
 - [ ] 2.8 The mutants of the whole branch: the exclusions that name

@@ -612,14 +612,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "relspill"
-version = "0.1.0"
-dependencies = [
- "loom",
- "relhash",
-]
-
-[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -708,25 +700,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "relkernels",
-]
-
-[[package]]
-name = "tessera-kernels"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "relhash",
- "relkernels",
- "relspill",
- "tessera-core",
-]
-
-[[package]]
 name = "tessera-parquet"
 version = "0.1.0"
 dependencies = [
@@ -738,7 +711,7 @@ dependencies = [
  "datum-arrow",
  "loom",
  "parquet",
- "tessera-kernels",
+ "relkernels",
 ]
 
 [[package]]

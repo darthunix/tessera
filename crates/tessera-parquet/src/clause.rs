@@ -9,7 +9,7 @@ use std::sync::Arc;
 use arrow_array::types::Int32Type;
 use arrow_array::{Array, ArrayRef, BinaryViewArray, DictionaryArray, LargeBinaryArray};
 use datum_arrow::{Comparison, Input, RangeAnswer, ReadPlan, Test, Values, mask_words, oid};
-use tessera_kernels::text::Like;
+use relkernels::text::Like;
 
 use crate::column::{FileType, MappedColumn};
 use crate::dictionary::{Dictionary, read_dictionary};

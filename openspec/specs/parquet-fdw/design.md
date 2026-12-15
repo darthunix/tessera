@@ -186,15 +186,14 @@ and the runtime library, so that it builds against the installed
 headers as a module of another extension would; the installed set of
 the suites builds it so.
 
-One crate of Tessera is linked by the reader: `tessera-kernels`, for
-the pattern of `LIKE` alone. This is a decision with an end. It was:
-the module promised to build against the installed headers and its own
-reader alone. It is: the reader takes the kernels' pattern, `Like`, so
-that the source and `TessFilter` match a string by one rule, and the
-contract's rule names that crate as its one exception. It will be: the
-exception ends when the pattern moves to a crate meant for use outside
-Tessera. Why: a copy of the pattern in the reader would keep one rule
-in two places, and the move is work of its own.
+The reader links `relkernels` too, the crate of the kernels meant for
+use outside Tessera, for the pattern of `LIKE` alone. It was: the
+pattern, `Like`, lay in `tessera-kernels`, and the contract's rule named
+that crate as its one exception. It is: the pattern lies in
+`relkernels`, the reader links no crate of Tessera that is not meant for
+use outside it, and the exception has ended by its own words. Why: the
+source and `TessFilter` match a string by one rule, and a copy of the
+pattern in the reader would keep that rule in two places.
 
 Refused:
 
