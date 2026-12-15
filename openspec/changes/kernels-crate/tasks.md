@@ -35,22 +35,22 @@ the commit before, with the functions that changed named in the commit.
 - [x] 2.2 `numeric.rs` of `tessera-kernels`, over `Decimal::trusted`,
       with its tests and its two callers in `tessera-capi`. Check: the
       listings
-- [ ] 2.3 The states of a record in a file of their own, with their
-      tests and their half of the proofs of `decimal`. Check: the
-      listings
+- [x] 2.3 The states of a record in a file of their own, with their
+      tests, their half of the proofs of `decimal` and a copy of the
+      loop over words. Check: the listings; the proofs of the states
 - [ ] 2.4 The SQLSTATEs in `SqlError`, with the tests that name them.
       Check: the listings
 - [ ] 2.5 `crates/relkernels` with the files the design names, a move of
       more than 500 lines: beside the renames only paths, visibility,
-      links of the documentation, the `Copy` of the results of
-      `map_rows` and the copy of the loop over words change. `column.rs`
-      and `reader.rs` keep `forbid(unsafe_code)`. With it, the checks of
-      the design's "Files" that name the crates, CI's matrix of the
-      proofs, the paths in `docs/`, in the specs and in
-      `whole-word-decisions`. Check: `git diff --find-renames HEAD~1`,
-      its other hunks read one by one; the listings; `cargo clippy
-      --locked` in `crates/tessera-parquet/fuzz`; on x86-64 Linux, the
-      suites under Valgrind
+      links of the documentation and the `Copy` of the results of
+      `map_rows` change. `column.rs` and `reader.rs` keep
+      `forbid(unsafe_code)`. With it, the checks of the design's "Files"
+      that name the crates, CI's matrix of the proofs, the paths in
+      `docs/`, in the specs and in `whole-word-decisions`. Check: `git
+      diff --find-renames HEAD~1`, its other hunks read one by one; the
+      listings; `cargo clippy --locked` in
+      `crates/tessera-parquet/fuzz`; on x86-64 Linux, the suites under
+      Valgrind
 - [ ] 2.6 `publish = true`; the texts of the design's "The text of the
       public items", of the items that follow PostgreSQL and of those
       that have none, with `#![deny(missing_docs)]`; the crate's page

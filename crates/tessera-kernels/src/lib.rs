@@ -75,6 +75,7 @@ pub mod cast;
 pub mod column_keys;
 pub mod count;
 pub mod decimal;
+mod decimal_state;
 pub mod error;
 pub mod float;
 mod int;
