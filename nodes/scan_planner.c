@@ -1695,7 +1695,23 @@ tess_scan_rewrite(SeqScan *scan, List *rtable)
 												   entry->resno, NULL, false));
 		source = tess_pack_build(&pack, list_make1(scan), NULL);
 	}
-	return own ? source : tess_filter_build(&filter, list_make1(source), NULL);
+	if (own)
+		return source;
+	/*
+	 * Targets that read no column, as random(): the filter is built with
+	 * none, as the planner builds a scan before its projection, then
+	 * given them, as the planner's projection gives them.
+	 */
+	if (read == NIL)
+	{
+		List	   *targets = filter.targets;
+
+		filter.targets = NIL;
+		source = tess_filter_build(&filter, list_make1(source), NULL);
+		source->targetlist = targets;
+		return source;
+	}
+	return tess_filter_build(&filter, list_make1(source), NULL);
 }
 #endif
 

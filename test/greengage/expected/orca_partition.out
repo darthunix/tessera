@@ -130,11 +130,11 @@ EXPLAIN (COSTS OFF) :q;
 :q;
  v | count |    min     
 ---+-------+------------
- 0 |   184 | 02-10-2024
- 1 |   185 | 02-10-2024
  3 |   185 | 02-10-2024
  2 |   185 | 02-10-2024
  4 |   183 | 02-10-2024
+ 0 |   184 | 02-10-2024
+ 1 |   185 | 02-10-2024
  6 |   183 | 02-10-2024
  5 |   183 | 02-10-2024
 (7 rows)
@@ -194,10 +194,10 @@ EXECUTE op_since('2024-03-05');
  v | count |    min     
 ---+-------+------------
  2 |   264 | 03-05-2024
- 4 |   264 | 03-05-2024
  3 |   264 | 03-05-2024
- 1 |   264 | 03-05-2024
+ 4 |   264 | 03-05-2024
  0 |   264 | 03-05-2024
+ 1 |   264 | 03-05-2024
  5 |   264 | 03-05-2024
  6 |   264 | 03-05-2024
 (7 rows)
@@ -257,13 +257,13 @@ SELECT op_plan(:'q');
 :q;
  v | count |    min     
 ---+-------+------------
+ 3 |   193 | 03-20-2024
  4 |   193 | 03-20-2024
  2 |   193 | 03-20-2024
- 3 |   193 | 03-20-2024
- 1 |   193 | 03-20-2024
  0 |   194 | 03-20-2024
- 5 |   193 | 03-20-2024
+ 1 |   193 | 03-20-2024
  6 |   194 | 03-20-2024
+ 5 |   193 | 03-20-2024
 (7 rows)
 
 SET tessera.enable = off;
@@ -378,6 +378,40 @@ EXECUTE op_cols_q;
 (3 rows)
 
 DEALLOCATE op_cols_q;
+-- A target and a condition that read no column, under a grouping:
+-- TessFilter computes them over the dynamic scan, which reads none, and
+-- counts every row seen, of every storage.
+\set q 'SELECT count(*), sum((random() * 0)::int) FROM op_cols WHERE random() >= 0'
+EXPLAIN (COSTS OFF) :q;
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessFilter) on op_cols
+                           Filter: (random() >= '0'::double precision)
+                           ->  Custom Scan (TessDynamicScan) on op_cols
+                                 Number of partitions to scan: 4 (out of 4)
+ Optimizer: GPORCA
+(11 rows)
+
+:q;
+ count | sum 
+-------+-----
+  2968 |   0
+(1 row)
+
+SET tessera.enable = off;
+:q;
+ count | sum 
+-------+-----
+  2968 |   0
+(1 row)
+
+SET tessera.enable = on;
 DROP TABLE op_cols;
 -- spec: greengage/Partitions chosen by a join
 -- Keys of each type, the inner rows sent to every segment by a
@@ -470,11 +504,11 @@ EXPLAIN (COSTS OFF) :q;
 :q;
  flag | count | sum 
 ------+-------+-----
-    1 |   136 | 412
-    0 |   135 | 406
     2 |   136 | 404
     4 |   136 | 409
     3 |   136 | 410
+    1 |   136 | 412
+    0 |   135 | 406
 (5 rows)
 
 SET tessera.enable = off;
@@ -519,22 +553,22 @@ EXPLAIN (COSTS OFF) :q;
 :q;
  flag | count | sum 
 ------+-------+-----
-    0 |   240 | 718
-    1 |   160 | 486
     3 |   160 | 484
     2 |   160 | 485
     4 |   160 | 476
+    0 |   240 | 718
+    1 |   160 | 486
 (5 rows)
 
 SET tessera.enable = off;
 :q;
  flag | count | sum 
 ------+-------+-----
+    0 |   240 | 718
+    1 |   160 | 486
     3 |   160 | 484
     2 |   160 | 485
     4 |   160 | 476
-    0 |   240 | 718
-    1 |   160 | 486
 (5 rows)
 
 SET tessera.enable = on;
@@ -570,8 +604,8 @@ EXPLAIN (COSTS OFF) :q;
 ---+-------+------
  d |  1320 | 3958
  b |  1980 | 5925
- f |  1316 | 3948
  e |  1318 | 3956
+ f |  1316 | 3948
  a |  1318 | 3960
  c |  1980 | 5931
 (6 rows)

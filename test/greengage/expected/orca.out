@@ -226,6 +226,76 @@ SET tessera.enable = off;
 (7 rows)
 
 SET tessera.enable = on;
+-- Targets that read no column of the table, sorted: TessFilter computes
+-- them over a scan that reads none, of a heap table and of one
+-- append-optimized by column.
+\set q 'SELECT (random() * 0)::int AS z FROM orca_t ORDER BY 1 LIMIT 3'
+EXPLAIN (COSTS OFF) :q;
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         Merge Key: (int4((random() * '0'::double precision)))
+         ->  Custom Scan (TessLimit)
+               ->  Custom Scan (TessSort)
+                     Sort Key: (int4((random() * '0'::double precision)))
+                     ->  Custom Scan (TessFilter) on orca_t
+                           ->  Custom Scan (TessHeapScan) on orca_t
+ Optimizer: GPORCA
+(9 rows)
+
+:q;
+ z 
+---
+ 0
+ 0
+ 0
+(3 rows)
+
+SET tessera.enable = off;
+:q;
+ z 
+---
+ 0
+ 0
+ 0
+(3 rows)
+
+SET tessera.enable = on;
+\set q 'SELECT (random() * 0)::int AS z FROM orca_ao ORDER BY 1 LIMIT 3'
+EXPLAIN (COSTS OFF) :q;
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
+ Limit
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         Merge Key: (int4((random() * '0'::double precision)))
+         ->  Custom Scan (TessLimit)
+               ->  Custom Scan (TessSort)
+                     Sort Key: (int4((random() * '0'::double precision)))
+                     ->  Custom Scan (TessFilter) on orca_ao
+                           ->  Custom Scan (TessPack)
+                                 ->  Seq Scan on orca_ao
+ Optimizer: GPORCA
+(10 rows)
+
+:q;
+ z 
+---
+ 0
+ 0
+ 0
+(3 rows)
+
+SET tessera.enable = off;
+:q;
+ z 
+---
+ 0
+ 0
+ 0
+(3 rows)
+
+SET tessera.enable = on;
 -- The core's index-only scan under a grouping, read through a TessPack:
 -- EXPLAIN prints the columns the index returns. So it does over a
 -- partitioned table's dynamic index-only scan, under a grouping and a
@@ -269,10 +339,10 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
  2 | 14
  3 | 14
  4 | 14
- 5 | 14
- 6 | 14
  0 | 14
  1 | 15
+ 5 | 14
+ 6 | 14
 (7 rows)
 
 SET tessera.enable = off;
@@ -319,6 +389,19 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
  v  | c 
 ----+---
+  2 | 3
+  3 | 3
+  4 | 3
+  7 | 3
+  8 | 3
+ 16 | 3
+ 18 | 3
+ 19 | 3
+ 22 | 3
+ 24 | 3
+ 27 | 2
+ 29 | 2
+ 34 | 2
   0 | 3
  23 | 3
   1 | 3
@@ -343,19 +426,6 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
  13 | 3
  32 | 2
  21 | 3
-  2 | 3
-  3 | 3
-  4 | 3
-  7 | 3
-  8 | 3
- 16 | 3
- 18 | 3
- 19 | 3
- 22 | 3
- 24 | 3
- 27 | 2
- 29 | 2
- 34 | 2
 (37 rows)
 
 SET tessera.enable = off;
@@ -532,13 +602,13 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
  v |  c  |             s              |            a             |   b   |          ab          
 ---+-----+----------------------------+--------------------------+-------+----------------------
- 2 | 143 | 23785.66666666666666666667 | 166.33333333333333333333 | 71357 | 499.0000000000000000
- 3 | 143 | 23833.33333333333333330000 | 166.66666666666666666643 | 71500 | 500.0000000000000000
- 4 | 143 |     23881.0000000000000000 |     167.0000000000000000 | 71643 | 501.0000000000000000
  0 | 142 |     23690.3333333333333333 |     166.8333333333333333 | 71071 | 500.5000000000000000
  1 | 143 | 23738.00000000000000003333 | 166.00000000000000000023 | 71214 | 498.0000000000000000
  5 | 143 |     23928.6666666666666667 |     167.3333333333333333 | 71786 | 502.0000000000000000
  6 | 143 |     23976.3333333333333333 |     167.6666666666666667 | 71929 | 503.0000000000000000
+ 2 | 143 | 23785.66666666666666666667 | 166.33333333333333333333 | 71357 | 499.0000000000000000
+ 3 | 143 | 23833.33333333333333330000 | 166.66666666666666666643 | 71500 | 500.0000000000000000
+ 4 | 143 |     23881.0000000000000000 |     167.0000000000000000 | 71643 | 501.0000000000000000
 (7 rows)
 
 SET tessera.enable = off;
@@ -773,8 +843,8 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
  2 | 143
  3 | 143
  4 | 143
- 1 | 143
  0 | 142
+ 1 | 143
  5 | 143
  6 | 143
 (7 rows)
@@ -2338,13 +2408,13 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
  v | ?column? 
 ---+----------
+ 2 |      286
+ 3 |      286
+ 4 |      286
  0 |      284
  1 |      286
  5 |      286
  6 |      286
- 2 |      286
- 3 |      286
- 4 |      286
 (7 rows)
 
 SET tessera.enable = off;

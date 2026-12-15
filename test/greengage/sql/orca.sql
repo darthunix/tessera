@@ -63,6 +63,22 @@ SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 
+-- Targets that read no column of the table, sorted: TessFilter computes
+-- them over a scan that reads none, of a heap table and of one
+-- append-optimized by column.
+\set q 'SELECT (random() * 0)::int AS z FROM orca_t ORDER BY 1 LIMIT 3'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+\set q 'SELECT (random() * 0)::int AS z FROM orca_ao ORDER BY 1 LIMIT 3'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+
 -- The core's index-only scan under a grouping, read through a TessPack:
 -- EXPLAIN prints the columns the index returns. So it does over a
 -- partitioned table's dynamic index-only scan, under a grouping and a
