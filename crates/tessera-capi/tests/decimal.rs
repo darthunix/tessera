@@ -18,7 +18,8 @@ use tessera_capi::c::{
     tess_decimal_sum, tess_decimal_to_int4, tess_decimal_to_int8, tess_decimal_write,
     tess_decimal_write_datum,
 };
-use tessera_kernels::decimal::{Decimal, NUMERIC_MAX};
+use tessera_kernels::decimal::Decimal;
+use tessera_kernels::numeric::{self, NUMERIC_MAX};
 
 mod support;
 use support::unset;
@@ -49,14 +50,14 @@ impl Numerics {
     /// The numeric of a decimal with a 4-byte header.
     fn long(&mut self, value: i64, scale: u32) -> u64 {
         let mut out = [0; NUMERIC_MAX];
-        let size = Decimal::new(value, scale).unwrap().write(&mut out);
+        let size = numeric::write(Decimal::new(value, scale).unwrap(), &mut out);
         self.add(&out[..size])
     }
 
     /// The same numeric with a 1-byte header, as a table stores it.
     fn short(&mut self, value: i64, scale: u32) -> u64 {
         let mut out = [0; NUMERIC_MAX];
-        let size = Decimal::new(value, scale).unwrap().write(&mut out);
+        let size = numeric::write(Decimal::new(value, scale).unwrap(), &mut out);
         let mut bytes = vec![varlena::short_header(size - 3)];
         bytes.extend_from_slice(&out[4..size]);
         self.add(&bytes)

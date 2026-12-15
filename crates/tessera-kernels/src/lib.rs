@@ -16,10 +16,11 @@
 //! int8, kernel by kernel, with the vocabulary of [`ops`] shared, and
 //! [`count::count`] counts non-NULL rows of any type and
 //! [`cast::int4_to_int8`] widens int4 values into an int8 column.
-//! [`decimal`] reads PostgreSQL's numeric of at most 18 digits as an `i64`
-//! at its display scale from the stored bytes, computes with it exactly and
-//! writes the numeric back, a batch at a time over a caller's source of
-//! rows, leaving to the caller every row it does not take. [`calendar`]
+//! [`decimal`] computes exactly with decimals of at most 18 digits, each an
+//! `i64` at its display scale, a batch at a time over a caller's source of
+//! rows, leaving to the caller every row it does not take; [`numeric`]
+//! reads them from the bytes of PostgreSQL's numeric and writes them back.
+//! [`calendar`]
 //! is PostgreSQL's calendar of dates and timestamps: its Julian day
 //! routines, the truncations, intervals and fields of the date functions.
 //! [`float`] holds the comparisons, arithmetic and casts of float4 and
@@ -79,6 +80,7 @@ pub mod float;
 mod int;
 pub mod int32;
 pub mod int64;
+pub mod numeric;
 pub mod ops;
 pub mod order;
 pub mod set;
