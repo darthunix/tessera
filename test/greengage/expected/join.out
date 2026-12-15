@@ -534,7 +534,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg2 slice1 127.0.0.1:7404 pid=61700)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=2792)
 RESET temp_file_limit;
 -- Columns that can be NULL, the inner side sent to every segment and
 -- spilled there: without a NULL; with NULLs in its last rows, which
@@ -578,9 +578,9 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=61699)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=2792)
 SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT late FROM jn_big);
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg1 slice1 127.0.0.1:7403 pid=61699)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg2 slice1 127.0.0.1:7404 pid=2794)
 SELECT count(*), sum(x.k) FROM jn_big x WHERE x.a NOT IN (SELECT early FROM jn_big);
  count | sum 
 -------+-----
@@ -1245,6 +1245,44 @@ SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
                            ->  Custom Scan (TessHeapScan) on jkeys j
 (15 rows)
 
+-- A third table joined above by another column, and the rows sorted by
+-- an aggregate, then by a window function, which the planner keeps
+-- among the expressions it knows equal: the check for a join above that
+-- may prune the partitions reads past them.
+\set q 'SELECT j.a, count(*), sum(p.v) FROM jp p JOIN jkeys j ON p.a = j.a JOIN jkeys k ON k.a = p.v GROUP BY j.a ORDER BY sum(p.v)'
+SET tessera.enable = off;
+:q;
+  a   | count | sum  
+------+-------+------
+  500 |     1 |  500
+ 2500 |     1 | 2500
+(2 rows)
+
+SET tessera.enable = on;
+:q;
+  a   | count | sum  
+------+-------+------
+  500 |     1 |  500
+ 2500 |     1 | 2500
+(2 rows)
+
+\set q 'SELECT j.a, p.v, row_number() OVER (ORDER BY p.v DESC) AS r FROM jp p JOIN jkeys j ON p.a = j.a JOIN jkeys k ON k.a = p.v ORDER BY r'
+SET tessera.enable = off;
+:q;
+  a   |  v   | r 
+------+------+---
+ 2500 | 2500 | 1
+  500 |  500 | 2
+(2 rows)
+
+SET tessera.enable = on;
+:q;
+  a   |  v   | r 
+------+------+---
+ 2500 | 2500 | 1
+  500 |  500 | 2
+(2 rows)
+
 -- Partitions by a text key, which Tessera's join does not prune: the
 -- core's join and its Partition Selector, whose pruned partitions never
 -- run, over Tessera's scans.
@@ -1341,7 +1379,7 @@ SELECT line FROM tess_plan(:'q') ORDER BY n;
 
 SET temp_file_limit = 0;
 :q;
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=61698)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice1 127.0.0.1:7402 pid=2792)
 RESET temp_file_limit;
 RESET statement_mem;
 -- A semi join the core plans as an inner join, whose pairs its Unique
@@ -1467,7 +1505,7 @@ SELECT line FROM tess_plan('SELECT k, v FROM jo WHERE a IN (SELECT a FROM jbig)'
 SET tessera.enable = on;
 SET temp_file_limit = 0;
 SELECT count(*), sum(v) FROM jo WHERE a IN (SELECT a FROM jbig);
-ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg0 slice2 127.0.0.1:7402 pid=62059)
+ERROR:  temporary file size exceeds temp_file_limit (0kB)  (seg2 slice2 127.0.0.1:7404 pid=3160)
 RESET temp_file_limit;
 RESET statement_mem;
 -- Rows written to a table distributed by a column of the inner side:

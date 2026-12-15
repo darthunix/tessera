@@ -326,6 +326,20 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 :q;
 SELECT line FROM tess_plan(:'q', run => true) ORDER BY n;
+-- A third table joined above by another column, and the rows sorted by
+-- an aggregate, then by a window function, which the planner keeps
+-- among the expressions it knows equal: the check for a join above that
+-- may prune the partitions reads past them.
+\set q 'SELECT j.a, count(*), sum(p.v) FROM jp p JOIN jkeys j ON p.a = j.a JOIN jkeys k ON k.a = p.v GROUP BY j.a ORDER BY sum(p.v)'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
+\set q 'SELECT j.a, p.v, row_number() OVER (ORDER BY p.v DESC) AS r FROM jp p JOIN jkeys j ON p.a = j.a JOIN jkeys k ON k.a = p.v ORDER BY r'
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+:q;
 
 -- Partitions by a text key, which Tessera's join does not prune: the
 -- core's join and its Partition Selector, whose pruned partitions never
