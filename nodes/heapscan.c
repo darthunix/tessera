@@ -33,6 +33,8 @@
 #include "utils/wait_event.h"
 
 #include "tessera/runtime.h"
+
+#include "heap_pages.h"
 #if PG_VERSION_NUM < 200000
 #include "access/visibilitymap.h"
 #include "storage/predicate.h"
@@ -116,30 +118,24 @@ typedef struct HeapScanState
 	CustomScanState css;
 	TessOutput *output;
 	TessLayout	layout;
-	/* The slot the core's scan returns its page's first tuple in. */
-	TupleTableSlot *landing;
-	/* Begun in the shared memory callbacks, or at the first execution. */
-	TableScanDesc scan;
+	/*
+	 * The page loop: its scan begun in the shared memory callbacks, or at
+	 * the first execution.
+	 */
+	TessHeapPages loop;
 	/* The counters of every participant, in a parallel plan. */
 	TessSharedStats *stats;
-	TessHeapBatch *heap;
 	/* The targets PostgreSQL asks the node to compute, or NULL. */
 	TessProjection *projection;
 	/* The relation's row as the scan tuple: attribute n is column n. */
 	TessLayout	relation;
 	const TessRequest *request;
 	int			capacity;
-	/* The scan collects a page's visible tuples; otherwise one at a time. */
-	bool		pagemode;
-	bool		page_active;
-	/* The next entry of the page's visible tuples to take. */
-	int			page_cursor;
 	bool		exhausted;
 	/* Rows the parent needs at most in this scan, or -1; rows given so far. */
 	int64		tuples_needed;
 	int64		produced;
 	uint64		batches;
-	uint64		pages;
 	/* A row-wise parent: the batch being served, its next row, its targets' columns. */
 	bool		rows;
 	TessBatch  *active;
@@ -198,6 +194,7 @@ static uint32 heap_scan_flags(HeapScanState *state);
 #define SCAN_FLAGS(state)
 #endif
 static int *index_only_columns(HeapScanState *state, IndexOnlyScan *plan);
+static bool next_plain_page(TessHeapPages *loop);
 static Plan *heap_scan_plan(PlannerInfo *root, RelOptInfo *rel,
 							CustomPath *best_path, List *tlist, List *clauses,
 							List *custom_plans);
@@ -740,7 +737,7 @@ heap_scan_begin(CustomScanState *css, EState *estate, int eflags)
 	state->output = tess_output_create(estate->es_query_cxt, &css->ss.ps,
 									   css->ss.ps.ps_ResultTupleSlot,
 									   &info.layout);
-	state->landing = table_slot_create(rel, &estate->es_tupleTable);
+	state->loop.landing = table_slot_create(rel, &estate->es_tupleTable);
 	state->tuples_needed = -1;
 }
 
@@ -829,7 +826,7 @@ heap_scan_start(HeapScanState *state)
 #else
 	config.first_non_guaranteed_attr = 0;
 #endif
-	state->heap = tess_heap_batch_create(&config);
+	state->loop.heap = tess_heap_batch_create(&config);
 }
 
 #if PG_VERSION_NUM >= 190000
@@ -844,9 +841,15 @@ heap_scan_flags(HeapScanState *state)
 static void
 begin_scan(HeapScanState *state, TableScanDesc scan)
 {
-	state->scan = scan;
+	tess_heap_pages_begin(&state->loop, scan);
+}
+
+void
+tess_heap_pages_begin(TessHeapPages *loop, TableScanDesc scan)
+{
+	loop->scan = scan;
 	/* Cleared for a non-MVCC snapshot: then one tuple at a time. */
-	state->pagemode = (scan->rs_flags & SO_ALLOW_PAGEMODE) != 0;
+	loop->pagemode = (scan->rs_flags & SO_ALLOW_PAGEMODE) != 0;
 }
 
 #if HEAP_INDEX_MODES
@@ -931,7 +934,7 @@ begin_bitmap_scan(HeapScanState *state)
 												shared != NULL ? shared->iterator :
 												InvalidDsaPointer);
 	begin_scan(state, scan);
-	state->pagemode = true;
+	state->loop.pagemode = true;
 #endif
 }
 
@@ -939,23 +942,23 @@ begin_bitmap_scan(HeapScanState *state)
 static void
 end_scan(HeapScanState *state)
 {
-	if (state->heap != NULL)
-		tess_heap_batch_reset(state->heap);
-	ExecClearTuple(state->landing);
-	if (state->scan != NULL)
+	if (state->loop.heap != NULL)
+		tess_heap_batch_reset(state->loop.heap);
+	ExecClearTuple(state->loop.landing);
+	if (state->loop.scan != NULL)
 	{
 #if HEAP_INDEX_MODES
 		if (state->bitmap_plan != NULL &&
-			!tbm_exhausted(&state->scan->st.rs_tbmiterator))
-			tbm_end_iterate(&state->scan->st.rs_tbmiterator);
+			!tbm_exhausted(&state->loop.scan->st.rs_tbmiterator))
+			tbm_end_iterate(&state->loop.scan->st.rs_tbmiterator);
 #endif
-		table_endscan(state->scan);
+		table_endscan(state->loop.scan);
 	}
-	state->scan = NULL;
+	state->loop.scan = NULL;
 	if (state->tbm != NULL)
 		tbm_free(state->tbm);
 	state->tbm = NULL;
-	state->page_active = false;
+	state->loop.page_active = false;
 }
 
 /*
@@ -976,39 +979,47 @@ end_scan(HeapScanState *state)
 static bool
 next_page(HeapScanState *state)
 {
-	HeapScanDesc hscan = (HeapScanDesc) state->scan;
-
 #if HEAP_INDEX_MODES
 	if (state->bitmap_plan != NULL)
 	{
+		HeapScanDesc hscan = (HeapScanDesc) state->loop.scan;
 		bool		recheck;
 
 		/*
 		 * The next page of the bitmap with a visible tuple; the scan steps
 		 * past the one it returns. A filter above rechecks every row.
 		 */
-		if (state->page_active)
+		if (state->loop.page_active)
 			hscan->rs_cindex = hscan->rs_ntuples;
-		if (!table_scan_bitmap_next_tuple(state->scan, state->landing, &recheck,
+		if (!table_scan_bitmap_next_tuple(state->loop.scan, state->loop.landing, &recheck,
 										  &state->lossy_pages, &state->exact_pages))
 			return false;
-		ExecClearTuple(state->landing);
-		state->page_active = true;
-		state->page_cursor = hscan->rs_cindex - 1;
-		state->pages++;
+		ExecClearTuple(state->loop.landing);
+		state->loop.page_active = true;
+		state->loop.page_cursor = hscan->rs_cindex - 1;
+		state->loop.pages++;
 		return true;
 	}
 #endif
+	return next_plain_page(&state->loop);
+}
+
+/* The next page of a plain scan, as next_page. */
+static bool
+next_plain_page(TessHeapPages *loop)
+{
+	HeapScanDesc hscan = (HeapScanDesc) loop->scan;
+
 	/* Skip the rest of the current page: the next call fetches another. */
-	if (state->page_active)
+	if (loop->page_active)
 		hscan->rs_cindex = hscan->rs_ntuples - 1;
-	if (!heap_getnextslot(state->scan, ForwardScanDirection, state->landing))
+	if (!heap_getnextslot(loop->scan, ForwardScanDirection, loop->landing))
 		return false;
 	/* The scan keeps its own pin on the page; the slot's is not needed. */
-	ExecClearTuple(state->landing);
-	state->page_active = true;
-	state->page_cursor = hscan->rs_cindex;
-	state->pages++;
+	ExecClearTuple(loop->landing);
+	loop->page_active = true;
+	loop->page_cursor = hscan->rs_cindex;
+	loop->pages++;
 	return true;
 }
 
@@ -1051,27 +1062,54 @@ count_heap_rows(Relation rel, bool fetched, int count)
 #endif
 }
 
-/* Take up to limit visible tuples of the current page into the batch; how many. */
+/*
+ * Take up to limit visible tuples of the current page into the batch; how
+ * many. fetched: the rows are a bitmap's, counted as fetched.
+ */
 static int
-fill_from_page(HeapScanState *state, int limit)
+fill_from_page(TessHeapPages *loop, Relation rel, bool fetched, int limit)
 {
-	HeapScanDesc hscan = (HeapScanDesc) state->scan;
-	Relation	rel = state->css.ss.ss_currentRelation;
+	HeapScanDesc hscan = (HeapScanDesc) loop->scan;
 	int			nrows;
 
-	if (hscan->rs_ntuples > MaxHeapTuplesPerPage || state->page_cursor < 0 ||
-		state->page_cursor > (int) hscan->rs_ntuples || !BufferIsValid(hscan->rs_cbuf))
+	if (hscan->rs_ntuples > MaxHeapTuplesPerPage || loop->page_cursor < 0 ||
+		loop->page_cursor > (int) hscan->rs_ntuples || !BufferIsValid(hscan->rs_cbuf))
 		elog(ERROR, "TessHeapScan found the heap scan's page at %d of %u tuples",
-			 state->page_cursor, hscan->rs_ntuples);
-	nrows = Min(limit, (int) hscan->rs_ntuples - state->page_cursor);
-	tess_heap_batch_append_page(state->heap, hscan->rs_cbuf, hscan->rs_cblock,
-								hscan->rs_vistuples + state->page_cursor, nrows,
+			 loop->page_cursor, hscan->rs_ntuples);
+	nrows = Min(limit, (int) hscan->rs_ntuples - loop->page_cursor);
+	tess_heap_batch_append_page(loop->heap, hscan->rs_cbuf, hscan->rs_cblock,
+								hscan->rs_vistuples + loop->page_cursor, nrows,
 								RelationGetRelid(rel));
 	/* The rows the scan did not return itself: it counted the page's first. */
-	count_heap_rows(rel, state->bitmap_plan != NULL,
-					state->page_cursor > 0 ? nrows : nrows - 1);
-	state->page_cursor += nrows;
+	count_heap_rows(rel, fetched, loop->page_cursor > 0 ? nrows : nrows - 1);
+	loop->page_cursor += nrows;
 	return nrows;
+}
+
+bool
+tess_heap_pages_fill(TessHeapPages *loop, Relation rel, int limit)
+{
+	HeapScanDesc hscan = (HeapScanDesc) loop->scan;
+
+	if (loop->pagemode)
+	{
+		/* A batch takes the rows of one page, never of two. */
+		if (!loop->page_active || loop->page_cursor >= hscan->rs_ntuples)
+		{
+			if (!next_plain_page(loop))
+				return false;
+		}
+		fill_from_page(loop, rel, false, limit);
+		return true;
+	}
+	while (limit > 0 && !tess_heap_batch_is_full(loop->heap))
+	{
+		if (!heap_getnextslot(loop->scan, ForwardScanDirection, loop->landing))
+			return false;
+		tess_heap_batch_append_slot(loop->heap, loop->landing);
+		limit--;
+	}
+	return true;
 }
 
 /* A batch to give out, NULL for none: counted, and wrapped by the projection. */
@@ -1285,8 +1323,8 @@ next_batch(HeapScanState *state)
 	}
 	if (state->ios_plan != NULL)
 		return give_out(state, index_only_batch(state, limit));
-	tess_heap_batch_reset(state->heap);
-	hscan = (HeapScanDesc) state->scan;
+	tess_heap_batch_reset(state->loop.heap);
+	hscan = (HeapScanDesc) state->loop.scan;
 	if (state->lookup)
 	{
 		/*
@@ -1299,10 +1337,10 @@ next_batch(HeapScanState *state)
 			if (!state->lookup_armed ||
 #if PG_VERSION_NUM >= 200000
 				!table_index_getnext_slot(state->lookup_scan, ForwardScanDirection,
-										  state->landing))
+										  state->loop.landing))
 #else
 				!index_getnext_slot(state->lookup_scan, ForwardScanDirection,
-									state->landing))
+									state->loop.landing))
 #endif
 			{
 				state->exhausted = true;
@@ -1310,7 +1348,7 @@ next_batch(HeapScanState *state)
 			}
 			if (state->lookup_scan->xs_recheck)
 				elog(ERROR, "TessHeapScan found a lookup to recheck");
-			tess_heap_batch_append_slot(state->heap, state->landing);
+			tess_heap_batch_append_slot(state->loop.heap, state->loop.landing);
 			limit--;
 		}
 #endif
@@ -1331,7 +1369,7 @@ next_batch(HeapScanState *state)
 				state->exhausted = true;
 				break;
 			}
-			tess_heap_batch_append_slot(state->heap, slot);
+			tess_heap_batch_append_slot(state->loop.heap, slot);
 			limit--;
 		}
 	}
@@ -1345,7 +1383,7 @@ next_batch(HeapScanState *state)
 		 */
 		while (limit > 0)
 		{
-			if (!state->page_active || state->page_cursor >= hscan->rs_ntuples)
+			if (!state->loop.page_active || state->loop.page_cursor >= hscan->rs_ntuples)
 			{
 				if (!next_page(state))
 				{
@@ -1353,37 +1391,16 @@ next_batch(HeapScanState *state)
 					break;
 				}
 			}
-			limit -= fill_from_page(state, limit);
+			limit -= fill_from_page(&state->loop, css->ss.ss_currentRelation, true, limit);
 		}
 	}
-	else if (state->pagemode)
+	else if (!tess_heap_pages_fill(&state->loop, css->ss.ss_currentRelation, limit))
 	{
-		/* A batch takes the rows of one page, never of two. */
-		if (!state->page_active || state->page_cursor >= hscan->rs_ntuples)
-		{
-			if (!next_page(state))
-			{
-				state->exhausted = true;
-				return NULL;
-			}
-		}
-		fill_from_page(state, limit);
+		state->exhausted = true;
+		if (state->loop.pagemode)
+			return NULL;
 	}
-	else
-	{
-		while (limit > 0 && !tess_heap_batch_is_full(state->heap))
-		{
-			if (!heap_getnextslot(state->scan, ForwardScanDirection,
-								  state->landing))
-			{
-				state->exhausted = true;
-				break;
-			}
-			tess_heap_batch_append_slot(state->heap, state->landing);
-			limit--;
-		}
-	}
-	batch = tess_heap_batch_finish(state->heap,
+	batch = tess_heap_batch_finish(state->loop.heap,
 								   RelationGetRelid(css->ss.ss_currentRelation));
 	return give_out(state, batch);
 }
@@ -1450,9 +1467,9 @@ heap_scan_exec(CustomScanState *css)
 	if (state->request == NULL)
 		heap_scan_start(state);
 	/* Without a parallel scan from the callbacks, a serial one. */
-	if (state->scan == NULL && state->bitmap_plan != NULL)
+	if (state->loop.scan == NULL && state->bitmap_plan != NULL)
 		begin_bitmap_scan(state);
-	else if (state->scan == NULL && state->index_plan == NULL && state->ios_plan == NULL &&
+	else if (state->loop.scan == NULL && state->index_plan == NULL && state->ios_plan == NULL &&
 			 !state->lookup)
 	{
 		EState	   *estate = css->ss.ps.state;
@@ -1506,9 +1523,9 @@ heap_scan_rescan(CustomScanState *css)
 	drop_active(state);
 	if (state->projection != NULL)
 		tess_projection_reset(state->projection);
-	if (state->heap != NULL)
-		tess_heap_batch_reset(state->heap);
-	ExecClearTuple(state->landing);
+	if (state->loop.heap != NULL)
+		tess_heap_batch_reset(state->loop.heap);
+	ExecClearTuple(state->loop.landing);
 	/*
 	 * Bitmap mode: the bitmap is built again at the next execution, from
 	 * the child rescanned, now or by its first execution when a parameter
@@ -1548,10 +1565,10 @@ heap_scan_rescan(CustomScanState *css)
 		/* No keys until the join's next call, which rescans the index. */
 		state->lookup_armed = false;
 	}
-	else if (state->scan != NULL)
-		table_rescan(state->scan, NULL);
-	state->page_active = false;
-	state->page_cursor = 0;
+	else if (state->loop.scan != NULL)
+		table_rescan(state->loop.scan, NULL);
+	state->loop.page_active = false;
+	state->loop.page_cursor = 0;
 	state->exhausted = false;
 	/* The rows of this scan, for its bound; EXPLAIN's counters total every scan. */
 	state->produced = 0;
@@ -1565,10 +1582,10 @@ heap_scan_counters(HeapScanState *state, uint64 *values)
 	values[HEAP_SCAN_RAN] = state->request != NULL;
 	values[HEAP_SCAN_CAPACITY] = state->request != NULL ? state->capacity : 0;
 	values[HEAP_SCAN_BATCHES] = state->batches;
-	values[HEAP_SCAN_PAGES] = state->pages;
-	if (state->heap != NULL)
+	values[HEAP_SCAN_PAGES] = state->loop.pages;
+	if (state->loop.heap != NULL)
 	{
-		const TessHeapBatchStats *stats = tess_heap_batch_stats(state->heap);
+		const TessHeapBatchStats *stats = tess_heap_batch_stats(state->loop.heap);
 
 		values[HEAP_SCAN_DEFORMED] = stats->deformed_datums;
 		values[HEAP_SCAN_RESTARTED] = stats->restarted_datums;
@@ -1780,7 +1797,7 @@ heap_scan_shutdown(CustomScanState *css)
 		heap_scan_counters(state, values);
 		tess_shared_stats_store(state->stats, values);
 	}
-	if (state->scan != NULL && state->scan->rs_parallel != NULL)
+	if (state->loop.scan != NULL && state->loop.scan->rs_parallel != NULL)
 		end_scan(state);
 }
 
