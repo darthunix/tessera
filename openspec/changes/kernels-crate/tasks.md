@@ -38,7 +38,7 @@ the commit before, with the functions that changed named in the commit.
 - [x] 2.3 The states of a record in a file of their own, with their
       tests, their half of the proofs of `decimal` and a copy of the
       loop over words. Check: the listings; the proofs of the states
-- [ ] 2.4 The SQLSTATEs in `SqlError`, with the tests that name them.
+- [x] 2.4 The SQLSTATEs in `SqlError`, with the tests that name them.
       Check: the listings
 - [ ] 2.5 `crates/relkernels` with the files the design names, a move of
       more than 500 lines: beside the renames only paths, visibility,

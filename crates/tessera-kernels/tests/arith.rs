@@ -316,14 +316,6 @@ fn semantics_follow_postgresql<T: Lane>() -> Result<()> {
                         Some(error),
                         "{op:?} {a} {b} shape {shape}"
                     );
-                    assert_eq!(
-                        error.sqlstate(),
-                        if error == ArithmeticError::DivisionByZero {
-                            "22012"
-                        } else {
-                            "22003"
-                        }
-                    );
                 }
                 (expected, outcome) => {
                     panic!("{op:?} {a} {b} shape {shape}: expected {expected:?}, got {outcome:?}")

@@ -6,8 +6,8 @@
 //! operation of two smallints overflows an int4: these are the int4 kernels
 //! of [`crate::int32`], whose result must also fall within -32768 to
 //! 32767. A result past it fails with
-//! [`ArithmeticError::SmallintOutOfRange`] (22003 "smallint out of
-//! range"), as PostgreSQL's smallint operators do. The check is part of
+//! [`ArithmeticError::SmallintOutOfRange`], as PostgreSQL's smallint
+//! operators do. The check is part of
 //! each row's step and of each whole word's vector code, so the call fails
 //! with the error of the first row that fails in row order, a range error
 //! or a division by zero, as the core meets them row by row. Otherwise the

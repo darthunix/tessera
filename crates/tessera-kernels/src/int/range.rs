@@ -2,7 +2,7 @@
 //! type's own, which the width's operations check. A smallint lives in an
 //! int4 lane, sign-extended, so its arithmetic is the int4 one, and its
 //! result must also fall within -32768 to 32767: PostgreSQL's smallint
-//! operators fail with 22003 "smallint out of range" past it. The range is
+//! operators fail with "smallint out of range" past it. The range is
 //! a type parameter of the driver, so that the int4 and int8 code, whose
 //! range checks nothing, stays the code it was.
 
