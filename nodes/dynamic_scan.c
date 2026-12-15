@@ -6,13 +6,14 @@
  * partition selectors left out, by the core's ExecFindMatchingSubPlans,
  * so that the core's code decides for every type of key, the default
  * partition and NULL keys. It then opens them one at a time: it reads a
- * heap partition by TessHeapScan's page loop (heap_pages.h) and closes
- * it, its batch and its scan freed, before it opens the next. Its
- * batches hold the root table's columns by the root's numbers: a
- * partition whose columns differ, attached with a dropped column or in
- * another order, gives its columns through the core's map of attributes
- * by name. The node evaluates no clause: a TessFilter above takes the
- * scan's. See docs/greengage.md.
+ * heap partition by TessHeapScan's page loop (heap_pages.h), one
+ * append-only by row or by column by the batches TessPack reads such a
+ * table by (ao_reader.h), and closes it, its batch and its scan freed,
+ * before it opens the next. Its batches hold the root table's columns by
+ * the root's numbers: a partition whose columns differ, attached with a
+ * dropped column or in another order, gives its columns through the
+ * core's map of attributes by name. The node evaluates no clause: a
+ * TessFilter above takes the scan's. See docs/greengage.md.
  */
 #include "postgres.h"
 
@@ -24,12 +25,14 @@
 #include "executor/execPartition.h"
 #include "executor/executor.h"
 #include "executor/instrument.h"
+#include "optimizer/optimizer.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
 #include "tessera/plan.h"
 #include "tessera/runtime.h"
 
+#include "ao_reader.h"
 #include "heap_pages.h"
 #include "internal.h"
 #include "registry.h"
@@ -69,13 +72,18 @@ typedef struct DynamicScanState
 	Bitmapset  *chosen;
 	int			part;
 	bool		exhausted;
+	/* Whether the parent reads each column of the root, by its number. */
+	bool	   *read;
 	/*
-	 * The partition open, whether its scan ended, its page loop, and the
-	 * memory of what lives while it is open: the heap batch, the slot.
+	 * The partition open, whether its scan ended, its page loop or, for
+	 * one append-only, its batches, and the memory of what lives while it
+	 * is open: the heap batch, the slot, the scan.
 	 */
 	Relation	partition;
 	bool		partition_done;
+	bool		blocks;
 	TessHeapPages loop;
+	TessAoBatch ao;
 	MemoryContext partition_context;
 	/*
 	 * Where the partition's columns differ from the root's: column n of
@@ -205,6 +213,15 @@ dynamic_scan_begin(CustomScanState *css, EState *estate, int eflags)
 	state->parts = palloc_array(Oid, state->nparts);
 	foreach_oid(part, parts)
 		state->parts[index++] = part;
+	/* The columns the targets name, which a reader of blocks reads alone. */
+	state->read = palloc0_array(bool, RelationGetDescr(css->ss.ss_currentRelation)->natts);
+	foreach_node(Var, var, pull_var_clause((Node *) cscan->scan.plan.targetlist, 0))
+	{
+		if (var->varattno <= 0 ||
+			var->varattno > RelationGetDescr(css->ss.ss_currentRelation)->natts)
+			elog(ERROR, "TessDynamicScan received a foreign plan");
+		state->read[var->varattno - 1] = true;
+	}
 	state->partition_context = AllocSetContextCreate(estate->es_query_cxt,
 													 "TessDynamicScan partition",
 													 ALLOCSET_DEFAULT_SIZES);
@@ -271,14 +288,31 @@ open_next(DynamicScanState *state)
 	if (instrument != NULL)
 		instrument->numPartScanned++;
 	state->partition = table_open(state->parts[state->part], AccessShareLock);
+	state->blocks = tess_ao_reader_format(state->partition->rd_rel->relam) != NULL;
 	if (state->partition->rd_rel->relkind != RELKIND_RELATION ||
-		state->partition->rd_tableam != GetHeapamTableAmRoutine())
-		elog(ERROR, "TessDynamicScan found partition \"%s\" not a heap table",
+		(state->partition->rd_tableam != GetHeapamTableAmRoutine() && !state->blocks))
+		elog(ERROR, "TessDynamicScan cannot read partition \"%s\"",
 			 RelationGetRelationName(state->partition));
 	desc = RelationGetDescr(state->partition);
 	old = MemoryContextSwitchTo(state->partition_context);
 	state->map = convert_tuples_by_name_map_if_req(desc, RelationGetDescr(root),
 												   gettext_noop("could not convert row type"));
+	state->partition_done = false;
+	if (state->blocks)
+	{
+		int			natts = RelationGetDescr(root)->natts;
+		AttrNumber *columns = palloc_array(AttrNumber, natts);
+
+		/* Column n of the root, the partition's attribute: the map done here. */
+		for (int column = 0; column < natts; column++)
+			columns[column] = !state->read[column] ? -1 :
+				state->map == NULL ? column : state->map[column] - 1;
+		tess_ao_batch_begin(&state->ao, state->partition,
+							state->css.ss.ps.state->es_snapshot, natts, columns);
+		state->map = NULL;
+		MemoryContextSwitchTo(old);
+		return true;
+	}
 	config.parent_context = state->partition_context;
 	config.ncolumns = desc->natts;
 	config.capacity = state->capacity;
@@ -290,7 +324,6 @@ open_next(DynamicScanState *state)
 	tess_heap_pages_begin(&state->loop,
 						  table_beginscan(state->partition,
 										  state->css.ss.ps.state->es_snapshot, 0, NULL));
-	state->partition_done = false;
 	return true;
 }
 
@@ -303,10 +336,16 @@ close_partition(DynamicScanState *state)
 {
 	if (state->partition == NULL)
 		return;
-	tess_heap_batch_reset(state->loop.heap);
-	ExecDropSingleTupleTableSlot(state->loop.landing);
-	table_endscan(state->loop.scan);
+	if (state->blocks)
+		tess_ao_reader_end(state->ao.reader);
+	else
+	{
+		tess_heap_batch_reset(state->loop.heap);
+		ExecDropSingleTupleTableSlot(state->loop.landing);
+		table_endscan(state->loop.scan);
+	}
 	memset(&state->loop, 0, sizeof(state->loop));
+	memset(&state->ao, 0, sizeof(state->ao));
 	table_close(state->partition, NoLock);
 	state->partition = NULL;
 	state->map = NULL;
@@ -324,7 +363,13 @@ next_batch(DynamicScanState *state)
 
 		if (state->partition == NULL && !open_next(state))
 			return NULL;
-		if (!state->partition_done)
+		if (state->blocks)
+		{
+			batch = tess_ao_batch_next(&state->ao, state->capacity);
+			if (batch != NULL)
+				return batch;
+		}
+		else if (!state->partition_done)
 		{
 			tess_heap_batch_reset(state->loop.heap);
 			if (!tess_heap_pages_fill(&state->loop, state->partition, state->capacity))

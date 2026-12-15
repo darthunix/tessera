@@ -1,20 +1,20 @@
 -- GPORCA's partitioned tables with Tessera's nodes. GPORCA reads a
--- partitioned table by a dynamic scan of the partitions it chose when it
--- planned, and prunes it by a join: a Partition Selector over the join's
--- inner side chooses the partitions the inner rows can match, and the
--- dynamic scan on the outer side reads only those. The dynamic scan of
--- heap partitions is a TessDynamicScan, its conditions a TessFilter
--- over it; the join is TessHashJoin over the core's selector, read
--- through a TessPack. Partitions chosen when planned by a constant, a
--- prepared statement's parameter and now(); partitions whose columns
--- differ from the root's. Keys of integer, date, numeric and text,
--- partitions by range and by list with a default one, NULL keys on both
--- sides; inner and semi joins, two selectors, an empty inner side, a
--- selector over a Motion and over a replicated table; the dynamic scan
--- read again on a nested loop's inner side, and a join over a selector
--- there, which stays the core's; the join in a subplan; a prepared plan
--- after a partition's storage changed. Each query runs with Tessera on
--- and off, the same rows.
+-- partitioned table by a dynamic scan of the partitions it chose when
+-- it planned, and prunes it by a join: a Partition Selector over the
+-- join's inner side chooses the partitions the inner rows can match,
+-- and the dynamic scan on the outer side reads only those. The dynamic
+-- scan is a TessDynamicScan, its conditions a TessFilter over it; the
+-- join is TessHashJoin over the core's selector, read through a
+-- TessPack. Partitions chosen when planned by a constant, a prepared
+-- statement's parameter and now(); partitions heap and append-optimized
+-- by row and by column, whose columns differ from the root's. Keys of
+-- integer, date, numeric and text, partitions by range and by list with
+-- a default one, NULL keys on both sides; inner and semi joins, two
+-- selectors, an empty inner side, a selector over a Motion and over a
+-- replicated table; the dynamic scan read again on a nested loop's
+-- inner side, and a join over a selector there, which stays the core's;
+-- the join in a subplan; a prepared plan after a partition's storage
+-- changed. Each query runs with Tessera on and off, the same rows.
 SET optimizer = on;
 SET tessera.enable = on;
 
@@ -119,11 +119,14 @@ SELECT op_plan(:'q');
 :q;
 SET tessera.enable = on;
 
+-- spec: greengage/Partitions of every storage
 -- op_cols: the root's second column dropped, which its first partition
 -- drops too; its second partition attached with two dropped columns of
--- its own and its columns in another order, read by name. Then its first
--- partition made append-optimized under a prepared plan, which is
--- planned again.
+-- its own and its columns in another order, read by name; its third
+-- append-optimized by row, with rows deleted; its fourth by column,
+-- attached with a dropped column of its own and its columns in another
+-- order. Then its first partition made append-optimized by column under
+-- a prepared plan, which is planned again.
 CREATE TABLE op_cols (k int, x int, a int, b text, v int) DISTRIBUTED BY (k)
 PARTITION BY RANGE (a);
 CREATE TABLE op_cols_1 PARTITION OF op_cols FOR VALUES FROM (0) TO (10);
@@ -131,7 +134,12 @@ ALTER TABLE op_cols DROP COLUMN x;
 CREATE TABLE op_cols_2 (b text, y int, z int, v int, k int, a int) DISTRIBUTED BY (k);
 ALTER TABLE op_cols_2 DROP COLUMN y, DROP COLUMN z;
 ALTER TABLE op_cols ATTACH PARTITION op_cols_2 FOR VALUES FROM (10) TO (20);
-INSERT INTO op_cols SELECT g, g % 20, chr(97 + g % 3), g % 7 FROM generate_series(1, 3000) g;
+CREATE TABLE op_cols_3 PARTITION OF op_cols FOR VALUES FROM (20) TO (30) USING ao_row;
+CREATE TABLE op_cols_4 (v int, w int, a int, b text, k int) USING ao_column DISTRIBUTED BY (k);
+ALTER TABLE op_cols_4 DROP COLUMN w;
+ALTER TABLE op_cols ATTACH PARTITION op_cols_4 FOR VALUES FROM (30) TO (40);
+INSERT INTO op_cols SELECT g, g % 40, chr(97 + g % 3), g % 7 FROM generate_series(1, 3000) g;
+DELETE FROM op_cols WHERE a = 25 AND v < 3;
 ANALYZE op_cols;
 \set q 'SELECT b, count(*), sum(a), sum(v) FROM op_cols WHERE v > 0 GROUP BY b'
 EXPLAIN (COSTS OFF) :q;
@@ -141,7 +149,7 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 PREPARE op_cols_q AS SELECT b, count(*), sum(a), sum(v) FROM op_cols WHERE v > 0 GROUP BY b;
 EXECUTE op_cols_q;
-ALTER TABLE op_cols_1 SET ACCESS METHOD ao_row;
+ALTER TABLE op_cols_1 SET ACCESS METHOD ao_column;
 EXECUTE op_cols_q;
 DEALLOCATE op_cols_q;
 DROP TABLE op_cols;

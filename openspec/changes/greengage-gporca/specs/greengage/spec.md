@@ -212,7 +212,9 @@ bitmap and foreign scans SHALL stay the core's, read through a
   `optimizer` on, with `tessera.enable` on and off
 - **THEN** the plan shows a `TessDynamicScan`, and the rows are the
   same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca_partition.sql::-- spec: greengage/Partitions
+  of every storage`
 
 #### Scenario: Dynamic scans by an index
 - **WHEN** a join reads a partitioned table by a dynamic index-only
