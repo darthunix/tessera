@@ -5,10 +5,10 @@
 # mutants.yml reads this file on x86-64 Linux, whose runners have AVX2;
 # the rest is as in .cargo/mutants.toml, whose reasons hold here too.
 examine_globs = [
-    "crates/tessera-kernels/src/simd/avx2.rs",
-    "crates/tessera-kernels/src/simd/token.rs",
-    "crates/tessera-kernels/src/count.rs",
-    "crates/tessera-kernels/src/int/aggregate.rs",
+    "crates/relkernels/src/simd/avx2.rs",
+    "crates/relkernels/src/simd/token.rs",
+    "crates/relkernels/src/count.rs",
+    "crates/relkernels/src/int/aggregate.rs",
 ]
 examine_re = [
     "simd/(avx2|token)\\.rs:",
@@ -34,6 +34,7 @@ timeout_multiplier = 3.0
 
 test_package = [
     "relhash",
+    "relkernels",
     "tessera-core",
     "tessera-kernels",
     "tessera-capi",

@@ -15,7 +15,7 @@ network-varlena = []
 anyhow.workspace = true
 # OwnedTable, the table that takes its own memory.
 relhash = { workspace = true, features = ["alloc"] }
-memchr.workspace = true
+relkernels.workspace = true
 tessera-core.workspace = true
 relspill.workspace = true
 

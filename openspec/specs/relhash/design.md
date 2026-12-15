@@ -306,9 +306,9 @@ line decides what lies on each side.
   these, over the calls this page describes.
 
 The crate depends on no crate of Tessera. The masks of rows belong to
-the crate, since its calls take them. Tessera's kernels use them too,
-through `tessera-core`, which exports them again. So `tessera-core`
-depends on the crate, which may look upside down. A third crate for
+the crate, since its calls take them. The kernels use them too, from the
+crate `relkernels`, which exports them again. So `relkernels` depends on
+the crate, which may look upside down. A third crate for
 the masks alone was refused: about 450 lines, and one more crate to
 keep.
 

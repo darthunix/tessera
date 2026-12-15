@@ -1,0 +1,197 @@
+//! The int4 lane of the drivers of `crate::int`: how a Datum holds an
+//! int4, its arithmetic's checks and error, and its vector code of a
+//! whole word.
+
+use std::mem::MaybeUninit;
+
+use crate::{WordBlock, ones};
+use anyhow::{Result, ensure};
+
+use super::{CompareOp, Divisor, Side};
+use crate::int::{Evaluate, IntLane, Range};
+use crate::ops::{ArithOp, ArithmeticError};
+use crate::simd::{Simd, Vectors};
+
+impl IntLane for i32 {
+    type Divisor = Divisor;
+    type Compares = Simd;
+    type Arith = Simd;
+    type Aggregates = Simd;
+    type Hashes = Simd;
+
+    const ZERO: i32 = 0;
+    const ONE: i32 = 1;
+    const MIN: i32 = i32::MIN;
+    const MAX: i32 = i32::MAX;
+
+    #[inline(always)]
+    fn from_datum(word: u64) -> i32 {
+        word as i32
+    }
+
+    fn side(set: Self::Compares, block: WordBlock<'_, Self>) -> (Side<'_>, u64) {
+        match block {
+            WordBlock::Dense { values, non_nulls } => (Side::Dense(values), non_nulls),
+            WordBlock::Datum { values, isnull } => (Side::Datum(values), set.non_null_bits(isnull)),
+        }
+    }
+
+    #[inline(always)]
+    fn compare_sides(simd: Simd, left: Side<'_>, right: Side<'_>, op: CompareOp) -> u64 {
+        crate::simd::compare_sides(simd, left, right, op)
+    }
+
+    #[inline(always)]
+    fn filter_block(simd: Simd, block: WordBlock<'_, Self>, scalar: Self, op: CompareOp) -> u64 {
+        match block {
+            WordBlock::Dense { values, non_nulls } => {
+                crate::simd::filter_dense(simd, values, scalar, op) & non_nulls
+            }
+            WordBlock::Datum { values, isnull } => {
+                crate::simd::filter_datum(simd, values, isnull, scalar, op)
+            }
+        }
+    }
+
+    #[inline]
+    fn min_block(simd: Simd, block: WordBlock<'_, Self>, selected: u64) -> (usize, i32) {
+        let mask = crate::int::present(simd, &block, selected);
+        let least = match block {
+            WordBlock::Dense { values, .. } => crate::simd::min_dense(simd, values, mask),
+            WordBlock::Datum { values, .. } => crate::simd::min_datum(simd, values, mask),
+        };
+        (simd.count_bits(mask), least)
+    }
+
+    #[inline]
+    fn max_block(simd: Simd, block: WordBlock<'_, Self>, selected: u64) -> (usize, i32) {
+        let mask = crate::int::present(simd, &block, selected);
+        let greatest = match block {
+            WordBlock::Dense { values, .. } => crate::simd::max_dense(simd, values, mask),
+            WordBlock::Datum { values, .. } => crate::simd::max_datum(simd, values, mask),
+        };
+        (simd.count_bits(mask), greatest)
+    }
+
+    #[inline(always)]
+    fn key(self) -> u32 {
+        self as u32
+    }
+
+    #[inline(always)]
+    fn hash_block(simd: Simd, keys: Side<'_>, out: &mut [u32; 64]) {
+        crate::simd::hash(simd, keys, out);
+    }
+
+    #[inline(always)]
+    fn hash_nulls_block(simd: Simd, keys: Side<'_>, non_null: u64, out: &mut [u32; 64]) {
+        crate::simd::hash_nulls(simd, keys, non_null, out);
+    }
+
+    #[inline(always)]
+    fn combine_block(simd: Simd, keys: Side<'_>, out: &mut [u32; 64]) {
+        crate::simd::combine(simd, keys, out);
+    }
+
+    #[inline(always)]
+    fn combine_nulls_block(simd: Simd, keys: Side<'_>, non_null: u64, out: &mut [u32; 64]) {
+        crate::simd::combine_nulls(simd, keys, non_null, out);
+    }
+
+    #[inline]
+    fn add(a: i32, b: i32) -> Result<i32, ArithmeticError> {
+        a.checked_add(b).ok_or(ArithmeticError::IntegerOutOfRange)
+    }
+
+    #[inline]
+    fn sub(a: i32, b: i32) -> Result<i32, ArithmeticError> {
+        a.checked_sub(b).ok_or(ArithmeticError::IntegerOutOfRange)
+    }
+
+    #[inline]
+    fn mul(a: i32, b: i32) -> Result<i32, ArithmeticError> {
+        a.checked_mul(b).ok_or(ArithmeticError::IntegerOutOfRange)
+    }
+
+    #[inline]
+    fn div(a: i32, b: i32) -> Result<i32, ArithmeticError> {
+        if b == 0 {
+            Err(ArithmeticError::DivisionByZero)
+        } else {
+            a.checked_div(b).ok_or(ArithmeticError::IntegerOutOfRange)
+        }
+    }
+
+    #[inline]
+    fn rem(a: i32, b: i32) -> Result<i32, ArithmeticError> {
+        if b == 0 {
+            Err(ArithmeticError::DivisionByZero)
+        } else {
+            Ok(a.wrapping_rem(b))
+        }
+    }
+
+    #[inline(always)]
+    fn divisor(d: i32) -> Option<Divisor> {
+        Divisor::new(d)
+    }
+
+    #[inline(always)]
+    fn arith_block<E: Evaluate<i32>, G: Range<i32>>(
+        simd: Simd,
+        op: ArithOp,
+        lhs: Side<'_>,
+        rhs: Side<'_>,
+        present: u64,
+        divisor: &Option<Divisor>,
+        out: &mut [MaybeUninit<i32>; 64],
+        evaluate: &E,
+    ) -> Result<()> {
+        // A word without rows to divide divides nothing: a division is
+        // too dear to spend on absent lanes, and a whole word of them is
+        // a NULL column. A narrow range takes the vector forms that flag a
+        // lane outside the smallint range with an overflow; a division by
+        // a prepared divisor, of magnitude two or more, cannot leave it.
+        let overflow = match (op, divisor) {
+            (ArithOp::Add, _) if G::NARROW => {
+                crate::simd::add_smallint(simd, lhs, rhs, present, out)
+            }
+            (ArithOp::Sub, _) if G::NARROW => {
+                crate::simd::sub_smallint(simd, lhs, rhs, present, out)
+            }
+            (ArithOp::Mul, _) if G::NARROW => {
+                crate::simd::mul_smallint(simd, lhs, rhs, present, out)
+            }
+            (ArithOp::Add, _) => crate::simd::add(simd, lhs, rhs, present, out),
+            (ArithOp::Sub, _) => crate::simd::sub(simd, lhs, rhs, present, out),
+            (ArithOp::Mul, _) => crate::simd::mul(simd, lhs, rhs, present, out),
+            (ArithOp::Div, Some(divisor)) => {
+                if present != 0 {
+                    crate::simd::div(simd, lhs, divisor, out);
+                }
+                false
+            }
+            (ArithOp::Mod, Some(divisor)) => {
+                if present != 0 {
+                    crate::simd::rem(simd, lhs, divisor, out);
+                }
+                false
+            }
+            (ArithOp::Div | ArithOp::Mod, None) => {
+                // No vector division by a column, zero or ±1: the present
+                // lanes one by one from the blocks.
+                let lanes = present;
+                for lane in ones(lanes) {
+                    out[lane].write(evaluate(lhs.lane(lane), rhs.lane(lane))?);
+                }
+                false
+            }
+        };
+        if G::NARROW {
+            ensure!(!overflow, ArithmeticError::SmallintOutOfRange);
+        } else {
+            ensure!(!overflow, ArithmeticError::IntegerOutOfRange);
+        }
+        Ok(())
+    }
+}

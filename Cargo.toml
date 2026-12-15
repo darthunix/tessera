@@ -6,6 +6,7 @@ members = [
     "crates/tessera-parquet",
     "crates/tessera-parquet-testing",
     "crates/relhash",
+    "crates/relkernels",
     "crates/relspill",
     "crates/tessera-core",
     "crates/tessera-capi",
@@ -78,6 +79,7 @@ tpchgen = "3.0"
 pg-regex = { path = "crates/pg-regex" }
 pmu = { path = "tools/pmu" }
 relhash = { path = "crates/relhash", version = "0.1.0", default-features = false }
+relkernels = { path = "crates/relkernels", version = "0.1.0" }
 relspill = { path = "crates/relspill" }
 tessera-core = { path = "crates/tessera-core" }
 tessera-kernels = { path = "crates/tessera-kernels" }
