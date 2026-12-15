@@ -2028,7 +2028,10 @@ lookup_cost(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
 static bool
 reads_partition_key(RelOptInfo *rel, Node *clause)
 {
-	foreach_node(Var, var, pull_var_clause(clause, PVC_RECURSE_PLACEHOLDERS))
+	/* An equivalence member may be an aggregate the rows are sorted by. */
+	foreach_node(Var, var, pull_var_clause(clause, PVC_RECURSE_AGGREGATES |
+										   PVC_RECURSE_WINDOWFUNCS |
+										   PVC_RECURSE_PLACEHOLDERS))
 	{
 		for (int key = 0; key < rel->part_scheme->partnatts; key++)
 		{
