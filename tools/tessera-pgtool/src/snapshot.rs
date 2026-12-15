@@ -217,12 +217,18 @@ impl Snapshot {
         })
     }
 
-    pub fn check_compatible(&self, other: &Self) -> Result<()> {
+    /// Refuse two sides whose builds differ. Without `manifests`, the
+    /// manifests and the lock file may: a comparison of machine code
+    /// across a move between crates accepts that.
+    pub fn check_compatible(&self, other: &Self, manifests: bool) -> Result<()> {
         let differences: Vec<_> = self
             .compatibility
             .keys()
             .chain(other.compatibility.keys())
             .filter(|path| self.compatibility.get(*path) != other.compatibility.get(*path))
+            .filter(|path| {
+                manifests || !(path.ends_with("Cargo.toml") || path.ends_with("Cargo.lock"))
+            })
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -334,13 +340,17 @@ mod tests {
         assert!(current.directory.join("new.rs").exists());
         assert!(!current.directory.join("remove").exists());
         assert!(!current.directory.join("target").exists());
-        clean.check_compatible(&current)?;
+        clean.check_compatible(&current, true)?;
         assert_ne!(clean.source_sha256, current.source_sha256);
         let duplicate = current.duplicate(temp.path().join("duplicate"))?;
         assert_eq!(current.source_sha256, duplicate.source_sha256);
         fs::write(repo.join("Cargo.lock"), "changed")?;
         let changed = Snapshot::capture(&repo, "WORKTREE", temp.path().join("changed"))?;
-        assert!(current.check_compatible(&changed).is_err());
+        assert!(current.check_compatible(&changed, true).is_err());
+        current.check_compatible(&changed, false)?;
+        fs::write(repo.join("rust-toolchain.toml"), "other")?;
+        let other = Snapshot::capture(&repo, "WORKTREE", temp.path().join("other"))?;
+        assert!(current.check_compatible(&other, false).is_err());
         assert!(Snapshot::capture(&repo, "HEAD", clean.directory).is_err());
         Ok(())
     }

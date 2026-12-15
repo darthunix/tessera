@@ -46,10 +46,33 @@ pub fn listing(executable: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// A listing in which each crate `from` of `pairs` is named as its `to`, so
+/// that a function that moved between the two, and the calls to it, keep
+/// one name. Only the root of a path names a crate.
+pub fn same_crates(listing: String, pairs: &[(String, String)]) -> String {
+    pairs.iter().fold(listing, |text, (from, to)| {
+        let (from, to) = (format!("{from}::"), format!("{to}::"));
+        let mut named = String::with_capacity(text.len());
+        for (index, piece) in text.split(&from).enumerate() {
+            if index > 0 {
+                let inner = named
+                    .ends_with(|before: char| before.is_alphanumeric() || "_:".contains(before));
+                named.push_str(if inner { &from } else { &to });
+            }
+            named.push_str(piece);
+        }
+        named
+    })
+}
+
 /// Whether a function is Tessera's: its path or an instance's type
-/// mentions a Tessera crate, or it is an entry point of the C API.
-fn tessera(name: &str) -> bool {
-    name.contains("tessera") || name.trim_start_matches('_').starts_with("tess_")
+/// mentions a crate of the kernels or the C API's, or it is an entry point
+/// of the C API.
+pub fn tessera(name: &str) -> bool {
+    ["tessera", "relhash", "relspill", "relkernels"]
+        .iter()
+        .any(|part| name.contains(part))
+        || name.trim_start_matches('_').starts_with("tess_")
 }
 
 /// Parse objdump's listing into Tessera's functions.
@@ -859,6 +882,21 @@ Disassembly of section __TEXT,__text:
             difference.only_after,
             BTreeSet::from(["_tess_int4_filter2".to_owned()])
         );
+    }
+
+    #[test]
+    fn a_function_of_another_crate_meets_its_counterpart() {
+        let pairs = [("relkernels".to_owned(), "tessera_kernels".to_owned())];
+        let read = |text: String| parse(&same_crates(text, &pairs));
+        let before = LISTING.to_owned();
+        let moved = LISTING.replace("tessera_kernels", "relkernels");
+        assert_eq!(parse(&moved).len(), 2, "a crate of its own is kept");
+        assert!(!compare(&parse(&before), &parse(&moved)).is_empty());
+        let difference = compare(&read(before), &read(moved));
+        assert!(difference.is_empty(), "{difference:?}");
+        assert_eq!(difference.same, 2);
+        let inner = "<a::relkernels::B as my_relkernels::C>::d";
+        assert_eq!(same_crates(inner.to_owned(), &pairs), inner);
     }
 
     #[test]
