@@ -51,15 +51,15 @@ exclude_globs = [
     "crates/tessera-parquet/src/write/merge/proofs.rs",
     "crates/tessera-capi/src/column/proofs.rs",
     "crates/tessera-capi/src/c/regex/proofs.rs",
-    "crates/tessera-core/src/reader/proofs.rs",
+    "crates/relkernels/src/reader/proofs.rs",
     "crates/tessera-core/src/pieces/proofs.rs",
     "crates/tessera-kernels/src/calendar/proofs.rs",
-    "crates/tessera-kernels/src/decimal/proofs.rs",
+    "crates/relkernels/src/decimal/proofs.rs",
     "crates/tessera-kernels/src/float/proofs.rs",
-    "crates/tessera-kernels/src/int32/divisor/proofs.rs",
-    "crates/tessera-kernels/src/int64/divisor/proofs.rs",
+    "crates/relkernels/src/int32/divisor/proofs.rs",
+    "crates/relkernels/src/int64/divisor/proofs.rs",
     "crates/tessera-kernels/src/sort/proofs.rs",
-    "crates/tessera-kernels/src/simd/avx2.rs",
+    "crates/relkernels/src/simd/avx2.rs",
 ]
 
 # Debug output carries no logic; Display stays, it is the text of an error.
@@ -372,6 +372,7 @@ timeout_multiplier = 3.0
 # would need a run of its own in each job.
 test_package = [
     "relhash",
+    "relkernels",
     "tessera-core",
     "tessera-kernels",
     "tessera-capi",

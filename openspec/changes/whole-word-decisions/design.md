@@ -3,7 +3,7 @@
 See proposal.md, "Why", for the motivation. This section gives the
 state of the drivers that shapes the design.
 
-- A word is 64 rows. The kernels of `crates/tessera-kernels` read a
+- A word is 64 rows. The kernels of `crates/relkernels` read a
   column through a reader (`tessera_core::ColumnReader`). A reader
   that exposes the storage of a fully prepared word gives it as a
   block (`word_block`): values and a mask of non-NULL rows (dense), or
@@ -286,11 +286,11 @@ Three pull requests:
 
 ## Files
 
-- `crates/tessera-kernels/src/lib.rs`,
-  `crates/tessera-kernels/src/int/`,
-  `crates/tessera-kernels/src/count.rs`,
-  `crates/tessera-kernels/src/cast.rs`,
-  `crates/tessera-kernels/src/set.rs`: the bounds and the decisions.
+- `crates/relkernels/src/lib.rs`,
+  `crates/relkernels/src/int/`,
+  `crates/relkernels/src/count.rs`,
+  `crates/relkernels/src/cast.rs`,
+  `crates/relkernels/src/set.rs`: the bounds and the decisions.
 - `crates/tessera-capi/src/column.rs`,
   `crates/tessera-capi/src/column/ints.rs`: the fold of selected words
   and `word_slots`.
@@ -299,7 +299,7 @@ Three pull requests:
 
 ## Tests
 
-- `crates/tessera-kernels/tests/`: a reader that exposes its storage
+- `crates/relkernels/tests/`: a reader that exposes its storage
   against one that does not, for every family, on both sets.
 - `crates/tessera-capi/tests/columns.rs`: the fold of selected words.
 - `crates/tessera-capi/tests/benchmark.rs`: the density cases against

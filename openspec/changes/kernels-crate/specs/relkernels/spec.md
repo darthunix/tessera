@@ -30,7 +30,7 @@ differ SHALL say so.
 ### Requirement: Columns of the caller's form
 A kernel of integers, a set, a count and a cast SHALL read a column
 through the trait
-[`ColumnReader`](../../../crates/tessera-core/src/reader.rs), which the
+[`ColumnReader`](../../../crates/relkernels/src/reader.rs), which the
 caller implements over its own storage. They SHALL give the same result
 whether the storage hands over whole words of 64 rows or one row at a
 time, and the value that lies in the place of a NULL SHALL change

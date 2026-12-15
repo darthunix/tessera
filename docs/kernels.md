@@ -1,13 +1,14 @@
 # Kernels from C
 
-The Rust kernels of `tessera-kernels` reach C through `tessera-capi`, a
-static library (`target/<profile>/libtessera_capi.a`) declared in
+The Rust kernels, those of any engine in `relkernels` and PostgreSQL's
+in `tessera-kernels`, reach C through `tessera-capi`, a static library
+(`target/<profile>/libtessera_capi.a`) declared in
 `include/tessera/kernels.h`. An entry point reads a column as the batch
-contract's `TessDatumColumn` (Datum values and NULL flags), reads or narrows
-`TessRowMask` bitmaps, and returns a `TessStatusCode` that it also stores in
-the caller's `TessStatus`. It never raises `ERROR`: PostgreSQL's error
-mechanism jumps over stack frames, and Rust frames must unwind, so the
-caller reports the status after the call returns.
+contract's `TessDatumColumn` (Datum values and NULL flags), reads or
+narrows `TessRowMask` bitmaps, and returns a `TessStatusCode` that it
+also stores in the caller's `TessStatus`. It never raises `ERROR`:
+PostgreSQL's error mechanism jumps over stack frames, and Rust frames
+must unwind, so the caller reports the status after the call returns.
 
 That holds for these entry points, not for the batch functions of the
 registry (`TessFunction.evaluate`, `tessera/function.h`) that the
@@ -186,7 +187,7 @@ inside a kernel.
 - `tess_int2_arith_scalar`, `tess_int2_arith_scalar_left` and
   `tess_int2_arith_columns`, with the arguments of the int4 ones: the
   smallint arithmetic, over int4 lanes that hold smallints, into a dense
-  int4 result within the smallint range (`tessera_kernels::smallint`). A
+  int4 result within the smallint range (`relkernels::smallint`). A
   result past it reports `22003` "smallint out of range"; each row's
   operation and its check are one step, and the vector code of a whole
   word flags a lane past the range as it flags an overflow, so the call
@@ -206,7 +207,7 @@ inside a kernel.
 The int8 family reads a column whose Datums hold an int8, the whole word
 as `DatumGetInt64`, with int64 scalars, values and results; an int8 is its
 Datum, so an int8 result column is a Datum column. The two families share
-every driver in `tessera_kernels::int`, generic over the lane type (the
+every driver in `relkernels::int`, generic over the lane type (the
 choice between whole words and rows, the row loops, the loops over whole
 words); each keeps its lane: the Datum's reading, the operations with
 their error, and the vector code of a whole word, whose lanes and gaps
@@ -246,7 +247,7 @@ differ (plan 4.25):
 ## Sets
 
 `x IN (…)` and `x NOT IN (…)` of integer constants
-(`tessera_kernels::set`, declared in `kernels.h`) take the constants once
+(`relkernels::set`, declared in `kernels.h`) take the constants once
 a plan, in the value's width, sorted in increasing order without repeats:
 
 - `tess_int4_in_set(column, prepared, keys, nkeys, rows, found, present,
@@ -277,7 +278,7 @@ runs 0.20 to 0.28 of the core's time.
 
 `tessera/decimal.h` declares the kernels of decimals: numeric values of at
 most 18 digits as an int64 at their display scale
-(`tessera_kernels::decimal`). They read a numeric Datum in place, from a
+(`relkernels::decimal`). They read a numeric Datum in place, from a
 varlena of either header (a compressed or external one is not read), and
 refuse what is not a decimal: NaN, an infinity, a display scale past 18, a
 value of more than 18 digits; such a row is left to the caller, which
@@ -344,8 +345,9 @@ on `i128::MIN`. A sum counts its rows within an int64's most
 the way in, a term or a sum that would count past it goes to the rest,
 and the aggregate node adds its own counts by one function that fails
 with 22003 "bigint out of range". Proofs by Kani
-(`crates/tessera-kernels/src/decimal/proofs.rs`) show the arithmetic of
-the integer terms for every state the entry points let in; property
+(`crates/relkernels/src/decimal/proofs.rs` and
+`crates/tessera-kernels/src/decimal_state/proofs.rs`) show the arithmetic
+of the integer terms for every state the entry points let in; property
 tests compare both loops with a model that adds row by row, and start
 from states near the bound, which no query of integers reaches.
 
@@ -392,7 +394,7 @@ names and the rows the kernels leave.
 
 ## Text
 
-`tessera/text.h` declares the kernels of strings (`tessera_kernels::text`)
+`tessera/text.h` declares the kernels of strings (`relkernels::text`)
 the text functions of `kernels/text.c` call, a batch a call. A string
 argument is a `TessTextArg`: a column of `Datum` values, a column in the
 bytes form of `tessera/batch.h`, or a scalar. A string is read in place
@@ -769,7 +771,7 @@ no value at all. Each proof's module says what it proves and its
 bounds.
 
 - The two walks over a selection word, which unsafe readers trust to
-  read only rows in range, selected and prepared (`tessera-core`'s
+  read only rows in range, selected and prepared (`relkernels`'
   `reader/proofs.rs`, `tessera-capi`'s `column/proofs.rs`): a word is
   refused exactly when it calls for it, before any read; the rows read
   are the selected, prepared ones, each once, in order; nothing is read
@@ -785,7 +787,8 @@ bounds.
   each branch of the packing of bits into words; not every layout of
   up to 16 keys.
 - The prepared divisors of int4 and int8 by a power of two
-  (`int32/divisor/proofs.rs`, `int64/divisor/proofs.rs`): the quotient
+  (`relkernels`' `int32/divisor/proofs.rs` and
+  `int64/divisor/proofs.rs`): the quotient
   and the remainder of every dividend are the truncating ones. The int4
   proof is of the scalar formula, the specification the vector code
   (NEON, AVX2) is held to by differential tests; the int8 one is of the

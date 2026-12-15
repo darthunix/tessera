@@ -30,8 +30,8 @@
 //!
 //! # Safety and errors at the C boundary
 //!
-//! Unsafe code is limited to this crate and two isolated modules of
-//! `tessera-kernels`: its vector code and its hash table's region.
+//! Unsafe code is limited to this crate, the vector code of `relkernels`
+//! and the hash table, `relhash`.
 //! Every unsafe block must have a `SAFETY` comment explaining its invariants.
 //! The workspace enforces `unsafe_op_in_unsafe_fn = "deny"`.
 //!

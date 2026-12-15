@@ -97,7 +97,7 @@ smallint and integer (`int2eq` …, `int24eq` …, `int42eq` …) as those of
 int4, since a boolean is 0 or 1 in its word and a smallint its value
 sign-extended; the smallint arithmetic (`int2pl`, `int2mi`, `int2mul`,
 `int2div`, `int2mod`, `int2um`) by the smallint kernels
-(`tessera_kernels::smallint`), int4's over those words with each row's
+(`relkernels::smallint`), int4's over those words with each row's
 result checked against the smallint range in the same step, 22003
 "smallint out of range" past it at the first row that fails, as the core
 meets a range error and a division by zero, and with an integer

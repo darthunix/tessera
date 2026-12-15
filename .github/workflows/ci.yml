@@ -549,11 +549,11 @@ jobs:
   # the sort key (sort/proofs.rs): two rows' items compare as the rows do
   # by their keys, NULL placed and a descending key reversed, in six
   # shapes of keys that reach each branch of the packing. Of the
-  # prepared divisors of int4 and int8 by a power of two (int32/ and
-  # int64/divisor/proofs.rs): the quotient and remainder of every
-  # dividend are the truncating ones. And
+  # prepared divisors of int4 and int8 by a power of two (relkernels'
+  # int32/ and int64/divisor/proofs.rs): the quotient and remainder of
+  # every dividend are the truncating ones. And
   # of the two walks over a selection word that unsafe readers trust
-  # (tessera-core's reader/proofs.rs, tessera-capi's column/proofs.rs):
+  # (relkernels' reader/proofs.rs, tessera-capi's column/proofs.rs):
   # the rows given and read are exactly the selected, prepared ones in
   # range, once each, in order, a refused word is not read, and nothing
   # is read after a refusal or a failed fold step; tessera-capi's walk
@@ -586,6 +586,7 @@ jobs:
         include:
           - { crate: relhash, step: cargo kani -p relhash, harness-timeout: 600 }
           - { crate: relspill, step: cargo kani -p relspill, harness-timeout: 600 }
+          - { crate: relkernels, step: cargo kani -p relkernels, harness-timeout: 600 }
           - { crate: datum-arrow, step: cargo kani -p datum-arrow, harness-timeout: 600 }
           - { crate: tessera-parquet, step: cargo kani -p tessera-parquet, harness-timeout: 600 }
           - { crate: tessera-kernels, step: cargo kani -p tessera-kernels, harness-timeout: 600 }
@@ -871,7 +872,7 @@ jobs:
   # touches memory outside its blocks, and those of the reader of Parquet
   # files; the C entry points of tessera-capi in a job of their own below.
   # tessera-core forbids unsafe code and relspill has none. The
-  # vector code of tessera-kernels is cut out under Miri, and the rest of
+  # vector code of relkernels is cut out under Miri, and the rest of
   # it denies unsafe code. A nightly pinned here, not in
   # rust-toolchain.toml; few property cases, as Miri runs each slowly;
   # isolation off, for proptest's files of failures. Miri runs a program

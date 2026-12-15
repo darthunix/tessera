@@ -1,6 +1,6 @@
 /*
  * Strings as the text functions read them: the C entry points of the Rust
- * kernels (tessera_kernels::text) for kernels/text.c, and those of
+ * kernels (relkernels::text) for kernels/text.c, and those of
  * regular expressions over the crate pg-regex for kernels/regexp.c, a
  * word of 64 rows a call. A string is read in
  * place behind its Datum, a varlena of either header, or from a column in

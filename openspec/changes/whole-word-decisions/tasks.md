@@ -52,7 +52,7 @@ The words used below:
       a table of the measured key counts, in place of `WORD_KEYS`.
       Check: the listings; the counters of `set_int32`
 - [ ] 2.5 The sets count present rows, and skip a word without one.
-      Check: `cargo test --locked -p tessera-kernels`; the counters of
+      Check: `cargo test --locked -p relkernels`; the counters of
       `set_int32`, with `nulls-all`, `nulls-mixed` and `nulls-random`
 - [ ] 2.6 The families that decide on one word, on
       `nulls-all`: present rows where a whole word of NULL rows costs
@@ -87,7 +87,7 @@ The words used below:
 - [ ] 4.2 Write what this design decided, and why, into the
       documentation of the drivers, of `simd` and of `tessera-capi`,
       and into `docs/kernels.md`. Check: `RUSTDOCFLAGS=-Dwarnings cargo
-      doc --locked -p tessera-kernels --no-deps`
+      doc --locked -p relkernels --no-deps`
 - [ ] 4.3 Close the change: delete its folder; the entry leaves the
       roadmap; the runs cited are copied to `docs/benchmarks/`; a
       finding without a decision goes to "Not placed".

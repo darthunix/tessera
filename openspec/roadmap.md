@@ -2494,7 +2494,7 @@ request 45, 2026-10-05.
   (`docs/costs.md`, "The reference machine"). The thresholds of the
   kernels that were tuned by time there were measured again on an Intel
   Core i5, and x86-64 kept them all (the documentation of
-  `tessera-kernels`, "Code shape"). The tools ask macOS
+  `relkernels`, "Code shape"). The tools ask macOS
   only for the description of the machine and of its power (`sysctl`,
   `pmset`) and choose the suffix of a module by platform. The counters,
   `tools/pmu`, count on Linux, but on x86-64 no machine with a PMU has
@@ -4194,7 +4194,7 @@ taken. From the review of 2026-11-01.
 - **Known:** Two documents disagree. The guard says an entry point
   writes its outputs at its end, so nothing is written on failure
   (`c/status.rs`); the kernels say an error does not roll back the
-  words already done (`tessera-kernels/src/lib.rs`). Each entry point
+  words already done (`relkernels/src/lib.rs`). Each entry point
   must say which holds. `loom`, `phases` and `shared_spill`, which
   allowed unsafe code beside the two modules the kernels' root names,
   moved to `relspill`, which forbids it; `relspill` has these rules in

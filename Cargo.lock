@@ -1266,6 +1266,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "relkernels"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "memchr",
+ "proptest",
+ "relhash",
+ "tessera-testing",
+]
+
+[[package]]
 name = "relspill"
 version = "0.1.0"
 dependencies = [
@@ -1558,7 +1569,7 @@ name = "tessera-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "relhash",
+ "relkernels",
 ]
 
 [[package]]
@@ -1581,9 +1592,9 @@ name = "tessera-kernels"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "memchr",
  "proptest",
  "relhash",
+ "relkernels",
  "relspill",
  "tessera-core",
  "tessera-testing",

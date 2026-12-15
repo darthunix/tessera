@@ -40,7 +40,7 @@ the commit before, with the functions that changed named in the commit.
       loop over words. Check: the listings; the proofs of the states
 - [x] 2.4 The SQLSTATEs in `SqlError`, with the tests that name them.
       Check: the listings
-- [ ] 2.5 `crates/relkernels` with the files the design names, a move of
+- [x] 2.5 `crates/relkernels` with the files the design names, a move of
       more than 500 lines: beside the renames only paths, visibility,
       links of the documentation and the `Copy` of the results of
       `map_rows` change. `column.rs` and `reader.rs` keep

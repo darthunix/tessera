@@ -142,12 +142,12 @@ jobs:
   # The mutants of the AVX2 primitives, in the lines a pull request changes
   # or, by hand, every one: a few dozen, on one runner, which has AVX2. As
   # in the jobs above, each test program within 4 GB and the list of the
-  # missed deciding; by hand with a package, only tessera-kernels has them.
+  # missed deciding; by hand with a package, only relkernels has them.
   avx2:
     name: Mutants of the AVX2 primitives (ubuntu-24.04)
     if: >-
       github.event_name == 'pull_request' || inputs.package == '' ||
-      inputs.package == 'tessera-kernels'
+      inputs.package == 'relkernels'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

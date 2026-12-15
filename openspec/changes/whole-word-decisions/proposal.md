@@ -103,7 +103,7 @@ changes. The change declares `skip_specs: true`.
 ## Impact
 
 - Code:
-  - `crates/tessera-kernels`: the drivers of `int/`, `count`, `cast`
+  - `crates/relkernels`: the drivers of `int/`, `count`, `cast`
     and `set`, the bounds in `lib.rs` and `set.rs`, the documentation
     that gives their reasons;
   - `crates/tessera-capi`: `column.rs` (the fold of selected words)
