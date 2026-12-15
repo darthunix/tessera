@@ -1,29 +1,43 @@
 -- GPORCA's partitioned tables with Tessera's nodes. GPORCA reads a
--- partitioned table by a dynamic scan, and prunes it by a join: a
--- Partition Selector over the join's inner side chooses the partitions
--- the inner rows can match, and the dynamic scan on the outer side
--- reads only those. The join is TessHashJoin over the core's selector,
--- read through a TessPack; the dynamic scan stays the core's, under a
--- TessPack. Keys of integer, date, numeric and text, partitions by
--- range and by list with a default one, NULL keys on both sides; inner
--- and semi joins, two selectors, an empty inner side, a selector over a
--- Motion and over a replicated table; the dynamic scan read again on a
--- nested loop's inner side, the join in a subplan. Each query runs with
--- Tessera on and off, the same rows, and with Tessera the partitions
--- each dynamic scan read.
+-- partitioned table by a dynamic scan of the partitions it chose when it
+-- planned, and prunes it by a join: a Partition Selector over the join's
+-- inner side chooses the partitions the inner rows can match, and the
+-- dynamic scan on the outer side reads only those. The dynamic scan of
+-- heap partitions is a TessDynamicScan, its conditions a TessFilter
+-- over it; the join is TessHashJoin over the core's selector, read
+-- through a TessPack. Partitions chosen when planned by a constant, a
+-- prepared statement's parameter and now(); partitions whose columns
+-- differ from the root's. Keys of integer, date, numeric and text,
+-- partitions by range and by list with a default one, NULL keys on both
+-- sides; inner and semi joins, two selectors, an empty inner side, a
+-- selector over a Motion and over a replicated table; the dynamic scan
+-- read again on a nested loop's inner side, the join in a subplan; a
+-- prepared plan after a partition's storage changed. Each query runs
+-- with Tessera on and off, the same rows.
 SET optimizer = on;
 SET tessera.enable = on;
 
--- The dynamic scans of a query as it runs, and how many partitions each
--- read on a segment: on average and at most.
-CREATE FUNCTION op_scanned(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+-- A query's plan with the time GPORCA put in place of now(), which
+-- changes from run to run, shown as <now>.
+CREATE FUNCTION op_plan(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE
+	line text;
+BEGIN
+	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP
+		RETURN NEXT regexp_replace(line, '''[^'']*''::timestamp with time zone', '<now>');
+	END LOOP;
+END
+$$;
+
+-- The rows a query's dynamic scans read, on the segment that read the
+-- most, and how many times they started: the partitions they chose.
+CREATE FUNCTION op_read(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE
 	line text;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || query LOOP
-		IF line ~ 'Dynamic Seq Scan|Partitions scanned' THEN
-			RETURN NEXT trim(regexp_replace(regexp_replace(line, ' \(actual.*\)', ''),
-											' \(seg\d+\)', ''));
+		IF line LIKE '%TessDynamicScan%' THEN
+			RETURN NEXT line;
 		END IF;
 	END LOOP;
 END
@@ -77,37 +91,90 @@ ANALYZE op_text;
 ANALYZE op_dim;
 ANALYZE op_rep;
 
+-- spec: greengage/Partitions chosen when planned
+-- A grouping of op_date's rows of a range of dates: by constants, by a
+-- prepared statement's parameter, and up to now(), past every date. The
+-- core's plan scans as many partitions.
+\set q 'SELECT v, count(*), min(p) FROM op_date WHERE p >= date \'2024-02-10\' AND p < date \'2024-03-20\' GROUP BY v'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = on;
+PREPARE op_since(date) AS SELECT v, count(*), min(p) FROM op_date WHERE p >= $1 GROUP BY v;
+EXPLAIN (COSTS OFF) EXECUTE op_since('2024-03-05');
+EXECUTE op_since('2024-03-05');
+SET tessera.enable = off;
+EXPLAIN (COSTS OFF) EXECUTE op_since('2024-03-05');
+EXECUTE op_since('2024-03-05');
+SET tessera.enable = on;
+DEALLOCATE op_since;
+\set q 'SELECT v, count(*), min(p) FROM op_date WHERE p >= date \'2024-03-20\' AND p < now() GROUP BY v'
+SELECT op_plan(:'q');
+:q;
+SET tessera.enable = off;
+SELECT op_plan(:'q');
+:q;
+SET tessera.enable = on;
+
+-- op_cols: the root's second column dropped, which its first partition
+-- drops too; its second partition attached with two dropped columns of
+-- its own and its columns in another order, read by name. Then its first
+-- partition made append-optimized under a prepared plan, which is
+-- planned again.
+CREATE TABLE op_cols (k int, x int, a int, b text, v int) DISTRIBUTED BY (k)
+PARTITION BY RANGE (a);
+CREATE TABLE op_cols_1 PARTITION OF op_cols FOR VALUES FROM (0) TO (10);
+ALTER TABLE op_cols DROP COLUMN x;
+CREATE TABLE op_cols_2 (b text, y int, z int, v int, k int, a int) DISTRIBUTED BY (k);
+ALTER TABLE op_cols_2 DROP COLUMN y, DROP COLUMN z;
+ALTER TABLE op_cols ATTACH PARTITION op_cols_2 FOR VALUES FROM (10) TO (20);
+INSERT INTO op_cols SELECT g, g % 20, chr(97 + g % 3), g % 7 FROM generate_series(1, 3000) g;
+ANALYZE op_cols;
+\set q 'SELECT b, count(*), sum(a), sum(v) FROM op_cols WHERE v > 0 GROUP BY b'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
+PREPARE op_cols_q AS SELECT b, count(*), sum(a), sum(v) FROM op_cols WHERE v > 0 GROUP BY b;
+EXECUTE op_cols_q;
+ALTER TABLE op_cols_1 SET ACCESS METHOD ao_row;
+EXECUTE op_cols_q;
+DEALLOCATE op_cols_q;
+DROP TABLE op_cols;
+
 -- spec: greengage/Partitions chosen by a join
 -- Keys of each type, the inner rows sent to every segment by a
 -- Broadcast Motion under the selector: an integer key whose rows choose
 -- two ranges, the inner rows of a NULL key matching none; a date, a
 -- numeric, and a text of a list whose letters past 'c' go to the
--- default partition.
+-- default partition. The scan by the integer key reads the rows of the
+-- two ranges, 674 on the segment that holds the most of them, where all
+-- four hold 1354.
 \set q 'SELECT d.flag, count(*), sum(f.v) FROM op_int f JOIN op_dim d ON f.p = d.i WHERE d.k < 15 GROUP BY d.flag'
 EXPLAIN (COSTS OFF) :q;
+SELECT op_read(:'q');
 :q;
-SELECT op_scanned(:'q');
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT d.flag, count(*), sum(f.v) FROM op_date f JOIN op_dim d ON f.p = d.d WHERE d.k < 20 GROUP BY d.flag'
 EXPLAIN (COSTS OFF) :q;
 :q;
-SELECT op_scanned(:'q');
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT d.flag, count(*), sum(f.v) FROM op_num f JOIN op_dim d ON f.p = d.n WHERE d.k BETWEEN 10 AND 20 GROUP BY d.flag'
 EXPLAIN (COSTS OFF) :q;
 :q;
-SELECT op_scanned(:'q');
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT d.t, count(*), sum(f.v) FROM op_text f JOIN op_dim d ON f.p = d.t WHERE d.k < 20 GROUP BY d.t'
 EXPLAIN (COSTS OFF) :q;
 :q;
-SELECT op_scanned(:'q');
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
@@ -115,39 +182,46 @@ SET tessera.enable = on;
 -- A semi join over the selector; two selectors, each of its own table,
 -- the inner join's over a replicated table, with no Motion, the outer
 -- join's inner side holding the inner join and its selector; an empty
--- inner side, which chooses no partition.
+-- inner side, after which the join reads nothing of its outer side.
 \set q 'SELECT count(*), sum(f.v) FROM op_int f WHERE f.p IN (SELECT i FROM op_dim WHERE flag = 2 AND k < 30)'
 EXPLAIN (COSTS OFF) :q;
 :q;
-SELECT op_scanned(:'q');
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(f.v) FROM op_int f JOIN op_dim a ON f.p = a.i JOIN op_date b ON f.k = b.k JOIN op_rep c ON b.p = c.d WHERE a.k < 25 AND c.k > 8'
 EXPLAIN (COSTS OFF) :q;
 :q;
-SELECT op_scanned(:'q');
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(f.v) FROM op_int f JOIN op_dim d ON f.p = d.i WHERE d.k > 1000'
 EXPLAIN (COSTS OFF) :q;
 :q;
-SELECT op_scanned(:'q');
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
 
--- The dynamic scan read again: on a nested loop's inner side, under the
--- join over the selector, read for every row of the loop's outer side
--- with the partitions chosen once. The join in a correlated subplan,
--- under a Materialize over a Motion, which keeps its rows: the
--- subplan's grouping reads them again for every outer row.
+-- The dynamic scan read again: on a nested loop's inner side, a
+-- grouping over the join over the selector, which keeps its table; the
+-- scan reads the two ranges the selector chose each time it starts. The
+-- core's dynamic scan on a nested loop's inner side, the loop under a
+-- TessPack, with the partitions it chose first. The join in a
+-- correlated subplan, under a Materialize over a Motion, which keeps
+-- its rows: the subplan's grouping reads them again for every outer
+-- row.
 CREATE TABLE op_loop (k int) DISTRIBUTED REPLICATED;
 INSERT INTO op_loop SELECT g FROM generate_series(1, 3000) g;
 ANALYZE op_loop;
 SET optimizer_join_order = query;
 SET optimizer_enable_materialize = off;
+\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.k < 15 GROUP BY f.k) g ON g.s > o.flag'
+EXPLAIN (COSTS OFF) :q;
+SELECT op_read(:'q');
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
 \set q 'SELECT count(*), sum(j.v) FROM op_loop o JOIN (SELECT f.v FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.i < 2) j ON o.k < j.v'
 EXPLAIN (COSTS OFF) :q;
 :q;
@@ -166,5 +240,6 @@ SET tessera.enable = on;
 RESET optimizer_enforce_subplans;
 DROP TABLE op_loop;
 
-DROP FUNCTION op_scanned(text);
+DROP FUNCTION op_plan(text);
+DROP FUNCTION op_read(text);
 DROP TABLE op_int, op_date, op_num, op_text, op_dim, op_rep;

@@ -134,6 +134,8 @@ _PG_init(void)
 	api->nodes->add(&tess_limit_node);
 	tess_limit_planner_init();
 #if TESS_MPP
+	RegisterCustomScanMethods(&tess_dynamic_scan_scan_methods);
+	api->nodes->add(&tess_dynamic_scan_node);
 	tess_gporca_init();
 #endif
 	DefineCustomRealVariable("tessera.join_bloom_ratio",

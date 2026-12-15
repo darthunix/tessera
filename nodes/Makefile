@@ -7,8 +7,9 @@ include ../host.mk
 ifdef TESS_MPP
 # The Greenplum family runs no PostgreSQL parallel query, so no gather
 # nodes; mpp_stubs.c stands in for their entry points. gporca.c puts
-# Tessera's nodes into GPORCA's plans.
-OBJS := $(filter-out gather.o gather_planner.o,$(OBJS)) mpp_stubs.o gporca.o
+# Tessera's nodes into GPORCA's plans, dynamic_scan.c reads its dynamic
+# scans' partitions.
+OBJS := $(filter-out gather.o gather_planner.o,$(OBJS)) mpp_stubs.o gporca.o dynamic_scan.o
 endif
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)

@@ -18,6 +18,7 @@
 #define TESS_GATHER_NODE_NAME "tessera.gather"
 #define TESS_SEND_NODE_NAME "tessera.send"
 #define TESS_GATHER_MERGE_NODE_NAME "tessera.gather_merge"
+#define TESS_DYNAMIC_SCAN_NODE_NAME "tessera.dynamic_scan"
 
 /* The plan data of the nodes of this module, written by their planners. */
 #define TESS_AGG_DATA "tessera.agg"
@@ -169,11 +170,19 @@ extern void tess_agg_planner_init(void);
  */
 extern void tess_gporca_init(void);
 /*
- * GPORCA's sequential scan read in batches, the scan changed in place
- * where it stays under a pack; NULL, the scan untouched, where no node
- * reads its table.
+ * GPORCA's sequential scan, or its dynamic scan of a partitioned table,
+ * read in batches, the scan changed in place where it stays under a
+ * pack; NULL, the scan untouched, where no node reads its table.
  */
 extern Plan *tess_scan_rewrite(SeqScan *scan, List *rtable);
+/*
+ * The partitions a GPORCA dynamic scan reads, read in batches of the root
+ * table's ncolumns columns (dynamic_scan.c); targets are its columns.
+ */
+extern const TessNode tess_dynamic_scan_node;
+extern const CustomScanMethods tess_dynamic_scan_scan_methods;
+extern Plan *tess_dynamic_scan_build(const DynamicSeqScan *scan, List *targets,
+									 int ncolumns);
 /*
  * Whether TessAgg takes GPORCA's grouping in one stage, and its plan
  * over the batches of the Agg's child, whose columns keep their

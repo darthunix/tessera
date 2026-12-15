@@ -335,9 +335,18 @@ batch_input(Rewrite *rewrite, Plan *plan, uint32 reads)
 	TessPackPlan pack = {.mode = PACK_DENSE};
 	Plan	   *batch;
 
-	if (IsA(plan, SeqScan) &&
+	if ((IsA(plan, SeqScan) || IsA(plan, DynamicSeqScan)) &&
 		(batch = tess_scan_rewrite((SeqScan *) plan, rewrite->stmt->rtable)) != NULL)
 	{
+		/*
+		 * The rewrite read each partition's storage, which the plan's
+		 * relations, the root's alone, do not show: a change of one makes
+		 * a cached plan planned again.
+		 */
+		if (IsA(plan, DynamicSeqScan))
+			rewrite->stmt->relationOids =
+				list_concat_unique_oid(rewrite->stmt->relationOids,
+									   ((DynamicSeqScan *) plan)->partOids);
 		finish(rewrite, batch, plan);
 		return batch;
 	}
