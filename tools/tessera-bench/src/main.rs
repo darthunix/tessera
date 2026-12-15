@@ -60,7 +60,7 @@ const LONG: [&str; 3] = ["sort", "table_passes", "count_filters"];
 #[derive(Parser, Debug)]
 #[command(
     about = "Compare compatible Rust revisions by PMU counters (before/after per case, repeated).",
-    after_help = "REF is a Git revision or WORKTREE. Defaults to every benchmark but sort and table_passes,\nwhich run only when --bench names them.\nFilters are substrings of operation ids; any match keeps an operation, and every\nselected case must keep its reference and a library path.\nEach case runs before/after --repeats times, interleaved; instructions come from any\nprocess, cycles from the minimum over all of them.\nBenchmark processes run through `sudo -n`: run `sudo -v` first, or allow the\nbenchmark executables without a password in sudoers (see benches/README.md).\nExit: 0 PASS, 1 regression (instructions, or cycles on long single-mode operations),\n2 UNSTABLE (a side off the fastest cores of a Mac with several kinds among them)\nor invalid/incomplete run.\n--disasm measures nothing and needs no root: it compares the machine code of Tessera's\nfunctions in the benchmark programs, both sides built with one codegen unit, or with\n--module that of a C module; --function adds a function's place in a 64-byte line;\n--target builds the programs for another target, such as aarch64-apple-darwin;\nexit 0 the same, 1 different, 2 invalid run."
+    after_help = "REF is a Git revision or WORKTREE. Defaults to every benchmark but sort and table_passes,\nwhich run only when --bench names them.\nFilters are substrings of operation ids; any match keeps an operation, and every\nselected case must keep its reference and a library path.\nEach case runs before/after --repeats times, interleaved; instructions come from any\nprocess, cycles from the minimum over all of them.\nBenchmark processes run through `sudo -n`: run `sudo -v` first, or allow the\nbenchmark executables without a password in sudoers (see benches/README.md).\nExit: 0 PASS, 1 regression (instructions, or cycles on long single-mode operations),\n2 UNSTABLE (a side off the fastest cores of a Mac with several kinds among them)\nor invalid/incomplete run.\n--disasm measures nothing and needs no root: it compares the machine code of Tessera's\nfunctions in the benchmark programs, both sides built with one codegen unit, or with\n--module that of a C module; --function adds a function's place in a 64-byte line;\n--target builds the programs for another target, such as aarch64-apple-darwin;\n--same-crate FROM=TO matches the functions of two crates, whose manifests may then differ;\nexit 0 the same, 1 different, 2 invalid run."
 )]
 struct Options {
     #[arg(long, value_name = "REF")]
@@ -100,10 +100,30 @@ struct Options {
         value_name = "TRIPLE"
     )]
     target: Option<String>,
+    /// With --disasm: name the crate FROM as the crate TO on both sides, so
+    /// that a function that moved between them meets its counterpart. The
+    /// sides' manifests may then differ.
+    #[arg(long = "same-crate", requires = "disasm", value_name = "FROM=TO", value_parser = crate_pair)]
+    same_crates: Vec<(String, String)>,
     /// With --module: a variable for both sides' make, such as
     /// COPT=-falign-functions=64.
     #[arg(long = "make-var", requires = "module", value_name = "NAME=VALUE")]
     make_vars: Vec<String>,
+}
+
+/// The two crates of `--same-crate FROM=TO`, as a path in Rust names them.
+fn crate_pair(text: &str) -> Result<(String, String)> {
+    let (from, to) = text.split_once('=').context("not FROM=TO")?;
+    let name = |part: &str| {
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    ensure!(
+        name(from) && name(to),
+        "not the names of two crates: {text}"
+    );
+    // The functions of any other crate are left out of a program's listing.
+    ensure!(disasm::tessera(to), "{to} is not a crate of Tessera");
+    Ok((from.to_owned(), to.to_owned()))
 }
 
 struct Timing {
@@ -455,7 +475,7 @@ fn snapshots(
     // A C module's make reads no benchmark: only the benchmarks' builds
     // must agree.
     if options.module.is_none() {
-        before.check_compatible(&after)?;
+        before.check_compatible(&after, options.same_crates.is_empty())?;
     }
     let env = environment(&before.directory)?;
     ensure!(
@@ -482,7 +502,7 @@ fn disassemble(repo: &Path, root: &Path, options: &Options) -> Result<u8> {
         &root.join("sources.json"),
         &json!({"before":before,"after":after,"environment":env,"mode":"disasm",
             "bench":options.bench,"module":options.module,"make_vars":options.make_vars,
-            "target":options.target,"codegen_units":1}),
+            "target":options.target,"same_crates":options.same_crates,"codegen_units":1}),
     )?;
     let mut report = create(&root.join("report.txt"))?;
     writeln!(
@@ -533,7 +553,10 @@ fn compare_code(
     report: &mut File,
     options: &Options,
 ) -> Result<bool> {
-    let listings = [disasm::listing(before)?, disasm::listing(after)?];
+    let listings = [
+        disasm::same_crates(disasm::listing(before)?, &options.same_crates),
+        disasm::same_crates(disasm::listing(after)?, &options.same_crates),
+    ];
     let parse = if library {
         disasm::parse_all
     } else {
@@ -907,6 +930,27 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn crates_are_named_alike_only_for_the_machine_code() {
+        let parse = |args: &[&str]| {
+            Options::try_parse_from(["tessera-bench", "--base", "HEAD"].iter().chain(args))
+        };
+        let pair = ["--same-crate", "relkernels=tessera_kernels"];
+        assert!(parse(&pair).is_err());
+        assert_eq!(
+            parse(&["--disasm", pair[0], pair[1]]).unwrap().same_crates,
+            [("relkernels".to_owned(), "tessera_kernels".to_owned())]
+        );
+        for wrong in [
+            "relkernels",
+            "=tessera_kernels",
+            "rel-kernels=relhash",
+            "relkernels=x",
+        ] {
+            assert!(parse(&["--disasm", "--same-crate", wrong]).is_err());
+        }
     }
 
     #[test]

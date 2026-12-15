@@ -356,10 +356,10 @@ cargo run --release --locked -p tessera-bench -- --base REF --disasm --bench fil
 Both revisions are built with one codegen unit, in a target directory of
 their own, so that a change in one function does not move others between
 units. objdump lists each benchmark program; every function whose name
-mentions Tessera is compared with its counterpart, after the addresses that
-differ between two builds of the same code are normalized: an instruction's
-own address, a branch's absolute target (kept as the symbol and offset
-objdump names) and a legacy symbol hash. Registers, immediates and the order
+mentions one of Tessera's crates is compared with its counterpart, after
+the addresses that differ between two builds of the same code are
+normalized: an instruction's own address, a branch's absolute target (kept
+as the symbol and offset objdump names) and a legacy symbol hash. Registers, immediates and the order
 of the instructions are compared as they are. `report.txt` counts the same,
 changed and missing functions per program; the bodies of changed functions
 go to `disasm/<program>/` of the run directory. Exit 0 means the same code,
@@ -376,6 +376,18 @@ only.
 
 ```sh
 cargo run --release --locked -p tessera-bench -- --base REF --disasm --target aarch64-apple-darwin
+```
+
+`--same-crate FROM=TO` names the crate `FROM` as the crate `TO` on both
+sides, before the functions are matched, so that a function that moved
+from one to the other meets its counterpart. `TO` is a crate whose
+functions the listing holds. The flag may be given more than once. The
+manifests of the two revisions, which must otherwise be the same, may
+then differ.
+
+```sh
+cargo run --release --locked -p tessera-bench -- --base REF --disasm \
+  --same-crate tessera_kernels=relkernels
 ```
 
 A changed function whose instructions match one for one once the

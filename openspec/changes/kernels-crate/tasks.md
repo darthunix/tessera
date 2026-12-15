@@ -27,7 +27,7 @@ the commit before, with the functions that changed named in the commit.
 
 ## 2. The crate
 
-- [ ] 2.1 `tessera-bench --disasm` takes pairs of crate names to match,
+- [x] 2.1 `tessera-bench --disasm` takes pairs of crate names to match,
       before it filters the names, and then compares revisions whose
       manifests differ; it keeps the functions of `relhash`, `relspill`
       and `relkernels` beside Tessera's. Check: `cargo test --locked -p
