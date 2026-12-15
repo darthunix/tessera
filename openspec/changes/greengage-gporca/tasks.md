@@ -119,12 +119,13 @@ partitioned tables against GPORCA alone, its run ids in the commit.
 - [ ] 4.5 The dynamic index, index-only, bitmap and foreign scans under
   a `TessPack`, and the `Append` over a table with foreign partitions
   a `TessAppend` built from the finished plan. Checks: as 3.2.
-- [ ] 4.6 "Partitions scanned": the patch of Greengage's
-  `explain_gp.c` that prints it for a custom scan that counted, offered
-  to Greengage on the maintainer's word; `.github/greengage.env` moved
-  once Greengage holds it, and the suite's `EXPLAIN (ANALYZE)` of a
-  `TessDynamicScan`. Checks: the Greengage suites on a build with the
-  patch; `.github/scripts/check-specs.sh`.
+- [ ] 4.6 "Partitions scanned", once Greengage gives an extension
+  hooks of `EXPLAIN ANALYZE` through which a custom scan prints what
+  the segments sent: the node prints the count it keeps;
+  `.github/greengage.env` moved to a commit with the hooks, and the
+  suite's `EXPLAIN (ANALYZE)` of a `TessDynamicScan`. Checks: the
+  Greengage suites on a build with the hooks;
+  `.github/scripts/check-specs.sh`.
 - [ ] 4.7 `docs/greengage.md`: partitioned tables under GPORCA, what
   stays the core's, and the figures against GPORCA alone. Checks:
   `.github/scripts/check-specs.sh`.

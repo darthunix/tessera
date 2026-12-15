@@ -415,10 +415,9 @@ Other `Append`s, of set operations, stay the core's.
 itself, as the core prints it for its dynamic scans. It counts the
 partitions it opens in its instrumentation's `numPartScanned`, which
 the segments already send to the coordinator. The coordinator prints
-"Partitions scanned" only for the core's dynamic scans: a patch of
-`explain_gp.c` prints it for a custom scan that counted, offered to
-Greengage as a pull request of its own; CI's Greengage moves to a
-commit that holds it.
+"Partitions scanned" only for the core's dynamic scans. The node
+prints it through hooks of `EXPLAIN ANALYZE` that Greengage is to give
+an extension; CI's Greengage moves to a commit that holds them.
 
 Refused: a `Dynamic Seq Scan` kept under the node, started but never
 read, to carry the count: EXPLAIN would show a node that does not run.
@@ -530,7 +529,7 @@ Tessera.
   rows. → `TessDynamicScan` chooses anew, the pack rescans the
   selector's input; the core's other dynamic scans give the core's
   rows. The fault of the core goes to Greengage.
-- [Greengage's patch late] "Partitions scanned" waits for CI's
-  Greengage. → If the patch is not in when the change closes, the
-  line becomes an entry of the roadmap and its scenario leaves the
-  spec.
+- [Greengage's hooks late] "Partitions scanned" waits for hooks of
+  `EXPLAIN ANALYZE` in Greengage. → If they are not in when the change
+  closes, the line becomes an entry of the roadmap and its scenario
+  leaves the spec.
