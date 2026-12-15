@@ -1,0 +1,76 @@
+## ADDED Requirements
+
+### Requirement: A crate of its own
+The kernels that another SQL engine can use SHALL be the Rust crate
+`relkernels`, which outside its tests depends on no crate of Tessera but
+`relhash`, the crate of the hash table, whose masks of rows it takes,
+and SHALL build from its packed files with those of `relhash`. Its
+documentation SHALL be complete by itself: every public item SHALL say
+what it is for, what it takes and gives, its limits, and the errors it
+returns, and an item whose result follows PostgreSQL where engines
+differ SHALL say so.
+
+#### Scenario: The crate packs without Tessera
+- **WHEN** the crate is packed with `relhash`, as for publishing
+- **THEN** it builds from the packed files, and no other crate of
+  Tessera is among its dependencies
+- **Verified by:** pending
+
+#### Scenario: The crate's tests run alone
+- **WHEN** the tests of the crate run as the only package
+- **THEN** they pass
+- **Verified by:** pending
+
+#### Scenario: Documentation built with warnings as errors
+- **WHEN** the documentation of the crate is built with every warning an
+  error, and with a lint that refuses a public item without a text
+- **THEN** it builds, and every example in it passes as a test
+- **Verified by:** pending
+
+### Requirement: Columns of the caller's form
+A kernel of integers, a set, a count and a cast SHALL read a column
+through the trait
+[`ColumnReader`](../../../crates/tessera-core/src/reader.rs), which the
+caller implements over its own storage. They SHALL give the same result
+whether the storage hands over whole words of 64 rows or one row at a
+time, and the value that lies in the place of a NULL SHALL change
+nothing.
+
+#### Scenario: Whole words and single rows
+- **WHEN** the same rows come from a column that hands over whole words
+  and from one that hands over none
+- **THEN** each kernel gives the same selected rows, the same mask of
+  NULLs and the same value in every row that is not NULL, or the same
+  error
+- **Verified by:** pending
+
+#### Scenario: A value under a NULL
+- **WHEN** a row of an addition is NULL and its place holds the greatest
+  value, and no other row fails
+- **THEN** the result of the row is NULL, and no overflow is reported
+- **Verified by:** pending
+
+### Requirement: Calls refused
+A kernel SHALL refuse masks and outputs of other row counts than the
+selection's, and a column read through `ColumnReader` of another count,
+before it changes anything. An operation of integers without a result in
+a selected row, by a zero divisor or past the range of its type, SHALL
+give an error of a type of its own, so that a caller tells it from a
+refused call.
+
+#### Scenario: Another count of rows
+- **WHEN** a filter is given a selection of 65 rows for a column of 64
+- **THEN** the call fails, and the selection is as it was
+- **Verified by:** pending
+
+#### Scenario: A zero divisor
+- **WHEN** a selected row of a division of integers has the divisor 0
+  and a dividend that is not NULL, and no other row fails
+- **THEN** the error is the one of a division by zero
+- **Verified by:** pending
+
+#### Scenario: A zero divisor in a row left out
+- **WHEN** the divisor 0 lies only in rows that are not selected or have
+  a NULL dividend, and no other row fails
+- **THEN** the call succeeds
+- **Verified by:** pending
