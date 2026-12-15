@@ -5,6 +5,7 @@
 #include "access/sysattr.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_class.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/clauses.h"
@@ -17,6 +18,7 @@
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/syscache.h"
 
 #include "tessera/expr.h"
 #include "tessera/plan.h"
@@ -1589,10 +1591,37 @@ tess_filter_build(const TessFilterPlan *plan, List *child_plans,
 }
 
 #if TESS_MPP
+/*
+ * Whether TessDynamicScan reads a dynamic scan's partitions: each a heap
+ * table, some chosen, and no pruning of the scan's own, which GPORCA
+ * plans for none.
+ */
+static bool
+heap_partitions(const DynamicSeqScan *scan)
+{
+	if (scan->part_prune_info != NULL || bms_is_empty(scan->selected_parts))
+		return false;
+	foreach_oid(part, scan->partOids)
+	{
+		HeapTuple	tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(part));
+		bool		heap;
+
+		if (!HeapTupleIsValid(tuple))
+			return false;
+		heap = ((Form_pg_class) GETSTRUCT(tuple))->relkind == RELKIND_RELATION &&
+			((Form_pg_class) GETSTRUCT(tuple))->relam == HEAP_TABLE_AM_OID;
+		ReleaseSysCache(tuple);
+		if (!heap)
+			return false;
+	}
+	return true;
+}
+
 Plan *
 tess_scan_rewrite(SeqScan *scan, List *rtable)
 {
 	Plan	   *plan = &scan->plan;
+	DynamicSeqScan *dynamic = IsA(scan, DynamicSeqScan) ? (DynamicSeqScan *) scan : NULL;
 	RangeTblEntry *rte = rt_fetch(scan->scanrelid, rtable);
 	TessFilterPlan filter = {.targets = plan->targetlist,.clauses = plan->qual,
 	.relid = scan->scanrelid};
@@ -1606,11 +1635,12 @@ tess_scan_rewrite(SeqScan *scan, List *rtable)
 	Plan	   *source;
 
 	/*
-	 * The relations the paths read (relation_supported), by their columns.
-	 * GPORCA fills no relkind.
+	 * The relations the paths read (relation_supported), by their columns,
+	 * or the partitions of a dynamic scan. GPORCA fills no relkind.
 	 */
-	if (rte->rtekind != RTE_RELATION || get_rel_relkind(rte->relid) != RELKIND_RELATION ||
-		rte->inh || rte->tablesample != NULL || plan->initPlan != NIL)
+	if (rte->rtekind != RTE_RELATION || rte->tablesample != NULL || plan->initPlan != NIL ||
+		(dynamic != NULL ? !heap_partitions(dynamic) :
+		 get_rel_relkind(rte->relid) != RELKIND_RELATION || rte->inh))
 		return NULL;
 	columns = pull_var_clause((Node *) list_make2(plan->targetlist, plan->qual), 0);
 	foreach_node(Var, var, columns)
@@ -1620,8 +1650,8 @@ tess_scan_rewrite(SeqScan *scan, List *rtable)
 			return NULL;
 	}
 	relation = table_open(rte->relid, NoLock);
-	heap = relation->rd_tableam == GetHeapamTableAmRoutine();
-	blocks = tess_ao_reader_format(relation->rd_rel->relam) != NULL;
+	heap = dynamic != NULL || relation->rd_tableam == GetHeapamTableAmRoutine();
+	blocks = dynamic == NULL && tess_ao_reader_format(relation->rd_rel->relam) != NULL;
 	natts = RelationGetDescr(relation)->natts;
 	table_close(relation, NoLock);
 	if (!heap && !blocks)
@@ -1635,7 +1665,9 @@ tess_scan_rewrite(SeqScan *scan, List *rtable)
 	foreach_node(TargetEntry, entry, plan->targetlist)
 		own &= IsA(entry->expr, Var);
 	read = own ? plan->targetlist : add_to_flat_tlist(NIL, columns);
-	if (heap)
+	if (dynamic != NULL)
+		source = tess_dynamic_scan_build(dynamic, read, natts);
+	else if (heap)
 	{
 		TessHeapScanPlan heap_scan = {.targets = read,.relid = scan->scanrelid,
 		.ncolumns = natts};

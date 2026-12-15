@@ -106,7 +106,7 @@ partitioned tables against GPORCA alone, its run ids in the commit.
   with a default partition, NULL keys, inner, semi and right joins, two
   selectors, an empty inner side, a selector over a Motion, a table
   built again after a spill and under a nested loop. Checks: as 3.2.
-- [ ] 4.3 `TessDynamicScan` of heap partitions: the page loop of
+- [x] 4.3 `TessDynamicScan` of heap partitions: the page loop of
   `TessHeapScan` shared, one partition at a time, GPORCA's choice and
   the selectors' anew at each start, a `TessFilter` over it, the
   partitions to scan in EXPLAIN and the partitions opened counted. The

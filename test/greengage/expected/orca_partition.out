@@ -1,28 +1,41 @@
 -- GPORCA's partitioned tables with Tessera's nodes. GPORCA reads a
--- partitioned table by a dynamic scan, and prunes it by a join: a
--- Partition Selector over the join's inner side chooses the partitions
--- the inner rows can match, and the dynamic scan on the outer side
--- reads only those. The join is TessHashJoin over the core's selector,
--- read through a TessPack; the dynamic scan stays the core's, under a
--- TessPack. Keys of integer, date, numeric and text, partitions by
--- range and by list with a default one, NULL keys on both sides; inner
--- and semi joins, two selectors, an empty inner side, a selector over a
--- Motion and over a replicated table; the dynamic scan read again on a
--- nested loop's inner side, the join in a subplan. Each query runs with
--- Tessera on and off, the same rows, and with Tessera the partitions
--- each dynamic scan read.
+-- partitioned table by a dynamic scan of the partitions it chose when it
+-- planned, and prunes it by a join: a Partition Selector over the join's
+-- inner side chooses the partitions the inner rows can match, and the
+-- dynamic scan on the outer side reads only those. The dynamic scan of
+-- heap partitions is a TessDynamicScan, its conditions a TessFilter
+-- over it; the join is TessHashJoin over the core's selector, read
+-- through a TessPack. Partitions chosen when planned by a constant, a
+-- prepared statement's parameter and now(); partitions whose columns
+-- differ from the root's. Keys of integer, date, numeric and text,
+-- partitions by range and by list with a default one, NULL keys on both
+-- sides; inner and semi joins, two selectors, an empty inner side, a
+-- selector over a Motion and over a replicated table; the dynamic scan
+-- read again on a nested loop's inner side, the join in a subplan; a
+-- prepared plan after a partition's storage changed. Each query runs
+-- with Tessera on and off, the same rows.
 SET optimizer = on;
 SET tessera.enable = on;
--- The dynamic scans of a query as it runs, and how many partitions each
--- read on a segment: on average and at most.
-CREATE FUNCTION op_scanned(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+-- A query's plan with the time GPORCA put in place of now(), which
+-- changes from run to run, shown as <now>.
+CREATE FUNCTION op_plan(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE
+	line text;
+BEGIN
+	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP
+		RETURN NEXT regexp_replace(line, '''[^'']*''::timestamp with time zone', '<now>');
+	END LOOP;
+END
+$$;
+-- The rows a query's dynamic scans read, on the segment that read the
+-- most, and how many times they started: the partitions they chose.
+CREATE FUNCTION op_read(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE
 	line text;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || query LOOP
-		IF line ~ 'Dynamic Seq Scan|Partitions scanned' THEN
-			RETURN NEXT trim(regexp_replace(regexp_replace(line, ' \(actual.*\)', ''),
-											' \(seg\d+\)', ''));
+		IF line LIKE '%TessDynamicScan%' THEN
+			RETURN NEXT line;
 		END IF;
 	END LOOP;
 END
@@ -88,12 +101,282 @@ ANALYZE op_num;
 ANALYZE op_text;
 ANALYZE op_dim;
 ANALYZE op_rep;
+-- spec: greengage/Partitions chosen when planned
+-- A grouping of op_date's rows of a range of dates: by constants, by a
+-- prepared statement's parameter, and up to now(), past every date. The
+-- core's plan scans as many partitions.
+\set q 'SELECT v, count(*), min(p) FROM op_date WHERE p >= date \'2024-02-10\' AND p < date \'2024-03-20\' GROUP BY v'
+EXPLAIN (COSTS OFF) :q;
+                                               QUERY PLAN                                               
+--------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: v
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: v
+                     ->  Custom Scan (TessAgg)
+                           Group Key: v
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessFilter) on op_date
+                                 Batch Filter: ((p >= '02-10-2024'::date) AND (p < '03-20-2024'::date))
+                                 ->  Custom Scan (TessDynamicScan) on op_date
+                                       Number of partitions to scan: 2 (out of 4)
+ Optimizer: GPORCA
+(15 rows)
+
+:q;
+ v | count |    min     
+---+-------+------------
+ 3 |   185 | 02-10-2024
+ 2 |   185 | 02-10-2024
+ 4 |   183 | 02-10-2024
+ 0 |   184 | 02-10-2024
+ 1 |   185 | 02-10-2024
+ 5 |   183 | 02-10-2024
+ 6 |   183 | 02-10-2024
+(7 rows)
+
+SET tessera.enable = off;
+EXPLAIN (COSTS OFF) :q;
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize HashAggregate
+         Group Key: v
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: v
+               ->  Streaming Partial HashAggregate
+                     Group Key: v
+                     ->  Dynamic Seq Scan on op_date
+                           Number of partitions to scan: 2 (out of 4)
+                           Filter: ((p >= '02-10-2024'::date) AND (p < '03-20-2024'::date))
+ Optimizer: GPORCA
+(11 rows)
+
+:q;
+ v | count |    min     
+---+-------+------------
+ 3 |   185 | 02-10-2024
+ 2 |   185 | 02-10-2024
+ 4 |   183 | 02-10-2024
+ 0 |   184 | 02-10-2024
+ 1 |   185 | 02-10-2024
+ 5 |   183 | 02-10-2024
+ 6 |   183 | 02-10-2024
+(7 rows)
+
+SET tessera.enable = on;
+PREPARE op_since(date) AS SELECT v, count(*), min(p) FROM op_date WHERE p >= $1 GROUP BY v;
+EXPLAIN (COSTS OFF) EXECUTE op_since('2024-03-05');
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: v
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: v
+                     ->  Custom Scan (TessAgg)
+                           Group Key: v
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessFilter) on op_date
+                                 Batch Filter: (p >= '03-05-2024'::date)
+                                 ->  Custom Scan (TessDynamicScan) on op_date
+                                       Number of partitions to scan: 2 (out of 4)
+ Optimizer: GPORCA
+(15 rows)
+
+EXECUTE op_since('2024-03-05');
+ v | count |    min     
+---+-------+------------
+ 4 |   264 | 03-05-2024
+ 3 |   264 | 03-05-2024
+ 2 |   264 | 03-05-2024
+ 1 |   264 | 03-05-2024
+ 0 |   264 | 03-05-2024
+ 5 |   264 | 03-05-2024
+ 6 |   264 | 03-05-2024
+(7 rows)
+
+SET tessera.enable = off;
+EXPLAIN (COSTS OFF) EXECUTE op_since('2024-03-05');
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize HashAggregate
+         Group Key: v
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: v
+               ->  Streaming Partial HashAggregate
+                     Group Key: v
+                     ->  Dynamic Seq Scan on op_date
+                           Number of partitions to scan: 2 (out of 4)
+                           Filter: (p >= '03-05-2024'::date)
+ Optimizer: GPORCA
+(11 rows)
+
+EXECUTE op_since('2024-03-05');
+ v | count |    min     
+---+-------+------------
+ 3 |   264 | 03-05-2024
+ 2 |   264 | 03-05-2024
+ 4 |   264 | 03-05-2024
+ 0 |   264 | 03-05-2024
+ 1 |   264 | 03-05-2024
+ 5 |   264 | 03-05-2024
+ 6 |   264 | 03-05-2024
+(7 rows)
+
+SET tessera.enable = on;
+DEALLOCATE op_since;
+\set q 'SELECT v, count(*), min(p) FROM op_date WHERE p >= date \'2024-03-20\' AND p < now() GROUP BY v'
+SELECT op_plan(:'q');
+                                       op_plan                                       
+-------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: v
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: v
+                     ->  Custom Scan (TessAgg)
+                           Group Key: v
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessFilter) on op_date
+                                 Filter: ((p >= '03-20-2024'::date) AND (p < <now>))
+                                 ->  Custom Scan (TessDynamicScan) on op_date
+                                       Number of partitions to scan: 2 (out of 4)
+ Optimizer: GPORCA
+(15 rows)
+
+:q;
+ v | count |    min     
+---+-------+------------
+ 3 |   193 | 03-20-2024
+ 4 |   193 | 03-20-2024
+ 2 |   193 | 03-20-2024
+ 0 |   194 | 03-20-2024
+ 1 |   193 | 03-20-2024
+ 6 |   194 | 03-20-2024
+ 5 |   193 | 03-20-2024
+(7 rows)
+
+SET tessera.enable = off;
+SELECT op_plan(:'q');
+                                    op_plan                                    
+-------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Finalize HashAggregate
+         Group Key: v
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: v
+               ->  Streaming Partial HashAggregate
+                     Group Key: v
+                     ->  Dynamic Seq Scan on op_date
+                           Number of partitions to scan: 2 (out of 4)
+                           Filter: ((p >= '03-20-2024'::date) AND (p < <now>))
+ Optimizer: GPORCA
+(11 rows)
+
+:q;
+ v | count |    min     
+---+-------+------------
+ 3 |   193 | 03-20-2024
+ 2 |   193 | 03-20-2024
+ 4 |   193 | 03-20-2024
+ 0 |   194 | 03-20-2024
+ 1 |   193 | 03-20-2024
+ 5 |   193 | 03-20-2024
+ 6 |   194 | 03-20-2024
+(7 rows)
+
+SET tessera.enable = on;
+-- op_cols: the root's second column dropped, which its first partition
+-- drops too; its second partition attached with two dropped columns of
+-- its own and its columns in another order, read by name. Then its first
+-- partition made append-optimized under a prepared plan, which is
+-- planned again.
+CREATE TABLE op_cols (k int, x int, a int, b text, v int) DISTRIBUTED BY (k)
+PARTITION BY RANGE (a);
+CREATE TABLE op_cols_1 PARTITION OF op_cols FOR VALUES FROM (0) TO (10);
+NOTICE:  table has parent, setting distribution columns to match parent table
+ALTER TABLE op_cols DROP COLUMN x;
+CREATE TABLE op_cols_2 (b text, y int, z int, v int, k int, a int) DISTRIBUTED BY (k);
+ALTER TABLE op_cols_2 DROP COLUMN y, DROP COLUMN z;
+ALTER TABLE op_cols ATTACH PARTITION op_cols_2 FOR VALUES FROM (10) TO (20);
+INSERT INTO op_cols SELECT g, g % 20, chr(97 + g % 3), g % 7 FROM generate_series(1, 3000) g;
+ANALYZE op_cols;
+\set q 'SELECT b, count(*), sum(a), sum(v) FROM op_cols WHERE v > 0 GROUP BY b'
+EXPLAIN (COSTS OFF) :q;
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (TessAgg)
+         Group Key: b
+         Partial Mode: Finalize
+         ->  Custom Scan (TessPack)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: b
+                     ->  Custom Scan (TessAgg)
+                           Group Key: b
+                           Partial Mode: Partial
+                           ->  Custom Scan (TessFilter) on op_cols
+                                 Batch Filter: (v > 0)
+                                 ->  Custom Scan (TessDynamicScan) on op_cols
+                                       Number of partitions to scan: 2 (out of 2)
+ Optimizer: GPORCA
+(15 rows)
+
+:q;
+ b | count | sum  | sum  
+---+-------+------+------
+ b |   857 | 8146 | 2998
+ c |   857 | 8125 | 2997
+ a |   858 | 8167 | 3003
+(3 rows)
+
+SET tessera.enable = off;
+:q;
+ b | count | sum  | sum  
+---+-------+------+------
+ b |   857 | 8146 | 2998
+ c |   857 | 8125 | 2997
+ a |   858 | 8167 | 3003
+(3 rows)
+
+SET tessera.enable = on;
+PREPARE op_cols_q AS SELECT b, count(*), sum(a), sum(v) FROM op_cols WHERE v > 0 GROUP BY b;
+EXECUTE op_cols_q;
+ b | count | sum  | sum  
+---+-------+------+------
+ b |   857 | 8146 | 2998
+ c |   857 | 8125 | 2997
+ a |   858 | 8167 | 3003
+(3 rows)
+
+ALTER TABLE op_cols_1 SET ACCESS METHOD ao_row;
+EXECUTE op_cols_q;
+ b | count | sum  | sum  
+---+-------+------+------
+ b |   857 | 8146 | 2998
+ c |   857 | 8125 | 2997
+ a |   858 | 8167 | 3003
+(3 rows)
+
+DEALLOCATE op_cols_q;
+DROP TABLE op_cols;
 -- spec: greengage/Partitions chosen by a join
 -- Keys of each type, the inner rows sent to every segment by a
 -- Broadcast Motion under the selector: an integer key whose rows choose
 -- two ranges, the inner rows of a NULL key matching none; a date, a
 -- numeric, and a text of a list whose letters past 'c' go to the
--- default partition.
+-- default partition. The scan by the integer key reads the rows of the
+-- two ranges, 674 on the segment that holds the most of them, where all
+-- four hold 1354.
 \set q 'SELECT d.flag, count(*), sum(f.v) FROM op_int f JOIN op_dim d ON f.p = d.i WHERE d.k < 15 GROUP BY d.flag'
 EXPLAIN (COSTS OFF) :q;
                                          QUERY PLAN                                          
@@ -110,16 +393,21 @@ EXPLAIN (COSTS OFF) :q;
                            Partial Mode: Partial
                            ->  Custom Scan (TessHashJoin)
                                  Hash Cond: (f.p = d.i)
-                                 ->  Custom Scan (TessPack)
-                                       ->  Dynamic Seq Scan on op_int f
-                                             Number of partitions to scan: 4 (out of 4)
+                                 ->  Custom Scan (TessDynamicScan) on op_int f
+                                       Number of partitions to scan: 4 (out of 4)
                                  ->  Custom Scan (TessPack)
                                        ->  Partition Selector (selector id: $0)
                                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                    ->  Seq Scan on op_dim d
                                                          Filter: (k < 15)
  Optimizer: GPORCA
-(21 rows)
+(20 rows)
+
+SELECT op_read(:'q');
+                                                 op_read                                                 
+---------------------------------------------------------------------------------------------------------
+                                 ->  Custom Scan (TessDynamicScan) on op_int f (actual rows=674 loops=1)
+(1 row)
 
 :q;
  flag | count | sum 
@@ -130,13 +418,6 @@ EXPLAIN (COSTS OFF) :q;
     1 |   297 | 895
     0 |   198 | 594
 (5 rows)
-
-SELECT op_scanned(:'q');
-                       op_scanned                        
----------------------------------------------------------
- ->  Dynamic Seq Scan on op_int f
- Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts.
-(2 rows)
 
 SET tessera.enable = off;
 :q;
@@ -166,33 +447,25 @@ EXPLAIN (COSTS OFF) :q;
                            Partial Mode: Partial
                            ->  Custom Scan (TessHashJoin)
                                  Hash Cond: (f.p = d.d)
-                                 ->  Custom Scan (TessPack)
-                                       ->  Dynamic Seq Scan on op_date f
-                                             Number of partitions to scan: 4 (out of 4)
+                                 ->  Custom Scan (TessDynamicScan) on op_date f
+                                       Number of partitions to scan: 4 (out of 4)
                                  ->  Custom Scan (TessPack)
                                        ->  Partition Selector (selector id: $0)
                                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                    ->  Seq Scan on op_dim d
                                                          Filter: (k < 20)
  Optimizer: GPORCA
-(21 rows)
+(20 rows)
 
 :q;
  flag | count | sum 
 ------+-------+-----
-    1 |   136 | 412
-    0 |   135 | 406
     2 |   136 | 404
     4 |   136 | 409
     3 |   136 | 410
+    1 |   136 | 412
+    0 |   135 | 406
 (5 rows)
-
-SELECT op_scanned(:'q');
-                       op_scanned                        
----------------------------------------------------------
- ->  Dynamic Seq Scan on op_date f
- Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts.
-(2 rows)
 
 SET tessera.enable = off;
 :q;
@@ -223,33 +496,25 @@ EXPLAIN (COSTS OFF) :q;
                            ->  Custom Scan (TessHashJoin)
                                  Hash Cond: (f.p = d.n)
                                  Batch Join Filter: (f.p = d.n)
-                                 ->  Custom Scan (TessPack)
-                                       ->  Dynamic Seq Scan on op_num f
-                                             Number of partitions to scan: 3 (out of 3)
+                                 ->  Custom Scan (TessDynamicScan) on op_num f
+                                       Number of partitions to scan: 3 (out of 3)
                                  ->  Custom Scan (TessPack)
                                        ->  Partition Selector (selector id: $0)
                                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                    ->  Seq Scan on op_dim d
                                                          Filter: ((k >= 10) AND (k <= 20))
  Optimizer: GPORCA
-(22 rows)
+(21 rows)
 
 :q;
  flag | count | sum 
 ------+-------+-----
-    3 |   160 | 484
     2 |   160 | 485
     4 |   160 | 476
-    0 |   240 | 718
+    3 |   160 | 484
     1 |   160 | 486
+    0 |   240 | 718
 (5 rows)
-
-SELECT op_scanned(:'q');
-                       op_scanned                        
----------------------------------------------------------
- ->  Dynamic Seq Scan on op_num f
- Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts.
-(2 rows)
 
 SET tessera.enable = off;
 :q;
@@ -280,16 +545,15 @@ EXPLAIN (COSTS OFF) :q;
                            ->  Custom Scan (TessHashJoin)
                                  Hash Cond: (f.p = d.t)
                                  Batch Join Filter: (f.p = d.t)
-                                 ->  Custom Scan (TessPack)
-                                       ->  Dynamic Seq Scan on op_text f
-                                             Number of partitions to scan: 3 (out of 3)
+                                 ->  Custom Scan (TessDynamicScan) on op_text f
+                                       Number of partitions to scan: 3 (out of 3)
                                  ->  Custom Scan (TessPack)
                                        ->  Partition Selector (selector id: $0)
                                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                    ->  Seq Scan on op_dim d
                                                          Filter: (k < 20)
  Optimizer: GPORCA
-(22 rows)
+(21 rows)
 
 :q;
  t | count | sum  
@@ -301,13 +565,6 @@ EXPLAIN (COSTS OFF) :q;
  a |  1318 | 3960
  c |  1980 | 5931
 (6 rows)
-
-SELECT op_scanned(:'q');
-                       op_scanned                        
----------------------------------------------------------
- ->  Dynamic Seq Scan on op_text f
- Partitions scanned:  Avg 3.0 x 3 workers.  Max 3 parts.
-(2 rows)
 
 SET tessera.enable = off;
 :q;
@@ -325,7 +582,7 @@ SET tessera.enable = on;
 -- A semi join over the selector; two selectors, each of its own table,
 -- the inner join's over a replicated table, with no Motion, the outer
 -- join's inner side holding the inner join and its selector; an empty
--- inner side, which chooses no partition.
+-- inner side, after which the join reads nothing of its outer side.
 \set q 'SELECT count(*), sum(f.v) FROM op_int f WHERE f.p IN (SELECT i FROM op_dim WHERE flag = 2 AND k < 30)'
 EXPLAIN (COSTS OFF) :q;
                                       QUERY PLAN                                       
@@ -339,29 +596,21 @@ EXPLAIN (COSTS OFF) :q;
                      ->  Custom Scan (TessHashJoin)
                            Join Type: Semi
                            Hash Cond: (f.p = op_dim.i)
-                           ->  Custom Scan (TessPack)
-                                 ->  Dynamic Seq Scan on op_int f
-                                       Number of partitions to scan: 4 (out of 4)
+                           ->  Custom Scan (TessDynamicScan) on op_int f
+                                 Number of partitions to scan: 4 (out of 4)
                            ->  Custom Scan (TessPack)
                                  ->  Partition Selector (selector id: $0)
                                        ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                              ->  Seq Scan on op_dim
                                                    Filter: ((flag = 2) AND (k < 30))
  Optimizer: GPORCA
-(18 rows)
+(17 rows)
 
 :q;
  count | sum  
 -------+------
    593 | 1777
 (1 row)
-
-SELECT op_scanned(:'q');
-                       op_scanned                        
----------------------------------------------------------
- ->  Dynamic Seq Scan on op_int f
- Partitions scanned:  Avg 3.0 x 3 workers.  Max 3 parts.
-(2 rows)
 
 SET tessera.enable = off;
 :q;
@@ -373,8 +622,8 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 \set q 'SELECT count(*), sum(f.v) FROM op_int f JOIN op_dim a ON f.p = a.i JOIN op_date b ON f.k = b.k JOIN op_rep c ON b.p = c.d WHERE a.k < 25 AND c.k > 8'
 EXPLAIN (COSTS OFF) :q;
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
    Partial Mode: Finalize
    ->  Custom Scan (TessPack)
@@ -385,14 +634,12 @@ EXPLAIN (COSTS OFF) :q;
                            Hash Cond: (f.p = a.i)
                            ->  Custom Scan (TessHashJoin)
                                  Hash Cond: (f.k = b.k)
-                                 ->  Custom Scan (TessPack)
-                                       ->  Dynamic Seq Scan on op_int f
-                                             Number of partitions to scan: 4 (out of 4)
+                                 ->  Custom Scan (TessDynamicScan) on op_int f
+                                       Number of partitions to scan: 4 (out of 4)
                                  ->  Custom Scan (TessHashJoin)
                                        Hash Cond: (b.p = c.d)
-                                       ->  Custom Scan (TessPack)
-                                             ->  Dynamic Seq Scan on op_date b
-                                                   Number of partitions to scan: 4 (out of 4)
+                                       ->  Custom Scan (TessDynamicScan) on op_date b
+                                             Number of partitions to scan: 4 (out of 4)
                                        ->  Custom Scan (TessPack)
                                              ->  Partition Selector (selector id: $1)
                                                    ->  Seq Scan on op_rep c
@@ -403,22 +650,13 @@ EXPLAIN (COSTS OFF) :q;
                                              ->  Seq Scan on op_dim a
                                                    Filter: (k < 25)
  Optimizer: GPORCA
-(28 rows)
+(26 rows)
 
 :q;
  count | sum  
 -------+------
    919 | 2753
 (1 row)
-
-SELECT op_scanned(:'q');
-                       op_scanned                        
----------------------------------------------------------
- ->  Dynamic Seq Scan on op_int f
- Partitions scanned:  Avg 3.0 x 3 workers.  Max 3 parts.
- ->  Dynamic Seq Scan on op_date b
- Partitions scanned:  Avg 4.0 x 3 workers.  Max 4 parts.
-(4 rows)
 
 SET tessera.enable = off;
 :q;
@@ -440,27 +678,20 @@ EXPLAIN (COSTS OFF) :q;
                      Partial Mode: Partial
                      ->  Custom Scan (TessHashJoin)
                            Hash Cond: (f.p = d.i)
-                           ->  Custom Scan (TessPack)
-                                 ->  Dynamic Seq Scan on op_int f
-                                       Number of partitions to scan: 4 (out of 4)
+                           ->  Custom Scan (TessDynamicScan) on op_int f
+                                 Number of partitions to scan: 4 (out of 4)
                            ->  Custom Scan (TessPack)
                                  ->  Partition Selector (selector id: $0)
                                        ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                              ->  Seq Scan on op_dim d
                                                    Filter: (k > 1000)
  Optimizer: GPORCA
-(17 rows)
+(16 rows)
 
 :q;
  count | sum 
 -------+-----
      0 |    
-(1 row)
-
-SELECT op_scanned(:'q');
-                    op_scanned                     
----------------------------------------------------
- ->  Dynamic Seq Scan on op_int f (never executed)
 (1 row)
 
 SET tessera.enable = off;
@@ -471,16 +702,66 @@ SET tessera.enable = off;
 (1 row)
 
 SET tessera.enable = on;
--- The dynamic scan read again: on a nested loop's inner side, under the
--- join over the selector, read for every row of the loop's outer side
--- with the partitions chosen once. The join in a correlated subplan,
--- under a Materialize over a Motion, which keeps its rows: the
--- subplan's grouping reads them again for every outer row.
+-- The dynamic scan read again: on a nested loop's inner side, a
+-- grouping over the join over the selector, which keeps its table; the
+-- scan reads the two ranges the selector chose each time it starts. The
+-- core's dynamic scan on a nested loop's inner side, the loop under a
+-- TessPack, with the partitions it chose first. The join in a
+-- correlated subplan, under a Materialize over a Motion, which keeps
+-- its rows: the subplan's grouping reads them again for every outer
+-- row.
 CREATE TABLE op_loop (k int) DISTRIBUTED REPLICATED;
 INSERT INTO op_loop SELECT g FROM generate_series(1, 3000) g;
 ANALYZE op_loop;
 SET optimizer_join_order = query;
 SET optimizer_enable_materialize = off;
+\set q 'SELECT count(*), sum(g.s) FROM op_rep o JOIN (SELECT f.k, sum(f.v) s FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.k < 15 GROUP BY f.k) g ON g.s > o.flag'
+EXPLAIN (COSTS OFF) :q;
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Nested Loop
+                                 Join Filter: ((sum(f.v)) > o.flag)
+                                 ->  Seq Scan on op_rep o
+                                 ->  Custom Scan (TessAgg)
+                                       Group Key: f.k
+                                       ->  Custom Scan (TessHashJoin)
+                                             Hash Cond: (f.p = r.i)
+                                             ->  Custom Scan (TessDynamicScan) on op_int f
+                                                   Number of partitions to scan: 4 (out of 4)
+                                             ->  Custom Scan (TessPack)
+                                                   ->  Partition Selector (selector id: $0)
+                                                         ->  Seq Scan on op_rep r
+                                                               Filter: (k < 15)
+ Optimizer: GPORCA
+(21 rows)
+
+SELECT op_read(:'q');
+                                                       op_read                                                        
+----------------------------------------------------------------------------------------------------------------------
+                                             ->  Custom Scan (TessDynamicScan) on op_int f (actual rows=674 loops=61)
+(1 row)
+
+:q;
+ count |  sum   
+-------+--------
+ 44004 | 187056
+(1 row)
+
+SET tessera.enable = off;
+:q;
+ count |  sum   
+-------+--------
+ 44004 | 187056
+(1 row)
+
+SET tessera.enable = on;
 \set q 'SELECT count(*), sum(j.v) FROM op_loop o JOIN (SELECT f.v FROM op_int f JOIN op_rep r ON f.p = r.i WHERE r.i < 2) j ON o.k < j.v'
 EXPLAIN (COSTS OFF) :q;
                                        QUERY PLAN                                       
@@ -526,8 +807,8 @@ RESET optimizer_enable_materialize;
 SET optimizer_enforce_subplans = on;
 \set q 'SELECT count(*), sum(c) FROM (SELECT d.k, (SELECT count(*) FROM op_int f JOIN op_rep r ON f.p = r.i WHERE f.k = d.k AND r.flag = d.flag) AS c FROM op_dim d) s'
 EXPLAIN (COSTS OFF) :q;
-                                                 QUERY PLAN                                                 
-------------------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Custom Scan (TessAgg)
    ->  Custom Scan (TessPack)
          ->  Result
@@ -542,14 +823,13 @@ EXPLAIN (COSTS OFF) :q;
                                          ->  Gather Motion 3:1  (slice2; segments: 3)
                                                ->  Custom Scan (TessHashJoin)
                                                      Hash Cond: (f.p = r.i)
-                                                     ->  Custom Scan (TessPack)
-                                                           ->  Dynamic Seq Scan on op_int f
-                                                                 Number of partitions to scan: 4 (out of 4)
+                                                     ->  Custom Scan (TessDynamicScan) on op_int f
+                                                           Number of partitions to scan: 4 (out of 4)
                                                      ->  Custom Scan (TessPack)
                                                            ->  Partition Selector (selector id: $2)
                                                                  ->  Seq Scan on op_rep r
  Optimizer: GPORCA
-(21 rows)
+(20 rows)
 
 :q;
  count | sum 
@@ -567,5 +847,6 @@ SET tessera.enable = off;
 SET tessera.enable = on;
 RESET optimizer_enforce_subplans;
 DROP TABLE op_loop;
-DROP FUNCTION op_scanned(text);
+DROP FUNCTION op_plan(text);
+DROP FUNCTION op_read(text);
 DROP TABLE op_int, op_date, op_num, op_text, op_dim, op_rep;

@@ -32,3 +32,8 @@ slice:crates/relhash/src/table/owned.rs:drop#1 the drop of OwnedTable's block, f
 slice:crates/relhash/src/table/owned.rs:words_mut#1 a #[cfg(test)] function of OwnedTable's block
 slice:crates/relhash/src/table/region.rs:chunk_list#1 Table::mark and Table::scan_unmarked, its callers, serve relhash's tests
 slice:crates/relhash/src/table/region.rs:chunk_list#2 Table::mark and Table::scan_unmarked, its callers, serve relhash's tests
+
+# TessDynamicScan is built only on Greengage: CI runs its suites under
+# ASan there, but no run there measures what it reached.
+reset:nodes/dynamic_scan.c:choose#1 built only on Greengage, whose run under ASan measures no reach
+reset:nodes/dynamic_scan.c:close_partition#1 built only on Greengage, whose run under ASan measures no reach

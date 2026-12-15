@@ -201,7 +201,9 @@ bitmap and foreign scans SHALL stay the core's, read through a
   `tessera.enable` on and off
 - **THEN** the plan shows a `TessDynamicScan` with the number of
   partitions the core's plan scans, and the rows are the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/orca_partition.sql::-- spec: greengage/Partitions
+  chosen when planned`
 
 #### Scenario: Partitions of every storage
 - **WHEN** a table holds a heap partition, partitions append-optimized
