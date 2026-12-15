@@ -596,8 +596,8 @@ limiting(Rewrite *rewrite, Limit *limit, uint32 reads)
 }
 
 /*
- * Whether a node or one below it is of a kind: a selector of partitions
- * for a scan elsewhere, a Motion from another slice.
+ * Whether a node or one below it is of a kind: a Motion from another
+ * slice.
  */
 static bool
 holds(Plan *plan, NodeTag kind)
@@ -694,12 +694,47 @@ never_null(Rewrite *rewrite, Plan *plan, AttrNumber column)
 	return declared;
 }
 
+/* Whether a node or one below it, with no Material between, is a Motion. */
+static bool
+reads_motion(Plan *plan)
+{
+	ListCell   *cell;
+
+	if (plan == NULL || IsA(plan, Material))
+		return false;
+	if (IsA(plan, Motion))
+		return true;
+	foreach(cell, child_places(plan))
+	{
+		if (reads_motion(*(Plan **) lfirst(cell)))
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Whether a join reads its Hash's input as batches: a node the rewrite
+ * does not keep, or the selector of partitions GPORCA puts there, which
+ * passes its input's rows on and chooses the partitions of the scan on
+ * the outer side. The join reads its inner side whole first, so every
+ * selector in it has chosen before the outer side reads. A join that may
+ * be read again builds its table again from the selector's input read
+ * again, which a Motion cannot be.
+ */
+static bool
+inner_taken(Plan *inner, uint32 reads)
+{
+	if (!IsA(inner, PartitionSelector))
+		return !kept(inner);
+	return inner->initPlan == NIL && in_order(inner) &&
+		!((reads & READ_AGAIN) && reads_motion(inner->lefttree));
+}
+
 /*
  * A Hash Join over its Hash as a TessHashJoin over the batches of the
  * join's outer side and of the Hash's input. NULL where it stays the
- * core's: over a set operation, with a selector of partitions on its
- * inner side, which the core runs before the outer side's scan reads
- * the partitions it chose, or where TessHashJoin does not take it.
+ * core's: over a set operation, over an inner side it does not read as
+ * batches, or where TessHashJoin does not take it.
  */
 static Plan *
 joining(Rewrite *rewrite, HashJoin *join, uint32 reads)
@@ -711,7 +746,7 @@ joining(Rewrite *rewrite, HashJoin *join, uint32 reads)
 
 	if (join->join.plan.initPlan != NIL || outer == NULL || hash == NULL ||
 		!IsA(hash, Hash) || hash->lefttree == NULL || hash->initPlan != NIL ||
-		kept(outer) || kept(hash->lefttree) || !in_order(hash) || holds(hash, T_PartitionSelector))
+		kept(outer) || !in_order(hash) || !inner_taken(hash->lefttree, reads))
 		return NULL;
 	/* NOT IN's one clause, an equality of a column of each side. */
 	if (join->join.jointype == JOIN_LASJ_NOTIN && list_length(join->hashclauses) == 1 &&

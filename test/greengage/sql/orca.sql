@@ -407,22 +407,12 @@ RESET optimizer_join_order;
 DROP TABLE orca_rep, orca_rep2;
 
 -- spec: greengage/Forms left to the core
--- GPORCA's dynamic scan of a partitioned table and its selector of
--- partitions, the Sequence and Shared Scan of a common table expression
--- with the grouping below them, a hash join by IS NOT DISTINCT FROM, a
--- DISTINCT aggregate's grouping and UNION ALL's Append with its
--- branches stay the core's; a grouping above them is Tessera's, and so
--- are the sorts below the DISTINCT aggregate's grouping.
-CREATE TABLE orca_part (k int, v int) DISTRIBUTED BY (k)
-	PARTITION BY RANGE (v) (START (0) END (7) EVERY (1));
-INSERT INTO orca_part SELECT g, g % 7 FROM generate_series(1, 1000) g;
-ANALYZE orca_part;
-\set q 'SELECT p.v, count(*) FROM orca_part p JOIN orca_t t ON p.v = t.v WHERE t.k < 3 GROUP BY p.v'
-EXPLAIN (VERBOSE, COSTS OFF) :q;
-:q;
-SET tessera.enable = off;
-:q;
-SET tessera.enable = on;
+-- The Sequence and Shared Scan of a common table expression with the
+-- grouping below them, a hash join by IS NOT DISTINCT FROM, a DISTINCT
+-- aggregate's grouping and UNION ALL's Append with its branches stay
+-- the core's; a grouping above them is Tessera's, and so are the sorts
+-- below the DISTINCT aggregate's grouping. GPORCA's partitioned tables
+-- are orca_partition's.
 \set q 'WITH c AS (SELECT v, count(*) AS n FROM orca_t GROUP BY v) SELECT a.v, a.n + b.n FROM c a JOIN c b ON a.v = b.v'
 EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
@@ -447,7 +437,6 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 SET tessera.enable = off;
 :q;
 SET tessera.enable = on;
-DROP TABLE orca_part;
 
 -- spec: greengage/A query GPORCA hands back
 -- An aggregate with FILTER, which GPORCA hands back to the PostgreSQL
