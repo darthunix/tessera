@@ -8,9 +8,7 @@
 //! C, Rust and PostgreSQL. A NULL operand makes a NULL result, and the
 //! checks apply to selected non-NULL rows only. An error anywhere in the
 //! selection fails the whole call; the result is then unspecified and the
-//! caller discards it. The errors carry their SQLSTATE for a C boundary
-//! that reports them as PostgreSQL does, without PostgreSQL being called
-//! from here.
+//! caller discards it.
 //!
 //! The result is a dense column in the caller's buffers: for every word with
 //! selected rows the kernel writes the word of `non_nulls` (selected rows

@@ -1,10 +1,10 @@
 //! The vocabulary every integer kernel family shares: the comparison and
-//! arithmetic operations and the arithmetic failure with its SQLSTATE.
+//! arithmetic operations and the arithmetic failure.
 //!
 //! The families ([`crate::int32`] and [`crate::int64`]) keep their own
 //! vector code, whose lanes differ, and share the drivers around it; what
-//! they share here is the meaning of an operation and its error, one of
-//! those [`crate::error::classify`] tells from a misuse of a call.
+//! they share here is the meaning of an operation and its error, which
+//! [`crate::error::classify`] tells from a misuse of a call.
 
 use std::fmt;
 
@@ -40,28 +40,19 @@ pub enum ArithOp {
     Mod,
 }
 
-/// An arithmetic failure with the SQLSTATE PostgreSQL reports for it.
+/// A result that integer arithmetic does not have, with the text
+/// PostgreSQL gives it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArithmeticError {
-    /// SQLSTATE 22003: an int4 result does not fit.
+    /// An int4 result does not fit.
     IntegerOutOfRange,
-    /// SQLSTATE 22003: an int8 result does not fit.
+    /// An int8 result does not fit.
     BigintOutOfRange,
-    /// SQLSTATE 22012: a zero divisor.
+    /// A zero divisor.
     DivisionByZero,
-    /// SQLSTATE 22003: a smallint result does not fit. Last, so that the
+    /// A smallint result does not fit. Last, so that the
     /// earlier variants keep their values in the code that returns them.
     SmallintOutOfRange,
-}
-
-impl ArithmeticError {
-    /// The five-character SQLSTATE of the error.
-    pub fn sqlstate(self) -> &'static str {
-        match self {
-            Self::IntegerOutOfRange | Self::BigintOutOfRange | Self::SmallintOutOfRange => "22003",
-            Self::DivisionByZero => "22012",
-        }
-    }
 }
 
 impl fmt::Display for ArithmeticError {

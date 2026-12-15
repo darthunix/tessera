@@ -34,18 +34,11 @@ pub enum Chars {
     Utf8,
 }
 
-/// An error the core raises for a string, SQLSTATE 22011.
+/// An error of a string operation, with the text PostgreSQL gives it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextError {
     /// A substring of negative length.
     NegativeSubstringLength,
-}
-
-impl TextError {
-    /// The five-character SQLSTATE of the error.
-    pub fn sqlstate(self) -> &'static str {
-        "22011"
-    }
 }
 
 impl fmt::Display for TextError {

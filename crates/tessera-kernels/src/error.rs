@@ -32,7 +32,10 @@ pub trait SqlError: std::error::Error + Send + Sync + 'static {
 
 impl SqlError for ArithmeticError {
     fn sqlstate(&self) -> &'static str {
-        ArithmeticError::sqlstate(*self)
+        match self {
+            Self::IntegerOutOfRange | Self::BigintOutOfRange | Self::SmallintOutOfRange => "22003",
+            Self::DivisionByZero => "22012",
+        }
     }
 
     fn kind(&self) -> ErrorKind {
@@ -67,7 +70,7 @@ impl SqlError for FloatError {
 
 impl SqlError for TextError {
     fn sqlstate(&self) -> &'static str {
-        TextError::sqlstate(*self)
+        "22011"
     }
 
     fn kind(&self) -> ErrorKind {
@@ -106,4 +109,42 @@ pub fn classify(error: &anyhow::Error) -> Option<&dyn SqlError> {
         .downcast_ref::<relspill::Error>()
         .filter(|spill| relspill::Error::kind(**spill) == relspill::Kind::Damaged)
         .map(|damaged| damaged as &dyn SqlError)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_of_the_kernels_have_the_core_s_sqlstate() {
+        let of = |error: anyhow::Error| {
+            let wrapped = error.context("a call");
+            classify(&wrapped).map(|error| (error.sqlstate(), error.kind()))
+        };
+        for (error, expected) in [
+            (
+                ArithmeticError::IntegerOutOfRange,
+                ("22003", ErrorKind::IntegerOutOfRange),
+            ),
+            (
+                ArithmeticError::BigintOutOfRange,
+                ("22003", ErrorKind::IntegerOutOfRange),
+            ),
+            (
+                ArithmeticError::SmallintOutOfRange,
+                ("22003", ErrorKind::IntegerOutOfRange),
+            ),
+            (
+                ArithmeticError::DivisionByZero,
+                ("22012", ErrorKind::DivisionByZero),
+            ),
+        ] {
+            assert_eq!(of(error.into()), Some(expected), "{error}");
+        }
+        assert_eq!(
+            of(TextError::NegativeSubstringLength.into()),
+            Some(("22011", ErrorKind::Data))
+        );
+        assert_eq!(of(anyhow::anyhow!("a misuse")), None);
+    }
 }

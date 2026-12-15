@@ -129,8 +129,7 @@ fn word_rows<C: ColumnReader<Value = i32>>(
 /// # Errors
 ///
 /// Different row counts fail before any mutation. A reader error and
-/// [`ArithmeticError::IntegerOutOfRange`] (SQLSTATE 22003, "integer out of
-/// range", as PostgreSQL reports the cast) fail the call with the outputs
+/// [`ArithmeticError::IntegerOutOfRange`] fail the call with the outputs
 /// unspecified. Empty selections are valid.
 ///
 /// ```
