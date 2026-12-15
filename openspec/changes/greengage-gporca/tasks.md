@@ -88,7 +88,7 @@ Each task adds its cases to `test/greengage/sql/orca_partition.sql`,
 as group 3 does, and from 4.3 runs the measurement plan's step on the
 partitioned tables against GPORCA alone, its run ids in the commit.
 
-- [ ] 4.1 The base: `cargo tpch` and `cargo clickbench` gain tables
+- [x] 4.1 The base: `cargo tpch` and `cargo clickbench` gain tables
   partitioned by date, heap and append-optimized by column, and the
   queries of the choice by a join; the census of GPORCA's plans over
   them (dynamic scans, selectors, the joins left to the core) and the

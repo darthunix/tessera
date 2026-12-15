@@ -1,0 +1,683 @@
+@@ Q1 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q2 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+                                Filter: (advengineid <> 0)
+Optimizer: GPORCA
+@@ Q3 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q4 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q5 on
+Finalize Aggregate
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        ->  Partial Aggregate
+              ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                    Hash Key: userid
+                    ->  Dynamic Seq Scan on hits
+                          Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q6 on
+Finalize Aggregate
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        ->  Partial Aggregate
+              ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                    Hash Key: searchphrase
+                    ->  Dynamic Seq Scan on hits
+                          Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q7 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q8 on
+Gather Motion 3:1  (slice1; segments: 3)
+  Merge Key: (count(*))
+  ->  Custom Scan (TessSort)
+        Sort Key: (count(*)) DESC
+        ->  Custom Scan (TessAgg)
+              Group Key: advengineid
+              Partial Mode: Finalize
+              ->  Custom Scan (TessPack)
+                    ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                          Hash Key: advengineid
+                          ->  Custom Scan (TessAgg)
+                                Group Key: advengineid
+                                Partial Mode: Partial
+                                ->  Custom Scan (TessPack)
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+                                            Filter: (advengineid <> 0)
+Optimizer: GPORCA
+@@ Q9 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: regionid
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: regionid
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: regionid, userid
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                        Hash Key: regionid, userid
+                                                        ->  Dynamic Seq Scan on hits
+                                                              Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q10 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count())
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count()) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  Finalize HashAggregate
+                                Group Key: regionid
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: regionid
+                                      ->  Partial HashAggregate
+                                            Group Key: regionid, userid
+                                            ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                  Hash Key: regionid, userid
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q11 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: mobilephonemodel
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: mobilephonemodel
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: mobilephonemodel, userid
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                        Hash Key: mobilephonemodel, userid
+                                                        ->  Dynamic Seq Scan on hits
+                                                              Number of partitions to scan: 31 (out of 31)
+                                                              Filter: (mobilephonemodel <> ''::text)
+Optimizer: GPORCA
+@@ Q12 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: mobilephone, mobilephonemodel
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: mobilephone, mobilephonemodel
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: mobilephone, mobilephonemodel, userid
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                        Hash Key: mobilephone, mobilephonemodel, userid
+                                                        ->  Dynamic Seq Scan on hits
+                                                              Number of partitions to scan: 31 (out of 31)
+                                                              Filter: (mobilephonemodel <> ''::text)
+Optimizer: GPORCA
+@@ Q13 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchphrase
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchphrase
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: searchphrase
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+                                                        Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q14 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(userid))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(userid)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchphrase
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: searchphrase, userid
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                        Hash Key: searchphrase, userid
+                                                        ->  Dynamic Seq Scan on hits
+                                                              Number of partitions to scan: 31 (out of 31)
+                                                              Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q15 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchengineid, searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchengineid, searchphrase
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+                                            Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q16 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: userid
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: userid
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: userid
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q17 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: userid, searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: userid, searchphrase
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q18 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        ->  Limit
+              ->  Custom Scan (TessAgg)
+                    Group Key: userid, searchphrase
+                    ->  Custom Scan (TessPack)
+                          ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                Hash Key: userid, searchphrase
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q19 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: userid, date_part('minute'::text, eventtime), searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: userid, (date_part('minute'::text, eventtime)), searchphrase
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q20 on
+Gather Motion 3:1  (slice1; segments: 3)
+  ->  Dynamic Seq Scan on hits
+        Number of partitions to scan: 31 (out of 31)
+        Filter: (userid = '435090932899640449'::bigint)
+Optimizer: GPORCA
+@@ Q21 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+                                Filter: (url ~~ '%google%'::text)
+Optimizer: GPORCA
+@@ Q22 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchphrase
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchphrase
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: searchphrase
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+                                                        Filter: ((url ~~ '%google%'::text) AND (searchphrase <> ''::text))
+Optimizer: GPORCA
+@@ Q23 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count())
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count()) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  Finalize HashAggregate
+                                Group Key: searchphrase
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchphrase
+                                      ->  Partial HashAggregate
+                                            Group Key: searchphrase, userid
+                                            ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                  Hash Key: searchphrase, userid
+                                                  ->  Streaming Partial HashAggregate
+                                                        Group Key: searchphrase, userid
+                                                        ->  Dynamic Seq Scan on hits
+                                                              Number of partitions to scan: 31 (out of 31)
+                                                              Filter: ((title ~~ '%Google%'::text) AND (url !~~ '%.google.%'::text) AND (searchphrase <> ''::text))
+Optimizer: GPORCA
+@@ Q24 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: eventtime
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: eventtime
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+                                Filter: (url ~~ '%google%'::text)
+Optimizer: GPORCA
+@@ Q25 on
+Result
+  ->  Limit
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              Merge Key: eventtime
+              ->  Custom Scan (TessLimit)
+                    ->  Custom Scan (TessSort)
+                          Sort Key: eventtime
+                          ->  Custom Scan (TessPack)
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 31 (out of 31)
+                                      Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q26 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: searchphrase
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: searchphrase
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+                                Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q27 on
+Result
+  ->  Limit
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              Merge Key: eventtime, searchphrase
+              ->  Custom Scan (TessLimit)
+                    ->  Custom Scan (TessSort)
+                          Sort Key: eventtime, searchphrase
+                          ->  Custom Scan (TessPack)
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 31 (out of 31)
+                                      Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q28 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (avg(length(url)))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (avg(length(url))) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  Result
+                                Filter: ((count(*)) > 100000)
+                                ->  Custom Scan (TessAgg)
+                                      Group Key: counterid
+                                      Partial Mode: Finalize
+                                      ->  Custom Scan (TessPack)
+                                            ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                  Hash Key: counterid
+                                                  ->  Custom Scan (TessAgg)
+                                                        Group Key: counterid
+                                                        Partial Mode: Partial
+                                                        ->  Custom Scan (TessPack)
+                                                              ->  Dynamic Seq Scan on hits
+                                                                    Number of partitions to scan: 31 (out of 31)
+                                                                    Filter: (url <> ''::text)
+Optimizer: GPORCA
+@@ Q29 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (avg(length(referer)))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (avg(length(referer))) DESC
+                    ->  Custom Scan (TessPack)
+                          ->  Result
+                                Filter: ((count(*)) > 100000)
+                                ->  Custom Scan (TessAgg)
+                                      Group Key: regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text)
+                                      Partial Mode: Finalize
+                                      ->  Custom Scan (TessPack)
+                                            ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                  Hash Key: (regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text))
+                                                  ->  Custom Scan (TessAgg)
+                                                        Group Key: regexp_replace(referer, '^https?://(?:www\.)?([^/]+)/.*$'::text, '\1'::text)
+                                                        Partial Mode: Partial
+                                                        ->  Custom Scan (TessPack)
+                                                              ->  Dynamic Seq Scan on hits
+                                                                    Number of partitions to scan: 31 (out of 31)
+                                                                    Filter: (referer <> ''::text)
+Optimizer: GPORCA
+@@ Q30 on
+Custom Scan (TessAgg)
+  Partial Mode: Finalize
+  ->  Custom Scan (TessPack)
+        ->  Gather Motion 3:1  (slice1; segments: 3)
+              ->  Custom Scan (TessAgg)
+                    Partial Mode: Partial
+                    ->  Custom Scan (TessPack)
+                          ->  Dynamic Seq Scan on hits
+                                Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q31 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: searchengineid, clientip
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: searchengineid, clientip
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+                                            Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q32 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: watchid, clientip
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: watchid, clientip
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+                                            Filter: (searchphrase <> ''::text)
+Optimizer: GPORCA
+@@ Q33 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: watchid, clientip
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: watchid, clientip
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q34 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: url
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: url
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: url
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q35 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: 1, url
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: (1), url
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: 1, url
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q36 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: clientip, ((clientip - 1)), ((clientip - 2)), ((clientip - 3))
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: clientip, (clientip - 1), (clientip - 2), (clientip - 3)
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+Optimizer: GPORCA
+@@ Q37 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: url
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: url
+                                      ->  Dynamic Seq Scan on hits
+                                            Number of partitions to scan: 31 (out of 31)
+                                            Filter: ((counterid = 62) AND (eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (dontcounthits = 0) AND (isrefresh = 0) AND (url <> ''::text))
+Optimizer: GPORCA
+@@ Q38 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessLimit)
+              ->  Custom Scan (TessSort)
+                    Sort Key: (count(*)) DESC
+                    ->  Custom Scan (TessAgg)
+                          Group Key: title
+                          Partial Mode: Finalize
+                          ->  Custom Scan (TessPack)
+                                ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                      Hash Key: title
+                                      ->  Custom Scan (TessAgg)
+                                            Group Key: title
+                                            Partial Mode: Partial
+                                            ->  Custom Scan (TessPack)
+                                                  ->  Dynamic Seq Scan on hits
+                                                        Number of partitions to scan: 31 (out of 31)
+                                                        Filter: ((counterid = 62) AND (eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (dontcounthits = 0) AND (isrefresh = 0) AND (title <> ''::text))
+Optimizer: GPORCA
+@@ Q39 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessSort)
+              Sort Key: (count(*)) DESC
+              ->  Custom Scan (TessAgg)
+                    Group Key: url
+                    ->  Custom Scan (TessPack)
+                          ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                Hash Key: url
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 31 (out of 31)
+                                      Filter: ((counterid = 62) AND (eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (isrefresh = 0) AND (islink <> 0) AND (isdownload = 0))
+Optimizer: GPORCA
+@@ Q40 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessSort)
+              Sort Key: (count(*)) DESC
+              ->  Custom Scan (TessAgg)
+                    Group Key: traficsourceid, searchengineid, advengineid, CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END, url
+                    ->  Custom Scan (TessPack)
+                          ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                Hash Key: traficsourceid, searchengineid, advengineid, (CASE WHEN ((searchengineid = 0) AND (advengineid = 0)) THEN referer ELSE ''::text END), url
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 31 (out of 31)
+                                      Filter: ((counterid = 62) AND (eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (isrefresh = 0))
+Optimizer: GPORCA
+@@ Q41 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessSort)
+              Sort Key: (count(*)) DESC
+              ->  Custom Scan (TessAgg)
+                    Group Key: urlhash, eventdate
+                    ->  Custom Scan (TessPack)
+                          ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                Hash Key: urlhash, eventdate
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 31 (out of 31)
+                                      Filter: ((counterid = 62) AND (eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (isrefresh = 0) AND (traficsourceid = ANY ('{-1,6}'::integer[])) AND (refererhash = '3594120000172545465'::bigint))
+Optimizer: GPORCA
+@@ Q42 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (count(*))
+        ->  Custom Scan (TessSort)
+              Sort Key: (count(*)) DESC
+              ->  Custom Scan (TessAgg)
+                    Group Key: windowclientwidth, windowclientheight
+                    ->  Custom Scan (TessPack)
+                          ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                Hash Key: windowclientwidth, windowclientheight
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 31 (out of 31)
+                                      Filter: ((counterid = 62) AND (eventdate >= '2013-07-01'::date) AND (eventdate <= '2013-07-31'::date) AND (isrefresh = 0) AND (dontcounthits = 0) AND (urlhash = '2868770270353813622'::bigint))
+Optimizer: GPORCA
+@@ Q43 on
+Limit
+  ->  Gather Motion 3:1  (slice1; segments: 3)
+        Merge Key: (date_trunc('minute'::text, eventtime))
+        ->  Custom Scan (TessSort)
+              Sort Key: (date_trunc('minute'::text, eventtime))
+              ->  Custom Scan (TessAgg)
+                    Group Key: date_trunc('minute'::text, eventtime)
+                    ->  Custom Scan (TessPack)
+                          ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                Hash Key: (date_trunc('minute'::text, eventtime))
+                                ->  Dynamic Seq Scan on hits
+                                      Number of partitions to scan: 2 (out of 31)
+                                      Filter: ((counterid = 62) AND (eventdate >= '2013-07-14'::date) AND (eventdate <= '2013-07-15'::date) AND (isrefresh = 0) AND (dontcounthits = 0))
+Optimizer: GPORCA

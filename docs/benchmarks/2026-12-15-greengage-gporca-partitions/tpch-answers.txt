@@ -1,0 +1,30 @@
+# tessera-tpch check, SF 1, schema pk, workers 0, work_mem 256MB, jit off, timeout 30 s, Greengage with 3 segments, ao-column, partitioned by month, statement_mem 1GB, GPORCA in on,off
+# reference: the published answer at SF 1 against Tessera off, by the precision of clause 2.1.3.5
+# on/off: Tessera on against off, value for value; rows equal in the sort keys in any order
+query   rows  reference on/off        off ms      on ms  detail
+Q01        4  same      same           731.7      391.3  
+Q02      100  same      same           228.0      155.1  
+Q03       10  same      same           159.9      118.0  
+Q04        5  same      same           241.0      145.4  
+Q05        5  same      same           227.0      197.2  
+Q06        1  same      same            33.8       33.2  
+Q07        4  same      same           162.9      139.5  
+Q08        2  same      same           216.8      232.4  
+Q09      175  same      same           385.3      340.3  
+Q10       20  same      same           209.9      183.6  
+Q11     1048  same      same            71.9       45.3  
+Q12        2  same      same           154.8      144.4  
+Q13       42  same      same           159.7      109.8  
+Q14        1  same      same            46.1       26.4  
+Q15        1  same      same            43.7       39.9  
+Q16    18314  same      same            56.3       38.0  
+Q17        1  same      same           643.8      308.6  
+Q18       57  same      same           548.4      375.2  
+Q19        1  same      same           187.5      182.7  
+Q20      186  same      same           210.1      131.7  
+Q21      100  same      same           672.5      679.3  
+Q22        7  same      same            79.2       81.8  
+P1         0  -         same            16.3       14.4  
+P2         1  -         same            16.7       15.4  
+P3        12  -         same            70.9       54.4  
+P4        84  -         same           385.3      293.6  
