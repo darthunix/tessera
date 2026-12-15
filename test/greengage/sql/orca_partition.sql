@@ -152,6 +152,15 @@ EXECUTE op_cols_q;
 ALTER TABLE op_cols_1 SET ACCESS METHOD ao_column;
 EXECUTE op_cols_q;
 DEALLOCATE op_cols_q;
+-- A target and a condition that read no column, under a grouping:
+-- TessFilter computes them over the dynamic scan, which reads none, and
+-- counts every row seen, of every storage.
+\set q 'SELECT count(*), sum((random() * 0)::int) FROM op_cols WHERE random() >= 0'
+EXPLAIN (COSTS OFF) :q;
+:q;
+SET tessera.enable = off;
+:q;
+SET tessera.enable = on;
 DROP TABLE op_cols;
 
 -- spec: greengage/Partitions chosen by a join
