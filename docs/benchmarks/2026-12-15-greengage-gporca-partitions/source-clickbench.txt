@@ -1,0 +1,38 @@
+HEAD b8b4f6e61508
+command run
+modes on
+workers 0
+work_mem 64MB
+timeout 60 s
+deadline 300 s
+tries 5
+counters false
+duckdb threads Some(1)
+pg_config /Users/darthunix/git/greengage-tessera/build/bin/pg_config
+postgres PostgreSQL 12.22
+pg_duckdb none
+started 2026-12-15 08:22:48.654268+07
+power AC Power
+load average { 3.93 3.52 2.62 }
+gporca on
+rows 10000000
+files:
+     122446530  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_0.parquet
+     101513258  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_10.parquet
+      85766533  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_20.parquet
+     124187913  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_30.parquet
+     142508647  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_40.parquet
+     245339079  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_50.parquet
+     143594342  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_60.parquet
+     128851017  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_70.parquet
+     135714790  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_80.parquet
+     179154543  /Users/darthunix/git/tessera-gg-orca/target/clickbench-data/hits_90.parquet
+sha256:
+  5f2b9d9648e6002f379d102d79ec9da8165fd267becb7faa4084bf78fefa0415  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera.so
+  1f5a7709cfaf00b6467f94620d4620bfef1097399651b88aabb8b342cdb30895  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_nodes.so
+  3d56a86cf5010826aa8b38458fd062235d662472c06134e49773f437adf8ac80  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_kernels.so
+  a4fe55bdc081b6a23bc3bc507b9f9d45060fb7c7d6cd0e09ed715c768cdf295d  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/libtessera_runtime.a
+  c1015182e83728462332d06d79133801d01cedbe06ad54b09299aef65f621371  /Users/darthunix/git/greengage-tessera/build/bin/postgres
+  missing  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_parquet.dylib
+  missing  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/pg_duckdb.dylib
+  missing  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/pg_pmu.dylib
