@@ -60,8 +60,8 @@ the change covers them in full before it closes.
   table with foreign partitions becomes a `TessAppend`. The dynamic
   index, index-only, bitmap and foreign scans stay the core's under a
   `TessPack`, still pruned. EXPLAIN prints the partitions planned, and
-  under `ANALYZE` the partitions scanned, through a small patch of
-  Greengage's EXPLAIN offered to Greengage.
+  under `ANALYZE` the partitions scanned, once Greengage gives an
+  extension hooks of `EXPLAIN ANALYZE`.
 - **Left out:** its `Sequence` and `Shared Scan`; the dynamic index,
   bitmap and foreign scans read in batches; the partitioning GPORCA
   hands back to the PostgreSQL planner, of several levels or by
@@ -91,9 +91,10 @@ None.
   `nodes/heapscan.c` shared with it, `nodes/ao_reader.c`,
   `nodes/pack.c` (a selector read again), `nodes/append.c` (built from
   a finished plan).
-- Greengage: a patch of `src/backend/commands/explain_gp.c`, offered to
-  Greengage, that prints the partitions a custom scan scanned;
-  `.github/greengage.env` moves to a commit that holds it.
+- Greengage: hooks of `EXPLAIN ANALYZE` for an extension, which
+  Greengage is to give, through which a custom scan prints the
+  partitions it scanned; `.github/greengage.env` moves to a commit that
+  holds them.
 - Contract: the forecast "GPORCA's plans" of `greengage`, which named
   no executor code, corrected by what the change touched.
 - Public C API: `include/tessera/planner.h` gains the builder's entry
