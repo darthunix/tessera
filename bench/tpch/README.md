@@ -108,8 +108,9 @@ make tpch TPCH_FLAGS="--queries core --pairs 5"
   Tessera's (`TessHeapScan`, `TessFilter`, `TessHashJoin`, `TessAgg`,
   `TessSort` and the rest).
 - **rows via Tessera**: of all rows the scans read from the tables, the
-  share that Tessera's `TessHeapScan` read. 100 % means no table was read
-  by PostgreSQL's own scans.
+  share that Tessera's scans read: `TessHeapScan`, `TessDynamicScan`,
+  and a `TessPack` over an append-optimized table. 100 % means no table
+  was read by PostgreSQL's own scans.
 - **off, ms** and **on, ms**: the median time of the query with Tessera off
   and on.
 - **on/off**: the ratio of the two medians. Below one Tessera is faster:
