@@ -204,10 +204,10 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
  one | u |  c  
 -----+---+-----
    1 | 5 | 143
-   1 | 2 | 143
-   1 | 6 | 143
    1 | 3 | 143
    1 | 1 | 142
+   1 | 2 | 143
+   1 | 6 | 143
    1 | 4 | 143
    1 | 7 | 143
 (7 rows)
@@ -269,10 +269,10 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
  2 | 14
  3 | 14
  4 | 14
- 0 | 14
- 1 | 15
  5 | 14
  6 | 14
+ 0 | 14
+ 1 | 15
 (7 rows)
 
 SET tessera.enable = off;
@@ -319,19 +319,6 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
  v  | c 
 ----+---
-  2 | 3
-  3 | 3
-  4 | 3
-  7 | 3
-  8 | 3
- 16 | 3
- 18 | 3
- 19 | 3
- 22 | 3
- 24 | 3
- 27 | 2
- 29 | 2
- 34 | 2
   0 | 3
  23 | 3
   1 | 3
@@ -356,6 +343,19 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
  13 | 3
  32 | 2
  21 | 3
+  2 | 3
+  3 | 3
+  4 | 3
+  7 | 3
+  8 | 3
+ 16 | 3
+ 18 | 3
+ 19 | 3
+ 22 | 3
+ 24 | 3
+ 27 | 2
+ 29 | 2
+ 34 | 2
 (37 rows)
 
 SET tessera.enable = off;
@@ -773,8 +773,8 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
  2 | 143
  3 | 143
  4 | 143
- 0 | 142
  1 | 143
+ 0 | 142
  5 | 143
  6 | 143
 (7 rows)
@@ -2293,71 +2293,12 @@ RESET optimizer_enable_bitmapscan;
 RESET optimizer_join_order;
 DROP TABLE orca_rep, orca_rep2;
 -- spec: greengage/Forms left to the core
--- GPORCA's dynamic scan of a partitioned table and its selector of
--- partitions, the Sequence and Shared Scan of a common table expression
--- with the grouping below them, a hash join by IS NOT DISTINCT FROM, a
--- DISTINCT aggregate's grouping and UNION ALL's Append with its
--- branches stay the core's; a grouping above them is Tessera's, and so
--- are the sorts below the DISTINCT aggregate's grouping.
-CREATE TABLE orca_part (k int, v int) DISTRIBUTED BY (k)
-	PARTITION BY RANGE (v) (START (0) END (7) EVERY (1));
-INSERT INTO orca_part SELECT g, g % 7 FROM generate_series(1, 1000) g;
-ANALYZE orca_part;
-\set q 'SELECT p.v, count(*) FROM orca_part p JOIN orca_t t ON p.v = t.v WHERE t.k < 3 GROUP BY p.v'
-EXPLAIN (VERBOSE, COSTS OFF) :q;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: p.v, (count(*))
-   ->  Custom Scan (TessAgg)
-         Output: p.v, (count(*))
-         Group Key: p.v
-         Partial Mode: Finalize
-         ->  Custom Scan (TessPack)
-               Output: p.v, (PARTIAL count(*))
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: p.v, (PARTIAL count(*))
-                     Hash Key: p.v
-                     ->  Custom Scan (TessAgg)
-                           Output: p.v, (PARTIAL count(*))
-                           Group Key: p.v
-                           Partial Mode: Partial
-                           ->  Custom Scan (TessPack)
-                                 Output: p.v
-                                 ->  Hash Join
-                                       Output: p.v
-                                       Hash Cond: (p.v = t.v)
-                                       ->  Dynamic Seq Scan on public.orca_part p
-                                             Output: p.v
-                                             Number of partitions to scan: 7 (out of 7)
-                                       ->  Hash
-                                             Output: t.v
-                                             ->  Partition Selector (selector id: $0)
-                                                   Output: t.v
-                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                         Output: t.v
-                                                         ->  Seq Scan on public.orca_t t
-                                                               Output: t.v
-                                                               Filter: (t.k < 3)
- Optimizer: GPORCA
-(33 rows)
-
-:q;
- v | count 
----+-------
- 2 |   143
- 1 |   143
-(2 rows)
-
-SET tessera.enable = off;
-:q;
- v | count 
----+-------
- 2 |   143
- 1 |   143
-(2 rows)
-
-SET tessera.enable = on;
+-- The Sequence and Shared Scan of a common table expression with the
+-- grouping below them, a hash join by IS NOT DISTINCT FROM, a DISTINCT
+-- aggregate's grouping and UNION ALL's Append with its branches stay
+-- the core's; a grouping above them is Tessera's, and so are the sorts
+-- below the DISTINCT aggregate's grouping. GPORCA's partitioned tables
+-- are orca_partition's.
 \set q 'WITH c AS (SELECT v, count(*) AS n FROM orca_t GROUP BY v) SELECT a.v, a.n + b.n FROM c a JOIN c b ON a.v = b.v'
 EXPLAIN (VERBOSE, COSTS OFF) :q;
                                   QUERY PLAN                                  
@@ -2397,13 +2338,13 @@ EXPLAIN (VERBOSE, COSTS OFF) :q;
 :q;
  v | ?column? 
 ---+----------
- 2 |      286
- 3 |      286
- 4 |      286
  0 |      284
  1 |      286
  5 |      286
  6 |      286
+ 2 |      286
+ 3 |      286
+ 4 |      286
 (7 rows)
 
 SET tessera.enable = off;
@@ -2601,7 +2542,6 @@ SET tessera.enable = off;
 (14 rows)
 
 SET tessera.enable = on;
-DROP TABLE orca_part;
 -- spec: greengage/A query GPORCA hands back
 -- An aggregate with FILTER, which GPORCA hands back to the PostgreSQL
 -- planner: Tessera's nodes from its paths, the rows those without them.
