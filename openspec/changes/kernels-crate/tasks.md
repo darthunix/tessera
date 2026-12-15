@@ -63,7 +63,7 @@ the commit before, with the functions that changed named in the commit.
 - [x] 2.7 The Parquet reader takes `Like` from `relkernels`, with its
       check in `ci.yml` and the lockfile of its fuzz targets. Check:
       `cargo test --locked -p tessera-parquet`; the step of `ci.yml`
-- [ ] 2.8 The mutants of the whole branch: the exclusions that name
+- [x] 2.8 The mutants of the whole branch: the exclusions that name
       lines of `decimal.rs` follow their code, and code that only moved
       and shows as new gets a test or an exclusion with its reason, as
       the four `|` of disjoint bits in `numeric::write`. Check: `cargo
