@@ -392,13 +392,14 @@ selector from outside.
 
 `TessDynamicScan` reads a heap partition by the page loop of
 `TessHeapScan`, shared, and a partition append-optimized by row or by
-column by the reader `TessPack` uses for such a table
-(`nodes/ao_reader.c`). Its batch holds the root table's columns by the
-root's numbers, so the `TessFilter` above and every node above it see
-one layout. A partition whose columns differ, attached with a dropped
-column or in another order, is read through the core's map of
-attributes by name, as the core's scan reads it. It closes a
-partition, and frees its batch, before it opens the next.
+column by the batches `TessPack` reads such a table by, shared
+(`nodes/ao_reader.c`): they read the columns the node's targets name,
+mapped to the partition's attributes. Its batch holds the root table's
+columns by the root's numbers, so the `TessFilter` above and every node
+above it see one layout. A partition whose columns differ, attached with
+a dropped column or in another order, is read through the core's map of
+attributes by name, as the core's scan reads it. It closes a partition,
+and frees its batch, before it opens the next.
 
 ### The scans by an index and the foreign ones
 

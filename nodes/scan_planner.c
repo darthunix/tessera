@@ -1593,25 +1593,26 @@ tess_filter_build(const TessFilterPlan *plan, List *child_plans,
 #if TESS_MPP
 /*
  * Whether TessDynamicScan reads a dynamic scan's partitions: each a heap
- * table, some chosen, and no pruning of the scan's own, which GPORCA
- * plans for none.
+ * table or one append-only by row or by column, some chosen, and no
+ * pruning of the scan's own, which GPORCA plans for none.
  */
 static bool
-heap_partitions(const DynamicSeqScan *scan)
+readable_partitions(const DynamicSeqScan *scan)
 {
 	if (scan->part_prune_info != NULL || bms_is_empty(scan->selected_parts))
 		return false;
 	foreach_oid(part, scan->partOids)
 	{
 		HeapTuple	tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(part));
-		bool		heap;
+		bool		readable;
 
 		if (!HeapTupleIsValid(tuple))
 			return false;
-		heap = ((Form_pg_class) GETSTRUCT(tuple))->relkind == RELKIND_RELATION &&
-			((Form_pg_class) GETSTRUCT(tuple))->relam == HEAP_TABLE_AM_OID;
+		readable = ((Form_pg_class) GETSTRUCT(tuple))->relkind == RELKIND_RELATION &&
+			(((Form_pg_class) GETSTRUCT(tuple))->relam == HEAP_TABLE_AM_OID ||
+			 tess_ao_reader_format(((Form_pg_class) GETSTRUCT(tuple))->relam) != NULL);
 		ReleaseSysCache(tuple);
-		if (!heap)
+		if (!readable)
 			return false;
 	}
 	return true;
@@ -1639,7 +1640,7 @@ tess_scan_rewrite(SeqScan *scan, List *rtable)
 	 * or the partitions of a dynamic scan. GPORCA fills no relkind.
 	 */
 	if (rte->rtekind != RTE_RELATION || rte->tablesample != NULL || plan->initPlan != NIL ||
-		(dynamic != NULL ? !heap_partitions(dynamic) :
+		(dynamic != NULL ? !readable_partitions(dynamic) :
 		 get_rel_relkind(rte->relid) != RELKIND_RELATION || rte->inh))
 		return NULL;
 	columns = pull_var_clause((Node *) list_make2(plan->targetlist, plan->qual), 0);

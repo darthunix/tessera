@@ -111,7 +111,7 @@ partitioned tables against GPORCA alone, its run ids in the commit.
   partitions to scan in EXPLAIN and the partitions opened counted. The
   suite's cases of the choice when planned: a constant, a parameter of
   a prepared statement, `now()`. Checks: as 3.2.
-- [ ] 4.4 Partitions append-optimized by row and by column, storages
+- [x] 4.4 Partitions append-optimized by row and by column, storages
   mixed in one table, partitions whose columns differ by a dropped
   column or their order, read through the core's map of attributes.
   Checks: as 3.2.
