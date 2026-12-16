@@ -1022,6 +1022,25 @@ typedef struct SerialScan
 	Cost		cost;
 } SerialScan;
 
+/*
+ * Whether a setting disables a scan of this cost. Before PostgreSQL 18
+ * the core adds disable_cost to a disabled path's cost, and the node's
+ * path takes tess_scan_cost_factor of it: the ranking leaves such a cost
+ * alone, which would otherwise lower it below an enabled scan's. From 18
+ * a path's disabled_nodes, which add_path compares first, keep it
+ * disabled whatever its cost.
+ */
+static bool
+cost_disabled(Cost cost)
+{
+#if TESS_PG_MAJOR < 18
+	return cost >= disable_cost * Min(tess_scan_cost_factor, 1.0);
+#else
+	(void) cost;
+	return false;
+#endif
+}
+
 static int
 compare_ranked(const void *a, const void *b)
 {
@@ -1118,6 +1137,10 @@ rank_scans(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte, Path *seqscan
 		Cost		cost;
 
 		if (scans[i].copy == NULL && !(scans[i].full && scans[i].cost < 0))
+			continue;
+		/* A copy's own cost, or the core's scan the full scan is made from. */
+		if (cost_disabled(scans[i].copy != NULL ? scans[i].copy->total_cost :
+						  seqscan->total_cost))
 			continue;
 		/*
 		 * The slower scans bound it, and in the partial list a core's scan

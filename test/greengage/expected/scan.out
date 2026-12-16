@@ -6,7 +6,8 @@
 -- byte order; rows deleted and updated; rows through a Motion; an error
 -- raised on a segment; system columns; partitions of every kind, pruned
 -- when planned, at the start of a generic plan and by an InitPlan's
--- value, and of other orders of their columns. Each query
+-- value, and of other orders of their columns; an index scan where a
+-- setting disables the sequential one. Each query
 -- runs with Tessera off, then on: the digest of its rows is the same, and
 -- the plan shows Tessera's nodes.
 SET optimizer = off;
@@ -1349,3 +1350,52 @@ SELECT tess_same_rows('SELECT count(*), sum(k) FROM scan_ts WHERE extract(second
  1 rows by TessAgg, TessFilter, TessHeapScan, TessPack
 (1 row)
 
+-- A sequential scan a setting disables stays so: the ranking by the
+-- model's times, which lowers a faster full scan's cost below a slower
+-- index scan's, leaves the cost the core raised by disable_cost. The
+-- node's own index scans are kept out by their gate, so that the core's
+-- index scan stands.
+CREATE TABLE scan_ix (k int, v int) DISTRIBUTED BY (k);
+INSERT INTO scan_ix SELECT g, g % 100 FROM generate_series(1, 300000) g;
+CREATE INDEX scan_ix_k ON scan_ix (k);
+VACUUM ANALYZE scan_ix;
+SET enable_bitmapscan = off;
+SET tessera.index_min_rows = 1000000000;
+SELECT line FROM tess_plan($$SELECT count(*), sum(v) FROM scan_ix WHERE k < 100000$$) ORDER BY n;
+                                line                                 
+---------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessFilter) on scan_ix
+                           Batch Filter: (k < 100000)
+                           ->  Custom Scan (TessHeapScan) on scan_ix
+(9 rows)
+
+SET enable_seqscan = off;
+SELECT line FROM tess_plan($$SELECT count(*), sum(v) FROM scan_ix WHERE k < 100000$$) ORDER BY n;
+                                line                                 
+---------------------------------------------------------------------
+ Custom Scan (TessAgg)
+   Partial Mode: Finalize
+   ->  Custom Scan (TessPack)
+         ->  Gather Motion 3:1  (slice1; segments: 3)
+               ->  Custom Scan (TessAgg)
+                     Partial Mode: Partial
+                     ->  Custom Scan (TessPack)
+                           ->  Index Scan using scan_ix_k on scan_ix
+(8 rows)
+
+SELECT tess_same_rows($$SELECT count(*), sum(v) FROM scan_ix WHERE k < 100000$$);
+       tess_same_rows        
+-----------------------------
+ 1 rows by TessAgg, TessPack
+(1 row)
+
+RESET enable_seqscan;
+RESET tessera.index_min_rows;
+RESET enable_bitmapscan;
+DROP TABLE scan_ix;

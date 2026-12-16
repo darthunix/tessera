@@ -6,7 +6,8 @@
 -- byte order; rows deleted and updated; rows through a Motion; an error
 -- raised on a segment; system columns; partitions of every kind, pruned
 -- when planned, at the start of a generic plan and by an InitPlan's
--- value, and of other orders of their columns. Each query
+-- value, and of other orders of their columns; an index scan where a
+-- setting disables the sequential one. Each query
 -- runs with Tessera off, then on: the digest of its rows is the same, and
 -- the plan shows Tessera's nodes.
 SET optimizer = off;
@@ -256,3 +257,23 @@ SET tessera.enable = on;
 SELECT line FROM tess_plan(:'q') ORDER BY n;
 :q;
 SELECT tess_same_rows('SELECT count(*), sum(k) FROM scan_ts WHERE extract(second FROM ts) > 30.5 OR extract(milliseconds FROM tz) < 5000 OR extract(year FROM ts) < 0');
+
+-- A sequential scan a setting disables stays so: the ranking by the
+-- model's times, which lowers a faster full scan's cost below a slower
+-- index scan's, leaves the cost the core raised by disable_cost. The
+-- node's own index scans are kept out by their gate, so that the core's
+-- index scan stands.
+CREATE TABLE scan_ix (k int, v int) DISTRIBUTED BY (k);
+INSERT INTO scan_ix SELECT g, g % 100 FROM generate_series(1, 300000) g;
+CREATE INDEX scan_ix_k ON scan_ix (k);
+VACUUM ANALYZE scan_ix;
+SET enable_bitmapscan = off;
+SET tessera.index_min_rows = 1000000000;
+SELECT line FROM tess_plan($$SELECT count(*), sum(v) FROM scan_ix WHERE k < 100000$$) ORDER BY n;
+SET enable_seqscan = off;
+SELECT line FROM tess_plan($$SELECT count(*), sum(v) FROM scan_ix WHERE k < 100000$$) ORDER BY n;
+SELECT tess_same_rows($$SELECT count(*), sum(v) FROM scan_ix WHERE k < 100000$$);
+RESET enable_seqscan;
+RESET tessera.index_min_rows;
+RESET enable_bitmapscan;
+DROP TABLE scan_ix;

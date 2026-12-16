@@ -5670,6 +5670,18 @@ becomes an entry, joins one, or is dropped.
   table again a thousand times, its memory before and after; if it
   grows, end the scan and begin it anew on a rescan, in memory of its
   own.
+- **TessAgg's cost drops Greengage's penalty of a disabled hash
+  grouping** (the change greengage-index-paths, 2026-12-16). Before
+  PostgreSQL 18 the core disables a path by adding `disable_cost` to its
+  cost. A review found that the node's grouping, which takes the core's
+  hashed path as its template, costs itself anew from its input
+  (`group_cost` in `nodes/agg_planner.c`), so that with `enable_hashagg`
+  off on Greengage 7 a hashed grouping the core kept, having no other,
+  loses the penalty and may look cheaper to the plan above it. The scan's
+  ranking had the same loss and keeps the penalty now. Not reproduced.
+  Suggested: a query whose only grouping is hashed under
+  `enable_hashagg = off`, its cost with Tessera on and off; if the
+  penalty is gone, carry it over as the ranking does.
 
 ## Decided against
 
