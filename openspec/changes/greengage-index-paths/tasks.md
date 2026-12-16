@@ -51,7 +51,7 @@ installcheck` on PostgreSQL master with every expected file kept.
   index alone and by a partial index alone, at the top of a query and
   on a nested loop's inner side, read again. Checks: the PostgreSQL
   suites; the Greengage suites; `.github/scripts/check-greengage.sh`.
-- [ ] 2.3 The bitmap mode on cores before 18: the node's own iterator
+- [x] 2.3 The bitmap mode on cores before 18: the node's own iterator
   over the bitmap, the page handed to the table by
   `table_scan_bitmap_next_block`, pages without a visible tuple passed,
   every row of a page counted, the exact and lossy pages counted by the

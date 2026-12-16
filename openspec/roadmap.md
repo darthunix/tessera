@@ -5682,6 +5682,17 @@ becomes an entry, joins one, or is dropped.
   Suggested: a query whose only grouping is hashed under
   `enable_hashagg = off`, its cost with Tessera on and off; if the
   penalty is gone, carry it over as the ranking does.
+- **Greengage keeps a lossy bitmap page's entry till the query's end**
+  (the change greengage-index-paths, 2026-12-16). A review of the
+  bitmap mode on PostgreSQL 12 found that Greengage's `tbm_iterate`
+  takes each lossy page from `tbm_next_page`, which allocates a
+  `PagetableEntry` for it (`src/backend/nodes/tidbitmap.c` of the
+  fork), copies it into the iterator's result and never frees it. The
+  core's `Bitmap Heap Scan` and `TessHeapScan`, which iterate the same
+  way, keep one entry a lossy page, some kilobytes, until the query's
+  memory goes: a bitmap of 100 000 lossy pages, read again in a loop,
+  holds that many times over. A defect of the fork, not of Tessera;
+  suggested: free the entry in `tbm_iterate`, in a patch of the fork.
 
 ## Decided against
 

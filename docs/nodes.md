@@ -243,8 +243,8 @@ its child, the core plans a `BitmapHeapScan` of it, and the node's
 rows are the tuples the planner expects of the bitmap's pages
 (`compute_bitmap_pages`), the filter's the core path's, at nine tenths of
 its cost. The filter evaluates every clause of the relation, the index's
-too: a lossy page must be rechecked, an exact one need not be, but a
-clause in batches costs little. The path is offered only where the
+too: a lossy page must be rechecked, an exact one may need it too, but
+a clause in batches costs little. The path is offered only where the
 planner expects at least `tessera.bitmap_page_rows` rows a page (2 by
 default, 0 always): the node pins each page of a batch besides the pin of
 the core's scan, and at 1.4 rows a page over 14 500 pages that took 9 %
@@ -276,6 +276,25 @@ pack than the core alone, as before). BRIN of a day in the order of the
 rows (pg-index-pd1IvS, 11 runs): a week 0.30 ms against 0.92, a month
 0.65 against 2.04, five months 2.8 against 9.3, the rows of 20 days
 returned 0.39 against 1.47, the date clauses rechecked in batches.
+
+Before PostgreSQL 18 (Greengage 7 is 12) the table's access method
+iterates no bitmap: the node keeps its own iterator
+(`tbm_begin_iterate`, `tbm_iterate`), counts each page exact or lossy as
+the core's scan does, and hands the table one page at a time
+(`table_scan_bitmap_next_block`), which finds the page's visible tuples
+and returns none of them; for a page without one it returns false, and
+the node takes the next page. The node counts every row of a page as
+fetched, where on 18 the access method has counted the first it
+returned. The iterator ends at the bitmap's end, the bitmap freed there
+as Greengage frees its own, and at a rescan or an end before.
+Greengage's core skips the pages of a bitmap whose scan needs no column
+and no check when the visibility map shows them all visible, and counts
+no fetch for them; the node reads them, and counts their rows. Nor does
+it read a bitmap's pages ahead, as Greengage's core does. A bitmap of
+Greengage's bitmap index, alone or under `BitmapAnd` or `BitmapOr`, is a
+stream of row ids, not a `TIDBitmap`: the path is not offered, and the
+core's scan stays, read through the pack node. A parallel bitmap is not
+offered before 18.
 
 A partial path stands in place of the core's parallel bitmap heap scan
 (`add_bitmap_paths` over the partial list, a participant's rows), and
@@ -331,6 +350,19 @@ Mutations fail it: the page's first row skipped, the bitmap kept over a
 rescan, the BRIN estimate left out; every participant building its own
 bitmap, no waiting for the bitmap, no reinitialization, no partial
 bitmap made, a correlation of 0 for an index not btree.
+
+`test/greengage/sql/index.sql` compares with Tessera off on Greengage 7:
+a btree bitmap, BitmapAnd at `tessera.bitmap_page_rows` 0 and BitmapOr,
+a lossy bitmap at a `work_mem` of 64 kB and the rows it fetched in the
+table's statistics on the segments, an empty bitmap, a limit above, a
+nested loop's inner side read again, updated and deleted rows with pages
+of the bitmap left without a visible row; on one segment in utility mode
+the pages counted against the core's, and a limit on a nested loop's
+inner side that stops the bitmap in its middle; a bitmap of Greengage's
+bitmap index, alone and under BitmapOr and BitmapAnd with a btree's,
+stays the core's. Mutations fail it: the page's first row not counted,
+the scan ended at a page without a visible row, the bitmap index's
+stream taken.
 
 ### Index mode
 
