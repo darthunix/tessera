@@ -23,15 +23,15 @@ of 100 000 rows distributed by `k`, with an index on `k`):
   200` builds a hash table of all of `d`'s rows on every segment to
   join 199 outer rows, where a lookup would read about 200 keys of
   `d`'s index.
-- GPORCA's index nested loop stays the core's whole, its inner side
-  read again for every outer row.
 
 The maintainer set the scope on 2026-12-15: port the scan's modes to
 the older core, bring the lookup back on the family only with a check
 of where the inner table's rows are, and take the index scans of
-append-optimized tables and of GPORCA's plans with it. The change takes
-up the roadmap's entry `greengage-index-paths`, and task 4.5 of the
-change `greengage-gporca`, which moves here.
+append-optimized tables and of GPORCA's plans with it. On 2026-12-16,
+after the probe of lookups on PostgreSQL 12, the maintainer left
+GPORCA's index nested loop to the roadmap. The change takes up the
+roadmap's entry `greengage-index-paths`, and task 4.5 of the change
+`greengage-gporca`, which moves here.
 
 ## What Changes
 
@@ -62,9 +62,6 @@ change `greengage-gporca`, which moves here.
   measurement, not built here.
 - **GPORCA's index plans.** GPORCA's scans of a heap table by an index,
   by an index alone and by a bitmap become `TessHeapScan` in its modes.
-  GPORCA's index nested loop over a heap table's btree index becomes a
-  `TessHashJoin` that looks its keys up in that index, under GPORCA's
-  own Motions, where nothing above reads the loop's rows in order.
 - **Task 4.5 of `greengage-gporca`.** GPORCA's dynamic scans by an
   index, by an index alone and by a bitmap, and its dynamic foreign
   scans, stay the core's under a `TessPack`, tested; the `Append` GPORCA
@@ -74,7 +71,10 @@ change `greengage-gporca`, which moves here.
   partitioned or an append-optimized inner table; a reader of
   append-optimized blocks fed by a bitmap; the count of a lookup's
   index searches in `EXPLAIN` on PostgreSQL 12, which has no counter
-  of them.
+  of them; GPORCA's index nested loop as a lookup, which the probe
+  found slower than the core's loop on PostgreSQL 12 where a batch's
+  keys do not repeat, as in TPC-H's loops under GPORCA, and which
+  goes to the roadmap's entry `gporca-index-loop-lookup`.
 
 ## Capabilities
 
@@ -86,9 +86,9 @@ None.
 
 - `greengage`: scans by an index and by a bitmap on the segments; the
   join's lookup by an index with its check of distribution; GPORCA's
-  index scans and index nested loops; the dynamic index and foreign
-  scans and the `Append` over foreign partitions, which move here from
-  the change `greengage-gporca`.
+  index scans; the dynamic index and foreign scans and the `Append`
+  over foreign partitions, which move here from the change
+  `greengage-gporca`.
 
 ## Impact
 
@@ -98,9 +98,9 @@ None.
 - **Code:** `nodes/heapscan.c` (the modes on PostgreSQL 12),
   `nodes/join_planner.c` (the lookup's placement on the family),
   `nodes/scan_planner.c` (the lookup scan's path), `nodes/gporca.c`
-  (GPORCA's index scans and nested loops), `include/tessera/compat.h`;
-  the change `greengage-gporca` loses task 4.5 from its tasks and its
-  spec delta.
+  (GPORCA's index scans and its `Append` over foreign partitions),
+  `include/tessera/compat.h`; the change `greengage-gporca` loses task
+  4.5 from its tasks and its spec delta.
 - **Public headers and settings:** `include/tessera/compat.h` gains
   a shim of a core's function; the C API and the settings do not
   change, the defaults of the lookup's prices on a core before 17

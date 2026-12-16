@@ -129,31 +129,24 @@ the core's nested loop.
   above; a bitmap of Greengage's bitmap index and a scan of an
   append-optimized table stay under a `TessPack`.
   `test/greengage/sql/orca.sql` marks the scenario "Heap tables by an
-  index under GPORCA". Checks: the Greengage suites; the PostgreSQL
-  suites.
-- [ ] 4.2 GPORCA's index nested loop, inner or left, over a heap table's
-  btree index by a column of the outer side, where nothing above reads
-  it in order, becomes a `TessHashJoin` in lookup mode: the loop's
-  parameters replaced by the outer columns, the conditions that decide a
-  match apart from those that filter the join's rows, the equality kept
-  for a hashed key, the key's rows bounded by the table's statistics.
-  `orca.sql` marks the scenarios "An index nested loop" and "Index
-  nested loops the core keeps". Checks: as 4.1;
-  `.github/scripts/check-greengage.sh`.
-- [ ] 4.3 GPORCA's dynamic index, index-only, bitmap and foreign scans
+  index under GPORCA", with a join GPORCA plans as an index nested loop
+  that stays the core's. Checks: the Greengage suites; the PostgreSQL
+  suites; `.github/scripts/check-greengage.sh`.
+- [ ] 4.2 GPORCA's dynamic index, index-only, bitmap and foreign scans
   under a `TessPack`: `test/greengage/sql/orca_partition.sql` marks
   the scenario "Dynamic scans by an index". Checks: the Greengage
   suites.
-- [ ] 4.4 The `Append` GPORCA puts over a table with foreign
+- [ ] 4.3 The `Append` GPORCA puts over a table with foreign
   partitions becomes a `TessAppend` built from the finished plan, its
   branches a `TessDynamicScan` and a `TessPack` over the dynamic
   foreign scan. `orca_partition.sql` marks the scenario "A table with
   foreign partitions". Checks: as 4.1.
-- [ ] 4.5 `docs/greengage.md`: GPORCA's index plans, what stays the
+- [ ] 4.4 `docs/greengage.md`: GPORCA's index plans, what stays the
   core's. Checks: `.github/scripts/check-specs.sh`.
-- [ ] 4.6 The measurement under GPORCA: TPC-H with indexes, Tessera on
-  against GPORCA alone, with the threshold of the change
-  `greengage-gporca`. Checks: the answers match;
+- [ ] 4.5 The measurement under GPORCA: TPC-H with indexes, heap
+  tables and by column, each query's ratio of Tessera on over GPORCA
+  alone against the base's (runs tpch-sf1-ujqisT and tpch-sf1-YrMN4U),
+  with the threshold of the design. Checks: the answers match;
   `.github/scripts/check-specs.sh`.
 
 ## 5. Close

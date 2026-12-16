@@ -231,6 +231,9 @@ is wanted; several wait for a measured case.
   `gporca-grouping-before-motion`: where Tessera under GPORCA is slower
   than under PostgreSQL's planner, as the change greengage-gporca
   measured
+- `gporca-index-loop-lookup`: what the change greengage-index-paths
+  left, its lookup slower than the core's loop on PostgreSQL 12 where
+  a batch's keys do not repeat
 - `string-bytes-boundary`: the rule of a key's bytes, which a core
   older than 18 crossed beside the forecast
 - `source-scan-boundary`: the walk of the registry of sources, which a
@@ -3410,6 +3413,54 @@ change greengage-gporca.
 - **Depends on:** nothing.
 - **Capabilities:** greengage, aggregate
 - **Size:** an OpenSpec change.
+
+### gporca-index-loop-lookup
+
+GPORCA's index nested loop as a join's lookup. Left by the change
+greengage-index-paths.
+
+- **What:** Where GPORCA plans an index nested loop, inner or left,
+  over a heap table's btree index by a column of the outer side, and
+  no node above reads the loop's rows in order, join by `TessHashJoin`
+  looking a batch's outer keys up in that index, under GPORCA's own
+  Motions.
+- **Why:** The loop stays the core's whole, its inner index scan run
+  once for each outer row. In TPC-H with indexes under GPORCA, 13
+  index scans are the inner side of such loops (run tpch-sf1-ujqisT,
+  `docs/benchmarks/2026-12-16-greengage-index-paths`).
+- **Known:**
+  - On PostgreSQL 12 a btree descends once for each distinct key of a
+    lookup, as the loop descends once for each outer row. The probe
+    of the change greengage-index-paths found the lookup slower than
+    the core's loop by 3 to 32 % in 14 of 17 cases of distinct keys,
+    and faster by 16 % where a batch holds each key four times
+    (`docs/benchmarks/2026-12-16-greengage-lookup-probe`). GPORCA was
+    not run there.
+  - TPC-H's 13 loops join 1 to 25 regions or nations a segment, each
+    key once, so the lookup saves no descent there. They read 135 to
+    2005 rows a key, which the probe did not try: its cases read at
+    most four.
+  - It may pay on a core whose btree walks a batch's keys along the
+    leaves, PostgreSQL 17 or later, or on loops whose keys repeat
+    within a batch. No cost decides under GPORCA, so the rewrite needs
+    a rule that tells such loops apart.
+  - It is correct because GPORCA never moves an index nested loop's
+    inner side: a Motion over a side that reads the outer row's values
+    is forbidden (`CEnfdDistribution`), and the loop takes its outer
+    side moved to the inner's distribution, sent to every segment for
+    an inner join, or on one segment (`CPhysicalInnerIndexNLJoin`,
+    `CPhysicalLeftOuterIndexNLJoin`). A lookup in its place reads on
+    each segment the part of the index the loop reads there.
+  - The design the change greengage-index-paths had for it, in git's
+    history of `openspec/changes/greengage-index-paths/design.md`
+    before the change left it out: the loop's parameters replaced by
+    the outer columns, the conditions that decide a match apart from
+    those that filter the join's rows, the key's rows bounded by the
+    table's statistics, and only a loop no node above reads in order.
+- **Depends on:** a measured case of loops whose keys repeat within a
+  batch, or a Greengage on PostgreSQL 17 or later.
+- **Capabilities:** greengage, join-hash
+- **Size:** medium.
 
 ### greengage-index-paths
 
