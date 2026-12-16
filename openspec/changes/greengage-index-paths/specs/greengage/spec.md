@@ -27,7 +27,9 @@ index's among them.
   `tessera.enable` on and off
 - **THEN** the plans show a `TessHeapScan` in each mode, and the rows
   are the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/index.sql::spec: greengage/Heap tables by an
+  index and by a bitmap`
 
 #### Scenario: Heap tables by an index under GPORCA
 - **WHEN** groupings read a heap table by an index, by an index alone
@@ -46,7 +48,9 @@ index's among them.
   on and off
 - **THEN** the plan shows the core's `Bitmap Heap Scan` under a
   `TessPack`, and the rows are the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/index.sql::spec: greengage/Greengage's bitmap
+  index`
 
 #### Scenario: Append-optimized tables by an index
 - **WHEN** tables append-optimized by row and by column, with deleted

@@ -79,6 +79,19 @@
 #define HEAP_SCAN_BATCH_ROWS 64
 
 /*
+ * The lookup mode follows the core's scans of PostgreSQL 18 and later, a
+ * lookup's index scan begun with its instrumentation; on an older core
+ * the node leaves it to the core. The bitmap, index and index-only modes
+ * run on every core. From 18 the table AM iterates a bitmap and returns
+ * the first tuple of each page it reads (HEAP_BITMAP_IN_AM); before, the
+ * node iterates the bitmap itself and hands the table one page at a time,
+ * of which the AM returns no tuple. Before 18 the scans begin without
+ * instrumentation and, as on 18, with no flags (SCAN_FLAGS).
+ */
+#define HEAP_BITMAP_IN_AM (TESS_PG_MAJOR >= 18)
+#define HEAP_LOOKUP_MODE (TESS_PG_MAJOR >= 18)
+
+/*
  * A parallel bitmap's shared state, as the core's ParallelBitmapHeapState
  * (private to nodeBitmapHeapscan.c): the shared iterator in the query's
  * shared memory once the bitmap is built, and who builds it.
@@ -149,6 +162,10 @@ typedef struct HeapScanState
 	PlanState  *bitmap_plan;
 	TIDBitmap  *tbm;
 	SharedBitmap *shared_bitmap;
+#if !HEAP_BITMAP_IN_AM
+	/* Before 18, the node's own iterator of the bitmap, until its end. */
+	TBMIterator *tbm_iterator;
+#endif
 	/* Index mode: the core's index scan, whose rows the node takes. */
 	PlanState  *index_plan;
 	/*
@@ -213,17 +230,6 @@ static void heap_scan_reinitialize_dsm(CustomScanState *css,
 static void heap_scan_initialize_worker(CustomScanState *css, shm_toc *toc,
 										void *coordinate);
 static void heap_scan_shutdown(CustomScanState *css);
-
-/*
- * The bitmap and lookup modes follow the core's scans of PostgreSQL 18
- * and later: a bitmap iterated inside the table AM, a lookup's index scan
- * begun with its instrumentation. On an older core the node leaves those
- * scans to the core. The index and index-only modes run on every core,
- * their scans begun without instrumentation before 18; there, as on 18,
- * a scan begins with no flags (SCAN_FLAGS).
- */
-#define HEAP_BITMAP_MODE (TESS_PG_MAJOR >= 18)
-#define HEAP_LOOKUP_MODE (TESS_PG_MAJOR >= 18)
 
 static const CustomPathMethods heap_scan_path_methods = {
 	.CustomName = "TessHeapScan",
@@ -385,6 +391,28 @@ tess_bitmap_only_brin(Path *bitmapqual)
 		((IndexPath *) bitmapqual)->indexinfo->relam == BRIN_AM_OID;
 }
 
+#ifdef BITMAP_AM_OID
+/*
+ * Whether an index of the bitmap is Greengage's bitmap index, which
+ * returns a stream of TIDs in place of a TIDBitmap, as does an AND or an
+ * OR with such a stream. The node reads one kind of bitmap; the core
+ * reads a stream.
+ */
+static bool
+bitmap_holds_stream(Path *bitmapqual)
+{
+	List	   *children = IsA(bitmapqual, BitmapAndPath) ?
+		((BitmapAndPath *) bitmapqual)->bitmapquals :
+		IsA(bitmapqual, BitmapOrPath) ? ((BitmapOrPath *) bitmapqual)->bitmapquals : NIL;
+
+	foreach_ptr(Path, child, children)
+		if (bitmap_holds_stream(child))
+			return true;
+	return IsA(bitmapqual, IndexPath) &&
+		((IndexPath *) bitmapqual)->indexinfo->relam == BITMAP_AM_OID;
+}
+#endif
+
 /*
  * The node's scan of the pages of a bitmap in place of the core's bitmap
  * heap scan, with the target given (the relation's columns and the
@@ -396,15 +424,13 @@ tess_bitmap_only_brin(Path *bitmapqual)
  * then a page costs the node a pin of its own besides the one the core's
  * scan takes, which its batches do not make up for (a bitmap of 1.4
  * tuples a page, 14 500 pages, took 9 % more than the core's scan). The
- * bound is tessera.bitmap_page_rows, 2 by default.
+ * bound is tessera.bitmap_page_rows, 2 by default. NULL too for a bitmap
+ * of Greengage's bitmap index, and for a parallel bitmap before 18.
  */
 
 Path *
 tess_heap_bitmap_path(PlannerInfo *root, BitmapHeapPath *bitmap, PathTarget *target)
 {
-#if !HEAP_BITMAP_MODE
-	return NULL;
-#else
 	TessPathConfig config = TESS_STRUCT_INITIALIZER(TessPathConfig);
 	RelOptInfo *rel = bitmap->path.parent;
 	Path		template = bitmap->path;
@@ -415,6 +441,15 @@ tess_heap_bitmap_path(PlannerInfo *root, BitmapHeapPath *bitmap, PathTarget *tar
 
 	if (!plain_heap_relation(root, rel, target))
 		return NULL;
+#ifdef BITMAP_AM_OID
+	if (bitmap_holds_stream(bitmap->bitmapqual))
+		return NULL;
+#endif
+#if !HEAP_BITMAP_IN_AM
+	/* The node's iterator of a bitmap before 18 is its own. */
+	if (bitmap->path.parallel_aware)
+		return NULL;
+#endif
 	pages = compute_bitmap_pages(root, rel, bitmap->bitmapqual, 1.0, NULL, &tuples);
 	/*
 	 * A BRIN bitmap's pages give all their rows, which the core's estimate
@@ -437,7 +472,6 @@ tess_heap_bitmap_path(PlannerInfo *root, BitmapHeapPath *bitmap, PathTarget *tar
 	scan->path.rows = clamp_row_est(tuples / (bitmap->path.parallel_workers > 0 ?
 											  tess_parallel_divisor(&bitmap->path) : 1.0));
 	return &scan->path;
-#endif
 }
 
 /*
@@ -856,7 +890,7 @@ tess_heap_pages_begin(TessHeapPages *loop, TableScanDesc scan)
 	loop->pagemode = (scan->rs_flags & SO_ALLOW_PAGEMODE) != 0;
 }
 
-#if HEAP_BITMAP_MODE
+#if HEAP_BITMAP_IN_AM
 /*
  * A parallel bitmap: whether this participant builds it, as the core's
  * BitmapShouldInitializeSharedState: the first to come does, the others
@@ -894,6 +928,7 @@ bitmap_built(SharedBitmap *shared)
 	SpinLockRelease(&shared->mutex);
 	ConditionVariableBroadcast(&shared->cv);
 }
+#endif
 
 /* The bitmap of the child's plan. */
 static void
@@ -904,8 +939,6 @@ build_bitmap(HeapScanState *state)
 		elog(ERROR, "TessHeapScan bitmap child returned an invalid result");
 }
 
-#endif
-
 /*
  * Bitmap mode: build the bitmap from the child's plan and begin the
  * core's bitmap scan over its pages, which always collects a page's
@@ -913,12 +946,21 @@ build_bitmap(HeapScanState *state)
  * Scan: the participant that builds it, into the query's shared memory
  * (the core's plan of a partial bitmap marks its child shared), prepares
  * a shared iterator, which every participant then takes pages from.
+ * Before 18, the node's own iterator, never a parallel one.
  */
 static void
 begin_bitmap_scan(HeapScanState *state)
 {
-#if !HEAP_BITMAP_MODE
-	elog(ERROR, "TessHeapScan reads no bitmap on this core");
+#if !HEAP_BITMAP_IN_AM
+	EState	   *estate = state->css.ss.ps.state;
+
+	if (state->shared_bitmap != NULL)
+		elog(ERROR, "TessHeapScan reads no parallel bitmap on this core");
+	build_bitmap(state);
+	state->tbm_iterator = tbm_begin_iterate(state->tbm);
+	begin_scan(state, table_beginscan_bm(state->css.ss.ss_currentRelation,
+										 estate->es_snapshot, 0, NULL));
+	state->loop.pagemode = true;
 #else
 	EState	   *estate = state->css.ss.ps.state;
 	SharedBitmap *shared = state->shared_bitmap;
@@ -942,6 +984,17 @@ begin_bitmap_scan(HeapScanState *state)
 #endif
 }
 
+#if !HEAP_BITMAP_IN_AM
+/* End the node's iterator of the bitmap, at its end or before. */
+static void
+end_bitmap_iterator(HeapScanState *state)
+{
+	if (state->tbm_iterator != NULL)
+		tbm_end_iterate(state->tbm_iterator);
+	state->tbm_iterator = NULL;
+}
+#endif
+
 /* Drop the batch's pins and the landing slot's, then the scan and its bitmap. */
 static void
 end_scan(HeapScanState *state)
@@ -949,9 +1002,12 @@ end_scan(HeapScanState *state)
 	if (state->loop.heap != NULL)
 		tess_heap_batch_reset(state->loop.heap);
 	ExecClearTuple(state->loop.landing);
+#if !HEAP_BITMAP_IN_AM
+	end_bitmap_iterator(state);
+#endif
 	if (state->loop.scan != NULL)
 	{
-#if HEAP_BITMAP_MODE
+#if HEAP_BITMAP_IN_AM
 		if (state->bitmap_plan != NULL &&
 			!tbm_exhausted(&state->loop.scan->st.rs_tbmiterator))
 			tbm_end_iterate(&state->loop.scan->st.rs_tbmiterator);
@@ -983,7 +1039,45 @@ end_scan(HeapScanState *state)
 static bool
 next_page(HeapScanState *state)
 {
-#if HEAP_BITMAP_MODE
+#if !HEAP_BITMAP_IN_AM
+	if (state->bitmap_plan != NULL)
+	{
+		TBMIterateResult *tbmres;
+
+		/*
+		 * The next page of the bitmap with a visible tuple: the table
+		 * collects the page's visible tuples (all of a lossy page's) and
+		 * returns none of them. The node counts the pages, as the core's
+		 * scan does, those without a visible tuple too.
+		 */
+		do
+		{
+			CHECK_FOR_INTERRUPTS();
+			tbmres = state->tbm_iterator != NULL ? tbm_iterate(state->tbm_iterator) : NULL;
+			if (tbmres == NULL)
+			{
+				/*
+				 * The bitmap is freed at its end, as Greengage's core
+				 * frees its own, so that an Append of many partitions
+				 * does not keep every bitmap it read.
+				 */
+				end_bitmap_iterator(state);
+				if (state->tbm != NULL)
+					tbm_free(state->tbm);
+				state->tbm = NULL;
+				return false;
+			}
+			if (tbmres->ntuples >= 0)
+				state->exact_pages++;
+			else
+				state->lossy_pages++;
+		} while (!table_scan_bitmap_next_block(state->loop.scan, tbmres));
+		state->loop.page_active = true;
+		state->loop.page_cursor = 0;
+		state->loop.pages++;
+		return true;
+	}
+#else
 	if (state->bitmap_plan != NULL)
 	{
 		HeapScanDesc hscan = (HeapScanDesc) state->loop.scan;
@@ -1084,8 +1178,13 @@ fill_from_page(TessHeapPages *loop, Relation rel, bool fetched, int limit)
 	tess_heap_batch_append_page(loop->heap, hscan->rs_cbuf, hscan->rs_cblock,
 								hscan->rs_vistuples + loop->page_cursor, nrows,
 								RelationGetRelid(rel));
-	/* The rows the scan did not return itself: it counted the page's first. */
-	count_heap_rows(rel, fetched, loop->page_cursor > 0 ? nrows : nrows - 1);
+	/*
+	 * The rows the scan did not return itself: it counted the first of a
+	 * page it returned, which the table returns of no bitmap's page before
+	 * 18.
+	 */
+	count_heap_rows(rel, fetched, loop->page_cursor > 0 || (fetched && !HEAP_BITMAP_IN_AM) ?
+					nrows : nrows - 1);
 	loop->page_cursor += nrows;
 	return nrows;
 }
