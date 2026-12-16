@@ -1,0 +1,1329 @@
+-- on_aoc_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=703 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=703 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aoc.k < 2000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=703 loops=1)
+                                             Index Cond: (bench_idx_aoc.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=3396 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=3396 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aoc.k < 10000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=3396 loops=1)
+                                             Index Cond: (bench_idx_aoc.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=16913 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=16913 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aoc.k < 50000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=16913 loops=1)
+                                             Index Cond: (bench_idx_aoc.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=703 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=703 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aor.k < 2000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=703 loops=1)
+                                             Index Cond: (bench_idx_aor.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=3396 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=3396 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aor.k < 10000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=3396 loops=1)
+                                             Index Cond: (bench_idx_aor.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=16913 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=16913 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aor.k < 50000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=16913 loops=1)
+                                             Index Cond: (bench_idx_aor.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_bm_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=703 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=703 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aoc.k < 2000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=703 loops=1)
+                                             Index Cond: (bench_idx_aoc.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_bm_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=3396 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=3396 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aoc.k < 10000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=3396 loops=1)
+                                             Index Cond: (bench_idx_aoc.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_bm_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=16913 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=16913 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aoc.k < 50000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=16913 loops=1)
+                                             Index Cond: (bench_idx_aoc.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_bm_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=703 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=703 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aor.k < 2000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=703 loops=1)
+                                             Index Cond: (bench_idx_aor.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_bm_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=3396 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=3396 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aor.k < 10000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=3396 loops=1)
+                                             Index Cond: (bench_idx_aor.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_bm_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessPack) (actual rows=16913 loops=1)
+                                 Output: w, id
+                                 Batches: 0
+                                 ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=16913 loops=1)
+                                       Output: w, id
+                                       Recheck Cond: (bench_idx_aor.k < 50000)
+                                       Heap Blocks: exact=21
+                                       ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=16913 loops=1)
+                                             Index Cond: (bench_idx_aor.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_scan_1
+ Custom Scan (TessAgg) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   Group Key: bench_idx_aoc.w
+   Partial Mode: Finalize
+   Memory Usage: 69 kB
+   Input Batches: 5
+   Input Rows: 291
+   Kernel Calls: 10
+   Computed Datums: 873
+   Groups: 97
+   Table Grows: 0
+   ->  Custom Scan (TessPack) (actual rows=291 loops=1)
+         Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+         Batch Size: 64
+         Rows Kept As: copies
+         Batches: 5
+         ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=291 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Group Key: bench_idx_aoc.w
+                     Partial Mode: Partial
+                     Memory Usage: 0 kB
+                     Input Batches: 0
+                     Input Rows: 0
+                     Kernel Calls: 0
+                     Computed Datums: 0
+                     Groups: 0
+                     Table Grows: 0
+                     ->  Custom Scan (TessFilter) on public.bench_idx_aoc (actual rows=703 loops=1)
+                           Output: w, id
+                           Batch Filter: (bench_idx_aoc.k < 2000)
+                           Rows Removed by Batch Filter: 0
+                           Input Batches: 0
+                           Input Rows: 0
+                           Output Rows: 0
+                           ->  Custom Scan (TessPack) (actual rows=667670 loops=1)
+                                 Output: w, id, k
+                                 Rows Kept As: ao_column blocks
+                                 Batches: 0
+                                 ->  Seq Scan on public.bench_idx_aoc (never executed)
+                                       Output: w, id, k
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_scan_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessFilter) on public.bench_idx_aoc (actual rows=3396 loops=1)
+                                 Output: w, id
+                                 Batch Filter: (bench_idx_aoc.k < 10000)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessPack) (actual rows=667670 loops=1)
+                                       Output: w, id, k
+                                       Rows Kept As: ao_column blocks
+                                       Batches: 0
+                                       ->  Seq Scan on public.bench_idx_aoc (never executed)
+                                             Output: w, id, k
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aoc_scan_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aoc.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aoc.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessFilter) on public.bench_idx_aoc (actual rows=16913 loops=1)
+                                 Output: w, id
+                                 Batch Filter: (bench_idx_aoc.k < 50000)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessPack) (actual rows=667670 loops=1)
+                                       Output: w, id, k
+                                       Rows Kept As: ao_column blocks
+                                       Batches: 0
+                                       ->  Seq Scan on public.bench_idx_aoc (never executed)
+                                             Output: w, id, k
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_scan_1
+ Custom Scan (TessAgg) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   Group Key: bench_idx_aor.w
+   Partial Mode: Finalize
+   Memory Usage: 69 kB
+   Input Batches: 5
+   Input Rows: 291
+   Kernel Calls: 10
+   Computed Datums: 873
+   Groups: 97
+   Table Grows: 0
+   ->  Custom Scan (TessPack) (actual rows=291 loops=1)
+         Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+         Batch Size: 64
+         Rows Kept As: copies
+         Batches: 5
+         ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=291 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Group Key: bench_idx_aor.w
+                     Partial Mode: Partial
+                     Memory Usage: 0 kB
+                     Input Batches: 0
+                     Input Rows: 0
+                     Kernel Calls: 0
+                     Computed Datums: 0
+                     Groups: 0
+                     Table Grows: 0
+                     ->  Custom Scan (TessFilter) on public.bench_idx_aor (actual rows=703 loops=1)
+                           Output: w, id
+                           Batch Filter: (bench_idx_aor.k < 2000)
+                           Rows Removed by Batch Filter: 0
+                           Input Batches: 0
+                           Input Rows: 0
+                           Output Rows: 0
+                           ->  Custom Scan (TessPack) (actual rows=667670 loops=1)
+                                 Output: w, id, k
+                                 Rows Kept As: ao_row blocks
+                                 Batches: 0
+                                 ->  Seq Scan on public.bench_idx_aor (never executed)
+                                       Output: w, id, k
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_scan_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessFilter) on public.bench_idx_aor (actual rows=3396 loops=1)
+                                 Output: w, id
+                                 Batch Filter: (bench_idx_aor.k < 10000)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessPack) (actual rows=667670 loops=1)
+                                       Output: w, id, k
+                                       Rows Kept As: ao_row blocks
+                                       Batches: 0
+                                       ->  Seq Scan on public.bench_idx_aor (never executed)
+                                             Output: w, id, k
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- on_aor_scan_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Custom Scan (TessAgg) (actual rows=37 loops=1)
+         Output: w, (count(*)), (sum(id))
+         Group Key: bench_idx_aor.w
+         Partial Mode: Finalize
+         Memory Usage: 0 kB
+         Input Batches: 0
+         Input Rows: 0
+         Kernel Calls: 0
+         Computed Datums: 0
+         Groups: 0
+         Table Grows: 0
+         ->  Custom Scan (TessPack) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Batches: 0
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+                     Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                     Hash Key: w
+                     ->  Custom Scan (TessAgg) (actual rows=97 loops=1)
+                           Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+                           Group Key: bench_idx_aor.w
+                           Partial Mode: Partial
+                           Memory Usage: 0 kB
+                           Input Batches: 0
+                           Input Rows: 0
+                           Kernel Calls: 0
+                           Computed Datums: 0
+                           Groups: 0
+                           Table Grows: 0
+                           ->  Custom Scan (TessFilter) on public.bench_idx_aor (actual rows=16913 loops=1)
+                                 Output: w, id
+                                 Batch Filter: (bench_idx_aor.k < 50000)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessPack) (actual rows=667670 loops=1)
+                                       Output: w, id, k
+                                       Rows Kept As: ao_row blocks
+                                       Batches: 0
+                                       ->  Seq Scan on public.bench_idx_aor (never executed)
+                                             Output: w, id, k
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=703 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aoc.k < 2000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=703 loops=1)
+                                 Index Cond: (bench_idx_aoc.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=3396 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aoc.k < 10000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=3396 loops=1)
+                                 Index Cond: (bench_idx_aoc.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=16913 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aoc.k < 50000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=16913 loops=1)
+                                 Index Cond: (bench_idx_aoc.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=703 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aor.k < 2000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=703 loops=1)
+                                 Index Cond: (bench_idx_aor.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=3396 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aor.k < 10000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=3396 loops=1)
+                                 Index Cond: (bench_idx_aor.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=16913 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aor.k < 50000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=16913 loops=1)
+                                 Index Cond: (bench_idx_aor.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_bm_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=703 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aoc.k < 2000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=703 loops=1)
+                                 Index Cond: (bench_idx_aoc.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_bm_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=3396 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aoc.k < 10000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=3396 loops=1)
+                                 Index Cond: (bench_idx_aoc.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_bm_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aoc (actual rows=16913 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aoc.k < 50000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aoc_k (actual rows=16913 loops=1)
+                                 Index Cond: (bench_idx_aoc.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_bm_1
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=703 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aor.k < 2000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=703 loops=1)
+                                 Index Cond: (bench_idx_aor.k < 2000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_bm_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=3396 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aor.k < 10000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=3396 loops=1)
+                                 Index Cond: (bench_idx_aor.k < 10000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_bm_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Bitmap Heap Scan on public.bench_idx_aor (actual rows=16913 loops=1)
+                           Output: w, id
+                           Recheck Cond: (bench_idx_aor.k < 50000)
+                           Heap Blocks: exact=21
+                           ->  Bitmap Index Scan on bench_idx_aor_k (actual rows=16913 loops=1)
+                                 Index Cond: (bench_idx_aor.k < 50000)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_scan_1
+ Finalize GroupAggregate (actual rows=97 loops=1)
+   Output: w, count(*), sum(id)
+   Group Key: bench_idx_aoc.w
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=291 loops=1)
+         Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+         Merge Key: w
+         ->  Partial GroupAggregate (actual rows=97 loops=1)
+               Output: w, PARTIAL count(*), PARTIAL sum(id)
+               Group Key: bench_idx_aoc.w
+               ->  Sort (actual rows=703 loops=1)
+                     Output: w, id
+                     Sort Key: bench_idx_aoc.w
+                     Sort Method:  quicksort  Memory: 167kB  Max Memory: 57kB  Avg Memory: 55kB (3 segments)
+                     Executor Memory: 138kB  Segments: 3  Max: 48kB (segment 2)
+                     work_mem: 138kB  Segments: 3  Max: 48kB (segment 2)  Workfile: (0 spilling)
+                     ->  Seq Scan on public.bench_idx_aoc (actual rows=703 loops=1)
+                           Output: w, id
+                           Filter: (bench_idx_aoc.k < 2000)
+                           Rows Removed by Filter: 666967
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_scan_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Seq Scan on public.bench_idx_aoc (actual rows=3396 loops=1)
+                           Output: w, id
+                           Filter: (bench_idx_aoc.k < 10000)
+                           Rows Removed by Filter: 664274
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aoc_scan_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aoc.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aoc.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Seq Scan on public.bench_idx_aoc (actual rows=16913 loops=1)
+                           Output: w, id
+                           Filter: (bench_idx_aoc.k < 50000)
+                           Rows Removed by Filter: 650757
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_scan_1
+ Finalize GroupAggregate (actual rows=97 loops=1)
+   Output: w, count(*), sum(id)
+   Group Key: bench_idx_aor.w
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=291 loops=1)
+         Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+         Merge Key: w
+         ->  Partial GroupAggregate (actual rows=97 loops=1)
+               Output: w, PARTIAL count(*), PARTIAL sum(id)
+               Group Key: bench_idx_aor.w
+               ->  Sort (actual rows=703 loops=1)
+                     Output: w, id
+                     Sort Key: bench_idx_aor.w
+                     Sort Method:  quicksort  Memory: 167kB  Max Memory: 57kB  Avg Memory: 55kB (3 segments)
+                     Executor Memory: 138kB  Segments: 3  Max: 48kB (segment 2)
+                     work_mem: 138kB  Segments: 3  Max: 48kB (segment 2)  Workfile: (0 spilling)
+                     ->  Seq Scan on public.bench_idx_aor (actual rows=703 loops=1)
+                           Output: w, id
+                           Filter: (bench_idx_aor.k < 2000)
+                           Rows Removed by Filter: 666967
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_scan_5
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Seq Scan on public.bench_idx_aor (actual rows=3396 loops=1)
+                           Output: w, id
+                           Filter: (bench_idx_aor.k < 10000)
+                           Rows Removed by Filter: 664274
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'
+
+-- off_aor_scan_25
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=97 loops=1)
+   Output: w, (count(*)), (sum(id))
+   ->  Finalize HashAggregate (actual rows=37 loops=1)
+         Output: w, count(*), sum(id)
+         Group Key: bench_idx_aor.w
+         work_mem: 72kB  Segments: 3  Max: 24kB (segment 0)  Workfile: (0 spilling)
+         Work_mem wanted: 24K bytes avg, 24K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 3 max; using 36 of 64 buckets; total 0 expansions.
+ 
+         Extra Text: (seg1)   hash table(s): 1; chain length 2.3 avg, 4 max; using 37 of 64 buckets; total 0 expansions.
+ 
+         ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=111 loops=1)
+               Output: w, (PARTIAL count(*)), (PARTIAL sum(id))
+               Hash Key: w
+               ->  Partial HashAggregate (actual rows=97 loops=1)
+                     Output: w, PARTIAL count(*), PARTIAL sum(id)
+                     Group Key: bench_idx_aor.w
+                     work_mem: 96kB  Segments: 3  Max: 32kB (segment 0)  Workfile: (0 spilling)
+                     Work_mem wanted: 32K bytes avg, 32K bytes max (seg0) to lessen workfile I/O affecting 3 workers.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 3.7 avg, 8 max; using 97 of 128 buckets; total 0 expansions.
+ 
+                     ->  Seq Scan on public.bench_idx_aor (actual rows=16913 loops=1)
+                           Output: w, id
+                           Filter: (bench_idx_aor.k < 50000)
+                           Rows Removed by Filter: 650757
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', work_mem = '256MB'

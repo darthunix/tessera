@@ -1,0 +1,35 @@
+HEAD a2be8c2f8a2698c3628cf924e5504c5e480f6d73
+status:
+command run
+sf 1
+schema indexed
+workers 0
+work_mem 256MB
+jit off
+timeout 30 s
+pg_config /Users/darthunix/git/greengage-tessera/build/bin/pg_config
+postgres PostgreSQL 12.22
+greengage 3 segments
+statement_mem 1GB
+gporca none
+storage heap
+partitioned false
+shared_buffers 125MB
+sha256:
+  b9d3e9acdd3e86a2c7979ddcf3fdef5e79b4fba96175e1e2389f9eb4042a3661  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera.so
+  b876743d49cdb5af7c65c2c0f8906e40b62647f2d9c9b29126a780037f21a91e  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_nodes.so
+  f0f31e6faf954cd6aca3977baba87aa7a55c2cff5e5d1c7192ce5b4836d9b396  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_kernels.so
+  8afa9769b8232c1554aad7f8a661cf98f6b0989b891901b496719210018e1106  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/libtessera_runtime.a
+  c1015182e83728462332d06d79133801d01cedbe06ad54b09299aef65f621371  /Users/darthunix/git/greengage-tessera/build/bin/postgres
+started 2026-12-16 08:34:20.12417+07
+power AC Power
+load average { 2.13 3.39 2.51 }
+sizes:
+  region 524288
+  nation 950272
+  part 38469632
+  supplier 3276800
+  partsupp 178683904
+  customer 36798464
+  orders 313524224
+  lineitem 1450344448
