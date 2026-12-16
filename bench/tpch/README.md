@@ -185,7 +185,7 @@ Each `check` and `run` writes `target/bench-runs/tpch-sf<N>-<id>/`:
 | `source.txt` | commit and changed files, SHA-256 of the installed libraries and of `postgres`, power source, load average, table sizes |
 | `pg_settings.txt` | every setting of the connection with Tessera on |
 | `results.txt` | per query: rows, the verdicts, the time of the single execution in each mode of the check, the first difference |
-| `participation.txt` | per query and mode: rows read, rows via Tessera, rows the batch filters removed, Materialize nodes over Tessera nodes, the Tessera nodes |
+| `participation.txt` | per query and mode: rows read, rows via Tessera, rows the batch filters removed, Materialize nodes over Tessera nodes, the Tessera nodes and the core's scans by an index |
 | `plans/qNN-on.json`, `qNN-off.json` | the plans of `EXPLAIN (ANALYZE, TIMING OFF)`; `pN-on.json`, `pN-off.json` for the tool's own queries |
 | `timings.csv` | every timed execution: query, pair, mode, position in the pair, ms, rows |
 | `summary.md` | the table and the totals in Markdown |
@@ -271,6 +271,7 @@ source gpAux/gpdemo/gpdemo-env.sh   # in the Greengage tree
 cargo tpch check --attach 7400 --storage ao-row
 cargo tpch run --attach 7400
 cargo tpch run --attach 7400 --gporca off
+cargo tpch run --attach 7400 --schema indexed --storage heap --gporca on,off
 ```
 
 ## Partitioned tables

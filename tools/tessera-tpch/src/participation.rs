@@ -50,6 +50,10 @@ pub struct Participation {
     /// a backward scan or mark and restore, which Tessera's nodes lack
     /// (plan 8.9).
     pub materialize_over_tessera: u32,
+    /// The core's scans by an index, by kind, with how many of each: what
+    /// a plan reads by an index that Tessera's nodes do not.
+    #[serde(default)]
+    pub index_scans: BTreeMap<String, u32>,
 }
 
 impl Participation {
@@ -68,20 +72,12 @@ impl Participation {
 
     /// The nodes as `TessAgg, 2 TessHashJoin, 3 TessHeapScan`.
     pub fn node_list(&self) -> String {
-        if self.nodes.is_empty() {
-            return "-".into();
-        }
-        self.nodes
-            .iter()
-            .map(|(name, &count)| {
-                if count == 1 {
-                    name.clone()
-                } else {
-                    format!("{count} {name}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
+        census(&self.nodes)
+    }
+
+    /// The core's scans by an index as `Index Scan, 2 Bitmap Heap Scan`.
+    pub fn index_scan_list(&self) -> String {
+        census(&self.index_scans)
     }
 
     /// Reads the output of EXPLAIN (FORMAT JSON).
@@ -111,6 +107,9 @@ impl Participation {
             .filter(|provider| kind == "Custom Scan" && provider.starts_with("Tess"));
         self.plan_nodes += 1;
         let rows = total("Actual Rows");
+        // TessHeapScan keeps the core's scan by an index as a child whose
+        // rows it reads itself: neither the core's scan nor rows twice.
+        let read_by_tessera = matches!(parent, Some("TessHeapScan" | "TessDynamicScan"));
         match (kind, provider) {
             (
                 "Seq Scan"
@@ -124,9 +123,12 @@ impl Participation {
                 | "Dynamic Index Only Scan"
                 | "Dynamic Bitmap Heap Scan",
                 _,
-            ) => {
+            ) if !read_by_tessera => {
                 self.scanned +=
                     rows + total("Rows Removed by Filter") + total("Rows Removed by Index Recheck");
+                if kind.contains("Index") || kind.contains("Bitmap") {
+                    *self.index_scans.entry(kind.to_string()).or_default() += 1;
+                }
             }
             (_, Some("TessHeapScan" | "TessDynamicScan")) => {
                 self.scanned += rows;
@@ -160,6 +162,24 @@ impl Participation {
             self.walk(child, Some(name));
         }
     }
+}
+
+/// Nodes by name as `TessAgg, 2 TessHashJoin`, or `-` for none.
+fn census(nodes: &BTreeMap<String, u32>) -> String {
+    if nodes.is_empty() {
+        return "-".into();
+    }
+    nodes
+        .iter()
+        .map(|(name, &count)| {
+            if count == 1 {
+                name.clone()
+            } else {
+                format!("{count} {name}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Whether a TessPack read the table of the scan under it itself, as it
@@ -287,7 +307,7 @@ pub fn table(all: &[QueryParticipation]) -> String {
     );
     let _ = writeln!(
         text,
-        "{:<5} {:<4} {:>11} {:>11} {:>5} {:>11} {:>11} {:>11} {:>5} {:>5}  Tessera nodes",
+        "{:<5} {:<4} {:>11} {:>11} {:>5} {:>11} {:>11} {:>11} {:>5} {:>5}  Tessera nodes | the core's scans by an index",
         "query",
         "mode",
         "scanned",
@@ -309,7 +329,7 @@ pub fn table(all: &[QueryParticipation]) -> String {
                 Some(p) => {
                     let _ = writeln!(
                         text,
-                        "{name:<5} {mode:<4} {:>11} {:>11} {:>4.0}% {:>11} {:>11} {:>11} {:>5} {:>5}  {}",
+                        "{name:<5} {mode:<4} {:>11} {:>11} {:>4.0}% {:>11} {:>11} {:>11} {:>5} {:>5}  {} | {}",
                         p.scanned,
                         p.tessera_scanned,
                         p.share(),
@@ -318,7 +338,8 @@ pub fn table(all: &[QueryParticipation]) -> String {
                         p.residual_removed,
                         p.materialize_over_tessera,
                         p.plan_nodes,
-                        p.node_list()
+                        p.node_list(),
+                        p.index_scan_list()
                     );
                 }
             }
@@ -427,7 +448,8 @@ mod tests {
 
     /// A plan of the shape EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON)
     /// prints: a Tessera aggregate over a filter over a heap scan, and a
-    /// core join reading another table, its inner side materialized.
+    /// core join reading another table by an index, its inner side
+    /// materialized.
     const PLAN: &str = r#"[
       {
         "Plan": {
@@ -458,7 +480,7 @@ mod tests {
               "Actual Loops": 1,
               "Plans": [
                 {
-                  "Node Type": "Seq Scan",
+                  "Node Type": "Index Scan",
                   "Actual Rows": 2.50,
                   "Actual Loops": 4,
                   "Rows Removed by Filter": 20
@@ -491,12 +513,26 @@ mod tests {
         assert_eq!(p.plan_nodes, 7);
         assert_eq!(p.tessera_nodes(), 4);
         assert_eq!(p.node_list(), "TessAgg, TessFilter, 2 TessHeapScan");
-        // 6001215 + 5 through Tessera, 10 + 80 by the sequential scan.
+        // 6001215 + 5 through Tessera, 10 + 80 by the index scan.
+        assert_eq!(p.index_scan_list(), "Index Scan");
         assert_eq!(p.tessera_scanned, 6_001_220);
         assert_eq!(p.scanned, 6_001_310);
         assert_eq!(p.batch_removed, 101_215);
         assert_eq!(p.materialize_over_tessera, 1);
         assert!((p.share() - 99.9985).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_index_scan_tessera_reads_is_not_the_core_s() {
+        let plan = r#"[{"Plan": {
+            "Node Type": "Custom Scan", "Custom Plan Provider": "TessHeapScan",
+            "Actual Rows": 10, "Actual Loops": 1,
+            "Plans": [{"Node Type": "Index Only Scan", "Actual Rows": 10, "Actual Loops": 1}]
+        }}]"#;
+        let p = Participation::from_explain(plan).unwrap();
+        assert_eq!(p.index_scan_list(), "-");
+        assert_eq!((p.scanned, p.tessera_scanned), (10, 10));
+        assert_eq!(p.node_list(), "TessHeapScan");
     }
 
     #[test]
