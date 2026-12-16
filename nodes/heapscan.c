@@ -50,8 +50,8 @@
  * and decide which tuples are visible, then publishes the page's visible
  * tuples as heap batches, up to 64 rows each, that pin the page and
  * deform a column only when a consumer asks for it. The node evaluates no
- * clause: a filter above takes the relation's clauses, or the relation
- * has none. A row-wise parent gets each batch's rows from the columns of
+ * clause: a filter above takes those its reading leaves, or none is
+ * left. A row-wise parent gets each batch's rows from the columns of
  * its targets, taken once per batch: the page is still pinned once and a
  * column deformed only when a target reads it, which makes the node
  * faster than the core's scan there too (docs/nodes.md). Under a Gather,

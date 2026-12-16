@@ -165,17 +165,41 @@ clauses_supported(PlannerInfo *root, RelOptInfo *rel)
 		tess_expr_supports_filter((Node *) first->clause, rel->relid);
 }
 
-/* The relation's targets and the clauses' columns, which the filter reads. */
+/*
+ * The relation's targets and the columns of the clauses the filter
+ * evaluates, which it reads: the relation's, or over an index scan those
+ * of its restrictions (index_clauses).
+ */
 static PathTarget *
-filter_input_target(PlannerInfo *root, RelOptInfo *rel)
+clauses_input_target(PlannerInfo *root, RelOptInfo *rel, List *restrictions)
 {
 	PathTarget *target = copy_pathtarget(rel->reltarget);
-	List	   *clauses = extract_actual_clauses(rel->baserestrictinfo, false);
+	List	   *clauses = extract_actual_clauses(restrictions, false);
 
 	add_new_columns_to_pathtarget(target,
 								  pull_var_clause((Node *) clauses,
 												  PVC_RECURSE_PLACEHOLDERS));
 	return set_pathtarget_cost_width(root, target);
+}
+
+/* The relation's targets and its clauses' columns, which the filter reads. */
+static PathTarget *
+filter_input_target(PlannerInfo *root, RelOptInfo *rel)
+{
+	return clauses_input_target(root, rel, rel->baserestrictinfo);
+}
+
+/*
+ * The restrictions the core's scan by an index checks: the relation's
+ * but those a partial index's predicate implies (indrestrictinfo), which
+ * the core's plan of the scan leaves out. The filter over the node's
+ * scan by that index evaluates these alone, as an index-only scan may
+ * lack the others' columns.
+ */
+static List *
+index_clauses(const IndexPath *index)
+{
+	return index->indexinfo->indrestrictinfo;
 }
 
 /*
@@ -485,8 +509,8 @@ add_bitmap_paths(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte,
 /*
  * The node over each of the core's unparameterized, serial index scans and
  * index-only scans of the relation, in its order, TessFilter above it when
- * the relation has clauses: the filter evaluates every clause, the index's
- * too, and the path costs the filter's fraction of the core's and keeps
+ * the core's scan checks clauses (index_clauses): the filter evaluates
+ * them, the index's too, and the path costs the filter's fraction of the core's and keeps
  * its order. With partial, over the core's parallel ones, whose scan
  * divides the work among the participants, which makes the node's path
  * over it partial: only where the model's time of the partial scan
@@ -527,17 +551,20 @@ add_index_paths(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte,
 	{
 		Path	   *scan;
 
-		if (rel->baserestrictinfo == NIL)
+		if (index_clauses(index) == NIL)
 		{
 			scan = tess_heap_index_path(root, index, rel->reltarget);
 			if (scan == NULL)
 				continue;
 			scan->startup_cost = index->path.startup_cost * tess_scan_cost_factor;
 			scan->total_cost = index->path.total_cost * tess_scan_cost_factor;
+			/* The relation's rows, as every path of it gives them. */
+			scan->rows = index->path.rows;
 		}
 		else
 		{
-			scan = tess_heap_index_path(root, index, filter_input_target(root, rel));
+			scan = tess_heap_index_path(root, index,
+										clauses_input_target(root, rel, index_clauses(index)));
 			if (scan == NULL)
 				continue;
 			scan = (Path *) make_filter_path(rel, &index->path, scan);
@@ -642,8 +669,10 @@ first_varlena(PlannerInfo *root, RelOptInfo *rel)
 }
 
 /*
- * The filter's time past what a scan's time a row counts, for the rows
- * entering it (bench/pg/scancost fits it): the scan's price of a row
+ * The filter's time over clauses, the restrictions it evaluates (all the
+ * relation's, or those the core's scan by an index checks), past what a
+ * scan's time a row counts, for the rows entering it (bench/pg/scancost
+ * fits it): the scan's price of a row
  * holds one batch clause on a column no varlena precedes. Each later
  * clause, in the planner's order, sees the rows the earlier ones left:
  * one in batches tessera.filter_clause_cost of them a row, one by rows
@@ -657,14 +686,15 @@ first_varlena(PlannerInfo *root, RelOptInfo *rel)
  * by rows on a text after the first clause, which took 5.1.
  */
 static double
-filter_time(PlannerInfo *root, RelOptInfo *rel, double rows, bool deform, List *conditions)
+filter_time(PlannerInfo *root, RelOptInfo *rel, double rows, bool deform,
+			List *clauses, List *conditions)
 {
-	AttrNumber	varlena = deform && rel->baserestrictinfo != NIL ? first_varlena(root, rel) : 0;
+	AttrNumber	varlena = deform && clauses != NIL ? first_varlena(root, rel) : 0;
 	Bitmapset  *deformed = NULL;
 	double		time = 0;
 	bool		first = true;
 
-	foreach_node(RestrictInfo, rinfo, tess_order_clauses(root, rel->baserestrictinfo))
+	foreach_node(RestrictInfo, rinfo, tess_order_clauses(root, clauses))
 	{
 		Bitmapset  *columns = NULL;
 		bool		past = false;
@@ -705,7 +735,8 @@ filter_time(PlannerInfo *root, RelOptInfo *rel, double rows, bool deform, List *
 double
 tess_scan_index_rows_time(PlannerInfo *root, RelOptInfo *rel, double rows)
 {
-	return rows * tess_index_tuple_cost + filter_time(root, rel, rows, true, NIL);
+	return rows * tess_index_tuple_cost +
+		filter_time(root, rel, rows, true, rel->baserestrictinfo, NIL);
 }
 
 /*
@@ -807,7 +838,8 @@ scan_time(PlannerInfo *root, RelOptInfo *rel, Path *path)
 		return -1;
 	if (scan == NULL || scan->pathtype == T_SeqScan)
 	{
-		time = full_scan_time(rel) + filter_time(root, rel, segment_tuples, true, NIL);
+		time = full_scan_time(rel) +
+			filter_time(root, rel, segment_tuples, true, rel->baserestrictinfo, NIL);
 		pages = rel->pages / tess_rel_segments(rel);
 	}
 	else if (IsA(scan, IndexPath) &&
@@ -815,11 +847,23 @@ scan_time(PlannerInfo *root, RelOptInfo *rel, Path *path)
 	{
 		IndexPath  *index = (IndexPath *) scan;
 		double		visible = scan->pathtype == T_IndexOnlyScan ? rel->allvisfrac : 0;
+		List	   *clauses = index_clauses(index);
+
+		/*
+		 * The scan's price holds a first clause in batches (filter_time):
+		 * a partial index's predicate may imply the relation's first one
+		 * and leave a clause by rows first, which the model does not time.
+		 */
+		if (clauses != NIL &&
+			!tess_expr_supports_filter((Node *) ((RestrictInfo *)
+												 linitial(tess_order_clauses(root, clauses)))->clause,
+									   rel->relid))
+			return -1;
 
 		time = index->indexselectivity * segment_tuples *
 			(visible * tess_index_only_tuple_cost + (1.0 - visible) * tess_index_tuple_cost) +
 			filter_time(root, rel, index->indexselectivity * segment_tuples,
-						scan->pathtype == T_IndexScan, index_conditions(scan));
+						scan->pathtype == T_IndexScan, clauses, index_conditions(scan));
 		if (path->parallel_workers > 0)
 			return partial_index_time(time, path->parallel_workers);
 		pages = 0;
@@ -835,7 +879,8 @@ scan_time(PlannerInfo *root, RelOptInfo *rel, Path *path)
 		pages = bitmap_pages(root, rel, bitmapqual, &tuples);
 		time = pages * tess_bitmap_page_cost +
 			tuples * (tess_bitmap_tuple_cost + tess_bitmap_scatter_cost * scatter) +
-			filter_time(root, rel, tuples, true, index_conditions(bitmapqual));
+			filter_time(root, rel, tuples, true, rel->baserestrictinfo,
+						index_conditions(bitmapqual));
 		/*
 		 * A partial bitmap is built by one participant, the others waiting:
 		 * only the reading of its pages is shared, and the building overlaps
@@ -1536,8 +1581,15 @@ filter_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path,
 	}
 	else if (strcmp(child.node->name, TESS_HEAP_SCAN_NODE_NAME) == 0)
 	{
+		Path	   *scan = core_scan(&best_path->path);
+
 		if (child.plan->qual != NIL)
 			elog(ERROR, "TessFilter expected a scan without clauses");
+		/* Over an index, the clauses its path read (add_index_paths). */
+		if (scan != NULL && IsA(scan, IndexPath))
+			actual = extract_actual_clauses(list_intersection(clauses,
+															  index_clauses((IndexPath *) scan)),
+											false);
 	}
 	else
 		take_clauses((CustomScan *) child.plan, actual);

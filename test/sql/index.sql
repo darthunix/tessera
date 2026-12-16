@@ -194,8 +194,8 @@ RESET enable_bitmapscan;
 -- Index Only Scan: the node drives the core's index-only scan, the table
 -- AM filling its slot from the index tuple, and copies the rows into
 -- batches of the index's columns, in the index's order; the filter above
--- evaluates every clause. Any correlation will do: an all-visible row
--- reads no page of the table.
+-- evaluates every clause the core's scan checks. Any correlation will
+-- do: an all-visible row reads no page of the table.
 CREATE TABLE index_i AS
 SELECT g AS id, CASE WHEN g % 17 = 0 THEN NULL ELSE (g::bigint * 7919 % 20000)::int END AS k,
        g % 50 AS w, 'i' || (g % 3000) AS t, g * 2 AS x
@@ -239,6 +239,27 @@ SELECT index_same($$SELECT count(*), sum(k) FROM index_i WHERE k < (SELECT 6000)
 RESET tessera.index_min_rows;
 -- Nothing found.
 SELECT index_same($$SELECT count(*), max(k) FROM index_i WHERE k < 0$$);
+-- A partial index read by the index alone: its predicate implies the
+-- clause on w, a column the index lacks, which the core's scan then
+-- leaves out, and so does the filter above it.
+CREATE INDEX index_i_kw ON index_i (k) WHERE w < 25;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(k) FROM index_i WHERE k < 5000 AND w < 25;
+SELECT index_same($$SELECT count(*), sum(k) FROM index_i WHERE k < 5000 AND w < 25$$);
+SELECT index_same($$SELECT count(*), sum(k) FROM index_i WHERE k < 5000 AND w < 25 AND k % 3 = 0$$);
+-- The predicate implies every clause: the node's scan, no filter.
+EXPLAIN (COSTS OFF) SELECT count(*), sum(k) FROM index_i WHERE w < 25;
+SELECT index_same($$SELECT count(*), sum(k) FROM index_i WHERE w < 25$$);
+-- Nothing to read but what the predicate implies, a clause of no column
+-- left: the filter reads no column under the limit that gives it its
+-- targets.
+EXPLAIN (COSTS OFF) SELECT 1 AS one FROM index_i WHERE w < 25 AND random() < 0 LIMIT 2000;
+SELECT count(*) FROM (SELECT 1 AS one FROM index_i WHERE w < 25 AND random() < 0 LIMIT 2000) AS s;
+-- The same index by an index scan, for a column it lacks: its predicate
+-- implies the clause, which the filter leaves out there too.
+SET tessera.index_min_correlation = 0;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(x) FROM index_i WHERE k < 5000 AND w < 25;
+SELECT index_same($$SELECT count(*), sum(x) FROM index_i WHERE k < 5000 AND w < 25$$);
+RESET tessera.index_min_correlation;
 DROP TABLE index_i;
 -- Rows an index gives in other forms: a GiST index's as heap tuples, a
 -- btree's over name as C strings, which the scan copies back to the type's
