@@ -21,6 +21,7 @@ SET max_parallel_workers_per_gather = :workers;
 SET work_mem = '256MB';
 SELECT scale FROM bench_scale \gset
 SELECT 2000000 * scale AS rows FROM bench_scale \gset
+SELECT to_regclass('bench_idx_aoc') IS NOT NULL AND to_regclass('bench_idx_aor') IS NOT NULL AS ao_tables \gset
 
 \ir reading.sql
 
@@ -137,6 +138,40 @@ SELECT pg_temp.measure_pair('brin_rows',
     format($q$SELECT id, t FROM bench_idx WHERE d BETWEEN '2000-05-01' AND '2000-05-20' OFFSET %s$q$, :rows),
     :repetitions);
 
+-- Where setup made them, on Greengage, groupings of bench_idx
+-- append-optimized by column (aoc) and by row (aor), whose k keeps 1, 5
+-- and 25 rows in a thousand, under PostgreSQL's planner, whose settings
+-- GPORCA does not read: as the planner chooses; read by the core's
+-- bitmap scan (bm), under a TessPack with Tessera on; and with scans by
+-- an index off (scan), read whole, by Tessera's reader of the table and
+-- a filter in batches with Tessera on. Where the whole table in batches
+-- beats the bitmap at a share the planner reads by a bitmap, a reader
+-- of the table fed by a bitmap has room to win.
+\if :ao_tables
+SET optimizer = off;
+SELECT pg_temp.measure_pair(format('ao%s_%s', storage, share),
+    format('SELECT w, count(*), sum(id) FROM bench_idx_ao%s WHERE k < %s GROUP BY w',
+           storage, :rows::bigint * share / 1000), :repetitions)
+FROM unnest(ARRAY['c', 'r']) AS storage, unnest(ARRAY[1, 5, 25]) AS share;
+SET enable_seqscan = off;
+SELECT pg_temp.measure_pair(format('ao%s_bm_%s', storage, share),
+    format('SELECT w, count(*), sum(id) FROM bench_idx_ao%s WHERE k < %s GROUP BY w',
+           storage, :rows::bigint * share / 1000), :repetitions)
+FROM unnest(ARRAY['c', 'r']) AS storage, unnest(ARRAY[1, 5, 25]) AS share;
+RESET enable_seqscan;
+SET enable_bitmapscan = off;
+SET enable_indexscan = off;
+SET enable_indexonlyscan = off;
+SELECT pg_temp.measure_pair(format('ao%s_scan_%s', storage, share),
+    format('SELECT w, count(*), sum(id) FROM bench_idx_ao%s WHERE k < %s GROUP BY w',
+           storage, :rows::bigint * share / 1000), :repetitions)
+FROM unnest(ARRAY['c', 'r']) AS storage, unnest(ARRAY[1, 5, 25]) AS share;
+RESET enable_bitmapscan;
+RESET enable_indexscan;
+RESET enable_indexonlyscan;
+RESET optimizer;
+\endif
+
 \copy timings TO 'timings.csv' CSV HEADER
 
 \o summary.txt
@@ -150,22 +185,33 @@ GROUP BY test, mode
 ORDER BY test, mode DESC;
 \o
 
--- The cached plans of both modes.
+-- The cached plans of both modes, in the order of the list: the cases
+-- the server has, a plan each.
 \o plans.txt
 SET tessera.enable = on;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE on_%s', name)
 FROM unnest(ARRAY['bm_sparse', 'bm_mid', 'bm_dense', 'bm_third', 'bm_both', 'bm_either', 'bm_rows',
                    'ix_range', 'ix_short', 'ix_rows', 'ix_order', 'ix_third', 'ix_half', 'ix_filter',
                    'ios_count', 'ios_sparse', 'ios_fifth', 'ios_half', 'ios_sum', 'ios_rows', 'ios_order', 'ios_group',
-                   'brin_week', 'brin_month', 'brin_months', 'brin_rows']) AS name
-WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
+                   'brin_week', 'brin_month', 'brin_months', 'brin_rows',
+                   'aoc_1', 'aoc_5', 'aoc_25', 'aor_1', 'aor_5', 'aor_25',
+                   'aoc_bm_1', 'aoc_bm_5', 'aoc_bm_25', 'aor_bm_1', 'aor_bm_5', 'aor_bm_25',
+                   'aoc_scan_1', 'aoc_scan_5', 'aoc_scan_25', 'aor_scan_1', 'aor_scan_5', 'aor_scan_25']) WITH ORDINALITY AS c(name, n)
+WHERE c.name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.')
+  AND EXISTS (SELECT FROM pg_prepared_statements AS p WHERE p.name = 'on_' || c.name)
+ORDER BY c.n \gexec
 SET tessera.enable = off;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE off_%s', name)
 FROM unnest(ARRAY['bm_sparse', 'bm_mid', 'bm_dense', 'bm_third', 'bm_both', 'bm_either', 'bm_rows',
                    'ix_range', 'ix_short', 'ix_rows', 'ix_order', 'ix_third', 'ix_half', 'ix_filter',
                    'ios_count', 'ios_sparse', 'ios_fifth', 'ios_half', 'ios_sum', 'ios_rows', 'ios_order', 'ios_group',
-                   'brin_week', 'brin_month', 'brin_months', 'brin_rows']) AS name
-WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
+                   'brin_week', 'brin_month', 'brin_months', 'brin_rows',
+                   'aoc_1', 'aoc_5', 'aoc_25', 'aor_1', 'aor_5', 'aor_25',
+                   'aoc_bm_1', 'aoc_bm_5', 'aoc_bm_25', 'aor_bm_1', 'aor_bm_5', 'aor_bm_25',
+                   'aoc_scan_1', 'aoc_scan_5', 'aoc_scan_25', 'aor_scan_1', 'aor_scan_5', 'aor_scan_25']) WITH ORDINALITY AS c(name, n)
+WHERE c.name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.')
+  AND EXISTS (SELECT FROM pg_prepared_statements AS p WHERE p.name = 'off_' || c.name)
+ORDER BY c.n \gexec
 \o
 RESET work_mem;
 DEALLOCATE ALL;
