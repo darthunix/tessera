@@ -71,10 +71,10 @@ are medians of 11 runs on a demo cluster on one Apple M5 Pro
 
 ## Know the limits first
 
-- **GPORCA's plans in part.** With both `optimizer` and
-  `tessera.enable` on, Tessera puts its nodes into the plan GPORCA
-  finished: a grouping, in one stage or in two, a sort and a limit on
-  the segments, a hash join, and the scans and filters under them. The
+- **GPORCA's plans in part.** With both `optimizer` and `tessera.enable`
+  on, Tessera puts its nodes into the plan GPORCA finished: a grouping,
+  in one stage or in two, a sort and a limit on the segments, a hash
+  join, and the scans of whole tables and their filters under them. The
   rest of the plan stays GPORCA's, the parts of a common table
   expression and of a set operation among them
   ([with GPORCA](#with-gporca)).
@@ -188,7 +188,11 @@ segment or on the coordinator. **core**: Greengage's own node.
 | What                                 | How   | Node                    |
 |--------------------------------------|-------|-------------------------|
 | Heap tables                          | batch | `TessHeapScan`          |
+| Heap tables by an index or a bitmap  | batch | `TessHeapScan`          |
 | Append-optimized tables              | batch | `TessPack`              |
+| Append-optimized tables by an index  | core  |                         |
+| A bitmap of Greengage's bitmap index | core  |                         |
+| A join's lookup in an index          | core  |                         |
 | Aggregates in two stages             | batch | `TessAgg`               |
 | A `DISTINCT` aggregate's stages      | batch | `TessAgg`               |
 | Hash joins, with the core's Motions  | batch | `TessHashJoin`          |
@@ -201,6 +205,20 @@ segment or on the coordinator. **core**: Greengage's own node.
 | GPORCA's sorts and limits            | batch | `TessSort`, `TessLimit` |
 | GPORCA's hash joins                  | batch | `TessHashJoin`          |
 | GPORCA's other nodes                 | core  |                         |
+
+`TessHeapScan` reads a heap table on the segments by an index, by an
+index alone and by a bitmap, as on PostgreSQL ([nodes.md](nodes.md),
+TessHeapScan), Greengage's bitmap index among the indexes it reads row
+by row. An index's rows are counted on one segment, as the core counts a
+distributed table's, so `tessera.index_min_rows` stands for the rows a
+segment reads. A bitmap that Greengage's bitmap index builds is a stream
+of row ids, not a bitmap of pages, and a table append-optimized by row
+or by column has no heap pages: the core's scans read both, under
+`TessPack` where a node of Tessera takes their rows. The join's lookup
+in an index is not offered on Greengage: it needs PostgreSQL 18, and it
+does not check yet where the inner table's rows lie. The core's nested
+loop probes the index there. Under GPORCA the scans by an index stay
+GPORCA's.
 
 Greengage does a semi join as an inner join under a `Unique` by a row's
 id, which stays the core's. It does `NOT IN` as a hash join of its own
@@ -380,6 +398,12 @@ with Tessera on and off and names Tessera's nodes in the plan:
   process, and `SET LOCAL`;
 - `scan`: the scan and the filter over heap and append-optimized
   tables, rows through a Motion, partitions pruned, system columns;
+- `index`: heap tables read by an index, by an index alone and by a
+  bitmap, at the top of a query and on a nested loop's inner side; lossy
+  bitmaps, their pages counted on a segment in utility mode; a bitmap of
+  Greengage's bitmap index, left to the core, and a scan by it row by
+  row, under PostgreSQL's planner; append-optimized tables by an index,
+  left to the core, under both planners;
 - `agg`: aggregation in one stage and in two, `DISTINCT` in
   Greengage's stages, empty segments, spills;
 - `join`: every type of join with the core's Motions, partitions

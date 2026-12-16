@@ -295,10 +295,15 @@ named below.
   tuple's start or the cursor, where 19 jumps. Plans can differ between
   the cores where the cores price differently, such as 19's estimate of
   a hash join's buckets; the rows are the same.
-- **Greengage 7**, experimentally ([greengage.md](greengage.md)): its
-  nodes go into the plans of the PostgreSQL planner alone, as GPORCA
-  calls none of the hooks that add them; a copy to Parquet files on
-  every segment replaces each file whole, but not the set at once.
+- **Greengage 7**, experimentally ([greengage.md](greengage.md)):
+  Tessera's nodes go into the plans of the PostgreSQL planner, and into
+  a part of GPORCA's, by a rewrite of the plan GPORCA finished; a copy
+  to Parquet files on every segment replaces each file whole, but not
+  the set at once. A heap table is read in batches by an index, by an
+  index alone and by a bitmap. The core keeps a bitmap of Greengage's
+  bitmap index, a scan of an append-optimized table by an index and
+  GPORCA's scans by an index. Tessera's join looks up no index on
+  Greengage, where the core's nested loop probes it.
 - **Vector kernels on AArch64** (NEON) and on x86-64 with AVX2 and
   POPCNT, chosen at run time where the processor has both; elsewhere the
   scalar kernels run, with the same results. AVX-512 is not used. The
