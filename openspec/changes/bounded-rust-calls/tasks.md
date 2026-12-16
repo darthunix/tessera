@@ -28,7 +28,8 @@ The words used below:
   `#[kani::should_panic]` failing as it must.
 - **"Strict Miri"**: `cargo +nightly-2026-09-11 miri test --locked -p
   tessera-capi --lib --tests` with `-Zmiri-disable-isolation
-  -Zmiri-recursive-validation`, as CI's job `miri-capi` runs it.
+  -Zmiri-recursive-validation`, the tests of CI's job `miri-capi`,
+  which runs them side by side by `cargo miri nextest run`.
 - **"The counts"**: the runs of the design's measurement plan, on an
   idle machine on mains power that the maintainer confirms first, the
   release build installed, each run within five minutes, with the runs'
