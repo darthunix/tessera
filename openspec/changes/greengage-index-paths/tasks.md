@@ -71,7 +71,7 @@ installcheck` on PostgreSQL master with every expected file kept.
 - [x] 2.5 `docs/greengage.md` and `docs/limitations.md`: the index
   modes on Greengage, what stays the core's. Checks:
   `.github/scripts/check-specs.sh`.
-- [ ] 2.6 The measurement after the port: TPC-H with indexes under the
+- [x] 2.6 The measurement after the port: TPC-H with indexes under the
   PostgreSQL planner and the family `index`, against the base, with
   the threshold of the design; the append-optimized tables timed as
   the design says, and an entry of the roadmap or of
