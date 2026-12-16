@@ -1459,8 +1459,8 @@ next_batch(HeapScanState *state)
 	{
 		/*
 		 * The index scan's rows, in its order, from any pages: the batch
-		 * keeps each row's tuple where it lies, its page pinned once for
-		 * the rows of it that come in a run.
+		 * keeps each row's tuple where it lies, its page pinned again only
+		 * when eight other pages came between.
 		 */
 		while (limit > 0)
 		{
