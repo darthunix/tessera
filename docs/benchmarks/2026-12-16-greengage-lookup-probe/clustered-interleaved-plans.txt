@@ -1,0 +1,318 @@
+SET
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1 loops=1)
+   Output: (count(*)), (sum(l.v))
+   Partial Mode: Finalize
+   Input Batches: 1
+   Input Rows: 3
+   Kernel Calls: 0
+   Computed Datums: 6
+   ->  Custom Scan (TessPack) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         Batch Size: 64
+         Rows Kept As: copies
+         Batches: 1
+         ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+               Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+               ->  Custom Scan (TessAgg) (actual rows=1 loops=1)
+                     Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+                     Partial Mode: Partial
+                     Input Batches: 0
+                     Input Rows: 0
+                     Kernel Calls: 0
+                     Computed Datums: 0
+                     ->  Custom Scan (TessHashJoin) (actual rows=1686 loops=1)
+                           Output: l.v
+                           Inner Lookups: per outer batch
+                           Hash Cond: (o.k = l.id)
+                           Buckets: 0
+                           Memory Usage: 0 kB
+                           Lookups: 0
+                           Lookup Keys: 0
+                           Index Searches: 0
+                           Builds: 0
+                           Build Rows: 0
+                           Chunks: 0
+                           Probe Rows: 0
+                           Matches: 0
+                           ->  Custom Scan (TessFilter) on public.bench_lookup_outer o (actual rows=1686 loops=1)
+                                 Output: o.k
+                                 Batch Filter: (o.id <= 5000)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessHeapScan) on public.bench_lookup_outer o (actual rows=66711 loops=1)
+                                       Output: o.k, o.id
+                                       Batches: 0
+                                       Pages: 0
+                           ->  Custom Scan (TessHeapScan) on public.bench_lookup l (actual rows=51 loops=33)
+                                 Output: l.v, l.id
+                                 Lookup Index: bench_lookup_pkey
+                                 Lookup Key: id
+                                 Batches: 0
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(53 rows)
+
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1 loops=1)
+   Output: (count(*)), (sum(l.v))
+   Partial Mode: Finalize
+   Input Batches: 1
+   Input Rows: 3
+   Kernel Calls: 0
+   Computed Datums: 6
+   ->  Custom Scan (TessPack) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         Batch Size: 64
+         Rows Kept As: copies
+         Batches: 1
+         ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+               Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+               ->  Custom Scan (TessAgg) (actual rows=1 loops=1)
+                     Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+                     Partial Mode: Partial
+                     Input Batches: 0
+                     Input Rows: 0
+                     Kernel Calls: 0
+                     Computed Datums: 0
+                     ->  Custom Scan (TessHashJoin) (actual rows=1686 loops=1)
+                           Output: l.v
+                           Inner Lookups: per outer batch
+                           Hash Cond: (o.ks = l.id)
+                           Buckets: 0
+                           Memory Usage: 0 kB
+                           Lookups: 0
+                           Lookup Keys: 0
+                           Index Searches: 0
+                           Builds: 0
+                           Build Rows: 0
+                           Chunks: 0
+                           Probe Rows: 0
+                           Matches: 0
+                           ->  Custom Scan (TessFilter) on public.bench_lookup_outer o (actual rows=1686 loops=1)
+                                 Output: o.ks
+                                 Batch Filter: (o.id <= 5000)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessHeapScan) on public.bench_lookup_outer o (actual rows=66711 loops=1)
+                                       Output: o.ks, o.id
+                                       Batches: 0
+                                       Pages: 0
+                           ->  Custom Scan (TessHeapScan) on public.bench_lookup l (actual rows=51 loops=33)
+                                 Output: l.v, l.id
+                                 Lookup Index: bench_lookup_pkey
+                                 Lookup Key: id
+                                 Batches: 0
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(53 rows)
+
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1 loops=1)
+   Output: (count(*)), (sum(l.v))
+   Partial Mode: Finalize
+   Input Batches: 1
+   Input Rows: 3
+   Kernel Calls: 0
+   Computed Datums: 6
+   ->  Custom Scan (TessPack) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         Batch Size: 64
+         Rows Kept As: copies
+         Batches: 1
+         ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+               Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+               ->  Custom Scan (TessAgg) (actual rows=1 loops=1)
+                     Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+                     Partial Mode: Partial
+                     Input Batches: 0
+                     Input Rows: 0
+                     Kernel Calls: 0
+                     Computed Datums: 0
+                     ->  Custom Scan (TessHashJoin) (actual rows=681 loops=1)
+                           Output: l.v
+                           Inner Lookups: per outer batch
+                           Hash Cond: (o.k = l.id)
+                           Buckets: 0
+                           Memory Usage: 0 kB
+                           Lookups: 0
+                           Lookup Keys: 0
+                           Index Searches: 0
+                           Builds: 0
+                           Build Rows: 0
+                           Chunks: 0
+                           Probe Rows: 0
+                           Matches: 0
+                           ->  Custom Scan (TessFilter) on public.bench_lookup_outer o (actual rows=681 loops=1)
+                                 Output: o.k
+                                 Batch Filter: (o.sel = 7)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessHeapScan) on public.bench_lookup_outer o (actual rows=66711 loops=1)
+                                       Output: o.k, o.sel
+                                       Batches: 0
+                                       Pages: 0
+                           ->  Custom Scan (TessHeapScan) on public.bench_lookup l (actual rows=52 loops=13)
+                                 Output: l.v, l.id
+                                 Lookup Index: bench_lookup_pkey
+                                 Lookup Key: id
+                                 Batches: 0
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(53 rows)
+
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
+ Custom Scan (TessAgg) (actual rows=1 loops=1)
+   Output: (count(*)), (sum(l.v))
+   Partial Mode: Finalize
+   Input Batches: 1
+   Input Rows: 3
+   Kernel Calls: 0
+   Computed Datums: 6
+   ->  Custom Scan (TessPack) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         Batch Size: 64
+         Rows Kept As: copies
+         Batches: 1
+         ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+               Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+               ->  Custom Scan (TessAgg) (actual rows=1 loops=1)
+                     Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+                     Partial Mode: Partial
+                     Input Batches: 0
+                     Input Rows: 0
+                     Kernel Calls: 0
+                     Computed Datums: 0
+                     ->  Custom Scan (TessHashJoin) (actual rows=1700 loops=1)
+                           Output: l.v
+                           Inner Lookups: per outer batch
+                           Hash Cond: (f.k = l.id)
+                           Buckets: 0
+                           Memory Usage: 0 kB
+                           Lookups: 0
+                           Lookup Keys: 0
+                           Index Searches: 0
+                           Builds: 0
+                           Build Rows: 0
+                           Chunks: 0
+                           Probe Rows: 0
+                           Matches: 0
+                           ->  Custom Scan (TessFilter) on public.bench_four f (actual rows=1700 loops=1)
+                                 Output: f.k
+                                 Batch Filter: ((f.k % 160) = 0)
+                                 Rows Removed by Batch Filter: 0
+                                 Input Batches: 0
+                                 Input Rows: 0
+                                 Output Rows: 0
+                                 ->  Custom Scan (TessHeapScan) on public.bench_four f (actual rows=266844 loops=1)
+                                       Output: f.k
+                                       Batches: 0
+                                       Pages: 0
+                           ->  Custom Scan (TessHeapScan) on public.bench_lookup l (actual rows=36 loops=29)
+                                 Output: l.v, l.id
+                                 Lookup Index: bench_lookup_pkey
+                                 Lookup Key: id
+                                 Batches: 0
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(53 rows)
+
+SET
+                                                   QUERY PLAN                                                   
+----------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   Output: count(*), sum(l.v)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         ->  Partial Aggregate (actual rows=1 loops=1)
+               Output: PARTIAL count(*), PARTIAL sum(l.v)
+               ->  Nested Loop (actual rows=1686 loops=1)
+                     Output: l.v
+                     Inner Unique: true
+                     ->  Seq Scan on public.bench_lookup_outer o (actual rows=1686 loops=1)
+                           Output: o.id, o.k, o.ks, o.km, o.kr, o.k8, o.kt, o.kd, o.kh, o.sel
+                           Filter: (o.id <= 5000)
+                           Rows Removed by Filter: 64950
+                     ->  Index Scan using bench_lookup_pkey on public.bench_lookup l (actual rows=1 loops=1686)
+                           Output: l.id, l.o4, l.s, l.tk, l.dk, l.h, l.v
+                           Index Cond: (l.id = o.k)
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(18 rows)
+
+                                                   QUERY PLAN                                                   
+----------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   Output: count(*), sum(l.v)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         ->  Partial Aggregate (actual rows=1 loops=1)
+               Output: PARTIAL count(*), PARTIAL sum(l.v)
+               ->  Nested Loop (actual rows=1686 loops=1)
+                     Output: l.v
+                     Inner Unique: true
+                     ->  Seq Scan on public.bench_lookup_outer o (actual rows=1686 loops=1)
+                           Output: o.id, o.k, o.ks, o.km, o.kr, o.k8, o.kt, o.kd, o.kh, o.sel
+                           Filter: (o.id <= 5000)
+                           Rows Removed by Filter: 64950
+                     ->  Index Scan using bench_lookup_pkey on public.bench_lookup l (actual rows=1 loops=1686)
+                           Output: l.id, l.o4, l.s, l.tk, l.dk, l.h, l.v
+                           Index Cond: (l.id = o.ks)
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(18 rows)
+
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   Output: count(*), sum(l.v)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         ->  Partial Aggregate (actual rows=1 loops=1)
+               Output: PARTIAL count(*), PARTIAL sum(l.v)
+               ->  Nested Loop (actual rows=681 loops=1)
+                     Output: l.v
+                     Inner Unique: true
+                     ->  Seq Scan on public.bench_lookup_outer o (actual rows=681 loops=1)
+                           Output: o.id, o.k, o.ks, o.km, o.kr, o.k8, o.kt, o.kd, o.kh, o.sel
+                           Filter: (o.sel = 7)
+                           Rows Removed by Filter: 65955
+                     ->  Index Scan using bench_lookup_pkey on public.bench_lookup l (actual rows=1 loops=681)
+                           Output: l.id, l.o4, l.s, l.tk, l.dk, l.h, l.v
+                           Index Cond: (l.id = o.k)
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(18 rows)
+
+                                                   QUERY PLAN                                                   
+----------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   Output: count(*), sum(l.v)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+         Output: (PARTIAL count(*)), (PARTIAL sum(l.v))
+         ->  Partial Aggregate (actual rows=1 loops=1)
+               Output: PARTIAL count(*), PARTIAL sum(l.v)
+               ->  Nested Loop (actual rows=1700 loops=1)
+                     Output: l.v
+                     Inner Unique: true
+                     ->  Seq Scan on public.bench_four f (actual rows=1700 loops=1)
+                           Output: f.k, f.pos, f.r
+                           Filter: ((f.k % 160) = 0)
+                           Rows Removed by Filter: 264912
+                     ->  Index Scan using bench_lookup_pkey on public.bench_lookup l (actual rows=1 loops=1700)
+                           Output: l.id, l.o4, l.s, l.tk, l.dk, l.h, l.v
+                           Index Cond: (l.id = f.k)
+ Optimizer: Postgres-based planner
+ Settings: enable_nestloop = 'on', optimizer = 'off', work_mem = '256MB'
+(18 rows)
+
