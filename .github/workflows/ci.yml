@@ -874,7 +874,10 @@ jobs:
   # vector code of tessera-kernels is cut out under Miri, and the rest of
   # it denies unsafe code. A nightly pinned here, not in
   # rust-toolchain.toml; few property cases, as Miri runs each slowly;
-  # isolation off, for proptest's files of failures.
+  # isolation off, for proptest's files of failures. Miri runs a program
+  # on one core, whatever threads it has, so nextest runs the longest
+  # tests side by side, each in a process of its own; it takes no example
+  # of the documentation, which cargo test runs after it.
   miri:
     name: Miri (ubuntu-24.04)
     needs: changes
@@ -892,11 +895,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: miri
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
       - name: Miri's standard library
         run: cargo miri setup
       - name: The tests of the unsafe code
         run: |
-          cargo miri test --locked -p relhash
+          cargo miri nextest run --locked -p relhash
+          cargo miri test --locked -p relhash --doc
           cargo miri test --locked -p relspill --test records
           # The entry points of the reader of Parquet files, over files its
           # tests write: outputs the caller has not initialized among them;
@@ -911,7 +918,9 @@ jobs:
   # its time. Recursive validation fails a read or a borrow of a place
   # that holds no value, such as a result C hands over unset, a variable
   # on its stack. Left out: the tests of the benchmarks' machinery
-  # (benchmark.rs) and two cases that ignore Miri for their length.
+  # (benchmark.rs) and two cases that ignore Miri for their length. The
+  # tests run side by side, as relhash's above: one by one they went past
+  # the job's hour on a slow runner.
   miri-capi:
     name: Miri, tessera-capi (ubuntu-24.04)
     needs: changes
@@ -929,10 +938,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: miri-capi
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
       - name: Miri's standard library
         run: cargo miri setup
       - name: The tests of the C entry points
-        run: cargo miri test --locked -p tessera-capi --lib --tests
+        run: cargo miri nextest run --locked -p tessera-capi --lib --tests
 
   # The same tests under Miri with Greengage's varlena headers
   # (network-varlena): the length a header gives decides how far the
@@ -956,10 +968,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: miri-capi-network-varlena
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
       - name: Miri's standard library
         run: cargo miri setup
       - name: The tests of the C entry points with network-order headers
-        run: cargo miri test --locked -p tessera-capi --lib --tests --features network-varlena
+        run: cargo miri nextest run --locked -p tessera-capi --lib --tests --features network-varlena
 
   # Miri over relspill's tests on a target whose bytes run from the most
   # significant: the packing narrows values by their low bytes, which lie
