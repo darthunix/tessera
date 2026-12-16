@@ -335,16 +335,20 @@ bitmap made, a correlation of 0 for an index not btree.
 ### Index mode
 
 The same hook takes each of the core's unparameterized, serial index
-scans (`IndexPath` of an `Index Scan`, not an ordering by distance) and adds the node over it (`tess_heap_index_path`),
-`TessFilter` above when the relation has clauses: the core's path is the
-child, and the node's `PlanCustomPath` keeps the core's `IndexScan` plan
-whole but for its clauses, which the filter evaluates, the index's too,
-and its projection, which becomes the relation's columns
+scans (`IndexPath` of an `Index Scan`, not an ordering by distance) and
+adds the node over it (`tess_heap_index_path`), `TessFilter` above when
+the core's scan checks clauses: the core's path is the child, and the
+node's `PlanCustomPath` keeps the core's `IndexScan` plan whole but for
+its clauses, which the filter evaluates, the index's too, and its
+projection, which becomes the relation's columns
 (`build_physical_tlist`), so that the scan returns the tuple as the page
-holds it. The path keeps the index's order (its path keys), so an
-`ORDER BY`, a merge join or a limit above takes it without a sort; its
-rows are the tuples the index's conditions select, the filter's the core
-path's, at nine tenths of its cost.
+holds it. The filter takes the clauses the core's scan checks
+(`indrestrictinfo`): a partial index's predicate may imply some, which
+the core's plan leaves out, and so does the filter; where it implies
+them all, the node stands alone. The path keeps the index's order (its
+path keys), so an `ORDER BY`, a merge join or a limit above takes it
+without a sort; its rows are the tuples the index's conditions select,
+the filter's the core path's, at nine tenths of its cost.
 
 The node runs the index scan as its child, one `ExecProcNode` a row: the
 core keeps the index's keys, runtime keys and parameters, arrays, rechecks
@@ -379,8 +383,9 @@ column 3.1 against 3.5.
 a range with a clause on another column in the index's order, a backward
 scan, a row-wise clause, a scan without clauses under an offset, the
 gates (a short scan, a small limit, a scattered index) and the same at 0,
-updated rows, a parameter of the index condition per outer row, and a
-nested loop's inner side under a limit rescanned in its middle.
+updated rows, a parameter of the index condition per outer row, a
+nested loop's inner side under a limit rescanned in its middle, and a
+partial index whose predicate implies a clause the filter leaves out.
 Mutations fail it: a row of the scan skipped, the child not rescanned;
 the child's clauses kept only cost time.
 
@@ -553,16 +558,18 @@ its place.
 ### Index-only mode
 
 The hook takes the core's unparameterized, serial index-only scans the
-same way (`IndexPath` of an `Index Only Scan`), with the index-mode gates
-but for the correlation: an all-visible row reads no page of the table.
-The plan keeps the core's `IndexOnlyScan` without its clauses, which the
-filter above evaluates. Under a pack the core's scan cost as much as
-without Tessera (×0.89–1.01, pg-index-fiwEia): a profile of 10 % of 2 M
-rows counted gave the index's own work, reading its leaf pages and
-checking its condition, 35 %, the visibility map 8 %, filling the slot
-from the index tuple 14 %, and the executor's round a row (`ExecScan`,
-`IndexOnlyNext`, the expression context reset, the projection, the call
-of the node) 30 %, the pack 8 %.
+same way (`IndexPath` of an `Index Only Scan`), with the index-mode
+gates but for the correlation: an all-visible row reads no page of the
+table. The plan keeps the core's `IndexOnlyScan` without its clauses,
+which the filter above evaluates, those a partial index's predicate
+implies left out as in the index mode: the index may lack their columns.
+Under a pack the core's scan cost as much as without Tessera
+(×0.89–1.01, pg-index-fiwEia): a profile of 10 % of 2 M rows counted
+gave the index's own work, reading its leaf pages and checking its
+condition, 35 %, the visibility map 8 %, filling the slot from the index
+tuple 14 %, and the executor's round a row (`ExecScan`, `IndexOnlyNext`,
+the expression context reset, the projection, the call of the node)
+30 %, the pack 8 %.
 
 The node drives the child's scan itself, as `IndexOnlyNext` does, but
 not through its `ExecScan` and a call of the node a row: it computes the
@@ -620,11 +627,13 @@ backward to a limit, a composite index with an included column and a
 clause on its second column, text keys in and out of order, rows to a
 row-wise parent, the gate of a short scan, pages not all visible after
 updates and deletes (the heap fetches shown), a parameter of the index
-condition per outer row and an initplan's value as a key, and nothing
-found. Mutations fail it: the child rescanned only without changed
-parameters, the direction always forward, the runtime keys not computed
-first, the rows not counted, every attribute taken from the index's
-first column.
+condition per outer row and an initplan's value as a key, nothing found,
+and a partial index whose predicate implies a clause on a column it
+lacks, with a clause left to the filter, with none, and with one of no
+column under a limit. Mutations fail it: the child rescanned only
+without changed parameters, the direction always forward, the runtime
+keys not computed first, the rows not counted, every attribute taken
+from the index's first column.
 
 ### Lookup mode
 

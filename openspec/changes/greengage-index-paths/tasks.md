@@ -35,7 +35,7 @@ installcheck` on PostgreSQL master with every expected file kept.
 
 ## 2. The index modes on PostgreSQL 12
 
-- [ ] 2.1 A partial index read by the index alone on PostgreSQL master,
+- [x] 2.1 A partial index read by the index alone on PostgreSQL master,
   where the mode exists today: `test/sql/index.sql` reads one whose
   predicate implies a clause on a column the index lacks. Where the
   node's filter asks the index for that column, the filter takes only
