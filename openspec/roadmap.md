@@ -241,6 +241,8 @@ is wanted; several wait for a measured case.
   older than 18 crossed beside the forecast
 - `source-scan-boundary`: the walk of the registry of sources, which a
   core older than 18 crossed beside the forecast
+- `heap-scan-bitmap-boundary`: the bitmap mode's walk of pages, which
+  a core older than 18 crossed beside the forecast
 - `types-outside-tpch`: Types outside TPC-H
 - `remaining-expression-forms`: Expression and aggregate forms still on
   the row path or with the core
@@ -1490,6 +1492,33 @@ of source-scan.
   names both.
 - **Depends on:** nothing.
 - **Capabilities:** source-scan
+- **Size:** small.
+
+### heap-scan-bitmap-boundary
+
+The bitmap mode's walk of pages across cores. Opened by the change
+`greengage-index-paths`, which crossed it beside the forecast of the
+contract of greengage.
+
+- **What:** Find whether `TessHeapScan`'s walk of a bitmap's pages
+  should go through `include/tessera/compat.h`, one walk for every
+  core, rather than the two paths of `nodes/heapscan.c` side by side,
+  and simplify it if so, before the next change of the bitmap mode
+  adds to it.
+- **Why:** The rules of contracts: a change that touches a part its
+  forecast did not name opens an entry for simplifying that part,
+  naming the boundary it crossed.
+- **Known:** The forecast "Index paths" expected the port of the
+  index modes to PostgreSQL 12 through `compat.h`. The index and
+  index-only modes kept to it, `compat.h` gaining only
+  `ScanDirectionCombine`. The bitmap mode could not: PostgreSQL 18
+  walks a bitmap inside the table's access method, which returns the
+  first row of each page it reads; before 18 the node iterates the
+  bitmap itself and hands the table one page at a time
+  (`HEAP_BITMAP_IN_AM` in `nodes/heapscan.c`). The two walks share
+  the batch and its pins, not the loop over pages.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, scan-heap
 - **Size:** small.
 
 ### pg-regex-test-call
