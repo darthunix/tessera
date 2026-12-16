@@ -25,7 +25,7 @@ installcheck` on PostgreSQL master with every expected file kept.
   and the families `index` and `indexjoin`, kept in `docs/benchmarks/`
   as `docs/measuring.md` says. Checks: the runs' answers match the
   published ones; `.github/scripts/check-specs.sh`.
-- [ ] 1.3 The probe of lookups on PostgreSQL 12, on a branch that is
+- [x] 1.3 The probe of lookups on PostgreSQL 12, on a branch that is
   never merged: the lookup mode compiled below 18 and offered on the
   family for replicated inner tables, forced; `indexjoin`'s samples
   timed against the core's nested loop on the demo cluster, the record

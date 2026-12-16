@@ -1,0 +1,100 @@
+diff --git a/nodes/heapscan.c b/nodes/heapscan.c
+index 44d57ac8..dffc483e 100644
+--- a/nodes/heapscan.c
++++ b/nodes/heapscan.c
+@@ -564,6 +564,14 @@ tess_heap_lookup_path(PlannerInfo *root, RelOptInfo *rel, PathTarget *target,
+ 
+ 	if (!plain_heap_relation(root, rel, target))
+ 		return NULL;
++#if TESS_MPP
++	/* PROBE ONLY: the table's locus, by a copy of the core's scan. */
++	template = *rel->cheapest_total_path;
++	template.param_info = NULL;
++	template.pathkeys = NIL;
++	template.parallel_aware = false;
++	template.parallel_workers = 0;
++#endif
+ 	template.type = T_CustomPath;
+ 	template.pathtype = T_CustomScan;
+ 	template.parent = rel;
+@@ -708,14 +716,12 @@ heap_scan_begin(CustomScanState *css, EState *estate, int eflags)
+ 		ScanKeyEntryInitialize(&state->lookup_key, SK_SEARCHARRAY | SK_ISNULL, 1,
+ 							   BTEqualStrategyNumber, lthird_oid(lookup),
+ 							   lfourth_oid(lookup), lsecond_oid(lookup), (Datum) 0);
+-#if !HEAP_INDEX_MODES
+-		elog(ERROR, "TessHeapScan looks up no index on this core");
+-#else
+ 		if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
+ 		{
+ 			LOCKMODE	lockmode = exec_rt_fetch(cscan->scan.scanrelid, estate)->rellockmode;
+ 
+ 			state->lookup_index = index_open(state->lookup_index_id, lockmode);
++#if TESS_PG_MAJOR >= 18
+ 			state->lookup_scan = index_beginscan(rel, state->lookup_index,
+ #if PG_VERSION_NUM >= 200000
+ 												 false,
+@@ -723,8 +729,12 @@ heap_scan_begin(CustomScanState *css, EState *estate, int eflags)
+ 												 estate->es_snapshot,
+ 												 &state->lookup_instrument, 1, 0
+ 												 SCAN_FLAGS(state));
+-		}
++#else
++			/* Before 18 a scan keeps no count of its descents. */
++			state->lookup_scan = index_beginscan(rel, state->lookup_index,
++												 estate->es_snapshot, 1, 0);
+ #endif
++		}
+ 	}
+ 	state->layout = info.layout;
+ 	state->relation = (TessLayout) TESS_STRUCT_INITIALIZER(TessLayout);
+@@ -1331,7 +1341,6 @@ next_batch(HeapScanState *state)
+ 		 * The rows of the keys given, in the index's order, each the tuple
+ 		 * where it lies; none before a call. A btree never asks to recheck.
+ 		 */
+-#if HEAP_INDEX_MODES
+ 		while (limit > 0)
+ 		{
+ 			if (!state->lookup_armed ||
+@@ -1351,7 +1360,6 @@ next_batch(HeapScanState *state)
+ 			tess_heap_batch_append_slot(state->loop.heap, state->loop.landing);
+ 			limit--;
+ 		}
+-#endif
+ 	}
+ 	else if (state->index_plan != NULL)
+ 	{
+diff --git a/nodes/join_planner.c b/nodes/join_planner.c
+index ccce2853..e4c2ee96 100644
+--- a/nodes/join_planner.c
++++ b/nodes/join_planner.c
+@@ -29,6 +29,7 @@
+ #include "utils/typcache.h"
+ 
+ #if TESS_MPP
++#include "catalog/gp_distribution_policy.h"
+ #include "cdb/cdbvars.h"
+ #endif
+ 
+@@ -1365,8 +1366,11 @@ find_lookup(PlannerInfo *root, RelOptInfo *innerrel, const JoinKeys *keys, int n
+ 	 * inner table's locus, and it reads the table itself, while the join
+ 	 * says it reads rows only from its children (TESS_CHILD_ROWS_ONLY).
+ 	 */
+-	if (TESS_MPP)
++#if TESS_MPP
++	/* PROBE ONLY: a replicated inner table, which no Motion moves. */
++	if (innerrel->cdbpolicy == NULL || !GpPolicyIsReplicated(innerrel->cdbpolicy))
+ 		return false;
++#endif
+ 	/* Pages that may come from the disk: the prices are measured in memory. */
+ 	if (!enable_indexscan || innerrel->reloptkind != RELOPT_BASEREL ||
+ 		innerrel->pages > (BlockNumber) effective_cache_size)
+@@ -2424,6 +2428,9 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, JoinType jointype,
+ 			(append_pruned_later(root, template->jpath.outerjoinpath, joinrel->relids) ||
+ 			 append_pruned_later(root, template->jpath.innerjoinpath, joinrel->relids)))
+ 			return NULL;
++		/* PROBE ONLY: the lookup's inner side stays where it lies. */
++		if (lookup != NULL && template->jpath.innerjoinpath != inner_path)
++			return NULL;
+ 		outer_path = template->jpath.outerjoinpath;
+ 		inner_path = template->jpath.innerjoinpath;
+ 		inner_rows = inner_path->rows;
