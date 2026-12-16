@@ -548,8 +548,9 @@ the cases a change touches, fewer times, so that a run takes minutes at
 most. `PGOPTIONS` passes on to the family's session, so that
 `PGOPTIONS='-c statement_timeout=30s'` bounds every statement of a run,
 the warm-ups and the plans included; `run.sh` adds
-`client_connection_check_interval`, so that a query whose `psql` was
-stopped ends within a second. [`cargo ab measure`](../../tools/tessera-ab/README.md) runs such an
+`client_connection_check_interval` where the server has it, so that a
+query whose `psql` was stopped ends within a second.
+[`cargo ab measure`](../../tools/tessera-ab/README.md) runs such an
 A/B of two revisions, installing each in turn and comparing every case
 with the control without Tessera. `PG_CONFIG` selects the PostgreSQL build; `PGPORT` the port. The cluster's
 `postgresql.conf` preloads `tessera, tessera_nodes, tessera_kernels`
@@ -568,16 +569,43 @@ families multiply their selection constants and key ranges by it, so
 that every case keeps its selectivity, while the tax family's LIMIT
 constants are the cases themselves and it runs at the base size only.
 
+**A server that runs already.** `ATTACH=<port>` works on the server that
+runs on that port, such as a cluster of Greengage, with the build it was
+made from: `setup` loads the data set into the database `tessera_bench`
+there, which it marks as its own by a comment; `setup` and `measure`
+refuse a database another made. `measure` neither restarts the server
+nor checks its data directory, but refuses a server that does not
+preload Tessera's three modules, that runs another build than
+`PG_CONFIG`'s, or one of whose processes, on Greengage the segments too,
+started before Tessera was installed; `restart` and `stop` refuse, and
+`PGSERVICE` and `PGHOSTADDR` are ignored. The caller installs Tessera
+into the server's build and restarts it, and sets the server's memory
+itself. The data set's setup leaves out the statistics on expressions on
+a server before PostgreSQL 14, and on Greengage spreads the tables of
+the index families by their key. On Greengage both modes plan with
+GPORCA unless `PGOPTIONS` sets `optimizer = off`, and Greengage's
+`enable_nestloop = off` leaves PostgreSQL's planner no index nested loop
+unless it is set on.
+
+```sh
+export PG_CONFIG=<greengage>/bin/pg_config
+ATTACH=7400 bench/pg/run.sh setup
+PGOPTIONS='-c optimizer=off' ATTACH=7400 bench/pg/run.sh measure indexjoin
+```
+
 ## Results
 
 Each measurement gets a directory under `target/bench-runs/` (ignored by
 git) with `protocol.md` (this file's rules at the time), `source/` (the SQL
 that ran), `source.txt` (the revision, the metric, the number of
-workers, the data multiplier and `shared_buffers`, the working tree's
-status and the hashes of the installed libraries and `postgres`),
+workers, the server's version, the port of `ATTACH`, `PGOPTIONS`,
+`CASES`, the libraries the server preloads, the data multiplier and
+`shared_buffers`, the working tree's status and the hashes of the
+installed libraries and `postgres`),
 `power.txt`,
 `timings.csv` (every reading; with counts also its disk and plan shape),
-`summary.txt` (the table) and `plans.txt`.
+`summary.txt` (the table) and `plans.txt`. On Greengage the disk and
+the plan shape of a count stay empty in `timings.csv`.
 Write `comparison.md` by hand: what was measured, the table with ratios,
 observations, and what the numbers mean for the tolerance of the family;
 the tolerance itself is set from data, never in advance.

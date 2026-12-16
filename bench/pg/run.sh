@@ -22,21 +22,37 @@
 # time: a reading is then the instructions, or the cycles, pg_pmu counts
 # in a case's execution, the server preloads pg_pmu besides Tessera, and
 # REPETITIONS is 3 by default.
+# ATTACH=<port> works on a server that runs already, such as a cluster of
+# Greengage, with the build it was made from: setup loads the data set
+# into a database of the tool's own there, marked as its own by a
+# comment; measure neither restarts the server nor checks its data
+# directory, as the caller restarts it after an install, but refuses a
+# server of another build or one that started before the modules were
+# installed; restart and stop refuse.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/bench/pg
 PG_CONFIG=${PG_CONFIG:-pg_config}
 BIN=$("$PG_CONFIG" --bindir)
 LIB=$("$PG_CONFIG" --pkglibdir)
-# The suffix of loadable modules and a SHA-256 tool, by platform.
+# The suffix of loadable modules, by platform, and a SHA-256 tool.
+# Greengage names its modules .so on macOS too, as its installed bridge
+# shows.
 case $(uname) in
 Darwin) DLSUFFIX=.dylib ;;
 *) DLSUFFIX=.so ;;
 esac
+if [ ! -f "$LIB/tessera$DLSUFFIX" ] && [ -f "$LIB/tessera.so" ]; then DLSUFFIX=.so; fi
 if command -v sha256sum > /dev/null; then SHA256=sha256sum; else SHA256="shasum -a 256"; fi
 RUNS=$ROOT/target/bench-runs
 DATA=$RUNS/pgdata-bench
 export PGPORT=${PGPORT:-5433} PGHOST=/tmp PGDATABASE=postgres
+if [ -n "${ATTACH:-}" ]; then
+    # A service or an address of the environment would take precedence
+    # over the port and the database named here.
+    unset PGSERVICE PGHOSTADDR
+    export PGPORT=$ATTACH PGDATABASE=tessera_bench
+fi
 # Every start names the port the queries go to: a restart without it
 # takes the options of the last start (postmaster.opts), whatever port
 # they named, and the queries would reach another cluster on PGPORT.
@@ -71,9 +87,34 @@ check_server() {
     fi
 }
 
+# The attached server's database: absent, the tool's, which its comment
+# marks, or another's, which the tool neither changes nor reads.
+attached_database() {
+    owner=$("$BIN/psql" -X -d postgres -tAc "SELECT coalesce((SELECT coalesce(
+        shobj_description(oid, 'pg_database'), '') FROM pg_database
+        WHERE datname = '$PGDATABASE'), 'absent')")
+    case $owner in
+    absent | bench/pg) ;;
+    *)
+        echo "the database $PGDATABASE on port $PGPORT is not bench/pg's" >&2
+        exit 1
+        ;;
+    esac
+}
+
 case "$1" in
 setup)
     SCALE=${2:-1}
+    if [ -n "${ATTACH:-}" ]; then
+        attached_database
+        if [ "$owner" = absent ]; then
+            "$BIN/createdb" "$PGDATABASE"
+            "$BIN/psql" -X -c "COMMENT ON DATABASE $PGDATABASE IS 'bench/pg'"
+        fi
+        "$BIN/psql" -X -c "CREATE EXTENSION IF NOT EXISTS tessera"
+        "$BIN/psql" -X -v scale="$SCALE" -f "$HERE/setup.sql"
+        exit 0
+    fi
     mkdir -p "$RUNS"
     rm -rf "$DATA"
     "$BIN/initdb" -D "$DATA" -A trust > "$RUNS/initdb.log" 2>&1
@@ -91,6 +132,10 @@ CONF
     "$BIN/psql" -X -v scale="$SCALE" -f "$HERE/setup.sql"
     ;;
 restart)
+    if [ -n "${ATTACH:-}" ]; then
+        echo "the caller restarts the server of ATTACH=$ATTACH" >&2
+        exit 2
+    fi
     # A bound of its own, whatever PGCTLTIMEOUT says: 30 seconds a wait.
     "$BIN/pg_ctl" -D "$DATA" -l "$RUNS/server.log" -o "$SERVER_OPTIONS" -m fast -w -t 30 \
         restart > /dev/null
@@ -117,14 +162,76 @@ measure)
     fi
     # A caller that restarted the server itself, outside its deadline, says
     # so; a deadline must not stop a restart halfway, the server stopped.
-    if [ -z "${BENCH_RESTARTED:-}" ]; then
+    if [ -z "${BENCH_RESTARTED:-}" ] && [ -z "${ATTACH:-}" ]; then
         "$BIN/pg_ctl" -D "$DATA" -l "$RUNS/server.log" -o "$SERVER_OPTIONS" -m fast -w \
             restart > /dev/null
     fi
-    check_server
+    if [ -n "${ATTACH:-}" ]; then
+        attached_database
+        if [ "$owner" = absent ]; then
+            echo "no database $PGDATABASE on port $PGPORT: run setup first" >&2
+            exit 1
+        fi
+        # The server of PG_CONFIG's build, each of its processes started
+        # after the modules were installed: on Greengage the segments too.
+        server_bin=$("$BIN/psql" -X -tAc "SELECT setting FROM pg_config WHERE name = 'BINDIR'")
+        if [ "$(cd "$server_bin" && pwd -P)" != "$(cd "$BIN" && pwd -P)" ]; then
+            echo "the server on port $PGPORT runs $server_bin, not $BIN" >&2
+            exit 1
+        fi
+        # Each postmaster's start, the third line of its postmaster.pid, as
+        # tessera-pgtool reads it; an install within that second counts as
+        # later. A directory the tool cannot read, as on another host, is
+        # not checked.
+        greengage=$("$BIN/psql" -X -tAc \
+            "SELECT to_regclass('pg_catalog.gp_segment_configuration') IS NOT NULL") || exit 1
+        if [ "$greengage" = t ]; then
+            directories=$("$BIN/psql" -X -tAc \
+                "SELECT datadir FROM gp_segment_configuration WHERE role = 'p'") || exit 1
+        else
+            directories=$("$BIN/psql" -X -tAc 'SHOW data_directory') || exit 1
+        fi
+        installed=0
+        for module in tessera tessera_nodes tessera_kernels; do
+            at=$(date -r "$LIB/$module$DLSUFFIX" +%s)
+            if [ "$at" -gt "$installed" ]; then installed=$at; fi
+        done
+        # A line a directory, as a path may hold a space.
+        while IFS= read -r directory; do
+            started=$(sed -n 3p "$directory/postmaster.pid" 2> /dev/null || true)
+            if [ -z "$started" ]; then
+                echo "warning: cannot read $directory/postmaster.pid; not checked" >&2
+            elif [ "$installed" -ge "$started" ]; then
+                echo "the postmaster of $directory started before Tessera was installed: restart it" >&2
+                exit 1
+            fi
+        done <<DIRECTORIES || exit 1
+$directories
+DIRECTORIES
+    else
+        check_server
+    fi
+    # A query whose psql is gone, stopped by a deadline, ends within a
+    # second instead of running on, where the server has the setting
+    # (PostgreSQL 14 and later, and Greengage 7).
+    CHECK_INTERVAL=
+    has_check=$("$BIN/psql" -X -tAc \
+        "SELECT count(*) FROM pg_settings WHERE name = 'client_connection_check_interval'")
+    if [ "$has_check" -gt 0 ]; then
+        CHECK_INTERVAL="-c client_connection_check_interval=1000"
+    fi
     # A server restarted by the caller must load pg_pmu for counts, and
     # nothing more for times.
     preloaded=$("$BIN/psql" -X -tAc 'SHOW shared_preload_libraries')
+    for module in tessera tessera_nodes tessera_kernels; do
+        case ",$(echo "$preloaded" | tr -d ' ')," in
+        *",$module,"*) ;;
+        *)
+            echo "the server on port $PGPORT does not preload $module: $preloaded" >&2
+            exit 1
+            ;;
+        esac
+    done
     case "$METRIC $preloaded" in
     "instructions "*pg_pmu* | "cycles "*pg_pmu*) ;;
     instructions* | cycles*)
@@ -136,18 +243,23 @@ measure)
         exit 1
         ;;
     esac
+    server=$("$BIN/psql" -X -tAc 'SELECT version()')
     mkdir -p "$OUT/source"
     cp "$HERE/README.md" "$OUT/protocol.md"
     cp "$HERE/setup.sql" "$HERE/reading.sql" "$HERE/$FAMILY.sql" "$OUT/source/"
     {
         echo "HEAD $(git -C "$ROOT" rev-parse HEAD)"
         echo "metric $METRIC"
+        echo "server $server"
+        echo "attach ${ATTACH:-no}"
+        # printf: the echo of sh reads a backslash in the settings.
+        printf 'pgoptions %s\n' "${PGOPTIONS:-}"
         echo "workers $WORKERS"
-        echo "cases ${CASES:-all}"
+        printf 'cases %s\n' "${CASES:-all}"
         echo "repetitions ${REPETITIONS:-default}"
         echo "core_format ${CORE_FORMAT:-default}"
         echo "writer ${WRITER:-default}"
-        echo "preload $PRELOAD"
+        echo "preload $preloaded"
         echo "scale $("$BIN/psql" -X -tAc 'SELECT scale FROM bench_scale')"
         echo "shared_buffers $("$BIN/psql" -X -tAc 'SHOW shared_buffers')"
         echo "status:"; git -C "$ROOT" status --short --untracked-files=no
@@ -160,10 +272,8 @@ measure)
         done
     } > "$OUT/source.txt"
     { pmset -g batt 2>/dev/null | head -2; date; } > "$OUT/power.txt"
-    # A query whose psql is gone, stopped by a deadline, ends within a
-    # second instead of running on.
     (cd "$OUT" && PGOPTIONS="${PGOPTIONS:-} -c bench.cases=${CASES:-} -c bench.metric=$METRIC \
-        -c client_connection_check_interval=1000" "$BIN/psql" -X \
+        $CHECK_INTERVAL" "$BIN/psql" -X \
         -v workers="$WORKERS" ${REPETITIONS:+-v repetitions="$REPETITIONS"} \
         ${CORE_FORMAT:+-v core_format="$CORE_FORMAT"} ${WRITER:+-v writer="$WRITER"} \
         -f "$HERE/$FAMILY.sql" > run.log 2>&1) || {
@@ -176,6 +286,10 @@ measure)
     echo "results: $OUT"
     ;;
 stop)
+    if [ -n "${ATTACH:-}" ]; then
+        echo "the caller stops the server of ATTACH=$ATTACH" >&2
+        exit 2
+    fi
     "$BIN/pg_ctl" -D "$DATA" -m fast stop
     rm -rf "$DATA"
     ;;

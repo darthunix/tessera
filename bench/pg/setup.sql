@@ -3,6 +3,15 @@
 \else
 \set scale 1
 \endif
+-- What the server offers: statistics on expressions from PostgreSQL 14,
+-- and Greengage's spread of a table over its segments.
+SELECT current_setting('server_version_num')::int >= 140000 AS expression_statistics,
+       to_regclass('pg_catalog.gp_segment_configuration') IS NOT NULL AS greengage \gset
+-- Greengage's server may make its tables append-optimized by default;
+-- the data set's are heap tables but those the setup names otherwise.
+\if :greengage
+SET default_table_access_method = heap;
+\endif
 
 -- The multiplier of the base row counts; a family scales its constants by it.
 DROP TABLE IF EXISTS bench_scale;
@@ -167,6 +176,11 @@ CREATE TABLE bench_idx AS
 SELECT g AS id, (g::bigint * 7919 % (2000000 * :scale))::int AS k, g % 97 AS w,
        date '2000-01-01' + g / 2000 AS d, 'row-' || (g % 10000) AS t
 FROM generate_series(1, 2000000 * :scale) AS g;
+-- Greengage spreads a table made from a function at random: the tables
+-- of the index families go by their key, which a primary key needs.
+\if :greengage
+ALTER TABLE bench_idx SET DISTRIBUTED BY (id);
+\endif
 CREATE INDEX bench_idx_k ON bench_idx (k);
 CREATE INDEX bench_idx_w ON bench_idx (w);
 CREATE INDEX bench_idx_d ON bench_idx USING brin (d);
@@ -186,6 +200,9 @@ SELECT g AS id, g / 4 AS o4, (g::bigint * 7919 % (2000000 * :scale))::int AS s,
        'key-' || g AS tk, date '1900-01-01' + g AS dk,
        CASE WHEN g % 100 = 0 THEN 0 ELSE g END AS h, g % 1000 AS v
 FROM generate_series(1, 2000000 * :scale) AS g;
+\if :greengage
+ALTER TABLE bench_lookup SET DISTRIBUTED BY (id);
+\endif
 ALTER TABLE bench_lookup ADD PRIMARY KEY (id);
 CREATE INDEX bench_lookup_o4 ON bench_lookup (o4);
 CREATE INDEX bench_lookup_s ON bench_lookup (s);
@@ -200,16 +217,29 @@ SELECT g AS id, g * 10 AS k, ((g::bigint * 7919) % (200000 * :scale) + 1)::int *
        date '1900-01-01' + g * 10 AS kd, CASE WHEN g % 64 = 0 THEN 0 ELSE g * 10 END AS kh,
        g % 100 AS sel
 FROM generate_series(1, 200000 * :scale) AS g;
+\if :greengage
+ALTER TABLE bench_lookup_outer SET DISTRIBUTED BY (id);
+\endif
 
 -- The semi and anti joins of the indexjoin and lookupcost families: four
--- rows a key k in the index's order, pos the row's place among them, and
+-- rows a key k in the index's order, pos the row's number among them, and
 -- r a value each row takes apart of the others of its key, with no
 -- index, so that a clause on it runs over the rows a key's lookup finds.
 DROP TABLE IF EXISTS bench_four;
 CREATE TABLE bench_four AS
 SELECT g / 4 AS k, g % 4 AS pos, abs(hashint4(g)) % 1000 AS r
 FROM generate_series(0, 800000 * :scale - 1) AS g;
+\if :greengage
+ALTER TABLE bench_four SET DISTRIBUTED BY (k);
+\endif
 CREATE INDEX bench_four_k ON bench_four (k);
+-- A segment takes its rows from every segment at once, their keys
+-- interleaved, so the tables spread above keep their order only roughly
+-- there; this one, whose four rows a key the joins read together, is put
+-- back in the key's order.
+\if :greengage
+CLUSTER bench_four USING bench_four_k;
+\endif
 
 -- The scancost family's parallel query with next to nothing to read: the
 -- workers' start and finish alone.
@@ -220,11 +250,13 @@ ALTER TABLE bench_tiny SET (parallel_workers = 2);
 -- The grouping cases of the win family group by expressions: statistics
 -- on them give the planner the number of groups, which it would otherwise
 -- take from the unique column underneath.
+\if :expression_statistics
 CREATE STATISTICS bench_narrow_c1_mod10 ON (c1 % 10) FROM bench_narrow;
 CREATE STATISTICS bench_narrow_c2_mod1000 ON (c2 % 1000) FROM bench_narrow;
 -- The groupings of the anyagg family.
 CREATE STATISTICS bench_mixed_d_mod100 ON (d % 100) FROM bench_mixed;
 CREATE STATISTICS bench_mixed_a_mod50000 ON (a % 50000) FROM bench_mixed;
+\endif
 
 VACUUM (ANALYZE) bench_narrow;
 VACUUM (ANALYZE) bench_wide;
