@@ -234,6 +234,9 @@ is wanted; several wait for a measured case.
 - `gporca-index-loop-lookup`: what the change greengage-index-paths
   left, its lookup slower than the core's loop on PostgreSQL 12 where
   a batch's keys do not repeat
+- `greengage-ao-bitmap-reader`: the room the change
+  greengage-index-paths measured for a reader of a table by column fed
+  by a bitmap
 - `string-bytes-boundary`: the rule of a key's bytes, which a core
   older than 18 crossed beside the forecast
 - `source-scan-boundary`: the walk of the registry of sources, which a
@@ -3462,6 +3465,37 @@ greengage-index-paths.
 - **Capabilities:** greengage, join-hash
 - **Size:** medium.
 
+### greengage-ao-bitmap-reader
+
+A batch reader of a table append-optimized by column, fed by a bitmap.
+Left by the change greengage-index-paths.
+
+- **What:** Where the core reads a table append-optimized by column by
+  a bitmap of an index, read in batches only the rows the bitmap
+  names, as Tessera's reader reads the whole table, in place of the
+  core's bitmap scan under a `TessPack`.
+- **Why:** At one row in a thousand, Tessera's reader of the whole
+  table took 0.46 to 0.72 of the time of the core's bitmap scan under
+  a `TessPack`, in three runs of the family `index` on Greengage 7; at
+  five rows 0.88 and 1.05 of it, at 25 rows 1.23 and 1.07
+  (`docs/benchmarks/2026-12-16-greengage-index-modes`). Reading the
+  named rows alone, in batches, has room to beat both where the share
+  is small.
+- **Known:**
+  - By row, the core's bitmap scan always wins: the whole table in
+    batches took 1.73 to 1.85 of its time.
+  - Such a table names a row by its segment file and its number in it,
+    in the shape of a heap's row id (`AOTupleId`); the core reaches the
+    row's block of each column through the table's block directory
+    (`aocs_fetch_init` in `src/backend/access/aocs/aocsam.c` of the
+    fork, which calls `AppendOnlyBlockDirectory_GetEntry`).
+  - The core's bitmap scan of such a table already gives its rows to
+    Tessera's nodes through a `TessPack`; the reader would save the
+    rows' passage through a slot and the pack.
+- **Depends on:** nothing.
+- **Capabilities:** greengage, source-scan
+- **Size:** an OpenSpec change.
+
 ### greengage-index-paths
 
 Tessera's index paths on Greengage. Left by the change
@@ -5693,6 +5727,41 @@ becomes an entry, joins one, or is dropped.
   memory goes: a bitmap of 100 000 lossy pages, read again in a loop,
   holds that many times over. A defect of the fork, not of Tessera;
   suggested: free the entry in `tbm_iterate`, in a patch of the fork.
+- **An index scan in its order past the threshold on Greengage** (the
+  change greengage-index-paths, 2026-12-16). In the family `index` on
+  Greengage 7, `ix_order` reads 3 % of the rows by an index in its
+  order, to an ordered Motion and a limit's offset, at 1.077 of the
+  core's time, where the change's design allows 1.05; on PostgreSQL
+  master it runs at 0.88. On a segment the rows of a range lie on a
+  few pages in turns, written by three senders at once; the batch now
+  pins a page once while fewer than eight others come between (it ran
+  1.13 before). In a profile of the segment, the backend's count of a
+  buffer's pins still takes three times the core's samples, which the
+  profile does not explain, and the filter checks again the index's
+  condition the core's scan checked. The statistics of the order,
+  gathered over the segments together, show a correlation of 0.99 in
+  `pg_stats` and do not tell the turns
+  (`docs/benchmarks/2026-12-16-greengage-index-modes`). Suggested:
+  leave out of the filter the conditions an exact index checked, which
+  changes plans on every core; or leave such a scan to the core on
+  Greengage; or accept it.
+- **Two scans by an index alone past the threshold on Greengage** (the
+  change greengage-index-paths, 2026-12-16). In the family `index`,
+  `ios_sparse`, a count of 1 % of the rows in 0.45 ms, runs at 1.08 to
+  1.20 of the core's time with the scan's mode by an index alone; in
+  the base, with the core's scan under a `TessPack`, it ran at 1.109.
+  `ios_fifth`, a count of 20 %, keeps the base's plan, Tessera's read
+  of the whole table against the core's scan by an index alone, and
+  runs at 1.13 to 1.42 (the base 1.188; PostgreSQL master 0.71). There
+  Tessera's whole table takes 11.4 ms, the core's scan by an index
+  alone 7.0 and Tessera's own mode by an index alone, with
+  `enable_seqscan` off, 4.4: the ranking chooses the whole table, whose
+  plan above the scan costs 4,808 against the core's 5,630, though the
+  scan alone costs 9,540 against 5,304. In `ios_sparse` the nodes take
+  as long as the core's, and the filter checks again the index's
+  condition. Suggested: find why the ranking prefers the whole table
+  there, on master too; for `ios_sparse`, leave out of the filter the
+  conditions an exact index checked, as for `ix_order`.
 
 ## Decided against
 

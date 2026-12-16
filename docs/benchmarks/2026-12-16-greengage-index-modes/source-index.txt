@@ -1,0 +1,21 @@
+HEAD 10b92d5da31bf9502c3f666bb5d1ce5bf9ca8e98
+metric time
+server PostgreSQL 12.22 (Greengage Database 7.0.0-beta.0 build dev) on arm-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit compiled on Nov 19 2026 07:35:52 Bhuvnesh C.
+attach 7400
+pgoptions -c optimizer=off
+workers 0
+cases all
+repetitions default
+core_format default
+writer default
+preload tessera,tessera_nodes,tessera_kernels,tessera_parquet
+scale 1
+shared_buffers 125MB
+status:
+sha256:
+b9d3e9acdd3e86a2c7979ddcf3fdef5e79b4fba96175e1e2389f9eb4042a3661  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera.so
+7f8a8e5e39a568a778bd473c83ccc5baff16d1604e9985f8cfc87574afd1f0a4  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_nodes.so
+f0f31e6faf954cd6aca3977baba87aa7a55c2cff5e5d1c7192ce5b4836d9b396  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_kernels.so
+9934b595209c22250382b087bc2b7a09f1145224ef2d49e30638e6213ab0fff0  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/tessera_parquet.so
+c49b9d58c61bf8a98aac624bfe11c10c6342f33aded95996c7de2746e1d774cb  /Users/darthunix/git/greengage-tessera/build/lib/postgresql/libtessera_runtime.a
+379aca1e3b14342e6c55219b09bbb4612e08a6170375874c45d1ae7d522eb244  /Users/darthunix/git/greengage-tessera/build/bin/postgres

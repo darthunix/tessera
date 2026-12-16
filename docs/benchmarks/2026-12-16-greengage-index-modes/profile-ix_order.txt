@@ -1,0 +1,148 @@
+== seg0-on: sample of segment 0's backend, 8 s, ix_order in a pgbench loop
+Sort by top of stack, same collapsed (when >= 5):
+        UnpinBuffer  (in postgres)        516
+        GetPrivateRefCountEntry  (in postgres)        496
+        __sendto  (in libsystem_kernel.dylib)        302
+        __select  (in libsystem_kernel.dylib)        283
+        hash_search_with_hash_value  (in postgres)        267
+        ResourceArrayRemove  (in postgres)        240
+        poll  (in libsystem_kernel.dylib)        201
+        ReleaseAndReadBuffer  (in postgres)        176
+        SerializeTuple  (in postgres)        160
+        hash_bytes  (in postgres)        146
+        deform  (in tessera_nodes.so)        145
+        LWLockAcquire  (in postgres)        143
+        LWLockRelease  (in postgres)        129
+        _bt_checkkeys  (in postgres)        129
+        tess_unary_exec  (in tessera_nodes.so)        123
+        ExecProcNodeGPDB  (in postgres)        119
+        SendTuple  (in postgres)        113
+        heap_compute_data_size  (in postgres)        111
+        fill_val  (in postgres)        108
+        FunctionCall2Coll  (in postgres)        104
+        _platform_memset  (in libsystem_platform.dylib)        103
+        heap_hot_search_buffer  (in postgres)        99
+        _platform_memmove  (in libsystem_platform.dylib)        97
+        IndexNext  (in postgres)        93
+        CheckAndSendRecordCache  (in postgres)        85
+        ResourceOwnerRememberBuffer  (in postgres)        82
+        ExecScanFetch  (in postgres)        75
+        ExecStoreBufferHeapTuple  (in postgres)        74
+        index_getnext_slot  (in postgres)        74
+
+== seg0-off: sample of segment 0's backend, 8 s, ix_order in a pgbench loop
+Sort by top of stack, same collapsed (when >= 5):
+        __select  (in libsystem_kernel.dylib)        661
+        tts_buffer_heap_getsomeattrs  (in postgres)        358
+        __sendto  (in libsystem_kernel.dylib)        351
+        UnpinBuffer  (in postgres)        335
+        hash_search_with_hash_value  (in postgres)        334
+        SerializeTuple  (in postgres)        200
+        poll  (in libsystem_kernel.dylib)        200
+        ReleaseAndReadBuffer  (in postgres)        196
+        hash_bytes  (in postgres)        180
+        LWLockAcquire  (in postgres)        158
+        _bt_checkkeys  (in postgres)        151
+        heap_compute_data_size  (in postgres)        147
+        ExecInterpExpr  (in postgres)        146
+        ExecScan  (in postgres)        139
+        LWLockRelease  (in postgres)        133
+        ResourceArrayRemove  (in postgres)        133
+        fill_val  (in postgres)        118
+        heap_hot_search_buffer  (in postgres)        117
+        GetPrivateRefCountEntry  (in postgres)        114
+        SendTuple  (in postgres)        109
+        _platform_memmove  (in libsystem_platform.dylib)        99
+        IndexNext  (in postgres)        98
+        _platform_memset  (in libsystem_platform.dylib)        98
+        FunctionCall2Coll  (in postgres)        96
+        heap_form_minimal_tuple  (in postgres)        89
+        ExecScanFetch  (in postgres)        83
+        index_getnext_slot  (in postgres)        80
+        CheckAndSendRecordCache  (in postgres)        75
+        getTransportDirectBuffer  (in postgres)        73
+
+== seg0-on-fix: sample of segment 0's backend, 8 s, ix_order in a pgbench loop
+Sort by top of stack, same collapsed (when >= 5):
+        __sendto  (in libsystem_kernel.dylib)        362
+        GetPrivateRefCountEntry  (in postgres)        333
+        hash_search_with_hash_value  (in postgres)        307
+        UnpinBuffer  (in postgres)        301
+        __select  (in libsystem_kernel.dylib)        279
+        _bt_checkkeys  (in postgres)        225
+        poll  (in libsystem_kernel.dylib)        207
+        keep_tuple  (in tessera_nodes.so)        206
+        ReleaseAndReadBuffer  (in postgres)        181
+        SerializeTuple  (in postgres)        168
+        hash_bytes  (in postgres)        158
+        ExecProcNodeGPDB  (in postgres)        142
+        LWLockAcquire  (in postgres)        141
+        tess_unary_exec  (in tessera_nodes.so)        137
+        LWLockRelease  (in postgres)        134
+        _platform_memmove  (in libsystem_platform.dylib)        128
+        deform  (in tessera_nodes.so)        123
+        heap_hot_search_buffer  (in postgres)        116
+        FunctionCall2Coll  (in postgres)        109
+        heap_compute_data_size  (in postgres)        109
+        fill_val  (in postgres)        102
+        ExecScanFetch  (in postgres)        100
+        _platform_memset  (in libsystem_platform.dylib)        98
+        SendTuple  (in postgres)        96
+        IndexNext  (in postgres)        94
+        ResourceArrayRemove  (in postgres)        93
+        heap_form_minimal_tuple  (in postgres)        79
+        index_getnext_slot  (in postgres)        79
+        HeapTupleSatisfiesVisibility  (in postgres)        75
+
+== The pins under keep_tuple, segment 0, ix_order with Tessera, before the fix
+                +             ! : | +   ! : | + 178 keep_tuple
+                +             ! : | +   ! : | + ! 130 IncrBufferRefCount
+                +             ! : | +   ! : | + ! : 130 GetPrivateRefCountEntry
+                +             ! : | +   ! : | + ! 16 GetPrivateRefCountEntry
+                +             ! : | +   ! : | + ! 12 IncrBufferRefCount
+                +             ! : | +   ! : | + ! : 12 ResourceArrayEnlarge
+                +             ! : | +   ! : | + ! 10 DYLD-STUB$$IncrBufferRefCount
+                +             ! : | +   ! : | + ! 7 ResourceOwnerRememberBuffer
+                +             ! : | +   ! : | + ! 2 ResourceArrayEnlarge
+                +             ! : | +   ! : | + ! 1 IncrBufferRefCount
+
+== The same after the fix
+                +             ! : | + ! : | + ! 182 keep_tuple
+                +             ! : | + ! : | + ! 20 tess_heap_batch_append_slot
+                +             ! : | + ! : | + ! 16 keep_tuple
+                +             ! : | + ! : | + !   11 IncrBufferRefCount
+                +             ! : | + ! : | + !   | 11 GetPrivateRefCountEntry
+                +             ! : | + ! : | + !   2 DYLD-STUB$$IncrBufferRefCount
+                +             ! : | + ! : | + !   1 GetPrivateRefCountEntry
+                +             ! : | + ! : | + !   1 IncrBufferRefCount
+                +             ! : | + ! : | + !   | 1 ResourceArrayEnlarge
+                +             ! : | + ! : | + !   1 ResourceArrayEnlarge
+
+== The runs of pages of ix_order on segment 0 (utility mode on port 7402)
+-- ix_order's rows on one segment, in the index's order, cut into
+-- batches of 64: the pages a batch reads, and the runs of rows of one
+-- page in it, each run a pin of the batch before the fix.
+WITH r AS (
+  SELECT id, (ctid::text::point)[0]::int AS page,
+         (row_number() OVER (ORDER BY id) - 1) / 64 AS batch
+  FROM bench_idx WHERE id BETWEEN 500000 AND 560000),
+s AS (
+  SELECT batch, page,
+         page IS DISTINCT FROM lag(page) OVER (ORDER BY id) AS change,
+         page IS DISTINCT FROM
+           lag(page) OVER (PARTITION BY batch ORDER BY id) AS run
+  FROM r),
+per AS (
+  SELECT batch, count(DISTINCT page) AS pages, sum(run::int) AS runs
+  FROM s GROUP BY batch)
+SELECT (SELECT count(*) FROM s) AS rows_,
+       (SELECT count(DISTINCT page) FROM s) AS pages,
+       (SELECT sum(change::int) - 1 FROM s) AS page_changes,
+       round(avg(pages), 1) AS pages_per_batch,
+       round(avg(runs), 1) AS runs_per_batch
+FROM per;
+ rows_ | pages | page_changes | pages_per_batch | runs_per_batch 
+-------+-------+--------------+-----------------+----------------
+ 20166 |    44 |        13471 |             3.1 |           43.0
+(1 row)
+
