@@ -171,3 +171,29 @@ BEGIN
     RETURN 1000 * extract(epoch FROM clock_timestamp() - started_at) / plans;
 END
 $function$;
+
+-- A query's answer in a mode of Tessera: its rows as text, which a
+-- family compares between both modes before it times a case; sorted,
+-- but in the query's own order where it ends in ORDER BY. The query runs
+-- once as it is, never counted, but for a trailing OFFSET, which a case
+-- may set past every row: the answer then holds the rows the offset
+-- skips. It is planned anew, without parallel workers, so it checks the
+-- rows of the case and not the plan the case times.
+CREATE FUNCTION pg_temp.answer(sql text, mode text)
+RETURNS text[]
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    r record;
+    answer text[] := '{}';
+BEGIN
+    PERFORM set_config('tessera.enable', mode, false);
+    FOR r IN EXECUTE regexp_replace(sql, '\s+OFFSET\s+\d+\s*$', '', 'i') LOOP
+        answer := answer || r::text;
+    END LOOP;
+    IF sql ~* '\mORDER\s+BY\s+[a-z_.]+(\s+(ASC|DESC))?(\s+OFFSET\s+\d+)?\s*$' THEN
+        RETURN answer;
+    END IF;
+    RETURN (SELECT coalesce(array_agg(a ORDER BY a), '{}') FROM unnest(answer) AS a);
+END
+$function$;
