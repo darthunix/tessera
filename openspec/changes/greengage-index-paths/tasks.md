@@ -68,7 +68,7 @@ installcheck` on PostgreSQL master with every expected file kept.
   the core's scans under a `TessPack`, with the scenario
   "Append-optimized tables by an index" marked in `index.sql`. Checks:
   the Greengage suites.
-- [ ] 2.5 `docs/greengage.md` and `docs/limitations.md`: the index
+- [x] 2.5 `docs/greengage.md` and `docs/limitations.md`: the index
   modes on Greengage, what stays the core's. Checks:
   `.github/scripts/check-specs.sh`.
 - [ ] 2.6 The measurement after the port: TPC-H with indexes under the
