@@ -5,8 +5,9 @@
 -- loop: a key unique and in the table's order, shuffled, scattered over
 -- the pages, text, date, bigint against int, four rows a key, half of
 -- them missing under LEFT; then outer rows spread over every batch, ten
--- rows, keys repeated where the core may take Memoize, 20 000 rows where
--- the planner takes a hash join today, and a key one row in 100 holds;
+-- rows, keys repeated where the core may take Memoize, keys repeated
+-- within a batch, 20 000 rows where the planner takes a hash join
+-- today, and a key one row in 100 holds;
 -- then semi and anti joins, which the core's nested loop stops at the
 -- first match: a unique key, half of the keys past the end, and four
 -- rows a key with inner clauses that pass none, a fifth, three fifths
@@ -127,6 +128,12 @@ SELECT pg_temp.measure_pair('repeated',
     format('SELECT count(*), sum(l.v) FROM bench_lookup_outer o JOIN bench_lookup l ON l.id = o.kr WHERE o.id <= %s',
            20000 * :scale),
     :repetitions);
+-- 5000 outer rows in the order of their key, four a key, as a foreign
+-- key of a table kept in that order: each batch repeats its keys. Every
+-- 160th key, so that no range of the inner key follows from the clause.
+SELECT pg_temp.measure_pair('clustered',
+    'SELECT count(*), sum(l.v) FROM bench_four f JOIN bench_lookup l ON l.id = f.k WHERE f.k % 160 = 0',
+    :repetitions);
 -- 20 000 rows, where the planner takes a hash join today.
 SELECT pg_temp.measure_pair('pk_20k',
     format('SELECT count(*), sum(l.v) FROM bench_lookup_outer o JOIN bench_lookup l ON l.id = o.k WHERE o.id <= %s',
@@ -198,11 +205,11 @@ ORDER BY test, mode DESC;
 \o plans.txt
 SET tessera.enable = on;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE on_%s', name)
-FROM unnest(ARRAY['pk', 'pk_shuffled', 'scattered', 'text_key', 'date_key', 'cross_type', 'four', 'left_miss', 'sparse', 'few', 'repeated', 'pk_20k', 'hot_key', 'semi_pk', 'anti_miss', 'anti_none', 'semi_fifth', 'anti_fifth', 'semi_three_fifths', 'semi_shuffled', 'semi_all', 'anti_both_sides']) AS name
+FROM unnest(ARRAY['pk', 'pk_shuffled', 'scattered', 'text_key', 'date_key', 'cross_type', 'four', 'left_miss', 'sparse', 'few', 'repeated', 'clustered', 'pk_20k', 'hot_key', 'semi_pk', 'anti_miss', 'anti_none', 'semi_fifth', 'anti_fifth', 'semi_three_fifths', 'semi_shuffled', 'semi_all', 'anti_both_sides']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 SET tessera.enable = off;
 SELECT format('EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE off_%s', name)
-FROM unnest(ARRAY['pk', 'pk_shuffled', 'scattered', 'text_key', 'date_key', 'cross_type', 'four', 'left_miss', 'sparse', 'few', 'repeated', 'pk_20k', 'hot_key', 'semi_pk', 'anti_miss', 'anti_none', 'semi_fifth', 'anti_fifth', 'semi_three_fifths', 'semi_shuffled', 'semi_all', 'anti_both_sides']) AS name
+FROM unnest(ARRAY['pk', 'pk_shuffled', 'scattered', 'text_key', 'date_key', 'cross_type', 'four', 'left_miss', 'sparse', 'few', 'repeated', 'clustered', 'pk_20k', 'hot_key', 'semi_pk', 'anti_miss', 'anti_none', 'semi_fifth', 'anti_fifth', 'semi_three_fifths', 'semi_shuffled', 'semi_all', 'anti_both_sides']) AS name
 WHERE name ~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') \gexec
 \o
 DEALLOCATE ALL;

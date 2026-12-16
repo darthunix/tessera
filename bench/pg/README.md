@@ -116,13 +116,15 @@ query down, and where it can, does it speed one up.
   in the table's order, shuffled, scattered over the pages, text, date
   and bigint against int, four rows a key and a LEFT join with half the
   keys missing; outer rows spread over every batch, ten rows, 1000 keys
-  repeated over 20 000 rows (Memoize), 20 000 rows where the planner
-  takes a hash join, and a key one row in 100 holds; semi and anti joins
-  by a unique key, with half the keys missing, and over `bench_four`
-  (four rows a key, a column `r` each row takes apart of its key's
-  others, no index on it) with clauses on `r` that pass none, a fifth,
-  three fifths and all of a key's rows, the keys in order and shuffled,
-  and a clause over both sides.
+  repeated over 20 000 rows (Memoize), 5000 rows of `bench_four` in the
+  order of their key, every 160th key four times, which repeat within a
+  batch as a foreign key of a table kept in that order, 20 000 rows
+  where the planner takes a hash join, and a key one row in 100 holds;
+  semi and anti joins by a unique key, with half the keys missing, and
+  over `bench_four` (four rows a key, a column `r` each row takes apart
+  of its key's others, no index on it) with clauses on `r` that pass
+  none, a fifth, three fifths and all of a key's rows, the keys in order
+  and shuffled, and a clause over both sides.
 - **index** (`index.sql`): reads through the indexes of `bench_idx` (2 M
   rows per multiplier, `k` scattered over the pages, `w` of 97 values,
   a btree of `id` and a BRIN index of the day `d`, both in the order of the
