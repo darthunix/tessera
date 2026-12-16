@@ -383,15 +383,18 @@ without a sort; its rows are the tuples the index's conditions select,
 the filter's the core path's, at nine tenths of its cost.
 
 The node runs the index scan as its child, one `ExecProcNode` a row: the
-core keeps the index's keys, runtime keys and parameters, arrays, rechecks
-of a lossy index and its direction. Each row the scan returns goes into
-the batch as the tuple where it lies (`tess_heap_batch_append_slot`), its
-page pinned by the batch once for a run of rows of it, up to the batch's
-size or the bound of a limit above; the node saves the slot's rows their
-copies, deforms only the columns asked for and lets the filter above run
-in batches. A rescan passes a changed parameter to the child and rescans
-it: a btree scan that reached its end starts again by itself, one a limit
-stopped in the middle does not.
+core keeps the index's keys, runtime keys and parameters, arrays,
+rechecks of a lossy index and its direction. Each row the scan returns
+goes into the batch as the tuple where it lies
+(`tess_heap_batch_append_slot`), up to the batch's size or the bound of
+a limit above. The batch pins the row's page unless one of its last
+eight pins holds it: the rows of a few pages may come in runs that take
+turns, and each pin saved is a pin and a release less in the backend's
+bookkeeping of pins. The node saves the slot's rows their copies,
+deforms only the columns asked for and lets the filter above run in
+batches. A rescan passes a changed parameter to the child and rescans
+it: a btree scan that reached its end starts again by itself, one a
+limit stopped in the middle does not.
 
 The work that dominates, a descent into the index and a visibility check
 a row, is the core's in both modes, so the gain is smaller than a

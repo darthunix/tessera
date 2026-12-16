@@ -657,7 +657,10 @@ tess_heap_batch_create(const TessHeapBatchConfig *config)
 	return heap;
 }
 
-/* Pin a page for the batch, once per page: rows of a page come together. */
+/*
+ * Pin a page for the batch unless its last pin holds it: a scan of pages
+ * gives each page once a batch.
+ */
 static inline void
 pin_page(TessHeapBatch *heap, Buffer buffer)
 {
@@ -668,7 +671,40 @@ pin_page(TessHeapBatch *heap, Buffer buffer)
 	}
 }
 
-/* Keep a row: the tuple header, and a pin on its page once per page. */
+/*
+ * A row's page, pinned for the batch unless one of its last eight pins
+ * holds it. The rows of a page come in runs, and the runs of a few pages
+ * may take turns, as an index's order reads a table filled by several
+ * writers at once, or a Greengage segment's rows: a pin for each run is a
+ * pin and a release more, each through the backend's count of the
+ * buffer's pins and its resource owner's list. Eight cover a few pages
+ * that take turns and keep the look short. Out of line, as it runs once
+ * a change of page, not once a row.
+ */
+#define PIN_LOOKBACK 8
+
+static pg_noinline void
+pin_row_page_slow(TessHeapBatch *heap, Buffer buffer)
+{
+	int			first = Max(heap->npins - PIN_LOOKBACK, 0);
+
+	for (int i = heap->npins - 2; i >= first; i--)
+	{
+		if (heap->pins[i] == buffer)
+			return;
+	}
+	IncrBufferRefCount(buffer);
+	heap->pins[heap->npins++] = buffer;
+}
+
+static inline void
+pin_row_page(TessHeapBatch *heap, Buffer buffer)
+{
+	if (heap->npins == 0 || heap->pins[heap->npins - 1] != buffer)
+		pin_row_page_slow(heap, buffer);
+}
+
+/* Keep a row: the tuple header, and a pin on its page (pin_row_page). */
 static void
 keep_tuple(TessHeapBatch *heap, const HeapTupleData *tuple, Buffer buffer)
 {
@@ -681,7 +717,7 @@ keep_tuple(TessHeapBatch *heap, const HeapTupleData *tuple, Buffer buffer)
 	if (BufferIsValid(buffer))
 	{
 		heap->tuples[row] = *tuple;
-		pin_page(heap, buffer);
+		pin_row_page(heap, buffer);
 	}
 	else
 	{
