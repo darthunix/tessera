@@ -215,14 +215,15 @@ static void heap_scan_initialize_worker(CustomScanState *css, shm_toc *toc,
 static void heap_scan_shutdown(CustomScanState *css);
 
 /*
- * The bitmap, index and index-only modes follow the core's scans of
- * PostgreSQL 18 and later: a bitmap iterated inside the table AM, index
- * scans begun with their instrumentation (PostgreSQL 18). On an older
- * core the node reads whole tables only, a page at a time, and leaves
- * those scans to the core; there, as on 18, a scan begins with no flags
- * (SCAN_FLAGS).
+ * The bitmap and lookup modes follow the core's scans of PostgreSQL 18
+ * and later: a bitmap iterated inside the table AM, a lookup's index scan
+ * begun with its instrumentation. On an older core the node leaves those
+ * scans to the core. The index and index-only modes run on every core,
+ * their scans begun without instrumentation before 18; there, as on 18,
+ * a scan begins with no flags (SCAN_FLAGS).
  */
-#define HEAP_INDEX_MODES (TESS_PG_MAJOR >= 18)
+#define HEAP_BITMAP_MODE (TESS_PG_MAJOR >= 18)
+#define HEAP_LOOKUP_MODE (TESS_PG_MAJOR >= 18)
 
 static const CustomPathMethods heap_scan_path_methods = {
 	.CustomName = "TessHeapScan",
@@ -401,7 +402,7 @@ tess_bitmap_only_brin(Path *bitmapqual)
 Path *
 tess_heap_bitmap_path(PlannerInfo *root, BitmapHeapPath *bitmap, PathTarget *target)
 {
-#if !HEAP_INDEX_MODES
+#if !HEAP_BITMAP_MODE
 	return NULL;
 #else
 	TessPathConfig config = TESS_STRUCT_INITIALIZER(TessPathConfig);
@@ -502,15 +503,12 @@ tess_index_correlation(PlannerInfo *root, IndexOptInfo *index)
 Path *
 tess_heap_index_path(PlannerInfo *root, IndexPath *index, PathTarget *target)
 {
-#if !HEAP_INDEX_MODES
-	return NULL;
-#else
 	TessPathConfig config = TESS_STRUCT_INITIALIZER(TessPathConfig);
 	RelOptInfo *rel = index->path.parent;
 	Path		template = index->path;
 	CustomPath *scan;
-
-	double		rows = index->indexselectivity * rel->tuples;
+	/* A segment's rows on the family, as the core's paths count them. */
+	double		rows = index->indexselectivity * rel->tuples / tess_rel_segments(rel);
 
 	if (root->limit_tuples >= 0)
 		rows = Min(rows, root->limit_tuples);
@@ -538,10 +536,10 @@ tess_heap_index_path(PlannerInfo *root, IndexPath *index, PathTarget *target)
 	 * does the node over it; its callbacks keep only the shared counters.
 	 */
 	scan->path.rows = clamp_row_est(index->indexselectivity * rel->tuples /
+									tess_rel_segments(rel) /
 									(index->path.parallel_workers > 0 ?
 									 tess_parallel_divisor(&index->path) : 1.0));
 	return &scan->path;
-#endif
 }
 
 /*
@@ -714,7 +712,7 @@ heap_scan_begin(CustomScanState *css, EState *estate, int eflags)
 		ScanKeyEntryInitialize(&state->lookup_key, SK_SEARCHARRAY | SK_ISNULL, 1,
 							   BTEqualStrategyNumber, lthird_oid(lookup),
 							   lfourth_oid(lookup), lsecond_oid(lookup), (Datum) 0);
-#if !HEAP_INDEX_MODES
+#if !HEAP_LOOKUP_MODE
 		elog(ERROR, "TessHeapScan looks up no index on this core");
 #else
 		if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
@@ -858,7 +856,7 @@ tess_heap_pages_begin(TessHeapPages *loop, TableScanDesc scan)
 	loop->pagemode = (scan->rs_flags & SO_ALLOW_PAGEMODE) != 0;
 }
 
-#if HEAP_INDEX_MODES
+#if HEAP_BITMAP_MODE
 /*
  * A parallel bitmap: whether this participant builds it, as the core's
  * BitmapShouldInitializeSharedState: the first to come does, the others
@@ -919,7 +917,7 @@ build_bitmap(HeapScanState *state)
 static void
 begin_bitmap_scan(HeapScanState *state)
 {
-#if !HEAP_INDEX_MODES
+#if !HEAP_BITMAP_MODE
 	elog(ERROR, "TessHeapScan reads no bitmap on this core");
 #else
 	EState	   *estate = state->css.ss.ps.state;
@@ -953,7 +951,7 @@ end_scan(HeapScanState *state)
 	ExecClearTuple(state->loop.landing);
 	if (state->loop.scan != NULL)
 	{
-#if HEAP_INDEX_MODES
+#if HEAP_BITMAP_MODE
 		if (state->bitmap_plan != NULL &&
 			!tbm_exhausted(&state->loop.scan->st.rs_tbmiterator))
 			tbm_end_iterate(&state->loop.scan->st.rs_tbmiterator);
@@ -985,7 +983,7 @@ end_scan(HeapScanState *state)
 static bool
 next_page(HeapScanState *state)
 {
-#if HEAP_INDEX_MODES
+#if HEAP_BITMAP_MODE
 	if (state->bitmap_plan != NULL)
 	{
 		HeapScanDesc hscan = (HeapScanDesc) state->loop.scan;
@@ -1131,13 +1129,13 @@ give_out(HeapScanState *state, TessBatch *batch)
 	return batch;
 }
 
-/* The index-only mode's next row, where the core has the mode (HEAP_INDEX_MODES). */
-#if HEAP_INDEX_MODES
+/* The index-only mode's next row. */
 #if PG_VERSION_NUM < 200000
 /*
- * PostgreSQL 19 and 18 have no table_index_getnext_slot: the next entry's
- * row is IndexOnlyNext's of 19 (nodeIndexonlyscan.c; 18's is the same
- * loop), from the index's tuple, with the table's page read only where
+ * PostgreSQL 19 and older have no table_index_getnext_slot: the next
+ * entry's row is IndexOnlyNext's of 19 (nodeIndexonlyscan.c; 18's is the
+ * same loop, and Greengage's PostgreSQL 12 has it too for a heap table),
+ * from the index's tuple, with the table's page read only where
  * the visibility map does not show it all visible, and StoreIndexTuple's
  * copy of name columns.
  * The page's predicate lock is taken before the caller's recheck, as
@@ -1211,7 +1209,6 @@ index_only_next(IndexOnlyScanState *ios, IndexScanDesc scan, ScanDirection direc
 	return table_index_getnext_slot(scan, direction, slot);
 }
 #endif
-#endif
 
 /*
  * Index-only mode: up to limit rows of the core's index-only scan, which
@@ -1226,10 +1223,6 @@ index_only_next(IndexOnlyScanState *ios, IndexScanDesc scan, ScanDirection direc
 static TessBatch *
 index_only_batch(HeapScanState *state, int limit)
 {
-#if !HEAP_INDEX_MODES
-	elog(ERROR, "TessHeapScan reads no index on this core");
-	return NULL;
-#else
 	IndexOnlyScanState *ios = state->ios_plan;
 	EState	   *estate = state->css.ss.ps.state;
 	TupleTableSlot *slot = ios->ss.ss_ScanTupleSlot;
@@ -1254,10 +1247,15 @@ index_only_batch(HeapScanState *state, int limit)
 							   estate->es_snapshot, ios->ioss_Instrument,
 							   ios->ioss_NumScanKeys, ios->ioss_NumOrderByKeys,
 							   ScanRelIsReadOnly(&ios->ss) ? SO_HINT_REL_READ_ONLY : SO_NONE);
-#else
+#elif TESS_PG_MAJOR >= 18
 		/* PostgreSQL 18 keeps the scan's counters in the node and takes no flags. */
 		scan = index_beginscan(ios->ss.ss_currentRelation, ios->ioss_RelationDesc,
 							   estate->es_snapshot, &ios->ioss_Instrument,
+							   ios->ioss_NumScanKeys, ios->ioss_NumOrderByKeys);
+#else
+		/* Before PostgreSQL 18 a scan keeps no counters of its own. */
+		scan = index_beginscan(ios->ss.ss_currentRelation, ios->ioss_RelationDesc,
+							   estate->es_snapshot,
 							   ios->ioss_NumScanKeys, ios->ioss_NumOrderByKeys);
 #endif
 		ios->ioss_ScanDesc = scan;
@@ -1305,7 +1303,6 @@ index_only_batch(HeapScanState *state, int limit)
 	state->ios_batch.rows = state->built->rows;
 	state->ios_batch.table_oid = state->built->table_oid;
 	return &state->ios_batch;
-#endif
 }
 
 /* The next batch of the relation's rows, or NULL at the end. */
@@ -1337,7 +1334,7 @@ next_batch(HeapScanState *state)
 		 * The rows of the keys given, in the index's order, each the tuple
 		 * where it lies; none before a call. A btree never asks to recheck.
 		 */
-#if HEAP_INDEX_MODES
+#if HEAP_LOOKUP_MODE
 		while (limit > 0)
 		{
 			if (!state->lookup_armed ||
@@ -1839,7 +1836,7 @@ tess_heap_lookup_scan(PlanState *inner)
 uint64
 tess_heap_lookup_searches(PlanState *scan)
 {
-#if HEAP_INDEX_MODES
+#if HEAP_LOOKUP_MODE
 	return ((HeapScanState *) scan)->lookup_instrument.nsearches;
 #else
 	(void) scan;

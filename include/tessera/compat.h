@@ -346,6 +346,15 @@ MemoryContextAllocAligned(MemoryContext context, Size size, Size alignto, int fl
 /* No right anti join (PostgreSQL 16): no join has this kind. */
 #define JOIN_RIGHT_ANTI ((JoinType) -1)
 
+/*
+ * A scan's direction and an index's order combined (PostgreSQL 16).
+ * Before 16 an index scan without an order has NoMovementScanDirection,
+ * which keeps the scan's direction, as the core's index scans read it
+ * then; 16's product of the two would stop such a scan.
+ */
+#define ScanDirectionCombine(a, b) \
+	(ScanDirectionIsBackward(b) ? (ScanDirection) -(a) : (a))
+
 /* Grow an allocation and zero the new tail (PostgreSQL 16). */
 static inline void *
 repalloc0(void *pointer, Size oldsize, Size size)

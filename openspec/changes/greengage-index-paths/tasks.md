@@ -42,7 +42,7 @@ installcheck` on PostgreSQL master with every expected file kept.
   the clauses the index's predicate does not imply, as the core's
   index-only scan, in this commit. Checks: the PostgreSQL suites, on
   PostgreSQL 19 and 18 in CI.
-- [ ] 2.2 The index and index-only modes of `TessHeapScan` on cores
+- [x] 2.2 The index and index-only modes of `TessHeapScan` on cores
   before 18: the planner offers them on every core, a path's rows
   divided on the family as the core divides a distributed table's;
   the scans begin without instrumentation below 18;
