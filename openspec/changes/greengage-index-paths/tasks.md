@@ -19,7 +19,7 @@ installcheck` on PostgreSQL master with every expected file kept.
   tpch check --attach 7400 --schema indexed --storage heap`, without
   and with `--gporca on,off`; both families on the demo cluster and on
   a temporary PostgreSQL master cluster.
-- [ ] 1.2 The base of the measurement plan on the demo cluster, before
+- [x] 1.2 The base of the measurement plan on the demo cluster, before
   any code of the change: the census of index nodes in TPC-H's plans
   with indexes under both planners, the times of Tessera on and off,
   and the families `index` and `indexjoin`, kept in `docs/benchmarks/`
