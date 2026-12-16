@@ -60,9 +60,12 @@ not. For each family the tool runs base, candidate, base, candidate
 (`--rounds 2`, the default). Before each run it installs that side's
 release build: the first time it builds it from a snapshot of the revision
 (a few minutes, the Rust kernels included), later only `make install`.
-The builds stay in `target/bench-runs/ab-builds/`, one per source and
-COPT, so that the next run of the same revisions, with other families or
-cases, builds nothing; delete the directory to take the room back.
+The builds stay in `target/bench-runs/ab-builds/`, one per source,
+COPT and `PG_SYSROOT`, so that the next run of the same revisions, with
+other families or cases, builds nothing; delete the directory to take
+the room back. `PG_SYSROOT` of the environment goes to both builds'
+`make`, for a build of PostgreSQL on macOS whose recorded SDK an update
+of Xcode removed.
 `--cases` and `--repetitions` pass `CASES` and `REPETITIONS` to `run.sh`,
 `--workers` its workers. A family of 10 to 25 cases takes 10 to 50 seconds
 a run at the default 31 repetitions. `--deadline SECONDS` bounds the

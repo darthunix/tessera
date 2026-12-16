@@ -147,11 +147,10 @@ pub fn run(repo: &Path, options: &Options) -> Result<u8> {
         .tempdir_in(&runs)?
         .keep();
     println!("Artifacts: {}", root.display());
-    let variables: Vec<String> = options
-        .copt
-        .iter()
-        .map(|copt| format!("COPT={copt}"))
-        .collect();
+    let variables = make_variables(
+        options.copt.as_deref(),
+        std::env::var("PG_SYSROOT").ok().as_deref(),
+    );
     let builds = runs.join("ab-builds");
     let base = cached(
         Snapshot::capture(repo, &options.base, root.join("base"))?,
@@ -212,11 +211,23 @@ pub fn run(repo: &Path, options: &Options) -> Result<u8> {
     Ok(u8::from(report.flagged))
 }
 
+/// The variables of both sides' make, on its command line: COPT, and
+/// PG_SYSROOT where the environment names one, since the SDK a build of
+/// PostgreSQL recorded in its Makefile.global may be gone after an update
+/// of Xcode, and a variable of that file overrides one of the environment.
+fn make_variables(copt: Option<&str>, sysroot: Option<&str>) -> Vec<String> {
+    let copt = copt.map(|copt| format!("COPT={copt}"));
+    let sysroot = sysroot
+        .filter(|sysroot| !sysroot.is_empty())
+        .map(|sysroot| format!("PG_SYSROOT={sysroot}"));
+    copt.into_iter().chain(sysroot).collect()
+}
+
 /// A snapshot's build, kept between runs under `builds`, by its sources'
 /// hash and its make variables: a later run of the same sources with the
-/// same COPT takes the directory already built, and make only installs.
-/// The variables are part of the key, since make does not rebuild objects
-/// for flags that changed.
+/// same COPT and PG_SYSROOT takes the directory already built, and make
+/// only installs. The variables are part of the key, since make does not
+/// rebuild objects for flags that changed.
 fn cached(snapshot: Snapshot, builds: &Path, variables: &[String]) -> Result<Snapshot> {
     let flags = digest(variables.join("\n").as_bytes());
     let key = format!(
@@ -577,6 +588,17 @@ mod tests {
             ),
         )?;
         Ok((repo, run.with_extension("sh.calls")))
+    }
+
+    #[test]
+    fn make_gets_copt_and_the_environments_sysroot() {
+        assert!(make_variables(None, None).is_empty());
+        assert!(make_variables(None, Some("")).is_empty());
+        assert_eq!(
+            make_variables(Some("-O3"), Some("/sdk")),
+            ["COPT=-O3", "PG_SYSROOT=/sdk"]
+        );
+        assert_eq!(make_variables(None, Some("/sdk")), ["PG_SYSROOT=/sdk"]);
     }
 
     #[test]
