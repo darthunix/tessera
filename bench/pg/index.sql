@@ -59,6 +59,9 @@ BEGIN
     IF test_name !~ coalesce(nullif(current_setting('bench.cases', true), ''), '.') THEN
         RETURN;
     END IF;
+    IF pg_temp.answer(sql, 'on') IS DISTINCT FROM pg_temp.answer(sql, 'off') THEN
+        RAISE EXCEPTION 'the case % answers differently with Tessera on and off', test_name;
+    END IF;
     PERFORM pg_temp.measure(test_name, 'on', 'on_' || test_name, repetitions);
     PERFORM pg_temp.measure(test_name, 'off', 'off_' || test_name, repetitions);
 END

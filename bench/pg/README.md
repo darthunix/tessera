@@ -459,8 +459,10 @@ query down, and where it can, does it speed one up.
 
 ## Rules
 
-Wall time is the metric unless counts are asked for (below). To make time
-trustworthy, every case is
+Wall time is the metric unless counts are asked for (below). The
+families `index` and `indexjoin` first run each case once in each mode,
+without a trailing `OFFSET`, and stop if the modes return other rows.
+To make time trustworthy, every case is
 executed five times as a warm-up and then 31 times, each timed with
 `clock_timestamp()` around `EXECUTE`; the report gives the minimum, the
 median and the 10th and 90th percentiles, and the on/off ratio of the
