@@ -7,7 +7,7 @@ installcheck` on PostgreSQL master with every expected file kept.
 
 ## 1. The base
 
-- [ ] 1.1 The tools measure index plans on a running Greengage cluster:
+- [x] 1.1 The tools measure index plans on a running Greengage cluster:
   `cargo tpch --attach` with `--schema indexed`, heap and
   append-optimized tables, and `bench/pg/run.sh` measuring its
   families `index` and `indexjoin` on a running cluster of the family,

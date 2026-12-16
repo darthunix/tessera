@@ -136,7 +136,14 @@ query down, and where it can, does it speed one up.
   bitmaps of the day: a week, a month and five months aggregated, 20 days
   skipped by an offset. With Tessera the rows come in batches and a filter
   rechecks every clause, dates too. At 30 and 50 % the full scan is the
-  faster, which the planner's choice shows. A ratio below one is the win.
+  faster, which the planner's choice shows. On Greengage, groupings of
+  `bench_idx` append-optimized by column and by row, whose `k` keeps 1,
+  5 and 25 rows in a thousand, under PostgreSQL's planner: as it
+  chooses (`aoc_1`, `aor_1`), read by the core's bitmap scan
+  (`aoc_bm_`, `aor_bm_`) and, with scans by an index off, read whole
+  (`aoc_scan_`, `aor_scan_`): where the whole table in batches beats the
+  bitmap at a share the planner reads by a bitmap, a reader of the table
+  fed by a bitmap has room to win. A ratio below one is the win.
 - **scancost** (`scancost.sql`): not a comparison but the calibration of
   the planner's model of the node's scans: the full scan with a filter
   over six tables of 30 to 140 rows a page, the index-only scan, the
@@ -544,8 +551,9 @@ METRIC=instructions bench/pg/run.sh measure tax
 ```
 
 `CASES`, a regular expression of case names, times only the cases it
-matches (the plans are still written for every case), and `REPETITIONS`
-the runs of each case in each mode, 31 by default: a development A/B times
+matches (most families write the plans of those alone), and
+`REPETITIONS` the runs of each case in each mode, 31 by default: a
+development A/B times
 the cases a change touches, fewer times, so that a run takes minutes at
 most. `PGOPTIONS` passes on to the family's session, so that
 `PGOPTIONS='-c statement_timeout=30s'` bounds every statement of a run,
@@ -584,10 +592,12 @@ started before Tessera was installed; `restart` and `stop` refuse, and
 into the server's build and restarts it, and sets the server's memory
 itself. The data set's setup leaves out the statistics on expressions on
 a server before PostgreSQL 14, and on Greengage spreads the tables of
-the index families by their key. On Greengage both modes plan with
-GPORCA unless `PGOPTIONS` sets `optimizer = off`, and Greengage's
-`enable_nestloop = off` leaves PostgreSQL's planner no index nested loop
-unless it is set on.
+the index families by their key, which keeps their rows' order only
+roughly but for `bench_four`'s, put back in its key's order, and adds
+the append-optimized tables of the family `index`. On Greengage both
+modes plan with GPORCA unless `PGOPTIONS` sets `optimizer = off`, and
+Greengage's `enable_nestloop = off` leaves PostgreSQL's planner no index
+nested loop unless it is set on.
 
 ```sh
 export PG_CONFIG=<greengage>/bin/pg_config

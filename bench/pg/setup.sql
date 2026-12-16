@@ -4,7 +4,7 @@
 \set scale 1
 \endif
 -- What the server offers: statistics on expressions from PostgreSQL 14,
--- and Greengage's spread of a table over its segments.
+-- and append-optimized tables on Greengage.
 SELECT current_setting('server_version_num')::int >= 140000 AS expression_statistics,
        to_regclass('pg_catalog.gp_segment_configuration') IS NOT NULL AS greengage \gset
 -- Greengage's server may make its tables append-optimized by default;
@@ -185,6 +185,20 @@ CREATE INDEX bench_idx_k ON bench_idx (k);
 CREATE INDEX bench_idx_w ON bench_idx (w);
 CREATE INDEX bench_idx_d ON bench_idx USING brin (d);
 CREATE INDEX bench_idx_id ON bench_idx (id);
+-- On Greengage, bench_idx append-optimized by column and by row, with
+-- its index of k.
+\if :greengage
+DROP TABLE IF EXISTS bench_idx_aoc;
+CREATE TABLE bench_idx_aoc WITH (appendoptimized = true, orientation = column) AS
+SELECT * FROM bench_idx DISTRIBUTED BY (id);
+CREATE INDEX bench_idx_aoc_k ON bench_idx_aoc (k);
+DROP TABLE IF EXISTS bench_idx_aor;
+CREATE TABLE bench_idx_aor WITH (appendoptimized = true, orientation = row) AS
+SELECT * FROM bench_idx DISTRIBUTED BY (id);
+CREATE INDEX bench_idx_aor_k ON bench_idx_aor (k);
+VACUUM (ANALYZE) bench_idx_aoc;
+VACUUM (ANALYZE) bench_idx_aor;
+\endif
 
 -- The indexjoin family: a table looked up through its indexes from a
 -- smaller one. id is unique and in the table's order, o4 holds four rows
