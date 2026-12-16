@@ -58,7 +58,9 @@ index's among them.
   off and on, with `tessera.enable` on and off
 - **THEN** the plans show the core's scans under a `TessPack`, and the
   rows are the same
-- **Verified by:** pending
+- **Verified by:**
+  `test/greengage/sql/index.sql::spec: greengage/Append-optimized
+  tables by an index`
 
 ### Requirement: Index lookups of a join on the segments
 A `TessHashJoin` of an inner, left, semi or anti join SHALL look its

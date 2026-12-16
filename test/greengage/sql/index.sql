@@ -7,9 +7,10 @@
 -- too; bitmaps combined by AND and OR, and one too large to keep each
 -- row, its pages counted on a segment; rows updated after the last
 -- VACUUM; fewer rows than the gate on a segment, a table with a dropped
--- column and Greengage's bitmap index, left to the core. Each query
--- runs with Tessera on and off: the rows are the same, and the plan
--- shows TessHeapScan over the core's scan.
+-- column, Greengage's bitmap index and append-optimized tables, left to
+-- the core. Each query runs with Tessera on and off: the rows are the
+-- same, and the plan shows TessHeapScan over the core's scan, or the
+-- core's scan under the pack node.
 -- spec: greengage/Heap tables by an index and by a bitmap
 SET optimizer = off;
 -- Statistics of every row, so that no plan depends on ANALYZE's sample.
@@ -271,6 +272,58 @@ RESET enable_bitmapscan;
 RESET enable_indexscan;
 RESET enable_seqscan;
 
+-- spec: greengage/Append-optimized tables by an index
+-- Tables append-optimized by row and by column, with rows deleted after
+-- the last VACUUM, read by a bitmap and by an index alone: the core's
+-- scans, under the pack node, with both planners. Under PostgreSQL's
+-- planner the rows are compared one by one, a group for each row.
+CREATE TABLE index_aor (id int, k int, w int, t text)
+	WITH (appendoptimized = true, orientation = row) DISTRIBUTED BY (id);
+CREATE TABLE index_aoc (id int, k int, w int, t text)
+	WITH (appendoptimized = true, orientation = column) DISTRIBUTED BY (id);
+INSERT INTO index_aor
+SELECT g, (g::bigint * 7919 % 300000)::int, g % 50, 'a' || g
+FROM generate_series(1, 300000) g;
+INSERT INTO index_aoc SELECT * FROM index_aor;
+CREATE INDEX index_aor_k ON index_aor (k);
+CREATE INDEX index_aoc_k ON index_aoc (k);
+VACUUM ANALYZE index_aor;
+VACUUM ANALYZE index_aoc;
+DELETE FROM index_aor WHERE id % 11 = 0;
+DELETE FROM index_aoc WHERE id % 11 = 0;
+ANALYZE index_aor;
+ANALYZE index_aoc;
+SELECT line FROM tess_plan($$SELECT id, sum(k), sum(w) FROM index_aor WHERE k < 9000 GROUP BY id$$) ORDER BY n;
+SELECT tess_same_rows($$SELECT id, sum(k), sum(w) FROM index_aor WHERE k < 9000 GROUP BY id$$);
+SELECT line FROM tess_plan($$SELECT id, sum(k), sum(w) FROM index_aoc WHERE k < 9000 GROUP BY id$$) ORDER BY n;
+SELECT tess_same_rows($$SELECT id, sum(k), sum(w) FROM index_aoc WHERE k < 9000 GROUP BY id$$);
+SET enable_bitmapscan = off;
+SELECT line FROM tess_plan($$SELECT k, count(*) FROM index_aor WHERE k < 9000 GROUP BY k$$) ORDER BY n;
+SELECT tess_same_rows($$SELECT k, count(*) FROM index_aor WHERE k < 9000 GROUP BY k$$);
+SELECT line FROM tess_plan($$SELECT k, count(*) FROM index_aoc WHERE k < 9000 GROUP BY k$$) ORDER BY n;
+SELECT tess_same_rows($$SELECT k, count(*) FROM index_aoc WHERE k < 9000 GROUP BY k$$);
+RESET enable_bitmapscan;
+-- GPORCA plans them so too, and Tessera puts its nodes above.
+SET optimizer = on;
+SET tessera.enable = on;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(k), sum(w) FROM index_aor WHERE k < 9000;
+SELECT count(*), sum(k), sum(w) FROM index_aor WHERE k < 9000;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(k), sum(w) FROM index_aoc WHERE k < 9000;
+SELECT count(*), sum(k), sum(w) FROM index_aoc WHERE k < 9000;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(k) FROM index_aor WHERE k < 9000;
+SELECT count(*), sum(k) FROM index_aor WHERE k < 9000;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(k) FROM index_aoc WHERE k < 9000;
+SELECT count(*), sum(k) FROM index_aoc WHERE k < 9000;
+SET tessera.enable = off;
+SELECT count(*), sum(k), sum(w) FROM index_aor WHERE k < 9000;
+SELECT count(*), sum(k), sum(w) FROM index_aoc WHERE k < 9000;
+SELECT count(*), sum(k) FROM index_aor WHERE k < 9000;
+SELECT count(*), sum(k) FROM index_aoc WHERE k < 9000;
+RESET tessera.enable;
+SET optimizer = off;
+
+DROP TABLE index_aor;
+DROP TABLE index_aoc;
 DROP TABLE index_b;
 DROP TABLE index_o;
 DROP TABLE index_i;

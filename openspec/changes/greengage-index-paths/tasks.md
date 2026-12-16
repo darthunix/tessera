@@ -63,7 +63,7 @@ installcheck` on PostgreSQL master with every expected file kept.
   and "Greengage's bitmap index". Checks: as 2.2;
   `.github/scripts/sanitizer-sites.sh` with its list of sites for the
   new code.
-- [ ] 2.4 Append-optimized tables by row and by column, with deleted
+- [x] 2.4 Append-optimized tables by row and by column, with deleted
   rows, read by a bitmap and by an index alone under both planners:
   the core's scans under a `TessPack`, with the scenario
   "Append-optimized tables by an index" marked in `index.sql`. Checks:
