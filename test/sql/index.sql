@@ -261,6 +261,19 @@ EXPLAIN (COSTS OFF) SELECT count(*), sum(x) FROM index_i WHERE k < 5000 AND w < 
 SELECT index_same($$SELECT count(*), sum(x) FROM index_i WHERE k < 5000 AND w < 25$$);
 RESET tessera.index_min_correlation;
 DROP TABLE index_i;
+
+-- A table with a dropped column: the core's index scan cannot give the
+-- tuple as the page holds it, and the index mode is left to the core.
+CREATE TABLE index_d (id int, gone int, v int, t text);
+INSERT INTO index_d SELECT g, g, g % 100, 't' || g FROM generate_series(1, 20000) AS g;
+CREATE INDEX index_d_id ON index_d (id);
+ALTER TABLE index_d DROP COLUMN gone;
+VACUUM ANALYZE index_d;
+SET enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(v), max(t) FROM index_d WHERE id < 5000;
+SELECT index_same($$SELECT count(*), sum(v), max(t) FROM index_d WHERE id < 5000$$);
+RESET enable_bitmapscan;
+DROP TABLE index_d;
 -- Rows an index gives in other forms: a GiST index's as heap tuples, a
 -- btree's over name as C strings, which the scan copies back to the type's
 -- 64 bytes, each in memory of its row.

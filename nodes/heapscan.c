@@ -514,8 +514,14 @@ tess_heap_index_path(PlannerInfo *root, IndexPath *index, PathTarget *target)
 
 	if (root->limit_tuples >= 0)
 		rows = Min(rows, root->limit_tuples);
+	/*
+	 * The index mode takes the table's tuple as the page holds it, through
+	 * the core's scan given the relation's columns (build_physical_tlist),
+	 * which a relation with a dropped or missing column does not have.
+	 */
 	if ((index->path.pathtype != T_IndexScan && index->path.pathtype != T_IndexOnlyScan) ||
 		index->indexorderbys != NIL || !plain_heap_relation(root, rel, target) ||
+		(index->path.pathtype == T_IndexScan && build_physical_tlist(root, rel) == NIL) ||
 		rows < tess_index_min_rows ||
 		(index->path.pathtype == T_IndexScan && tess_index_min_correlation > 0 &&
 		 tess_index_correlation(root, index->indexinfo) < tess_index_min_correlation))
