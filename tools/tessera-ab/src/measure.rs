@@ -251,10 +251,12 @@ fn cached(snapshot: Snapshot, builds: &Path, variables: &[String]) -> Result<Sna
 fn run_sh(repo: &Path, pg: &Pg, options: &Options) -> Command {
     let mut command = Command::new(repo.join("bench/pg/run.sh"));
     command.current_dir(repo).env("PG_CONFIG", &pg.pg_config);
+    // ATTACH would point run.sh at another server than the one it builds.
     for (name, value) in [
         ("CASES", options.cases.clone()),
         ("REPETITIONS", options.repetitions.map(|n| n.to_string())),
         ("METRIC", options.metric().map(str::to_owned)),
+        ("ATTACH", None),
     ] {
         match value {
             Some(value) => command.env(name, value),
@@ -651,12 +653,18 @@ mod tests {
                 .collect())
         };
         // Unset whatever the tool's environment holds.
-        let none = [("CASES", None), ("METRIC", None), ("REPETITIONS", None)]
-            .map(|(name, value): (&str, Option<String>)| (name.to_owned(), value));
+        let none = [
+            ("ATTACH", None),
+            ("CASES", None),
+            ("METRIC", None),
+            ("REPETITIONS", None),
+        ]
+        .map(|(name, value): (&str, Option<String>)| (name.to_owned(), value));
         assert_eq!(envs(&[])?, none);
         assert_eq!(
             envs(&["--counters", "--cases", "^a$", "--repetitions", "5"])?,
             [
+                ("ATTACH".to_owned(), None),
                 ("CASES".to_owned(), Some("^a$".to_owned())),
                 ("METRIC".to_owned(), Some("instructions".to_owned())),
                 ("REPETITIONS".to_owned(), Some("5".to_owned())),
@@ -666,6 +674,7 @@ mod tests {
         assert_eq!(
             envs(&["--counters", "--cycles"])?,
             [
+                ("ATTACH".to_owned(), None),
                 ("CASES".to_owned(), None),
                 ("METRIC".to_owned(), Some("cycles".to_owned())),
                 ("REPETITIONS".to_owned(), None),
@@ -694,6 +703,7 @@ mod tests {
                 .arg("restart")
                 .env("PG_CONFIG", bin.join("pg_config"))
                 .env("METRIC", metric)
+                .env_remove("ATTACH")
                 .status()
         };
         assert!(
@@ -748,6 +758,7 @@ mod tests {
         )?;
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let status = Command::new(repo.join("bench/pg/run.sh"))
+            .env_remove("ATTACH")
             .arg("restart")
             .env("PG_CONFIG", bin.join("pg_config"))
             .env("PGCTLTIMEOUT", "600")
