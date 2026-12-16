@@ -1561,6 +1561,22 @@ tess_filter_build(const TessFilterPlan *plan, List *child_plans,
 		!IsA(child.plan, CustomScan))
 		elog(ERROR, "TessFilter expected a batch child");
 	/*
+	 * A child that reads no column, its clauses and targets none, as
+	 * random() < 0 under a limit that gives the filter its targets: the
+	 * filter is built with none, as the planner builds a scan before its
+	 * projection, then given them, which it computes over an empty row.
+	 */
+	if (child.plan->targetlist == NIL && plan->targets != NIL)
+	{
+		TessFilterPlan bare = *plan;
+		Plan	   *filter;
+
+		bare.targets = NIL;
+		filter = tess_filter_build(&bare, child_plans, path);
+		filter->targetlist = plan->targets;
+		return filter;
+	}
+	/*
 	 * The clauses arrive in evaluation order and keep it: each runs in
 	 * batches if the compiler takes it, else by rows, and the plan data
 	 * records which in turn.
@@ -1697,20 +1713,6 @@ tess_scan_rewrite(SeqScan *scan, List *rtable)
 	}
 	if (own)
 		return source;
-	/*
-	 * Targets that read no column, as random(): the filter is built with
-	 * none, as the planner builds a scan before its projection, then
-	 * given them, as the planner's projection gives them.
-	 */
-	if (read == NIL)
-	{
-		List	   *targets = filter.targets;
-
-		filter.targets = NIL;
-		source = tess_filter_build(&filter, list_make1(source), NULL);
-		source->targetlist = targets;
-		return source;
-	}
 	return tess_filter_build(&filter, list_make1(source), NULL);
 }
 #endif

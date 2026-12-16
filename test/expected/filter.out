@@ -348,6 +348,31 @@ SELECT a FROM filter_t WHERE a > 100 LIMIT 3;
  103
 (3 rows)
 
+-- A filter that reads no column, under the limit that gives it its
+-- targets, which it computes over rows of no column.
+EXPLAIN (COSTS OFF) SELECT 1 AS one, now() IS NOT NULL AS known FROM filter_t WHERE random() < 2 LIMIT 3;
+                     QUERY PLAN                     
+----------------------------------------------------
+ Custom Scan (TessLimit)
+   ->  Custom Scan (TessFilter) on filter_t
+         Filter: (random() < '2'::double precision)
+         ->  Custom Scan (TessHeapScan) on filter_t
+(4 rows)
+
+SELECT 1 AS one, now() IS NOT NULL AS known FROM filter_t WHERE random() < 2 LIMIT 3;
+ one | known 
+-----+-------
+   1 | t
+   1 | t
+   1 | t
+(3 rows)
+
+SELECT count(*) FROM (SELECT 1 FROM filter_t WHERE random() < 0 LIMIT 3) AS s;
+ count 
+-------
+     0
+(1 row)
+
 -- Each clause runs in batches if the compiler takes it, else row-wise,
 -- in the planner's order, over the rows the clauses before it kept.
 EXPLAIN (COSTS OFF) SELECT a FROM filter_t WHERE a > 100 AND upper(c) = 'R150';

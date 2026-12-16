@@ -107,6 +107,11 @@ FROM filter_t AS o WHERE o.a > 197 ORDER BY o.a;
 -- A batch parent above: the limit node stops the input early.
 EXPLAIN (COSTS OFF) SELECT a FROM filter_t WHERE a > 100 LIMIT 3;
 SELECT a FROM filter_t WHERE a > 100 LIMIT 3;
+-- A filter that reads no column, under the limit that gives it its
+-- targets, which it computes over rows of no column.
+EXPLAIN (COSTS OFF) SELECT 1 AS one, now() IS NOT NULL AS known FROM filter_t WHERE random() < 2 LIMIT 3;
+SELECT 1 AS one, now() IS NOT NULL AS known FROM filter_t WHERE random() < 2 LIMIT 3;
+SELECT count(*) FROM (SELECT 1 FROM filter_t WHERE random() < 0 LIMIT 3) AS s;
 
 -- Each clause runs in batches if the compiler takes it, else row-wise,
 -- in the planner's order, over the rows the clauses before it kept.
