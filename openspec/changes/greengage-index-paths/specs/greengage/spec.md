@@ -32,10 +32,12 @@ index's among them.
 #### Scenario: Heap tables by an index under GPORCA
 - **WHEN** groupings read a heap table by an index, by an index alone
   with a filter on a column the index carries and the query does not
-  return, and by a bitmap, with `optimizer` on, with `tessera.enable`
-  on and off
+  return, and by a bitmap, and a grouping reads a join GPORCA plans as
+  an index nested loop, with `optimizer` on, with `tessera.enable` on
+  and off
 - **THEN** GPORCA's scans under the groupings are `TessHeapScan` in
-  their modes, and the rows are the same
+  their modes, the `Nested Loop` and its inner `Index Scan` are the
+  core's, and the rows are the same
 - **Verified by:** pending
 
 #### Scenario: Greengage's bitmap index
@@ -54,11 +56,11 @@ index's among them.
   rows are the same
 - **Verified by:** pending
 
-### Requirement: Index lookups of a join on the segments A
-`TessHashJoin` of an inner, left, semi or anti join SHALL look its outer
-keys up in a btree index of its inner table on the segments only where
-the core places the join as it places its own index nested loop: the
-inner table read where its rows lie, as the core's path of it gives
+### Requirement: Index lookups of a join on the segments
+A `TessHashJoin` of an inner, left, semi or anti join SHALL look its
+outer keys up in a btree index of its inner table on the segments only
+where the core places the join as it places its own index nested loop:
+the inner table read where its rows lie, as the core's path of it gives
 them, and the outer rows brought to it by the core's Motions, moved by
 the join key, sent to every segment or left where they are. Where the
 core places no such loop, the join SHALL build its hash table from its
@@ -114,54 +116,13 @@ the same conditions. The rows SHALL be the core's.
   segment, and the rows are those with `tessera.enable` off
 - **Verified by:** pending
 
-### Requirement: Index nested loops in GPORCA's plans
-GPORCA's **index nested loop** joins each outer row by a scan of the
-inner table's index for the row's key, on the segment where the inner
-rows lie: it never moves its inner side. Such a `Nested Loop`, inner or
-left, whose inner side is an `Index Scan` of a heap table by a btree
-index whose first column equals a column of the outer side, SHALL be a
-`TessHashJoin` that looks the outer keys up in that index, where no
-node above reads the loop's rows in their order and the join takes the
-key and the columns. The index's other
-conditions and the scan's filter SHALL decide, with the loop's join
-conditions, which pairs match; the loop's other conditions SHALL apply
-to the rows the join returns, a left join's rows without a pair among
-them. GPORCA's Motions SHALL stay as they are. A loop whose rows a node
-above reads in order, whose key is an expression of the outer columns
-or of a form the join does not take, whose inner side is anything but
-such an `Index Scan`, or whose key's most frequent value holds more
-rows than one lookup may hold, or has no statistics, SHALL stay the
-core's.
-
-#### Scenario: An index nested loop
-- **WHEN** inner and left joins that GPORCA plans as index nested loops
-  under a grouping read a heap table distributed by the join key, a
-  replicated one and, for the inner join, one distributed by another
-  key, with keys repeated among the outer rows, keys of text, a second
-  index column compared with an outer column the query does not
-  return, and a left join filtered by `IS NULL` of an inner column,
-  with `optimizer` on, with `tessera.enable` on and off
-- **THEN** each plan shows a `TessHashJoin` with the lookup of the
-  index in place of the `Nested Loop`, under the same Motions, and the
-  rows are the same
-- **Verified by:** pending
-
-#### Scenario: Index nested loops the core keeps
-- **WHEN** GPORCA plans index nested loops whose rows an `ORDER BY` of
-  the outer key under a `LIMIT` reads in order, by an expression of an
-  outer column, over a partitioned inner table and over an
-  append-optimized one, with `optimizer` on, with `tessera.enable` on
-  and off
-- **THEN** the `Nested Loop` is the core's, and the rows are the same
-- **Verified by:** pending
-
-### Requirement: Dynamic index and foreign scans under GPORCA Under a
-node of Tessera, GPORCA's dynamic index, index-only, bitmap and foreign
-scans SHALL stay the core's, read through a `TessPack`. Where GPORCA
-puts an `Append` over several dynamic scans of one table, as for a table
-with foreign partitions, the `Append` SHALL be a `TessAppend`, Tessera's
-node that reads the branches of an `Append` in batches, over them, each
-pruned by the selector they share.
+### Requirement: Dynamic index and foreign scans under GPORCA
+Under a node of Tessera, GPORCA's dynamic index, index-only, bitmap and
+foreign scans SHALL stay the core's, read through a `TessPack`. Where
+GPORCA puts an `Append` over several dynamic scans of one table, as for
+a table with foreign partitions, the `Append` SHALL be a `TessAppend`,
+Tessera's node that reads the branches of an `Append` in batches, over
+them, each pruned by the selector they share.
 
 #### Scenario: Dynamic scans by an index
 - **WHEN** a join reads a partitioned table by a dynamic index scan, a

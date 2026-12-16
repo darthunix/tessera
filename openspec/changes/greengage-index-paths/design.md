@@ -35,11 +35,7 @@ See proposal.md, "Why", for the cases that show the gap.
   then never moves it; the core moves the outer rows by the join key,
   sends them to every segment, leaves them where they are, or declines
   the join. It never sends the outer rows of a left, semi or anti join
-  to every segment. GPORCA does the same: a Motion over a side that
-  reads the outer row's values is forbidden (`CEnfdDistribution`), and
-  its index nested loop takes the outer side redistributed to the
-  inner's distribution, broadcast for an inner join, or on one segment
-  (`CPhysicalInnerIndexNLJoin`, `CPhysicalLeftOuterIndexNLJoin`).
+  to every segment.
 - **The join's lookup on the family today.** `find_lookup` returns
   false under `TESS_MPP`. The lookup scan's path is built from an empty
   template, so on the family it would carry no distribution.
@@ -70,18 +66,21 @@ See proposal.md, "Why", for the cases that show the gap.
   `TessHeapScan` or a `TessDynamicScan` only in place of a sequential
   scan; any other scan under a node of Tessera, the index scans among
   them, goes under a `TessPack`. A `Nested Loop` stays the core's, its
-  children walked. The rewrite knows which nodes may be read in order
-  (`READ_ORDERED`): every node but the inputs of Tessera's nodes and
-  the nodes under a Motion that does not merge.
-- **Lookups on PostgreSQL 12 may not pay.** The lookup's prices were
-  fitted on PostgreSQL 17 and later, where a batch's keys on one leaf
-  share a btree descent: a descent costs 4.70 and a key 0.40, against
-  the core's nested loop at 1.45 a key, 2.94 a descent and 0.177 a
-  row, and a lookup is offered only within 0.8 of the loop. With a
-  descent for every distinct key, as PostgreSQL 12 makes them, the
-  lookup costs more than the loop for each key and is never offered.
-  Whether a lookup is faster than the core's loop on PostgreSQL 12 at
-  all is not known; a probe decides it before the lookups are built.
+  children walked.
+- **Lookups on PostgreSQL 12 pay against a hash join, not a loop.**
+  The lookup's prices were fitted on PostgreSQL 17 and later, where a
+  batch's keys on one leaf share a btree descent: a descent costs 4.70
+  and a key 0.40, against the core's nested loop at 1.45 a key, 2.94 a
+  descent and 0.177 a row, and a lookup is offered only within 0.8 of
+  the loop. PostgreSQL 12 descends once for every distinct key. The
+  probe (`docs/benchmarks/2026-12-16-greengage-lookup-probe`) found the
+  lookup slower than the core's loop by 3 to 32 % in 14 of 17 cases of
+  distinct keys, and faster by 16 % where a batch holds each key four
+  times. Greengage turns the PostgreSQL planner's nested loops off by
+  default, and there the lookup took 1.8 to 6.1 ms where a hash join
+  that reads the whole inner table took 25 to 90: the lookups go on
+  under that planner, where a cost chooses between the three joins.
+  GPORCA's index nested loops are left out: no cost decides there.
 - **The contract.** The rule "No Motion of Tessera's own" forbids
   Tessera to build a Motion or to set a locus, and its check fails a
   call of the core's functions that place Motions
@@ -117,6 +116,11 @@ See proposal.md, "Why", for the cases that show the gap.
   segments would reach the coordinator's `EXPLAIN ANALYZE` anyway.
 - Other cores before 18: `compat.h` accepts PostgreSQL 12 only with
   Greengage, and no release from 13 to 17.
+- GPORCA's index nested loop as a lookup. The probe found the lookup
+  slower than the core's loop on PostgreSQL 12 where a batch's keys do
+  not repeat, and in TPC-H GPORCA's 13 loops over an index scan join
+  1 to 25 outer rows a segment, each key once; no cost decides under
+  GPORCA to keep the loop where it wins. Left to the roadmap.
 
 ## Decisions
 
@@ -255,14 +259,12 @@ See proposal.md, "Why", for the cases that show the gap.
 
 ### The lookup's worth and cost before PostgreSQL 17
 
-- **First a probe.** Before any code of the lookups is kept, a branch
-  that is never merged compiles the lookup mode below 18, offers it on
+- **First a probe.** Before any code of the lookups was kept, a branch
+  that is never merged compiled the lookup mode below 18, offered it on
   the family for replicated inner tables alone, where no placement is
-  needed, and forces it as the family `lookupcost` forces it. The
-  family `indexjoin` then times those lookups against the core's
-  nested loop on the demo cluster. Where no lookup is faster than the
-  loop, the lookups on the family stop there, and the maintainer
-  decides; the rest of the change does not depend on them.
+  needed, and forced it as the family `lookupcost` forces it. The
+  family `indexjoin` then timed those lookups against the core's
+  nested loop on the demo cluster; Context gives what it found.
 - **Was:** the model counts the btree's descents for a batch's keys as
   PostgreSQL 17 and later make them: keys in the index's order share a
   descent where they lie on the same leaf.
@@ -314,60 +316,6 @@ See proposal.md, "Why", for the cases that show the gap.
   that is not the input of a node of Tessera stays the core's, as a
   sequential one does.
 
-### GPORCA's index nested loop
-
-- **Was:** the `Nested Loop` is the core's; its inner `Index Scan` runs
-  once for each outer row, reading the outer row's values through the
-  loop's parameters.
-- **Will be:** a `Nested Loop`, inner or left, whose inner side is an
-  `Index Scan` of a heap table by a btree index, with an equality of
-  the index's first column to a parameter the loop sets from a column
-  of the outer side, becomes a `TessHashJoin` in lookup mode, where the
-  walk does not read the loop in order:
-  - its outer child is the loop's outer side, taken as any batch input
-    of the rewrite;
-  - its inner child is a `TessHeapScan` in lookup mode of the same
-    table and index, the equality's operator and types its scan key,
-    its targets every column of the table the join's conditions or
-    targets read;
-  - the key and the columns are those the join takes on the PostgreSQL
-    planner's path, a key the join hashes among them; the equality
-    itself stays among the conditions that decide a match where the
-    join keeps a hash of the key, as for a key of text, whose hashes
-    two values may share;
-  - the index's other conditions, read from the scan's original form
-    of them over the table's columns, the scan's filter and the loop's
-    join conditions decide which pairs match, each parameter of this
-    loop replaced by the outer column the loop sets it from; the
-    loop's other conditions filter the rows the join returns, a left
-    join's rows without a pair among them, as the rewrite of a hash
-    join keeps the two apart; any other parameter stays a parameter,
-    and a condition the rewrite cannot move keeps the core's loop;
-  - the key's rows are bounded as on the PostgreSQL planner's path:
-    the rows of the most frequent value of the index's first column,
-    from the table's statistics, for a batch of outer rows, within a
-    quarter of the memory Greengage's planner sizes a hash join with,
-    as on the path; without statistics the loop stays the core's. The
-    lookup reads every row of a key before the other conditions run,
-    and its table never spills, so the estimate of the scan's rows
-    after its conditions is not the bound.
-- **Why it is correct:** GPORCA never moves an index nested loop's
-  inner side, so the lookup reads on each segment the same part of the
-  index the loop reads there, and GPORCA's Motions stay as they are.
-- **The order:** GPORCA lets a nested loop give its outer side's order
-  to the nodes above, and `TessHashJoin` returns a batch's pairs in
-  rounds, a left join's rows without a pair after the others. The
-  rewrite therefore takes a loop only where no node above reads it in
-  order.
-- **What stays the core's:** a loop read in order; a key that is an
-  expression of the outer columns, or of a type or a width the join
-  does not take; an inner side that is a dynamic
-  index scan, a bitmap, an index-only scan, a scan of an
-  append-optimized table, or anything over the scan, as a `Result`; a
-  key whose rows do not fit or have no statistics.
-- **No cost decides,** as for every other node under GPORCA: the rule
-  takes the form, and the measurement below checks the rule.
-
 ### The dynamic scans by an index and the foreign ones
 
 - **Was:** task 4.5 of the change `greengage-gporca`.
@@ -390,9 +338,9 @@ names the deviation under "Architecture", and an entry of the roadmap
 records it, as for the earlier crossings of a core older than 18. The
 forecast's last sentence, "a lookup whose rows are elsewhere stays the
 core's", becomes "the join without a lookup" at the close. The rewrite
-of GPORCA's index scans and nested loops lies inside the forecast
-"GPORCA's plans". The placement keeps the rule: Tessera calls the
-core's constructor of a nested loop, which places the Motions.
+of GPORCA's index scans lies inside the forecast "GPORCA's plans".
+The placement keeps the rule: Tessera calls the core's constructor of
+a nested loop, which places the Motions.
 
 ## Measurement plan
 
@@ -412,8 +360,9 @@ core's constructor of a nested loop, which places the Motions.
 - **The probe of lookups** (above): `indexjoin`'s samples with the
   lookup forced against the core's nested loop, on replicated inner
   tables.
-- **After the port of the modes:** the same runs. Threshold: no query
-  of TPC-H runs slower with Tessera than without by more than 5 %
+- **After the port of the modes:** the same runs under PostgreSQL's
+  planner. Threshold: no query of TPC-H runs slower with Tessera than
+  without by more than 5 %
   beyond the spread of its pairs, and no case of the family `index`
   by more than 5 % beyond the spread its report gives. A case past it
   gets a profile, then a rule that leaves its form to the core, or the
@@ -423,10 +372,17 @@ core's constructor of a nested loop, which places the Motions.
   between its lookup, its join without one and the core's nested loop,
   against Tessera off, with the threshold above, every plan of a lookup
   shown in its report.
-- **After GPORCA's index nested loops:** TPC-H's indexed schema under
-  GPORCA, Tessera on against GPORCA alone; the threshold of the change
-  `greengage-gporca`: no query slower by more than 5 % beyond the
-  spread of its pairs, else a rule that leaves the form to the core.
+- **After GPORCA's index scans:** TPC-H's indexed schema under GPORCA,
+  heap tables and by column, each query's ratio of Tessera on over
+  GPORCA alone against the same ratio in the base's run of the same
+  tables, where Tessera already ran with GPORCA: the base, not GPORCA
+  alone, is what this change must not make slower, and GPORCA alone,
+  timed in both runs, shows how far the machine drifted between them.
+  Threshold: a query fails when its ratio is more than 1.05 times the
+  base's and the low end of its interval is above the high end of the
+  base's, each from its run's own report. A query past it runs again;
+  one whose plan is the base's is reported as drift, any other gets a
+  rule that leaves its form to the core.
 - **Append-optimized tables:** cases of the family `index`: a grouping
   over a table append-optimized by column and one by row, with a
   condition that keeps one, five and twenty-five rows in a thousand,
@@ -459,10 +415,6 @@ core's constructor of a nested loop, which places the Motions.
   segment's, and a wrong scale would move the gates and the costs. →
   The suites show each mode chosen where the core's scan was, and the
   costs are compared in the plans.
-- [GPORCA's parameters] A parameter of the loop may be read in the
-  inner side beyond the index's equality. → Every one of this loop's is
-  replaced by its outer column in the join's conditions; a form the
-  rewrite cannot move keeps the core's loop.
 - [Two changes open on one spec] `greengage-gporca` is still open and
   replaces the requirement that refuses GPORCA and Tessera together.
   This change adds requirements under GPORCA that need that
