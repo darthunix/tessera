@@ -1,24 +1,35 @@
-# Correctness on every push: the Rust workspace on x86_64 Linux (AVX2 where
-# a kernel has it, the scalar kernels elsewhere) and on arm64 macOS (the
-# NEON kernels), each required to run its vector set, and the PostgreSQL modules
-# with every regression suite against the revisions in postgres.env, with the
-# release kernels library and, on Linux, also with the debug one, whose
-# overflow checks and debug assertions the suites then exercise. The
-# modules on Greengage 7, at the commit in greengage.env, run its own
-# suites on a demo cluster in the image of Greengage's CI.
+# Correctness of every pull request and every push of the default branch,
+# and of any branch by hand (workflow_dispatch): the Rust workspace on
+# x86_64 Linux (AVX2 where a kernel has it, the scalar kernels elsewhere)
+# and on arm64 macOS (the NEON kernels), each required to run its vector
+# set, and the PostgreSQL modules with every regression suite against the
+# revisions in postgres.env, with the release kernels library and, on
+# Linux, also with the debug one, whose overflow checks and debug
+# assertions the suites then exercise. The modules on Greengage 7, at
+# the commit in greengage.env, run its own suites on a demo cluster in
+# the image of Greengage's CI.
 # The loom model of the hash table runs as a job of its own, and so does
 # the check of openspec/ against the repository. A change of documents
 # alone runs that check alone, beside the job that finds it is one.
 # Performance is measured locally (crates/tessera-capi/benches, bench/pg).
 name: CI
 
+# A push of another branch runs nothing: its pull request runs CI, and
+# a run of both doubled the jobs of macOS, whose runners GitHub gives a
+# few at a time, so that jobs waited and were cancelled. A branch without
+# a pull request, or whose pull request conflicts with its base, which
+# GitHub then does not run, runs CI by hand:
+# gh workflow run ci.yml --ref <branch>.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
-# A new push cancels the run of the one before it, but on the default
-# branch, whose runs each have a group of their own: there a run checks
-# only what its push changed, so each push's run must finish.
+# A new run of a pull request, or of a branch by hand, cancels its run
+# before, but on the default branch, whose runs each have a group of
+# their own: there a run checks only what its push changed, so each
+# push's run must finish.
 concurrency:
   group: ci-${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.run_id || github.ref }}
   cancel-in-progress: true
@@ -27,8 +38,8 @@ jobs:
   # Whether a push or a pull request changes anything but documents
   # (code-changed.sh): a pull request by what its merge, which CI tests,
   # changes over its base; a push of the default branch by what it changes
-  # over the tip it moved from; a push of any other branch by what it
-  # changes from where it left the default one. Every job but the check of
+  # over the tip it moved from; a run by hand of any other branch by what
+  # it changes from where it left the default one. Every job but the check of
   # the specs needs it, the list of the sanitizers' sites through the
   # sanitizers, and skips a change of documents alone: those jobs build
   # and test code that has not changed, Miri and the sanitizers for most

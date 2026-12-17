@@ -441,10 +441,10 @@ thread runs, not which kind it ran on.
 
 **Each cell where it can be.**
 
-- perf on AArch64: GitHub's Arm runner, at every push. The tests run
-  first at the image's `kernel.perf_event_paranoid`, 4, and must fail
-  with `ErrorKind::Permission`; then the job lowers it to 2 and runs
-  them with `PMU_REQUIRE=hardware`.
+- perf on AArch64: GitHub's Arm runner, in every run of CI. The tests
+  run first at the image's `kernel.perf_event_paranoid`, 4, and must
+  fail with `ErrorKind::Permission`; then the job lowers it to 2 and
+  runs them with `PMU_REQUIRE=hardware`.
 - perf on x86-64: GitHub's x86-64 runner. Where it has no PMU, `open`
   must fail with `ErrorKind::NoCounters` and the software group runs
   with `PMU_REQUIRE=software`. Where it has one, the job runs the tests
