@@ -266,9 +266,13 @@ core. The runs with Tessera off set only `tessera.enable`.
   the planner makes an outer join inner when a condition above rejects
   its NULLs. An outer join keeps the rows of its preserved side that
   fail its conditions, and joins its nullable side to no table before
-  the tables it is joined to. A SELECT the planner proved empty keeps
-  no join and tests no condition. A condition inside EXISTS gets no
-  such probe.
+  the tables it is joined to. The plan of a SELECT with no outer join
+  may have anti joins too. The planner makes one of an outer join whose
+  nullable side a condition above tests for NULL, so without an outer
+  join each is one of a NOT EXISTS, which removes rows of its outer
+  side only, before or after the other joins. A SELECT the planner
+  proved empty keeps no join and tests no condition. A condition inside
+  EXISTS gets no such probe.
 - **The probes.** The probes of one table run first. One that times out
   or fails otherwise tells nothing, and the next one runs; an internal
   error or a crash ends them, a finding of its own. If any of them

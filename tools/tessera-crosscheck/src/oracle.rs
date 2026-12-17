@@ -61,7 +61,7 @@ use postgres::error::SqlState;
 use tessera_parquet::testing::{self, Column, Options, Values};
 use tessera_pgtool::Cluster;
 
-use crate::ast::{Query, quote};
+use crate::ast::{JoinKind, Query, quote};
 use crate::schema::WORDS_ROWS;
 
 /// How the table of strings is written in its query's SQL, and its twin.
@@ -146,15 +146,24 @@ fn near_limit(a: &(Outcome, Duration), b: &(Outcome, Duration)) -> (Outcome, Out
 /// Whether a plan in EXPLAIN's JSON has `joins` joins or more, and inner
 /// and semi joins alone: no outer join, and no anti join, which the
 /// planner also makes of an outer join whose nullable side a condition
-/// above tests for NULL. A semi join of an EXISTS adds to the count.
-fn joins_inner(plan: &str, joins: usize) -> bool {
+/// above tests for NULL, unless `anti` says the query has no outer join,
+/// so that each anti join is one of a NOT EXISTS: that removes rows of
+/// its outer side only, after or before the joins of the query. A semi
+/// or anti join of an EXISTS adds to the count.
+fn joins_inner(plan: &str, joins: usize, anti: bool) -> bool {
     const KEY: &str = "\"Join Type\": \"";
     let mut kinds = plan
         .match_indices(KEY)
         .map(|(at, _)| &plan[at + KEY.len()..]);
     let inner = |kind: &&str| {
+        let anti_kinds: &[&str] = if anti {
+            &["Anti\"", "Right Anti\""]
+        } else {
+            &[]
+        };
         ["Inner\"", "Semi\"", "Right Semi\""]
             .iter()
+            .chain(anti_kinds)
             .any(|inner| kind.starts_with(inner))
     };
     plan.matches(KEY).count() >= joins && kinds.all(|kind| inner(&kind))
@@ -663,10 +672,11 @@ impl<'c> Oracle<'c> {
     }
 
     /// Whether the core's plan of `query`, one SELECT of `joins` joins,
-    /// has every one of them, and inner and semi joins alone: the planner
-    /// made its outer joins inner where a condition above rejects their
-    /// NULLs, and may then join any of its tables first. A plan short of a
-    /// join is one the planner proved empty, and tests no condition.
+    /// has every one of them, and inner and semi joins alone, or anti joins
+    /// of NOT EXISTS beside them: the planner made its outer joins inner
+    /// where a condition above rejects their NULLs, and may then join any
+    /// of its tables first. A plan short of a join is one the planner
+    /// proved empty, and tests no condition.
     fn inner_joins_only(&mut self, query: &Query, joins: usize) -> Result<bool> {
         self.reconnect()?;
         self.client.batch_execute(&format!(
@@ -677,7 +687,12 @@ impl<'c> Oracle<'c> {
         else {
             return Ok(false);
         };
-        Ok(joins_inner(&plan, joins))
+        let anti = query
+            .select
+            .joins
+            .iter()
+            .all(|join| join.kind == JoinKind::Inner);
+        Ok(joins_inner(&plan, joins, anti))
     }
 
     /// What ran of the plan of `query` with Tessera on: with `analyze`, the
@@ -780,19 +795,30 @@ mod tests {
         Outcome::Rows(Some(text.into()))
     }
 
+    /// The finding of seed 20261209 over the Parquet twin: the core's anti
+    /// join of a NOT EXISTS removed the rows of t0 whose t0.a + t1.id
+    /// overflows before it joined t1, Tessera's join of t0 and t1 tested
+    /// the sum first. A query without outer joins takes its anti joins as
+    /// those of NOT EXISTS, and gets its joint probes.
     #[test]
-    fn a_joint_probe_stands_for_inner_and_semi_joins_alone() {
-        assert!(joins_inner(r#"[{"Plan": {"Node Type": "Seq Scan"}}]"#, 0));
+    fn a_joint_probe_stands_for_inner_and_semi_joins_and_anti_joins_of_not_exists() {
+        assert!(joins_inner(
+            r#"[{"Plan": {"Node Type": "Seq Scan"}}]"#,
+            0,
+            false
+        ));
         let inner = r#"{"Join Type": "Inner", "Plans": [{"Join Type": "Semi"}, {"Join Type": "Right Semi"}]}"#;
-        assert!(joins_inner(inner, 2));
+        assert!(joins_inner(inner, 2, false));
         for outer in ["Left", "Right", "Full", "Anti", "Right Anti"] {
             let plan =
                 format!(r#"{{"Join Type": "Inner", "Plans": [{{"Join Type": "{outer}"}}]}}"#);
-            assert!(!joins_inner(&plan, 1), "{plan}");
+            assert!(!joins_inner(&plan, 1, false), "{plan}");
+            let anti = outer.contains("Anti");
+            assert_eq!(joins_inner(&plan, 1, true), anti, "{plan}");
         }
         // A SELECT the planner proved empty keeps none of its joins.
         let empty = r#"[{"Plan": {"Node Type": "Result", "One-Time Filter": "false"}}]"#;
-        assert!(!joins_inner(empty, 2));
+        assert!(!joins_inner(empty, 2, true));
     }
 
     fn error(code: &str) -> Outcome {
