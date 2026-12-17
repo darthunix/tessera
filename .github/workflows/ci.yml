@@ -924,13 +924,16 @@ jobs:
   # isolation off, for proptest's files of failures. Miri runs a program
   # on one core, whatever threads it has, so nextest runs the longest
   # tests side by side, each in a process of its own; it takes no example
-  # of the documentation, which cargo test runs after it.
+  # of the documentation, which cargo test runs after it. This job and
+  # the two of tessera-capi below have an hour and a half: their tests
+  # took 16 to 59 minutes, as fast as the runner GitHub gave them, and
+  # an hour cut the slow ones off.
   miri:
     name: Miri (ubuntu-24.04)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       PROPTEST_CASES: "16"
@@ -967,13 +970,13 @@ jobs:
   # on its stack. Left out: the tests of the benchmarks' machinery
   # (benchmark.rs) and two cases that ignore Miri for their length. The
   # tests run side by side, as relhash's above: one by one they went past
-  # the job's hour on a slow runner.
+  # an hour on a slow runner.
   miri-capi:
     name: Miri, tessera-capi (ubuntu-24.04)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       PROPTEST_CASES: "16"
@@ -1003,7 +1006,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-09-11
       PROPTEST_CASES: "16"
