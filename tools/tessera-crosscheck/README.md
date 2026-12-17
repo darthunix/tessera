@@ -298,8 +298,9 @@ core. The runs with Tessera off set only `tessera.enable`.
   core raises on neither. An internal error, in the union too. A timeout
   with Tessera only (5 s), the limit of the query alone; a query whose
   limit fires while its rows go out has timed out. Rows the other mode
-  returned after half the limit count as timed out too: both modes ran
-  near it, and which ends first is the machine's. A lost connection,
+  returned, or a data exception it raised, after half the limit count
+  as timed out too: both modes ran near it, and which ends first is the
+  machine's. A lost connection,
   which means the backend crashed, in the union too.
 - **Not judged.** A timeout without Tessera only. The core is the
   oracle, and it gave no answer to compare with, so the query is
