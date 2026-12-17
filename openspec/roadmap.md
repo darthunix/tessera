@@ -5023,16 +5023,6 @@ becomes an entry, joins one, or is dropped.
   taken off, so `regexp_start` takes 0.854 of the base's cycles where
   the other forms take 0.33 to 0.56. Suggested: a profile of that
   search before any change.
-- **`index_join` failed once in CI on an estimate**
-  (`regexp-replace-forms`). In CI of pull request 217, the job
-  "PostgreSQL MASTER (ubuntu-24.04, debug kernels)", run 47480252872,
-  `index_join` failed once: the planner's "Lookup Estimate" of `EXPLAIN
-  (VERBOSE)` without `ANALYZE` gave `batches=12 keys=563` in place of
-  `batches=21 keys=1000` serially, and `batches=10` in place of 9 for
-  each participant. The rerun passed, and the change touched no node or
-  planner code. An estimate that varies between runs; cause not found.
-  Suggested: find what the estimate reads that can change between runs,
-  as statistics an autovacuum may take, and pin it in the suite.
 - **A replacement that names no group compiled without its groups**
   (`regexp-replace-forms`). The core compiles the pattern of
   `regexp_replace` without its groups where the replacement names none,
