@@ -252,16 +252,23 @@ core. The runs with Tessera off set only `tessera.enable`.
   WHERE condition or of a join, as soon as its join order has joined
   them, and a hash join computes each side of its key over the join of
   that side's tables alone; the two modes' orders differ by their costs.
-  So a probe evaluates each such condition, and each side of an equality
-  between two sets of tables, over every row of the join of its tables
-  by the query's other conditions over them, the constant ones too. It
-  does so only for a SELECT whose plan in the core keeps all its joins,
-  as inner and semi joins alone: the planner makes an outer join inner
-  when a condition above rejects its NULLs. An outer join keeps the rows
-  of its preserved side that fail its conditions, and joins its nullable
-  side to no table before the tables it is joined to. A SELECT the
-  planner proved empty keeps no join and tests no condition. A
-  condition inside EXISTS gets no such probe.
+  An output over several tables is computed early too: a sort below a
+  later join, as under a gather merge, computes the outputs it sorts by
+  over the join of their tables. So a probe evaluates each such
+  condition, each side of an equality between two sets of tables, and
+  each part of an output or a grouping key over several tables, over
+  every row of the join of its tables by the query's other conditions
+  over them, the constant ones too. A part of an output gets one only
+  when those conditions join all its tables: a plan joins two tables by
+  a condition between them, and a product of tables that none joins
+  holds pairs no plan computes. It does so only for a SELECT whose
+  plan in the core keeps all its joins, as inner and semi joins alone:
+  the planner makes an outer join inner when a condition above rejects
+  its NULLs. An outer join keeps the rows of its preserved side that
+  fail its conditions, and joins its nullable side to no table before
+  the tables it is joined to. A SELECT the planner proved empty keeps
+  no join and tests no condition. A condition inside EXISTS gets no
+  such probe.
 - **The probes.** The probes of one table run first. One that times out
   or fails otherwise tells nothing, and the next one runs; an internal
   error or a crash ends them, a finding of its own. If any of them

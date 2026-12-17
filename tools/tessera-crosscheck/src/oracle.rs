@@ -24,8 +24,9 @@
 //! on the relaxed query (no LIMIT, no DISTINCT, joins that read every
 //! row), on a probe of one table (every row of it, through each largest
 //! part of the query's expressions that reads it alone), or on a probe of
-//! a condition over several tables (every row of their join by the
-//! query's other conditions over them, where all joins are inner).
+//! a condition, an output or a grouping key over several tables (every
+//! row of their join by the query's other conditions over them, where
+//! the core's plan keeps all its joins as inner, semi and anti joins).
 //! Otherwise the error is one mode's own, an overflow that is none, or
 //! one missed.
 //!
