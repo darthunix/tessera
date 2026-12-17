@@ -1270,6 +1270,9 @@ jobs:
           # The servers' logs, and the logs of the cluster's tools: those
           # of gpinitsystem are in datadirs/gpAdminLogs.
           docker exec greengage bash -c 'cd /home/gpadmin && tar -czf - gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/*/*/log' > greengage-logs.tar.gz || true
+          # In an archive: upload-artifact refuses a name with "<", as the
+          # suite parquet leaves.
+          tar -czf greengage-results.tar.gz test/greengage/results || true
       - name: The suites' results and the servers' logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -1277,7 +1280,7 @@ jobs:
           name: greengage-${{ matrix.rust_profile }}
           path: |
             test/greengage/regression.diffs
-            test/greengage/results
+            greengage-results.tar.gz
             greengage-logs.tar.gz
           if-no-files-found: ignore
 
@@ -1496,6 +1499,8 @@ jobs:
           cat test/greengage/regression.diffs 2>/dev/null || true
           docker exec greengage bash -c 'grep -n -A30 -E "Unexpected internal error|FailedAssertion|TRAP:|PANIC|terminated by signal" /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/*/*/log/* | head -300' || true
           docker exec -e REPORTS greengage bash -c 'cd /home/gpadmin && tar -czf - gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/gpAdminLogs gpdb_src/gpAux/gpdemo/datadirs/*/*/log "$REPORTS"' > greengage-asan-logs.tar.gz || true
+          # In an archive, as in the job greengage.
+          tar -czf greengage-results.tar.gz test/greengage/results || true
       - name: The sanitizers' reports, the suites' results and the servers' logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -1503,6 +1508,6 @@ jobs:
           name: greengage-asan-${{ matrix.flavour }}
           path: |
             test/greengage/regression.diffs
-            test/greengage/results
+            greengage-results.tar.gz
             greengage-asan-logs.tar.gz
           if-no-files-found: ignore
