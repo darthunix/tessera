@@ -248,7 +248,9 @@ core. The runs with Tessera off set only `tessera.enable`.
   alone. A part of the condition inside EXISTS that reads one of the
   query's tables is one of them: the planner may test it at the scan of
   that table, which one plan reads whole and another skips when the
-  other side of its join is empty.
+  other side of its join is empty. An inner join whose condition holds
+  a constant false leaves no row, and its constants filter the probes
+  too.
 - **Agree: a condition over two tables that one join order tests
   first.** The planner tests a condition over several tables, of the
   WHERE condition or of a join, as soon as its join order has joined

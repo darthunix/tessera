@@ -804,8 +804,27 @@ impl Select {
             }
         }
         // A constant one, as false, holds for the rows of every table, the
-        // subquery's too.
-        let conjuncts = self.filter.iter().flat_map(Expr::conjuncts);
+        // subquery's too, and so does one of an inner join's own condition
+        // with no right or full join after it: false there leaves no row of
+        // the SELECT, where a later right or full join keeps its own rows.
+        let constant = |conjunct: &&Expr| conjunct.tables().is_some_and(|read| read.is_empty());
+        let kept = |at: usize| {
+            self.joins[at + 1..]
+                .iter()
+                .any(|later| matches!(later.kind, JoinKind::Right | JoinKind::Full))
+        };
+        let inner_constants = self
+            .joins
+            .iter()
+            .enumerate()
+            .filter(|&(at, join)| join.kind == JoinKind::Inner && !kept(at))
+            .flat_map(|(_, join)| join.extra.iter().flat_map(Expr::conjuncts))
+            .filter(constant);
+        let conjuncts = self
+            .filter
+            .iter()
+            .flat_map(Expr::conjuncts)
+            .chain(inner_constants);
         for conjunct in conjuncts {
             let Some(read) = conjunct.tables() else {
                 continue;
@@ -1498,6 +1517,28 @@ mod tests {
                 "SELECT sum(length(q::text)) FROM (SELECT ((regexp_match(t1.t, 'a', 'g'))[-1] \
                  IS NULL) AS p0 FROM dim AS t1) AS q",
             ]
+        );
+        // An inner join's constant false leaves no row: no probe reads one.
+        let mut empty = query.clone();
+        empty.select.joins[0].extra = Some(Expr::literal("false"));
+        let probes = empty.probes();
+        assert_eq!(probes.len(), 2);
+        assert!(
+            probes.iter().all(|probe| probe.ends_with(" false) AS q")),
+            "{probes:?}"
+        );
+        // A right join after it keeps its own rows: the false filters none.
+        let mut kept = empty.clone();
+        kept.select.joins.push(Join {
+            kind: JoinKind::Right,
+            table: FACT,
+            keys: vec![("id", column(0, "id"))],
+            extra: None,
+        });
+        let probes = kept.probes();
+        assert!(
+            probes.iter().all(|probe| !probe.ends_with(" false) AS q")),
+            "{probes:?}"
         );
     }
 
