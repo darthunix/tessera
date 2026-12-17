@@ -226,11 +226,11 @@ which order it has. On a mismatch the load fails with an error that
 names the setting to change; the spec gives its SQLSTATE.
 
 The reader of Parquet files, `tessera-parquet`, writes the header of
-each text value it gives the module. It has a feature of the same name,
-which turns on the kernels' one, and writes the headers itself in the
-core's order: it links the kernels for the pattern of `LIKE` alone, as
-the contract of `parquet-fdw` asks. `rust.mk` builds it beside the
-kernels, with their features.
+each text value it gives the module. It has a feature of the same name
+and writes the headers itself in the core's order. The feature turns on
+no other crate's: the one crate of kernels it links, `relkernels` for
+the pattern of `LIKE`, knows no header. `rust.mk` builds the reader
+beside the kernels, with their features.
 
 Refused: converting headers at the boundary, which copies every value;
 and choosing the order at run time, a branch in the walk of each value.
