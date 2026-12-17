@@ -3,13 +3,32 @@ Report: use-after-poison
 The fault of 6abe638c: the planner of set operations adds the node's
 parallel stack in the middle of its walk of the core's paths, and
 add_path frees the core's path the walk goes on to read, the very
-template of the iteration.
+template of the iteration. The walk now reads a copy of the template,
+which keeps it from the fault: the patch reads the template itself
+again, as the walk did then, and at once after add_path, before a
+palloc can hand its chunk out again.
 
 diff --git a/nodes/agg_planner.c b/nodes/agg_planner.c
-index 42784f18..8e7191f8 100644
+index 45d30ad2..53d331e7 100644
 --- a/nodes/agg_planner.c
 +++ b/nodes/agg_planner.c
-@@ -2469,7 +2469,7 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
+@@ -2488,13 +2488,12 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
+ 	foreach_ptr(AggPath, template, templates)
+ 	{
+ 		CustomPath *path;
+-		AggPath		own = *template;
+-		AggPath    *agg = &own;
++		AggPath    *agg = template;
+ 		Path	   *branches = agg->subpath;
+ 		bool		gathered = false;
+ 
+ 		/* The core's grouping may stand in another relation (make_union_unique). */
+-		own.path.parent = output_rel;
++		agg->path.parent = output_rel;
+ #if TESS_MPP
+ 		/* A correlated subquery's, which runs where its outer query does. */
+ 		if (CdbPathLocus_IsOuterQuery(agg->path.locus))
+@@ -2550,11 +2549,11 @@ create_setop_paths(PlannerInfo *root, RelOptInfo *output_rel)
  				path = key_stack_path(root, output_rel, output_rel, partial, keys, NULL,
  									  agg->groupClause, 0, agg->path.rows);
  				if (path != NULL)
@@ -18,3 +37,8 @@ index 42784f18..8e7191f8 100644
  			}
  		}
  #endif
+-		if (gathered)
++		if (IsA(agg->subpath, GatherPath))
+ 			continue;
+ 		tlist = add_to_flat_tlist(NIL, keys);
+ 		path = make_agg_path(root, agg, tlist, list_length(keys), 0, NULL);
