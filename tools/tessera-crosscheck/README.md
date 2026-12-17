@@ -175,7 +175,9 @@ A query is a typed tree, drawn by proptest:
   by which its rows split (below).
 - **Set operations.** UNION, INTERSECT or EXCEPT, with or without ALL, of
   two queries of one row type.
-- **Settings.** Serial or with two workers (parallel plans made free),
+- **Settings.** Serial or with two workers (parallel plans made cheap:
+  a start of workers costs 10, and the planner prices a nested loop
+  that starts a gather's workers again for each outer row),
   work_mem of 4MB, 256kB or 64kB, so that hash tables and sorts spill,
   and, half the time, `tessera.regexp_call_budget` of 1 or 2, the work
   of a call of `pg-regex` over a word of 64 rows in thousands of its
