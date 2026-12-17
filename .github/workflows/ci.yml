@@ -1459,7 +1459,9 @@ jobs:
       # A key is read past its batch's reset, which with a block for each
       # chunk has freed its chunk into ASan's quarantine; with the
       # poisoning alone the next batch may have taken its memory again,
-      # and no report comes.
+      # and no report comes. The report is known by the file of the
+      # fault in its trace, not by its kind: a chunk the quarantine has
+      # since let go is reported as a heap-buffer-overflow.
       - name: A fault made on purpose, reported from a segment
         if: matrix.flavour == 'every-chunk'
         run: |
@@ -1473,7 +1475,7 @@ jobs:
             for f in "$REPORTS"/asan.*; do
               [ -e "$f" ] || continue
               grep -m 1 "ERROR: AddressSanitizer" "$f"
-              grep -qE "ERROR: AddressSanitizer: (use-after-poison|heap-use-after-free)" "$f" || continue
+              grep -q "/nodes/agg_keydict\.c:" "$f" || continue
               if grep -l "(PID ${f##*.}) was terminated by signal 6" \
                   /home/gpadmin/gpdb_src/gpAux/gpdemo/datadirs/dbfast*/*/log/*; then
                 echo "reported from a segment: $f"
