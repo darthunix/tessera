@@ -560,7 +560,11 @@ impl Select {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// max_parallel_workers_per_gather; with workers, parallel plans cost
-    /// nothing extra, so the planner takes them where it can.
+    /// little extra, so the planner takes them where it can: no cost of a
+    /// row passed to the leader, and 10 for the start of the workers, the
+    /// core's and those of Tessera's scans. At 0 a nested loop rescanned a
+    /// gather in place of a materialized inner side, and started its
+    /// workers again for every outer row, thousands of times.
     pub workers: u8,
     pub work_mem: &'static str,
     /// tessera.regexp_call_budget, the work of one call of the crate
@@ -578,8 +582,8 @@ impl Settings {
             None => "RESET tessera.regexp_call_budget;".into(),
         };
         let parallel = if self.workers > 0 {
-            "SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; \
-             SET min_parallel_table_scan_size = 0; SET tessera.scan_parallel_setup_cost = 0; \
+            "SET parallel_setup_cost = 10; SET parallel_tuple_cost = 0; \
+             SET min_parallel_table_scan_size = 0; SET tessera.scan_parallel_setup_cost = 10; \
              SET tessera.scan_worker_page_cost = 0;"
         } else {
             "RESET parallel_setup_cost; RESET parallel_tuple_cost; \
