@@ -88,6 +88,8 @@ zeros=0000000000000000000000000000000000000000
 expect unknown-base true since "$zeros" "$base"
 expect unknown-head true since "$base" 1111111111111111111111111111111111111111
 expect after-unknown-base true after "$zeros" "$base"
+# A run by hand of the default branch has no tip it moved from.
+expect after-empty-base true after "" "$base"
 expect unknown-mode "exit 2" between "$base" "$documents"
 
 if [ "$failures" -ne 0 ]; then

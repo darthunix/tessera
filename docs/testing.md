@@ -1,7 +1,7 @@
 # How Tessera is tested
 
-What checks Tessera on every push and every night, and how to run
-the tests by hand.
+What checks Tessera in every pull request and every night, and how to
+run the tests by hand.
 
 ## The checks
 
@@ -10,9 +10,9 @@ the tests by hand.
   rows: types and NULLs, expressions, aggregates, joins of every kind,
   spilling, parallel plans, rescans. Each node's tests also cover early
   stops, empty input and errors.
-- **Random queries.** Every push runs 3,000 generated queries, plus the
-  seeds that once found a bug, with Tessera on and off, and fails on
-  any difference
+- **Random queries.** Every pull request runs 3,000 generated queries,
+  plus the seeds that once found a bug, with Tessera on and off, and
+  fails on any difference
   ([tessera-crosscheck](../tools/tessera-crosscheck/README.md)).
   Every night 20,000 more run with a new seed, under the sanitizers too,
   and the night fails if its queries never ran a node of Tessera, or
@@ -22,10 +22,13 @@ the tests by hand.
   edge values. The tool found five bugs before this gate went up, among
   them a planner crash and wrong rows from an anti join; each fix
   carries its case into the suites.
-- **Continuous integration** on every push: Linux on x86-64, where the
-  vector kernels run on AVX2, and macOS on arm64, where they run on
-  NEON, against PostgreSQL built with assertions. The suites also run
-  with the debug build of the Rust kernels. They run under
+- **Continuous integration** of every pull request and every push of
+  `main`: Linux on x86-64, where the vector kernels run on AVX2, and
+  macOS on arm64, where they run on NEON, against PostgreSQL built with
+  assertions. A branch without a pull request, or whose pull request
+  conflicts with its base, runs it by hand:
+  `gh workflow run ci.yml --ref <branch>`. The suites also run with
+  the debug build of the Rust kernels. They run under
   AddressSanitizer and UndefinedBehaviorSanitizer, with PostgreSQL
   patched so that ASan sees each palloc'd chunk and not only the memory
   contexts' blocks, and with the Rust libraries built with ASan too.

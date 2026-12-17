@@ -185,8 +185,8 @@ codecs and types [docs/parquet.md](docs/parquet.md) lists.
   thousand queries with Tessera on and off and require the same rows.
   The runs under the sanitizers measure how much of the C and Rust
   code the tests reach.
-- **Random queries.** Every push runs 3,000 generated queries with
-  Tessera on and off, and every night 20,000 more with a new seed.
+- **Random queries.** Every pull request runs 3,000 generated queries
+  with Tessera on and off, and every night 20,000 more with a new seed.
 - **Fuzzing**, random inputs, of the regular-expression engine, the
   hash table, the spill format and the Snappy decoder, every night.
 - **TPC-H answers** are checked against the published ones.

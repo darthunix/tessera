@@ -2493,8 +2493,8 @@ written; the maintainer decided on 2026-10-08 that it is to be fixed.
   Linux, the target platform, cannot be taken.
 - **Known:** The first stage changed only the crate, by the
   maintainer's decision of 2026-10-24. `pmu` counts on an M5 Pro and on
-  an Intel Core i5-1038NG7 as root, and on GitHub's Arm runner at every
-  push; on Linux it needs no root at `kernel.perf_event_paranoid` 2.
+  an Intel Core i5-1038NG7 as root, and on GitHub's Arm runner in every
+  run of CI; on Linux it needs no root at `kernel.perf_event_paranoid` 2.
   The benchmark runner of `tessera-capi` repeats a block that reads
   zero. `tessera-bench` already runs on the Intel Mac as root: after a
   run of every program against itself there, the maintainer kept the
