@@ -158,6 +158,21 @@ impl Expr {
         }
     }
 
+    /// The largest parts of the expression that read several tables and no
+    /// aggregate or subquery: what a plan can compute over the join of
+    /// their tables alone.
+    fn joint_parts(&self, parts: &mut Vec<Expr>) {
+        match self.tables() {
+            Some(tables) if tables.len() > 1 => parts.push(self.clone()),
+            Some(_) => {}
+            None => {
+                for child in self.children() {
+                    child.joint_parts(parts);
+                }
+            }
+        }
+    }
+
     /// The parts of a condition joined by AND at its top.
     fn conjuncts(&self) -> Vec<&Expr> {
         match self {
@@ -846,18 +861,40 @@ impl Select {
     /// to: these probes stand for no query with one. A side of an equality
     /// between expressions over two sets of tables is probed by itself too:
     /// a hash or merge join on the equality computes each side over the
-    /// join of its own tables, before the other's are joined.
+    /// join of its own tables, before the other's are joined. So is each
+    /// part of an output or of a grouping key over several tables: a sort
+    /// below a later join, as under a gather merge, computes the outputs
+    /// it sorts by over the join of their tables. A plan joins two tables
+    /// first by a condition between them, so such a part is probed only
+    /// where the conditions over its tables alone join them all: a product
+    /// of tables that no condition joins holds pairs no plan computes.
     fn joint_probes(&self) -> Vec<Probe> {
         let tables: Vec<Table> = std::iter::once(self.from)
             .chain(self.joins.iter().map(|join| join.table))
             .collect();
         let conditions = self.conditions();
-        let mut probes = Vec::new();
+        let mut outputs = Vec::new();
+        for expr in self
+            .items
+            .iter()
+            .chain(self.grouping.iter().flat_map(|g| &g.keys))
+        {
+            let mut found = Vec::new();
+            expr.joint_parts(&mut found);
+            for part in found {
+                if !outputs.contains(&part) {
+                    outputs.push(part);
+                }
+            }
+        }
+        // Each part with the condition it comes from, which its probe does
+        // not test.
+        let mut parts: Vec<(Option<usize>, &Expr)> = Vec::new();
         for (index, (condition, joint)) in conditions.iter().enumerate() {
             if !*joint {
                 continue;
             }
-            let mut parts = vec![condition];
+            parts.push((Some(index), condition));
             if let Expr::Binary {
                 op: "=",
                 left,
@@ -866,32 +903,70 @@ impl Select {
                 && let (Some(on_left), Some(on_right)) = (left.tables(), right.tables())
                 && on_left.is_disjoint(&on_right)
             {
-                parts.extend([&**left, &**right]);
-            }
-            for part in parts {
-                let Some(read) = part.tables().filter(|read| read.len() > 1) else {
-                    continue;
-                };
-                // Constant conditions too: false joins no rows.
-                let filter = conditions
-                    .iter()
-                    .enumerate()
-                    .filter(|(other, (expr, _))| {
-                        *other != index && expr.tables().is_some_and(|by| by.is_subset(&read))
-                    })
-                    .map(|(_, (expr, _))| expr.clone())
-                    .collect();
-                probes.push(Probe {
-                    tables: read
-                        .iter()
-                        .filter_map(|&at| tables.get(at).map(|table| (at, *table)))
-                        .collect(),
-                    parts: vec![part.clone()],
-                    filter,
-                });
+                parts.extend([(Some(index), &**left), (Some(index), &**right)]);
             }
         }
+        parts.extend(outputs.iter().map(|output| (None, output)));
+        let mut probes = Vec::new();
+        for (index, part) in parts {
+            let Some(read) = part.tables().filter(|read| read.len() > 1) else {
+                continue;
+            };
+            // Constant conditions too: false joins no rows.
+            let filter: Vec<Expr> = conditions
+                .iter()
+                .enumerate()
+                .filter(|(other, (expr, _))| {
+                    Some(*other) != index && expr.tables().is_some_and(|by| by.is_subset(&read))
+                })
+                .map(|(_, (expr, _))| expr.clone())
+                .collect();
+            if index.is_none() && !joins_all(&read, &filter) {
+                continue;
+            }
+            probes.push(Probe {
+                tables: read
+                    .iter()
+                    .filter_map(|&at| tables.get(at).map(|table| (at, *table)))
+                    .collect(),
+                parts: vec![part.clone()],
+                filter,
+            });
+        }
         probes
+    }
+}
+
+/// Whether `conditions` join all of the tables `read`: each table is
+/// reached from the first through conditions over two or more of them.
+fn joins_all(read: &BTreeSet<usize>, conditions: &[Expr]) -> bool {
+    // The planner tests `a BETWEEN low AND high` as two conditions, each
+    // apart: `low <= a` and `a <= high`.
+    let tested = |condition: &Expr| -> Vec<Option<BTreeSet<usize>>> {
+        match condition {
+            Expr::Between {
+                arg,
+                low,
+                high,
+                negated: false,
+            } => [low, high]
+                .into_iter()
+                .map(|bound| Some(arg.tables()?.union(&bound.tables()?).copied().collect()))
+                .collect(),
+            _ => vec![condition.tables()],
+        }
+    };
+    let mut reached: BTreeSet<usize> = read.iter().take(1).copied().collect();
+    loop {
+        let before = reached.len();
+        for tables in conditions.iter().flat_map(tested).flatten() {
+            if tables.len() > 1 && !tables.is_disjoint(&reached) {
+                reached.extend(tables);
+            }
+        }
+        if reached.len() == before {
+            return reached == *read;
+        }
     }
 }
 
@@ -916,15 +991,20 @@ impl Query {
             .collect()
     }
 
-    /// Queries that evaluate each condition over several tables for every
-    /// row of their join by the query's other conditions over them alone
-    /// (Select::joint_probes): for a query whose joins are all inner, as
-    /// the planner leaves them.
+    /// Queries that evaluate each condition, output and grouping key over
+    /// several tables for every row of their join by the query's other
+    /// conditions over them alone (Select::joint_probes): for a query
+    /// whose plan keeps its joins as inner, semi and anti joins.
     pub fn joint_probes(&self) -> Vec<String> {
-        self.selects()
-            .flat_map(Select::joint_probes)
-            .map(|probe| probe.sql())
-            .collect()
+        let mut probes = Vec::new();
+        // A side of an equality may be an output too: one probe for both.
+        for probe in self.selects().flat_map(Select::joint_probes) {
+            let sql = probe.sql();
+            if !probes.contains(&sql) {
+                probes.push(sql);
+            }
+        }
+        probes
     }
 
     /// Each SELECT of the query as a query of its own, under its settings,
@@ -1549,6 +1629,92 @@ mod tests {
                 "SELECT sum(length(q::text)) FROM (SELECT (t0.c / t1.c) AS p0 \
                  FROM dim AS t0, fact AS t1 WHERE (t1.id = t0.id) AND false) AS q",
             ]
+        );
+    }
+
+    /// The finding of seed 20261217: the core sorted below its join with
+    /// t2, under a gather merge, and computed the output t1.c * t0.c it
+    /// sorts by over the join of t0 and t1, on pairs that t2 drops and
+    /// whose product overflows. Tessera joined t1 and t2 first. The
+    /// output's probe joins t0 and t1 by their conditions alone.
+    #[test]
+    fn an_output_over_two_tables_is_probed_over_their_join() {
+        let query = Query {
+            partition: None,
+            select: Select {
+                distinct: false,
+                items: vec![
+                    column(0, "ts"),
+                    Expr::Binary {
+                        op: "*",
+                        left: Box::new(column(1, "c")),
+                        right: Box::new(column(0, "c")),
+                    },
+                ],
+                from: FACT,
+                joins: vec![
+                    Join {
+                        kind: JoinKind::Inner,
+                        table: FACT,
+                        keys: vec![("id", column(0, "s"))],
+                        extra: Some(column(1, "bo")),
+                    },
+                    Join {
+                        kind: JoinKind::Inner,
+                        table: TINY,
+                        keys: vec![("a", column(1, "s"))],
+                        extra: None,
+                    },
+                ],
+                filter: Some(Expr::IsNull {
+                    arg: Box::new(column(0, "t")),
+                    negated: true,
+                }),
+                grouping: None,
+                limit: Some(15),
+                ordered: false,
+                first_desc: None,
+            },
+            set: None,
+            settings: Settings {
+                workers: 2,
+                work_mem: "4MB",
+                regexp_call_budget: None,
+            },
+        };
+        assert_eq!(
+            query.joint_probes(),
+            vec![
+                "SELECT sum(length(q::text)) FROM (SELECT (t1.c * t0.c) AS p0 \
+                 FROM fact AS t0, fact AS t1 \
+                 WHERE (t0.t IS NOT NULL) AND (t1.id = t0.s) AND t1.bo) AS q"
+            ]
+        );
+        // t0 and t2 are joined through t1 alone: their product holds pairs
+        // no plan computes, and gets no probe.
+        let mut apart = query.clone();
+        apart.select.items[1] = Expr::Binary {
+            op: "*",
+            left: Box::new(column(2, "a")),
+            right: Box::new(column(0, "c")),
+        };
+        assert!(
+            apart.joint_probes().is_empty(),
+            "{:?}",
+            apart.joint_probes()
+        );
+        // Nor does a BETWEEN over both join them: the planner tests it as a
+        // condition over t2 and one over t0.
+        apart.select.filter = Some(Expr::Between {
+            arg: Box::new(Expr::literal("0")),
+            low: Box::new(column(0, "c")),
+            high: Box::new(column(2, "a")),
+            negated: false,
+        });
+        let probes = apart.joint_probes();
+        assert!(
+            probes.iter().all(|probe| !probe.contains("(t2.a * t0.c)")),
+            "{probes:?}"
         );
     }
 
