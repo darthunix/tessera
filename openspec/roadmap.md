@@ -333,6 +333,8 @@ model test or a proof reaches it; most C calls PostgreSQL and stays.
   undone
 - `relhash-counts-boundary`: the boundary of `relhash` past its
   tables, which the filters of counts crossed beside the forecast
+- `relkernels-for-tarantool`: what the crate `relkernels` lacks for the
+  SQL of Tarantool, once its prototype says what it wants
 - `crosscheck-draws`: What the random queries never draw
 - `condition-logic-test`: A random test of the logic of conditions
 - `join-output-machine`: The join's rounds and tails as a Rust machine
@@ -804,10 +806,9 @@ mechanism. Asked by the maintainer on 2026-12-02.
   fail: checking the clauses first cut ClickBench's Q23 by 64 per cent
   of its cycles (`parquet-clause-pass`), and a dictionary's value is
   checked once for all its rows.
-- **Known:** The reader takes `Like` from `tessera-kernels`, the one
-  exception of the contract of parquet-fdw, and the "Not placed" item
-  on LIKE's pattern proposes a crate of its own that both take; a
-  mechanism shared with regular expressions would live there. The
+- **Known:** The reader takes `Like` from `relkernels`, a crate meant
+  for use outside Tessera, as `TessFilter` does; a mechanism shared with
+  regular expressions would live in such a crate too. The
   reader depending on `pg-regex` crosses the rule "The automata in one
   library" of the contract of regexp-functions, which this entry would
   change, by a pull request of contracts and designs alone. The reader
@@ -4156,9 +4157,41 @@ The crate `relhash` published on crates.io. Left by the close of
   (`.github/workflows/fuzz.yml`, by hand). `relspill`, which depends on
   `relhash` and is checked the same way, can be published after it;
   the change `spill-crate` left that out, as it left out `relhash`'s.
+  So can `relkernels`, which the change `kernels-crate` left out.
 - **Depends on:** the maintainer's decision.
 - **Capabilities:** relhash
 - **Size:** small.
+
+### relkernels-for-tarantool
+
+What the crate `relkernels` lacks for another engine. Left by the close
+of `kernels-crate`, 2026-12-17.
+
+- **What:** Four additions, of which the prototype of batch execution in
+  the SQL of Tarantool, a database in C, says which it wants:
+  - An error in one word without memory, as `relhash`'s, in place of
+    `anyhow`.
+  - A public loop for a function of one row whose errors are not
+    `anyhow`'s, and one that keeps the rows a function accepts.
+  - The first among equal decimals as an extreme. Tarantool keeps the
+    first, PostgreSQL the last.
+  - A sum of int8 over a column of integers; a caller goes through
+    `decimal::sum_terms` today.
+- **Why:** Each is a gain for another engine alone, so none was made
+  before one asked.
+- **Known:** The error reaches the signatures of `ColumnReader`, both
+  readers of `tessera-capi`, and the classes of errors in
+  `tessera-kernels`, some of which meet `ArithmeticError` directly. The
+  counters refuse two revisions whose manifests differ, so `anyhow`
+  leaves the manifest in a commit of its own. `source::map_rows` is
+  public and returns an `anyhow` error; with an error of the crate it
+  needs two types, the function's and the call's, since with one the
+  functions of `float` and `calendar` do not compile. The loop that
+  keeps rows is private in `float` and turns its arguments into `f64`.
+  The rule "No cost to Tessera" of the crate's contract holds for each.
+- **Depends on:** the prototype in Tarantool, outside this repository.
+- **Capabilities:** relkernels
+- **Size:** small each; the error is the largest.
 
 ### weekly-mutants
 
@@ -5220,14 +5253,6 @@ becomes an entry, joins one, or is dropped.
   Both causes are read from the code and the plans, not traced in the
   planner. Suggested: count the groups of that gate by the planner's estimate,
   as the distinct gate does, and a table of pairs that spills.
-- **The pattern of LIKE in a crate meant for use outside Tessera** (a
-  decision of the review of the change `parquet-fdw`, task 6.1). The
-  Parquet reader takes `Like` from `tessera-kernels`, so that the source
-  and `TessFilter` match a string by one rule; the contract's rule
-  "Only the public C API" of the Parquet module names that crate as its
-  one exception, the boundary between the module and Tessera's own
-  crates. Suggested: move `Like` with its search into a crate meant for
-  use outside Tessera that both take, and drop the exception.
 - **The workers of a Parquet scan bounded by its groups** (a finding of
   the review of the change `parquet-fdw`, task 4.3). A partial path
   takes the workers the core gives a scan of the files' size, as the
@@ -5460,27 +5485,15 @@ becomes an entry, joins one, or is dropped.
   beside it counts their index. Suggested: count the pairs' index the
   same way, with a case near the limit.
 
-- **Whole-word division leaves NULL slots unwritten** (an outside review
-  of `int2-and-date-bounds-in-rust`, 2026-11-02). The int4 and
-  smallint entry points promise a written placeholder in every
-  selected row, NULL ones too, and allow an output the caller has not
-  initialized (`include/tessera/kernels.h`). Division and remainder of
-  a whole word without a prepared divisor write only the present lanes;
-  with one they write nothing when the whole word is NULL. 64 rows of
-  12 with row 3 NULL, divided by 1, leave slot 3 as it was. Tessera's
-  own caller zeroes its output (`palloc0_array` in `runtime/expr.c`),
-  so no query reads such a slot today. Suggested: write the
-  placeholders on these paths, with a test of NULLs in a whole word
-  and of a word all NULL.
 - **The smallint multiply checks the int32 overflow too** (the counts
-  of the same change). The vector smallint multiply checks that the
-  int32 product did not overflow and that it fits a smallint; the
-  product of two smallints cannot overflow an int32, so the first
-  check is spent. In the program `arith_int32` a row of a dense column
-  times a constant takes 9.8 instructions as smallint against 5.0 as
-  int4. The case `int2_arith` of `win` shows no loss against the C
-  code. Suggested: drop the check where both operands are smallints,
-  which the entry points promise, or leave it.
+  of `int2-and-date-bounds-in-rust`, 2026-11-02). The vector smallint
+  multiply checks that the int32 product did not overflow and that it
+  fits a smallint; the product of two smallints cannot overflow an
+  int32, so the first check is spent. In the program `arith_int32` a row
+  of a dense column times a constant takes 9.8 instructions as smallint
+  against 5.0 as int4. The case `int2_arith` of `win` shows no loss
+  against the C code. Suggested: drop the check where both operands are
+  smallints, which the entry points promise, or leave it.
 - **What Kani does not reach** (the close of `kani-beyond-relhash`,
   2026-11-03). On Kani 0.68 and CBMC 6.11 `Decimal::round` at scales 3
   and 9 did not finish in 300 s, nor, during the date bound's proof, a

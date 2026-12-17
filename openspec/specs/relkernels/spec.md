@@ -1,4 +1,15 @@
-## ADDED Requirements
+# relkernels Specification
+
+## Purpose
+`relkernels` holds the inner loops of an SQL engine that runs a query a
+batch at a time, where a **batch** is a group of rows kept by columns.
+Its functions, called **kernels**, filter, compute, add up, hash and
+look up integers, compute with decimals of at most 18 digits, and
+compare, match and cut strings. The crate is meant for use outside
+Tessera: the caller brings its own columns, and no format of an engine
+lives in it.
+
+## Requirements
 
 ### Requirement: A crate of its own
 The kernels that another SQL engine can use SHALL be the Rust crate

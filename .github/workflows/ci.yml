@@ -183,9 +183,9 @@ jobs:
   # package, its documentation with every warning an error and its
   # examples, a dry run of its publishing with relhash, the crates of the
   # workspace it links, as its contract asks ("Free of Tessera"), and its
-  # public API against the snapshot in the folder of its change. Its tests
-  # take their values from tessera-testing, which packing leaves out, so
-  # they run here and not from the packed files. It is not published.
+  # public API against the snapshot beside its spec. Its tests take their
+  # values from tessera-testing, which packing leaves out, so they run
+  # here and not from the packed files. It is not published.
   relkernels:
     name: relkernels alone (ubuntu-24.04)
     needs: changes
@@ -223,7 +223,7 @@ jobs:
       - name: The public API against its snapshot
         run: |
           cargo +"$API_TOOLCHAIN" public-api -p relkernels -sss > target/public-api.txt
-          diff -u openspec/changes/kernels-crate/public-api.txt target/public-api.txt
+          diff -u openspec/specs/relkernels/public-api.txt target/public-api.txt
 
   # The crate relspill alone, as for relhash: its tests as the only
   # package, its documentation with every warning an error and its
