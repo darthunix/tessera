@@ -14,17 +14,15 @@ the work.
 The module builds against Tessera's installed headers and runtime
 library and its own reader alone, and reads no private structure of
 the bridge, the runtime or the nodes, so that it can be built, shipped
-and loaded as a module of another extension would be. The one crate of
-Tessera the reader links is `tessera-kernels`, for the pattern of LIKE
-alone, so that the source and `TessFilter` match a string by one rule,
-until that pattern moves to a crate meant for use outside Tessera.
+and loaded as a module of another extension would be. The reader links
+no crate of Tessera but those meant for use outside it.
 - **Checked by:**
   `test/installed/Makefile::installcheck-parquet`, the module built
   from copies against the installed headers and runtime library;
   `.github/workflows/ci.yml::cargo tree --locked -p tessera-parquet`,
-  the crates of the workspace the reader depends on, `datum-arrow`, a
-  crate meant for use outside Tessera, and `tessera-kernels`, and its
-  one use of `tessera-kernels`, the pattern of LIKE
+  the crates of the workspace the reader depends on, `datum-arrow` and
+  `relkernels`, both meant for use outside Tessera, and its one use of
+  `relkernels`, the pattern of LIKE
 
 ### The same rows by every path
 A query that ends without an error returns the same rows by the
