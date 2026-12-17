@@ -709,9 +709,13 @@ impl Select {
     /// Each table of the query with the largest parts of its expressions
     /// that read it alone: outputs, aggregates' arguments, join keys and
     /// conditions, the WHERE condition, grouping keys and HAVING, and the
-    /// condition of a subquery over its own table. With them, the parts of
-    /// the WHERE condition joined by AND that read the table alone: a row
-    /// that fails one reaches no output, in any plan.
+    /// condition of a subquery, over its own table or over one of the
+    /// query's: the planner may test a part over one of the query's tables
+    /// at the scan of that table, and one plan reads a side of a join
+    /// whole where another skips it after the other side came out empty.
+    /// With them, the parts of the WHERE
+    /// condition joined by AND that read the table alone: a row that fails
+    /// one reaches no output, in any plan.
     fn probes(&self) -> Vec<Probe> {
         let tables: Vec<Table> = std::iter::once(self.from)
             .chain(self.joins.iter().map(|join| join.table))
@@ -742,7 +746,7 @@ impl Select {
             );
         }
         // A subquery's condition reads its own table, at the place after
-        // the FROM list.
+        // the FROM list, and the query's tables at theirs.
         let place = tables.len();
         let mut pending = exprs;
         while let Some(expr) = pending.pop() {
@@ -754,12 +758,14 @@ impl Select {
             {
                 let mut found = Vec::new();
                 filter.single_table_parts(&mut found);
-                parts.extend(
-                    found
-                        .into_iter()
-                        .filter(|(at, _)| *at == place)
-                        .map(|(at, part)| (*table, at, part)),
-                );
+                parts.extend(found.into_iter().filter_map(|(at, part)| {
+                    let read = if at == place {
+                        Some(table)
+                    } else {
+                        tables.get(at)
+                    };
+                    read.map(|read| (*read, at, part))
+                }));
             }
             pending.extend(expr.children());
         }
@@ -978,7 +984,7 @@ impl Display for Query {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{DIM, FACT, TINY};
+    use crate::schema::{DIM, FACT, TINY, WORDS};
 
     fn column(table: usize, name: &'static str) -> Expr {
         Expr::Column { table, name }
@@ -1340,6 +1346,73 @@ mod tests {
                  t1.id AS p2 FROM dim AS t1) AS q",
                 "SELECT sum(length(q::text)) FROM (SELECT ((1::int4 / t2.a) IS NULL) AS p0 \
                  FROM dim AS t2) AS q",
+            ]
+        );
+    }
+
+    /// The finding of seed 20261209: the condition inside EXISTS over t1
+    /// alone, a regexp_match whose flag `g` fails on every row, is tested at
+    /// the scan of t1. The core's hash join read no row of t1 after an
+    /// empty t0, Tessera's built its table of t1 first. The probe of t1
+    /// evaluates that part for every row.
+    #[test]
+    fn a_part_of_a_subquerys_condition_over_a_table_of_the_query_is_probed_with_it() {
+        let regexp = Expr::IsNull {
+            arg: Box::new(Expr::Subscript {
+                arg: Box::new(Expr::Call {
+                    name: "regexp_match",
+                    args: vec![column(1, "t"), Expr::literal("'a'"), Expr::literal("'g'")],
+                }),
+                index: -1,
+            }),
+            negated: false,
+        };
+        let query = Query {
+            partition: None,
+            select: Select {
+                distinct: false,
+                items: vec![column(0, "id")],
+                from: WORDS,
+                joins: vec![Join {
+                    kind: JoinKind::Inner,
+                    table: DIM,
+                    keys: vec![("id", column(0, "id"))],
+                    extra: None,
+                }],
+                filter: Some(Expr::Binary {
+                    op: "AND",
+                    left: Box::new(Expr::Binary {
+                        op: "<>",
+                        left: Box::new(column(0, "id")),
+                        right: Box::new(column(0, "id")),
+                    }),
+                    right: Box::new(Expr::Exists {
+                        table: FACT,
+                        inner: "id",
+                        outer: Box::new(column(0, "id")),
+                        filter: Some(Box::new(regexp)),
+                        negated: false,
+                    }),
+                }),
+                grouping: None,
+                limit: None,
+                ordered: false,
+                first_desc: None,
+            },
+            set: None,
+            settings: Settings {
+                workers: 0,
+                work_mem: "4MB",
+                regexp_call_budget: None,
+            },
+        };
+        assert_eq!(
+            query.probes(),
+            vec![
+                "SELECT sum(length(q::text)) FROM (SELECT t0.id AS p0, (t0.id <> t0.id) AS p1 \
+                 FROM words AS t0 WHERE (t0.id <> t0.id)) AS q",
+                "SELECT sum(length(q::text)) FROM (SELECT ((regexp_match(t1.t, 'a', 'g'))[-1] \
+                 IS NULL) AS p0 FROM dim AS t1) AS q",
             ]
         );
     }
