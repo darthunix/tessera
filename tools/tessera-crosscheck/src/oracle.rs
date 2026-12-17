@@ -130,15 +130,21 @@ pub fn same_finding(original: &Verdict, verdict: &Verdict) -> bool {
 pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The outcomes of two modes. When one ran out of time and the other
-/// returned its rows after half of it, both ran near the limit, and which
-/// of them ends first is the machine's: the rows count as timed out too.
-/// A crash or an error stays what it was.
+/// returned its rows or raised a data exception (class 22) after half of
+/// it, both ran near the limit, and which of them ends first is the
+/// machine's: the rows or the error count as timed out too. A data
+/// exception ends a query at the row that raises it, which the two modes
+/// meet in their own orders of the rows. A crash or another error stays
+/// what it was.
 fn near_limit(a: &(Outcome, Duration), b: &(Outcome, Duration)) -> (Outcome, Outcome) {
-    let near = |(outcome, time): &(Outcome, Duration), other: &Outcome| match outcome {
-        Outcome::Rows(_) if *other == Outcome::Timeout && *time > STATEMENT_TIMEOUT / 2 => {
+    let near = |(outcome, time): &(Outcome, Duration), other: &Outcome| {
+        let late = *other == Outcome::Timeout && *time > STATEMENT_TIMEOUT / 2;
+        let ended = matches!(outcome, Outcome::Rows(_)) || outcome.error_class() == Some("22");
+        if late && ended {
             Outcome::Timeout
+        } else {
+            outcome.clone()
         }
-        _ => outcome.clone(),
     };
     (near(a, &b.0), near(b, &a.0))
 }
@@ -966,8 +972,11 @@ mod tests {
         );
     }
 
+    /// The finding of seed 20261209: both modes ran near the limit; the
+    /// core raised its overflow before it, and Tessera, which raises the
+    /// same, ran out of time first.
     #[test]
-    fn rows_after_half_the_limit_beside_a_timeout_timed_out_too() {
+    fn rows_or_a_data_exception_after_half_the_limit_beside_a_timeout_timed_out_too() {
         let half = STATEMENT_TIMEOUT / 2;
         let late = (rows("{1}"), half + Duration::from_millis(1));
         let early = (rows("{1}"), half);
@@ -980,7 +989,11 @@ mod tests {
         // Without a timeout the times decide nothing.
         let slow = (rows("{2}"), STATEMENT_TIMEOUT);
         assert_eq!(near_limit(&late, &slow), (rows("{1}"), rows("{2}")));
-        // A crash or an error near the limit stays a finding.
+        let overflow = (error("22003"), half + Duration::from_millis(1));
+        assert_eq!(near_limit(&out, &overflow), both);
+        let early = (error("22003"), half);
+        assert_eq!(near_limit(&out, &early), (Outcome::Timeout, error("22003")));
+        // A crash or another error near the limit stays a finding.
         for outcome in [Outcome::Lost("x".into()), error("XX000"), error("53200")] {
             let late = (outcome.clone(), STATEMENT_TIMEOUT);
             assert_eq!(near_limit(&late, &out), (outcome, Outcome::Timeout));
