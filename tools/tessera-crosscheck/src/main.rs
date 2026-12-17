@@ -66,6 +66,15 @@ struct RunArgs {
     /// Stop drawing queries after this many seconds; 0 for no limit.
     #[arg(long, default_value_t = 0)]
     time_limit: u64,
+    /// The limit of a query in one mode, in seconds, from 1 to 3600; a
+    /// timeout with Tessera only is a finding. A slower build, as under
+    /// the sanitizers, takes a longer one.
+    #[arg(
+        long,
+        default_value_t = oracle::STATEMENT_TIMEOUT.as_secs(),
+        value_parser = clap::value_parser!(u64).range(1..=3600)
+    )]
+    statement_timeout: u64,
     /// Rows of the largest table.
     #[arg(long, default_value_t = 2000)]
     rows: u32,
@@ -238,9 +247,10 @@ fn run_seed(
     oracle.borrow_mut().load(&schema::setup(seed, args.rows))?;
     let config = Config {
         failure_persistence: None,
-        // Each step of shrinking runs a query twice: a minute at most.
+        // Each step of shrinking runs a query twice: twelve limits of a
+        // query at most, a minute by default.
         max_shrink_iters: 10_000,
-        max_shrink_time: 60_000,
+        max_shrink_time: u32::try_from(args.statement_timeout * 12_000)?,
         ..Config::default()
     };
     let mut seed_bytes = [0_u8; 32];
@@ -468,7 +478,10 @@ fn run(args: RunArgs) -> Result<u8> {
     }
     let cluster = cluster(pg, args.port);
     cluster.start()?;
-    let oracle = RefCell::new(Oracle::connect(&cluster)?);
+    let oracle = RefCell::new(Oracle::connect(
+        &cluster,
+        Duration::from_secs(args.statement_timeout),
+    )?);
     let seed = args.seed.unwrap_or_else(|| {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)

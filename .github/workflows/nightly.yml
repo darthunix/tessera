@@ -195,10 +195,13 @@ jobs:
         run: |
           make
           make install
+      # A query takes up to 30 s, not 5: under the sanitizers Tessera's
+      # nodes run up to tens of times slower than in the build of the
+      # job above, which judges the same queries' time.
       - name: Random queries against the core
         run: |
           rm -rf target/bench-runs
-          cargo run --release --locked -p tessera-crosscheck -- --seed "$(TZ=Asia/Bangkok date +%Y%m%d)" --queries "$QUERIES" --time-limit 3600 --no-install
+          cargo run --release --locked -p tessera-crosscheck -- --seed "$(TZ=Asia/Bangkok date +%Y%m%d)" --queries "$QUERIES" --time-limit 3600 --statement-timeout 30 --no-install
       # The cluster stopped, so that its processes write their counts.
       - name: Coverage
         run: |

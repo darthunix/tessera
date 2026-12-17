@@ -122,23 +122,27 @@ pub fn same_finding(original: &Verdict, verdict: &Verdict) -> bool {
         && verdict.twin == original.twin
 }
 
-/// How long one mode of a query may run. Only the query runs under it,
-/// and after a query that failed in the relaxed query's transaction, the
-/// ROLLBACK of that transaction: the oracle's own statements, its
-/// settings, transactions and the data's setup, can stall on a slow
-/// machine too, and that is no finding.
+/// How long one mode of a query may run by default (`--statement-timeout`).
+/// Only the query runs under it, and after a query that failed in the
+/// relaxed query's transaction, the ROLLBACK of that transaction: the
+/// oracle's own statements, its settings, transactions and the data's
+/// setup, can stall on a slow machine too, and that is no finding.
 pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The outcomes of two modes. When one ran out of time and the other
-/// returned its rows or raised a data exception (class 22) after half of
-/// it, both ran near the limit, and which of them ends first is the
-/// machine's: the rows or the error count as timed out too. A data
-/// exception ends a query at the row that raises it, which the two modes
-/// meet in their own orders of the rows. A crash or another error stays
-/// what it was.
-fn near_limit(a: &(Outcome, Duration), b: &(Outcome, Duration)) -> (Outcome, Outcome) {
+/// The outcomes of two modes under the limit `limit`. When one ran out of
+/// time and the other returned its rows or raised a data exception
+/// (class 22) after half of it, both ran near the limit, and which of
+/// them ends first is the machine's: the rows or the error count as timed
+/// out too. A data exception ends a query at the row that raises it,
+/// which the two modes meet in their own orders of the rows. A crash or
+/// another error stays what it was.
+fn near_limit(
+    a: &(Outcome, Duration),
+    b: &(Outcome, Duration),
+    limit: Duration,
+) -> (Outcome, Outcome) {
     let near = |(outcome, time): &(Outcome, Duration), other: &Outcome| {
-        let late = *other == Outcome::Timeout && *time > STATEMENT_TIMEOUT / 2;
+        let late = *other == Outcome::Timeout && *time > limit / 2;
         let ended = matches!(outcome, Outcome::Rows(_)) || outcome.error_class() == Some("22");
         if late && ended {
             Outcome::Timeout
@@ -450,13 +454,16 @@ pub const ON: &str = "SET tessera.enable = on; SET tessera.regexp_compile_rows =
 pub struct Oracle<'c> {
     cluster: &'c Cluster,
     client: postgres::Client,
+    /// The limit of a query in one mode.
+    timeout: Duration,
 }
 
 impl<'c> Oracle<'c> {
-    pub fn connect(cluster: &'c Cluster) -> Result<Oracle<'c>> {
+    pub fn connect(cluster: &'c Cluster, timeout: Duration) -> Result<Oracle<'c>> {
         Ok(Oracle {
             cluster,
             client: cluster.connect()?,
+            timeout,
         })
     }
 
@@ -567,7 +574,7 @@ impl<'c> Oracle<'c> {
         let twin = (reads_twinned(&sql))
             .then(|| run(ON, &twinned(&wrapped)))
             .transpose()?;
-        let (on_outcome, off_outcome) = near_limit(&on, &off);
+        let (on_outcome, off_outcome) = near_limit(&on, &off, self.timeout);
         let mut verdict = Verdict {
             on: on_outcome,
             off: off_outcome,
@@ -586,7 +593,7 @@ impl<'c> Oracle<'c> {
         if verdict.is_finding() {
             return Ok(verdict);
         }
-        let (twin, off) = near_limit(&twin, &off);
+        let (twin, off) = near_limit(&twin, &off, self.timeout);
         let mut over_twin = Verdict {
             on: twin,
             off,
@@ -750,7 +757,7 @@ impl<'c> Oracle<'c> {
         // one of the oracle's own, before that statement runs.
         let sql = format!(
             "SET LOCAL statement_timeout = {}; {sql}; SET LOCAL statement_timeout = 0",
-            STATEMENT_TIMEOUT.as_millis()
+            self.timeout.as_millis()
         );
         match self.client.simple_query(&sql) {
             Ok(messages) => Outcome::Rows(
@@ -982,21 +989,43 @@ mod tests {
         let early = (rows("{1}"), half);
         let out = (Outcome::Timeout, STATEMENT_TIMEOUT);
         let both = (Outcome::Timeout, Outcome::Timeout);
-        assert_eq!(near_limit(&late, &out), both);
-        assert_eq!(near_limit(&out, &late), both);
-        assert_eq!(near_limit(&early, &out), (rows("{1}"), Outcome::Timeout));
-        assert_eq!(near_limit(&out, &early), (Outcome::Timeout, rows("{1}")));
+        assert_eq!(near_limit(&late, &out, STATEMENT_TIMEOUT), both);
+        assert_eq!(near_limit(&out, &late, STATEMENT_TIMEOUT), both);
+        assert_eq!(
+            near_limit(&early, &out, STATEMENT_TIMEOUT),
+            (rows("{1}"), Outcome::Timeout)
+        );
+        assert_eq!(
+            near_limit(&out, &early, STATEMENT_TIMEOUT),
+            (Outcome::Timeout, rows("{1}"))
+        );
         // Without a timeout the times decide nothing.
         let slow = (rows("{2}"), STATEMENT_TIMEOUT);
-        assert_eq!(near_limit(&late, &slow), (rows("{1}"), rows("{2}")));
+        assert_eq!(
+            near_limit(&late, &slow, STATEMENT_TIMEOUT),
+            (rows("{1}"), rows("{2}"))
+        );
         let overflow = (error("22003"), half + Duration::from_millis(1));
-        assert_eq!(near_limit(&out, &overflow), both);
+        assert_eq!(near_limit(&out, &overflow, STATEMENT_TIMEOUT), both);
         let early = (error("22003"), half);
-        assert_eq!(near_limit(&out, &early), (Outcome::Timeout, error("22003")));
+        assert_eq!(
+            near_limit(&out, &early, STATEMENT_TIMEOUT),
+            (Outcome::Timeout, error("22003"))
+        );
+        // Half of a longer limit is later.
+        let longer = Duration::from_secs(30);
+        let out_later = (Outcome::Timeout, longer);
+        assert_eq!(
+            near_limit(&late, &out_later, longer),
+            (rows("{1}"), Outcome::Timeout)
+        );
         // A crash or another error near the limit stays a finding.
         for outcome in [Outcome::Lost("x".into()), error("XX000"), error("53200")] {
             let late = (outcome.clone(), STATEMENT_TIMEOUT);
-            assert_eq!(near_limit(&late, &out), (outcome, Outcome::Timeout));
+            assert_eq!(
+                near_limit(&late, &out, STATEMENT_TIMEOUT),
+                (outcome, Outcome::Timeout)
+            );
         }
     }
 
