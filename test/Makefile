@@ -18,8 +18,9 @@ REGRESS = agg batch batch_errors binding bridge builder coverage expr filter for
 # The suites use ICU collations, which need a UTF-8 database, and expect
 # the plans of a database whose collation is not C (where a LIKE prefix
 # makes no index range): a temporary instance takes the environment's
-# locale, C.UTF-8 or another UTF-8 one.
-REGRESS_OPTS = --dlpath=$(CURDIR) --encoding=UTF8
+# locale, C.UTF-8 or another UTF-8 one. That instance runs without
+# autovacuum (regress.conf).
+REGRESS_OPTS = --dlpath=$(CURDIR) --encoding=UTF8 --temp-config=$(srcdir)/regress.conf
 PG_CPPFLAGS = -I$(srcdir)/../include
 NO_INSTALL = 1
 

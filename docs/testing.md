@@ -59,7 +59,11 @@ the tests by hand.
 ## Running the tests
 
 Run the regression suites against a running server, or in a temporary
-instance as [CONTRIBUTING.md](../CONTRIBUTING.md) shows:
+instance as [CONTRIBUTING.md](../CONTRIBUTING.md) shows. The temporary
+instance runs without autovacuum (`test/regress.conf`), since a vacuum
+or an analyze it starts in the middle of a suite can change the suite's
+plans; on a server of one's own, turn it off too, or expect a plan to
+differ now and then:
 
 ```sh
 make installcheck

@@ -53,6 +53,8 @@ listen_addresses = ''
 unix_socket_directories = '$dir'
 fsync = off
 EOF
+	# The settings of the suites' temporary instance: no autovacuum.
+	cat test/regress.conf >> "$dir/data/postgresql.conf"
 	valgrind --quiet --leak-check=no --track-origins=yes --num-callers=30 \
 		--error-limit=no --gen-suppressions=all \
 		--suppressions="$pgsupp" --suppressions="$supp" \
