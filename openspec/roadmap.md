@@ -4762,6 +4762,12 @@ top-N's bound. From the comparison with pg_vexec on 2026-12-06.
   - A TessSort with a bound hands the scan below it the first key of
     the worst row it keeps, again each time that row changes. A group
     whose least first key is past it is skipped.
+    - The scan reads the groups in the order of their bounds, the best
+      first, so that the sort's bound tightens early and more of the
+      groups left are skipped.
+    - In a group it reads, the scan checks the first key of each row,
+      and drops a row past the bound before it decodes the columns it
+      reads for its output alone.
 
   `EXPLAIN (ANALYZE)` counts the groups each filter skipped.
 - **Why:** A hash join's key filter today is a Bloom filter of `int4`
@@ -4773,17 +4779,32 @@ top-N's bound. From the comparison with pg_vexec on 2026-12-06.
   `vexec_source.h`), and DuckDB and DataFusion call them dynamic
   filters. The ClickBench entry's goal is Tessera no slower than
   pg_duckdb.
-- **Known:** Nothing is measured. Whether the groups of
-  `hits.parquet` are clustered enough by `EventTime` for the queries
-  that order by it under a `LIMIT` is not known; measure on them first.
-  A join's range helps where the file is clustered by the outer key. A
-  key equal to the bound stays: later keys decide it. pg_vexec sets the
-  bound only once the sort holds 2N+1 rows, when tuplesort turns to its
-  bounded heap. The change `agg-count-floor` adds a way for TessSort's
-  bound to reach its child, handed before every read of the child,
-  after a rescan too; this entry takes that way, not a second one. A
-  key that is an expression, or whose type the footer does not order
-  as the join compares it, gets no range.
+- **Known:** The top-N's side was counted on 2026-12-17 on ClickBench,
+  ten of its hundred files, 10 M rows in 28 groups, in one process. The
+  last bound, written into the query as a clause, skips in each of three
+  queries 20 groups by the footers, and the rows past it in the other 8:
+
+  - Q24, `SELECT *` by `EventTime`: 2.66 G cycles before, 0.51 after;
+  - Q25, by `EventTime`: 0.79 before, 0.15 after;
+  - Q27, by `EventTime` and `SearchPhrase`: 1.28 before, 0.15 after.
+
+  This is the most the two checks can give without the page index, for a
+  sort finds its bound as it reads, and has none until it holds as many
+  rows as it returns. With the bound as it tightens, a model over the
+  same groups reads 10 of them in the file's order and 8 with the best
+  first; for Q24 ordered descending, 23 and 7. Q26, ordered by
+  `SearchPhrase`, gained nothing: the source takes no `<=` of `text`, so
+  the bound was checked above it, and no group was skipped. The join's
+  side is not measured. A row whose key is NULL, and a group that has
+  one, stays where NULLs sort first. A join's range helps where the file
+  is clustered by the outer key. A key equal to the bound stays: later
+  keys decide it. pg_vexec sets the bound only once the sort holds 2N+1
+  rows, when tuplesort turns to its bounded heap. The change
+  `agg-count-floor` adds a way for TessSort's bound to reach its child,
+  handed before every read of the child, after a rescan too; this entry
+  takes that way, not a second one. A key that is an expression, or
+  whose type the footer does not order as the join compares it, gets no
+  range.
 - **Depends on:** `agg-count-floor`, for the bound's way to the child;
   `parquet-page-index`, for the pages.
 - **Capabilities:** parquet-fdw, key-filter, join-hash, sort
