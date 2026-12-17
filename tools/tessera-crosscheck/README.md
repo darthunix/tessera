@@ -296,12 +296,13 @@ core. The runs with Tessera off set only `tessera.enable`.
   parts. An error in one mode only that neither the relaxed query nor a
   probe confirms, and an error of another class with Tessera that the
   core raises on neither. An internal error, in the union too. A timeout
-  with Tessera only (5 s), the limit of the query alone; a query whose
-  limit fires while its rows go out has timed out. Rows the other mode
-  returned, or a data exception it raised, after half the limit count
-  as timed out too: both modes ran near it, and which ends first is the
-  machine's. A lost connection,
-  which means the backend crashed, in the union too.
+  with Tessera only (5 s, or `--statement-timeout`, which the nightly
+  run under the sanitizers sets to 30 s), the limit of the query alone;
+  a query whose limit fires while its rows go out has timed out. Rows
+  the other mode returned, or a data exception it raised, after half
+  the limit count as timed out too: both modes ran near it, and which
+  ends first is the machine's. A lost connection, which means the
+  backend crashed, in the union too.
 - **Not judged.** A timeout without Tessera only. The core is the
   oracle, and it gave no answer to compare with, so the query is
   counted apart and is no finding, unless the mode with Tessera raised
@@ -317,7 +318,8 @@ differ in their bytes, so no output stands for them: a grouping key under
 it is not an output, and the groups compare by their aggregates, and
 min and max of text take no collation but a deterministic one.
 
-A disagreement is shrunk by proptest within a minute, keeping its class: a
+A disagreement is shrunk by proptest for about twelve times the limit
+of a query, a minute by default, keeping its class: a
 crash stays a crash, different rows stay different rows. The run then
 goes on from the next query, the one it would have drawn without the
 finding, to the count of queries or the time limit, so that a run
