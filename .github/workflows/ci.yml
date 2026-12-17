@@ -560,7 +560,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Clang, the LLVM tools and pytest
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq clang llvm python3-pytest
       - name: The script's cases
         run: python3 -m pytest tools/binary-stack-usage
@@ -732,7 +732,7 @@ jobs:
           echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
       - name: Build tools
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
           if [ "${{ matrix.cc }}" = clang-18 ]; then
             sudo apt-get install -y -qq clang-18 libclang-rt-18-dev
@@ -848,7 +848,7 @@ jobs:
           echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
       - name: Build tools
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config valgrind
       # As in the job postgres: the locales of libc the suites ask under.
       - name: Locales of libc
@@ -1106,7 +1106,7 @@ jobs:
       - name: Build tools (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
       - name: Build tools (macOS)
         if: runner.os == 'macOS'

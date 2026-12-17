@@ -74,7 +74,7 @@ jobs:
           echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
       - name: Build tools
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
       # The locales of libc for a language and Turkish, which a runner of
       # Ubuntu may lack, made before any cluster, so that its initdb
@@ -172,7 +172,7 @@ jobs:
           echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
       - name: Build tools
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config lcov
       # As in the job postgres: the locales of libc the random queries ask
       # under.
@@ -248,7 +248,7 @@ jobs:
           echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
       - name: Build tools
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
       - name: Address space for ASan
         run: sudo sysctl vm.mmap_rnd_bits=28
@@ -317,7 +317,7 @@ jobs:
           echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
       - name: Build tools
         run: |
-          sudo apt-get update -qq
+          .github/scripts/apt-update.sh
           sudo apt-get install -y -qq bison flex libicu-dev libreadline-dev zlib1g-dev pkg-config
       # As in the job postgres: the locales of libc the suites ask under.
       - name: Locales of libc
