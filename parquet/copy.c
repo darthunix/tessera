@@ -1196,7 +1196,7 @@ not_parallel(const PlannedStmt *plan)
 		return "no Gather";
 	if (gather->single_copy)
 		return "a Gather of one worker";
-	if (list_length(gather->plan.targetlist) != list_length(outerPlan(gather)->targetlist))
+	if (list_length(gather->plan.targetlist) != list_length(gather->plan.lefttree->targetlist))
 		return "a Gather that computes";
 	foreach_node(TargetEntry, entry, gather->plan.targetlist)
 	{

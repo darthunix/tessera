@@ -90,14 +90,14 @@ init_computed(Computed *computed, Node *expr, const TessProjectionConfig *config
 	if (tess_expr_supports_value(expr, 0))
 		computed->chain = tess_expr_compile_value(expr, config->parent,
 												  resolve_scan_var,
-												  (void *) config->scan_tuple);
+												  unconstify(TessLayout *, config->scan_tuple));
 	else
 		computed->state = ExecInitExpr((Expr *) expr, config->parent);
 	computed->atts = palloc_array(int, list_length(vars) + 1);
 	computed->columns = palloc_array(int, list_length(vars) + 1);
 	foreach_ptr(Var, var, vars)
 	{
-		int			column = resolve_scan_var(var, (void *) config->scan_tuple);
+		int			column = resolve_scan_var(var, unconstify(TessLayout *, config->scan_tuple));
 		int			index;
 
 		if (column < 0)

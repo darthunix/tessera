@@ -34,7 +34,7 @@ tess_registry_add(List **entries, const void *entry, TessRegistryMatch match,
 	if (existing != NULL)
 		return existing == entry;
 	oldcontext = MemoryContextSwitchTo(TopMemoryContext);
-	*entries = lappend(*entries, (void *) entry);
+	*entries = lappend(*entries, unconstify(void *, entry));
 	MemoryContextSwitchTo(oldcontext);
 	return true;
 }
@@ -43,5 +43,5 @@ void
 tess_registry_remove(List **entries, const void *entry)
 {
 	if (entry != NULL)
-		*entries = list_delete_ptr(*entries, (void *) entry);
+		*entries = list_delete_ptr(*entries, unconstify(void *, entry));
 }

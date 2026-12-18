@@ -364,7 +364,7 @@ write_at(File file, const char *bytes, Size len, uint64 offset)
 {
 	while (len > 0)
 	{
-		ssize_t		written = FileWrite(file, (char *) bytes, len, (pgoff_t) offset,
+		ssize_t		written = FileWrite(file, unconstify(char *, bytes), len, (pgoff_t) offset,
 										WAIT_EVENT_BUFFILE_WRITE);
 
 		if (written <= 0)

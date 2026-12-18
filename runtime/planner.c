@@ -301,14 +301,14 @@ static const Plan *
 first_child(const Plan *plan)
 {
 	if (IsA(plan, Append))
-		return ((Append *) plan)->appendplans != NIL ?
-			linitial(((Append *) plan)->appendplans) : NULL;
+		return ((const Append *) plan)->appendplans != NIL ?
+			linitial(((const Append *) plan)->appendplans) : NULL;
 	if (IsA(plan, MergeAppend))
-		return ((MergeAppend *) plan)->mergeplans != NIL ?
-			linitial(((MergeAppend *) plan)->mergeplans) : NULL;
+		return ((const MergeAppend *) plan)->mergeplans != NIL ?
+			linitial(((const MergeAppend *) plan)->mergeplans) : NULL;
 	if (IsA(plan, CustomScan))
-		return ((CustomScan *) plan)->custom_plans != NIL ?
-			linitial(((CustomScan *) plan)->custom_plans) : NULL;
+		return ((const CustomScan *) plan)->custom_plans != NIL ?
+			linitial(((const CustomScan *) plan)->custom_plans) : NULL;
 	return plan->lefttree;
 }
 
@@ -643,9 +643,9 @@ build_plan(const TessNode *node, uint32 flags, List *targetlist,
 		const Plan *first = linitial(child_plans);
 
 		targetlist = (List *) tess_plan_setop_columns((Node *) targetlist, first);
-		qual = (List *) tess_plan_setop_columns((Node *) config->qual, first);
-		expressions = (List *) tess_plan_setop_columns((Node *) config->expressions, first);
-		given_scan_targetlist = (List *) tess_plan_setop_columns((Node *) config->scan_targetlist,
+		qual = (List *) tess_plan_setop_columns((Node *) unconstify(List *, config->qual), first);
+		expressions = (List *) tess_plan_setop_columns((Node *) unconstify(List *, config->expressions), first);
+		given_scan_targetlist = (List *) tess_plan_setop_columns((Node *) unconstify(List *, config->scan_targetlist),
 																	first);
 	}
 	for (int child = 0; child < list_length(child_plans); child++)
@@ -792,7 +792,7 @@ derive_projected_layout(const CustomScan *scan, TessPlanInfo *result)
 		map[target++] = column;
 	}
 	if (tuple.target_columns != NULL)
-		pfree((void *) tuple.target_columns);
+		pfree(unconstify(int *, tuple.target_columns));
 	result->layout.ncolumns = tuple.ncolumns + ncomputed;
 	result->layout.ntargets = ntargets;
 	result->layout.target_columns = map;
@@ -857,7 +857,7 @@ tess_plan_get_info(const CustomScan *scan, TessPlanInfo *result)
 	{
 		/* PostgreSQL may replace a projection after PlanCustomPath. */
 		if (result->layout.target_columns != NULL)
-			pfree((void *) result->layout.target_columns);
+			pfree(unconstify(int *, result->layout.target_columns));
 		result->layout.ncolumns = list_length(scan->scan.plan.targetlist);
 		result->layout.ntargets = result->layout.ncolumns;
 		result->layout.target_columns = NULL;

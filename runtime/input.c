@@ -148,7 +148,7 @@ tess_batch_node_of(PlanState *state)
 	tess_plan_get_info(scan, &info);
 	pfree(info.child_names);
 	if (info.layout.target_columns != NULL)
-		pfree((void *) info.layout.target_columns);
+		pfree(unconstify(int *, info.layout.target_columns));
 	return info.node;
 }
 

@@ -2730,7 +2730,7 @@ child_column(const TessPlanChild *child, const Node *node)
 	int			column = -1;
 
 	if (!IsA(node, Var))
-		column = tess_plan_child_column(child, (Expr *) node);
+		column = tess_plan_child_column(child, (Expr *) unconstify(Node *, node));
 	else if (var->varno == OUTER_VAR || var->varno == INNER_VAR)
 	{
 		/* A finished plan's reference: the child's target of its position. */

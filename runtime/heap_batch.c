@@ -723,7 +723,7 @@ keep_tuple(TessHeapBatch *heap, const HeapTupleData *tuple, Buffer buffer)
 	{
 		MemoryContext oldcontext = MemoryContextSwitchTo(heap->copies);
 
-		heap->tuples[row] = *heap_copytuple((HeapTuple) tuple);
+		heap->tuples[row] = *heap_copytuple(unconstify(HeapTupleData *, tuple));
 		MemoryContextSwitchTo(oldcontext);
 		heap->stats.copied_tuples++;
 	}

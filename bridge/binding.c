@@ -209,8 +209,8 @@ set_request(TessBinding *binding, const TessRequest *request)
 	projection_columns = bms_copy(request->projection_columns);
 	MemoryContextSwitchTo(oldcontext);
 
-	bms_free((Bitmapset *) binding->request.filter_columns);
-	bms_free((Bitmapset *) binding->request.projection_columns);
+	bms_free(unconstify(Bitmapset *, binding->request.filter_columns));
+	bms_free(unconstify(Bitmapset *, binding->request.projection_columns));
 	binding->request.struct_size = sizeof(binding->request);
 	binding->request.filter_columns = filter_columns;
 	binding->request.projection_columns = projection_columns;
@@ -300,10 +300,10 @@ detach(TessBinding *binding)
 										 &binding->cleanup);
 #endif
 	dlist_delete(&binding->link);
-	bms_free((Bitmapset *) binding->request.filter_columns);
-	bms_free((Bitmapset *) binding->request.projection_columns);
+	bms_free(unconstify(Bitmapset *, binding->request.filter_columns));
+	bms_free(unconstify(Bitmapset *, binding->request.projection_columns));
 	if (binding->layout.target_columns != NULL)
-		pfree((void *) binding->layout.target_columns);
+		pfree(unconstify(int *, binding->layout.target_columns));
 #if PG_VERSION_NUM >= 190000
 	pfree(binding);
 #else

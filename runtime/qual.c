@@ -51,9 +51,9 @@ compile_filter(TessQual *qual, Node *clause, const TessQualConfig *config)
 {
 	foreach_ptr(Var, var, pull_var_clause(clause, 0))
 		qual->read_columns = bms_add_member(qual->read_columns,
-											resolve_column(var, (void *) config->scan_tuple));
+											resolve_column(var, unconstify(TessLayout *, config->scan_tuple)));
 	return tess_expr_compile_filter(clause, config->parent, resolve_column,
-									(void *) config->scan_tuple);
+									unconstify(TessLayout *, config->scan_tuple));
 }
 
 /* The scan tuple attributes every row-wise clause reads, and their columns. */
