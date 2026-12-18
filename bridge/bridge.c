@@ -64,5 +64,5 @@ _PG_init(void)
 	rendezvous = find_rendezvous_variable(TESS_API_RENDEZVOUS);
 	if (*rendezvous != NULL && *rendezvous != &tess_api)
 		elog(ERROR, "Tessera API rendezvous variable is already in use");
-	*rendezvous = (void *) &tess_api;
+	*rendezvous = unconstify(TessApi *, &tess_api);
 }

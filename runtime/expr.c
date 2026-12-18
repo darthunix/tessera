@@ -283,8 +283,8 @@ scalar_leaf(const Node *node)
 		return true;
 	if (IsA(node, Param))
 		return scalar_param(node);
-	return !not_scalar((Node *) node, NULL) &&
-		!contain_volatile_functions((Node *) node);
+	return !not_scalar(unconstify(Node *, node), NULL) &&
+		!contain_volatile_functions(unconstify(Node *, node));
 }
 
 /*
@@ -2045,7 +2045,7 @@ make_numerics(TessExpr *expr, const TessDatumColumn *from, TessDatumColumn *to)
 {
 	const TessKernelOps *kernels = tess_runtime_kernels();
 	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
-	TessRowMask decimals = {from->nrows, (uint64 *) from->decimal_rows};
+	TessRowMask decimals = {from->nrows, unconstify(uint64 *, from->decimal_rows)};
 	int			nrows = from->nrows;
 	Datum	   *numerics = expr->numerics;
 	Size		len = (Size) tess_row_mask_count(&decimals) * TESS_DECIMAL_NUMERIC_MAX;

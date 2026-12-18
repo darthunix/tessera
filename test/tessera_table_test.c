@@ -258,7 +258,7 @@ static bool
 probe_batch(const Table *table, const Batch *batch, uint64 *found_words,
 			uint32 *matches)
 {
-	TessRowMask rows = {NROWS, (uint64 *) batch->valid};
+	TessRowMask rows = {NROWS, unconstify(uint64 *, &batch->valid[0])};
 	TessRowMask found = {NROWS, found_words};
 	TessStatus	status = TESS_STRUCT_INITIALIZER(TessStatus);
 

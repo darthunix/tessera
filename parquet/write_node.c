@@ -301,7 +301,7 @@ write_initialize_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 		copy_raise_writer(&status, -1, NULL, NULL, false, 0);
 	state->shared = coordinate;
 	state->path = pstrdup(path);
-	INJECTION_POINT("tessera-parquet-copy-open", (void *) state->path);
+	INJECTION_POINT("tessera-parquet-copy-open", unconstify(char *, state->path));
 	state->fd = OpenTransientFile(state->path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | PG_BINARY);
 	if (state->fd < 0)
 	{
@@ -364,7 +364,7 @@ place_body(WriteState *state)
 		ssize_t		done;
 
 		tess_loop_turn("parquet copy body");
-		INJECTION_POINT("tessera-parquet-copy-write", (void *) state->path);
+		INJECTION_POINT("tessera-parquet-copy-write", unconstify(char *, state->path));
 		errno = 0;
 		done = pg_pwrite(state->fd, body, chunk, (off_t) (state->base + body_len - left));
 		if (done < 0 && errno == EINTR)

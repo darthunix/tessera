@@ -124,7 +124,7 @@ array_op(const char *name, Node *left, bool use_or, const int32 *values,
 
 	for (int index = 0; index < count; index++)
 		elements[index] = Int32GetDatum(values[index]);
-	array = construct_md_array(elements, (bool *) nulls, 1, dims, lbs, INT4OID,
+	array = construct_md_array(elements, unconstify(bool *, nulls), 1, dims, lbs, INT4OID,
 							   4, true, TYPALIGN_INT);
 	expr->opno = OpernameGetOprid(list_make1(makeString(pstrdup(name))),
 								  INT4OID, INT4OID);

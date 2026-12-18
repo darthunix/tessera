@@ -1043,7 +1043,7 @@ regex_key_match(const void *left, const void *right, Size keysize)
 static void
 regex_forget(RegexEntry *entry)
 {
-	char	   *copy = (char *) entry->key.pattern;
+	char	   *copy = unconstify(char *, entry->key.pattern);
 
 	dlist_delete(&entry->order);
 	tess_regex_free(entry->regex);

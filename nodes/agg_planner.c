@@ -1923,10 +1923,10 @@ make_agg_path(PlannerInfo *root, const AggPath *agg, List *tlist, int nkeys, int
 			break;
 		if (!key_eqop((Node *) entry->expr, agg->groupClause, &eqop))
 			return NULL;
-		config.node_data = (Node *) lappend_int((List *) config.node_data, eqop);
+		config.node_data = (Node *) lappend_int((List *) unconstify(Node *, config.node_data), eqop);
 	}
 	/* The groups' bytes in kB where the pairs go to disk, which the node weighs. */
-	config.node_data = (Node *) lappend_int((List *) config.node_data,
+	config.node_data = (Node *) lappend_int((List *) unconstify(Node *, config.node_data),
 											pairs == NULL ? 0 :
 											(int) Min(ceil(pairs->groups / 1024),
 													  (double) PG_INT32_MAX));

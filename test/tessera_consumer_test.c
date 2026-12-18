@@ -74,8 +74,8 @@ consumer_prepare(FunctionCallInfo fcinfo, TupleTableSlot *slot)
 	request.filter_columns = bms_make_singleton(0);
 	request.projection_columns = bms_make_singleton(1);
 	state->ops->set_request(state->binding, &request);
-	bms_free((Bitmapset *) request.filter_columns);
-	bms_free((Bitmapset *) request.projection_columns);
+	bms_free(unconstify(Bitmapset *, request.filter_columns));
+	bms_free(unconstify(Bitmapset *, request.projection_columns));
 	fcinfo->flinfo->fn_extra = state;
 }
 
