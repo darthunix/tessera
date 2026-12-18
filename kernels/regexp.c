@@ -560,7 +560,12 @@ regex_cases_given(Oid collation)
 static int
 regex_case_cmp(const void *a, const void *b)
 {
-	return pg_cmp_u32((*(const RegexCase *) a)[0], (*(const RegexCase *) b)[0]);
+	/* A case's first word, read with no cast: gcc's -Wcast-qual takes a
+	 * cast to a pointer to a const array as one that drops the const. */
+	const uint32 *x = a;
+	const uint32 *y = b;
+
+	return pg_cmp_u32(x[0], y[0]);
 }
 
 /* Whether c is a Unicode scalar value: not a surrogate, nor past U+10FFFF. */
