@@ -56,7 +56,7 @@ test and a line in its README.
   described in [tools/tessera-ab](../tools/tessera-ab/README.md).
 - **Did a change make queries cost the processor more?** The same with
   `--counters --cycles`: the cycles of every case, which
-  [pg_pmu](https://github.com/darthunix/pg_pmu) counts, three readings
+  [pg_pmu](https://github.com/musivum/pg_pmu) counts, three readings
   a case and the base and the change in turns, `--rounds 2` or more.
   Their instructions, the second count, are a run of their own:
   `--counters` without `--cycles`, one round a side.

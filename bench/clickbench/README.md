@@ -60,7 +60,7 @@ are installed.
 - `cargo clickbench run --mode <on|off|duckdb>`: the times of one mode.
   Run it on an idle machine on mains power, after a check of the same
   files. With `--counters`, the instructions and cycles of each query
-  instead, which [pg_pmu](https://github.com/darthunix/pg_pmu) counts
+  instead, which [pg_pmu](https://github.com/musivum/pg_pmu) counts
   (see "Counts").
 - `cargo clickbench report <dir>...`: a run again, or several side by
   side. Timed or counted runs that differ only in their queries, as

@@ -3,7 +3,7 @@
 The runs of the measurement plan of the OpenSpec change
 `agg-distinct-spill`: a grouping's DISTINCT set that sends its pairs of
 group and value to disk past `hash_mem`. Every run counts the cycles
-that [pg_pmu](https://github.com/darthunix/pg_pmu) counts, with the
+that [pg_pmu](https://github.com/musivum/pg_pmu) counts, with the
 instructions beside them; no run takes times, at the maintainer's word.
 
 - Machine: a MacBook Pro, Apple M5 Pro, on mains power, macOS, which

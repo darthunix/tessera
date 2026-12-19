@@ -81,5 +81,5 @@ fn main() -> Result<()> {
 }
 ```
 
-[Tessera]: https://github.com/darthunix/tessera
-[relhash]: https://github.com/darthunix/tessera/tree/main/crates/relhash
+[Tessera]: https://github.com/musivum/tessera
+[relhash]: https://github.com/musivum/tessera/tree/main/crates/relhash

@@ -1,6 +1,6 @@
 # Tessera
 
-[![CI](https://github.com/darthunix/tessera/actions/workflows/ci.yml/badge.svg)](https://github.com/darthunix/tessera/actions/workflows/ci.yml)
+[![CI](https://github.com/musivum/tessera/actions/workflows/ci.yml/badge.svg)](https://github.com/musivum/tessera/actions/workflows/ci.yml)
 
 Tessera is a batch executor for PostgreSQL, built as extensions. It
 runs analytical queries over your heap tables and Parquet files in
