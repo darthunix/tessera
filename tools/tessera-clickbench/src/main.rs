@@ -242,7 +242,7 @@ fn bring_up(args: &ClusterArgs, deadline: Option<Instant>, keep: bool, pmu: bool
     let pg = Pg::discover()?;
     if pmu && !cluster::pmu_installed(&pg) {
         bail!(
-            "counting needs pg_pmu in {}: https://github.com/darthunix/pg_pmu",
+            "counting needs pg_pmu in {}: https://github.com/musivum/pg_pmu",
             pg.pkglibdir.display()
         );
     }

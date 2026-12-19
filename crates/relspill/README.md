@@ -263,6 +263,6 @@ other target fails to build with an error that says so. Its feature
 The [design] says how the spill is built and why, for those who change
 it; a caller does not need it.
 
-[Tessera]: https://github.com/darthunix/tessera
-[relhash]: https://github.com/darthunix/tessera/tree/main/crates/relhash
-[design]: https://github.com/darthunix/tessera/blob/main/openspec/specs/relspill/design.md
+[Tessera]: https://github.com/musivum/tessera
+[relhash]: https://github.com/musivum/tessera/tree/main/crates/relhash
+[design]: https://github.com/musivum/tessera/blob/main/openspec/specs/relspill/design.md

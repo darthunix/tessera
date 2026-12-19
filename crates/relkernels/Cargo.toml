@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 description = "The inner loops of a relational engine over batches of rows kept by columns: integers, sets, decimals and strings"
-repository = "https://github.com/darthunix/tessera"
+repository = "https://github.com/musivum/tessera"
 readme = "README.md"
 # A crate meant for use outside Tessera, whose API a spec may name
 # (CONTRIBUTING.md); it is not published on crates.io for now.

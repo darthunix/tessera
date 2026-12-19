@@ -117,7 +117,7 @@ candidate stays installed.
 
 `--counters` compares the instructions each case runs instead of its
 time (`run.sh`'s `METRIC=instructions`), as
-[pg_pmu](https://github.com/darthunix/pg_pmu) counts them in
+[pg_pmu](https://github.com/musivum/pg_pmu) counts them in
 `EXPLAIN ANALYZE`. pg_pmu must be installed into the PostgreSQL build;
 the bench cluster needs nothing more, since `run.sh` preloads pg_pmu on
 the command line of the restart.

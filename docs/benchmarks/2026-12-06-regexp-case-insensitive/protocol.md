@@ -402,7 +402,7 @@ on plan must contain the batch nodes, the off plan must not.
 
 **Counts instead of times.** With `METRIC=instructions` a reading is the
 number of instructions the processor spent on a case's execution, which
-[pg_pmu](https://github.com/darthunix/pg_pmu) counts in
+[pg_pmu](https://github.com/musivum/pg_pmu) counts in
 `EXPLAIN (ANALYZE, PMU, TIMING off, BUFFERS off)`, parallel workers
 included. A planning case reads the instructions of its planning, and its
 query then runs once as well. With `METRIC=cycles` a reading is the

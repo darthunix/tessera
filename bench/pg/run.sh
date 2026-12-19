@@ -66,7 +66,7 @@ time) ;;
 instructions | cycles)
     if [ "$1" != stop ] && [ ! -f "$LIB/pg_pmu$DLSUFFIX" ]; then
         echo "METRIC=$METRIC needs pg_pmu in $LIB:" \
-            "https://github.com/darthunix/pg_pmu" >&2
+            "https://github.com/musivum/pg_pmu" >&2
         exit 1
     fi
     # Over the list of postgresql.conf: a run that times loads no pg_pmu.
